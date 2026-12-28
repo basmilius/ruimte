@@ -59,7 +59,7 @@ const REASONS = {
 };
 
 /* What a page outside the machine's local servers gets, in the words the node uses. */
-const REFUSED_TEXT = "This page shows only the local servers of the project's machine, over http and WebSocket. Other addresses do not open here.";
+const REFUSED_TEXT = "Only local servers of the project's machine open here.";
 
 function sameSecret(given: string | undefined, secret: string): boolean {
     if (given === undefined) {

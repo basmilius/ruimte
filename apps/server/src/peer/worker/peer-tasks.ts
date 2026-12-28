@@ -281,7 +281,7 @@ export class PeerTasks {
 
     /* A start that failed after its task opened: the task fails with the reason, so it holds no place and a retry hears what became of it. */
     private async abandon(task: Task, error: unknown): Promise<void> {
-        const text = `The task could not be started on this machine: ${describeError(error, false)}`;
+        const text = `Could not start the task on this machine: ${describeError(error, false)}`;
         await this.deps.prompts.take(task.childId).catch(() => null);
         await this.deps.tasks.settle(task.id, 'failed', { text, source: 'exit', at: Date.now() }, Date.now());
         await this.deps.tasks.markWoken([task.id]);

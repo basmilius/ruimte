@@ -73,7 +73,7 @@ export function deniedPortReason(port: number, denied: readonly number[]): strin
         return `${port} is no port`;
     }
 
-    return denied.includes(port) ? `Port ${port} belongs to Ruimte itself, and a tunnel never points at it` : null;
+    return denied.includes(port) ? `Ruimte uses port ${port} itself. Choose another` : null;
 }
 
 const ORIGIN_NAME = new RegExp(`^${LABEL}(\\.${LABEL})*$`);

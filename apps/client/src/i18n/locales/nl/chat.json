@@ -32,7 +32,7 @@
         "notShown": "Kan {{format}}-afbeeldingen niet tonen"
     },
     "modelView": {
-        "notModel": "Dit bestand is geen 3D-model dat Ruimte kan tonen (glTF, USDZ of STL)."
+        "notModel": "Ruimte kan dit bestand niet tonen. Het toont modellen in glTF, USDZ en STL."
     },
     "generatedImage": {
         "saveTitle": "Afbeelding opslaan in project",
@@ -46,8 +46,8 @@
     },
     "login": {
         "title": "Inloggen bij {{account}}",
-        "description": "{{cli}} logt je hier in. Dit sluit zodra je bent ingelogd.",
-        "descriptionSilent": "{{cli}} logt je hier in. Sluit dit zodra je bent ingelogd.",
+        "description": "Log hier in op {{cli}}. Dit sluit als je klaar bent.",
+        "descriptionSilent": "Log hier in op {{cli}}. Sluit dit als je klaar bent.",
         "landed": "Ingelogd",
         "landedAs": "Ingelogd als {{email}}",
         "ended": "De login is gestopt.",
@@ -78,29 +78,29 @@
     },
     "prepare": {
         "action": "Klaarzetten in terminal",
-        "explanation": "Controleer het commando. Ruimte plakt het zonder Enter, dus je voert het zelf uit.",
+        "explanation": "Ruimte plakt het commando zonder het uit te voeren. Controleer het en druk zelf op Enter.",
         "machine": "Machine",
         "cwd": "Werkmap",
         "terminal": "Terminal",
         "paste": "Plakken zonder Enter",
-        "noShell": "Geen lege zsh-terminal in deze map. Open er hier een of maak de invoer leeg.",
+        "noShell": "Geen lege zsh-terminal in deze map. Open er hier een, of maak er een leeg.",
         "offline": "De machine van deze chat is niet verbonden.",
         "failed": "Kon het commando niet klaarzetten.",
         "ready": "Commando klaargezet",
-        "readyIn": "Klaar in {{terminal}}. Druk daar op Enter om het uit te voeren.",
-        "unconfirmed": "Niet bevestigd. Het commando staat mogelijk al in de terminal, dus controleer eerst de invoer.",
+        "readyIn": "Klaar in {{terminal}}. Druk daar op Enter.",
+        "unconfirmed": "Het commando staat misschien al in de terminal. Controleer eerst de invoer.",
         "refused": "De terminal nam het commando niet aan. Open het voorbeeld opnieuw."
     },
     "offline": "De machine van deze chat is niet verbonden.",
-    "fullOutputOlder": "De machine van deze chat draait een oudere Ruimte en kan de volledige output niet laten zien.",
-    "backgroundOutputOlder": "De machine van deze chat draait een oudere Ruimte en kan niet laten zien wat dit commando schreef.",
+    "fullOutputOlder": "Werk Ruimte bij op de machine van deze chat om de volledige output te zien.",
+    "backgroundOutputOlder": "Werk Ruimte bij op de machine van deze chat om te zien wat dit commando schreef.",
     "uiLink": {
         "elsewhere": "Linkt naar een project dat niet in dit venster open is.",
         "invalidUrl": "Ruimte kan deze link niet openen."
     },
     "restart": {
         "done": "Agentsessie herstart",
-        "doneDescription": "Het volgende bericht zet het gesprek voort en laadt nieuwe skills, plugins, commando's en MCP-servers.",
+        "doneDescription": "Je volgende bericht zet het gesprek voort, met nieuwe skills, plugins, commando's en MCP-servers.",
         "failed": "Kon de agentsessie niet herstarten"
     },
     "commandLook": {
@@ -115,6 +115,16 @@
             "unknown-node": "Die terminal of chat bestaat niet",
             "node-on-other-machine": "Die staat op een andere machine"
         }
+    },
+    "drafts": {
+        "two": "Twee concepten voor deze chat",
+        "typedOn": "Getypt op {{device}}, {{ago}}.",
+        "typedElsewhere": "Getypt op een ander apparaat, {{ago}}.",
+        "filesStay_one": "{{count}} bestand blijft daar.",
+        "filesStay_other": "{{count}} bestanden blijven daar.",
+        "keepBoth": "Beide houden",
+        "keepMine": "Deze houden",
+        "useTheirs": "De andere nemen"
     },
     "providerCommand": {
         "description": "Druk op Enter om uit te voeren.",

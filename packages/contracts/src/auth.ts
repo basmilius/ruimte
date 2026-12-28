@@ -80,7 +80,9 @@ export const EndpointInfoSchema = z.object({
     // instead of catching `unknown-request`. Only `endpoint.info` carries it; a machine without it is refused as older.
     features: z.array(z.string()).optional(),
     // True on a machine that resolves `references` on `chat.send`; without it a client sends only `chats`.
-    viewReferences: z.boolean().optional()
+    viewReferences: z.boolean().optional(),
+    // True on a machine that also resolves an `artifactReferenceId` among them.
+    outputReferences: z.boolean().optional()
 });
 export type EndpointInfo = z.infer<typeof EndpointInfoSchema>;
 

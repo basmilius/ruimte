@@ -249,7 +249,7 @@ struct CustomSoundPackPage: View {
             PageNote(
                 text: String(
                     localized:
-                        "Tap a sound to choose a file. At most 1 MB and 5 seconds. Your packs stay on this iPhone, as they stay on each computer."
+                        "Tap a sound to choose a file, up to 1 MB and 5 seconds. Your packs stay on this iPhone."
                 ))
             if let problem {
                 PageNote(text: problem).foregroundStyle(MobileStyle.statusError)

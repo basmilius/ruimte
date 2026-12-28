@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
     REQUEST_SCHEMAS,
+    type GitDiffScope,
     type GitFile,
     type GitFileState,
     type ProjectView,
@@ -10,6 +11,7 @@ import {
 } from '@ruimte/contracts';
 import { act } from 'react';
 import { SYNTHETIC_PREFIX } from '@/files/git-tree';
+import { fileTabOf, placeTab, useFiles, type FileTab } from '@/state/files';
 import { useGit } from '@/state/git';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
@@ -138,6 +140,35 @@ describe('which chat changed a file, in the git panel', () => {
 
         expect(staged()[0]).toMatchObject({ paths: ['import.ts', 'columns.ts'], staged: true });
         await until(() => everything().includes('2 files from Import customers'));
+    });
+
+    test('the open diffs of the files it staged show the staged side, and no other tab moves', async () => {
+        await openPanel();
+        await until(() => marks().length > 0);
+        const diffOf = (path: string, scope: GitDiffScope): FileTab => ({
+            key: `diff:${path}`,
+            path,
+            view: { kind: 'diff', cwd: FOLDER, scope, staged: false },
+            pinned: true
+        });
+        const elsewhere = '/work/atlas-tree/import.ts';
+        const tabs = [
+            diffOf(`${FOLDER}/import.ts`, 'worktree'),
+            diffOf(`${FOLDER}/columns.ts`, 'base'),
+            diffOf(`${FOLDER}/README.md`, 'worktree'),
+            diffOf(elsewhere, 'worktree')
+        ];
+        await act(async () => {
+            for (const tab of tabs) {
+                useFiles.getState().show(placeTab(useFiles.getState(), tab), 10, { focus: false });
+            }
+        });
+        await openRowMenu('import.ts');
+        await until(() => menuItem('Stage everything from this chat') !== null);
+        await clickOn(menuItem('Stage everything from this chat'));
+        await until(() => staged().length === 1);
+
+        expect(tabs.map(({ key }) => fileTabOf(useFiles.getState(), key)?.view?.staged)).toEqual([true, false, false, false]);
     });
 
     test('a file of two chats offers to open either, and says so once it is staged without the other chat', async () => {

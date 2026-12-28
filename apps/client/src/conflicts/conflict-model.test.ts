@@ -9,6 +9,7 @@ import {
     fileOf,
     nextConflict,
     openInDraft,
+    rereadConflict,
     usableBlocks,
     writeConflict,
     type ConflictFile
@@ -152,6 +153,14 @@ describe('a file that moved on disk while it was resolved', () => {
         await writeConflict(cache, file.path, writer);
         expect(written).toEqual([{ content: 'one\nmerged two\nthree\n', hash: 'def' }]);
         expect(cache.files.has(file.path)).toBe(false);
+        expect(cache.drafts.has(file.path)).toBe(false);
+    });
+
+    test('a file that is no longer merged line by line takes no draft along, which would write it empty', async () => {
+        const file = fileOf(answer());
+        const cache = { files: new Map([[file.path, file]]), drafts: new Map([[file.path, answerInto(undefined, file, new Map([[1, ['merged two']]]))]]) };
+        await rereadConflict(cache, file.path, async () => answer({ kind: 'deleted-by-them', theirs: null }));
+        expect(cache.files.get(file.path)?.whole).toBe(true);
         expect(cache.drafts.has(file.path)).toBe(false);
     });
 

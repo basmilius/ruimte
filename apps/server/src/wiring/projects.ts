@@ -58,7 +58,8 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
         }
 
         const unsent = chats.get(nodeId)?.info.queue ?? [];
-        await chats.stop(nodeId, PROJECT_CLOSED_REASON);
+        // A resume owed after a limit waits in the outbox while the project is closed.
+        await chats.stop(nodeId, PROJECT_CLOSED_REASON, { keepResume: true });
 
         // Ending a chat empties its queue, and these words stand nowhere else.
         for (const { text } of unsent) {

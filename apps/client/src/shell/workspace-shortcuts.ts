@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { answerWorkspaceKey, answerWorkspaceKeyEarly } from '@/commands/key-dispatch';
 import { createWorkspaceKeys } from '@/commands/workspace-keys';
+import { listenToFrameKeys } from '@/shell/frame-keys';
 import { isShortcutRecording } from '@/surface/shortcut-overrides';
 
 /*
@@ -10,6 +11,8 @@ import { isShortcutRecording } from '@/surface/shortcut-overrides';
  * held or released keys come in as `WorkspaceKeys` (`commands/workspace-keys.ts`).
  */
 export function useWorkspaceShortcuts(): void {
+    useEffect(listenToFrameKeys, []);
+
     useEffect(() => {
         const keys = createWorkspaceKeys();
         const onKeyDownCapture = (e: KeyboardEvent): void => {

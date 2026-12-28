@@ -3,13 +3,15 @@ import { WatchedSinks } from '@adecore/agents/host';
 import { AccountError } from '@adecore/agents/providers';
 import type { AgentRoutine, ChatConfigurePayload, ChatInfo, RoutinePicked, RoutineSkillsPayload, RoutineSkillsResult } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
+import type { LaunchRunner } from '../launches/runner.ts';
+import { startsApproved, type LaunchStore } from '../launches/store.ts';
 import { routineOpener } from '../opener.ts';
 import { attachedReferences, type Reference } from '../projects/references.ts';
 import { runCommand } from '../routines/command-run.ts';
 import { machineTimeZone } from '../routines/machine-time-zone.ts';
 import { RoutineAuthorStore, RoutineRunStore } from '../routines/routine-runs.ts';
 import { RoutineError, RoutineStore } from '../routines/routine-store.ts';
-import { Routines } from '../routines/routines.ts';
+import { Routines, type CommandResult, type RoutineLaunches } from '../routines/routines.ts';
 import type { SessionEvent } from '../wire.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { ArtifactsBundle } from './artifacts.ts';
@@ -102,6 +104,49 @@ export function adaptRunChat(chats: AdaptableChats, chatId: string, routine: Age
     return true;
 }
 
+/*
+ * How a launch run ended: the text of the one terminal, or for a group the text of each under its name, with the
+ * code of the first that failed.
+ */
+function launchResult(ends: ReadonlyArray<{ name: string; exitCode: number; text: string }>): CommandResult {
+    const [only, ...others] = ends;
+    const output =
+        only !== undefined && others.length === 0
+            ? only.text
+            : ends.map(({ name, exitCode, text }) => `[${name}, exit code ${exitCode}]\n${text.trimEnd()}\n`).join('\n');
+
+    return { exitCode: ends.find((end) => end.exitCode !== 0)?.exitCode ?? 0, output: new TextEncoder().encode(output) };
+}
+
+/* The launches as a routine starts them, in the project folder. `textOf` reads the terminal of a launch by its session. */
+export function routineLaunches(store: LaunchStore, runner: LaunchRunner, textOf: (sessionId: string) => Promise<string>): RoutineLaunches {
+    return {
+        approved: async (projectId, launchId) => startsApproved(await store.resolve(projectId, launchId), await store.resolveAll(projectId)),
+        run: async (projectId, launchId) => {
+            const result = await runner.start(projectId, launchId, { actor: 'agent' });
+
+            if (result.outcome !== 'started') {
+                return { outcome: result.outcome };
+            }
+
+            const runs = await runner.startedRuns(projectId, launchId);
+
+            if (runs.length === 0) {
+                return { outcome: 'busy' };
+            }
+
+            // Read as each one ends, since a restart of it meanwhile would empty its terminal.
+            const ends = runs.map(async ({ name, ended }) => {
+                const { sessionId, exitCode } = await ended;
+
+                return { name, exitCode: exitCode ?? 1, text: await textOf(sessionId) };
+            });
+
+            return { outcome: 'started', ended: Promise.all(ends).then(launchResult) };
+        }
+    };
+}
+
 interface RoutinesInput {
     home: string;
     machineId: string;
@@ -173,7 +218,7 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
                     text: prompt,
                     label: routine.title,
                     taskIds: [],
-                    brief: continuedBrief(brief, routine.picked, (id) => project.index.referenceBeside(chatId, id)),
+                    brief: continuedBrief(brief, routine.picked, (id) => artifacts.reference(chatId, id) ?? project.index.referenceBeside(chatId, id)),
                     ...(mentions ? { mentions } : {}),
                     ...(skills ? { skills } : {})
                 });
@@ -184,27 +229,7 @@ export async function wireRoutines({ home, machineId, stores, agents, projects, 
         },
         accountsOf: (projectId) => project.index.accountsOf(projectId),
         commands: { run: runCommand },
-        launches: {
-            approved: async (projectId, launchId) => (await launches.store.resolve(projectId, launchId)).approved,
-            run: async (projectId, launchId) => {
-                const result = await launches.runner.start(projectId, launchId, { actor: 'agent' });
-                if (result.outcome !== 'started') {
-                    return { outcome: result.outcome };
-                }
-                const ended = launches.runner.ended(projectId, launchId, null);
-                if (ended === null) {
-                    return { outcome: 'busy' };
-                }
-                return {
-                    outcome: 'started',
-                    ended: ended.then(async (status) => {
-                        const sessionId = launches.runner.sessionOf(projectId, launchId, null);
-                        const text = sessionId === null ? null : await agents.sessions.get(sessionId)?.plainText();
-                        return { exitCode: status.exitCode ?? 1, output: new TextEncoder().encode(text ?? '') };
-                    })
-                };
-            }
-        },
+        launches: routineLaunches(launches.store, launches.runner, async (sessionId) => (await agents.sessions.get(sessionId)?.plainText()) ?? ''),
         output: {
             latest: (projectId, key) => {
                 const found = versionsUnder(projectId, key);

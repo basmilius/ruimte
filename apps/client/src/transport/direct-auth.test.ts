@@ -61,12 +61,12 @@ describe('proveChallenge', () => {
             secret: null,
             label: 'box'
         };
-        await expect(proveChallenge(credentials, await challengeFrom(daemon, '[["sha-256 CC"],["sha-256 BB"]]'), BINDING)).rejects.toThrow(/did not prove/);
-        await expect(proveChallenge(credentials, await challengeFrom(daemon), '[["sha-256 AA"],["sha-256 CC"]]')).rejects.toThrow(/did not prove/);
-        await expect(proveChallenge(credentials, await challengeFrom(imposter), BINDING)).rejects.toThrow(/did not prove/);
+        await expect(proveChallenge(credentials, await challengeFrom(daemon, '[["sha-256 CC"],["sha-256 BB"]]'), BINDING)).rejects.toThrow(/could not prove/);
+        await expect(proveChallenge(credentials, await challengeFrom(daemon), '[["sha-256 AA"],["sha-256 CC"]]')).rejects.toThrow(/could not prove/);
+        await expect(proveChallenge(credentials, await challengeFrom(imposter), BINDING)).rejects.toThrow(/could not prove/);
         await expect(
             proveChallenge({ ...credentials, pinned: { ...credentials.pinned, daemonId: 'another-daemon' } }, await challengeFrom(daemon), BINDING)
-        ).rejects.toThrow(/did not prove/);
+        ).rejects.toThrow(/could not prove/);
     });
 
     test('the local secret goes out as the HMAC the daemon computes, never as itself', async () => {

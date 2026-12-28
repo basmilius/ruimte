@@ -301,7 +301,7 @@ final class ChatSubagentsTests: XCTestCase {
         machine.refusals = [.agentChildren: "busy"]
         let unknown = await ChatSubagents.agentsEnded(with: ["chat"], client: machine)
         XCTAssertNil(unknown)
-        let warning = "Also ends any agents it opened. Their nodes and work so far stay on the canvas."
+        let warning = "Also stops the agents it started. Their nodes and work stay on the canvas."
         XCTAssertTrue(ChatSubagents.stopsSubagentsWarning(unknown).hasSuffix(warning))
         XCTAssertTrue(ChatSubagents.stopsTaskWarning(unknown).hasSuffix(warning))
         XCTAssertEqual(SessionEnding.warning(chats: 1, terminals: 0, agents: unknown)?.hasSuffix(warning), true)

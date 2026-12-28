@@ -75,6 +75,20 @@ test('Escape in a page goes to the stage, except while Edit changes text in plac
     expect(blurred).toBe(1);
 });
 
+test('another tool ends a text being edited in place, so its last change still reaches the stage', () => {
+    const { posted, fire, tell } = runRuntime('', '<h1>Pricing</h1>');
+    const heading = document.querySelector('h1')!;
+
+    // happy-dom focuses no contenteditable element without a tab index.
+    heading.tabIndex = -1;
+    tell(DESIGN_METHODS.tool, { tool: 'edit' });
+    fire('dblclick', { target: heading, preventDefault: () => undefined });
+    heading.textContent = 'Plans';
+    tell(DESIGN_METHODS.tool, { tool: 'view' });
+
+    expect(posted.filter((message) => message.method === DESIGN_METHODS.text).map((message) => message.params?.after)).toEqual(['Plans']);
+});
+
 test('a canvas page opens at its top left at 100%, and tells the stage only that it is ready', () => {
     const { posted } = runRuntime(CANVAS, '<div id="1a"></div>');
 

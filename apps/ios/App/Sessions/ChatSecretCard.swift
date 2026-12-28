@@ -76,12 +76,12 @@ extension SecretRequest {
             // With a picker beside it the line leaves the time to the picker; an older machine keeps a day.
             if !offeredLifetimes.isEmpty {
                 return severalFields == nil
-                    ? String(localized: "Kept out of chat, in a private file this agent's commands can read")
-                    : String(localized: "Kept out of chat, in private files this agent's commands can read")
+                    ? String(localized: "Never shown in the chat. This agent's commands can read it")
+                    : String(localized: "Never shown in the chat. This agent's commands can read them")
             }
             return severalFields == nil
-                ? String(localized: "Kept out of chat, in a private file this agent's commands can read for 24 hours")
-                : String(localized: "Kept out of chat, in private files this agent's commands can read for 24 hours")
+                ? String(localized: "Never shown in the chat. This agent's commands can read it for 24 hours")
+                : String(localized: "Never shown in the chat. This agent's commands can read them for 24 hours")
         }
         guard let variable, let launchName, !launchName.isEmpty else {
             return String(localized: "Saved on this machine. Only its launch gets it, never the agent.")

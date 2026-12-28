@@ -72,7 +72,7 @@ for (const change of ['buffer', 'cwd'] as const) {
             expect(preview.targets).toHaveLength(1);
             f.queuedInput('\x07');
             await waitForAsync(() => Bun.file(join(f.home, 'changed')).exists(), 'editor widget changing state');
-            await expect(f.prepare.prepare('owner', preview.targets[0]!.token, f.client)).rejects.toThrow('refused the command');
+            await expect(f.prepare.prepare('owner', preview.targets[0]!.token, f.client)).rejects.toThrow('did not take the command');
             expect(await f.session.plainText()).not.toContain('echo chosen');
             if (change === 'buffer') {
                 expect(await f.session.plainText()).toContain('echo prior;');

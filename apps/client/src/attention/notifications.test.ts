@@ -538,6 +538,31 @@ test('a turn that stops is announced with its own line and sound, and a usage li
     }
 });
 
+test('an idle chat whose turn failed is announced as an error, and one an overload stopped says so without the error sound', async () => {
+    const stage = soundStage([
+        { kind: 'chat', id: 'failed' },
+        { kind: 'chat', id: 'busy' }
+    ]);
+    const status = (id: string, patch: Parameters<typeof chatInfoOf>[1]): void =>
+        useChats.getState().status(endpointKey(currentEndpointId(), id), chatInfoOf(id, patch));
+
+    try {
+        useSettings.setState({ notifyEvents: EVERY_EVENT });
+        status('failed', { status: 'running' });
+        status('failed', { status: 'idle', failure: { at: 1, kind: 'error' } });
+        status('busy', { status: 'running' });
+        status('busy', { status: 'idle', failure: { at: 1, kind: 'overload' }, limit: { kind: 'overload' } });
+        await soundsSettled();
+
+        expect(stage.shown.map(({ title, options }) => [title, options?.body])).toEqual([
+            ['failed', 'Stopped with an error'],
+            ['busy', 'Stopped, the model is overloaded']
+        ]);
+    } finally {
+        stage.stop();
+    }
+});
+
 test('an event that is off raises nothing: a turn that stops, a wait and an alert', async () => {
     const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
     const endpointId = currentEndpointId();

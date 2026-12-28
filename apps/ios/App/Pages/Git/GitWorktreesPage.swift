@@ -234,7 +234,7 @@ struct GitWorktreeOutcomeSection: View {
                 }
                 if code == .mergeWouldOverwrite {
                     Text(
-                        "Stash and retry moves your own changes in the target checkout into a stash named \"\(GitWorktreeText.stashMessage(request.worktree.branch))\" and runs the merge again."
+                        "Stash and retry puts your changes in the target branch in a stash named \"\(GitWorktreeText.stashMessage(request.worktree.branch))\" and merges again."
                     ).font(.caption).foregroundStyle(MobileStyle.muted)
                     Button(String(localized: "Stash and retry"), lucideIcon: "archive") {
                         Task { await state.stashAndRetry(client: client, request: request) }
@@ -458,8 +458,8 @@ struct GitWorktreeStopping: Equatable {
         guard !open.isEmpty else { return nil }
         let names = WorktreeEntry.names(open)
         return open.count == 1
-            ? String(localized: "\(names) is still open in it. Ruimte stops it before removing the worktree.")
-            : String(localized: "\(names) are still open in it. Ruimte stops them before removing the worktree.")
+            ? String(localized: "\(names) is still open in it and stops first.")
+            : String(localized: "\(names) are still open in it and stop first.")
     }
 
     /// The chat a worktree was made for, else the only one that works in it.

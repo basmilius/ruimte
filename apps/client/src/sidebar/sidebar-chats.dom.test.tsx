@@ -91,6 +91,20 @@ describe('Chats in the sidebar while another project is open', () => {
         await until(() => check() === null);
     });
 
+    test('marks a chat that failed or stands on a limit instead of giving it the check of a finished one', async () => {
+        useSettings.setState({ sidebarScope: 'all-open' });
+        machine.answer('chat.list', () => ({ chats: [chatInfoOf(LOOSE.id, { failure: { at: 1, kind: 'error' } })] }));
+        await page.renderApp();
+        const mark = (name: string): Element | null => page.host.querySelector(`[data-sidebar-row$="${LOOSE.id}"] .lucide-circle-${name}`);
+        await act(async () => machine.emit('push.attention', { nodeId: LOOSE.id, issuedAt: 100, readThrough: 0 }));
+        await until(() => mark('x') !== null);
+        expect(mark('check')).toBeNull();
+
+        await act(async () => machine.emit('chat.status', { chatId: LOOSE.id, info: chatInfoOf(LOOSE.id, { limit: { kind: 'usage' } }) }));
+        await until(() => mark('pause') !== null);
+        expect([mark('x'), mark('check')]).toEqual([null, null]);
+    });
+
     test('puts a chat whose hidden sub-agent waits in "Needs you"', async () => {
         useSettings.setState({ sidebarScope: 'current', needsYouAllProjects: true });
         await page.renderApp();

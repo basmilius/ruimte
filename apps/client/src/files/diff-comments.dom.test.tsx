@@ -136,7 +136,7 @@ describe('commenting on a diff', () => {
         await act(async () => useGit.getState().setCommitFile(`checkout:${TREE}`, 'src/total.ts'));
         await until(() => panes().length > 0 && document.body.textContent?.includes('Rename this.') === false);
         await comment(2, 'total.ts:3 before the change', 'Why did this go?');
-        await until(() => document.body.textContent?.includes('2 comments in 2 files not sent yet') === true);
+        await until(() => document.body.textContent?.includes('2 unsent comments in 2 files') === true);
         await until(() => document.body.textContent?.includes('Goes to the draft in Writer') === true);
         await clickOn(buttonWithText('Add to draft'));
 

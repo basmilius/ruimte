@@ -10,7 +10,10 @@ import { storedJson } from '@/state/stored-json';
 
 export const ROUTINE_FAILURES_KEY = 'ruimte.routineFailuresSeen';
 
-type Seen = Readonly<Record<string, Readonly<Record<string, string>>>>;
+/* What was looked at on one machine; undefined for one whose list was never read here. */
+export type SeenFailures = Readonly<Record<string, string>> | undefined;
+
+type Seen = Readonly<Record<string, NonNullable<SeenFailures>>>;
 
 type RoutineName = Pick<RoutineEntry, 'projectId' | 'routine'>;
 
@@ -36,6 +39,13 @@ export function lastFailure(entry: RoutineEntry): RoutineRun | null {
     const finished = entry.runs.find((run) => run.state === 'done' || run.state === 'failed');
 
     return finished?.state === 'failed' ? finished : null;
+}
+
+/* Whether this person looked at the failure the routine stands on, or it has none. */
+export function seesFailure(entry: RoutineEntry, seen: SeenFailures): boolean {
+    const run = lastFailure(entry);
+
+    return run === null || seen === undefined || seen[keyOf(entry)] === run.runId;
 }
 
 /* Called with every list a machine answers. Only the first one counts, so old failures do not all show up at once. */
@@ -73,15 +83,11 @@ export function forgetRoutineFailures(endpointId: string): void {
 export function useUnseenFailures(endpointId: string, entries: readonly RoutineEntry[]): Array<{ entry: RoutineEntry; run: RoutineRun }> {
     const seen = useRoutineFailures((state) => state.seen[endpointId]);
 
-    if (seen === undefined) {
-        return [];
-    }
-
     return entries
         .flatMap((entry) => {
             const run = lastFailure(entry);
 
-            return run === null || seen[keyOf(entry)] === run.runId ? [] : [{ entry, run }];
+            return run === null || seesFailure(entry, seen) ? [] : [{ entry, run }];
         })
         .sort((left, right) => right.run.at - left.run.at);
 }

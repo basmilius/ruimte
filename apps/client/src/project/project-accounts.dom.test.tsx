@@ -67,7 +67,7 @@ describe('the accounts of a project', () => {
     test('is left out against a machine that keeps no accounts per project', async () => {
         machine.answersOnly(['accounts.list', 'project.open', 'project.save']);
         await open();
-        await until(() => dialogTitled('Accounts')?.textContent?.includes('Nothing to choose here') === true);
+        await until(() => dialogTitled('Accounts')?.textContent?.includes('there is nothing to choose') === true);
         expect(offerSwitch('Client')).toBeNull();
     });
 });

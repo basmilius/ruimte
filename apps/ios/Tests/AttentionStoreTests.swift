@@ -54,6 +54,49 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertGreaterThan(store.finishedAt["read-turn"] ?? 0, 500, "A wait is timed from when it began")
     }
 
+    @MainActor func testAChatsLastTurnStaysFailedUntilTheNextOneOpens() async {
+        let machine = ScriptedMachine.attention()
+        let store = AttentionStore(client: machine)
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await refresh.finish()
+        let tell = { (fields: [String: JSONValue]) in
+            let info = ChatWire.info(fields.merging(["chatId": .string("chat-1")]) { $1 })
+            machine.emit(.chatStatus, .object(["chatId": .string("chat-1"), "info": info]))
+        }
+        tell([
+            "status": .string("idle"), "failure": .object(["at": .number(70), "kind": .string("error")]),
+        ])
+        XCTAssertEqual(store.stops, ["chat-1": .failed(at: 70)])
+        tell(["status": .string("running")])
+        XCTAssertTrue(store.stops.isEmpty)
+    }
+
+    @MainActor func testOnlyASilentWarningSaysSinceWhenANodeIsSilent() async {
+        let alert = { (id: String, kind: String, node: JSONValue) -> JSONValue in
+            .object([
+                "id": .string(id), "kind": .string(kind), "nodeId": node, "pid": .null, "startTime": .null,
+                "name": .null, "since": .number(40), "value": .null,
+            ])
+        }
+        let machine = ScriptedMachine.attention()
+        let store = ProcessAlertStore(client: machine)
+        let refresh = NativeTaskDrain { store.start() }
+        await refresh.finish()
+        machine.emit(
+            .processesAlerts,
+            .object([
+                "alerts": .array([
+                    alert("a", "silent", .string("chat-1")), alert("b", "memory", .string("chat-2")),
+                    alert("c", "orphan", .null),
+                ])
+            ]))
+        XCTAssertEqual(store.nodes, ["chat-1", "chat-2"])
+        XCTAssertEqual(store.silentSince, ["chat-1": 40])
+        store.stop()
+        XCTAssertTrue(store.nodes.isEmpty)
+    }
+
     @MainActor func testAMachineThatNeverSaysWhenMarksStartLeavesEntriesUnmarked() async {
         let machine = ScriptedMachine.attention(.object(["entries": .array([entry("old", issued: 150, read: 0)])]))
         let store = AttentionStore(client: machine)

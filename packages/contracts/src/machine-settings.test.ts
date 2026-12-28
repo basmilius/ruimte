@@ -11,6 +11,7 @@ const SWITCHES = [
     'resumeAtReset',
     'visualReplies',
     'promptSuggestions',
+    'shareClaudeMemory',
     'textModel',
     'keepAwake',
     'keepAwakeOnBattery',

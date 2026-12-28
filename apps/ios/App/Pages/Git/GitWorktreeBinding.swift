@@ -152,7 +152,7 @@ struct GitWorktreeBindSheet: View {
                     }
                 } footer: {
                     Text(
-                        "Creates a checkout of this branch. Every terminal and chat you add to the group starts in it.")
+                        "Creates a worktree of this branch. New terminals and chats in the group start there.")
                 }
                 if let bound = model.group?.worktree {
                     Section {
@@ -165,7 +165,7 @@ struct GitWorktreeBindSheet: View {
                         }.disabled(model.busy)
                     } footer: {
                         Text(
-                            "Unbinding leaves the worktree as it is. New nodes in the group start in the project folder again."
+                            "The worktree stays. New nodes in the group start in the project folder again."
                         )
                     }
                 }

@@ -133,8 +133,8 @@ export async function writeJsonDocument<T>(path: string, document: T, serialize:
     return text;
 }
 
-export function tooNewMessage(noun: string, version: number, known: number): string {
-    return `This ${noun} was written by a newer Ruimte (file version ${version}, this one reads ${known}). Update Ruimte to open it.`;
+export function tooNewMessage(noun: string): string {
+    return `This ${noun} was saved by a newer Ruimte. Update Ruimte to open it.`;
 }
 
 export function documentPathInFolder(folder: string): string {
@@ -241,7 +241,7 @@ export function readSides<Shared, Private>(
         const read = await readJsonDocument(path, parse, options);
 
         if (read.kind === 'too-new') {
-            throw sided.refusal(tooNewMessage(sided.noun, read.version, sided.version));
+            throw sided.refusal(tooNewMessage(sided.noun));
         }
 
         if (read.kind === 'corrupt') {

@@ -91,7 +91,7 @@ export async function setProjectAccounts(store: Pick<ProjectStore, 'mutate'>, pa
 
     return store.mutate(projectId, (content) => {
         if (seen !== undefined && !sameChoice(content.accounts?.[kind], seen)) {
-            throw new ProjectError('rev-conflict', 'The accounts of this project changed since they were read; read them again');
+            throw new ProjectError('rev-conflict', 'The accounts of this project changed. Open them again');
         }
 
         const { [kind]: _before, ...others } = content.accounts ?? {};

@@ -48,6 +48,10 @@ export function showRoutine(routine: RoutineRef | null, runId: string | null = n
     useRoutinesStage.setState({ open: true, routine, runId });
 }
 
+export function showRoutineRun({ projectId, routineId, runId }: RoutineRef & { runId: string }): void {
+    showRoutine({ projectId, routineId }, runId);
+}
+
 export function stepWeek(delta: number): void {
     useRoutinesStage.setState((state) => ({ week: delta === 0 ? 0 : state.week + delta }));
 }

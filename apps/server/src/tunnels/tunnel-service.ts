@@ -165,7 +165,7 @@ function passing(e: unknown): boolean {
     return e instanceof CloudflareError && (e.code === 'unreachable' || e.code === 'rate-limited' || (e.status !== null && e.status >= 500));
 }
 
-const NOT_SERVED = 'Cloudflare does not serve it as Ruimte wrote it. Try again to put its rule back.';
+const NOT_SERVED = 'This hostname changed in Cloudflare. Try again to restore it.';
 
 function noRecordYet(hostname: string): string {
     return `Ruimte has not made the DNS record of ${hostname} yet. Try again.`;
@@ -343,7 +343,7 @@ export class TunnelService {
             return null;
         }
 
-        return this.listenerFailure ?? 'The MCP listener is not running. Try again to start it.';
+        return this.listenerFailure ?? 'The MCP is not running. Try again to start it.';
     }
 
     /*
@@ -360,9 +360,9 @@ export class TunnelService {
         try {
             const port = await this.ports.setListener(true);
 
-            this.listenerFailure = port === null ? 'The MCP listener did not start. Try again.' : null;
+            this.listenerFailure = port === null ? 'The MCP did not start. Try again.' : null;
         } catch (e) {
-            this.listenerFailure = `The MCP listener did not start. ${this.plain(e, 'Its port may be in use.')}`;
+            this.listenerFailure = `The MCP did not start. ${this.plain(e, 'Its port may be in use.')}`;
         }
 
         if (this.listenerFailure !== null) {
@@ -731,7 +731,7 @@ export class TunnelService {
         if (api === null || found === undefined) {
             await this.stopChild();
             this.forget();
-            this.failure = `Ruimte forgot ${tunnel.name}, but its hostnames and DNS records stay in Cloudflare.`;
+            this.failure = `${tunnel.name} is unlinked, but its hostnames and DNS records are still in Cloudflare.`;
 
             return;
         }
@@ -757,10 +757,7 @@ export class TunnelService {
         ) {
             const left = this.stored.rows.map((row) => row.hostname).join(', ');
 
-            this.refuse(
-                'unlink-incomplete',
-                `Another change to ${tunnel.name} put back the rules of ${left}, so Ruimte has not finished unlinking it. Try again to take them off and finish.`
-            );
+            this.refuse('unlink-incomplete', `Another change to ${tunnel.name} brought back ${left}, so it is not unlinked yet. Try again to finish.`);
         }
 
         this.forget();
@@ -794,7 +791,7 @@ export class TunnelService {
             }
 
             if (input.origin !== undefined) {
-                throw new TunnelConfigError('mcp-fixed', 'The MCP always points at Ruimte itself');
+                throw new TunnelConfigError('mcp-fixed', 'You cannot change where the MCP points');
             }
 
             return { zone, hostname, port: null, origin: undefined };
@@ -956,7 +953,7 @@ export class TunnelService {
     /* Refuses a change `update` cannot make to this row, before Cloudflare is asked anything. */
     private updatable(row: StoredRow, change: UpdateInput): void {
         if ((change.port !== undefined || change.origin !== undefined) && row.kind === 'mcp') {
-            throw new TunnelConfigError('mcp-fixed', 'The MCP always points at Ruimte itself');
+            throw new TunnelConfigError('mcp-fixed', 'You cannot change where the MCP points');
         }
 
         normalizedOrigin(change.origin);
@@ -1067,7 +1064,7 @@ export class TunnelService {
 
         this.refuse(
             'hostname-unheld',
-            `Another change to ${tunnelName} kept taking away the rule that holds ${hostname}, so Ruimte made no DNS record for it and left it off. Try again, then turn it on.`
+            `Another change to ${tunnelName} kept removing ${hostname}, so it is off and has no DNS record. Try again, then turn it on.`
         );
     }
 
@@ -1077,10 +1074,7 @@ export class TunnelService {
             return;
         }
 
-        this.refuse(
-            'hostname-unsettled',
-            `Another change to ${tunnelName} kept changing the hostnames Ruimte wrote, so ${hostname} may not be as you set it. Try again.`
-        );
+        this.refuse('hostname-unsettled', `Another change to ${tunnelName} kept changing the hostnames, so ${hostname} may not be as you set it. Try again.`);
     }
 
     /* Throws a refusal the screen keeps saying after the request. */
@@ -1199,7 +1193,7 @@ export class TunnelService {
 
         this.refuse(
             'remove-incomplete',
-            `Another change to ${this.stored.tunnel?.name ?? 'the tunnel'} kept putting back the rule of ${hostnames}, so Ruimte has not finished removing ${hostnames}. Try again to finish.`
+            `Another change to ${this.stored.tunnel?.name ?? 'the tunnel'} kept bringing back ${hostnames}. Try again to finish removing.`
         );
     }
 
@@ -1381,7 +1375,7 @@ export class TunnelService {
 
         throw new TunnelConfigError(
             'tunnel-gone',
-            `The tunnel ${tunnel.name} is gone from the Cloudflare account ${tunnel.account.name}, so Ruimte forgot it and its hostnames. Their DNS records are still in Cloudflare. Delete them there if you no longer need them.`
+            `The tunnel ${tunnel.name} is gone from the Cloudflare account ${tunnel.account.name}, so Ruimte no longer uses it. Its DNS records are still in Cloudflare. Delete them there if you no longer need them.`
         );
     }
 
@@ -1485,7 +1479,7 @@ export class TunnelService {
             fail(
                 new TunnelConfigError(
                     'hostname-unheld',
-                    `Another change to ${tunnel.name} kept taking away the 404 that holds ${hostnames}, so Ruimte has not made the DNS record yet. Try again.`
+                    `Another change to ${tunnel.name} kept removing ${hostnames}, so the DNS record is not made yet. Try again.`
                 )
             );
 
@@ -1516,7 +1510,7 @@ export class TunnelService {
         }
 
         this.unrecorded.add(row.id);
-        this.reasons.set(row.id, this.plain(e, `Making the DNS record of ${row.hostname} did not work`));
+        this.reasons.set(row.id, this.plain(e, `Could not make the DNS record of ${row.hostname}`));
 
         // Its rule may still serve until the 404 lands.
         if (!this.serving.has(row.id)) {
@@ -1622,7 +1616,7 @@ export class TunnelService {
         try {
             held = await this.syncIngress(rows, gone, landing);
         } catch (e) {
-            this.noteFailure(e, 'Saving the hostnames did not work');
+            this.noteFailure(e, 'Could not save the hostnames');
 
             if (landing.sent) {
                 landing.ruled = await this.settle(rows, gone).catch(() => null);
@@ -1668,7 +1662,7 @@ export class TunnelService {
         try {
             await this.settle(attempted, gone);
         } catch (e) {
-            this.noteFailure(e, 'Reading the hostnames back did not work');
+            this.noteFailure(e, 'Could not read the hostnames');
 
             throw e;
         }
@@ -1757,7 +1751,7 @@ export class TunnelService {
         try {
             record = await this.routeHostname(api, row, tunnelId, lookup);
         } catch (e) {
-            this.noteFailure(e, `Making the DNS record of ${row.hostname} did not work`);
+            this.noteFailure(e, `Could not make the DNS record of ${row.hostname}`);
 
             throw e;
         }
@@ -1805,7 +1799,7 @@ export class TunnelService {
         } finally {
             // A child that would not stop was said already, and waiting on it again would hold up every job.
             if (!this.isLive() && this.child !== null && !this.child.stopping) {
-                await this.stopChild().catch((e: unknown) => this.noteFailure(e, 'Stopping cloudflared did not work'));
+                await this.stopChild().catch((e: unknown) => this.noteFailure(e, 'Could not stop cloudflared'));
             }
         }
     }

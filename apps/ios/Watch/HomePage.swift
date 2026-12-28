@@ -224,7 +224,9 @@ private struct AgentsPage: View {
             if !ended {
                 Spinner(size: 14, label: String(localized: "Working")).foregroundStyle(WatchStyle.running)
             } else if agent.failed == true {
-                RowDot(color: WatchStyle.error)
+                Image(systemName: "xmark.circle").foregroundStyle(WatchStyle.error).accessibilityHidden(true)
+            } else if agent.paused == true {
+                Image(systemName: "pause.circle").foregroundStyle(WatchStyle.muted).accessibilityHidden(true)
             } else if agent.unseen == true {
                 RowDot(color: WatchStyle.accent).accessibilityLabel(Text("Unread"))
             }
@@ -233,6 +235,10 @@ private struct AgentsPage: View {
 
     private func line(_ agent: WatchAgent) -> String {
         if agent.failed == true { return String(localized: "Stopped with an error") }
+        if agent.paused == true {
+            return agent.resumesAt.map { String(localized: "Paused until \($0.formatted(.dateTime.hour().minute()))") }
+                ?? String(localized: "Paused")
+        }
         guard let since = agent.since else { return agent.project }
         return "\(agent.project) · \(ended ? WatchAge.ago(since, now: now) : WatchAge.short(since, now: now))"
     }

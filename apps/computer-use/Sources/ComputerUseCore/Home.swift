@@ -27,6 +27,11 @@ public struct Home: Sendable, Equatable {
         directory + "/overlay.json"
     }
 
+    /// Where the windows on the agents' screen stood before.
+    public var movedWindowsPath: String {
+        directory + "/moved-windows.json"
+    }
+
     public var screenshotDirectory: String {
         directory + "/screenshots"
     }

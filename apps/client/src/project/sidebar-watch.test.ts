@@ -116,6 +116,30 @@ describe('background sidebar updates', () => {
         expect(watcher.getSnapshot().statuses['terminal:terminal']).toBe('idle');
     });
 
+    test('keeps what a chat stopped on from the list and from events, and tells nobody of an equal one', async () => {
+        const transport = new FakeTransport();
+        const paused = { usage: USAGE, status: 'idle', limit: { kind: 'usage', resetsAt: 50 }, resumeAt: 60 };
+        transport.answer = (type) =>
+            type === 'chat.list'
+                ? { chats: [{ chatId: 'failed', usage: USAGE, status: 'idle', failure: { at: 1, kind: 'error' } }] }
+                : type === 'session.list'
+                  ? { sessions: [] }
+                  : { projects: [] };
+        const watcher = watch(transport);
+        await settleAll();
+        expect(watcher.getSnapshot().stops).toEqual({ 'chat:failed': { state: 'failed', kind: 'error', at: 1 } });
+
+        let told = 0;
+        watcher.subscribe(() => told++);
+        transport.emit('chat.status', { chatId: 'paused', info: paused });
+        transport.emit('chat.status', { chatId: 'paused', info: structuredClone(paused) });
+        expect(told).toBe(1);
+        expect(watcher.getSnapshot().stops['chat:paused']).toEqual({ state: 'paused', limit: { kind: 'usage', resetsAt: 50 }, resumeAt: 60 });
+
+        transport.emit('chat.status', { chatId: 'failed', info: { usage: USAGE, status: 'running' } });
+        expect(watcher.getSnapshot().stops['chat:failed']).toBeUndefined();
+    });
+
     test('asks for the chats without their command lists, and reads a full answer of an older machine all the same', async () => {
         const transport = new FakeTransport();
         transport.answer = (type) =>

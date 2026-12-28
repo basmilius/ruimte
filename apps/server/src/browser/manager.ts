@@ -20,6 +20,7 @@ import { bestEffort } from '../best-effort.ts';
 import { LiveSinks, type LiveEvent, type LiveSink } from '../client-sinks.ts';
 import { FrameFanout, streamKeyOf } from '../streams/frame-fanout.ts';
 import type { LiveFrameSource, LiveStreamHub } from '../streams/live-stream.ts';
+import { keyEventOf } from './key-event.ts';
 import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from './page-console.ts';
 
 interface HistoryEntry {
@@ -398,13 +399,7 @@ class BrowserSession implements LiveFrameSource {
             });
             return;
         }
-        await this.enqueueCdp('Input.dispatchKeyEvent', {
-            type: input.phase === 'down' ? 'keyDown' : 'keyUp',
-            key: input.key,
-            code: input.code,
-            text: input.phase === 'down' ? input.text : undefined,
-            modifiers: input.modifiers ?? 0
-        });
+        await this.enqueueCdp('Input.dispatchKeyEvent', keyEventOf(input));
     }
 
     async start(publish: PublishFrame): Promise<void> {

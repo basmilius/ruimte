@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { protocolGate, withProtocol } from './protocol';
 
-const OLDER = 'This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.';
-const NEWER = 'This machine runs a newer Ruimte than this app. Update this app.';
+const OLDER = 'This machine runs an older Ruimte. Update it there, or restart it if it is already updated.';
+const NEWER = 'This machine runs a newer Ruimte. Update this app.';
 
 function gateWith(client = 2) {
     const log: string[] = [];

@@ -248,10 +248,7 @@ export class ComputerHelper {
             const code = parsed.data.code ?? legacyHelperCode(message);
             // The helper serves one home at a time and checks the secret of its own before anything else.
             if (code === HOME_REFUSED) {
-                throw new HelperFailure(
-                    'helper-busy',
-                    'Ruimte Computer Use is running for another Ruimte on this Mac; it has to quit before this machine can use it'
-                );
+                throw new HelperFailure('helper-busy', 'Another Ruimte on this Mac is using Ruimte Computer Use. Quit that one first');
             }
             throw new HelperFailure('helper-error', message, code);
         }
@@ -264,7 +261,7 @@ export class ComputerHelper {
 
     private async deliver(request: HelperRequest, start: boolean, canSend?: () => void): Promise<unknown> {
         if (this.appPath === null) {
-            throw new HelperFailure('unavailable', 'This machine has no Ruimte Computer Use: it comes with Ruimte for macOS');
+            throw new HelperFailure('unavailable', 'Computer use needs Ruimte for macOS on this machine');
         }
         const secret = await this.secret();
         if (secret === null) {

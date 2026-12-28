@@ -55,4 +55,14 @@ describe('the pins of the projects', () => {
         const proposals = cleanupProposals([artifactOf('build', 10)], pinned);
         expect(proposals[0]!.versions.map((version) => version.number)).toEqual([1]);
     });
+
+    test('come from an artifact view as well', () => {
+        const index = emptyIndex();
+        const view = (id: string, artifact: { id: string; version?: string }): ProjectView => ({ kind: 'artifact', id, name: 'Nightly', node: { artifact } });
+        index.set('project-1', '/work/one', {
+            views: [view('a', { id: 'art-00000001', version: 'ver-00000002' }), view('b', { id: 'art-00000001' })]
+        });
+
+        expect([...pinnedVersionsOf(index.pinnedArtifactVersions())]).toEqual([pinKey('art-00000001', 'ver-00000002')]);
+    });
 });

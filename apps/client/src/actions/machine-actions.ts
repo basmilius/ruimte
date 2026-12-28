@@ -250,9 +250,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
             await askOn(endpointId, (link) => link.request('auth.revoke', { id: sessionId }));
             return { output: { endpointId, sessionId } };
         },
-        'computer.control': async ({ endpointId, action }) => {
-            machine.adoptComputer(endpointId, await askOn(endpointId, (link) => link.request('computer.control', { action })));
-            return { output: { endpointId, action } };
+        'computer.control': async ({ endpointId, ...press }) => {
+            machine.adoptComputer(endpointId, await askOn(endpointId, (link) => link.request('computer.control', press)));
+            return { output: { endpointId, ...press } };
         },
         'device.control': async ({ endpointId, ...device }) => {
             machine.adoptDevice(endpointId, await askOn(endpointId, (link) => link.request('device.control', device)));

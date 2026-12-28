@@ -18,7 +18,7 @@ describe('searching the settings', () => {
 
     test('a row is found by its label and by its description', () => {
         expect(searchSettings('wrap long').map((result) => result.id)).toEqual(['editor.general.display.wrap']);
-        expect(searchSettings('pinned tab').map((result) => result.id)).toContain('files.files.openFiles');
+        expect(searchSettings('oldest tab').map((result) => result.id)).toContain('files.files.openFiles');
     });
 
     test('every word must match, in any case and order', () => {

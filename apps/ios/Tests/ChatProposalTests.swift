@@ -404,6 +404,41 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(answers.cards, [again])
         XCTAssertTrue(answers.errors.isEmpty, "what was kept for the old card goes with it")
     }
+
+    func testAnAppAnAgentWantsIsAnsweredForThisTimeForGoodOrNotAtAll() async throws {
+        func approval(_ id: String, node: String) -> JSONValue {
+            .object([
+                "requestId": .string(id), "nodeId": .string(node), "surface": .string("chat"),
+                "nodeTitle": .string("Bugs"), "projectId": .string("p"), "projectName": .string("Ruimte"),
+                "app": .object(["name": .string("Mail"), "bundleId": .string("com.apple.mail")]),
+                "command": .string("state"), "createdAt": .number(1), "expiresAt": .number(600),
+            ])
+        }
+        let machine = ProposalMachine(answering: [.computerApprovals, .computerAnswer])
+        machine.lists[.computerApprovals] = .object([
+            "approvals": .array([
+                approval("a1", node: "chat"), approval("a2", node: "chat"), approval("a3", node: "chat"),
+                approval("a4", node: "terminal"), .object(["requestId": .string("broken")]),
+            ])
+        ])
+        machine.replies[.computerAnswer] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let read = await waitUntil(timeout: .seconds(1)) { !store.apps.isEmpty }
+        XCTAssertTrue(read, "The app cards reach the store")
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["computer:a1", "computer:a2", "computer:a3"])
+        XCTAssertEqual(store.waiting.count, 4, "the card of a terminal waits in the Inbox")
+
+        for (card, answer) in zip(cards, [ChatProposalAnswer.confirm, .always, .decline]) {
+            await store.proposalAnswers.answer(card, answer, client: machine)
+        }
+        XCTAssertEqual(
+            machine.sent.filter { $0.0 == .computerAnswer }.map { $0.1["choice"]?.stringValue },
+            ["once", "always", "deny"])
+        XCTAssertTrue(store.cards(for: "chat").isEmpty)
+    }
 }
 
 @MainActor private final class ProposalMachine: MachineRequesting, MachineFeatures {

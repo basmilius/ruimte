@@ -1,8 +1,9 @@
 import { containerIds, groupFrame, groupsGrownAround, spellsOutMembers, withMemberIds, type ProjectCanvasLine } from '@ruimte/contracts';
 import { parentGroupOf } from '@/canvas-model/editable-gaps';
 import { snapLine } from '@/canvas-model/line-geometry';
-import { snapToGrid, unionOf, type Point } from '@/canvas-model/math';
+import { snapToGrid, unionOf, type Point, type Rect } from '@/canvas-model/math';
 import type { CanvasNode, CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import {
     boundsOfElement,
     carriedByGroups,
@@ -28,6 +29,10 @@ function withMembersAs(now: CanvasNode, was: CanvasNode): CanvasNode {
         ...(was.memberIds === undefined ? {} : { memberIds: was.memberIds }),
         ...(was.membersListed === undefined ? {} : { membersListed: was.membersListed })
     };
+}
+
+function sameRect(first: Rect, second: Rect): boolean {
+    return first.x === second.x && first.y === second.y && first.w === second.w && first.h === second.h;
 }
 
 type Placed = Pick<CanvasState, 'nodes' | 'texts' | 'lines'>;
@@ -246,44 +251,55 @@ export function createCanvasGestureSlice(
             set({ ...placed, moveUnderWay: null, past: [...s.past.slice(0, at), ...since], ...(since.length === 0 ? { future: move.future } : {}) });
         },
         resizeNode(id, rect) {
-            const { nodes, locks } = get();
-            if (locks.resize || !nodes[id]) {
-                return;
-            }
-            set({ nodes: { ...nodes, [id]: { ...nodes[id], ...rect } } });
+            get().resizeNodes({ [id]: rect });
         },
         resizeNodes(rects) {
-            const { nodes, locks } = get();
-            if (locks.resize) {
+            const s = get();
+            const changes = Object.entries(rects).filter(([id, rect]) => s.nodes[id] !== undefined && !sameRect(s.nodes[id], rect));
+            if (s.locks.resize || changes.length === 0) {
                 return;
             }
-            const resized = Object.entries(rects).flatMap(([id, rect]) => (nodes[id] === undefined ? [] : [[id, { ...nodes[id], ...rect }] as const]));
-            set({ nodes: { ...nodes, ...Object.fromEntries(resized) } });
+            const resized = (nodes: CanvasState['nodes']): CanvasState['nodes'] => ({
+                ...nodes,
+                ...Object.fromEntries(changes.map(([id, rect]) => [id, { ...nodes[id]!, ...rect }]))
+            });
+            const homes = s.resizeHomes;
+            if (homes === null || !changes.some(([id]) => homes.ids.includes(id))) {
+                set(withoutStep(s, { nodes: resized(s.nodes) }));
+                return;
+            }
+            if (homes.started) {
+                set({ nodes: resized(s.nodes) });
+                return;
+            }
+            // What a group holds is written out before its frame changes, or it would follow the frame.
+            const group = s.resizing === null ? undefined : s.nodes[s.resizing];
+            const nodes =
+                group?.kind === 'group' && !spellsOutMembers(group)
+                    ? { ...s.nodes, [group.id]: withMemberIds(group, membersOf(group, s.nodes, s.texts, s.lines)) }
+                    : s.nodes;
+            set({ nodes: resized(nodes), resizeHomes: { ...homes, started: true }, ...remember(s) });
         },
         setResizing(id, also = []) {
             set((s) => {
                 if (id === null) {
-                    if (s.resizing === null) {
+                    if (s.resizing === null || s.resizeHomes?.started !== true) {
                         return { resizing: null, resizeHomes: null };
                     }
-                    const grown = s.resizeHomes === null ? s.nodes : grownAround(s, [...s.resizeHomes.ids], s.resizeHomes.containers);
+                    const grown = grownAround(s, [...s.resizeHomes.ids], s.resizeHomes.containers);
                     return { resizing: null, resizeHomes: null, nodes: withoutMembersOutside({ ...s, nodes: grown }, s.resizing) };
                 }
                 if (s.resizing !== null || s.nodes[id] === undefined) {
                     return { resizing: id };
                 }
-                // The handle goes down before the first resize, so this is where the old size is remembered, and what a group holds before it is resized.
-                const group = s.nodes[id];
-                const members = group.kind === 'group' && !spellsOutMembers(group) ? membersOf(group, s.nodes, s.texts, s.lines) : null;
                 return {
                     resizing: id,
                     // Which group each node is in is read now: a frame that reads positions may no longer hold a node that grew.
                     resizeHomes: {
                         ids: [id, ...also],
-                        containers: containerIds(Object.values(s.nodes), [...Object.values(s.nodes), ...Object.values(s.texts)])
-                    },
-                    ...(members === null ? {} : { nodes: { ...s.nodes, [id]: withMemberIds(group, members) } }),
-                    ...remember(s)
+                        containers: containerIds(Object.values(s.nodes), [...Object.values(s.nodes), ...Object.values(s.texts)]),
+                        started: false
+                    }
                 };
             });
         },

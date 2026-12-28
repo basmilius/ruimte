@@ -45,7 +45,7 @@ describe('forking a chat that runs on another machine', () => {
     test('Fork here asks that machine for the transcript and seeds a chat node on this machine with it', async () => {
         await until(() => dialogButton('Fork')?.hasAttribute('disabled') === false);
         expect(forkDialog.get()).toEqual({ chatId: LEAD.id, turnId: 'turn-1', machine: OTHER_MACHINE });
-        expect(dialog()?.textContent).toContain('A new chat node here starts from a transcript of this one');
+        expect(dialog()?.textContent).toContain('A new chat here gets a transcript of this one');
         expect(dialog()?.textContent).not.toContain('git worktree');
         expect(fork.here.requests('chat.forkInfo')).toEqual([]);
         await clickOn(dialogButton('Fork'));

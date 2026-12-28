@@ -121,14 +121,13 @@ export const COLLAPSED_NODE_PX = GROUP_HEADER_PX + 1;
 
 export type Locks = ViewLocks;
 
-/* What undo and redo restore: the placement of everything, never the camera or the selection. */
+/* What undo and redo restore: what stands on the canvas and where, never the camera, the selection or the saved layouts, which no step changes. */
 export interface Snapshot {
     nodes: Record<string, CanvasNode>;
     order: string[];
     texts: Record<string, TextElement>;
     lines: Record<string, ProjectCanvasLine>;
     edges: Edge[];
-    layouts: ProjectLayout[];
     /* Tells the step from every other one: another writer's change replaces the step's object and keeps this. */
     mark: object;
     /*
@@ -375,14 +374,13 @@ export function nextId(prefix: string): string {
     return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function snapshotOf(s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines'>): Snapshot {
+export function snapshotOf(s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'lines'>): Snapshot {
     return {
         nodes: s.nodes,
         order: s.order,
         texts: s.texts,
         lines: s.lines,
         edges: s.edges,
-        layouts: s.layouts,
         mark: {}
     };
 }
@@ -390,7 +388,7 @@ export function snapshotOf(s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'e
 /*
  * Takes another writer's additions and deletions into one step of the history, so an undo neither
  * brings back what they deleted nor takes away what they added. The fields of what the step already
- * holds stay as they are: an undo still puts a person's own move back. `patch` names only what is new
+ * holds are for `writePatcher`, which runs before this. `patch` names only what is new
  * to this editor, since a node that is merely changed there may be one the step is from before; only
  * what `groups` (the groups as the other writer left them) put the new things in is taken over.
  */
@@ -452,7 +450,7 @@ export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
  * the canvas as the move left it and an edit made while the move is on its way to the file stands above it.
  */
 export function crossMoveHistory(
-    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future' | 'moveUnderWay'>,
+    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'lines' | 'past' | 'future' | 'moveUnderWay'>,
     id: string,
     step: 'made' | 'landed' | 'undone' | 'redone' | 'dropped'
 ): Pick<CanvasState, 'past' | 'future' | 'moveUnderWay'> {

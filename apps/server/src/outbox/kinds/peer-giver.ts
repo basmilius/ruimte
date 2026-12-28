@@ -34,7 +34,7 @@ export const connectPeerKind = defineOutboxKind(ConnectPeerSchema, { outlivesTar
 /* Waits for the link and a place there and never fails the task; an ended node drops it. */
 export const startRemoteAgentKind = defineOutboxKind(StartRemoteAgentSchema, {
     owedTo: (payload) => payload.machineId,
-    parked: { text: (entry, title, reason) => `The machine could not start the agent in ${title} (${entry.target}) on another machine: ${reason}` }
+    parked: { text: (_entry, title, reason) => `Could not start the agent in ${title} on another machine: ${reason}` }
 });
 
 /* Owed because the node or the task is gone, so it outlives any node. */
@@ -43,6 +43,6 @@ export const stopRemoteAgentKind = defineOutboxKind(StopRemoteAgentSchema, { out
 export const takeRemoteResultKind = defineOutboxKind(TakeRemoteResultSchema, {
     owedTo: (payload) => payload.machineId,
     parked: {
-        text: (entry, title, reason) => `The machine could not take in the result of the agent in ${title} (${entry.target}) from another machine: ${reason}`
+        text: (_entry, title, reason) => `Could not get the result of ${title} from another machine: ${reason}`
     }
 });

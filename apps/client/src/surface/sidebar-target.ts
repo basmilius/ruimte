@@ -1,5 +1,11 @@
 import type { SubagentStep } from '@adecore/agents-react/chat';
 
+export interface RoutineRunRef {
+    projectId: string;
+    routineId: string;
+    runId: string;
+}
+
 export interface SidebarTarget {
     endpointId: string;
     projectId: string;
@@ -7,6 +13,8 @@ export interface SidebarTarget {
     nodeId?: string;
     /* The sub-agent of the chat in `viewId` whose conversation opens. */
     subagent?: SubagentStep;
+    /* A run of a routine, which opens in Routines instead of a view. */
+    run?: RoutineRunRef;
 }
 
 interface SidebarNavigation {

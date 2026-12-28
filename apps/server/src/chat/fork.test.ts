@@ -240,6 +240,17 @@ describe('forking a Claude chat', () => {
         expect(daemon.chats.get('chat-lead')!.info.background).toHaveLength(1);
     });
 
+    test('a fork of a chat whose last turn failed starts without that failure, which stays with the original', async () => {
+        const { turns } = await fourTurns();
+        daemon.chats.get('chat-lead')!.thread.patchInfo({ failure: { at: 1, kind: 'error' } });
+
+        const { nodeId } = await forkLead(daemon, { turnId: turns[3]!.id });
+        await daemon.chats.create({ chatId: nodeId });
+
+        expect(daemon.chats.get(nodeId)!.info.failure).toBeUndefined();
+        expect(daemon.chats.get('chat-lead')!.info.failure).toEqual({ at: 1, kind: 'error' });
+    });
+
     test('a fork deleted unused takes its record and transcript copy along, loaded or not, and one written in keeps its record', async () => {
         const { turns } = await fourTurns();
         const forkAt = async (turnId: string): Promise<{ nodeId: string; copy: string }> => {

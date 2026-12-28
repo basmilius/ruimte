@@ -256,7 +256,7 @@ describe('a chat that opens in a new worktree', () => {
         expect(entries).toEqual([]);
         expect(runs).toEqual([]);
         expect(manager.core.get('chat-1')?.isRelocating).toBe(false);
-        expect(notes()).toContain('The launch chosen to prepare this worktree did not start: git was killed');
+        expect(notes()).toContain('The task that prepares this worktree did not start: git was killed');
     });
 
     test('a message a person sends meanwhile waits too', async () => {
@@ -488,7 +488,7 @@ describe('a chat that starts at once', () => {
         await open('chat-1');
         await Promise.all(working);
 
-        expect(notes()).toContainEqual(expect.stringContaining('is gone, so none runs from now on'));
+        expect(notes()).toContainEqual(expect.stringContaining('no longer exists'));
         expect(store.choiceOf('p1')).toBeNull();
     });
 

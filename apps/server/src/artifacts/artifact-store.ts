@@ -119,7 +119,7 @@ export function versionTooLarge(): ArtifactError {
 /* What a failure during a save says; a full disk is its own refusal, and a message never names a file. */
 function saveFailure(e: unknown): unknown {
     if (isDiskFull(e)) {
-        return new ArtifactError('disk-full', 'The disk is full; the version was not saved and older versions are untouched');
+        return new ArtifactError('disk-full', 'The disk is full, so this version is not saved. Older versions are still there');
     }
     return e;
 }
@@ -259,7 +259,7 @@ export class ArtifactStore {
     async ensureRoom(bytes: number): Promise<void> {
         const volume = await this.fs.volume(this.root);
         if (volume !== null && volume.free < bytes + DISK_MARGIN_BYTES) {
-            throw new ArtifactError('disk-full', 'The disk is too full to save this; older versions are untouched');
+            throw new ArtifactError('disk-full', 'The disk is too full to save this. Older versions are still there');
         }
     }
 

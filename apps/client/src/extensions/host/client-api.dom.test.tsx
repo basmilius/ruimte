@@ -1751,7 +1751,7 @@ describe('a render to PDF', () => {
         const { api } = loaded({ 'files.read': 'Reads notes' });
 
         expect(await settled(() => api.host.render({ file: 'plan.md' }, { format: 'pdf' }))).toMatchObject({ ok: true });
-        expect(useToasts.getState().toasts.map((toast) => toast.title)).toContain('Probe exports plan.md as it is saved, without the changes not saved yet');
+        expect(useToasts.getState().toasts.map((toast) => toast.title)).toContain('Probe exports the saved version of plan.md, without your unsaved changes');
     });
 
     test('fails with outside-project for a picture outside the project, and prints nothing', async () => {

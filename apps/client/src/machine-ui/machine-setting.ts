@@ -14,6 +14,7 @@ export interface MachineSettingPatch extends Partial<Record<MachineSwitch, boole
     readonly lanDoor?: boolean;
     readonly streamingAllowed?: boolean;
     readonly steerMessages?: boolean;
+    readonly shareClaudeMemory?: boolean;
     readonly worktreeRoot?: string;
     readonly terminalShell?: TerminalShell;
     readonly usageStats?: boolean;

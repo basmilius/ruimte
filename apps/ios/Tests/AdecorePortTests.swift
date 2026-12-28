@@ -206,6 +206,8 @@ extension AdecorePortTests {
         case .visual: "visual"
         case .liveThought: "liveThought"
         case .output: "output"
+        case .todos: "todos"
+        case .computer: "computer"
         }
     }
 
@@ -219,6 +221,21 @@ extension AdecorePortTests {
         let children = lines(value["children"]).joined(separator: ",")
         let nested = (value["nested"]?.arrayValue ?? []).map(branchShape).joined(separator: ",")
         return "\(value.text("id"))[\(children)][\(nested)]"
+    }
+
+    @MainActor func testALongToDoListShortensAroundTheStepTheAgentIsOn() throws {
+        for entry in try cases("ports-chat", "shortTodos") {
+            let states = lines(entry["states"])
+            let todos = states.enumerated().map { index, state in
+                ChatTodo(text: "\(index)", state: state == "done" ? .done : state == "active" ? .active : .open)
+            }
+            let short = ChatTodoList(id: "list", todos: todos, running: true).short
+            let expected = entry["short"]
+            XCTAssertEqual(short?.done, expected?["done"]?.numberValue.map { Int($0) }, "\(states)")
+            XCTAssertEqual(short?.more, expected?["more"]?.numberValue.map { Int($0) }, "\(states)")
+            XCTAssertEqual(
+                short?.shown.map(\.text), expected?["shown"]?.arrayValue?.compactMap(\.stringValue), "\(states)")
+        }
     }
 
     @MainActor func testTheThreadIsDrawnAsRowsTheWayTheDesktopDrawsIt() throws {
@@ -256,6 +273,12 @@ extension AdecorePortTests {
                 case "changed-files":
                     let tools = entry.items.dropFirst().map(\.id)
                     if tools != lines(row["tools"]) { mismatches.append("\(name) \(entry.id): edits \(tools)") }
+                case "todos":
+                    let todos = (entry.todos?.todos ?? []).map { "\($0.state) \($0.text)" }
+                    let opens = entry.todos.map { !$0.closes }
+                    if todos != lines(row["todos"]) || opens != row["expanded"]?.boolValue {
+                        mismatches.append("\(name) \(entry.id): \(todos), open \(String(describing: opens))")
+                    }
                 case "turn-fold":
                     guard case .turn(let turn)? = entry.items.first?.item else {
                         mismatches.append("\(name) \(entry.id): the fold holds no turn first")

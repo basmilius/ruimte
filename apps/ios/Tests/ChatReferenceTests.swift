@@ -158,6 +158,66 @@ import XCTest
         await model.composition.flush()
     }
 
+    private func artifacts() throws -> [ArtifactSummary] {
+        try [OutputWire.summary("a1", title: "Weekly report"), OutputWire.summary("a2", title: "Screens")].map {
+            try $0.decoded(as: ArtifactSummary.self)
+        }
+    }
+
+    func testOutputIsOfferedUnderItsOwnHeadingAndSentAtItsLatestVersion() async throws {
+        let output = ChatReferables.output(try artifacts())
+        let version = try artifacts()[0].latest.versionId
+        let items =
+            output + [
+                ChatReferable(id: "sketch", name: "Sketch", kind: "drawing", group: .views),
+                ChatReferable(
+                    id: "far", name: "Far", kind: "drawing", group: .views,
+                    section: ChatReferenceSection(id: "other", name: "Other")),
+            ]
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "", exclude: []).map(\.name),
+            ["Sketch", "Weekly report", "Screens", "Far"])
+        XCTAssertTrue(ChatReferables.suggestions(output, chatsOnly: true, query: "", exclude: []).isEmpty)
+
+        let client = ScriptedMachine()
+        let model = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
+        model.connected = true
+        model.referenceSource = ChatReferenceSource(items: { items }, viewReferences: { true })
+        await model.search("#", query: "week")
+        let suggestion = try XCTUnwrap(model.suggestions.first)
+        XCTAssertEqual(ChatPickerGroup.groups(model.suggestions).map(\.title), ["Output"])
+        XCTAssertEqual(suggestion.icon, "package")
+        model.chooseSuggestion(suggestion)
+        XCTAssertEqual(model.composition.tokens.map(\.value), ["artifact:a1:\(version)"])
+        await model.send()
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
+        XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), "#Weekly report")
+        XCTAssertEqual(payload.list("references"), [.string("artifact:a1:\(version)")])
+        await model.composition.flush()
+    }
+
+    func testAMessageShowsAnArtifactAlsoAtAnEarlierVersionAndOpensThatOne() throws {
+        let artifacts = try artifacts()
+        let latest = artifacts[0].latest.versionId
+        let lookup = ChatReferenceLookup(items: ChatReferables.output(artifacts), known: true, knowsOutput: true)
+        let earlier = ChatReferenceChip.look("artifact:a1:v0", chat: false, lookup: lookup, lastName: "Old name")
+        XCTAssertEqual(earlier.title, "Weekly report")
+        XCTAssertEqual(earlier.icon, "package")
+        XCTAssertTrue(ChatReferenceChip.look("artifact:gone:v0", chat: false, lookup: lookup).gone)
+        XCTAssertEqual(
+            ChatReferables.outputDestination("artifact:a1:v0", artifacts: artifacts),
+            ChatOutputOpen(artifactID: "a1", title: "Weekly report", versionID: "v0"))
+        XCTAssertNil(ChatReferables.outputDestination("artifact:a1:\(latest)", artifacts: artifacts)?.versionID)
+        XCTAssertNil(ChatReferables.outputDestination("sketch", artifacts: artifacts))
+    }
+
+    func testAnArtifactIsNotCalledGoneBeforeTheMachineListedItsOutput() {
+        let look = ChatReferenceChip.look(
+            "artifact:a1:v1", chat: false, lookup: ChatReferenceLookup(known: true), lastName: "Weekly report")
+        XCTAssertFalse(look.gone)
+        XCTAssertEqual(look.title, "Weekly report")
+    }
+
     func testAMachineWithoutViewReferencesIsOfferedChatsAndSentNoReferences() async throws {
         let fixture = try fixture()
         let client = ScriptedMachine()

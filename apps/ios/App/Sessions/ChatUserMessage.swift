@@ -403,6 +403,12 @@ struct ChatReferenceChip: View {
                 title: lastName.isEmpty ? fallback : lastName, opens: false, gone: false)
         }
         guard let item = lookup.item(id) else {
+            if ChatReferables.artifact(id) != nil, !lookup.knowsOutput {
+                return Look(
+                    id: id, icon: ChatReferables.outputIcon,
+                    title: lastName.isEmpty ? String(localized: "Output") : lastName,
+                    opens: true, gone: false)
+            }
             return Look(
                 id: id, icon: "circle-off",
                 title: lastName.isEmpty ? String(localized: "Not in this project") : lastName,

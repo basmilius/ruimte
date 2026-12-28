@@ -300,7 +300,7 @@ import RuimtePulsar
             case .unexpectedBinary:
                 fail(
                     String(
-                        localized: "The machine gave an unexpected answer to the direct connection.",
+                        localized: "The machine gave an unexpected answer while connecting.",
                         bundle: .module))
             }
         case .binary(let frame): events.binary(frame)

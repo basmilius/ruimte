@@ -39,7 +39,7 @@ export function SettingsTunnels() {
     return (
         <SettingsFrame
             active="Tunnels"
-            description="Reach Ruimte's MCP and your dev servers from outside."
+            description="Reach Ruimte and your dev servers from outside."
             label="The Settings dialog on Tunnels. In the Cloudflare card, the API token reaches 2 domains on Bas, with Remove, and the tunnel ruimte-studio-4f2a runs on this computer, with Stop using. Under Hostnames, with an Add hostname button, a table lists the MCP on bmnw.nl and a dev server on passly.dev that points to localhost:3000, each with a switch and a menu, and under Already on this tunnel a hostname someone else added."
         >
             <SettingsSection title="Cloudflare">

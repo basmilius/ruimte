@@ -48,7 +48,7 @@ describe('the problems panel', () => {
         await openPanel();
         await until(() => checkButton() !== null);
 
-        expect(everything()).toContain('found nothing in the open files.');
+        expect(everything()).toContain('No problems in the open files.');
 
         await clickOn(checkButton());
         await act(async () => {
@@ -98,7 +98,7 @@ describe('the problems panel', () => {
     test('offers no check while no server reports for the whole project', async () => {
         machine.answer('language.status', () => ({ servers: [{ ...STATUS, capabilities: {} }] }));
         await openPanel();
-        await until(() => everything().includes('found nothing in the open files.'));
+        await until(() => everything().includes('No problems in the open files.'));
 
         expect(checkButton()).toBeNull();
     });

@@ -97,7 +97,7 @@ export class DrawingStore extends ProjectViewFileStore<DrawingDocument, DrawingC
             const path = this.pathIn(await this.viewPlace(placeOf, projectId, viewId), viewId);
             const outcome = await readDrawing(path, { setAside: false });
             if (outcome.kind === 'invalid' || outcome.kind === 'too-new') {
-                const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage('drawing', outcome.version, DRAWING_VERSION);
+                const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage('drawing');
                 throw new DrawingError('drawing-invalid', `The file of ${viewId} is not a drawing Ruimte will write over: ${why}`);
             }
             if (outcome.kind === 'unreadable' || outcome.kind === 'corrupt') {

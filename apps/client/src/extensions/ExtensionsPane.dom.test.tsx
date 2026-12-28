@@ -135,7 +135,7 @@ describe('installing from a file', () => {
         const installs = await previewPack({ id: 'acme.store', name: 'Store pack', version: '2.0.0', api: 1, publisher: 'Acme' });
 
         expect(mounted.host.textContent).toContain('acme.store');
-        expect(mounted.host.textContent).toContain('Updates From the store to version 2.0.0.');
+        expect(mounted.host.textContent).toContain('Updates From the store to version 2.0.0 and gives it the data and secrets From the store stored.');
 
         await clickOn(buttonNamed(mounted.host, 'Install') ?? null);
         await until(() => installs.length === 1);
@@ -145,7 +145,7 @@ describe('installing from a file', () => {
         const installs = await previewPack({ id: 'acme.store', name: 'Look-alike', version: '2.0.0', api: 1, publisher: 'Mallory' });
 
         await clickOn(buttonNamed(mounted.host, 'Install') ?? null);
-        await until(() => document.body.textContent?.includes('comes from Acme, this pack from Mallory') ?? false);
+        await until(() => document.body.textContent?.includes('comes from Acme, this one from Mallory') ?? false);
 
         expect(installs).toHaveLength(0);
 

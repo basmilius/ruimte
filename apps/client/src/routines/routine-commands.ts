@@ -14,6 +14,17 @@ function failed(e: unknown): void {
     useToasts.getState().show({ kind: 'error', title: messageOf(e, i18next.t('routines:actions.failed')) });
 }
 
+/* Why nothing started. An approved routine is held only by the launch it starts, which has an approval of its own. */
+function notStartedWords({ routine, approved }: RoutineEntry, outcome: 'held' | 'busy'): string {
+    const launch = routine.kind === 'launch';
+
+    if (outcome === 'held') {
+        return i18next.t(launch && approved ? 'routines:actions.launchHeld' : 'routines:actions.runHeld');
+    }
+
+    return i18next.t(launch ? 'routines:actions.launchBusy' : 'routines:actions.runBusy');
+}
+
 /* Starts a run now, the way the stage and the node both offer it. Resolves the run's id, or null when nothing started. */
 export async function runRoutineNow(endpointId: string, entry: RoutineEntry): Promise<string | null> {
     try {
@@ -22,7 +33,7 @@ export async function runRoutineNow(endpointId: string, entry: RoutineEntry): Pr
             refreshRoutines(endpointId);
             return answer.runId ?? null;
         }
-        useToasts.getState().show({ kind: 'error', title: i18next.t(answer.outcome === 'held' ? 'routines:actions.runHeld' : 'routines:actions.runBusy') });
+        useToasts.getState().show({ kind: 'error', title: notStartedWords(entry, answer.outcome) });
     } catch (e) {
         failed(e);
     }

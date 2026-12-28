@@ -65,7 +65,7 @@ export class CloudflaredInstaller {
         }
 
         if (this.ports.sha256(bytes) !== asset.sha256) {
-            throw new Error('The cloudflared download is not the build this Ruimte release expects, so Ruimte did not install it.');
+            throw new Error('The cloudflared download failed its check, so Ruimte did not install it.');
         }
 
         await mkdir(this.folder, { recursive: true, mode: 0o700 });

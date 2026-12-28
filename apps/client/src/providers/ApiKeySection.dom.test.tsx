@@ -227,7 +227,7 @@ describe('The Claude API in Settings', () => {
 
     test('without Claude Code on the machine it says so and leads to its install', async () => {
         await open(CLAUDE_API, false, false);
-        await until(() => everything().includes('Claude API chats run in Claude Code. Install it on this machine first.'));
+        await until(() => everything().includes('These chats need Claude Code. Install it on this machine first.'));
         expect(everything()).toContain('Claude Code is not installed');
 
         await clickOn(buttonWithText('Install')!);

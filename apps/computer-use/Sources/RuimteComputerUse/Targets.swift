@@ -4,6 +4,9 @@ import ComputerUseCore
 
 @MainActor
 enum Targets {
+    /// Twice the largest size Ruimte draws one at.
+    private static let iconPixels = 64
+
     static func regularApps() -> [NSRunningApplication] {
         NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
     }
@@ -75,6 +78,16 @@ enum Targets {
             entry["bundleId"] = bundleIdentifier
         }
         return entry
+    }
+
+    /// The icon of an app by bundle id or name as a PNG of `iconPixels`; nil when there is no such app.
+    static func icon(of query: String) -> Data? {
+        guard !query.isEmpty, let url = (try? running(query))?.bundleURL ?? applicationURL(for: query) ?? localizedURL(for: query) else {
+            return nil
+        }
+        var box = CGRect(x: 0, y: 0, width: iconPixels, height: iconPixels)
+        let image = NSWorkspace.shared.icon(forFile: url.path).cgImage(forProposedRect: &box, context: nil, hints: nil)
+        return image.flatMap(PNG.data)
     }
 
     static func frontmostPid() -> pid_t? {
@@ -171,17 +184,26 @@ enum Targets {
             return url
         }
         let wanted = bareName(query)
-        let manager = FileManager.default
-        let bundles = applicationFolders.flatMap { folder in
-            ((try? manager.contentsOfDirectory(atPath: folder)) ?? [])
-                .filter { $0.lowercased().hasSuffix(".app") }
-                .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
-        }
+        let bundles = installedBundles()
         if let match = bundles.first(where: { $0.deletingPathExtension().lastPathComponent.lowercased() == wanted }) {
             return match
         }
         return bundles.first { url in
             (Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)?.lowercased() == wanted
+        }
+    }
+
+    /// An installed app by the name Finder shows in the person's language, which its bundle does not hold.
+    private static func localizedURL(for query: String) -> URL? {
+        let wanted = bareName(query)
+        return installedBundles().first { bareName(FileManager.default.displayName(atPath: $0.path)) == wanted }
+    }
+
+    private static func installedBundles() -> [URL] {
+        applicationFolders.flatMap { folder in
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+                .filter { $0.lowercased().hasSuffix(".app") }
+                .map { URL(fileURLWithPath: folder).appendingPathComponent($0) }
         }
     }
 }

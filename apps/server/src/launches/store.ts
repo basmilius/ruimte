@@ -502,7 +502,7 @@ export class LaunchStore {
             await writePaired(pendingPathIn(folder), files, this.io);
         } catch (e) {
             if (e instanceof PairedWriteRaced) {
-                throw new LaunchError('rev-conflict', 'The launches changed on disk while they were saved; nothing was written');
+                throw new LaunchError('rev-conflict', 'The launches changed while you saved. Nothing was saved');
             }
             throw e;
         }
@@ -869,10 +869,7 @@ export class LaunchStore {
     private async takeBeforeWrite(projectId: string, state: LoadedLaunches): Promise<boolean> {
         const outside = await this.takeOutsideEdits(projectId, state);
         if (outside === 'unreadable') {
-            throw new LaunchError(
-                'launches-invalid',
-                'The launches.json of this project cannot be read, as after a merge conflict. Repair it, then save again.'
-            );
+            throw new LaunchError('launches-invalid', 'Could not read launches.json, perhaps after a merge conflict. Fix the file, then save again.');
         }
         return outside === 'taken';
     }
@@ -985,7 +982,7 @@ function problemIn(folder: string, worktrees: readonly string[], launches: reado
             }
         }
         if (launch.shared && launch.cwd !== undefined && isAbsolute(launch.cwd)) {
-            return `The folder of "${launch.name}" is an absolute path, which does not travel with the project; keep it on this machine`;
+            return `The folder of "${launch.name}" is an absolute path, which other machines may not have. Keep this launch on this machine`;
         }
     }
     return null;

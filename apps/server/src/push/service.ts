@@ -132,6 +132,24 @@ interface NodeState {
 
     /* The limit the chat's latest state reports, so a chat that waits on a limit alert can be checked against it. */
     limit: ChatLimit | null;
+
+    /* What cut the last turn off, which an idle chat says beside its status. A usage limit has an alert of its own. */
+    cutOff: CutOff | null;
+}
+
+type CutOff = 'error' | 'overload';
+
+const TURN_BODIES = {
+    error: 'The agent stopped with an error.',
+    overload: 'The agent stopped because the model is overloaded.'
+} as const satisfies Record<CutOff, string>;
+
+function cutOffOf({ failure, limit }: Pick<ChatInfo, 'failure' | 'limit'>): CutOff | null {
+    if (failure?.kind === 'overload' || limit?.kind === 'overload') {
+        return 'overload';
+    }
+
+    return failure?.kind === 'error' ? 'error' : null;
 }
 
 const TITLE_MAX = 160;
@@ -227,6 +245,8 @@ export class PushService {
     private readonly clock: Clock;
     private machineActivityQueue = Promise.resolve();
     private machineStartedAt = 0;
+    /* The nodes that worked or waited since the machine's activity started, so an older failure does not count in it. */
+    private readonly activityRound = new Set<string>();
     private readonly machineActivityStates = new Map<string, MachineActivityState>();
     private cancelActivityRefresh: (() => void) | null = null;
     /* When the newest alert each device was due for a node was issued, so an older one tried again does not replace it on the phone. */
@@ -374,6 +394,7 @@ export class PushService {
                 this.status('chat', chatId, info.status, info.suggestedTitle ?? 'Agent', chatWaitAsk(info.requests), {
                     askedAt: info.requests?.[0]?.createdAt ?? 0,
                     limit,
+                    cutOff: cutOffOf(info),
                     monitor: holdsMonitor(info)
                 });
             } else if (chat.type === 'item' && chat.item.kind === 'turn' && chat.item.state === 'running') {
@@ -443,14 +464,19 @@ export class PushService {
         status: AgentStatus,
         title: string,
         ask: WaitAsk | null,
-        { askedAt, limit, monitor }: { askedAt: number; limit: ChatLimit | null; monitor: boolean } = { askedAt: 0, limit: null, monitor: false }
+        { askedAt, limit, cutOff, monitor }: { askedAt: number; limit: ChatLimit | null; cutOff: CutOff | null; monitor: boolean } = {
+            askedAt: 0,
+            limit: null,
+            cutOff: null,
+            monitor: false
+        }
     ): void {
         title = this.titleOf(nodeId, title);
         this.options.snoozes?.noteStatus(nodeId, status === 'needs-you');
         const previous = this.nodes.get(nodeId);
         const turnStarts = status === 'running' && previous?.status !== 'running' && previous?.status !== 'needs-you';
         const startedAt = turnStarts ? this.now() : (previous?.startedAt ?? this.now());
-        this.nodes.set(nodeId, { target, status, title, startedAt, ask, askedAt, limit });
+        this.nodes.set(nodeId, { target, status, title, startedAt, ask, askedAt, limit, cutOff });
         this.noteMonitor(nodeId, status, turnStarts, monitor);
         this.synchronizeActivities();
         if (status === previous?.status) {
@@ -477,21 +503,22 @@ export class PushService {
                 this.awaitMonitorEnd(target, nodeId);
             }
         } else if (stopped) {
-            this.turnEnded(this.finishedTurn(target, nodeId, title, status));
+            this.turnEnded(this.finishedTurn(target, nodeId, title, cutOff ?? (status === 'error' ? 'error' : null)));
         } else if (ended) {
             this.stampFinished(nodeId);
         }
     }
 
-    private finishedTurn(target: PushAlertContent['target'], nodeId: string, title: string, status: AgentStatus): PushAlertContent {
+    private finishedTurn(target: PushAlertContent['target'], nodeId: string, title: string, cutOff: CutOff | null): PushAlertContent {
         return {
             kind: 'turn',
             target,
             nodeId,
             title: clipText(title, TITLE_MAX),
-            body: status === 'idle' ? 'The agent finished its turn.' : 'The agent stopped with an error.',
+            body: cutOff === null ? 'The agent finished its turn.' : TURN_BODIES[cutOff],
             expiresAt: this.now() + PUSH_MAX_AGE_MS,
-            event: status === 'idle' ? 'finished' : 'error'
+            // An overload passes by itself, so it says why the turn stopped without sounding as an error.
+            event: cutOff === 'error' ? 'error' : 'finished'
         };
     }
 
@@ -524,7 +551,7 @@ export class PushService {
                 const node = this.nodes.get(nodeId);
 
                 if (node?.status === 'idle' && !this.snoozed(nodeId)) {
-                    this.turnEnded(this.finishedTurn(target, nodeId, node.title, 'idle'));
+                    this.turnEnded(this.finishedTurn(target, nodeId, node.title, node.cutOff));
                 }
             }, MONITOR_GRACE_MS)
         );
@@ -843,13 +870,21 @@ export class PushService {
         const active = runningCount + attentionCount > 0;
         if (active && !this.machineStartedAt) {
             this.machineStartedAt = this.now();
+            this.activityRound.clear();
         }
+        for (const node of nodes) {
+            if (node.status === 'running' || node.status === 'needs-you') {
+                this.activityRound.add(node.nodeId);
+            }
+        }
+        const failedCount = active ? 0 : [...this.activityRound].filter((nodeId) => this.stoppedWithError(nodeId)).length;
         const activity: PushActivityContent = {
             title: clipText(this.options.machineName?.() ?? 'Ruimte', TITLE_MAX),
             phase: attentionCount ? 'needs-you' : runningCount ? 'running' : 'done',
             startedAt: this.machineStartedAt || this.now(),
             runningCount,
             attentionCount,
+            ...(failedCount ? { failedCount } : {}),
             agents
         };
         if (!active) {
@@ -860,6 +895,11 @@ export class PushService {
             .then(() => this.deliverMachineActivity(activity))
             .catch((error: unknown) => this.options.onError?.(error));
         this.track(this.machineActivityQueue);
+    }
+
+    private stoppedWithError(nodeId: string): boolean {
+        const node = this.nodes.get(nodeId);
+        return node?.cutOff === 'error' || (node?.status === 'error' && node.cutOff === null);
     }
 
     private async deliverMachineActivity(activity: PushActivityContent): Promise<void> {

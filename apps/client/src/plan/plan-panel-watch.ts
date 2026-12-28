@@ -2,10 +2,10 @@ import { clampColumnSize } from '@adecore/ui';
 import { PlanPanelRules } from '@/plan/panel-rules';
 import { findPlan, subscribePlanCreated, usePlans } from '@/plan/plans';
 import { subscribeCanvases } from '@/state/canvas';
-import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { chatsInSight, liveSight } from '@/state/in-sight';
 import { endpointKey } from '@/state/keys';
+import { endpointOfNodeId } from '@/state/node-endpoint';
 import { useUi } from '@/state/ui';
 import { MIN_CANVAS_WIDTH } from '@/surface/useWindowWidth';
 
@@ -27,7 +27,7 @@ const rules = new PlanPanelRules({
 });
 
 export function openPlanFromPill(chatId: string, planId: string): void {
-    usePlans.getState().markSeen(currentEndpointId(), chatId);
+    usePlans.getState().markSeen(endpointOfNodeId(chatId), chatId);
     rules.pill(chatId, planId);
 }
 
@@ -53,7 +53,7 @@ export function startPlanPanelWatch(): () => void {
         if (planAnchor === null) {
             return;
         }
-        const endpointId = currentEndpointId();
+        const endpointId = endpointOfNodeId(planAnchor.chatId);
         // Undefined is a machine that has not answered yet, which says nothing about the plan.
         if (findPlan(endpointId, planAnchor.chatId, planAnchor.planId) === null) {
             rules.gone();
@@ -79,7 +79,7 @@ export function startPlanPanelWatch(): () => void {
     const offCreated = subscribePlanCreated((endpointId, chatId, planId) => {
         // Measured now rather than a frame ago, so a plan made the moment its chat came up still counts.
         pass();
-        if (endpointId !== currentEndpointId() || !rules.created(chatId, planId)) {
+        if (endpointId !== endpointOfNodeId(chatId) || !rules.created(chatId, planId)) {
             usePlans.getState().markUnseen(endpointId, chatId, planId);
         }
     });

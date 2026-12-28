@@ -6,6 +6,12 @@ public struct Request: Codable, Sendable {
     public var secret: String?
     public var command: String
     public var app: String?
+    /// Whose session this is about, opaque here. Without it a command shares one session with every other such caller,
+    /// and a presence, press or `clear-stop` is about all of them.
+    public var agent: String?
+    /// The name of its chat and the color of its project as `#rrggbb`, which tell it apart from others at work.
+    public var name: String?
+    public var color: String?
     /// A daemon assigns a new ID when the holder, turn, or grant changes.
     public var sessionID: String?
     /// From the doctor call that started this operation, before any wait for approval.
@@ -56,9 +62,22 @@ public struct Request: Codable, Sendable {
     /// For `doctor` with `prompt`: ask macOS for this one grant only (`accessibility` or `screenRecording`) and
     /// leave opening System Settings to the caller.
     public var grant: String?
+    /// For `view`: how many pixels wide the picture may be, and the stamp of the one the caller already has.
+    public var width: Double?
+    public var since: String?
+    /// For `open`: an app this call starts goes to the agents' screen.
+    public var agentScreen: Bool?
 
     public init(command: String) {
         self.command = command
+    }
+
+    /// Nil for a request that says nothing about who sent it, so the agent keeps the tag it had.
+    public var tag: AgentTag? {
+        guard name != nil || color != nil else {
+            return nil
+        }
+        return AgentTag(name: name.flatMap { $0.isEmpty ? nil : $0 }, color: color.flatMap(ProjectColor.init(hex:)) ?? .standard)
     }
 
     public func checkDeadline(nowMs: Double) throws {
@@ -95,6 +114,10 @@ public struct AgentError: Error, Sendable {
         "the desktop session changed. Read a fresh state of this app before continuing. Do not retry an interrupted action",
         code: "desktop-changed"
     )
+
+    public static func notAnswering(_ app: String) -> AgentError {
+        AgentError("\(app) does not answer right now, so nothing was read or sent. Wait a few seconds, then read a fresh state")
+    }
 
     /// The person did not take over, but the session is held the same way, so it keeps the code a caller waits on.
     public static func keptInFront(_ refusal: String) -> AgentError {

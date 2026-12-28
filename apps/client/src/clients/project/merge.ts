@@ -10,6 +10,7 @@ import {
     type ProjectView
 } from '@ruimte/contracts';
 import type { CanvasPatch, MoveOrigin } from '@/state/canvas-model';
+import { same } from '@/state/same';
 
 /* What the incoming document changes on this client, in the shape the stores take it in. */
 interface DocumentChanges {
@@ -27,26 +28,6 @@ type ElementsMerge<T> = { ok: true; elements: T[]; put: T[]; removed: string[] }
 
 function refuse(reason: string): { ok: false; reason: string } {
     return { ok: false, reason };
-}
-
-/*
- * Deep equality that reads a missing key and an undefined one as the same thing. What this client
- * holds went through the stores, what the daemon sent went through JSON, and only one of the two
- * can carry an `undefined`.
- */
-export function same(a: unknown, b: unknown): boolean {
-    if (a === b) {
-        return true;
-    }
-    if (Array.isArray(a) || Array.isArray(b)) {
-        return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => same(item, b[index]));
-    }
-    if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
-        return false;
-    }
-    const left = a as Record<string, unknown>;
-    const right = b as Record<string, unknown>;
-    return [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => same(left[key], right[key]));
 }
 
 // Merge coupled values together so coordinates, title source and folded-group state cannot form hybrids.
@@ -350,9 +331,14 @@ function fieldsOf(view: ProjectView, keys: readonly string[]): Record<string, un
     return Object.fromEntries(keys.map((key) => [key, (view as Record<string, unknown>)[key]]));
 }
 
+const LABEL_KEYS: ReadonlySet<string> = new Set(VIEW_LABELS.flat());
+
+function labelsOf(view: ProjectView): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(view).filter(([key]) => LABEL_KEYS.has(key)));
+}
+
 function withoutLabels(view: ProjectView): Record<string, unknown> {
-    const labels = VIEW_LABELS.flat();
-    return Object.fromEntries(Object.entries(view).filter(([key]) => !labels.includes(key)));
+    return Object.fromEntries(Object.entries(view).filter(([key]) => !LABEL_KEYS.has(key)));
 }
 
 /*
@@ -385,8 +371,20 @@ function mergeView(base: ProjectView, mine: ProjectView, theirs: ProjectView, he
         return refuse(`the view ${base.id} became a ${theirs.kind}`);
     }
     if (!isCanvasView(base) || !isCanvasView(theirs) || !isCanvasView(mine)) {
-        // Everything but a canvas holds one thing, so there is nothing in it that could be added to.
-        return same(withoutLabels(base), withoutLabels(theirs)) ? mergeLabels(base, mine, theirs, mine) : refuse(`the view ${base.id} changed`);
+        // Everything but a canvas holds one thing, so it is taken whole from the side that changed it.
+        const was = withoutLabels(base);
+        const here = withoutLabels(mine);
+        const there = withoutLabels(theirs);
+
+        if (same(was, there) || same(here, there)) {
+            return mergeLabels(base, mine, theirs, mine);
+        }
+
+        if (!same(was, here)) {
+            return refuse(`the view ${base.id} changed both here and there`);
+        }
+
+        return mergeLabels(base, mine, theirs, { ...there, ...labelsOf(mine) } as ProjectView);
     }
     const canvas = mergeCanvas(base, mine, theirs, held);
     if (!canvas.ok) {
@@ -439,28 +437,31 @@ function mergeFlags(base: ProjectFlags = {}, mine: ProjectFlags = {}, theirs: Pr
     return merged;
 }
 
+function looksOf({ name, color, icon }: ProjectContent): Pick<ProjectContent, 'name' | 'color' | 'icon'> {
+    return { name, color, icon };
+}
+
 /*
  * Three-way merge by id and field. Local edits win unless both sides changed the same field,
  * deleted a changed entry or orphaned an edge. Nodes in `handled` keep their local frame.
  */
 export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs: ProjectContent, handled: ReadonlySet<string> = new Set()): ProjectMerge {
-    if (base.name !== theirs.name) {
-        return refuse(`the project was renamed to "${theirs.name}"`);
-    }
-    if (base.color !== theirs.color) {
-        return refuse('the color of the project changed');
-    }
-    if (!same(base.icon, theirs.icon)) {
-        return refuse('the icon of the project changed');
+    const looks = mergeFields(looksOf(base), looksOf(mine), looksOf(theirs), {}, () => false, new Set());
+    if (!looks.ok) {
+        return refuse(`the ${looks.field} of the project changed both here and there`);
     }
 
     const known = new Map(base.views.map((view) => [view.id, view]));
-    const lost = base.views.find((view) => !theirs.views.some((candidate) => candidate.id === view.id));
-    if (lost) {
-        return refuse(`the view ${lost.id} was removed`);
+    const held = new Map(mine.views.map((view) => [view.id, view]));
+    const lost = base.views.filter((view) => !theirs.views.some((candidate) => candidate.id === view.id));
+    for (const view of lost) {
+        const standing = held.get(view.id);
+        if (standing && !same(view, standing)) {
+            return refuse(`the view ${view.id} was removed there and changed here`);
+        }
+        held.delete(view.id);
     }
 
-    const held = new Map(mine.views.map((view) => [view.id, view]));
     const merged = new Map<string, ProjectView>();
     const added: ProjectView[] = [];
     const canvases: Record<string, CanvasPatch> = {};
@@ -506,7 +507,7 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
         return refuse('the views were put in another order both here and there');
     }
     const fresh = new Map(added.map((view) => [view.id, view]));
-    const present = new Set([...mine.views.map((view) => view.id), ...fresh.keys()]);
+    const present = new Set([...held.keys(), ...fresh.keys()]);
     const mineIds = mine.views.map((view) => view.id);
     const theirIds = theirs.views.map((view) => view.id);
     const order = movedThere && !movedHere ? interleave(theirIds, mineIds, present) : interleave(mineIds, theirIds, present);
@@ -515,9 +516,9 @@ export function mergeProject(base: ProjectContent, mine: ProjectContent, theirs:
     return {
         ok: true,
         content: {
-            name: mine.name,
-            color: mine.color,
-            ...(mine.icon ? { icon: mine.icon } : {}),
+            name: looks.merged.name,
+            color: looks.merged.color,
+            ...(looks.merged.icon ? { icon: looks.merged.icon } : {}),
             views,
             flags: mergeFlags(base.flags, mine.flags, theirs.flags)
         },

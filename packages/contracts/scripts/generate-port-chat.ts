@@ -487,6 +487,45 @@ add('a running turn with a pending approval', [turn('t1', 'running'), user('u1')
     activeTurnId: 't1'
 });
 
+/* The to-do list an agent sends whole at every change, one row per turn. */
+function todos(id: string, written: [string, string][] | unknown, turnId = 't1', extra: Fields = {}): Fields {
+    const list = Array.isArray(written) ? written.map((entry) => (Array.isArray(entry) ? { content: entry[0], status: entry[1] } : entry)) : written;
+
+    return tool(id, 'TodoWrite', { todos: list }, 'done', turnId, extra);
+}
+
+const begun: [string, string][] = [
+    ['Read', 'in_progress'],
+    ['Fix', 'pending']
+];
+const halfway: [string, string][] = [
+    ['Read', 'completed'],
+    ['Fix', 'in_progress']
+];
+const finished: [string, string][] = [
+    ['Read', 'completed'],
+    ['Fix', 'completed']
+];
+
+add('a to-do list that a running turn updates', [turn('t1', 'running'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', halfway), tool('r2')], {
+    activeTurnId: 't1'
+});
+add('a to-do list that finished with its turn', [turn('t1'), user('u1'), tool('r1'), todos('l1', begun), tool('r2'), todos('l2', finished), reply('a1')]);
+add('a to-do list a turn stopped halfway in', [turn('t1', 'aborted'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', halfway)]);
+add('a to-do list that was cleared', [turn('t1'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', []), reply('a1')]);
+add('a to-do list of a sub-agent', [turn('t1'), user('u1'), todos('l1', begun, 't1', { parentToolUseId: 'use-x' }), reply('a1')]);
+add('a to-do list nobody can read', [turn('t1'), user('u1'), todos('l1', [{ content: ' ' }, 3]), reply('a1')]);
+add('a to-do list of its own in every turn', [
+    turn('t1'),
+    user('u1'),
+    todos('l1', finished),
+    reply('a1'),
+    turn('t2'),
+    user('u2', 't2'),
+    todos('l2', begun, 't2'),
+    reply('a2', 't2')
+]);
+
 const random = seeded(4242);
 const pick = pickBy(random);
 
@@ -591,6 +630,13 @@ function projectRow(row: TimelineRow): Record<string, unknown> {
             return { kind: row.kind, id: swiftId, ...(branch(row as never) as object) };
         case 'changed-files':
             return { kind: row.kind, id: swiftId, tools: (row.tools as { id: string }[]).map((entry) => entry.id) };
+        case 'todos':
+            return {
+                kind: row.kind,
+                id: swiftId,
+                todos: (row.todos as { text: string; state: string }[]).map((todo) => `${todo.state} ${todo.text}`),
+                expanded: row.expanded
+            };
         default:
             return { kind: row.kind, id: swiftId };
     }
@@ -614,6 +660,28 @@ const timeline = timelineCases.map((entry) => {
         forkedTurns: entry.forkedTurns ?? [],
         rows: rows.map(projectRow)
     };
+});
+
+const { shortTodos } = await adecore<{
+    shortTodos(todos: { text: string; state: string }[]): { done: number; shown: { text: string }[]; more: number } | null;
+}>(`${chatLogic}/todos.js`);
+
+const shortCases = [
+    [8, 2],
+    [9, 0],
+    [9, 1],
+    [9, 4],
+    [12, 5],
+    [12, 8],
+    [12, 10],
+    [12, 12]
+].flatMap(([length, done]) =>
+    ['open', 'active'].map((next) => Array.from({ length: length! }, (_, index) => (index < done! ? 'done' : index === done ? next : 'open')))
+);
+const shortened = shortCases.map((states) => {
+    const short = shortTodos(states.map((state, index) => ({ text: String(index), state })));
+
+    return { states, short: short && { ...short, shown: short.shown.map((todo) => todo.text) } };
 });
 
 const catalogModule = await adecore<{
@@ -1106,6 +1174,7 @@ await writeGenerated(
             destination,
             compactFixture({
                 timeline,
+                shortTodos: shortened,
                 toolTable,
                 toolSummaries,
                 sentences,

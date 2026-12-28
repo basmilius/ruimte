@@ -19,6 +19,7 @@ import { designArea } from '../handlers/design.ts';
 import { deviceArea } from '../handlers/device.ts';
 import { diagramArea } from '../handlers/diagram.ts';
 import { directArea } from '../handlers/direct.ts';
+import { draftArea } from '../handlers/draft.ts';
 import { drawingArea } from '../handlers/drawing.ts';
 import { editorAssistArea } from '../handlers/editor-assist.ts';
 import { extensionsArea } from '../handlers/extensions.ts';
@@ -68,6 +69,7 @@ import {
     chatImageDeps,
     chatSearchDeps,
     designDeps,
+    deviceNames,
     fsDeps,
     gitDeps,
     peerLinksDeps,
@@ -134,6 +136,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         agentServersArea(),
         agentRegistryArea({ agents: providers.registryAgents, versions: providers.versions }),
         snoozeArea({ snoozes: work.snoozes, locate: (nodeId) => store.index.locate(nodeId) }),
+        draftArea({ drafts: work.drafts, deviceOf: deviceNames(input) }),
         skillArea({ skills: () => agents.skills.list() }),
         activityArea({ activity: work.activity }),
         gitArea(gitDeps(input)),
@@ -142,7 +145,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         agentWorkLifecycle(work, stores.outbox),
         agentsLifecycle(agents),
         usageCountsLifecycle(stats),
-        usageArea({ usage: usage.usage, limits: usage.limits }),
+        usageArea({ usage: usage.usage, limits: usage.limits, agentUsage: usage.agentUsage }),
         accountsArea({ accounts: providers.accounts }),
         processesArea({ monitor: processes.processes }),
         sessionPortsArea({ ports: processes.sessionPorts }),
@@ -169,7 +172,13 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals, beforeStart: launches.beforeStart }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
-        databaseArea({ service: databases.service, connections: databases.connections, agents: databases.agents, sql: databases.sqlAnalysis }),
+        databaseArea({
+            service: databases.service,
+            connections: databases.connections,
+            agents: databases.agents,
+            changes: databases.changes,
+            sql: databases.sqlAnalysis
+        }),
         languageArea({ host: language.host }),
         editorAssistArea({ model: language.editorAssist }),
         provenanceArea({ provenance: language.provenance, origins: language.origins, machineHome: machine.machineHome }),

@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type FsEntry, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { useServers } from '@/state/server';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { button, buttonWithText, typeInto } from '../../testing/dom-helpers';
 import { answerDevices, FAKE_EMULATOR, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { closedAfterTest } from '../../testing/test-scope';
 
 const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
 const PIXEL: ProjectView = { kind: 'device', id: 'pixel', name: FAKE_EMULATOR.name, device: deviceReferenceOf(FAKE_EMULATOR) };
@@ -25,6 +28,10 @@ function recordingBadge(): HTMLElement | null {
 
 async function openTools(view: ProjectView): Promise<void> {
     workspace = await openFakeWorkspace(machine, { views: [view] }, { activeViewId: view.id, views: {} });
+    await showTools();
+}
+
+async function showTools(): Promise<void> {
     page = mount();
     await page.renderApp();
     await until(() => button('Device tools') !== null);
@@ -213,6 +220,34 @@ describe('the camera of a simulator', () => {
             { action: 'setCamera', appId: 'com.example.scan', source: 'placeholder' },
             { action: 'setCamera', appId: 'com.example.scan', source: 'file', path: '/work/atlas/qr.png' }
         ]);
+    });
+
+    test('goes up to the drive of a Windows machine, and names the picked file without its folders', async () => {
+        const listed: Record<string, FsEntry[]> = {
+            'C:\\Work\\atlas': [],
+            'C:\\Work': [],
+            'C:\\': [{ name: 'qr.png', path: 'C:\\qr.png', kind: 'file', size: 1, mtime: 1, hidden: false, ignored: false }]
+        };
+        machine.answer('fs.list', ({ path }) => ({ path, entries: listed[path]!, truncated: false }));
+        workspace = await openFakeWorkspace(machine, { views: [PHONE] }, { activeViewId: PHONE.id, views: {} }, { folder: 'C:\\Work\\atlas' });
+        useServers.getState().setInfo(currentEndpointId(), { platform: 'win32', home: null, version: '1.0.0', model: null });
+        closedAfterTest(() => useServers.getState().forget('fake-machine'));
+        await showTools();
+        const camera = [...document.body.querySelectorAll('section')].find((section) => section.querySelector('h3')?.textContent === 'Camera')!;
+        await typeInto(camera.querySelector<HTMLInputElement>('input')!, 'com.example.scan');
+        await clickOn(buttonWithText('File'));
+
+        await until(() => machine.requests('fs.list').length === 1);
+        await clickOn(button('Up one folder'));
+        await until(() => machine.requests('fs.list').length === 2);
+        await clickOn(button('Up one folder'));
+        await until(() => buttonWithText('qr.png') !== null);
+        expect(machine.requests('fs.list').map(({ path }) => path)).toEqual(['C:\\Work\\atlas', 'C:\\Work', 'C:\\']);
+        expect(button('Up one folder')?.disabled).toBe(true);
+
+        await clickOn(buttonWithText('qr.png'));
+        await until(() => camera.textContent?.includes('qr.png') === true);
+        expect(camera.textContent).not.toContain('C:\\');
     });
 });
 

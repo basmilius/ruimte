@@ -105,7 +105,7 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
             /* Refused rather than opened empty: an empty document here would be written over the
                newer file by the first save, and that file is someone's work. */
             if (outcome.kind === 'too-new') {
-                throw this.kind.invalid(tooNewMessage(this.kind.noun, outcome.version, this.kind.version));
+                throw this.kind.invalid(tooNewMessage(this.kind.noun));
             }
             if (outcome.kind === 'corrupt') {
                 console.warn(`Set aside a ${this.kind.noun} that would not parse: ${outcome.setAside}`);
@@ -137,7 +137,7 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
             // Never over a write the watcher has not reported yet: that one is taken in and the save refused.
             const onDisk = await this.kind.read(path, { setAside: false });
             if (onDisk.kind === 'too-new') {
-                throw this.kind.invalid(tooNewMessage(this.kind.noun, onDisk.version, this.kind.version));
+                throw this.kind.invalid(tooNewMessage(this.kind.noun));
             }
             if (onDisk.kind === 'invalid') {
                 throw this.kind.invalid(onDisk.message);
@@ -305,7 +305,7 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
     /* The refusal for a file that is there and holds no document of this kind this version reads. */
     protected unreadable(outcome: Exclude<JsonDocumentRead<TDocument>, { kind: 'ok' | 'missing' }>): Error {
         if (outcome.kind === 'too-new') {
-            return this.kind.invalid(tooNewMessage(this.kind.noun, outcome.version, this.kind.version));
+            return this.kind.invalid(tooNewMessage(this.kind.noun));
         }
         return this.kind.invalid(outcome.kind === 'invalid' ? outcome.message : `The ${this.kind.noun} on disk could not be read`);
     }
@@ -413,7 +413,7 @@ export abstract class ProjectViewFileStore<TDocument extends TContent & { rev: n
         }
         const outcome = await this.kind.read(this.pathOf(projectId, viewId), { setAside: false });
         if (outcome.kind === 'invalid' || outcome.kind === 'too-new') {
-            const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage(this.kind.noun, outcome.version, this.kind.version);
+            const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage(this.kind.noun);
             console.warn(`An outside edit to the ${this.kind.noun} ${viewId} was ignored: ${why}`);
             return;
         }

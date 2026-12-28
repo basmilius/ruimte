@@ -43,7 +43,7 @@ interface BundleLimits {
     results?: number;
 }
 
-const TOO_BIG = `The work to send is larger than ${BUNDLE_MAX_BYTES / 1024 / 1024} MiB. Push the branch to origin and fetch it there instead.`;
+const TOO_BIG = `This work is larger than ${BUNDLE_MAX_BYTES / 1024 / 1024} MiB. Push the branch to origin and fetch it there instead.`;
 
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
 
@@ -198,10 +198,7 @@ export class BundleStore {
                 await this.admitting.run('peer', async () => {
                     const held = await this.stored(id);
                     if (held.count >= limits.bundles || held.bytes + (total ?? bytes.byteLength) > limits.bytes) {
-                        throw new GitError(
-                            'peer-bundle-limit',
-                            `This machine already keeps ${limits.bundles} transfers for that machine. Try again once they are taken in.`
-                        );
+                        throw new GitError('peer-bundle-limit', `Too many transfers are waiting on this machine. Try again in a moment.`);
                     }
                     await writeFile(path, new Uint8Array(0), { mode: 0o600 });
                 });
@@ -375,7 +372,7 @@ async function takeIn(
         throw new GitError('bundle-missing', 'The transfer did not arrive. Send it again.');
     }
     if ((await sha256Of(file)) !== payload.sha256) {
-        throw new GitError('bundle-corrupt', 'What arrived is not what was sent. Send it again.');
+        throw new GitError('bundle-corrupt', 'The transfer did not arrive intact. Send it again.');
     }
     const top = await toplevel(folder);
     const verified = await runGit(['bundle', 'verify', file], top);

@@ -7,6 +7,8 @@ struct ChatReferable: Equatable, Identifiable, Sendable {
         /// What stands on the canvas the chat is a node of.
         case canvas
         case views
+        /// What agents saved in the project's Output.
+        case output
     }
 
     let id: String
@@ -137,6 +139,36 @@ enum ChatReferables {
             }
     }
 
+    /// The project's Output, each artifact at its latest version. Mirrors the desktop's `useOutputReferables`.
+    static func output(_ artifacts: [ArtifactSummary]) -> [ChatReferable] {
+        artifacts.map {
+            ChatReferable(
+                id: artifactID($0.artifactId, version: $0.latest.versionId), name: $0.title, kind: "artifact",
+                detail: OutputKind.label($0.kind), group: .output, icon: outputIcon)
+        }
+    }
+
+    static let outputIcon = "package"
+
+    /// What a `#` to one version of an artifact goes by among the references of a message, as the contract's
+    /// `artifactReferenceId`.
+    static func artifactID(_ artifact: String, version: String) -> String { "artifact:\(artifact):\(version)" }
+
+    static func artifact(_ id: String) -> (artifactID: String, versionID: String)? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3, parts[0] == "artifact", !parts[1].isEmpty, !parts[2].isEmpty else { return nil }
+        return (parts[1], parts[2])
+    }
+
+    /// The artifact page a chip opens: the latest version as itself, an earlier one pinned.
+    static func outputDestination(_ id: String, artifacts: [ArtifactSummary]) -> ChatOutputOpen? {
+        guard let named = artifact(id) else { return nil }
+        let kept = artifacts.first { $0.artifactId == named.artifactID }
+        return ChatOutputOpen(
+            artifactID: named.artifactID, title: kept?.title ?? "",
+            versionID: kept?.latest.versionId == named.versionID ? nil : named.versionID)
+    }
+
     /// A text on a canvas is no view or node kind of the project, so the table does not hold it.
     private static func isOffered(_ kind: String) -> Bool { kind == "text" || ProjectKinds.isReferable(kind) }
 
@@ -158,8 +190,12 @@ enum ChatReferables {
         let parentIDs = chatsOnly ? [] : Set(found.flatMap { parents(of: $0) })
         let matches = items.filter { foundIDs.contains($0.id) || parentIDs.contains($0.id) }
         var taken: [String: Int] = [:]
-        return (matches.filter { $0.group == .canvas } + matches.filter { $0.group == .views }).filter { item in
-            let section = item.section?.id ?? ""
+        // The Output of the chat's own project comes before what other projects have.
+        let own = matches.filter { $0.group == .views && $0.section?.current != false }
+        let others = matches.filter { $0.group == .views && $0.section?.current == false }
+        let ordered = matches.filter { $0.group == .canvas } + own + matches.filter { $0.group == .output } + others
+        return ordered.filter { item in
+            let section = item.group == .output ? "output" : item.section?.id ?? ""
             taken[section, default: 0] += 1
             return taken[section, default: 0] <= limit
         }
@@ -195,6 +231,15 @@ enum ChatReferables {
         case "project": "folder"
         case "text": "type"
         default: ProjectKinds.row(kind).map { $0.referenceIcon ?? $0.icon } ?? "file-text"
+        }
+    }
+
+    /// The words over a group in the menu.
+    static func heading(_ group: ChatReferable.Group) -> String {
+        switch group {
+        case .canvas: String(localized: "On this canvas")
+        case .views: String(localized: "Views")
+        case .output: String(localized: "Output")
         }
     }
 

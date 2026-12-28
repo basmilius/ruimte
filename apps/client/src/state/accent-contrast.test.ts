@@ -21,6 +21,23 @@ describe('the contrast ratio', () => {
     });
 });
 
+/* The same table is in `AgentTagTests.swift`: a project's color wears the same words in Ruimte and at the cursor on the Mac. */
+describe('the text on a color', () => {
+    test.each([
+        ['#155dfc', '#ffffff'],
+        ['#7c74ff', '#18181b'],
+        ['#f5b83d', '#18181b'],
+        ['#e5484d', '#18181b'],
+        ['#30a46c', '#18181b'],
+        ['#8e4ec6', '#ffffff'],
+        ['#000000', '#ffffff'],
+        ['#ffffff', '#18181b'],
+        ['#767676', '#ffffff']
+    ])('on %s is %s', (color, text) => {
+        expect(accentContrast(color, THEME_SURFACE.light, 'light').text).toBe(text);
+    });
+});
+
 describe('the accent on a surface', () => {
     describe.each(['light', 'dark'] as const)('on %s', (side) => {
         test.each(COLORS)('reaches 3:1 for $name, and stays the color when it already does', ({ color }) => {

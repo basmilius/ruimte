@@ -48,13 +48,13 @@
         },
         "accentFollowsProject": {
             "label": "Follow the project's color",
-            "description": "Each window takes its project's color as the accent. A project on the default color keeps your accent."
+            "description": "A window uses its project's color as the accent. Projects on the default color keep yours."
         },
         "interface": {
             "title": "Window",
             "layout": {
                 "label": "Panel layout",
-                "description": "Roomy adds space and rounded corners between panels.",
+                "description": "Roomy puts space and rounded corners between panels.",
                 "standard": "Standard",
                 "roomy": "Roomy"
             }
@@ -68,12 +68,12 @@
             },
             "interfaceSize": {
                 "label": "Interface font size",
-                "description": "Scales text and spacing everywhere except terminals and code."
+                "description": "Scales text and spacing, except in terminals and code."
             }
         },
         "projectGlow": {
             "label": "Glow in project color",
-            "description": "Tints the top of the sidebar, or the toolbar, in the project's color."
+            "description": "Tints the top of the sidebar or toolbar in the project's color."
         },
         "scrollBounce": {
             "label": "Scroll bounce",
@@ -98,19 +98,19 @@
         "projects": {
             "title": "Projects and windows",
             "label": "Projects",
-            "description": "Switch projects from a menu, or show a window's projects as tabs in the toolbar.",
+            "description": "Switch projects from a menu, or keep them as tabs in the toolbar.",
             "switcher": "Switcher",
             "tabs": "Tabs"
         },
         "sidebar": {
             "label": "Sidebar",
-            "description": "Projects in the sidebar and under Needs you, across all machines.",
+            "description": "Projects in the sidebar and under Needs you, from all your machines.",
             "current": "Current project",
             "all-open": "All open projects"
         },
         "needsYou": {
             "label": "Needs you across projects",
-            "description": "Also lists what waits in your other open projects, grouped by project."
+            "description": "Also shows what waits for you in your other open projects."
         },
         "subagents": {
             "label": "Sub-agents in the sidebar",
@@ -139,7 +139,7 @@
                 "title": "Font",
                 "family": {
                     "label": "Editor font",
-                    "description": "For code and diffs. Falls back to the system font if missing.",
+                    "description": "For code and diffs. Ruimte uses the system font if this one is missing.",
                     "system": "System"
                 },
                 "size": {
@@ -172,25 +172,25 @@
                 },
                 "stickyScroll": {
                     "label": "Sticky scroll",
-                    "description": "Keeps the enclosing class and function at the top while you scroll."
+                    "description": "Keeps the class and function you are in at the top while you scroll."
                 },
                 "rightMargin": {
                     "label": "Right margin",
-                    "description": "A line at the maximum line length in the project's .editorconfig."
+                    "description": "A line at the maximum length set in .editorconfig."
                 }
             },
             "navigation": {
                 "title": "Navigation",
                 "camelHumps": {
                     "label": "Camel humps",
-                    "description": "Moving by word also stops inside camelCase and snake_case words."
+                    "description": "Moving by word stops at every part of camelCase and snake_case."
                 }
             },
             "saving": {
                 "title": "Saving",
                 "trailingWhitespace": {
                     "label": "Remove spaces at line ends",
-                    "description": "On save. The line you are typing on keeps its spaces.",
+                    "description": "On save, except on the line you are typing on.",
                     "options": {
                         "off": "Off",
                         "modified": "Changed lines",
@@ -206,11 +206,11 @@
                 "title": "Code vision",
                 "usages": {
                     "label": "Usages",
-                    "description": "Usage count above each class, function and method. Click it to see where."
+                    "description": "How often a class, function or method is used. Click to see where."
                 },
                 "authors": {
                     "label": "Authors",
-                    "description": "Who wrote each class, function and method. Click it to see the commits."
+                    "description": "Who wrote a class, function or method. Click for the commits."
                 }
             }
         },
@@ -222,7 +222,7 @@
             },
             "agentChanges": {
                 "label": "Agent changes in open files",
-                "description": "How edits from a running chat appear in the editor.",
+                "description": "How changes from a running chat appear in the editor.",
                 "options": {
                     "off": "Off",
                     "gutter": "Gutter",
@@ -231,18 +231,18 @@
             },
             "attribution": {
                 "label": "Attribution in gutter",
-                "description": "Marks lines an agent wrote. Hover for the chat and turn."
+                "description": "Marks lines an agent wrote. Point at one for the chat and turn."
             },
             "assist": {
                 "title": "Editor model",
                 "help": {
                     "label": "Explain and name suggestions",
-                    "description": "Explains code and suggests names using the selected model."
+                    "description": "Explains code and suggests names. The provider you pick receives that code."
                 },
                 "ghost": {
                     "label": "Suggestions while typing",
-                    "description": "Request a code suggestion with the shortcut. The selected provider receives the code around the cursor.",
-                    "needsHelp": "Turn on Explain and name suggestions first. The selected provider then receives the code around the cursor.",
+                    "description": "Press the shortcut for a suggestion. The provider you pick receives the code around the cursor.",
+                    "needsHelp": "Turn on Explain and name suggestions first. The provider you pick then receives the code around the cursor.",
                     "options": {
                         "off": "Off",
                         "request": "On request"
@@ -251,7 +251,7 @@
                 "unavailable": "Not available: {{reason}}",
                 "model": {
                     "label": "Model",
-                    "description": "Automatic uses the cheapest model of the first available provider: Claude, Codex, Grok, then Antigravity. The selected provider receives your code."
+                    "description": "Automatic picks the cheapest model of the first provider you have: Claude, Codex, Grok, then Antigravity. That provider receives your code."
                 },
                 "automatic": "Automatic",
                 "choose": "Choose a model",
@@ -262,7 +262,7 @@
             "outline": {
                 "title": "Outline",
                 "label": "Show fold arrows",
-                "description": "Arrows to fold and unfold blocks. A folded block always shows one.",
+                "description": "Arrows to fold and unfold blocks. Folded blocks always have one.",
                 "options": {
                     "off": "Never",
                     "hover": "On hover",
@@ -271,7 +271,7 @@
             },
             "general": {
                 "title": "Fold by default",
-                "description": "What folds when you first open a file. After that, a file stays as you left it.",
+                "description": "What is folded when you first open a file. After that it stays as you left it.",
                 "fileHeader": {
                     "label": "File header",
                     "description": "The comment at the top of a file, such as a license."
@@ -286,7 +286,7 @@
                 },
                 "methodBodies": {
                     "label": "Function and method bodies",
-                    "description": "The signature stays in view. PHP has its own switches."
+                    "description": "The signature stays visible. PHP has its own settings."
                 },
                 "customRegions": {
                     "label": "Custom regions",
@@ -311,7 +311,7 @@
             },
             "php": {
                 "title": "PHP",
-                "description": "Imports, documentation comments and the file header follow the switches above.",
+                "description": "Imports, documentation comments and the file header follow the settings above.",
                 "tags": {
                     "label": "PHP tags",
                     "description": "Blocks from <?php to ?> between markup, except the first."
@@ -330,7 +330,7 @@
                 },
                 "classBodies": {
                     "label": "Class bodies",
-                    "description": "Everything between the braces of a class, interface, trait or enum."
+                    "description": "What is inside a class, interface, trait or enum."
                 },
                 "attributes": {
                     "label": "Attributes",
@@ -374,23 +374,23 @@
             },
             "surroundSelection": {
                 "label": "Surround selection",
-                "description": "Typing a bracket or quote over a selection wraps it."
+                "description": "Type a bracket or quote over a selection to put it around it."
             },
             "tabOut": {
                 "label": "Tab out of closers",
-                "description": "Tab steps over a bracket or quote the editor added."
+                "description": "Tab moves past a bracket or quote the editor added."
             },
             "smartEnter": {
                 "label": "Smart indent on Enter",
-                "description": "Enter indents the new line, continues comments and closes braces."
+                "description": "Enter indents, continues comments and closes braces."
             },
             "indentOnPaste": {
                 "label": "Indent on paste",
-                "description": "A pasted block moves to the indentation of the line it lands on."
+                "description": "Pasted code takes the indentation of its new place."
             },
             "smartSemicolon": {
                 "label": "Smart semicolon",
-                "description": "A semicolon typed inside a call goes to the end of the statement."
+                "description": "A semicolon typed inside a call goes to the end of the line of code."
             },
             "smartArrow": {
                 "label": "Smart arrow",
@@ -403,10 +403,10 @@
             "needsProject": "Open a project to manage its templates.",
             "loading": "Loading templates",
             "tooOld": "This machine needs a newer Ruimte for templates.",
-            "empty": "No templates of your own yet. Add one, or select code and choose Save as Live Template.",
+            "empty": "No templates yet. Add one, or select code and choose Save as Live Template.",
             "noMatch": "No template matches \"{{query}}\".",
-            "projectTooNew": "This project's templates come from a newer Ruimte and are left alone.",
-            "projectInvalid": "This project's templates file cannot be read. Fix or remove it to use project templates.",
+            "projectTooNew": "Update Ruimte to use this project's templates.",
+            "projectInvalid": "This project's templates file is damaged. Fix or remove it.",
             "search": "Search templates",
             "clearSearch": "Clear search",
             "add": "Add template",
@@ -424,11 +424,11 @@
             },
             "live": {
                 "label": "Show live templates in suggestions",
-                "description": "Lists matching templates among the suggestions. Tab expands them either way."
+                "description": "Lists matching templates among the suggestions. Tab always expands them."
             },
             "postfix": {
                 "label": "Postfix completion",
-                "description": "Tab after a dot and a key wraps the expression before the dot, as in x.if."
+                "description": "Type a dot and a key after an expression, such as x.if, and press Tab to wrap it."
             },
             "postfixInCompletion": {
                 "label": "Show postfix templates in suggestions",
@@ -437,7 +437,7 @@
             "sections": {
                 "live": {
                     "title": "Live templates",
-                    "description": "Short keys that expand into code when you press Tab."
+                    "description": "Type a short key and press Tab for a piece of code."
                 },
                 "postfix": {
                     "title": "Postfix completion",
@@ -480,7 +480,7 @@
                 "keyPostfix": "Key after the dot",
                 "descriptionLabel": "Description",
                 "body": "Template text",
-                "bodyHint": "Use $1 and ${1:name} for places to fill in, and $0 for where the caret ends.",
+                "bodyHint": "Use $1 and ${1:name} for places to fill in, and $0 for where the cursor ends.",
                 "insertVariable": "Insert variable",
                 "variables": {
                     "expression": "Expression",
@@ -521,7 +521,7 @@
             },
             "own": {
                 "title": "Your own servers",
-                "description": "Ruimte runs exactly the command you save, for the files it serves.",
+                "description": "Your own command for the files you choose.",
                 "empty": "None yet.",
                 "add": "Add server",
                 "edit": "Edit",
@@ -535,22 +535,22 @@
                 "dialog": {
                     "titleAdd": "Add language server",
                     "titleEdit": "Edit {{name}}",
-                    "description": "Saving runs exactly this command on this machine whenever a project needs it.",
+                    "description": "Once saved, this command runs on this machine whenever a project needs it.",
                     "name": "Name",
                     "command": "Command",
-                    "commandHint": "An absolute path, or a program on this machine's PATH.",
+                    "commandHint": "A full path, or a program on this machine's PATH.",
                     "commandFound": "Found at {{path}}",
                     "commandMissing": "Not found on this machine. Give an absolute path.",
                     "args": "Arguments",
                     "argsHint": "One per line.",
                     "languages": "Languages",
-                    "languagesHint": "Language ids, such as zig or toml, separated by commas.",
+                    "languagesHint": "Such as zig or toml, separated by commas.",
                     "patterns": "File patterns",
-                    "patternsHint": "One per line, such as *.zig or templates/**. Without a slash it matches the file name anywhere.",
+                    "patternsHint": "One per line, such as *.zig or templates/**. Without a slash it matches in every folder.",
                     "env": "Environment",
                     "envHint": "One NAME=value per line.",
                     "options": "Options",
-                    "optionsHint": "Initialization options as JSON. Leave empty for none.",
+                    "optionsHint": "Options for the server, as JSON. May be empty.",
                     "scope": "Runs for",
                     "scopeAll": "Every project",
                     "scopeSome": "Some projects",
@@ -561,7 +561,7 @@
                         "name": "Give the server a name.",
                         "command": "Say which command starts it.",
                         "serves": "Name a language or a file pattern it serves.",
-                        "pattern": "One of the file patterns is not valid. Check its braces.",
+                        "pattern": "A file pattern is not valid. Check its braces.",
                         "env": "Write each variable as NAME=value.",
                         "options": "The options are not valid JSON.",
                         "projects": "Pick at least one project."
@@ -602,7 +602,7 @@
         "links": {
             "title": "Links",
             "label": "Open terminal links in",
-            "description": "On a canvas, a link opens beside the terminal. Without a project on that machine, it opens in your external browser.",
+            "description": "On a canvas, a link opens beside the terminal. Without an open project, it opens in your own browser.",
             "options": {
                 "external": "External browser",
                 "ruimte": "Ruimte"
@@ -636,7 +636,7 @@
         },
         "views": {
             "label": "Views",
-            "description": "Canvases, drawings, browser pages and capturing Ruimte."
+            "description": "Canvases, drawings, browser pages and screenshots."
         },
         "files": {
             "label": "Files and Git",
@@ -652,7 +652,7 @@
         },
         "terminalAgents": {
             "label": "Terminal",
-            "description": "Whether an agent in a terminal is working, done or waiting for you."
+            "description": "See whether an agent in a terminal works, is done or waits for you."
         },
         "computer": {
             "label": "Computer use",
@@ -664,7 +664,7 @@
         },
         "tunnels": {
             "label": "Tunnels",
-            "description": "Reach Ruimte's MCP and your dev servers from outside."
+            "description": "Reach Ruimte and your dev servers from outside."
         },
         "voice": {
             "label": "Voice",
@@ -693,9 +693,9 @@
         "tabs": "Kinds of view",
         "nodeSizes": {
             "title": "New nodes",
-            "description": "The size a new node starts at, also when an agent adds it. Or right-click a node and choose Set as default size.",
+            "description": "For new nodes. You can also right-click a node and choose Set as default size.",
             "searchLabel": "Default node sizes",
-            "unknown": "{{machine}} has not answered yet. Open one of its projects to see its sizes.",
+            "unknown": "{{machine}} has not answered yet.",
             "builtIn": "Built in",
             "custom": "Custom, built in {{builtIn}}",
             "width": "Width",
@@ -712,11 +712,11 @@
             "title": "Canvas",
             "minimap": {
                 "label": "Canvas map",
-                "description": "A map of every node in the bottom right. Click to jump, drag the frame to pan. Hidden on a narrow canvas."
+                "description": "A map of the canvas in the bottom right. Click to jump, drag to pan."
             },
             "sidebarSort": {
                 "label": "Order in the sidebar",
-                "description": "How the sidebar lists the nodes under an open canvas. A node is updated when its agent starts, waits, stops or finishes, and when you open it. The canvas itself stays as it is.",
+                "description": "The order of an open canvas's nodes in the sidebar. A node counts as updated when you open it or its agent starts, waits or stops.",
                 "options": {
                     "canvas": "Canvas order",
                     "recent": "Recently updated",
@@ -727,7 +727,7 @@
             },
             "sidebarSortThen": {
                 "label": "Within a kind or status",
-                "description": "Which node comes first when several have the same kind or status.",
+                "description": "Orders nodes with the same kind or status.",
                 "options": {
                     "recent": "Recently updated",
                     "least-recent": "Least recently updated",
@@ -736,7 +736,7 @@
             },
             "renderDistance": {
                 "label": "Render distance",
-                "description": "How far out pages, files, diagrams and devices stay live. Further out they show a still picture or their name. Far and Unlimited ask more of this computer.",
+                "description": "How far away pages, files, diagrams and devices stay live. Farther is heavier for this computer.",
                 "options": {
                     "standard": "Standard",
                     "far": "Far",
@@ -748,21 +748,21 @@
             "title": "Drawing",
             "snap": {
                 "label": "Snap to grid",
-                "description": "Shapes land on the grid when you draw, move or resize them. Freehand strokes never snap."
+                "description": "Shapes snap to the grid when you draw, move or resize them. Freehand lines do not."
             }
         },
         "browser": {
             "title": "Browser",
             "swipe": {
                 "label": "Swipe between pages",
-                "description": "Swipe two fingers on the trackpad to go back or forward. Pages that scroll sideways keep the gesture."
+                "description": "Swipe with two fingers to go back or forward, except on pages that scroll sideways."
             }
         },
         "capture": {
             "title": "Capture",
             "opensOn": {
                 "label": "Open with",
-                "description": "What the capture button in the rail and its shortcut start on.",
+                "description": "What the capture button and its shortcut start with.",
                 "options": {
                     "last": "Last used",
                     "video": "Recording",
@@ -771,18 +771,18 @@
             },
             "folder": {
                 "label": "Save in",
-                "description": "The folder for recordings and screenshots. Ruimte uses Downloads while a folder you chose is missing.",
+                "description": "For recordings and screenshots. If the folder is missing, they go to Downloads.",
                 "choose": "Choose…",
                 "reset": "Reset",
                 "failed": "Could not change the folder"
             },
             "fps": {
                 "label": "Frames per second",
-                "description": "60 shows motion as it happened. 24 and 30 make smaller files."
+                "description": "60 looks smoothest. 24 and 30 make smaller files."
             },
             "scale": {
                 "label": "Size",
-                "description": "Screen pixels are as sharp as your screen. Standard makes smaller files that look softer on a high resolution screen.",
+                "description": "Screen pixels are as sharp as your screen. Standard makes smaller, softer files.",
                 "options": {
                     "screen": "Screen pixels",
                     "standard": "Standard"
@@ -790,7 +790,7 @@
             },
             "copyAfter": {
                 "label": "Copy when done",
-                "description": "Puts a finished recording or screenshot on the clipboard, ready to paste into a chat. Ruimte saves the file either way."
+                "description": "Also puts a new recording or screenshot on the clipboard."
             }
         }
     },
@@ -799,7 +799,7 @@
             "title": "Files",
             "openFiles": {
                 "label": "Open files",
-                "description": "Past this number, the oldest unpinned tab closes. Double-click a tab to pin it."
+                "description": "Above this number the oldest tab closes. Double-click a tab to pin it."
             },
             "hidden": {
                 "label": "Show hidden and ignored files",
@@ -810,7 +810,7 @@
             "title": "Git",
             "layout": {
                 "label": "Diff layout",
-                "description": "Stacked shows one column. Split puts the old and new versions side by side.",
+                "description": "Stacked uses one column. Split puts old and new side by side.",
                 "options": {
                     "stacked": "Stacked",
                     "split": "Split"
@@ -818,7 +818,7 @@
             },
             "whitespace": {
                 "label": "Show whitespace changes",
-                "description": "When off, diffs and counts skip changes in whitespace only."
+                "description": "When off, diffs leave out changes that are only whitespace."
             }
         }
     },
@@ -979,7 +979,7 @@
         "search": "Search shortcuts",
         "clearSearch": "Clear search",
         "noMatch": "Nothing matches \"{{query}}\".",
-        "browserNote": "In a browser tab, {{newView}} and {{closeCell}} belong to the browser.",
+        "browserNote": "In a browser tab, the browser itself uses {{newView}} and {{closeCell}}.",
         "categories": "Shortcut categories",
         "result": "{{category}} · {{keys}}",
         "shortcutFor": "Shortcut for {{name}}",
@@ -988,27 +988,27 @@
         "recordUnsupported": "That key cannot be a shortcut",
         "needsModifierApple": "Hold Cmd, Control or Option too",
         "needsModifier": "Hold Ctrl or Alt too",
-        "taken": "{{name}} already uses this key. Change that shortcut first, or press another.",
-        "browserKeeps": "Your browser keeps this key. Press another.",
-        "extensionUses": "An extension uses this key too. Ruimte's shortcut runs first.",
+        "taken": "{{name}} uses this shortcut. Change that one first, or press another.",
+        "browserKeeps": "Your browser uses this shortcut itself. Press another.",
+        "extensionUses": "An extension uses this shortcut too. Ruimte's goes first.",
         "reset": "Reset {{name}} to its default",
         "resetItem": "Reset",
-        "resetTaken": "{{name}} already uses this key. Change that shortcut first.",
+        "resetTaken": "{{name}} uses this shortcut. Change that one first.",
         "restoreDefaults": "Restore defaults",
         "restoreTitle": "Restore the default shortcuts?",
-        "restoreDescription": "Every shortcut you changed goes back to its default, on this device.",
+        "restoreDescription": "All shortcuts you changed on this device go back to their defaults.",
         "restoreConfirm": "Restore"
     },
     "backgroundService": {
         "title": "When Ruimte quits",
         "keepRunning": {
             "label": "Keep working after Ruimte quits",
-            "description": "Sessions and agents keep working in the background, and the machine stays reachable."
+            "description": "Agents and terminals continue when you quit Ruimte, and your other devices can reach this machine."
         },
         "unavailable": {
-            "dev": "The dev app always runs a machine of its own and stops it when it quits.",
-            "appimage": "Not available in the AppImage. Install the deb or rpm package to keep this machine running.",
-            "commandLine": "This machine runs as a service, set up with `npx ruimte service install`. Remove it with `npx ruimte service uninstall`."
+            "dev": "The dev app always stops its machine when it quits.",
+            "appimage": "Install the deb or rpm package to use this. The AppImage does not support it.",
+            "commandLine": "You set this up with `npx ruimte service install`. Run `npx ruimte service uninstall` to undo it."
         },
         "pending": {
             "takeOver": "Takes effect the next time Ruimte quits.",
@@ -1018,7 +1018,7 @@
             "label": "Restart to finish the update",
             "action": "Restart"
         },
-        "failure": "The background service did not run this machine: {{reason}}",
+        "failure": "Could not run this machine in the background: {{reason}}",
         "linger": {
             "label": "Keep running after you log out",
             "on": "This machine keeps running after you log out.",
@@ -1027,27 +1027,27 @@
         },
         "stop": {
             "label": "Stop the machine",
-            "description": "Ends every session and quits Ruimte. The machine starts again with Ruimte.",
+            "description": "Stops every agent and terminal and quits Ruimte. The machine starts again when you open Ruimte.",
             "action": "Stop"
         },
         "confirmStop": {
             "title": "Stop this machine and quit Ruimte?",
-            "description": "Every terminal and agent on this machine ends, and no other device can reach it until you open Ruimte again.",
+            "description": "Every terminal and agent on this machine stops. Other devices cannot reach it until you open Ruimte again.",
             "action": "Stop and quit"
         },
         "confirmRestart": {
             "title": "Restart this machine now?",
-            "description": "Every terminal and agent ends, and the machine comes back updated.",
+            "description": "Every terminal and agent stops. The machine comes back updated.",
             "action": "Restart now"
         },
         "confirmLinger": {
             "title": "Keep running after you log out?",
-            "description": "Ruimte lets your services keep running after you log out. Undo it with loginctl disable-linger.",
+            "description": "Your services keep running after you log out. Undo it with loginctl disable-linger.",
             "action": "Allow"
         },
         "stopRunning": {
             "label": "Stop using this computer as a machine",
-            "description": "Ruimte restarts and only connects to your machines. Your projects and chats stay on this computer.",
+            "description": "Ruimte restarts and then only connects to your machines. Projects and chats stay on this computer.",
             "action": "Stop using…"
         },
         "confirmStopRunning": {
@@ -1063,14 +1063,14 @@
             "terminalCount_one": "a terminal",
             "terminalCount_other": "{{count}} terminals",
             "nothing": "No agents or terminals are running.",
-            "data": "Ruimte restarts and only connects to your machines. Your projects, chats and worktrees stay in {{home}} and come back when you run a machine here again.",
-            "commandLine": "You set up this machine from the command line, so it keeps running. Ruimte restarts without it.",
+            "data": "Ruimte restarts and then only connects to your machines. Projects, chats and worktrees stay in {{home}}, for when you run a machine here again.",
+            "commandLine": "This machine keeps running, because you set it up from the command line. Ruimte restarts without it.",
             "leave": "Also remove {{machine}} from your account",
-            "unreachable": "This machine is not answering, so it stays on your account.",
+            "unreachable": "This machine does not answer, so it stays on your account.",
             "action": "Stop and restart",
             "busy": "Stopping…",
-            "failed": "Ruimte could not restart without a machine. Try again.",
-            "dataAnywhere": "Ruimte restarts and only connects to your machines. Your projects, chats and worktrees stay on this computer and come back when you run a machine here again."
+            "failed": "Could not restart Ruimte. Try again.",
+            "dataAnywhere": "Ruimte restarts and then only connects to your machines. Projects, chats and worktrees stay on this computer, for when you run a machine here again."
         }
     },
     "reach": {
@@ -1135,7 +1135,7 @@
         "unlink": {
             "action": "Stop using",
             "title": "Stop using {{name}}?",
-            "description": "Ruimte removes its hostnames. The tunnel stays in Cloudflare."
+            "description": "Removes the hostnames Ruimte added. The tunnel stays in Cloudflare."
         },
         "hostnames": {
             "title": "Hostnames",
@@ -1173,7 +1173,7 @@
             "pickZone": "Pick domain",
             "findZone": "Find domain",
             "devWarning": "Anyone with the address reaches this dev server.",
-            "otherRunner": "Points to port {{port}} on the computer that runs this tunnel.",
+            "otherRunner": "This is port {{port}} on the computer that runs the tunnel.",
             "action": "Add"
         },
         "origin": {
@@ -1211,7 +1211,7 @@
             "more": "More for {{label}}",
             "revoke": "Revoke",
             "revokeTitle": "Revoke {{label}}?",
-            "revokeText": "It loses access on its next request. Agents it started keep running."
+            "revokeText": "It loses access right away. Agents it started keep running."
         },
         "tier": {
             "read": "Read",
@@ -1227,9 +1227,9 @@
             "secret": "Bearer",
             "where": "Use it at {{address}}.",
             "onHostname": "Allow over the tunnel",
-            "onHostnameWarning": "Anyone with the key can then use it from anywhere.",
+            "onHostnameWarning": "Anyone with the key can use it from anywhere.",
             "failed": "Could not create the bearer.",
-            "copyFailed": "Could not copy the bearer. Select it and copy it yourself."
+            "copyFailed": "Could not copy it. Select it and copy it yourself."
         },
         "grant": {
             "tier": "Reach",
@@ -1253,13 +1253,13 @@
                 "365": "In a year"
             },
             "approvals": "Approve on your behalf",
-            "approvalsWarning": "The client can run shell commands on this machine as you."
+            "approvalsWarning": "The client can then run any command on this machine as you."
         },
         "consent": {
             "title": "{{host}} wants access",
-            "description": "Check that this code matches the client's page.",
+            "description": "Check that the client's page shows the same code.",
             "unverifiedName": "Calls itself \"{{name}}\" (not verified).",
-            "terminals": "It can read every terminal in the projects it reaches.",
+            "terminals": "It can read every terminal in those projects.",
             "others_one": "{{count}} more waiting",
             "others_other": "{{count}} more waiting",
             "code": "Code",
@@ -1272,52 +1272,47 @@
         "deleteAnyView": {
             "label": "Agents may delete any view or node",
             "rowLabel": "Agents on {{machine}} may delete any view or node",
-            "description": "When off, an agent deletes only the views and nodes it created.",
-            "notConnected": "{{machine}} is not connected. Change this from its details under Account, or open one of its projects."
+            "description": "When off, an agent deletes only views and nodes it made."
         },
         "reachOpenProjects": {
             "label": "Agents may reach all open projects",
             "rowLabel": "Agents on {{machine}} may reach all open projects",
-            "description": "Agents in one project can read your other open projects and start agents there. In their own project they can search and read every chat. They can also open a project from Recent, bring one to the front, and ask you to close one. They make a new project only once you confirm.",
-            "notConnected": "{{machine}} is not connected. Change this from its details under Account, or open one of its projects."
+            "description": "Agents can read your other open projects and start agents there, and search every chat in their own project. They can also open recent projects. Closing or creating one always needs your OK."
         },
         "resumeAtReset": {
             "label": "Continue after a usage limit",
             "rowLabel": "Chats on {{machine}} continue after a usage limit",
-            "description": "A chat stopped by a usage limit continues once it resets. A turn that failed on an overloaded model tries again later.",
-            "notConnected": "{{machine}} is not connected. Open one of its projects to change this."
+            "description": "Chats that hit a usage limit continue once it resets. A turn that failed on an overloaded model tries again later."
         },
         "visualReplies": {
             "label": "Visual replies",
             "rowLabel": "Agents on {{machine}} may show visual replies",
-            "description": "A chart, table or mockup above a reply. When off, agents answer in text.",
-            "notConnected": "{{machine}} is not connected. Open one of its projects to change this."
+            "description": "Agents can add a chart, table or mockup to a reply."
         },
         "promptSuggestions": {
             "label": "Suggest next prompt",
             "rowLabel": "Chats on {{machine}} suggest your next prompt",
-            "description": "After a reply, shows what you might send next. Uses a little of your plan.",
-            "notConnected": "{{machine}} is not connected. Open one of its projects to change this."
+            "description": "Suggests your next message after a reply. Uses a little of your plan."
         },
         "textModel": {
             "title": "Short texts",
             "label": "Text model",
-            "description": "Writes new chat titles, commit messages and conflict proposals on this machine. Automatic leaves the choice to Ruimte. Editor AI has its own model.",
+            "description": "Writes chat titles, commit messages and conflict proposals on this machine. The editor has its own model.",
             "automatic": "Automatic",
             "choose": "Choose",
-            "footer": "Writes short texts on this machine. Without a model, Ruimte uses the cheapest one, at its default reasoning.",
+            "footer": "Without a choice, Ruimte uses the cheapest model.",
             "loading": "Loading the CLIs on this machine…",
             "update": "Update this machine to choose a text model.",
-            "unavailable": "This CLI, model or account is not available on this machine. Choose another or Automatic.",
+            "unavailable": "This model or account is not on this machine. Choose another, or Automatic.",
             "failed": "Could not show the text model."
         },
         "machine": {
             "title": "What agents may do",
-            "description": "Saved per machine. Applies to every device connected to it."
+            "description": "Applies to this machine, on every device you use it from."
         },
         "defaults": {
             "title": "Defaults for new agents",
-            "description": "For every agent. Pick each agent's model and account under <link>Providers</link>.",
+            "description": "For every agent. Set the model and account of each under <link>Providers</link>.",
             "permissions": "Permissions",
             "terminalMode": "Terminal agents start in"
         },
@@ -1326,11 +1321,11 @@
         },
         "showViews": {
             "label": "Let agents switch views",
-            "description": "A view or project an agent opens replaces yours, and a message lets you go back. When off, the message offers to go there."
+            "description": "Switches to a view or project an agent opens, with a way back. When off, you only get a message."
         },
         "quietHours": {
             "label": "Quiet hours",
-            "description": "No notifications during these hours. What still waits shows up when they end.",
+            "description": "No notifications during these hours. You get what still waits when they end.",
             "days": {
                 "label": "Days",
                 "description": "A night belongs to the day it starts on."
@@ -1345,7 +1340,7 @@
         },
         "breakReminder": {
             "label": "Break reminder",
-            "description": "Suggests a break after a stretch of work. Five minutes away counts as one.",
+            "description": "Suggests a break after you worked for a while. Five minutes away counts as one.",
             "stretch": {
                 "label": "Remind me after",
                 "description": "Of work without a break."
@@ -1426,7 +1421,7 @@
             },
             "battery": {
                 "label": "Also on battery",
-                "description": "When off, this computer only stays awake on the power adapter."
+                "description": "When off, this computer stays awake only on the power adapter."
             },
             "display": {
                 "label": "Keep display on",
@@ -1435,17 +1430,17 @@
             },
             "lid": {
                 "label": "Also with the lid closed",
-                "description": "Your Mac keeps running with its lid closed while it stays awake. On battery this needs Also on battery and stops below {{percent}}.",
+                "description": "Also with the lid closed. On battery this needs Also on battery, and it stops below {{percent}}.",
                 "search": "Keep the Mac running with its lid closed while it stays awake.",
                 "rule": {
                     "label": "Permission on this Mac",
-                    "missing": "Lets Ruimte turn sleep off and on without a password, and nothing else. macOS asks for an administrator password first.",
-                    "installed": "Ruimte may turn sleep off and on without a password, and nothing else. Removing this turns sleep back on and the switch above off.",
+                    "missing": "Lets Ruimte turn sleep off and on without a password, and nothing else. macOS asks for an administrator password once.",
+                    "installed": "Ruimte may turn sleep off and on without a password, and nothing else. Remove this to turn sleep back on and the switch above off.",
                     "install": "Allow",
                     "remove": "Remove",
                     "prompt": {
-                        "install": "Ruimte wants to let this Mac stay awake with its lid closed. It adds a rule that lets it turn sleep off and on again, and nothing else.",
-                        "remove": "Ruimte wants to remove the rule that lets it keep this Mac awake with its lid closed."
+                        "install": "Ruimte wants to keep this Mac awake with its lid closed. This lets it turn sleep off and on, and nothing else.",
+                        "remove": "Ruimte wants to give up its permission to keep this Mac awake with its lid closed."
                     }
                 }
             },
@@ -1453,27 +1448,27 @@
         },
         "integrations": {
             "title": "Agent status in terminals",
-            "description": "Shows whether an agent in a terminal is working, done or waiting for you. Ruimte adds a few lines to the agent's settings. They also apply outside Ruimte.",
+            "description": "Shows whether an agent in a terminal works, is done or waits for you. Ruimte adds a few lines to that agent's settings, which also apply outside Ruimte.",
             "dialog": {
                 "title": "Let Ruimte change CLI settings?",
-                "description": "Ruimte adds a few settings to your coding tools. They apply everywhere on this computer, also outside Ruimte.",
-                "status": "Shows when a terminal is working, done or needs you.",
-                "statusAndTool": "Shows when a terminal is working, done or needs you. Also lets Ruimte's own tool run without asking.",
+                "description": "Ruimte adds a few lines to your agents' settings. They also apply outside Ruimte.",
+                "status": "Shows when a terminal works, is done or needs you.",
+                "statusAndTool": "Shows when a terminal works, is done or needs you, and lets it use Ruimte without asking.",
                 "tool": "Lets Ruimte's own tool run without asking.",
-                "doneAndTool": "Shows when a terminal is done. Also lets Ruimte's own tool run without asking."
+                "doneAndTool": "Shows when a terminal is done, and lets it use Ruimte without asking."
             },
-            "off": "Without them, {{provider}} terminals show no status or alerts. Chats are not affected.",
-            "codexRule": "For Codex this also lets Ruimte's tool run outside its sandbox. Without it, Codex asks for approval each time it uses Ruimte.",
-            "antigravityRule": "For Antigravity this also lets Ruimte's tool run without asking for approval each time.",
+            "off": "Without this, {{provider}} terminals show no status or alerts. Chats still do.",
+            "codexRule": "Codex may also use Ruimte outside its sandbox. Without this it asks you every time.",
+            "antigravityRule": "Antigravity may also use Ruimte without asking you every time.",
             "files": "Ruimte writes to:",
-            "filesFailed": "Could not read which files Ruimte writes to: {{reason}}",
+            "filesFailed": "Could not read which files this changes: {{reason}}",
             "allow": "Allow",
             "deny": "Don't allow",
             "keep": "Keep",
             "remove": "Remove",
             "notNow": "Not now",
-            "migrated": "Ruimte already added these to {{provider}}. Keep or remove them.",
-            "fixed": "This machine was started with agent status turned off, so Ruimte leaves the tools' settings alone.",
+            "migrated": "{{provider}} already has these from before. Keep or remove them.",
+            "fixed": "This machine was started with this turned off.",
             "search": "hooks, status, Claude, Codex, Antigravity, Copilot, Grok, settings.json",
             "state": {
                 "on": "Allowed",
@@ -1519,19 +1514,19 @@
         },
         "readingWidth": {
             "label": "Reading width",
-            "description": "The width of the messages in a chat view. A chat on a canvas fills its node."
+            "description": "The width of messages in a chat view. On a canvas, a chat fills its node."
         },
         "sendKey": {
             "label": "Send with",
-            "description": "Which key sends a message. When Enter does not send, it adds a line."
+            "description": "The key that sends a message. If that is not Enter, Enter adds a line."
         },
         "steerByDefault": {
             "label": "Send to a working agent right away",
-            "description": "A message sent while Claude or Codex works reaches it at its next step and can redirect it. The same goes for messages from other agents. When off, a message waits until the agent is done. Hold Option or Alt to do the opposite."
+            "description": "Your message reaches Claude or Codex while it works, and can redirect it. When off, it waits until the agent is done. Hold Option or Alt to do the opposite. Messages from other agents follow this too."
         },
         "showToolCalls": {
             "label": "Show what an agent reads and runs",
-            "description": "The files an agent read and the commands it ran. Design chats never show them."
+            "description": "The files an agent read and the commands it ran. Design chats hide them."
         }
     },
     "about": {
@@ -1551,7 +1546,7 @@
             "platform": "Platform",
             "dataFolder": {
                 "label": "Data folder",
-                "description": "Where the machine stores sessions, chats and worktrees."
+                "description": "Where this machine keeps sessions, chats and worktrees."
             }
         },
         "updates": {
@@ -1562,7 +1557,7 @@
             },
             "track": {
                 "label": "Update track",
-                "description": "Pre-release also offers betas, which come earlier and may have problems. Going back to Stable keeps this version until a newer stable release is out.",
+                "description": "Pre-release brings updates earlier, and they may have problems. If you go back to Stable, you keep this version until a newer stable one.",
                 "options": {
                     "stable": "Stable",
                     "prerelease": "Pre-release"
@@ -1598,7 +1593,7 @@
     "voice": {
         "key": {
             "title": "Voice Control",
-            "sectionDescription": "Control your workspace by voice with OpenAI GPT-Live. Audio goes to OpenAI only during a conversation. Needs your own API key.",
+            "sectionDescription": "Control Ruimte by voice with OpenAI GPT-Live, on your own API key. OpenAI hears you only during a conversation.",
             "label": "API key",
             "fieldLabel": "OpenAI API key",
             "desktopOnly": "Set API keys in the desktop app.",
@@ -1606,10 +1601,10 @@
             "checking": "Checking keychain…",
             "configured": "Configured",
             "notConfigured": "Not configured",
-            "persistent": "Encrypted in this computer's keychain and never shown again.",
-            "session": "This computer cannot encrypt the key, so Ruimte keeps it only until it quits.",
+            "persistent": "Encrypted on this computer and never shown again.",
+            "session": "This computer cannot encrypt the key, so Ruimte forgets it when it quits.",
             "missing": "Required for GPT-Live. Never stored in a project.",
-            "machineKeyLeft": "This machine still holds the key for Voice. Ruimte removes it as soon as the machine runs, or remove it again.",
+            "machineKeyLeft": "This machine still has the key. Ruimte removes it once the machine runs, or remove it again now.",
             "replacePlaceholder": "New key",
             "remove": "Remove API key",
             "saveFailure": "Could not save API key.",
@@ -1636,7 +1631,7 @@
             "microphone": {
                 "label": "Microphone",
                 "description": "For dictation and Voice Control.",
-                "unavailableDescription": "Could not list microphones. Ruimte uses the system default.",
+                "unavailableDescription": "Could not list microphones, so Ruimte uses the system default.",
                 "selectLabel": "Microphone"
             },
             "language": {
@@ -1646,13 +1641,13 @@
             },
             "machineLanguage": {
                 "label": "Conversation language",
-                "description": "Kept on the machine, so Voice Control speaks it on every device.",
+                "description": "Voice Control speaks it on every device you use with this machine.",
                 "selectLabel": "Conversation language"
             },
             "preferencesFailure": "The machine did not save the choice.",
             "voice": {
                 "label": "Voice",
-                "description": "OpenAI's built-in Live voices. Marin and Cedar sound the most natural.",
+                "description": "OpenAI's Live voices. Marin and Cedar sound the most natural.",
                 "selectLabel": "Conversation voice",
                 "default": "Default · recommended",
                 "recommended": "Recommended"
@@ -1676,13 +1671,13 @@
             },
             "confirm": {
                 "label": "Confirm deletions",
-                "description": "Ask before Voice Control deletes views or nodes. When off, spoken deletions run at once.",
+                "description": "Voice Control asks before it deletes views or nodes.",
                 "toggle": "Confirm Voice Control deletions"
             }
         },
         "input": {
             "title": "Microphone and language",
-            "description": "The language Speech to text listens for. Voice Control uses the same microphone."
+            "description": "The language you dictate in. Voice Control uses the same microphone."
         }
     },
     "computer": {
@@ -1692,11 +1687,11 @@
         "allow": "Allow computer use",
         "failed": "Could not load Computer use",
         "machine": {
-            "notConnected": "Not connected. Change this from the machine's details under Account, or while a project on it is open.",
+            "notConnected": "Not connected. Open a project on it, or change this in its details under Account.",
             "checking": "Checking…",
             "unsupported": "Not available on this machine's system yet.",
-            "unavailable": "Not on this machine. It comes with the Ruimte desktop app.",
-            "off": "Off. Agents on this machine cannot see or operate its apps.",
+            "unavailable": "Needs the Ruimte desktop app on this machine.",
+            "off": "Off. Agents cannot see or use the apps on this machine.",
             "starting": "Starting Ruimte Computer Use…",
             "grants": "Waiting for two permissions.",
             "grantsOne": "Waiting for the {{grant}} permission.",
@@ -1720,13 +1715,21 @@
         },
         "open": "Open System Settings",
         "helper": {
-            "description": "If this app isn't listed in System Settings, drag it from Finder into the permissions list.",
+            "description": "Not listed in System Settings? Drag this app into the list from Finder.",
             "reveal": "Show in Finder",
             "failed": "Couldn't show {{name}} in Finder."
         },
-        "restartNote": "Screen Recording takes effect when you return to this window.",
+        "agentScreen": {
+            "label": "Separate screen for agents",
+            "description": "Apps an agent opens go to a screen you don't see and keep working when you switch Spaces. Follow them in the chat.",
+            "problem": {
+                "sharedSpaces": "Turn on \"Displays have separate Spaces\" in System Settings > Desktop & Dock first.",
+                "unsupported": "Not available on this version of macOS."
+            }
+        },
+        "restartNote": "Screen Recording works once you return to this window.",
         "checkAgain": "Check again",
-        "remote": "Allow these on {{machine}} itself, in System Settings > Privacy & Security.",
+        "remote": "Allow these on {{machine}} itself, under Privacy & Security in System Settings.",
         "apps": {
             "always": "Allowed apps",
             "alwaysEmpty": "No apps allowed.",
@@ -1740,11 +1743,11 @@
             "removeLabel": "Remove {{app}}",
             "notTerminal": "Not a terminal",
             "notTerminalLabel": "{{app}} is not a terminal",
-            "notTerminalHint": "An agent asks for it again. If it runs a shell, it counts as a terminal again."
+            "notTerminalHint": "An agent asks again before it uses this app. If the app runs a shell, it counts as a terminal again."
         },
         "thisMac": {
             "label": "Allow computer use on this Mac",
-            "description": "Agents operate apps only on the computer their machine runs on. Run a machine here first.",
+            "description": "Agents can only use apps on a computer that runs a machine. Run one here first.",
             "reason": "Run a machine on this computer first",
             "setUp": "Set up a machine…"
         }
@@ -1759,7 +1762,8 @@
         "saveFailed": "The machine could not save the change"
     },
     "machine": {
-        "notAnswering": "Not answering. Change this once the machine is back.",
+        "connecting": "Connecting…",
+        "notAnswering": "Not answering. You can change this once the machine is back.",
         "toast": {
             "saveFailed": "{{machine}} could not save the change",
             "unchanged": "No change."
@@ -1776,27 +1780,27 @@
                 "custom": "Custom",
                 "off": "Off"
             },
-            "description": "How your signed-in devices find this machine when they are not on its network.",
+            "description": "How your devices find this machine from another network.",
             "none": "Off, so only devices on its network reach it.",
-            "fixed": "The machine was started with this set. Your choice applies once it starts without that.",
+            "fixed": "This was set when the machine started. Your choice applies once it starts without that.",
             "selectLabel": "Connection service for {{machine}}",
             "urlLabel": "Address of the connection service for {{machine}}"
         },
         "newClient": {
             "title": "{{client}} connected to {{machine}}",
-            "description": "A new device on your account. Not yours? Revoke it under Access.",
+            "description": "New on your account. Not yours? Revoke it under Access.",
             "open": "Open Access"
         },
         "lanDoor": {
             "label": "Local network",
-            "search": "Lets a device on the same network connect to the machine directly.",
-            "open": "A device on the same network connects here directly.",
-            "noAddress": "Open, but the machine has no address on a local network.",
-            "notListening": "Not open. Another app may hold the port, or the machine was started with it closed.",
-            "closed": "Closed. Every device reaches this machine through your account.",
-            "fixed": "The machine was started with this set, so the switch applies once it starts without it",
-            "fixedNote": "The machine was started with this set, so the switch applies once it starts without it.",
-            "toggle": "Let a device on the local network reach {{machine}} directly"
+            "search": "Lets devices on the same network connect directly.",
+            "open": "Devices on the same network connect directly.",
+            "noAddress": "On, but this machine is not on a local network.",
+            "notListening": "Not working. Another app may use the port, or the machine was started with this off.",
+            "closed": "Off. Every device connects through your account.",
+            "fixed": "This was set when the machine started. The switch applies once it starts without that",
+            "fixedNote": "This was set when the machine started. The switch applies once it starts without that.",
+            "toggle": "Let devices on the same network connect to {{machine}} directly"
         },
         "reach": {
             "label": "Reachable from other devices",
@@ -1811,58 +1815,58 @@
                     "problem": "Your other devices can reach this machine."
                 },
                 "brokerOff": {
-                    "problem": "The connection service is off, so devices outside this network cannot reach the machine.",
+                    "problem": "The connection service is off, so devices on other networks cannot connect.",
                     "fix": "Turn the connection service on above."
                 },
                 "brokerUnreachable": {
-                    "problem": "The machine cannot reach the connection service, so devices outside this network cannot find it.",
-                    "fix": "Check the internet connection of the machine, and whether a firewall or proxy blocks {{broker}}."
+                    "problem": "This machine cannot reach the connection service, so devices on other networks cannot connect.",
+                    "fix": "Check the machine's internet connection, and whether a firewall or proxy blocks {{broker}}."
                 },
                 "noRelay": {
-                    "problem": "The connection service offers no relay, so devices on some networks cannot connect.",
-                    "fix": "Use a connection service with a relay, such as the default one."
+                    "problem": "The connection service has no relay, so devices on some networks cannot connect.",
+                    "fix": "Use one with a relay, such as the default."
                 },
                 "turnUnreachable": {
                     "problem": "The relay does not answer, so devices on some networks cannot connect.",
-                    "fix": "Let the machine reach the relay through its firewall, on UDP 3478 and TCP 3478 or 5349."
+                    "fix": "Allow the relay in the machine's firewall, on UDP 3478 and TCP 3478 or 5349."
                 },
                 "turnRefused": {
                     "problem": "The relay refuses the machine, so devices on some networks cannot connect.",
-                    "fix": "If you run the connection service yourself, give it the secret its relay expects. On the default one, try again later."
+                    "fix": "Try again later. If you run the connection service yourself, check the secret of its relay."
                 },
                 "turnFull": {
-                    "problem": "The relay is full right now, so devices on some networks may not get through.",
+                    "problem": "The relay is full, so devices on some networks may not connect.",
                     "fix": "The machine tries again by itself."
                 },
                 "udpBlocked": {
-                    "problem": "This network blocks the direct route, so every connection goes through the relay and is slower.",
+                    "problem": "This network blocks the direct route, so connections are slower.",
                     "fix": "Allow outgoing UDP on this network, at least to port 3478."
                 },
                 "vpnRelayed": {
-                    "problem": "{{tunnel}} blocks the direct route, so every connection goes through the relay and is slower.",
+                    "problem": "{{tunnel}} blocks the direct route, so connections are slower.",
                     "fix": "Let Ruimte bypass the VPN, turn off the exit node, or allow UDP through it."
                 },
                 "vpnBlocked": {
-                    "problem": "{{tunnel}} blocks the routes other devices need, so they cannot connect.",
+                    "problem": "{{tunnel}} blocks your other devices, so they cannot connect.",
                     "fix": "Let Ruimte bypass the VPN, turn off the exit node, or allow UDP through it."
                 },
                 "blocked": {
-                    "problem": "This network blocks the routes other devices need, so they cannot connect.",
-                    "fix": "Check the firewall or proxy of this network. It has to allow UDP, or TCP to the relay on port 3478 or 5349."
+                    "problem": "This network blocks your other devices, so they cannot connect.",
+                    "fix": "Allow UDP in this network's firewall or proxy, or TCP to the relay on port 3478 or 5349."
                 },
                 "lanDoorDown": {
-                    "problem": "Port {{port}} is taken, so devices on this network connect through your account.",
+                    "problem": "Port {{port}} is taken, so devices on this network connect through your account instead.",
                     "fix": "Stop what uses the port, or start the machine with another --lan-port."
                 },
                 "unknown": {
-                    "problem": "The machine reports a problem this version of Ruimte does not know: {{cause}}."
+                    "problem": "Something is wrong that this version of Ruimte does not know: {{cause}}."
                 }
             }
         },
         "terminalShell": {
             "label": "Terminal shell",
-            "description": "The shell a new terminal opens in. Agents and launches always run in Git Bash.",
-            "gitBashMissing": "Git for Windows is not installed. Terminals open in PowerShell or Command Prompt instead, and agents and launches cannot start. Get it at gitforwindows.org.",
+            "description": "For new terminals. Agents and launches always use Git Bash.",
+            "gitBashMissing": "Agents and launches need Git for Windows. Get it at gitforwindows.org. Until then, terminals open in PowerShell or Command Prompt.",
             "options": {
                 "powershell": "PowerShell",
                 "git-bash": "Git Bash",
@@ -1872,41 +1876,41 @@
         },
         "worktreeFolder": {
             "label": "Worktree folder",
-            "description": "New worktrees go in Ruimte's data folder, or a folder you choose.",
-            "descriptionTyped": "New worktrees go in Ruimte's data folder, or a path you type.",
+            "description": "Where new worktrees go.",
+            "descriptionTyped": "Where new worktrees go. Type a full path.",
             "descriptionChosen": "New worktrees go here. Existing ones stay put.",
             "placeholder": "Ruimte's data folder",
             "choose": "Choose…",
             "reset": "Reset",
-            "refusedRoot": "Use an absolute path other than the disk root, your home folder or Ruimte's data folder.",
-            "notAFolder": "That is not a folder, or Ruimte cannot create it or write to it."
+            "refusedRoot": "Use a full path, but not the disk root, your home folder or Ruimte's data folder.",
+            "notAFolder": "Ruimte cannot create that folder or write to it."
         },
         "startFolder": {
             "label": "Start browsing in",
-            "description": "Where browsing for a folder starts on this machine, for every app that uses it. Empty means its home folder.",
-            "search": "The folder the folder browser opens in on a machine",
+            "description": "The folder you start in when you open a project on this machine. Empty means the home folder.",
+            "search": "The folder you start in when you open a project on a machine",
             "placeholder": "~/projects",
             "placeholderWindows": "C:\\Projects"
         },
         "streaming": {
             "label": "Browser and device streaming",
-            "description": "Lets this machine show browser pages and device screens in apps that cannot show them themselves.",
+            "description": "Shows this machine's browser pages and devices on your phone and in the web app.",
             "toggle": "Allow browser and device streaming from {{machine}}"
         },
         "localServers": {
             "label": "Let your devices open sites here",
-            "description": "Your phone or another computer opens a site that runs on this machine, such as one you are building.",
+            "description": "Open a site you are building on this machine from your phone or another computer.",
             "toggle": "Let your devices open sites on {{machine}}"
         },
         "usageStats": {
             "label": "Share anonymous statistics",
-            "description": "Sends daily feature-use totals, without names, paths or anything that identifies you. <privacy>What is sent</privacy>",
-            "search": "Anonymous daily totals of feature use, sent once a day",
+            "description": "Sends how often features are used each day, and nothing that identifies you. <privacy>What is sent</privacy>",
+            "search": "How often features are used each day, sent anonymously",
             "toggle": "Send usage statistics from {{machine}}"
         },
         "clients": {
             "title": "Connected now",
-            "description": "The apps, browsers and machines connected to this machine right now.",
+            "description": "Apps, browsers and machines connected right now.",
             "listFailed": "Could not list what is connected",
             "empty": "Nothing is connected right now.",
             "machine": "Another machine",
@@ -1929,7 +1933,7 @@
         },
         "access": {
             "title": "Apps with access",
-            "description": "Browsers and apps that came in through an account.",
+            "description": "Browsers and apps that may open this machine through your account.",
             "listFailed": "Could not list the devices with access",
             "empty": "Nothing else has access to this machine.",
             "thisClient": "this device",
@@ -1946,9 +1950,9 @@
             },
             "confirm": {
                 "title": "Revoke {{label}}?",
-                "current": "This is the device you are using. It loses access to this machine and forgets it here.",
-                "statement": "It loses access the next time it connects, and signing in through an account will not let it back in.",
-                "machine": "It can no longer give tasks here, even when linked again. Tasks it started keep running, but their results never reach it. Unlink its projects under Linked projects to stop them.",
+                "current": "This is the device you are using now. It loses access to this machine.",
+                "statement": "It loses access the next time it connects, and signing in does not bring it back.",
+                "machine": "It can no longer give tasks here, not even when linked again. Tasks it started keep running, but it never gets their results. To stop them, unlink its projects under Linked projects.",
                 "action": "Revoke"
             }
         },
@@ -1960,8 +1964,8 @@
             "unlinkFailed": "Could not unlink the project",
             "empty": "No other machine works in a project on this machine.",
             "from": "from {{machine}}",
-            "used": "Agents from {{machine}} start in the chosen mode at most. Linked {{date}}, last used {{ago}}.",
-            "unused": "Agents from {{machine}} start in the chosen mode at most. Linked {{date}}, not used yet.",
+            "used": "Highest mode for agents from {{machine}}. Linked {{date}}, last used {{ago}}.",
+            "unused": "Highest mode for agents from {{machine}}. Linked {{date}}, not used yet.",
             "ceiling": "Highest mode for agents from {{machine}}",
             "unlink": "Unlink",
             "unlinkOne": "Unlink {{project}} from {{machine}}",
@@ -1971,7 +1975,7 @@
             },
             "confirm": {
                 "title": "Unlink {{project}} from {{machine}}?",
-                "text": "Tasks from {{machine}} that run here stop, and it can no longer give tasks in this project. The checkout and its worktrees stay.",
+                "text": "Tasks from {{machine}} stop here, and it can no longer give tasks in this project. The files and worktrees stay.",
                 "action": "Unlink"
             }
         }
@@ -1984,11 +1988,11 @@
             "title": "Not opened on this device",
             "label": "Open it to change its name, icon and connection",
             "canOpen": "It connects through your account.",
-            "noBroker": "This machine is not connected through your account yet, so you reach it only on its own network."
+            "noBroker": "Not connected through your account yet. You can reach it only on its own network."
         },
         "identity": {
             "title": "Name and icon",
-            "description": "Every device that reaches this machine sees these."
+            "description": "Your other devices see these too."
         },
         "connection": "Connection",
         "tabs": {
@@ -2014,13 +2018,13 @@
             "onAnother": "On another account",
             "onNone": "Not on an account yet",
             "leave": {
-                "description": "A machine is on one account. Leaving it cuts off every device that came in through an account.",
+                "description": "Devices that connect through your account lose access.",
                 "action": "Leave"
             }
         },
         "confirmLeave": {
             "title": "Take {{machine}} off its account?",
-            "description": "Every device that came in through an account loses access now, and none gets in until the machine joins an account again.",
+            "description": "Every device that connects through your account loses access until the machine is on an account again.",
             "action": "Leave account"
         },
         "left": {
@@ -2037,19 +2041,19 @@
             },
             "account": {
                 "label": "Remove from account",
-                "local": "Every other device signed in to your account drops this machine. It stays here, since this app runs on it.",
-                "description": "Every device signed in to your account drops this machine. The app on that machine puts it back.",
+                "local": "Your other devices no longer see it. It stays here, because this app runs on it.",
+                "description": "Your devices no longer see it. You can add it again from the app on that machine.",
                 "action": "Remove"
             }
         },
         "confirmForget": {
             "title": "Forget {{machine}} on this device?",
-            "description": "Its sessions and projects stay on the machine. To get it back here, open it from your account.",
+            "description": "Its sessions and projects stay on the machine. Open it from your account to get it back.",
             "action": "Forget"
         },
         "confirmRemove": {
             "title": "Remove {{machine}} from your account?",
-            "description": "Your signed-in devices drop it at their next refresh. The machine keeps the devices it let in.",
+            "description": "It disappears from your devices. Devices that already have access keep it.",
             "action": "Remove"
         },
         "subtitle": "{{reach}} · {{version}}"
@@ -2058,24 +2062,24 @@
         "title": "Machines",
         "empty": {
             "label": "No machines yet",
-            "description": "Add one to open its projects, terminals and agents from here."
+            "description": "Add one to open its projects, terminals and agents here."
         },
         "notOpened": "Not opened on this device",
-        "mismatch": "A different machine answers for this one. Forget it here and open it from your account again.",
+        "mismatch": "A different machine answers here. Forget this one and open it from your account again.",
         "withRoute": "{{reach}} · {{route}}",
         "dot": {
             "direct": "Direct connection (experimental)"
         },
         "account": {
             "title": "Sign-in",
-            "description": "Machines on your account open from any device you sign in on.",
+            "description": "Open these machines from any device you sign in on.",
             "unavailable": {
-                "label": "Signing in works in the desktop app and at station.ruimte.app.",
+                "label": "You can sign in in the desktop app and at station.ruimte.app.",
                 "description": "Open Ruimte there to sign in."
             },
             "signedOut": {
                 "label": "Not signed in",
-                "description": "Sign in to add this machine to your account and see your machines here.",
+                "description": "Sign in to add this machine and see your others.",
                 "descriptionNoMachine": "Sign in to see your machines here."
             },
             "signingIn": {
@@ -2083,13 +2087,13 @@
                 "description": "Finish in the browser, then come back."
             },
             "signOut": "Sign out",
-            "onlyIdentity": "{{detail}}. Your only sign-in, so it stays until you add another.",
+            "onlyIdentity": "{{detail}}. Your only sign-in. Add another before you remove it.",
             "finishWith": "Finish with {{provider}}, then come back.",
-            "notAdded": "Not added. Add it to also sign in with {{provider}}.",
+            "notAdded": "Add it to also sign in with {{provider}}.",
             "row": "Ruimte account",
             "delete": {
                 "label": "Delete account",
-                "description": "Deletes this account and every sign-in to it. Your machines and their projects stay.",
+                "description": "Deletes this account and its sign-ins. Your machines and projects stay.",
                 "action": "Delete account",
                 "title": "Delete your Ruimte account?",
                 "intro": "This cannot be undone. Deleting it removes:",
@@ -2097,7 +2101,7 @@
                     "account": "The account and the ways to sign in to it.",
                     "sessions": "Every sign-in to it, on every device.",
                     "push": "Notifications to your phones and tablets.",
-                    "machines": "Your machines from the account. Each keeps its projects. This computer's machine leaves now. Before another machine joins a different account, take it off on that machine."
+                    "machines": "Your machines leave the account and keep their projects. To put another machine on a different account, first take it off this one on that machine."
                 },
                 "field": "Type {{name}} to confirm",
                 "fieldWord": "This account has no name. Type {{word}} to confirm",
@@ -2107,8 +2111,8 @@
         },
         "add": {
             "title": "Add machine",
-            "description": "On that machine, run `npx ruimte login`, or open the Ruimte app and sign in. It shows up here once it is on your account.",
-            "codeHint": "For a machine without the app that ran `ruimte login`",
+            "description": "Open the Ruimte app on that machine and sign in, or run `npx ruimte login` there. It then appears here.",
+            "codeHint": "The code `ruimte login` shows on a machine without the app",
             "withCode": "Link a machine with a code",
             "enterCode": "Enter code",
             "short": "Add"
@@ -2121,14 +2125,14 @@
             "subtitle": "Ruimte only connects to the machines on your account.",
             "setUp": {
                 "label": "Run a machine on this computer",
-                "description": "Projects, terminals and agents run here, and you can open them from your other computers and your phone. Ruimte restarts once to set this up.",
+                "description": "Run projects, terminals and agents here, and open them from your other computers and your phone. Ruimte restarts once.",
                 "action": "Set up"
             },
             "confirm": {
                 "title": "Restart Ruimte to run a machine here?",
-                "description": "Every window closes and opens again. Agents on your other machines keep working.",
+                "description": "Every window closes and opens again. Agents on your other machines continue.",
                 "action": "Restart",
-                "failed": "Ruimte could not restart to run a machine here. Try again."
+                "failed": "Could not restart Ruimte. Try again."
             }
         }
     },
@@ -2167,14 +2171,14 @@
         },
         "cleanup": {
             "title": "Clean up",
-            "description": "Keeps the last 30 versions of each item and the last 7 builds. Nothing goes until you confirm.",
+            "description": "Keeps the last 30 versions of an item, or 7 for builds. You see the list before anything goes.",
             "nothing": "Nothing to clean up",
             "proposal": "Older versions of {{title}}",
             "frees_one": "Frees {{size}}, {{count}} version",
             "frees_other": "Frees {{size}}, {{count}} versions",
             "notNow": "Not now",
             "review": "Review",
-            "dialogDescription": "Checked versions are removed from {{machine}} for good.",
+            "dialogDescription": "Removes the checked versions from {{machine}} for good.",
             "all_one": "{{checked}} of {{count}} version",
             "all_other": "{{checked}} of {{count}} versions",
             "version": "Version {{number}}",
@@ -2185,7 +2189,7 @@
         },
         "projects": {
             "title": "By project",
-            "footer": "Output stays on this machine and is never shared with your team.",
+            "footer": "Output stays on this machine. Your team never sees it.",
             "empty": "Nothing saved yet.",
             "counts": "{{artifacts}}, {{versions}}",
             "artifacts_one": "{{count}} item",
@@ -2198,8 +2202,8 @@
     },
     "providers": {
         "nanogpt": {
-            "description": "Chat with the models your NanoGPT subscription includes. Requests use only your subscription, never pay as you go.",
-            "footer": "The key stays on this machine and is never shown again. Every tool a model asks for needs your approval.",
+            "description": "Chat with the models in your NanoGPT subscription. It never uses pay as you go.",
+            "footer": "The key stays on this machine and is never shown again. You approve every tool a model wants to use.",
             "key": "API key",
             "keyDescription": "A subscription API key from nano-gpt.com.",
             "saved": "Saved",
@@ -2216,7 +2220,7 @@
             "noKey": "No key",
             "continue": {
                 "label": "Continue automatically",
-                "description": "A chat that uses up a run's steps starts the next run itself. When off, it waits for you."
+                "description": "A chat that runs out of steps continues by itself. When off, it waits for you."
             },
             "rounds": {
                 "label": "Steps per run",
@@ -2224,18 +2228,18 @@
             },
             "runs": {
                 "label": "Runs in a row",
-                "description": "Runs a chat starts by itself, 1 to 20. Each run spends your allowance."
+                "description": "How often a chat may continue by itself, 1 to 20. Each time uses your allowance."
             }
         },
         "agy": {
             "title": "Chats",
             "label": "Update agy to chat",
-            "description": "This agy is too old for chats. Update it in a terminal. The update signs you out of every agy on this machine.",
+            "description": "Update agy in a terminal to chat with it. That signs you out of agy on this machine.",
             "note": "Update agy to chat"
         },
         "acpServer": {
             "title": "{{name}} chat server",
-            "description": "Chats with Antigravity need Google's chat server on this machine. You sign in from your first chat.",
+            "description": "Antigravity needs an extra download from Google for chats. You sign in from your first chat.",
             "label": "Chat server {{version}}",
             "install": "Install",
             "update": "Update to {{version}}",
@@ -2244,7 +2248,7 @@
                 "missing": "Not installed.",
                 "installing": "Installing…",
                 "installed": "Version {{version}} is installed.",
-                "unsupported": "The chat server is not available for this machine."
+                "unsupported": "Chats with Antigravity do not work on this machine."
             },
             "searchLabel": "Antigravity chat server",
             "step": "Install the chat server"
@@ -2290,12 +2294,17 @@
             "check": "Check for updates",
             "localOnly": "Update it in the Ruimte app on that machine.",
             "remove": "Remove from this machine",
-            "removeDescription": "{{name}}'s chats stay and work again once it is reinstalled.",
+            "removeDescription": "Chats with {{name}} stay, and work again once you reinstall it.",
             "removeButton": "Remove"
         },
+        "claudeMemory": {
+            "title": "Memory",
+            "label": "Same memory for every account",
+            "description": "Every Claude account shares one memory per project, also in worktrees. When you turn this off, each account gets its own back."
+        },
         "claudeApi": {
-            "description": "Chat with Claude in Claude Code, on a key of your own. Anthropic bills every call per token, so check your spending there.",
-            "footer": "The key stays on this machine and is never shown again. Tools follow the chat's permission mode.",
+            "description": "Chat with Claude on your own API key. Anthropic bills you per token, so keep an eye on your spending there.",
+            "footer": "The key stays on this machine and is never shown again.",
             "key": "API key",
             "keyDescription": "A key from console.anthropic.com.",
             "saved": "Saved",
@@ -2318,12 +2327,12 @@
                 }
             },
             "cli": {
-                "missing": "Claude API chats run in Claude Code. Install it on this machine first.",
+                "missing": "These chats need Claude Code. Install it on this machine first.",
                 "install": "Install"
             },
             "tokens": {
                 "label": "Output tokens per reply",
-                "description": "The most a reply may use, 1,024 to 128,000, within the model's limit. Thinking counts too."
+                "description": "The most a reply may use, thinking included. 1,024 to 128,000, within the model's limit."
             },
             "noKey": "No API key saved",
             "noCli": "Claude Code is not installed"
@@ -2337,28 +2346,28 @@
         "clearSearch": "Clear search",
         "storeUnavailable": "The store is not available right now.",
         "storeSoon": "The store opens soon",
-        "storeSoonBody": "Until then, install an extension someone shared with you from Install from disk.",
+        "storeSoonBody": "Until then, use Install from disk for an extension someone shared with you.",
         "fromDisk": "Install from disk",
-        "fromDiskBody": "Choose a .rex file someone shared with you. You see what it asks for before you install it.",
+        "fromDiskBody": "Choose a .rex file. You see what it asks for before you install it.",
         "chooseFile": "Choose file…",
         "reviewed": "reviewed {{date}}",
         "asksTo": "This extension asks to",
-        "trust": "Extensions run inside Ruimte and can do what you can, on all your machines. Install only what you trust.",
+        "trust": "An extension can do everything you can, on all your machines. Install only what you trust.",
         "install": "Install",
         "back": "Back",
-        "notOnMachine": "{{name}} is on this computer, but only that machine's owner can install its part for the machine.",
-        "machineFailed": "{{name}} is on this computer, but its part for the machine could not be installed",
-        "machineKept": "{{name}} changed on this computer, but its part on the machine stayed as it was",
+        "notOnMachine": "{{name}} works on this computer. Only that machine's owner can install it there too.",
+        "machineFailed": "{{name}} is on this computer, but could not be installed on the machine",
+        "machineKept": "{{name}} changed on this computer, but not on the machine",
         "installFailed": "{{name}} could not be installed",
         "changeFailed": "{{name}} could not be changed",
         "removeFailed": "{{name}} could not be removed",
-        "fromFileTrust": "This pack comes from a file, and the store has not reviewed it. It runs inside Ruimte and can do what you can, on all your machines.",
+        "fromFileTrust": "The store has not reviewed this file. It can do everything you can, on all your machines.",
         "fromFileUnreadable": "This file is not an extension pack",
-        "fromFileUpdates": "Updates {{name}} to version {{version}}. It takes over the data and secrets {{name}} stored.",
+        "fromFileUpdates": "Updates {{name}} to version {{version}} and gives it the data and secrets {{name}} stored.",
         "unknownPublisher": "an unnamed publisher",
         "otherPublisher": {
-            "title": "Replace {{name}} with a pack from another publisher?",
-            "description": "{{name}} on this computer comes from {{installed}}, this pack from {{publisher}}. The pack takes over the data and secrets {{name}} stored.",
+            "title": "Replace {{name}} with one from another publisher?",
+            "description": "Yours comes from {{installed}}, this one from {{publisher}}. It gets the data and secrets {{name}} stored.",
             "action": "Replace"
         },
         "enabled": "On",

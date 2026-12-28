@@ -68,5 +68,7 @@ test('a remote model over 32 MiB fills three binary slots without exceeding the 
 });
 
 test('rejects a known oversized model before asking for bytes, with the same rounding as the footer', async () => {
-    await expect(readSourceBytes(studio.id, file, { size: 257 * MB + 1, mtime: 1 })).rejects.toThrow('257 MB, too large to load here. The limit is 256 MB');
+    await expect(readSourceBytes(studio.id, file, { size: 257 * MB + 1, mtime: 1 })).rejects.toThrow(
+        'This file is 257 MB. Files over 256 MB do not open here.'
+    );
 });

@@ -170,7 +170,7 @@ final class FilePreviewTests: XCTestCase {
             path: "/files/archive.zip", data: try fixture("archive.zip"), mime: "application/octet-stream")
         let opened = try await open(machine, name: "archive.zip") { view in
             NativePresentationProbe.labels(in: view).contains {
-                $0.contains("The machine only sends images, video, sound and PDFs to this app.")
+                $0.contains("This app shows only images, video, sound and PDFs.")
             }
         }
         XCTAssertTrue(opened)

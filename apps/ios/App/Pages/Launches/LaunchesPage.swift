@@ -414,7 +414,7 @@ struct LaunchDeleteModifier: ViewModifier {
         } message: { launch in
             Text(
                 launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
+                    ? "This removes it for everyone who shares the project."
                     : "It goes from the launches only you have on this machine.")
         }
     }
@@ -488,7 +488,7 @@ struct LaunchCardDetails: View {
             .font(.footnote).foregroundStyle(MobileStyle.text)
             LaunchHeldCommands(held: card.held, named: card.isGroup)
             if card.changed {
-                Text("\(name) changed since this card asked. Start it again to see what it runs now.")
+                Text("\(name) changed after this card appeared. Start it again to see what it runs now.")
                     .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
             } else {
                 Text("A change to a command, folder or variable asks again.")

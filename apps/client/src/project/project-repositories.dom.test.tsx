@@ -39,7 +39,7 @@ describe('the repositories of a project', () => {
         await until(() => pane().includes('/work/shared'));
 
         expect(pane()).toContain('/work/design');
-        expect(pane()).toContain('Only the app on the machine itself can change this list.');
+        expect(pane()).toContain('You can change this only in the app on that machine.');
         expect(buttonWithText('Remove')).toBeNull();
         expect(buttonWithText('Add folder…')).toBeNull();
     });

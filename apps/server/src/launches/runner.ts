@@ -225,6 +225,20 @@ export class LaunchRunner {
         return live === undefined ? null : live.exited.then(() => statusOf(live));
     }
 
+    /*
+     * The latest run in the project folder of what a start of this launch starts, each member of a group on its own.
+     * `ended` resolves with its status once it exits, at once for a run that already did.
+     */
+    async startedRuns(projectId: string, launchId: string): Promise<Array<{ name: string; ended: Promise<LaunchStatus> }>> {
+        const { members } = await this.launchAndMembers(projectId, launchId);
+
+        return members.flatMap((member) => {
+            const run = this.runOf(projectId, member.launch.id, null);
+
+            return run === undefined ? [] : [{ name: run.name, ended: run.exited.then(() => statusOf(run)) }];
+        });
+    }
+
     /* The session a launch last ran in (`runOf`), for an agent that reads its screen. */
     sessionOf(projectId: string, launchId: string, worktree?: string | null): string | null {
         return this.runOf(projectId, launchId, worktree)?.sessionId ?? null;
@@ -497,7 +511,7 @@ export class LaunchRunner {
             });
 
             if (!approved) {
-                throw new LaunchError('launch-changed', 'What this launch runs changed while you approved it, so nothing started; start it again');
+                throw new LaunchError('launch-changed', 'This launch changed while you approved it, so nothing started. Start it again');
             }
         } catch (e) {
             answered?.(null);

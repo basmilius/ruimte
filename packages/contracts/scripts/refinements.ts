@@ -44,6 +44,7 @@ const NAMED_REFINEMENTS: readonly NamedRefinement[] = [
     { name: 'attachments-total-size', message: 'Attachments must total at most 10 MiB per message', phone: 'unchecked' },
     { name: 'attachment-size', message: 'Attachment exceeds 10 MiB', phone: 'unchecked' },
     { name: 'attachment-base64', message: 'Invalid attachment base64', phone: 'unchecked' },
+    { name: 'draft-size', message: 'A draft exceeds 64 KiB', phone: 'unchecked' },
     { name: 'absolute-path', message: 'must be an absolute path', phone: 'unchecked' }
 ];
 

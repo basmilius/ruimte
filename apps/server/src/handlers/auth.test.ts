@@ -310,6 +310,7 @@ describe('auth handlers', () => {
                 resumeAtReset: true,
                 visualReplies: false,
                 promptSuggestions: true,
+                shareClaudeMemory: true,
                 keepAwake: 'always',
                 keepAwakeOnBattery: true,
                 keepAwakeDisplay: true,
@@ -334,6 +335,7 @@ describe('auth handlers', () => {
             resumeAtReset: true,
             visualReplies: false,
             promptSuggestions: true,
+            shareClaudeMemory: true,
             textModel: null,
             startFolder: '',
             keepAwake: 'always',
@@ -357,7 +359,8 @@ describe('auth handlers', () => {
             lanDoorFixed: false,
             nodeSizes: { terminal: { w: 800, h: 480 } },
             usageStats: false,
-            viewReferences: true
+            viewReferences: true,
+            outputReferences: true
         };
         const features = dispatcher.types();
 

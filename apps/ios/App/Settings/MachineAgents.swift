@@ -294,7 +294,7 @@ struct MachineAgentsPage: View {
             Toggle(isOn: endpointBinding(.visualReplies)) {
                 Text("Visual replies")
                 Text(
-                    "Agents may show a chart, table or mockup above a reply. Off, they answer in text. Existing visuals stay."
+                    "Agents can show a chart, table or mockup above a reply."
                 )
             }
             .disabled(model.state.busy)

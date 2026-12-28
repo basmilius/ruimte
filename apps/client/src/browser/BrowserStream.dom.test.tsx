@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { isApplePlatform } from '@adecore/ui';
 import type { BrowserInput, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { useUi } from '@/state/ui';
 import { MOD, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -65,6 +67,67 @@ test("the paste chord is left to the browser, whose paste brings this person's t
         { kind: 'text', text: 'héllo 👋' },
         { kind: 'key', phase: 'down', key: 'v' }
     ]);
+});
+
+function key(type: 'keydown' | 'keyup', name: string, code: string, modifiers: KeyboardEventInit = {}): KeyboardEvent {
+    return new KeyboardEvent(type, { key: name, code, bubbles: true, cancelable: true, ...modifiers });
+}
+
+async function dispatch(event: KeyboardEvent): Promise<void> {
+    await act(async () => {
+        screen()!.dispatchEvent(event);
+    });
+}
+
+test('a shortcut the app takes runs there and never reaches the page, not even its release', async () => {
+    await dispatch(key('keydown', 'k', 'KeyK', MOD));
+    await dispatch(key('keyup', 'k', 'KeyK', MOD));
+
+    expect(useUi.getState().paletteOpen).toBe(true);
+    expect(inputs()).toEqual([]);
+    useUi.setState({ paletteOpen: false });
+});
+
+test('the page gets what it edits with, and a shortcut the app does nothing with', async () => {
+    const pressed = [
+        key('keydown', 'a', 'KeyA', MOD),
+        key('keydown', 'z', 'KeyZ', MOD),
+        key('keydown', 'j', 'KeyJ', MOD),
+        key('keydown', 'Backspace', 'Backspace')
+    ];
+
+    for (const event of pressed) {
+        await dispatch(event);
+    }
+
+    await dispatch(key('keyup', 'Backspace', 'Backspace'));
+
+    expect(inputs().map((input) => (input.kind === 'key' ? `${input.key} ${input.phase}` : input.kind))).toEqual([
+        'a down',
+        'z down',
+        'j down',
+        'Backspace down',
+        'Backspace up'
+    ]);
+    expect(pressed.every((event) => event.defaultPrevented)).toBe(true);
+});
+
+test("Escape is the page's, and the leave shortcut of a terminal is the window's", async () => {
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent): void => void heard.push(event.key);
+    window.addEventListener('keydown', listen);
+
+    try {
+        await dispatch(key('keydown', 'Escape', 'Escape'));
+        expect(heard).toEqual([]);
+        expect(inputs()).toHaveLength(1);
+
+        await dispatch(key('keydown', 'Escape', 'Escape', isApplePlatform() ? { metaKey: true } : { ctrlKey: true, shiftKey: true }));
+        expect(heard).toEqual(['Escape']);
+        expect(inputs()).toHaveLength(1);
+    } finally {
+        window.removeEventListener('keydown', listen);
+    }
 });
 
 test('the second press of a double click says so', async () => {

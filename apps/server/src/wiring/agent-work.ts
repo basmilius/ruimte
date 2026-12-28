@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { OutboxWorker } from '@adecore/agents/coordination';
 import { NodeActivityStore } from '../activity/node-activity.ts';
+import { DraftStore } from '../chat/draft-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { errorText } from '../error-text.ts';
 import { BundleStore } from '../git/bundles.ts';
@@ -32,6 +33,7 @@ export interface AgentWorkBundle {
     summaries: SummaryWiring;
     unlessClosed: UnlessClosed;
     snoozes: SnoozeStore;
+    drafts: DraftStore;
     activity: NodeActivityStore;
     afterSettleStore: AfterSettleStore;
     beforeStartStore: BeforeStartStore;
@@ -174,10 +176,16 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         }
     });
     const snoozes = new SnoozeStore({ path: join(home, 'snoozes.json') });
+    const drafts = new DraftStore({
+        path: join(home, 'chat-drafts.json'),
+        clock,
+        projectOf: (chatId) => projects.index.locate(chatId)?.projectId ?? null
+    });
     const activity = new NodeActivityStore({ path: join(home, 'node-activity.json'), locate: (nodeId) => projects.index.locate(nodeId) });
     const afterSettleStore = new AfterSettleStore({ path: join(home, 'launch-after-settle.json') });
     const beforeStartStore = new BeforeStartStore({ path: join(home, 'launch-before-start.json') });
     lifecycle.on('placed', (projectId, ids) => snoozes.places(projectId, ids));
+    lifecycle.on('placed', (projectId, ids) => drafts.places(projectId, ids));
     lifecycle.on('placed', (projectId, ids) => activity.places(projectId, ids));
     lifecycle.on('placed', (projectId, ids) => afterSettleStore.places(projectId, ids));
     projects.index.onPlaces = (projectId, ids) => {
@@ -190,6 +198,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         summaries: wiring.summaries,
         unlessClosed: wiring.unlessClosed,
         snoozes,
+        drafts,
         activity,
         afterSettleStore,
         beforeStartStore,

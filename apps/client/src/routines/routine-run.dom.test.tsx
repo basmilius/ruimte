@@ -203,6 +203,35 @@ describe('what the form of a routine saves', () => {
         expect((await submit(form)).routine).toEqual({ id, title, schedule, outputKey, kind: 'command', command: 'bun test' });
     });
 
+    test('does not overwrite a change made while it was open, and saves what was typed once the person says so', async () => {
+        machine.answer('routine.save', ({ baseRev, routine }) => {
+            if (baseRev !== rev) {
+                throw new TransportError('rev-conflict', 'The routines moved on', { request: 'routine.save' });
+            }
+
+            rev += 1;
+
+            return { rev, routineId: routine.id };
+        });
+        const form = await openForm(entryOf());
+        await typeInto(form.querySelector<HTMLInputElement>('input')!, 'Typed here');
+
+        rev = 5;
+        stored = entryOf({ routine: { ...ROUTINE, prompt: 'Changed elsewhere.' } });
+        const reads = machine.requests('routine.list').length;
+        await act(async () => machine.emit('routine.changed', { projectId: ATLAS }));
+        await until(() => machine.requests('routine.list').length > reads);
+
+        expect((await submit(form)).baseRev).toBe(4);
+        await until(() => form.querySelector('[role="alert"]') !== null);
+        expect(form.querySelector('[role="alert"]')!.textContent).toContain('This list changed elsewhere.');
+
+        await clickOn(buttonWithText('Save anyway', form));
+        await until(() => document.querySelector('form') === null);
+        expect(saves()).toHaveLength(2);
+        expect(saves()[1]).toMatchObject({ baseRev: 5, routine: { title: 'Typed here', prompt: ROUTINE.prompt } });
+    });
+
     test('offers the launches of the project it is for, and drops the pick when that changes', async () => {
         const names: Record<string, string> = { [ATLAS]: 'Atlas dev', [VINYL.projectId]: 'Vinyl dev' };
         machine.answer('launches.read', ({ projectId }) => ({

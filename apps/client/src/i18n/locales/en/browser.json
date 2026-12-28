@@ -33,7 +33,7 @@
         },
         "refused": {
             "title": "The server refused the connection",
-            "hint": "Nothing is listening on that address. Check that the server is running."
+            "hint": "Nothing answers there. Check that the server is running."
         },
         "certificate": {
             "title": "The connection is not secure",
@@ -45,7 +45,7 @@
         },
         "blocked": {
             "title": "The page was blocked",
-            "hint": "A policy, an extension or the page itself stopped the request."
+            "hint": "A policy, an extension or the page itself blocked it."
         },
         "address": {
             "title": "Ruimte cannot open that address",

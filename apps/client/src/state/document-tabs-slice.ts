@@ -7,7 +7,7 @@ import {
     closeTab,
     dropAsTab,
     dropView,
-    isTabHost,
+    focusedViewId,
     locateView,
     moveTabBy,
     replaceViewId,
@@ -15,7 +15,7 @@ import {
     singleLayout
 } from '@/layout/split';
 import type { DocumentState } from '@/state/document';
-import { canStandInCell, type DocumentKit } from '@/state/document-model';
+import { canStandInCell, dropBesideHeld, isHeldInCell, type DocumentKit } from '@/state/document-model';
 
 export function createDocumentTabsSlice({
     get,
@@ -26,16 +26,13 @@ export function createDocumentTabsSlice({
     'showLoose' | 'dropLooseAt' | 'dropLooseAsTab' | 'dropViewAsTab' | 'moveTab' | 'splitTabOff' | 'closeViewTab' | 'replaceViewKey' | 'activateTab' | 'stepTab'
 > {
     return {
-        showLoose(key, options) {
+        showLoose(key) {
             const layout = get().layout;
             if (layout === null) {
                 commit(singleLayout(key));
                 return null;
             }
-            const focused = cellAt(layout, layout.focus);
-            // A loose view a person holds on to (pinned, or with edits) grows tabs rather than being replaced.
-            const grows = focused !== null && !isTabHost(focused) && options?.keeps?.(focused.viewId) === true;
-            const shown = showViewIn(layout, key, { newTab: grows });
+            const shown = showViewIn(layout, key, { newTab: isHeldInCell(focusedViewId(layout)) });
             if (shown === null) {
                 return null;
             }
@@ -48,7 +45,7 @@ export function createDocumentTabsSlice({
             if (state.layout === null || !canSplit(state.layout, at, zone, key)) {
                 return false;
             }
-            commit(dropView(state.layout, key, at, zone));
+            commit(dropBesideHeld(state.layout, key, at, zone));
             return true;
         },
 

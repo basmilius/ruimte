@@ -11,12 +11,13 @@ import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { ProjectSwitch, type SwitchOutcome, type SwitchRun, type SwitchState, type SwitchTarget } from '@/project/project-switch';
 import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
-import { pageWindowTarget, type WindowTarget } from '@/state/window-target';
+import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
@@ -212,6 +213,33 @@ export async function closeProject(): Promise<void> {
 export function isOpenHere(endpointId: string, projectId: string): boolean {
     const { current, currentEndpointId } = useProject.getState();
     return windowWorkspace() !== null && current?.projectId === projectId && currentEndpointId === endpointId;
+}
+
+/*
+ * Runs `show` in the project that holds a view. The window switches to that project itself, and hands
+ * the view on to the shell when the claim found the project in another window, which then comes to the front.
+ */
+export async function showInProject(endpointId: string, projectId: string, viewId: string, show: () => void): Promise<void> {
+    if (isOpenHere(endpointId, projectId) && workspaceIsLive()) {
+        show();
+        return;
+    }
+
+    // An auxiliary window never leaves its project.
+    if (auxWindowId() === null) {
+        const outcome = await openProject(endpointId, projectId);
+
+        if (outcome !== 'done') {
+            return;
+        }
+
+        if (isOpenHere(endpointId, projectId)) {
+            show();
+            return;
+        }
+    }
+
+    desktop()?.openWindow?.(endpointKey(endpointId, projectId), viewId);
 }
 
 /*

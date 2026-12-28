@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useChats } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
 import { isApplePlatform } from '@adecore/ui';
+import { formatMoment } from '@adecore/ui/format';
 import type { ChatApprovalItem, ChatInfo, ChatItem, ChatQuestionItem, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
 import { useAttention } from '@/state/attention';
 import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { useProcessWarnings } from '@/state/processes';
 import { useProject } from '@/state/project';
 import { useSnoozes } from '@/state/snooze';
 import { enterWorkspace } from '@/workspace/connections';
@@ -18,7 +20,7 @@ import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
-import { closeAttentionQueue } from './queue';
+import { closeAttentionQueue } from '../attention/queue';
 
 const NOW = Date.UTC(2026, 9, 30, 10);
 const REMOTE = 'queue-remote-machine';
@@ -186,6 +188,81 @@ describe('the attention queue', () => {
         expect(page.host.querySelector('[data-split-cell][data-view-id="main"]')).not.toBeNull();
     });
 
+    test('groups every agent by its state, the most urgent first, and never calls a failed or limited turn finished', async () => {
+        const extra = (id: string, name: string): ProjectView => ({ kind: 'chat', id, name, node: {} });
+        const resumeAt = NOW + 2 * 3_600_000;
+
+        await act(async () => {
+            useDocument.setState((state) => ({
+                views: [...state.views, extra('failed', 'Broken build'), extra('paused', 'Long review'), extra('quiet', 'Quiet run'), extra('busy', 'Refactor')]
+            }));
+            machine.emit('chat.status', { chatId: APPROVAL.id, info: chatInfoOf(APPROVAL.id) });
+            machine.emit('chat.status', { chatId: 'failed', info: chatInfoOf('failed', { failure: { at: NOW, kind: 'error' } }) });
+            machine.emit('chat.status', {
+                chatId: 'paused',
+                info: chatInfoOf('paused', { failure: { at: NOW, kind: 'usage' }, limit: { kind: 'usage', resetsAt: resumeAt }, resumeAt })
+            });
+            machine.emit('chat.status', { chatId: 'quiet', info: chatInfoOf('quiet', { status: 'running', activeTurnId: 'turn' }) });
+            machine.emit('chat.status', { chatId: 'busy', info: chatInfoOf('busy', { status: 'running', activeTurnId: 'turn' }) });
+            useProcessWarnings
+                .getState()
+                .setAlerts('fake-machine', [{ id: 'a', kind: 'silent', nodeId: 'quiet', pid: null, startTime: null, name: null, since: 0, value: null }], []);
+            useAttention.setState({
+                unseen: Object.fromEntries(['failed', 'paused', FINISHED.id].map((id) => [endpointKey('fake-machine', id), true as const]))
+            });
+        });
+
+        try {
+            await openQueue();
+            const headings = [...dialog()!.querySelectorAll('p')].map((entry) => entry.textContent);
+            const titles = [...dialog()!.querySelectorAll('[aria-pressed]')];
+
+            expect(headings.filter((text) => /^[A-Z][a-z ]+1$/.test(text ?? ''))).toEqual([
+                'Needs you1',
+                'Failed1',
+                'Silent1',
+                'Paused1',
+                'Working1',
+                'Finished1'
+            ]);
+            expect(titles.map((row) => row.querySelector('.truncate')!.textContent)).toEqual([
+                'Database choice',
+                'Broken build',
+                'Quiet run',
+                'Long review',
+                'Refactor',
+                'Release notes'
+            ]);
+            expect(titles[1]!.querySelector('[aria-label="The last turn ended with an error"]')).not.toBeNull();
+            expect(titles[3]!.textContent).toContain(formatMoment(resumeAt, NOW));
+            expect(titles[3]!.textContent).toContain('Stopped on a usage limit. Resumes at');
+            expect(dialog()!.textContent).toContain('3 left');
+
+            const sidebarRow = (id: string): Element => page.host.querySelector(`[data-sidebar-row$="${id}"]`)!;
+            expect(sidebarRow('failed').querySelector('.lucide-circle-x')).not.toBeNull();
+            expect(sidebarRow('failed').querySelector('.lucide-circle-check')).toBeNull();
+            expect(sidebarRow('paused').querySelector('.lucide-circle-pause')).not.toBeNull();
+            expect(sidebarRow('paused').querySelector('.lucide-circle-check')).toBeNull();
+            expect(sidebarRow(FINISHED.id).querySelector('.lucide-circle-check')).not.toBeNull();
+        } finally {
+            await act(async () => useProcessWarnings.getState().forget('fake-machine'));
+        }
+    });
+
+    test('keeps a failed turn listed once somebody looked, until the next turn opens', async () => {
+        await act(async () => {
+            machine.emit('chat.status', { chatId: APPROVAL.id, info: chatInfoOf(APPROVAL.id) });
+            machine.emit('chat.status', { chatId: QUESTION.id, info: chatInfoOf(QUESTION.id) });
+            machine.emit('chat.status', { chatId: FINISHED.id, info: chatInfoOf(FINISHED.id, { failure: { at: NOW, kind: 'overload' } }) });
+        });
+        await openQueue();
+        expect(dialog()!.textContent).toContain('Failed1');
+
+        await act(async () => machine.emit('chat.status', { chatId: FINISHED.id, info: chatInfoOf(FINISHED.id, { status: 'running', activeTurnId: 'turn' }) }));
+        await until(() => dialog()!.textContent?.includes('Failed1') === false);
+        expect(dialog()!.textContent).toContain('Working1');
+    });
+
     test('reveals a waiting terminal without typing an answer into it', async () => {
         await act(async () => {
             machine.emit('chat.status', { chatId: APPROVAL.id, info: chatInfoOf(APPROVAL.id) });
@@ -232,7 +309,7 @@ describe('the attention queue', () => {
         const reads = machine.requests('chat.attach').length;
 
         await openQueue();
-        expect(dialog()!.textContent).toContain('Nothing is waiting, and you have seen everything that finished.');
+        expect(dialog()!.textContent).toContain('Nothing is waiting for you.');
         expect(machine.requests('chat.attach')).toHaveLength(reads);
     });
 

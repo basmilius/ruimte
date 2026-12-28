@@ -340,7 +340,6 @@ export class WorktreeMerge {
                   };
         const base: WorktreeMergeResult = { actionId: payload.actionId, summary: '', output: '', cwd: target.path, into };
         let summary: string;
-        let squashed = false;
         if (ahead === 0) {
             summary = `${into} already has everything in ${branch}.`;
         } else if (payload.strategy === 'rebase') {
@@ -435,7 +434,6 @@ export class WorktreeMerge {
                     // Git prepares the message even for a squash of nothing.
                     await dropSquashMessage(target.path);
                 }
-                squashed = true;
                 summary = staged ? `Squashed ${branch} into ${into}.` : `${into} already has everything in ${branch}.`;
             } else {
                 countUsage('worktree.merges');
@@ -454,7 +452,7 @@ export class WorktreeMerge {
                 removal = { removed: false, kept: `${plural(still.length, 'agent still runs', 'agents still run')} in it.` };
             } else {
                 try {
-                    const removed = await this.worktrees.removeHeld(main, entry.path, squashed || ahead === 0 ? { squashedInto: into } : {});
+                    const removed = await this.worktrees.removeHeld(main, entry.path, { mergedInto: into });
                     removal = { removed: true, branchDeleted: removed.branchDeleted };
                 } catch (e) {
                     removal = { removed: false, kept: errorText(e) };

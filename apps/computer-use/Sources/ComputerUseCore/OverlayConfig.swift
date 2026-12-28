@@ -9,6 +9,11 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
     public var resume = "Resume"
     public var takeOver = "Take over"
     public var stop = "Stop session"
+    public var pauseAll = "Pause all"
+    public var resumeAll = "Resume all"
+    public var stopAll = "Stop all"
+    /// The row of an agent that came without a name.
+    public var agent = "Agent"
     /// The menu while the agent works behind the person's work; `{app}` is the app it works in.
     public var backgroundMenuTitle = "Ruimte is using {app} in the background"
     /// The step line in the menu, per state; `{target}` becomes what the action is aimed at.
@@ -36,7 +41,8 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let words: [(CodingKeys, WritableKeyPath<OverlayConfig, String>)] = [
             (.language, \.language), (.menuTitle, \.menuTitle), (.pause, \.pause), (.resume, \.resume),
-            (.takeOver, \.takeOver), (.stop, \.stop), (.backgroundMenuTitle, \.backgroundMenuTitle),
+            (.takeOver, \.takeOver), (.stop, \.stop), (.pauseAll, \.pauseAll),
+            (.resumeAll, \.resumeAll), (.stopAll, \.stopAll), (.agent, \.agent), (.backgroundMenuTitle, \.backgroundMenuTitle),
         ]
         for (key, path) in words {
             if let value = try? container.decodeIfPresent(String.self, forKey: key), !value.isEmpty {
@@ -55,6 +61,10 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
         case resume
         case takeOver
         case stop
+        case pauseAll
+        case resumeAll
+        case stopAll
+        case agent
         case backgroundMenuTitle
         case steps
     }

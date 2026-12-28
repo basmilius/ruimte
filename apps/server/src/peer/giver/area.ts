@@ -49,14 +49,14 @@ async function statementRefusal(statement: PeerStatement, machineId: string, pee
         statement.peerPublicKey !== (await peers.peerPublicKey()) ||
         statement.expiresAt < peers.now()
     ) {
-        return 'That statement is not for this machine to work in that one, or it has run out';
+        return 'This link has expired or is for another machine. Try again';
     }
     // The key of the machine to work in is pinned from this statement, so the address book has to have signed it.
     if (!peerStatementSigned(statement, peers.trustedKeys)) {
-        return 'The address book did not sign that statement';
+        return 'Could not verify this link. Try again';
     }
     if (statementAccountRefusal(await peers.accountBinding(), statement.accountId) !== null) {
-        return 'That statement is for another account than the one this machine is on';
+        return 'That machine is on another account';
     }
     return null;
 }
@@ -116,7 +116,7 @@ function registerRequests(dispatcher: Dispatcher, peers: RemoteDeps): void {
             throw new CodedError('bad-statement', refusal);
         }
         if (brokerUrl && !acceptableBrokerUrl(brokerUrl)) {
-            throw new CodedError('bad-broker', 'A link goes through a broker over wss:// only');
+            throw new CodedError('bad-broker', 'A link needs a secure connection');
         }
         await peers.machines.put({ machineId, publicKey: statement.machinePublicKey, ...(brokerUrl ? { brokerUrl } : {}) }, peers.now());
         peers.pending.hold(statement);

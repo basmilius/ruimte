@@ -86,8 +86,11 @@ function flushProject(): void {
     void fireAndForget('projects.flush', windowWorkspace()?.connection.projects.flush());
 }
 
-/* The new window asks for the views once it is up (`ready`). `at` is where its corner goes on the screen. */
-export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint): Promise<void> {
+/*
+ * The new window asks for the views once it is up (`ready`). `at` is where its corner goes on the screen.
+ * The `aux` of a window that closed puts it where that one stood, since the shell keeps the bounds by key.
+ */
+export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint, aux: string = crypto.randomUUID()): Promise<void> {
     const project = currentProjectKey();
 
     if (project === null || !canMoveViews()) {
@@ -103,7 +106,7 @@ export async function moveToNewWindow(ids: readonly string[], at?: WindowPoint):
 
     flushProject();
 
-    const key = auxWindowKey(project, crypto.randomUUID());
+    const key = auxWindowKey(project, aux);
     pending.set(key, taken.items);
     letGo(taken.items.map(idOf));
     keepLocal();

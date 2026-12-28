@@ -28,6 +28,10 @@ Ruimte keeps passwords encrypted on your computer. Where your system offers no e
 
 Unsubmitted edits keep their tab open until you submit or discard them.
 
+When an agent, a console or another window changes a table you have open, the table says so and names the agent. It keeps your rows and edits until you click **Reload**. If the columns changed and you have no edits, it reloads by itself. For a SQLite file inside the project folder, Ruimte also notices changes made by other programs. For MySQL and MariaDB it only sees changes made in Ruimte, so refresh the table after you run a migration in a terminal.
+
+To give rows to an agent, select them and choose **Add to chat** from the right-click menu. Ruimte puts up to 200 rows in the draft, with the table and the connection's name. A query that fails has the same button, which adds the query and its error.
+
 ## SQL in files
 
 In a `.sql` file, and in SQL inside PHP strings, the editor checks your SQL against a connection's schema. **SQL of this file** picks the connection for one file, or sets a default for the project. **Read schema again** picks up changes to the database.

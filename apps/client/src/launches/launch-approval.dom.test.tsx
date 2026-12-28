@@ -318,7 +318,7 @@ describe('a held launch', () => {
         await open('chat');
 
         await clickOn(startButton());
-        await until(() => everything().includes('Dev changed since this card asked'));
+        await until(() => everything().includes('Dev changed after this card appeared'));
 
         expect(buttonWithText('Approve and start')!.disabled).toBe(true);
         expect(machine.requests('launch.approve')).toEqual([]);

@@ -132,7 +132,7 @@ describe('switching to a project', () => {
         expect(projectSwitch.state).toEqual({
             kind: 'failed',
             target,
-            reason: 'This canvas is already open from another checkout. Close that project first, or both share terminals and chats.',
+            reason: 'Another copy of this project is already open. Close it first, or both share terminals and chats.',
             step: 'opening'
         });
     });

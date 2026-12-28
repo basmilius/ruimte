@@ -15,7 +15,12 @@ public struct PhantomScene {
 /// `layer` has no size: its origin is the hotspot, so its position is the point the cursor points at.
 @MainActor
 public final class PhantomCursor {
+    /// How far anything it draws may lie from the hotspot, in every state and at every moment.
+    public static let reach: CGFloat = 56
+    /// The same with the name of the agent below it.
+    public static let room = CGSize(width: OverlayStyle.Label.offset.x + OverlayStyle.Label.maxWidth + 6, height: reach + 4)
     public let layer = CALayer()
+    public let label = NameLabel()
     public private(set) var state: PhantomState?
     private let rings = Layers.cursorBox()
     /// Carries the figure and its marks, so the drift of dragging takes both.
@@ -52,6 +57,19 @@ public final class PhantomCursor {
         drift.addSublayer(marks)
         layer.addSublayer(rings)
         layer.addSublayer(drift)
+        layer.addSublayer(label.layer)
+    }
+
+    /// Names the agent below the cursor; nil takes the name away.
+    public func wear(_ name: String?, color: ProjectColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let name {
+            label.show(name, color: color)
+        } else {
+            label.hide()
+        }
+        CATransaction.commit()
     }
 
     /// Shows a state. `animated` morphs from the state before; without it the state stands as it would after its transitions.

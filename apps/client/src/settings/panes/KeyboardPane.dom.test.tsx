@@ -133,7 +133,7 @@ describe('rebinding in the Keyboard pane', () => {
 
         await record('Command palette', 'r', { ...MOD, altKey: true });
 
-        expect(everything()).toContain(`${holder} already uses this key`);
+        expect(everything()).toContain(`${holder} uses this shortcut`);
         expect(isShortcutRecording()).toBe(true);
 
         await pressKey(document.body, 'Escape', {});
@@ -159,7 +159,7 @@ describe('rebinding in the Keyboard pane', () => {
         await record('New chat', 'k', MOD);
         await clickOn(resetButton('Command palette'));
 
-        expect(everything()).toContain('New chat already uses this key. Change that shortcut first.');
+        expect(everything()).toContain('New chat uses this shortcut. Change that one first.');
         expect(resetButton('Command palette')).not.toBeNull();
         expect(recorder('Command palette')!.textContent).toContain('Y');
     });

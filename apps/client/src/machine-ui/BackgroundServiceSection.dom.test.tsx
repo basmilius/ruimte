@@ -23,7 +23,7 @@ async function open(machine: DesktopBridge['machine'] | MachineMode, state = STA
     page = mount();
     await page.render(<BackgroundServiceSection />);
     // The section draws once the shell answered with its state.
-    await until(() => everything().includes('keep working in the background'));
+    await until(() => everything().includes('continue when you quit Ruimte'));
 }
 
 function dialog(): Element | null {

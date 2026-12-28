@@ -141,6 +141,14 @@ describe('signed bytes', () => {
         expect(pushMessage({ ...activity, updateOnly: true })).toBe(`pulsar-push-v1\n${JSON.stringify([...signed, 'update-only'])}`);
     });
 
+    test('an activity signs how many agents failed, and the same bytes as before without one', () => {
+        const activity = { title: 'Mac', phase: 'done' as const, startedAt: 1, runningCount: 0, attentionCount: 0, agents: [] };
+        const push: PushEnvelope = { ...routing, pushType: 'liveactivity', signature: 's'.repeat(86), activity };
+        const signed = ['machine-1', key, otherKey, 0, 120_000, key, 'liveactivity', 'Mac', 'done', 1, 0, 0, 0];
+        expect(pushMessage(push)).toBe(`pulsar-push-v1\n${JSON.stringify(signed)}`);
+        expect(pushMessage({ ...push, activity: { ...activity, failedCount: 2 } })).toBe(`pulsar-push-v1\n${JSON.stringify([...signed, 'failed', 2])}`);
+    });
+
     test('an offer signs a v2 statement as it signs a v1 one, so a daemon from before v2 still verifies it', () => {
         const statement = { machineId: 'machine-1', clientPublicKey: key, nonce, issuedAt: 0, expiresAt: 120_000, signature: 's'.repeat(86) };
         const v2 = { ...statement, machinePublicKey: otherKey, accountId: 'account-1', accountSignature: 't'.repeat(86) };

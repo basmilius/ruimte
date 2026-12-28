@@ -5,15 +5,20 @@ import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/
 import { commandPlace, provideCommandRelay } from '@/commands/behavior';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
+import { undoLatestDeletion } from '@/project/view-trash';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { useToasts } from '@/state/toasts';
 import { setAuxWindowId } from '@/state/window-target';
+import type { Workspace } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 import { memoryStorage } from '../../testing/memory-storage';
 import { canvasOf } from '../../testing/project-fixtures';
 import { settleAll } from '../../testing/settle';
 import { AUX_COMMAND_RELAY } from './aux-commands';
 import { startAuxWindow } from './aux-window';
 import { carryToWindows, watchDragOut, windowDragType } from './drag';
+import { addHandedDeletion, readHandedDeletions } from './handed-deletions';
 import { startMainWindow } from './main-window';
 import type { WindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
@@ -101,6 +106,20 @@ function open(shell: FakeShell, ids: readonly string[], local: ProjectLocal): vo
     useProject.getState().setCurrent({ projectId: 'p1', name: 'P' } as ProjectSummary, 1, 'local');
 }
 
+function trash(): string[] {
+    return useDocument.getState().trashed.map(({ view }) => view.id);
+}
+
+/* Call before the window starts. The answer tells it that another window wrote to the storage. */
+function followStorage(): () => void {
+    const listeners: ((event: { key: null }) => void)[] = [];
+    Object.assign(scope.window as object, {
+        addEventListener: (type: string, listener: (event: { key: null }) => void) => void (type === 'storage' && listeners.push(listener))
+    });
+
+    return () => listeners.forEach((listener) => listener({ key: null }));
+}
+
 beforeEach(() => {
     scope.localStorage = memoryStorage() as unknown as Storage;
 });
@@ -154,6 +173,24 @@ describe('the window that has the project', () => {
 
         expect(standing()).toEqual(['b']);
         expect(shell.opened).toEqual([]);
+    });
+
+    test('finishes the deletions of auxiliary windows that are gone, when the project opens and when a person closes one', async () => {
+        const finished: string[][] = [];
+        const projects = { finishAuxDeletions: (alive: string[]) => finished.push(alive) };
+        const shell = fakeShell(['w1', 'w2']);
+        open(shell, ['a'], side('a'));
+        useWindow.getState().show({ kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace });
+
+        try {
+            stop = startMainWindow();
+            await settleAll();
+            shell.closed(auxWindowKey(PROJECT, 'w1'));
+
+            expect(finished).toEqual([['w1', 'w2'], ['w2']]);
+        } finally {
+            useWindow.getState().show({ kind: 'start' });
+        }
     });
 
     test('keeps what an auxiliary window of a project that is not on screen left, for the next time that project opens', async () => {
@@ -296,6 +333,70 @@ describe('the window that has the project', () => {
         shell.message(aux, { type: 'run', id: 'two', command: 'settings' });
 
         expect(ran).toEqual(['settings', 'settings']);
+    });
+
+    test('takes over the deletion an auxiliary window left as it went, and an Undo opens that window again', async () => {
+        const aux = auxWindowKey(PROJECT, 'w1');
+        const shell = fakeShell(['w1']);
+        writeAuxViews(aux, ['b']);
+        open(shell, ['a', 'b'], side('a'));
+        const stored = followStorage();
+        stop = startMainWindow();
+        await settleAll();
+
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        stored();
+        writeAuxViews(aux, null);
+        shell.alive = [];
+        shell.closed(aux);
+        await settleAll();
+
+        expect(trash()).toEqual(['b']);
+        expect(standing()).toEqual(['a']);
+        expect(useToasts.getState().toasts.map(({ id }) => id)).toEqual(['deleted-view-b']);
+
+        undoLatestDeletion(useDocument);
+
+        expect(useDocument.getState().views.map(({ id }) => id)).toEqual(['a', 'b']);
+        expect(standing()).toEqual(['a']);
+        expect(shell.opened.map(([key]) => key)).toEqual([aux]);
+
+        shell.message(aux, { type: 'ready' });
+
+        expect(shell.posted.at(-1)).toEqual({ to: aux, message: { type: 'give', items: [{ kind: 'view', id: 'b' }] } });
+    });
+
+    test('finds a deletion left while it was closed, and shows the view itself when no window opened for its Undo', async () => {
+        const shell = fakeShell([]);
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        addHandedDeletion(PROJECT, { viewId: 'gone', aux: 'w2' });
+        open(shell, ['a', 'b'], side('a'));
+        stop = startMainWindow();
+        await settleAll();
+
+        expect(trash()).toEqual(['b']);
+        expect(readHandedDeletions(PROJECT)).toEqual([]);
+
+        undoLatestDeletion(useDocument);
+        useDocument.getState().setActiveView('b');
+
+        expect(standing()).toEqual(['b']);
+    });
+
+    test('waits with a deletion for a view that is not in its document yet', async () => {
+        const shell = fakeShell(['w1']);
+        open(shell, ['a'], side('a'));
+        const stored = followStorage();
+        stop = startMainWindow();
+        await settleAll();
+        addHandedDeletion(PROJECT, { viewId: 'b', aux: 'w1' });
+        stored();
+
+        expect(trash()).toEqual([]);
+
+        useDocument.getState().applyMerge([canvasOf('a'), canvasOf('b')], {}, [], {});
+
+        expect(trash()).toEqual(['b']);
     });
 
     test('answers no window of another project', async () => {

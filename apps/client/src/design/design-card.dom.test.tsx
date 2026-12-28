@@ -156,7 +156,7 @@ describe("a design agent's card in its parent's thread", () => {
         await until(() => card() !== null);
 
         expect(card()!.textContent).toContain('Design the sign in pages');
-        expect(card()!.textContent).toContain('The design shows here once its first page is written.');
+        expect(card()!.textContent).toContain('The design appears here once its first page is ready.');
         expect(card()!.querySelector('[role="img"][aria-label^="Preview of"]')).toBeNull();
         expect(card()!.querySelector('.design-shine')).not.toBeNull();
         expect(button('Open design')).toBeNull();

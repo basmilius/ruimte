@@ -23,9 +23,9 @@ export interface ComposerPage extends ChatPage {
 const MACHINE: EndpointInfo = { id: 'fake-machine', label: 'Fake machine', platform: 'darwin', version: '1', reachability: 'lan', authenticated: true };
 const CLAUDE = claudeProvider({ chat: true, terminal: true, hooks: true, attachments: true, mentions: true, slashCommands: true });
 
-/* The first of `views` open in the window, which is a chat. */
-export async function openChatPage(machine: FakeMachine, views: ProjectView[]): Promise<ChatPage> {
-    return draw(await openFakeWorkspace(machine, { views }, { activeViewId: views[0]!.id, views: {} }));
+/* The first of `views` open in the window, which is a chat; `thisMachine` puts it on the machine the app runs. */
+export async function openChatPage(machine: FakeMachine, views: ProjectView[], options: { thisMachine?: boolean } = {}): Promise<ChatPage> {
+    return draw(await openFakeWorkspace(machine, { views }, { activeViewId: views[0]!.id, views: {} }, {}, options));
 }
 
 async function draw(workspace: FakeWorkspace): Promise<ChatPage> {

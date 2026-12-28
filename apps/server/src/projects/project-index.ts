@@ -6,6 +6,7 @@ import {
     designFolderOf,
     designNodeChats,
     designOfChat,
+    isArtifactView,
     isCanvasView,
     isHiddenChatView,
     isSharedDesign,
@@ -210,22 +211,12 @@ export class ProjectIndex {
         return this.projects.get(projectId)?.content.accounts;
     }
 
-    /* Every version a node of a known project is pinned to; a node that follows the latest pins nothing, since the latest is never proposed. */
+    /* Every version a node or view of a known project is pinned to; one that follows the latest pins nothing, since the latest is never proposed. */
     pinnedArtifactVersions(): Array<{ artifactId: string; versionId: string }> {
-        const pins: Array<{ artifactId: string; versionId: string }> = [];
-        for (const project of this.projects.values()) {
-            for (const view of project.content.views) {
-                if (!isCanvasView(view)) {
-                    continue;
-                }
-                for (const node of view.nodes) {
-                    if (node.kind === 'artifact' && node.artifact?.version !== undefined) {
-                        pins.push({ artifactId: node.artifact.id, versionId: node.artifact.version });
-                    }
-                }
-            }
-        }
-        return pins;
+        return [...this.projects.values()]
+            .flatMap((project) => project.content.views)
+            .flatMap((view) => (isCanvasView(view) ? view.nodes.filter((node) => node.kind === 'artifact') : isArtifactView(view) ? [view.node] : []))
+            .flatMap(({ artifact }) => (artifact?.version === undefined ? [] : [{ artifactId: artifact.id, versionId: artifact.version }]));
     }
 
     /* What the agent under this id may read. Empty for an id no known project places on a canvas. */

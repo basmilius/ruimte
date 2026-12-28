@@ -112,8 +112,10 @@ struct SearchPage: View {
         let waiting = board.needsYou.filter { !$0.target.isLaunch }.prefix(3).map { entry in
             PaletteItem.view(entry, detail: String(localized: "\(entry.projectName) · needs you"), tone: .waiting)
         }
-        let working = board.working.prefix(3).map { entry in
-            PaletteItem.view(entry, detail: String(localized: "\(entry.projectName) · working"), tone: .working)
+        let working = board.atWork.prefix(3).map { entry in
+            PaletteItem.view(
+                entry, detail: String(localized: "\(entry.projectName) · working"),
+                tone: ProjectOverview.tone(entry))
         }
         return [
             PaletteItemGroup(title: String(localized: "Suggestions"), items: waiting + working),

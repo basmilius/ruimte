@@ -183,7 +183,7 @@ describe('a new canvas for a move', () => {
         await act(async () => mainCanvas().addEdge('a', 'chat'));
 
         await pressKey(dialog()!.querySelector('input')!, 'Enter');
-        await until(() => dialog()?.textContent?.includes('the agent no longer reads the node at the other end') === true);
+        await until(() => dialog()?.textContent?.includes('The agent no longer reads the node at the other end') === true);
         expect(idsOn('main')).toContain('a');
         expect(machine.requests('project.save').every((save) => save.content.views.length === 3)).toBe(true);
 
@@ -202,7 +202,7 @@ describe('a design that moves between a private and a shared canvas', () => {
         await moveTo('d', 'Other');
         await until(() => dialog() !== null);
         expect(dialog()!.textContent).toContain('The canvas is shared');
-        expect(dialog()!.textContent).toContain('The folder of the design "Pricing" moves from .ruimte/private/designs/pricing to .ruimte/designs/pricing.');
+        expect(dialog()!.textContent).toContain('The files of the design "Pricing" move from .ruimte/private/designs/pricing to .ruimte/designs/pricing.');
     });
 });
 
@@ -228,7 +228,7 @@ describe('moving to a canvas the project has', () => {
         await select(['a']);
         await moveTo('a', 'Other');
         await until(() => dialog() !== null);
-        expect(dialog()!.textContent).toContain('the agent no longer reads the node at the other end');
+        expect(dialog()!.textContent).toContain('The agent no longer reads the node at the other end');
 
         await clickOn(buttonWithText('Cancel'));
         await until(() => dialog() === null);

@@ -76,4 +76,17 @@ describe('editing a canvas text', () => {
         await pressKey(text()!, 'Enter');
         expect(liveCanvas('main')!.editingTextId).toBeNull();
     });
+
+    test('and emptying it takes it off, until an undo brings it back with its words', async () => {
+        await act(async () => liveCanvas('main')!.setEditingText('title'));
+        await until(() => document.activeElement === text());
+        text()!.textContent = '';
+        await pressKey(text()!, 'Escape');
+        await until(() => text() === null);
+
+        await act(async () => liveCanvas('main')!.undo());
+        await until(() => text() !== null);
+
+        expect(text()!.textContent).toBe('Roadmap');
+    });
 });

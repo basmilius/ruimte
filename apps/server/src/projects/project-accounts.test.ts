@@ -103,7 +103,7 @@ describe("a person's accounts for a project", () => {
     test('refuses a choice made on what another client changed since', async () => {
         const project = store({ ...base, accounts: { claude: { off: ['private'] } } });
         await expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['work'], seen: {} })).rejects.toThrow(
-            'changed since'
+            'The accounts of this project changed'
         );
         expect(
             await setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['private', 'work'], seen: { off: ['private'] } })

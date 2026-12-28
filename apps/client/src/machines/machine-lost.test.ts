@@ -28,7 +28,7 @@ describe('when the workspace says its machine stopped answering', () => {
 });
 
 describe('the restart the lost screen offers', () => {
-    const older = { failure: 'This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.' };
+    const older = { failure: 'This machine runs an older Ruimte. Update it there, or restart it if it is already updated.' };
     const bridge = { restartNow: async () => undefined as never };
     const pending = { pendingRestart: { work: 2, answered: true } };
 

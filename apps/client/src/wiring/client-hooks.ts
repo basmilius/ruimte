@@ -10,6 +10,7 @@ import { exportKindRegistry } from '@/registry/export-kinds';
 import { provideFileDocument, provideRender } from '@/render-port/render-port';
 import { canvasExportKind, chatExportKind, fileExportKind, noteExportKind } from '@/render/export-kinds';
 import { useDocument } from '@/state/document';
+import { watchDrafts } from '@/state/draft-sync';
 import { watchNodeActivity } from '@/state/node-activity';
 import { watchPushAttention } from '@/state/push-attention';
 import { watchSnoozes } from '@/state/snooze';
@@ -70,6 +71,7 @@ export function installClientHooks(): void {
     watchEveryMachine((endpointId, transport) => watchPushAttention(endpointId, transport));
     watchEveryMachine((endpointId, transport) => reportPresence(transport, () => machineAnswers(pool.statusOf(endpointId), 'presence.report')));
     watchEveryMachine((endpointId, transport) => watchSnoozes(endpointId, transport));
+    watchEveryMachine((endpointId, transport) => watchDrafts(endpointId, transport, () => machineAnswers(pool.statusOf(endpointId), 'draft.set')));
     watchEveryMachine((endpointId, transport) => watchNewClients(endpointId, transport));
     watchEveryMachine((endpointId, transport) => watchNodeActivity(endpointId, transport, () => machineAnswers(pool.statusOf(endpointId), 'activity.list')));
     watchEveryMachine((endpointId, transport) => {

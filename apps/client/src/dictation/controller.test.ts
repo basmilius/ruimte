@@ -94,10 +94,10 @@ describe('the dictation controller', () => {
 
         const state = useDictation.getState();
         expect(state.phase).toBe('error');
-        expect(state.error).toBe('Speech recognition stopped with an error. Try again.');
+        expect(state.error).toBe('Speech to text stopped working. Try again.');
         expect(field.inserted).toEqual([]);
         expect(useToasts.getState().toasts).toMatchObject([
-            { kind: 'error', title: 'Dictation stopped', description: 'Speech recognition stopped with an error. Try again.' }
+            { kind: 'error', title: 'Dictation stopped', description: 'Speech to text stopped working. Try again.' }
         ]);
         warn.mockRestore();
     });
@@ -109,7 +109,7 @@ describe('the dictation controller', () => {
         fake.handlers().onError(new DOMException('Could not start audio source', 'NotReadableError'));
 
         expect(useDictation.getState().error).toBe(
-            'The microphone did not open. Another app may be using it, or System Settings blocks it under Privacy & Security.'
+            'The microphone did not open. Another app may be using it, or it is blocked under Privacy & Security in System Settings.'
         );
         warn.mockRestore();
     });

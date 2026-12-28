@@ -4,11 +4,11 @@ import {
     useAccountChoice,
     type AccountChoice,
     branchRefusal,
-    canForkWith,
     forkPayload,
     forkPointLabel,
     forkPointOf,
     forkShapes,
+    forkTargets,
     type ForkCliChoice,
     type ForkShape,
     accountFor,
@@ -25,7 +25,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { forkDialog } from '@/chat/dialog-state';
-import { chatForkRefusal, chatProviderGone } from '@/chat/fork-refusal';
+import { chatForkRefusal } from '@/chat/fork-refusal';
 import { remoteNodeDialog } from '@/machine-ui/dialogs';
 import { iconOfEntry } from '@/machines/machine-icon';
 import { nameOf } from '@/machines/machine-list';
@@ -124,9 +124,10 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
     const branchProblem = worktree ? branchRefusal(branchName, folder.branches) : null;
     const originalCli: ForkCliChoice | null =
         info === null ? null : { provider: info.provider, selection: info.selection, account: info.account ?? info.provider };
-    const pickable = providers.filter((entry) => canForkWith(entry) && entry.installed && entry.capabilities.chat);
-    const providerGone = chatProviderGone(info, providers);
-    const firstPickable = providerGone ? pickable[0] : undefined;
+    // A transcript is what goes to another machine, which asks nothing of the original's own CLI.
+    const pickable = forkTargets(providers, elsewhere || info === null ? undefined : info);
+    const ownForks = info === null || pickable.some((provider) => provider.kind === info.provider);
+    const firstPickable = ownForks ? undefined : pickable[0];
     const startingCli: ForkCliChoice | null = firstPickable?.defaultModel
         ? { provider: firstPickable.kind, selection: { model: firstPickable.defaultModel, options: {} } }
         : originalCli;
@@ -161,7 +162,7 @@ function ForkForm({ chatId, turnId, source, onDone }: { chatId: string; turnId: 
         refusal === null &&
         point !== null &&
         title.trim() !== '' &&
-        (!providerGone || switching) &&
+        (ownForks || switching) &&
         (remote !== null || elsewhere || (folder !== null && branchProblem === null));
 
     const submit = async (): Promise<void> => {

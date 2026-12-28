@@ -6,16 +6,22 @@ enum MobileTone {
     case working
     case done
     case error
+    /// The last turn of a chat ended with an error.
+    case failed
+    /// Stands still on a limit.
+    case paused
+    /// Works, but nothing was heard of it for a while.
+    case silent
     case idle
     case voice
 
     var color: Color {
         switch self {
-        case .waiting: MobileStyle.statusNeedsYou
+        case .waiting, .silent: MobileStyle.statusNeedsYou
         case .working, .voice: MobileStyle.statusRunning
         case .done: MobileStyle.statusIdle
-        case .error: MobileStyle.statusError
-        case .idle: MobileStyle.muted
+        case .error, .failed: MobileStyle.statusError
+        case .idle, .paused: MobileStyle.muted
         }
     }
 
@@ -25,7 +31,9 @@ enum MobileTone {
         case .waiting: "hand"
         case .working: "loader-circle"
         case .done: "circle-check"
-        case .error: "circle-x"
+        case .error, .failed: "circle-x"
+        case .paused: "circle-pause"
+        case .silent: "triangle-alert"
         case .idle: "circle"
         case .voice: "mic"
         }
@@ -37,6 +45,9 @@ enum MobileTone {
         case .working: String(localized: "Working")
         case .done: String(localized: "Done")
         case .error: String(localized: "Error")
+        case .failed: String(localized: "The last turn ended with an error")
+        case .paused: String(localized: "Paused")
+        case .silent: String(localized: "Working, but nothing heard for a while")
         case .idle: String(localized: "Idle")
         case .voice: String(localized: "Voice")
         }
@@ -100,9 +111,12 @@ extension ViewGlyph {
 }
 
 /// The state at the end of a row, after the view's own icon, as the desktop's sidebar marks a row: a dot in the
-/// waiting color, the spinner while it works, a dot in the accent color for what ended unseen, nothing at rest.
+/// waiting color, the spinner while it works, a dot in the accent color for what ended unseen, nothing at rest. A failed
+/// turn, a limit and an agent gone silent have an icon.
 struct MobileStateMark: View {
     let tone: MobileTone
+    /// What it reads out in place of the state's own words, such as when a limit lifts.
+    var label: String?
 
     var body: some View {
         switch tone {
@@ -110,11 +124,32 @@ struct MobileStateMark: View {
         case .working, .voice: Spinner(size: 12, label: tone.label).foregroundStyle(MobileStyle.statusRunning)
         case .done: dot(MobileStyle.accent)
         case .error: dot(MobileStyle.statusError)
+        case .failed, .paused, .silent:
+            Image(lucide: tone.symbol, size: 12).foregroundStyle(tone.color)
+                .accessibilityLabel(label ?? tone.label)
         case .idle: EmptyView()
         }
     }
 
     private func dot(_ color: Color) -> some View {
         Circle().fill(color).frame(width: 6, height: 6).accessibilityLabel(tone.label)
+    }
+}
+
+/// The state of an entry and the moment that goes with it: when a paused chat goes on, or since when it stands so.
+struct EntryStateMark: View {
+    let entry: ProjectViewEntry
+    let date: Date
+
+    var body: some View {
+        let tone = ProjectOverview.tone(entry)
+        HStack(spacing: MobileSpacing.small) {
+            if let resumeAt = entry.stop?.resumeAt, tone == .paused {
+                Text(verbatim: ChatLimits.moment(resumeAt, now: date))
+            } else if let at = ProjectOverview.moment(entry) {
+                Text(verbatim: MobileTime.since(at, now: date))
+            }
+            MobileStateMark(tone: tone, label: entry.stop?.label(now: date))
+        }
     }
 }

@@ -16,7 +16,7 @@ struct MachineStepPage: View {
                     Text("Open Ruimte on your Mac")
                         .font(.title2.weight(.bold))
                         .accessibilityAddTraits(.isHeader)
-                    Text("Sign in there with the same account. The Mac puts itself on your account and shows up here.")
+                    Text("Sign in there with the same account. The Mac then shows up here.")
                         .font(.body)
                         .foregroundStyle(MobileStyle.muted)
                         .fixedSize(horizontal: false, vertical: true)

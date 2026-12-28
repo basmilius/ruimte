@@ -361,7 +361,7 @@ async function onBroker(key: KeyPair) {
                 }
             },
             refused: (frame) => {
-                throw new Error(`The broker refused: ${JSON.stringify(frame)}`);
+                throw new Error(`Could not connect through your account: ${JSON.stringify(frame)}`);
             },
             failed: (reason) => {
                 throw new Error(reason);

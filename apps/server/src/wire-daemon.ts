@@ -130,7 +130,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         )
     );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
-    const usage = provide('usage', wireUsage(config, providers, agents, projects.store, seams));
+    const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
     const processes = provide(
         'processes',
         await wireProcesses({
@@ -206,6 +206,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     sessions.observe((event) => work.tasks.terminals.sessionEvent(event));
     chats.observe((event) => push.consume(event));
     chats.observe((event) => stats.observe(event));
+    chats.observe((event) => usage.agentSessions.consume(event));
     sessions.observe((event) => work.activity.consume(event));
     chats.observe((event) => work.activity.consume(event));
     processes.processes.observeAlerts((alerts) => push.processAlerts(alerts));
@@ -353,6 +354,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 tasks: stores.tasks,
                 lineage: stores.lineage,
                 chats: agents.chatManager,
+                keepSessions: usage.keepSessions,
                 now: () => seams.clock.now()
             }).catch((e) => console.error('Removing old hidden agent chats failed:', errorText(e)));
             serve({

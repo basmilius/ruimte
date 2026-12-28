@@ -73,7 +73,7 @@ struct CanvasPage: View {
             canvas,
             sources: CanvasFaceSources(
                 statuses: attention.statuses, needingYou: Set(status.needsYou), unseen: attention.unseen,
-                waits: attention.waits, activity: attention.activity,
+                stops: attention.stops, waits: attention.waits, activity: attention.activity,
                 providers: attention.agents.mapValues(\.provider), tasks: workspace.session.tasks.byChild,
                 screens: previews.lines))
     }

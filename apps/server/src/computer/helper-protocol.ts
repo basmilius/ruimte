@@ -8,7 +8,23 @@ import { z } from 'zod';
 
 /* The commands that read or operate one app, which is what a person has to let an agent into. */
 export type AppCommand = 'state' | 'click' | 'scroll' | 'type' | 'key' | 'set-value' | 'open' | 'menu' | 'drag' | 'read' | 'wait';
-type HelperCommand = 'doctor' | 'apps' | 'quit' | 'presence' | 'pause' | 'resume' | 'stop' | 'clear-stop' | 'sequence-step' | 'sequence-state' | AppCommand;
+type HelperCommand =
+    | 'doctor'
+    | 'apps'
+    | 'quit'
+    | 'presence'
+    | 'pause'
+    | 'resume'
+    | 'stop'
+    | 'take-over'
+    | 'clear-stop'
+    | 'view'
+    | 'to-agent-screen'
+    | 'close-agent-screen'
+    | 'icon'
+    | 'sequence-step'
+    | 'sequence-state'
+    | AppCommand;
 
 /* How the tree and the picture of a `state` are cut, for `state` itself and every action with `withState`. */
 interface StateOptions {
@@ -25,6 +41,11 @@ export interface HelperRequest extends StateOptions {
     command: HelperCommand;
     // The content of `$RUIMTE_HOME/local.key`; the transport puts it on, so nothing above it holds the secret.
     secret?: string;
+    // The node whose agent this is about, opaque to the helper and the same for every turn; without it a press is about all of them.
+    agent?: string;
+    // The name of its chat and the color of its project, which tell it apart from others at work.
+    name?: string;
+    color?: string;
     // Opaque to the helper. A new holder or turn starts with no usable window from the old one.
     sessionID?: string;
     // Opaque to the daemon. A lock, console change or helper restart retires it.
@@ -67,6 +88,11 @@ export interface HelperRequest extends StateOptions {
     ends?: boolean;
     // For `doctor` with `prompt`: only this grant is asked for, and the pane is left to the caller.
     grant?: 'accessibility' | 'screenRecording';
+    // For `view`: how many pixels wide, and the stamp of the picture the caller has.
+    width?: number;
+    since?: string;
+    // For `open`: an app this call starts goes to the screen for agents.
+    agentScreen?: boolean;
 }
 
 export const HelperReplySchema = z.union([
@@ -80,23 +106,54 @@ const SessionModeSchema = z.enum(['running', 'paused', 'takenOver']);
 const HelperSessionSchema = z.object({ active: z.boolean(), mode: SessionModeSchema, stopped: z.boolean() });
 export type HelperSession = z.infer<typeof HelperSessionSchema>;
 
-/* What `pause`, `resume` and `stop` answer: the session after the press, which may have changed nothing. */
-export const PressResultSchema = z.object({ session: HelperSessionSchema });
+const HelperSessionsSchema = z.object({
+    // Absent from a helper that knew one session for the whole Mac.
+    sessions: z.array(HelperSessionSchema.extend({ agent: z.string() })).optional(),
+    // How often the person stopped every agent at once since this run of the helper started.
+    stops: z.number().int().optional(),
+    instance: z.string().optional()
+});
+export type HelperSessions = z.infer<typeof HelperSessionsSchema>;
+
+/* What `pause`, `resume`, `stop` and `clear-stop` answer: the sessions after the press, which may have changed nothing. */
+export const PressResultSchema = HelperSessionsSchema;
 
 export const PresenceResultSchema = z.union([
     z.object({ session: z.literal(true), shown: z.string(), mode: SessionModeSchema }),
     z.object({ session: z.literal(false), shown: z.null() })
 ]);
 
-export const DoctorResultSchema = z.object({
+/* How the window of one agent looks now. Without an `image` it is still the one of `since`. */
+export const ViewResultSchema = z.union([
+    z.object({
+        state: z.literal('live'),
+        stamp: z.string(),
+        width: z.number(),
+        height: z.number(),
+        scale: z.number(),
+        still: z.boolean(),
+        agentScreen: z.boolean().optional(),
+        image: z.string().optional(),
+        title: z.string().optional(),
+        cursor: z.object({ x: z.number(), y: z.number(), state: z.string() }).optional()
+    }),
+    z.object({ state: z.enum(['none', 'locked']) })
+]);
+export type ViewResult = z.infer<typeof ViewResultSchema>;
+
+/* What `close-agent-screen` answers once every window is back. */
+export const ClosedScreenSchema = z.object({});
+
+export const IconResultSchema = z.object({ image: z.string().nullable() });
+
+export const DoctorResultSchema = HelperSessionsSchema.extend({
     accessibility: z.object({ granted: z.boolean() }),
     screenRecording: z.object({ granted: z.boolean() }),
     ready: z.boolean(),
     sequence: z.boolean().optional(),
-    instance: z.string().optional(),
     desktop: z.object({ token: z.string().min(1), unavailable: z.boolean() }).optional(),
-    // Absent from a helper older than session control.
-    session: HelperSessionSchema.optional(),
+    // Absent from a helper that knows no screen for agents.
+    agentScreen: z.object({ available: z.boolean(), problem: z.string().optional() }).optional(),
     // The grants macOS showed its own dialog for on this request.
     asked: z.array(z.string()).optional()
 });

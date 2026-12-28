@@ -222,10 +222,10 @@ enum GitWorktreeText {
             worktree.isMissing
             ? String(
                 localized:
-                    "Its folder is already gone, and the branch holds \(held). Those commits are lost with the branch.")
+                    "The folder is already gone. You lose the branch and \(held).")
             : String(
                 localized:
-                    "It holds \(held). They are lost, and so is the branch. Files git ignores in it, such as .env or a local database, go too."
+                    "You lose the branch and \(held). Files git ignores go too, such as .env or a local database."
             )
         return GitWorktreeRemoval(
             worktree: worktree, title: title, detail: [detail, lock].compactMap { $0 }.joined(separator: " "),

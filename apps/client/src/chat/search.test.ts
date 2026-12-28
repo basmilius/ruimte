@@ -158,4 +158,21 @@ describe('where a hit is shown', () => {
         const place = placeOfHit(open, indexRows(open), b1);
         expect(place).toEqual({ kind: 'row', index: open.findIndex((row) => row.id === 'b1') });
     });
+
+    test('a hit in a card of calls opens the card, then lands on it', () => {
+        const calls = [tool('m1', {}, 'sidebar', { name: 'mcp__orbit__state' }), tool('m2', {}, 'sidebar', { name: 'mcp__orbit__act' })];
+        const options = {
+            expandedGroups: new Set<string>(),
+            expandedTurns: new Set(['t1']),
+            expandedSubagents: new Set<string>(),
+            activeTurnId: null,
+            toolLooks: [{ server: 'orbit', Mark: () => null, describe: (name: string) => ({ label: name }), runCard: { takes: () => true, Card: () => null } }]
+        };
+
+        const closed = deriveTimelineRows(calls, options);
+        expect(placeOfHit(closed, indexRows(closed), calls[1])).toEqual({ kind: 'group', id: 'card-m1' });
+
+        const open = deriveTimelineRows(calls, { ...options, expandedGroups: new Set(['card-m1']) });
+        expect(placeOfHit(open, indexRows(open), calls[1])).toEqual({ kind: 'row', index: 0 });
+    });
 });

@@ -301,7 +301,7 @@ describe('start', () => {
             deps.elsewhere = async () => ({ pid: 812, port: 4300 });
 
             await expect(controller.start()).rejects.toThrow(
-                'Another Ruimte machine already uses the data of this one. It runs on port 4300 (process 812). Stop it and open Ruimte again.'
+                'Another Ruimte already uses the data of this machine, on port 4300 (process 812). Stop it and open Ruimte again.'
             );
             expect(fake.calls).toEqual([]);
             expect(events).toEqual([]);
@@ -674,12 +674,12 @@ describe('proving the local secret', () => {
 
     test('something that answers health without the proof is not connected to', async () => {
         const { controller } = setup({ keepRunning: false, answering: EXPECTED, proves: () => false });
-        await expect(controller.start()).rejects.toThrow('could not prove');
+        await expect(controller.start()).rejects.toThrow('does not connect to it');
     });
 
     test('a service that answers as this build without the proof is not connected to either', async () => {
         const { controller } = setup({ fake: fakeManager({ installed: true, running: EXPECTED }), proves: () => false });
-        await expect(controller.start()).rejects.toThrow('could not prove');
+        await expect(controller.start()).rejects.toThrow('does not connect to it');
     });
 
     test('an earlier build that cannot prove itself is restarted once the person says so', async () => {
@@ -1124,7 +1124,7 @@ describe('start, whatever answers the port and whatever throws', () => {
 
     const OLD: BuildIdentity = { version: '0.0.9', build: 'old' };
     const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a moment.';
-    const UNPROVEN = 'Something else answers where this machine should be';
+    const UNPROVEN = 'Something else is using the port of this machine';
 
     const SEQUENCES: readonly (readonly Answer[])[] = [
         ['free'],

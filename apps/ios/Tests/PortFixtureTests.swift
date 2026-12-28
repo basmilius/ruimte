@@ -133,6 +133,28 @@ final class PortFixtureTests: XCTestCase {
         }
     }
 
+    func testAChatStopsOnWhatTheDesktopSaysItDoes() throws {
+        let all = try cases("chatStop")
+        XCTAssertGreaterThan(all.count, 10)
+        for entry in all {
+            let name = try string(entry, "name")
+            let info = ChatWire.info(try XCTUnwrap(entry["info"]?.objectValue)).chatInfo
+            let expected = entry["stop"]
+            let resetsAt = expected?["limit"]?["resetsAt"]?.numberValue
+            switch NodeStop(info) {
+            case nil: XCTAssertEqual(expected, .null, name)
+            case .failed(let at):
+                XCTAssertEqual(expected?["state"]?.stringValue, "failed", name)
+                XCTAssertEqual(expected?["at"]?.numberValue, at, name)
+            case .paused(let overload, let resets, let resumeAt):
+                XCTAssertEqual(expected?["state"]?.stringValue, "paused", name)
+                XCTAssertEqual(expected?["limit"]?["kind"]?.stringValue == "overload", overload, name)
+                XCTAssertEqual(resetsAt, resets, name)
+                XCTAssertEqual(expected?["resumeAt"]?.numberValue, resumeAt, name)
+            }
+        }
+    }
+
     func testTheSidebarListsAndNamesViewsAsTheDesktopDoes() throws {
         let sidebar = try XCTUnwrap(jsonFixture("ports")["sidebar"])
         let shared = Set(try XCTUnwrap(sidebar["shared"]?.arrayValue).compactMap(\.stringValue))

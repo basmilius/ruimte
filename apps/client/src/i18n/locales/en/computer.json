@@ -7,5 +7,145 @@
         "resume": "Resume",
         "stop": "Stop session",
         "failed": "Could not change the session"
+    },
+    "card": {
+        "label": "Computer Use",
+        "window": "The agent's window",
+        "anApp": "An app",
+        "thinking": "Thinking",
+        "permission": "Needs your permission",
+        "waiting": "Waiting, another agent is using {{app}}",
+        "heldBy": "has {{app}}. This chat continues once the app is free.",
+        "heldByOther": "Another chat has {{app}}. This chat continues once the app is free.",
+        "takenOver": "You have control. The agent continues 5 seconds after you leave the app.",
+        "locked": "The Mac is locked, so the agent cannot use its apps.",
+        "lockedShort": "The Mac is locked",
+        "still": "The picture stands still",
+        "older": "Update Ruimte on {{machine}} to see the window here.",
+        "takeOver": "Take over",
+        "stop": "Stop",
+        "enlarge": "Show larger",
+        "agentScreen": "Agent screen",
+        "bringHere": "Bring here",
+        "toAgentScreen": "Move to agent screen",
+        "earlier_one": "{{count}} earlier action",
+        "earlier_other": "{{count}} earlier actions",
+        "fewer": "Show fewer",
+        "switched": "Switched to {{app}}",
+        "count_one": "{{count}} action",
+        "count_other": "{{count}} actions",
+        "usedNone": "Used Computer Use",
+        "usedOne": "Used {{app}}",
+        "usedTwo": "Used {{app}} and {{other}}",
+        "usedMore_one": "Used {{app}} and {{count}} other app",
+        "usedMore_other": "Used {{app}} and {{count}} other apps",
+        "actions": {
+            "look": {
+                "now": "Reading the window",
+                "done": "Read the window",
+                "failed": "Couldn't read the window"
+            },
+            "apps": {
+                "now": "Listing the apps",
+                "done": "Listed the apps",
+                "failed": "Couldn't list the apps"
+            },
+            "open": {
+                "now": "Opening an app",
+                "done": "Opened an app",
+                "failed": "Couldn't open the app",
+                "nowOn": "Opening {{object}}",
+                "doneOn": "Opened {{object}}",
+                "failedOn": "Couldn't open {{object}}"
+            },
+            "click": {
+                "now": "Clicking",
+                "done": "Clicked",
+                "failed": "Couldn't click",
+                "nowOn": "Clicking {{object}}",
+                "doneOn": "Clicked {{object}}",
+                "failedOn": "Couldn't click {{object}}"
+            },
+            "type": {
+                "now": "Typing",
+                "done": "Typed text",
+                "failed": "Couldn't type",
+                "nowOn": "Typing in {{object}}",
+                "doneOn": "Typed in {{object}}",
+                "failedOn": "Couldn't type in {{object}}"
+            },
+            "key": {
+                "now": "Pressing keys",
+                "done": "Pressed keys",
+                "failed": "Couldn't press keys",
+                "nowOn": "Pressing {{object}}",
+                "doneOn": "Pressed {{object}}",
+                "failedOn": "Couldn't press {{object}}"
+            },
+            "setValue": {
+                "now": "Filling in a field",
+                "done": "Filled in a field",
+                "failed": "Couldn't fill in a field",
+                "nowOn": "Filling in {{object}}",
+                "doneOn": "Filled in {{object}}",
+                "failedOn": "Couldn't fill in {{object}}"
+            },
+            "scroll": {
+                "now": "Scrolling",
+                "done": "Scrolled",
+                "failed": "Couldn't scroll"
+            },
+            "drag": {
+                "now": "Dragging",
+                "done": "Dragged",
+                "failed": "Couldn't drag",
+                "nowOn": "Dragging {{object}}",
+                "doneOn": "Dragged {{object}}",
+                "failedOn": "Couldn't drag {{object}}"
+            },
+            "menu": {
+                "now": "Reading the menus",
+                "done": "Read the menus",
+                "failed": "Couldn't use the menus",
+                "nowOn": "Choosing {{object}}",
+                "doneOn": "Chose {{object}}",
+                "failedOn": "Couldn't choose {{object}}"
+            },
+            "read": {
+                "now": "Reading an element",
+                "done": "Read an element",
+                "failed": "Couldn't read an element",
+                "nowOn": "Reading {{object}}",
+                "doneOn": "Read {{object}}",
+                "failedOn": "Couldn't read {{object}}"
+            },
+            "wait": {
+                "now": "Waiting for the app",
+                "done": "Waited for the app",
+                "failed": "Waited for the app"
+            },
+            "fill": {
+                "now": "Filling in a form",
+                "done": "Filled in a form",
+                "failed": "Couldn't fill in the form"
+            }
+        },
+        "reasons": {
+            "awaiting-approval": "Your permission was needed",
+            "busy": "Another agent had the app",
+            "paused": "You had paused the agent",
+            "taken-over": "You had control",
+            "stopped": "You stopped the agent",
+            "stale-state": "The window had changed",
+            "desktop-unavailable": "The Mac was locked",
+            "desktop-changed": "The Mac was locked in between",
+            "timeout": "It took too long",
+            "declined": "You did not allow this app",
+            "needs-front": "This only works with the app in front",
+            "terminal": "An agent can't use a terminal app",
+            "unknown-app": "The app was not open",
+            "app-refused": "The app did not take it",
+            "other": "It did not work"
+        }
     }
 }

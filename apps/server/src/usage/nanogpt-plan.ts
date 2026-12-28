@@ -5,6 +5,8 @@ import type { UsageWindow } from '@ruimte/contracts';
 const DAY_MS = 24 * 60 * 60_000;
 const WEEK_MS = 7 * DAY_MS;
 
+export const NANOGPT_IMAGES_WINDOW = 'daily_images';
+
 /*
  * What the subscription API says about its quota: a counter per window, each with the amount used, a fraction
  * that can pass one, and the moment it resets in epoch milliseconds. A counter that could not be read says
@@ -13,7 +15,7 @@ const WEEK_MS = 7 * DAY_MS;
 const NANOGPT_WINDOWS: { key: string; id: string; label: string; kind: UsageWindow['kind']; durationMs: number }[] = [
     { key: 'dailyInputTokens', id: 'daily_input', label: 'Daily', kind: 'session', durationMs: DAY_MS },
     { key: 'weeklyInputTokens', id: 'weekly_input', label: 'Weekly', kind: 'weekly', durationMs: WEEK_MS },
-    { key: 'dailyImages', id: 'daily_images', label: 'Daily images', kind: 'session', durationMs: DAY_MS }
+    { key: 'dailyImages', id: NANOGPT_IMAGES_WINDOW, label: 'Daily images', kind: 'session', durationMs: DAY_MS }
 ];
 
 function num(value: unknown): number | null {

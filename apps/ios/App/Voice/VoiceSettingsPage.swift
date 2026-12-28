@@ -64,7 +64,7 @@ struct VoiceSettingsPage: View {
                     if machine.id == runtime.machines.last?.id {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(
-                                "Changes apply when you start the next conversation. Only an active conversation sends microphone audio to OpenAI."
+                                "Changes apply to your next conversation. Audio goes to OpenAI only during a conversation."
                             )
                             Text("The key stays on the machine. Set it in Ruimte there, under Settings, Voice.")
                         }

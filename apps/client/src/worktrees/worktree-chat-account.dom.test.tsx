@@ -84,7 +84,7 @@ describe('the base of a new chat in a worktree', () => {
         });
         await openDialog(TWO, undefined, false);
 
-        await until(() => dialog()?.textContent?.includes('That is not a branch, tag or commit of this repository.') === true);
+        await until(() => dialog()?.textContent?.includes('This repository has no such branch, tag or commit.') === true);
     });
 
     test('that could not be looked up shows why, not that it does not exist', async () => {
@@ -94,7 +94,7 @@ describe('the base of a new chat in a worktree', () => {
         await openDialog(TWO, undefined, false);
 
         await until(() => dialog()?.textContent?.includes('The machine did not answer in time.') === true);
-        expect(dialog()?.textContent).not.toContain('That is not a branch');
+        expect(dialog()?.textContent).not.toContain('This repository has no such branch');
         expect(buttonWithText('Start', dialog()!)?.disabled).toBe(true);
     });
 });

@@ -63,7 +63,7 @@ export function listenForLogin(options: { timeoutMs?: number; ports?: readonly n
             page(
                 response,
                 200,
-                value.error === null ? 'Signed in. You can close this tab and go back to Ruimte.' : 'Signing in did not work. Go back to Ruimte to try again.'
+                value.error === null ? 'Signed in. You can close this tab and go back to Ruimte.' : 'Could not sign in. Go back to Ruimte to try again.'
             );
             finish({ value });
         });
@@ -78,7 +78,7 @@ export function listenForLogin(options: { timeoutMs?: number; ports?: readonly n
 
             if (port === undefined) {
                 clearTimeout(timer);
-                rejectListening(new Error('Every port Ruimte signs in on is taken. Finish or close the other sign-in and try again.'));
+                rejectListening(new Error('Another sign-in may still be open. Finish or close it, then try again.'));
 
                 return;
             }

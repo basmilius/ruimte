@@ -39,12 +39,10 @@ function bothRunning(agents: number, terminals: number, dutch: boolean): string 
 function detailWhenSurviving(elsewhere: boolean, dutch: boolean): string {
     if (elsewhere) {
         return dutch
-            ? 'Ze blijven op hun eigen machines draaien nadat Ruimte sluit. Je kunt op elk apparaat verdergaan.'
-            : 'They keep running on their own machines after Ruimte quits, and you can pick them up from any device.';
+            ? 'Ze blijven op hun eigen machines draaien. Ga verder op elk apparaat.'
+            : 'They keep running on their own machines. Continue on any device.';
     }
-    return dutch
-        ? 'Ze blijven op deze machine draaien nadat Ruimte sluit. Je kunt op elk apparaat verdergaan.'
-        : 'They keep running on this machine after Ruimte quits, and you can pick them up from any device.';
+    return dutch ? 'Ze blijven op deze machine draaien. Ga verder op elk apparaat.' : 'They keep running on this machine. Continue on any device.';
 }
 
 /*

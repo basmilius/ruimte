@@ -40,6 +40,7 @@ import {
 import { usePlanAgent } from '@/plan/plan-agent';
 import { planRows, progressParts, stateLabel, stepSetBy, toggledState, type PlanRow } from '@/plan/plan-view';
 import { chatWorking } from '@/state/agent-work';
+import { useEndpointId } from '@/state/current-endpoint';
 import { PlanScene } from '@/ui/EmptyScenes';
 
 const STATE_ICON: Record<PlanStepState, LucideIcon> = {
@@ -82,7 +83,6 @@ function whenText(at: string): string {
 }
 
 interface PlanListProps {
-    endpointId: string;
     chatId: string;
     plan: Plan;
 }
@@ -92,8 +92,9 @@ interface PlanListProps {
  * person checks steps off, writes a note and lifts a lock here; the structure is the agent's, so
  * nothing here adds, edits, moves or removes an item.
  */
-export function PlanList({ endpointId, chatId, plan }: PlanListProps) {
+export function PlanList({ chatId, plan }: PlanListProps) {
     const { t } = useTranslation('plan');
+    const endpointId = useEndpointId();
     const filter = usePlanViewPrefs((s) => s.filter);
     const collapseDone = usePlanViewPrefs((s) => s.collapseDone);
     const planKey = planViewKey(endpointId, chatId, plan.id);

@@ -10,4 +10,5 @@
 - An artifact node's reference (`artifact`, a pin only with `version`) lives in the private overlay (`OVERLAY_FIELDS`). An artifact view is never shared (`stays-on-machine`), and an agent cannot make one.
 - Another machine reads only its linked project's Output (`peer/worker/area-artifacts.ts`). A copy from one (`artifact.importFrom`) is a person's: it goes through staging, every file must match the other manifest's size and hash, its provenance is this machine's person, `origin` keeps the other record, and its request id comes from the origin version.
 - Copy to project writes only inside the project folder, refuses an existing name (`wx`) and a link on the way or at the target.
+- A person points at one version with `#` (`artifactReferenceId`), only in the project's own Output. The reference opens no door: `artifact_read` checks the project again at every call, and an artifact or version that is gone by the time of the send is told in the note (`artifactReference` in `projects/references.ts`).
 - No artifact content (titles, names, bytes) goes into an error, telemetry, a usage count or a push.

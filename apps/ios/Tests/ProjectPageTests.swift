@@ -53,6 +53,22 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertEqual(ProjectListLogic.heaviest([.idle, .running, nil, .exited]), .exited)
     }
 
+    func testACanvasWearsTheFailureOfANodeOverAPausedOneAndWhatWentSilent() {
+        let paused = NodeStop.paused(overload: false, resetsAt: nil, resumeAt: 9)
+        var sources = ProjectMarkSources(
+            statuses: ["api": .idle, "logs": .running], silentSince: ["logs": 3], stops: ["api": .failed(at: 1)])
+        let marks = ProjectListLogic.marks(view: canvas, sources: sources)
+        XCTAssertEqual(marks.stop, .failed(at: 1))
+        XCTAssertTrue(marks.silent)
+        XCTAssertEqual(ProjectListLogic.tone(marks, kind: "canvas"), .failed)
+        sources.stops = ["api": paused]
+        XCTAssertEqual(
+            ProjectListLogic.tone(ProjectListLogic.marks(view: canvas, sources: sources), kind: "canvas"), .silent)
+        sources.silentSince = [:]
+        XCTAssertEqual(
+            ProjectListLogic.tone(ProjectListLogic.marks(view: canvas, sources: sources), kind: "canvas"), .paused)
+    }
+
     func testAPageRowShowsAStateOnlyWhereOneHolds() {
         let error = ProjectRowMarks(status: .error)
         XCTAssertNil(ProjectListLogic.tone(ProjectRowMarks(), kind: "chat"))

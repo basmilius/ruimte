@@ -49,7 +49,10 @@ struct CanvasNodeList<Actions: View>: View {
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
                     if let task = workspace.session.tasks.childTask(id) { TaskMark(task: task) }
-                    MobileStateMark(tone: tone(id))
+                    if let resumeAt = attention.stops[id]?.resumeAt, tone(id) == .paused {
+                        Text(verbatim: ChatLimits.moment(resumeAt))
+                    }
+                    MobileStateMark(tone: tone(id), label: attention.stops[id]?.label(now: .now))
                 }
             }
             .accessibilityElement(children: .combine)
@@ -61,6 +64,10 @@ struct CanvasNodeList<Actions: View>: View {
     private func tone(_ id: String) -> MobileTone {
         let attention = workspace.session.attention
         if attention.needsYou(id) && workspace.session.snoozes.until(id) == nil { return .waiting }
+        let stop = attention.stops[id]
+        if stop?.hasFailed == true { return .failed }
+        if workspace.session.alerts.silentSince[id] != nil { return .silent }
+        if stop != nil { return .paused }
         if attention.statuses[id] == .running { return .working }
         if attention.statuses[id] == .error { return .error }
         return attention.unseen.contains(id) ? .done : .idle

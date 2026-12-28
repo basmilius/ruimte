@@ -614,7 +614,7 @@ function clipboardOf(source: DeviceSource | null): Required<Pick<DeviceSource, '
 
 function requireFormat(source: DeviceSource, formats: readonly DeviceVideoFormat[]): void {
     if (!formats.includes(source.format ?? 'jpeg')) {
-        throw new DeviceError('device-format-unsupported', 'Update Ruimte on this client to show this device');
+        throw new DeviceError('device-format-unsupported', 'Update Ruimte on this device to show it');
     }
 }
 

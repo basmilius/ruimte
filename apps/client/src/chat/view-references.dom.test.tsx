@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectView } from '@ruimte/contracts';
+import type { ArtifactSummary, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { useArtifactSelection } from '@/output/open';
+import { artifactTabKey, useFiles } from '@/state/files';
 import { chatInfoOf } from '../../testing/chat-info';
 import { composerMachine, openComposerPage, type ComposerPage } from '../../testing/chat-page';
 import { clickOn, layOutChat, pressKey, until, type Mounted } from '../../testing/dom';
@@ -66,6 +68,94 @@ describe('a # in the composer', () => {
         const sent = machine.requests('chat.send')[0]!;
         expect(sent).toMatchObject({ text: 'Ask #Planner', chats: [PLANNER.id] });
         expect(sent.references).toBeUndefined();
+    });
+});
+
+function kept(versionId: string, number: number): ArtifactSummary {
+    return {
+        artifactId: 'art-1',
+        projectId: 'project-atlas',
+        projectName: 'Atlas',
+        title: 'Weekly report',
+        kind: 'report',
+        createdAt: 1,
+        latest: {
+            versionId,
+            number,
+            createdAt: 1,
+            files: [{ name: 'weekly.md', mime: 'text/markdown', size: 4, sha256: 'a' }],
+            bytes: 4,
+            provenance: { maker: 'agent', machineId: 'mac' },
+            copiedTo: []
+        },
+        versionCount: number,
+        totalBytes: 4
+    };
+}
+
+describe('Output under #', () => {
+    let restoreLayout: () => void;
+
+    beforeEach(() => {
+        restoreLayout = layOutChat();
+    });
+
+    afterEach(() => {
+        restoreLayout();
+        useFiles.setState({ tabs: [] });
+    });
+
+    async function openWithOutput(outputReferences: boolean, items: object[] = []): Promise<void> {
+        machine = composerMachine({ viewReferences: true, outputReferences });
+        machine.answer('artifact.list', ({ projectId }) => ({ artifacts: projectId === 'project-atlas' ? [kept('ver-2', 2)] : [] }));
+        machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === LEAD.id ? items : [], seq: items.length }) as never);
+        chat = await openComposerPage(machine, [LEAD, PLANNER, SKETCH]);
+        page = chat.page;
+    }
+
+    test('offers what the project keeps and sends its artifact and version', async () => {
+        await openWithOutput(true);
+        await until(() => machine.requests('artifact.list').length > 0);
+        await chat.type('Shorten #Wee');
+        await until(() => option('Weekly report') !== null);
+        await clickOn(option('Weekly report'));
+        await pressKey(chat.composer()!.contentDOM, 'Enter');
+        await until(() => machine.requests('chat.send').length === 1);
+        expect(machine.requests('chat.send')[0]).toMatchObject({ text: 'Shorten #Weekly report', references: ['artifact:art-1:ver-2'] });
+    });
+
+    test('is not offered by a machine that would drop the reference', async () => {
+        await openWithOutput(false);
+        await chat.type('Shorten #Wee');
+        expect(options()).toEqual([]);
+        // A thread still asks for what its own chat made.
+        expect(machine.requests('artifact.list').filter(({ projectId }) => projectId !== undefined)).toEqual([]);
+        // The draft outlives this page, and the tests share one chat.
+        await act(async () => chat.composer()!.dispatch({ changes: { from: 0, to: chat.composer()!.state.doc.length } }));
+    });
+
+    test('a sent chip opens its own version, and one that was removed stands for nothing', async () => {
+        const earlier = 'artifact:art-1:ver-1';
+        const gone = 'artifact:art-9:ver-9';
+        await openWithOutput(true, [
+            {
+                id: 'asked',
+                kind: 'user',
+                turnId: 'turn-0',
+                createdAt: 1,
+                text: 'Compare #Weekly report with #Old report',
+                references: [earlier, gone],
+                referenceNames: { [earlier]: 'Weekly report', [gone]: 'Old report' }
+            }
+        ]);
+        const chips = (): HTMLElement[] => [...page.host.querySelectorAll<HTMLElement>('[data-find-item="asked"] [data-chip="gone"]')];
+        await until(() => chips()[0]?.getAttribute('role') === 'button');
+        expect(chips().map((chip) => [chip.textContent, chip.getAttribute('role')])).toEqual([
+            ['Weekly report', 'button'],
+            ['Old report', null]
+        ]);
+        await clickOn(chips()[0]!);
+        expect(useArtifactSelection.getState().versions).toEqual({ [artifactTabKey('art-1')]: 'ver-1' });
     });
 });
 

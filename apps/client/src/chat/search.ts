@@ -158,6 +158,11 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
             for (const tool of row.tools) {
                 byItem.set(tool.id, index);
             }
+        } else if (row.kind === 'work-card') {
+            byItem.set(row.id, index);
+            for (const item of row.items) {
+                byItem.set(item.id, index);
+            }
         } else if (row.kind === 'turn-fold') {
             folds.set(row.turn.id, index);
         } else {
@@ -182,7 +187,7 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
     const own = index.rows.get(item.id);
     if (own !== undefined) {
         const row = rows[own]!;
-        return row.kind === 'work-group' ? { kind: 'group', id: row.id } : { kind: 'row', index: own };
+        return row.kind === 'work-group' || (row.kind === 'work-card' && !row.expanded) ? { kind: 'group', id: row.id } : { kind: 'row', index: own };
     }
     return item.turnId !== null && index.folds.has(item.turnId) ? { kind: 'turn', turnId: item.turnId } : null;
 }

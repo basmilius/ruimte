@@ -17,18 +17,24 @@ enum ChatLimits {
     /// Nil while the last turn stopped on nothing, or a turn runs. `moment` writes a time a limit names.
     static func view(info: ChatInfo?, now: Date, moment: (Double) -> String) -> ChatLimitView? {
         guard let info, let limit = info.limit, info.activeTurnId == nil else { return nil }
-        let resumes = info.resumeAt.map(moment)
-        if limit.kind == .overload {
+        return view(kind: limit.kind, resetsAt: limit.resetsAt, resumeAt: info.resumeAt, now: now, moment: moment)
+    }
+
+    static func view(
+        kind: ChatInfoLimitKind, resetsAt: Double?, resumeAt: Double?, now: Date, moment: (Double) -> String
+    ) -> ChatLimitView {
+        let resumes = resumeAt.map(moment)
+        if kind == .overload {
             return ChatLimitView(
                 title: String(localized: "Model overloaded"),
                 detail: resumes.map { String(localized: "Retries at \($0).") }
                     ?? String(localized: "Send a message to try again."))
         }
         // A kind of a newer machine says only that the turn stopped, never which limit it was.
-        guard limit.kind == .usage else {
+        guard kind == .usage else {
             return ChatLimitView(title: String(localized: "Stopped on a limit"), detail: nil)
         }
-        let resets = limit.resetsAt.map { at in
+        let resets = resetsAt.map { at in
             Date(timeIntervalSince1970: at / 1000) <= now
                 ? String(localized: "The limit has reset. Send a message to go on.")
                 : String(localized: "The limit resets at \(moment(at)).")

@@ -3,7 +3,8 @@ import { DEVICE_ADD_MEDIA_MAX, type FsEntry, type FsListResult } from '@ruimte/c
 import { CornerLeftUp, File, Folder } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { serverInfoOf } from '@/state/server';
+import { folderAbove, separatorFor } from '@/paths/machine-path';
+import { serverInfoOf, useServers } from '@/state/server';
 import { transportFor, type Transport } from '@/transport';
 
 /* The folder browsing starts in, in full, since only `fs.browse` reads a tilde. The one a person set may be gone since, and home always exists. */
@@ -43,6 +44,7 @@ export function MachineFilePicker({
     onCancel(): void;
 }) {
     const { t } = useTranslation('machines');
+    const platform = useServers((state) => state.byEndpoint[endpointId]?.platform ?? null);
     const [folder, setFolder] = useState(start);
     const [listing, setListing] = useState<FsListResult | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
@@ -82,8 +84,8 @@ export function MachineFilePicker({
         };
     }, [endpointId, folder]);
 
-    const shown = folder ?? listing?.path ?? '/';
-    const parent = shown.replace(/\/[^/]+\/?$/, '') || '/';
+    const shown = folder ?? listing?.path ?? '';
+    const parent = folderAbove(shown, separatorFor(platform));
     // Build output counts as hidden in a listing, and that is where an app bundle is, so only dot files stay out.
     const entries = (listing?.entries ?? []).filter((entry) => !entry.name.startsWith('.') && (entry.kind === 'directory' || pickable(entry.path)));
     const choose = (entry: FsEntry): void => {
@@ -98,7 +100,7 @@ export function MachineFilePicker({
     return (
         <div className="flex flex-col gap-1.5">
             <div className="flex min-w-0 items-center gap-1">
-                <IconButton icon={CornerLeftUp} size="sm" label={t('device.tools.files.up')} disabled={shown === '/'} onClick={() => setFolder(parent)} />
+                <IconButton icon={CornerLeftUp} size="sm" label={t('device.tools.files.up')} disabled={parent === null} onClick={() => setFolder(parent)} />
                 <MiddleTruncate className="min-w-0 grow font-mono text-xs text-text-muted" text={shown} />
                 <CloseButton label={t('device.tools.files.cancel')} onClick={onCancel} />
             </div>

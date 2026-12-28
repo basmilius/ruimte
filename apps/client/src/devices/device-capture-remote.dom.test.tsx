@@ -66,7 +66,7 @@ describe('a screenshot of a device on another machine', () => {
         await act(async () => here.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'device.importCapture')));
 
         await clickOn(button('Place screenshot on canvas'));
-        await until(() => document.body.textContent?.includes('cannot keep a screenshot from another machine') === true);
+        await until(() => document.body.textContent?.includes('Screenshots of a device on another machine cannot go in this project') === true);
 
         expect(here.requests('device.importCapture')).toEqual([]);
         expect(useDocument.getState().views.some((view) => view.kind === 'file')).toBe(false);

@@ -36,7 +36,7 @@ describe('listenForLogin', () => {
         expect(new URL(next.redirectUri).port).toBe(String(freePort));
         next.cancel();
 
-        await expect(listenForLogin({ ports: [(taken.address() as AddressInfo).port] })).rejects.toThrow('Every port Ruimte signs in on is taken');
+        await expect(listenForLogin({ ports: [(taken.address() as AddressInfo).port] })).rejects.toThrow('Another sign-in may still be open');
         await new Promise((resolve) => taken.close(resolve));
     });
 
@@ -47,7 +47,7 @@ describe('listenForLogin', () => {
         expect((await fetch(`${origin}/pulsar/callback/extra?code=x`)).status).toBe(404);
 
         const answer = await fetch(`${login.redirectUri}?error=access_denied&state=the-state`);
-        expect(await answer.text()).toContain('did not work');
+        expect(await answer.text()).toContain('Could not sign in');
         expect(await login.callback).toEqual({ code: null, state: 'the-state', error: 'access_denied' });
     });
 

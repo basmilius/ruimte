@@ -397,6 +397,67 @@ describe('BrowserManager', () => {
         manager.closeAll();
     });
 
+    test.each([
+        [
+            { key: 'Backspace', code: 'Backspace' },
+            { type: 'rawKeyDown', windowsVirtualKeyCode: 8 }
+        ],
+        [
+            { key: 'ArrowLeft', code: 'ArrowLeft', modifiers: 8 },
+            { type: 'rawKeyDown', windowsVirtualKeyCode: 37, modifiers: 8 }
+        ],
+        [
+            { key: 'F5', code: 'F5' },
+            { type: 'rawKeyDown', windowsVirtualKeyCode: 116 }
+        ],
+        [
+            { key: 'Enter', code: 'NumpadEnter' },
+            { type: 'keyDown', windowsVirtualKeyCode: 13, text: '\r' }
+        ],
+        // AZERTY types an A where a US layout has its Q.
+        [
+            { key: 'a', code: 'KeyQ', text: 'a' },
+            { type: 'keyDown', windowsVirtualKeyCode: 65, text: 'a' }
+        ],
+        [
+            { key: 'å', code: 'KeyA', text: 'å', modifiers: 1 },
+            { type: 'keyDown', windowsVirtualKeyCode: 65, text: 'å' }
+        ],
+        [
+            { key: '.', code: 'Period', text: '.' },
+            { type: 'keyDown', windowsVirtualKeyCode: 190, text: '.' }
+        ],
+        [
+            { key: '1', code: 'Numpad1', text: '1' },
+            { type: 'keyDown', windowsVirtualKeyCode: 97, text: '1' }
+        ],
+        [
+            { key: '@', code: 'KeyQ', text: '@', modifiers: 3 },
+            { type: 'keyDown', windowsVirtualKeyCode: 81, text: '@' }
+        ],
+        [
+            { key: 'a', code: 'KeyA', text: 'a', modifiers: 2 },
+            { type: 'rawKeyDown', windowsVirtualKeyCode: 65, commands: ['selectAll'] }
+        ],
+        [
+            { key: 'Z', code: 'KeyZ', text: 'Z', modifiers: 12 },
+            { type: 'rawKeyDown', windowsVirtualKeyCode: 90, commands: ['redo'] }
+        ]
+    ])('hands Chrome the key %o the way a keyboard on the machine would', async (pressed, expected) => {
+        const page = new FakePage();
+        const manager = new BrowserManager(new LiveStreamHub(), () => page);
+        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
+        await manager.input('node-1', 'client-1', { kind: 'key', phase: 'down', ...pressed });
+        await manager.input('node-1', 'client-1', { kind: 'key', phase: 'up', key: pressed.key, code: pressed.code });
+
+        const [down, up] = page.calls.filter(([method]) => method === 'Input.dispatchKeyEvent').map(([, params]) => params);
+        expect(down).toMatchObject(expected);
+        expect(up).toMatchObject({ type: 'keyUp', windowsVirtualKeyCode: expected.windowsVirtualKeyCode });
+        expect(down!.text).toBe('text' in expected ? expected.text : undefined);
+        expect(up!.text).toBeUndefined();
+        manager.closeAll();
+    });
+
     test('sends replaceable frames through the client connection when requested', async () => {
         const page = new FakePage();
         const manager = new BrowserManager(new LiveStreamHub(), () => page);

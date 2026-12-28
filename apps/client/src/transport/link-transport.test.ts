@@ -218,7 +218,7 @@ describe('LinkTransport', () => {
         links[0]!.events.route?.(true);
         expect(heard).toHaveLength(2);
 
-        links[0]!.events.close('The machine stopped answering over the direct connection');
+        links[0]!.events.close('The machine stopped answering');
         expect(transport.connection.relayed).toBe(false);
         links[0]!.events.route?.(true);
         expect(transport.connection.relayed).toBe(false);

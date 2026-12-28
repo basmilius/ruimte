@@ -206,16 +206,16 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the node b changed there and was removed here' });
     });
 
-    test('a renamed project, and a recolored one', () => {
-        const base = content([canvas('main')]);
+    test.each<[string, Partial<ProjectContent>, Partial<ProjectContent>]>([
+        ['name', { name: 'mine' }, { name: 'theirs' }],
+        ['color', { color: '#111' }, { color: '#fff' }],
+        ['icon', { icon: { kind: 'lucide', value: 'star' } }, { icon: { kind: 'lucide', value: 'rocket' } }]
+    ])('a project whose %s changed differently here and there', (field, here, there) => {
+        const views = [canvas('main')];
 
-        expect(mergeProject(base, base, content([canvas('main')], { name: 'other' }))).toEqual({
+        expect(mergeProject(content(views), content(views, here), content(views, there))).toEqual({
             ok: false,
-            reason: 'the project was renamed to "other"'
-        });
-        expect(mergeProject(base, base, content([canvas('main')], { color: '#fff' }))).toEqual({
-            ok: false,
-            reason: 'the color of the project changed'
+            reason: `the ${field} of the project changed both here and there`
         });
     });
 
@@ -289,11 +289,15 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the edge e1 runs to b, which this canvas does not have' });
     });
 
-    test('a view that was removed', () => {
+    test.each<[string, Partial<ProjectCanvasView>]>([
+        ['got a node', { nodes: [node('a')] }],
+        ['got another name', { name: 'Ideas' }]
+    ])('a view removed there that %s here', (_what, patch) => {
         const base = content([canvas('main'), canvas('notes')]);
+        const mine = content([canvas('main'), canvas('notes', patch)]);
         const theirs = content([canvas('main')]);
 
-        expect(mergeProject(base, base, theirs)).toEqual({ ok: false, reason: 'the view notes was removed' });
+        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the view notes was removed there and changed here' });
     });
 
     test('views put in another order here and in a different one there', () => {
@@ -304,11 +308,11 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the views were put in another order both here and there' });
     });
 
-    test('a standalone view that changed what it holds', () => {
-        const base = content([canvas('main'), { kind: 'browser', id: 'b1', name: 'Docs', url: 'https://a' }]);
-        const theirs = content([canvas('main'), { kind: 'browser', id: 'b1', name: 'Docs', url: 'https://b' }]);
+    test('a standalone view that holds something else here and there', () => {
+        const browser = (url: string): ProjectView => ({ kind: 'browser', id: 'b1', name: 'Docs', url });
+        const [base, mine, theirs] = ['https://a', 'https://b', 'https://c'].map((url) => content([canvas('main'), browser(url)]));
 
-        expect(mergeProject(base, base, theirs)).toEqual({ ok: false, reason: 'the view b1 changed' });
+        expect(mergeProject(base!, mine!, theirs!)).toEqual({ ok: false, reason: 'the view b1 changed both here and there' });
     });
 
     test('arrangements changed differently here and there', () => {
@@ -464,6 +468,40 @@ describe('what another client changed about the list', () => {
 
         const merge = mergeProject(base, base, theirs);
         expect(merge.ok && merge.content.views[1]).toEqual({ kind: 'browser', id: 'b1', name: 'Reference', titleSource: 'user', url: 'https://a' });
+    });
+
+    test('a page a browser view went to there is taken under the name it got here', () => {
+        const base = content([{ kind: 'browser', id: 'b1', name: 'Docs', url: 'https://a' }]);
+        const mine = content([{ kind: 'browser', id: 'b1', name: 'Reference', titleSource: 'user', url: 'https://a' }]);
+        const theirs = content([{ kind: 'browser', id: 'b1', name: 'Docs', url: 'https://b' }]);
+
+        expect(accepted(mergeProject(base, mine, theirs)).content.views).toEqual([
+            { kind: 'browser', id: 'b1', name: 'Reference', titleSource: 'user', url: 'https://b' }
+        ]);
+    });
+
+    test('a color picked there lands beside a name given here', () => {
+        const views = [canvas('main')];
+        const merge = mergeProject(content(views), content(views, { name: 'mine' }), content(views, { color: '#fff' }));
+
+        expect(accepted(merge).content).toMatchObject({ name: 'mine', color: '#fff' });
+    });
+
+    test('a view removed there goes, beside a new order and a node added here', () => {
+        const base = content([canvas('main'), canvas('notes'), canvas('third')]);
+        const mine = content([canvas('third'), canvas('notes'), canvas('main', { nodes: [node('a')] })]);
+        const theirs = content([canvas('main'), canvas('third')]);
+
+        const merge = mergeProject(base, mine, theirs);
+        expect(ids(merge)).toEqual(['third', 'main']);
+        expect(canvasOf(merge, 'main').nodes).toEqual([node('a')]);
+    });
+
+    test('a view removed on both sides is no conflict', () => {
+        const base = content([canvas('main'), canvas('notes')]);
+        const removed = content([canvas('main')]);
+
+        expect(ids(mergeProject(base, removed, removed))).toEqual(['main']);
     });
 
     test('a new order there is taken when this client kept the old one, and its own new view stays behind the one it followed', () => {

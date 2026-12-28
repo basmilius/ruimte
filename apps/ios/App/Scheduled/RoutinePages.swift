@@ -14,6 +14,9 @@ struct ScheduledDestination: View {
             RoutineDetailPage(runtime: runtime, model: model, target: target, open: open)
         case .run(let target):
             RoutineRunPage(runtime: runtime, target: target)
+                .modifier(
+                    SeesRoutineFailure(
+                        machineID: target.machineID, entry: model.entry(run: target), chatID: target.chatID))
         }
     }
 }
@@ -45,6 +48,7 @@ struct RoutineDetailPage: View {
         ScrollViewReader { scroll in
             page(scroll)
         }
+        .modifier(SeesRoutineFailure(machineID: target.machineID, entry: entry))
         .onChange(of: entry?.digest, initial: true) { _, digest in
             if read == nil { read = digest }
         }
@@ -136,7 +140,7 @@ struct RoutineDetailPage: View {
             Button(String(localized: "Run now")) { runNow() }
             Button(String(localized: "Cancel"), role: .cancel) {}
         } message: {
-            Text("It starts on \(machineName) right away, and what it delivers lands in Output.")
+            Text("It starts on \(machineName) right away. The result goes to Output.")
         }
         .routineNotice($notice)
     }
@@ -366,7 +370,7 @@ struct RoutineDetailPage: View {
             notice = RoutineNotice(
                 title: String(localized: "Not approved"),
                 message: String(
-                    localized: "This routine changed while you had it open. Read it again before you answer."))
+                    localized: "This routine changed while you looked at it. Check it again before you answer."))
         }
     }
 

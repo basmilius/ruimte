@@ -143,6 +143,25 @@ describe('Routines', () => {
         expect(useRoutinesStage.getState()).toMatchObject({ routine: { projectId: 'project-atlas', routineId: 'morning' }, runId: 'mon' });
     });
 
+    test('Run now of an approved routine whose launch did not start says what holds the launch', async () => {
+        routines = [
+            { ...MORNING, routine: { id: 'morning', kind: 'launch', title: 'Dev', launchId: 'dev', schedule: MORNING.routine.schedule, outputKey: 'dev' } }
+        ];
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await openStage();
+        const runNow = async (outcome: 'held' | 'busy'): Promise<void> => {
+            machine.answer('routine.runNow', () => ({ outcome }));
+            await clickOn(document.body.querySelector('[data-routine="morning"] button[data-look="done"]'));
+            await until(() => buttonWithText('Run now', document.querySelector('[aria-label="Run of Dev"]') ?? document.createElement('div')) !== null);
+            await clickOn(buttonWithText('Run now', document.querySelector('[aria-label="Run of Dev"]')!));
+        };
+
+        await runNow('held');
+        await until(() => everything().includes('Approve the launch of this routine first.'));
+        await runNow('busy');
+        await until(() => everything().includes('The previous run is still going, or another launch uses its port.'));
+    });
+
     test('a paused routine draws the rest of the week as one band, and Resume picks it up again', async () => {
         const pausedRun = (day: number): RoutineRun => ({ ...routineRun(`bundle-${day}`, day, { state: 'skipped', skipped: 'paused' }), routineId: 'bundle' });
         routines = [
@@ -198,16 +217,16 @@ describe('Routines', () => {
         await openStage();
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
         await until(() => document.body.querySelector('article[aria-label="Weekly changelog draft"]') !== null);
-        expect(document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent).toContain('approving does not start it');
+        expect(document.body.querySelector('article[aria-label="Weekly changelog draft"]')?.textContent).toContain('Approve it, then use Run now');
 
         await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'changelog' }));
         await until(() => document.querySelector('section[aria-label="What this routine does"]') !== null);
-        expect(everything()).toContain('approving does not start it');
+        expect(everything()).toContain('Approve it, then use Run now');
 
         routines = [MORNING, { ...once, approved: true, held: undefined }];
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
         await until(() => everything().includes('Click Run now to run it.'));
-        expect(everything()).not.toContain('approving does not start it');
+        expect(everything()).not.toContain('Approve it, then use Run now');
     });
 
     test("what waits in another project shows beside this project's week, so the clock's dot is never unexplained", async () => {
@@ -233,7 +252,7 @@ describe('Routines', () => {
         const create = buttonWithText('Create routine', form) as HTMLButtonElement;
 
         await typeInto(field, '*/5 * * * *');
-        expect(form.querySelector('[role="alert"]')?.textContent).toStartWith('This runs more often than every 15 minutes.');
+        expect(form.querySelector('[role="alert"]')?.textContent).toStartWith('Keep at least 15 minutes between runs.');
         expect(create.disabled).toBe(true);
         await typeInto(field, '0 25 * * *');
         expect(form.querySelector('[role="alert"]')?.textContent).toBe('The hour (0-23) field does not take "25".');

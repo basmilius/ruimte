@@ -160,7 +160,7 @@ describe('Settings > Voice, the API key', () => {
     test('a key the machine kept after a removal is said, and can be removed again', async () => {
         credential = { configured: false, persistent: false, machineKeyLeft: true };
         await open();
-        await until(() => document.body.textContent?.includes('This machine still holds the key for Voice.') === true);
+        await until(() => document.body.textContent?.includes('This machine still has the key.') === true);
 
         await clickOn(trigger('Remove API key'));
 

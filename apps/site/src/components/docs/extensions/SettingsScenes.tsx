@@ -198,9 +198,7 @@ export function InstallPermissions() {
                 <ExtensionsPane selected="disk">
                     <ExtensionHeader />
                     <Permissions />
-                    <p className="text-sm text-text-muted">
-                        This pack comes from a file, and the store has not reviewed it. It runs inside Ruimte and can do what you can, on all your machines.
-                    </p>
+                    <p className="text-sm text-text-muted">The store has not reviewed this file. It can do everything you can, on all your machines.</p>
                     <div className="flex gap-2">
                         <Button variant="primary">Install</Button>
                         <Button>Back</Button>

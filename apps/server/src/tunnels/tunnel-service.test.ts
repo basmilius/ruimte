@@ -1502,7 +1502,7 @@ describe('an existing tunnel', () => {
         const state = await f.state();
 
         expect(state).toMatchObject({ stage: 'failed', tunnel: null, rows: [] });
-        expect(state.message).toBe('Ruimte forgot ruimte-bas-macbook-f7a7, but its hostnames and DNS records stay in Cloudflare.');
+        expect(state.message).toBe('ruimte-bas-macbook-f7a7 is unlinked, but its hostnames and DNS records are still in Cloudflare.');
         expect(f.cloudflare.records).toHaveLength(1);
         expect(hostnamesOf(f)).toEqual(['shop.bmnw.nl', 'http_status:404']);
         expect(f.runner.running).toBe(0);
@@ -1523,7 +1523,7 @@ describe('an existing tunnel', () => {
         const state = await f.state();
 
         expect(state).toMatchObject({ tunnel: null, rows: [] });
-        expect(state.message).toBe('Ruimte forgot ruimte-bas-macbook-f7a7, but its hostnames and DNS records stay in Cloudflare.');
+        expect(state.message).toBe('ruimte-bas-macbook-f7a7 is unlinked, but its hostnames and DNS records are still in Cloudflare.');
         expect(f.cloudflare.calls).toHaveLength(calls);
         expect(f.cloudflare.records).toHaveLength(1);
     });
@@ -2082,7 +2082,7 @@ describe('what the person asked and what Cloudflare serves', () => {
         expect(held.tunnel).toMatchObject({ name: 'ruimte-bas-macbook-f7a7' });
         expect(held.rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }]);
         expect(held.message).toContain('a.bmnw.nl');
-        expect(held.message).toContain('Try again to take them off and finish');
+        expect(held.message).toContain('so it is not unlinked yet. Try again to finish');
         expect(tunnelStore(f.home).read()?.tunnel).not.toBeNull();
 
         await f.service.retry();
@@ -2563,7 +2563,7 @@ describe('what the person asked and what Cloudflare serves', () => {
         expect(hostnamesOf(f)).toEqual(['a.bmnw.nl', 'b.bmnw.nl', 'http_status:404']);
         expect(ourTunnel(f).ingress[0]).toEqual({ hostname: 'a.bmnw.nl', service: 'http_status:404' });
         expect((await f.state()).rows).toMatchObject([
-            { id: a, enabled: true, reason: 'Port 3000 belongs to Ruimte itself, and a tunnel never points at it' },
+            { id: a, enabled: true, reason: 'Ruimte uses port 3000 itself. Choose another' },
             { id: b, enabled: false }
         ]);
 

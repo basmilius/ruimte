@@ -42,10 +42,7 @@ export function terminalPrepareActions(
                     throw new ActionRefusal(error.code, error.message);
                 }
                 // Once dispatched, a broken reply cannot establish whether the editor inserted the line.
-                throw new ActionRefusal(
-                    'terminal-prepare-unconfirmed',
-                    'Preparation was not confirmed. The command may have been inserted. Check the terminal before preparing again.'
-                );
+                throw new ActionRefusal('terminal-prepare-unconfirmed', 'The command may already be in the terminal. Check it before you try again.');
             }
         }
     };

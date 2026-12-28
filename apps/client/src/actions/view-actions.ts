@@ -57,6 +57,7 @@ import { canvasInReach } from '@/state/canvas-target';
 import { databaseViewName } from '@/state/database-view-name';
 import type { DocumentState } from '@/state/document';
 import { freeName } from '@/state/free-name';
+import { handDeletionElsewhere, isElsewhere, reachElsewhere } from '@/state/view-homes';
 import { nodesOfView } from '@/state/view-nodes';
 
 /* What the view actions reach outside the document; a test hands in a fake of each. */
@@ -344,6 +345,9 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 document.getState().deleteView(viewId);
                 return { output };
             }
+            if (handDeletionElsewhere(viewId)) {
+                return { output };
+            }
             // A person gets a way back instead of a question, so nothing on the view ends until that offer does.
             document.getState().trashView(viewId);
             offerViewUndo(document, viewId, output.view);
@@ -392,7 +396,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 }
             };
         },
-        'view.placeOnCanvas': ({ viewId, canvasViewId }) => {
+        'view.placeOnCanvas': ({ viewId, canvasViewId }, { actor }) => {
             const state = document.getState();
             const view = existingView(state, viewId);
             if (!isSessionView(view)) {
@@ -408,6 +412,12 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!state.putOnCanvas(viewId, target.id)) {
                 throw new ActionRefusal('view-place-failed', `Ruimte could not place “${view.name}” on “${target.name}”.`);
             }
+
+            // The view left this grid for a canvas another window shows, so that window comes to the front.
+            if (actor.kind === 'person' && isElsewhere(target.id)) {
+                reachElsewhere(target.id);
+            }
+
             return {
                 output: { viewId, view: view.name, canvasViewId: target.id, canvas: target.name },
                 undo: () => {

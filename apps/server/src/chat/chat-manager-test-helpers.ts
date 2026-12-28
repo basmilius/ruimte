@@ -11,6 +11,7 @@ function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         reachOpenProjects: () => false,
         visualReplies: () => false,
         promptSuggestions: () => false,
+        memoryFolder: () => undefined,
         databases: () => false,
         openingAgent: () => undefined,
         contextSources: () => [],

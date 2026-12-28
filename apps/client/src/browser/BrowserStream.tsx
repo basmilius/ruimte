@@ -12,6 +12,7 @@ import { browserClientFor } from '@/workspace/connections';
 import { initialStreamUrl, useBrowserRow } from '../clients/browser/registry';
 import { keyText } from './key-text';
 import { countPress } from './press-count';
+import { streamKeyFor, unlessWindowTakes } from './stream-keys';
 import { browserStreamScaleLimit, clampBrowserStreamScale, useBrowserStreamQuality } from './stream-quality';
 
 function modifiersOf(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
@@ -37,6 +38,8 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
     const viewportSize = useRef({ width: 1, height: 1 });
     const moveFrame = useRef<number | null>(null);
     const pendingMove = useRef<BrowserInput | null>(null);
+    /* The keys the page saw go down, so it hears no release of one the window took. */
+    const keysDown = useRef(new Set<string>());
     const lastPress = useRef<ReturnType<typeof countPress> | null>(null);
     const initialUrl = useRef(initialStreamUrl(savedUrl, row?.url));
     const preferredScale = useBrowserStreamQuality((state) => state.scale);
@@ -176,6 +179,22 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
         }
     };
 
+    const pressInPage = (event: KeyboardEvent): void => {
+        event.preventDefault();
+        keysDown.current.add(event.code);
+
+        const text = keyText(event.key);
+
+        send({
+            kind: 'key',
+            phase: 'down',
+            key: event.key,
+            code: event.code,
+            ...(text === null ? {} : { text }),
+            modifiers: modifiersOf(event)
+        });
+    };
+
     const visibleError = row?.streamError ?? streamError;
     return (
         <div ref={host} className={`relative h-full overflow-hidden bg-surface-sunken ${className ?? ''}`}>
@@ -221,27 +240,34 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
                     send({ kind: 'wheel', ...position(event), deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiersOf(event) });
                 }}
                 onKeyDown={(event) => {
-                    event.stopPropagation();
+                    const key = event.nativeEvent;
+                    const takes = streamKeyFor(key, isApplePlatform());
+                    keysDown.current.delete(key.code);
 
-                    // Left to the browser, which answers it with the `paste` below: only that has this person's clipboard.
-                    if (matchesShortcut(EDIT_SHORTCUTS.paste, event.nativeEvent, isApplePlatform())) {
+                    if (takes === 'window') {
                         return;
                     }
 
-                    event.preventDefault();
+                    if (takes === 'offered') {
+                        unlessWindowTakes(key, pressInPage);
 
-                    const text = keyText(event.key);
+                        return;
+                    }
 
-                    send({
-                        kind: 'key',
-                        phase: 'down',
-                        key: event.key,
-                        code: event.code,
-                        ...(text === null ? {} : { text }),
-                        modifiers: modifiersOf(event)
-                    });
+                    event.stopPropagation();
+
+                    // Left to the browser, which answers it with the `paste` below: only that has this person's clipboard.
+                    if (matchesShortcut(EDIT_SHORTCUTS.paste, key, isApplePlatform())) {
+                        return;
+                    }
+
+                    pressInPage(key);
                 }}
                 onKeyUp={(event) => {
+                    if (!keysDown.current.delete(event.code)) {
+                        return;
+                    }
+
                     event.preventDefault();
                     event.stopPropagation();
                     send({ kind: 'key', phase: 'up', key: event.key, code: event.code, modifiers: modifiersOf(event) });

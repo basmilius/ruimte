@@ -62,6 +62,11 @@ final class ScheduledModel {
         feeds[target.machineID]?.entries.first { $0.projectId == target.projectID && $0.id == target.routineID }
     }
 
+    /// The routine a run belongs to, while its machine still lists the run.
+    func entry(run target: RoutineRunTarget) -> RoutineEntry? {
+        feeds[target.machineID]?.entries.first { $0.runs.contains { $0.chatId == target.chatID } }
+    }
+
     func feed(_ machineID: String) -> ScheduledFeed? { feeds[machineID] }
 }
 
@@ -146,6 +151,7 @@ final class ScheduledFeed: MachineFeed {
             let result = try await session.rpc.request(.routineList, payload: .object([:]))
                 .decoded(as: RoutineListResult.self)
             guard !Task.isCancelled, generation == session.generation, live.isStarted else { return }
+            RoutineFailures.shared.start(machineID: session.machine.id, entries: result.routines)
             entries = result.routines
             revs = result.revs
             timeZone = TimeZone(identifier: result.timeZone)

@@ -204,15 +204,20 @@ export const routineActions: ActionHandlers<ServerActionContext> = {
     'routine.run': async ({ routineId }, { context }) => {
         const host = routinesOf(context);
         const entry = entryOf((await host.list(context.place.projectId)).routines, routineId);
+        const { routine, approved } = entry;
         const result = await host.runNow(context.place.projectId, routineId);
         if (result.outcome === 'held') {
             throw new ToolRefusal(
                 'routine-held',
-                `${entry.routine.title} runs only once a person approves it on this machine as it stands now; they do so in Routines`
+                approved && routine.kind === 'launch'
+                    ? `The launch ${routine.launchId} that ${routine.title} starts runs only once a person approves it on this machine as it stands now; launch_control asks them`
+                    : `${routine.title} runs only once a person approves it on this machine as it stands now; they do so in Routines`
             );
         }
         if (result.outcome === 'busy' || result.runId === undefined) {
-            throw new ToolRefusal('routine-busy', `The previous run of ${entry.routine.title} still runs or waits on a person; nothing started`);
+            const port = routine.kind === 'launch' ? ', or another launch holds its port' : '';
+
+            throw new ToolRefusal('routine-busy', `The previous run of ${routine.title} still runs or waits on a person${port}; nothing started`);
         }
         return { output: { routineId, title: entry.routine.title, runId: result.runId } };
     }

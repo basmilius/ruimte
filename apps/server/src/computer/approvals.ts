@@ -32,6 +32,8 @@ export interface CallerInfo {
     nodeTitle: string | null;
     projectId: string | null;
     projectName: string | null;
+    /* The color of the project as `#rrggbb`, which the agent's cursor wears. */
+    color: string | null;
 }
 
 interface ApprovalAsk {
@@ -141,7 +143,7 @@ export class ComputerApprovals {
         });
     }
 
-    /* Raises the card without holding for the answer, for an agent in line for the Mac: the person may answer before it is that agent's turn. */
+    /* Raises the card without holding for the answer, for an agent in line for the app: the person may answer before it is that agent's turn. */
     raiseAhead(ask: ApprovalAsk): ApprovalOutcome {
         const pending = this.settledOrRaised(ask);
         return typeof pending === 'string' ? pending : 'waiting';
@@ -211,9 +213,11 @@ export class ComputerApprovals {
         return removed;
     }
 
-    /* Every grant for this time, after a person stopped a session: going on asks again. */
-    dropThisTime(): void {
-        if (this.thisTime.size > 0) {
+    /* The grants for this time of one agent, after a person stopped it, or of all: going on asks again. */
+    dropThisTime(nodeId?: string): void {
+        if (nodeId !== undefined) {
+            this.endThisTime(nodeId);
+        } else if (this.thisTime.size > 0) {
             this.thisTime.clear();
             this.grantsChanged();
         }

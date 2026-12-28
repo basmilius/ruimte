@@ -6,7 +6,7 @@
         "available": "Version {{version}} is available",
         "downloading": "Downloading {{version}}…",
         "ready": "Version {{version}} is ready",
-        "readyDetail": "Ruimte restarts to install it. Nothing you have open is lost.",
+        "readyDetail": "Ruimte restarts to install it. Everything you have open comes back.",
         "failed": "Could not check for updates",
         "failedDetail": "No reason given.",
         "noFeed": "No published release found.",
@@ -26,7 +26,7 @@
         "ready": "Ready to install"
     },
     "releaseNotes": {
-        "missing": "Notes for version {{version}} are not available yet"
+        "missing": "No notes for version {{version}} yet"
     },
     "taskEdge": {
         "open": "task",

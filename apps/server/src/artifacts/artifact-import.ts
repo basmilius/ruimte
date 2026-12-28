@@ -40,7 +40,7 @@ function importFailure(e: unknown): ArtifactError {
     }
     switch (e instanceof CodedError ? e.code : null) {
         case 'bad-reply':
-            return new ArtifactError('bad-reply', 'The other machine answered with something that is no part of this artifact');
+            return new ArtifactError('bad-reply', 'The other machine gave an unexpected answer. Try again');
         case 'not-found':
             return new ArtifactError('not-found', 'That version is no longer on the other machine');
         case 'peer-not-linked':
@@ -143,14 +143,14 @@ export class ArtifactImporter {
                     throw importFailure(e);
                 });
             if (piece.size !== file.size || piece.offset !== offset || piece.bytes.byteLength === 0 || offset + piece.bytes.byteLength > file.size) {
-                throw new ArtifactError('hash-mismatch', 'The other machine sent a file that differs from the one it named');
+                throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
             }
             hasher.update(piece.bytes);
             await store.stageAppend(stagingId, place.index, piece.bytes);
             offset += piece.bytes.byteLength;
         }
         if (hasher.digest('hex') !== file.sha256) {
-            throw new ArtifactError('hash-mismatch', 'The other machine sent a file that differs from the one it named');
+            throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
         }
     }
 }

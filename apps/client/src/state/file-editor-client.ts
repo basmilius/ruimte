@@ -1,9 +1,12 @@
 import { messageOf } from '@adecore/ui';
 import type { ProjectLocal, ProjectSummary, ProjectView, ProjectViewLocal, SplitLayout } from '@ruimte/contracts';
 import i18next from 'i18next';
+import type { z } from 'zod';
 import type { StoreApi } from 'zustand';
 import { viewIdsIn } from '@/layout/split';
 import type { EditorRegistry, SavedFileSetters } from '@/state/editors';
+import { endpointKey } from '@/state/keys';
+import { storedJson, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 import { isConnectionError, TransportError, type Transport, type TransportStatus, fireAndForget } from '@/transport-api/transport';
 
 /* The slice of the document store this client reads; the real store has more. */
@@ -23,7 +26,7 @@ export interface DocumentAccess {
 }
 
 export interface ProjectAccess {
-    getState(): { current: ProjectSummary | null; switching: boolean };
+    getState(): { current: ProjectSummary | null; currentEndpointId: string | null; switching: boolean };
     subscribe: StoreApi<ProjectAccess extends { getState(): infer S } ? S : never>['subscribe'];
 }
 
@@ -60,10 +63,19 @@ export interface FileEditorChannel<TDocument, TContent> {
     rebase?(base: TDocument, mine: TContent, theirs: TDocument): TContent | null;
     /* Keys rather than words, translated when it fails, so a changed language reaches the next error. */
     errors: { open: string; save: string; copy: string };
+    keptSchema: z.ZodType<KeptEdit<TDocument, TContent>, unknown>;
+}
+
+/* Unsaved work and the file it grew from, null when it did not grow from one. */
+interface KeptEdit<TDocument, TContent> {
+    base: TDocument | null;
+    content: TContent;
 }
 
 export interface FileEditorClientOptions {
     saveDelayMs?: number;
+    /* Left out, the browser's own. */
+    storage?: KeyValueStorage;
     /* Writes the project file first, so the daemon knows the view before its file is asked for. */
     flushProject?: () => Promise<void>;
     /* Null listens to no window or page, which is what tests pass; left out, the global ones are used. */
@@ -71,7 +83,7 @@ export interface FileEditorClientOptions {
     document?: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'> | null;
 }
 
-interface OpenFile<TState, TDocument> {
+interface OpenFile<TState, TDocument, TContent> {
     projectId: string;
     viewId: string;
     store: StoreApi<TState>;
@@ -89,7 +101,15 @@ interface OpenFile<TState, TDocument> {
     base: TDocument | null;
     /* A newer file that came while a save was out, taken up once that save is answered. */
     newer: TDocument | null;
+    /* Where work the machine never got waits for the next time the project opens. */
+    kept: StoredValue<KeptEdit<TDocument, TContent>>;
 }
+
+/*
+ * The editors a disposed client left with nothing unsaved, with the count of edits they had then. They stay
+ * on screen until the next project is in; an edit made meanwhile moves the count, so that work is kept.
+ */
+const leftSaved = new WeakMap<object, number>();
 
 /* Every document this client edits is its content with a version and a rev beside it. */
 function withContent<TDocument, TContent>(document: TDocument, content: TContent): TDocument {
@@ -110,15 +130,16 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     private readonly projects: ProjectAccess;
     private readonly channel: FileEditorChannel<TDocument, TContent>;
     private readonly saveDelayMs: number;
+    private readonly storage: KeyValueStorage | undefined;
     private readonly flushProject: () => Promise<void>;
     private readonly unsubscribe: Array<() => void> = [];
     /* By view id, every view of this kind on screen and every one still being closed: the grid can show several files, each with a rev of its own. */
-    private readonly open = new Map<string, OpenFile<TState, TDocument>>();
+    private readonly open = new Map<string, OpenFile<TState, TDocument, TContent>>();
     /*
      * Off screen but not closed, since what they hold has not reached the file yet: the link was down,
      * a save failed or a conflict waits. They close once that is written, or go back on screen as they are.
      */
-    private readonly parked = new Map<string, OpenFile<TState, TDocument>>();
+    private readonly parked = new Map<string, OpenFile<TState, TDocument, TContent>>();
     /* One round of closing at a time; a call while one runs asks for one more, which reads the grid afresh. */
     private closing: Promise<void> | null = null;
     private closeAgain = false;
@@ -140,6 +161,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         this.projects = projects;
         this.channel = channel;
         this.saveDelayMs = options.saveDelayMs ?? 400;
+        this.storage = options.storage;
         this.flushProject = options.flushProject ?? (() => Promise.resolve());
         this.unsubscribe.push(
             channel.onChanged(transport, (projectId, viewId, document) => this.onChanged(projectId, viewId, document)),
@@ -169,7 +191,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     }
 
     /* The file of the cell that has the focus, which is the one a banner or a menu is about. */
-    private get focused(): OpenFile<TState, TDocument> | null {
+    private get focused(): OpenFile<TState, TDocument, TContent> | null {
         const { activeViewId } = this.documents.getState();
         return activeViewId === null ? null : (this.open.get(activeViewId) ?? null);
     }
@@ -177,6 +199,19 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     /* Writes pending edits now; used before a view switch, a project switch and on the way out. */
     async flush(): Promise<void> {
         await Promise.all(this.held().map((file) => this.flushOne(file)));
+    }
+
+    /* The last flush of a project on its way out. What it could not write is kept for the next open, and with no room for that the project stays. */
+    async flushOrKeep(): Promise<void> {
+        await this.flush();
+
+        for (const file of this.held()) {
+            const state = file.store.getState();
+
+            if (state.dirty && !file.kept.write({ base: file.base, content: state.exportContent() }, this.storage)) {
+                throw new Error(i18next.t(this.channel.errors.save));
+            }
+        }
     }
 
     /*
@@ -218,6 +253,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         if (choice === 'theirs') {
             // The edit that caused the conflict still has a save waiting; it would write their file back as ours.
             this.cancelSave(file);
+            file.kept.remove(this.storage);
             state.applyDocument(conflict);
             return;
         }
@@ -235,23 +271,36 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         this.unsubscribe.length = 0;
         for (const file of this.held()) {
             this.cancelSave(file);
+            if (this.isSettled(file)) {
+                leftSaved.set(file.store, file.store.getState().edits);
+            }
         }
     }
 
-    private held(): OpenFile<TState, TDocument>[] {
+    /* Lets go of what an earlier client left saved, since the file may have moved on. Unsaved work stays for `receive`. */
+    private releaseLeftSaved(): void {
+        for (const [viewId, store] of this.editors.live()) {
+            const { dirty, edits } = store.getState();
+            if (!dirty && leftSaved.get(store) === edits) {
+                this.editors.release(viewId);
+            }
+        }
+    }
+
+    private held(): OpenFile<TState, TDocument, TContent>[] {
         return [...this.open.values(), ...this.parked.values()];
     }
 
-    private heldFile(viewId: string): OpenFile<TState, TDocument> | null {
+    private heldFile(viewId: string): OpenFile<TState, TDocument, TContent> | null {
         return this.open.get(viewId) ?? this.parked.get(viewId) ?? null;
     }
 
     /* Whether a reply to request `generation` of this file may still land on its editor. */
-    private isCurrent(file: OpenFile<TState, TDocument>, generation: number): boolean {
+    private isCurrent(file: OpenFile<TState, TDocument, TContent>, generation: number): boolean {
         return !this.disposed && generation === file.generation && this.heldFile(file.viewId) === file;
     }
 
-    private async flushOne(file: OpenFile<TState, TDocument>): Promise<void> {
+    private async flushOne(file: OpenFile<TState, TDocument, TContent>): Promise<void> {
         this.cancelSave(file);
         if (file.store.getState().dirty) {
             await this.save(file);
@@ -282,7 +331,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     }
 
     /* Null between projects, which is no answer yet, so nothing closes on it. */
-    private isLeaving(file: OpenFile<TState, TDocument>, target = this.target()): boolean {
+    private isLeaving(file: OpenFile<TState, TDocument, TContent>, target = this.target()): boolean {
         return target !== null && (target.projectId !== file.projectId || !target.viewIds.has(file.viewId));
     }
 
@@ -290,12 +339,12 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
      * A view gone from the project it is in, in which case what it held may not be written, since the
      * save would resurrect the file as an orphan. A file of another project is not gone: it is written.
      */
-    private isGone(file: OpenFile<TState, TDocument>): boolean {
+    private isGone(file: OpenFile<TState, TDocument, TContent>): boolean {
         const projectId = this.projects.getState().current?.projectId ?? null;
         return file.projectId === projectId && !this.inProject(this.documents.getState(), file.viewId);
     }
 
-    private isSettled(file: OpenFile<TState, TDocument>): boolean {
+    private isSettled(file: OpenFile<TState, TDocument, TContent>): boolean {
         const state = file.store.getState();
         return !state.dirty && state.conflict === null && file.saving === null;
     }
@@ -345,6 +394,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             }
         }
         const { projectId, viewIds } = target;
+        this.releaseLeftSaved();
         if (projectId !== null) {
             const { viewLocal } = this.documents.getState();
             for (const viewId of viewIds) {
@@ -381,7 +431,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         return this.closing;
     }
 
-    private async close(file: OpenFile<TState, TDocument>): Promise<void> {
+    private async close(file: OpenFile<TState, TDocument, TContent>): Promise<void> {
         if (this.isGone(file)) {
             this.discard(file);
             return;
@@ -419,7 +469,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     }
 
     /* Closes a parked file once what it held is written, or the file it was behind on has been taken. */
-    private settleParked(file: OpenFile<TState, TDocument>): void {
+    private settleParked(file: OpenFile<TState, TDocument, TContent>): void {
         if (this.parked.get(file.viewId) !== file || !this.isSettled(file)) {
             return;
         }
@@ -427,7 +477,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         this.release(file);
     }
 
-    private discard(file: OpenFile<TState, TDocument>): void {
+    private discard(file: OpenFile<TState, TDocument, TContent>): void {
         this.cancelSave(file);
         if (this.open.get(file.viewId) === file) {
             this.open.delete(file.viewId);
@@ -438,14 +488,14 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         this.release(file);
     }
 
-    private release(file: OpenFile<TState, TDocument>): void {
+    private release(file: OpenFile<TState, TDocument, TContent>): void {
         file.store.getState().unload();
         this.editors.release(file.viewId);
         void fireAndForget('channel.close', this.channel.close(this.transport, file.projectId, file.viewId));
     }
 
     private async openOne(projectId: string, viewId: string, local: ProjectViewLocal | null): Promise<void> {
-        const file: OpenFile<TState, TDocument> = {
+        const file: OpenFile<TState, TDocument, TContent> = {
             projectId,
             viewId,
             store: this.editors.of(viewId),
@@ -456,7 +506,8 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             loaded: false,
             retriedRev: null,
             base: null,
-            newer: null
+            newer: null,
+            kept: storedJson(`ruimte.fileDraft.${endpointKey(this.projects.getState().currentEndpointId ?? '', projectId)}:${viewId}`, this.channel.keptSchema)
         };
         this.open.set(viewId, file);
         let document: TDocument;
@@ -484,21 +535,31 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     /*
      * The first document of a file. Work drawn into the editor before it came had nothing to stand on,
      * so it stays on screen with the file in the banner, and a person says which of the two is kept.
+     * Work kept when the project closed did grow from a file, so it goes on from there.
      */
-    private receive(file: OpenFile<TState, TDocument>, document: TDocument, local: ProjectViewLocal | null): void {
+    private receive(file: OpenFile<TState, TDocument, TContent>, document: TDocument, local: ProjectViewLocal | null): void {
         const before = file.store.getState();
-        const early = before.dirty || before.edits > 0 ? before.exportContent() : null;
+        const drawn = before.dirty || before.edits > 0 ? before.exportContent() : null;
+        const kept = drawn === null ? file.kept.read(this.storage) : null;
+        const early = drawn ?? kept?.content ?? null;
+        const base = kept?.base ?? null;
         before.load(file.viewId, document, local);
         file.loaded = true;
-        file.base = early === null ? document : null;
-        if (early !== null) {
-            const state = file.store.getState();
-            state.applyDocument(withContent(document, early));
-            state.setDirty(true);
-            state.setConflict(document);
+        file.base = early === null ? document : base;
+        if (early === null) {
+            this.settleParked(file);
             return;
         }
-        this.settleParked(file);
+        const state = file.store.getState();
+        state.applyDocument(withContent(base ?? document, early));
+        state.setDirty(true);
+        if (base === null) {
+            state.setConflict(document);
+        } else if (base.rev === document.rev) {
+            this.scheduleSave(file);
+        } else {
+            this.takeNewer(file, document);
+        }
     }
 
     /*
@@ -506,7 +567,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
      * the screen is still the file and only the daemon had forgotten, a newer one is a conflict
      * while there is unsaved work and otherwise simply what the file is now.
      */
-    private async reopen(file: OpenFile<TState, TDocument>): Promise<void> {
+    private async reopen(file: OpenFile<TState, TDocument, TContent>): Promise<void> {
         if (file.opening) {
             return;
         }
@@ -557,14 +618,14 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         }
     }
 
-    private cancelSave(file: OpenFile<TState, TDocument>): void {
+    private cancelSave(file: OpenFile<TState, TDocument, TContent>): void {
         if (file.saveTimer) {
             clearTimeout(file.saveTimer);
             file.saveTimer = null;
         }
     }
 
-    private scheduleSave(file: OpenFile<TState, TDocument>): void {
+    private scheduleSave(file: OpenFile<TState, TDocument, TContent>): void {
         this.cancelSave(file);
         file.saveTimer = setTimeout(() => {
             file.saveTimer = null;
@@ -575,7 +636,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         }, this.saveDelayMs);
     }
 
-    private save(file: OpenFile<TState, TDocument>): Promise<void> {
+    private save(file: OpenFile<TState, TDocument, TContent>): Promise<void> {
         if (file.saving) {
             // One write at a time per file; the edits made meanwhile ride the next one.
             return file.saving.then(() => (file.store.getState().dirty ? this.save(file) : undefined));
@@ -591,6 +652,10 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         file.saving = this.channel
             .save(this.transport, file.projectId, file.viewId, state.rev, content)
             .then((rev) => {
+                if (this.disposed) {
+                    leftSaved.set(file.store, state.edits);
+                }
+                file.kept.remove(this.storage);
                 file.retriedRev = null;
                 file.base = file.base === null ? null : { ...withContent(file.base, content), rev };
                 file.store.getState().setRev(rev);
@@ -635,7 +700,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
      * rebase it and saves against its rev; the change itself is one step back. Only work that
      * clashes with it, or a file whose rev went back, goes to the banner.
      */
-    private takeNewer(file: OpenFile<TState, TDocument>, document: TDocument): void {
+    private takeNewer(file: OpenFile<TState, TDocument, TContent>, document: TDocument): void {
         const state = file.store.getState();
         if (!state.dirty && !file.saving) {
             state.applyDocument(document);
@@ -661,7 +726,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     }
 
     /* An error without a file goes to the focused editor, whose banner a person is looking at. */
-    private report(file: OpenFile<TState, TDocument> | null, e: unknown, fallbackKey: string): void {
+    private report(file: OpenFile<TState, TDocument, TContent> | null, e: unknown, fallbackKey: string): void {
         if (isConnectionError(e)) {
             return;
         }

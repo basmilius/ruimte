@@ -16,6 +16,12 @@ struct ChatComposerAccessory: View {
         (query != nil && query != dismissedQuery) || model.sendProblem != nil || model.composition.validation != nil
             || model.composition.storageProblem != nil || model.composition.problem != nil || !model.connected
             || model.loading || showsCount || model.editingQueued != nil || model.composition.removal != nil
+            || showsDraftNotice
+    }
+
+    private var showsDraftNotice: Bool {
+        guard let sync = DraftSync.of(model.machineID) else { return false }
+        return sync.conflicts[model.chatID] != nil || sync.arrived[model.chatID] != nil
     }
 
     private var showsCount: Bool { model.draft.utf16.count >= 100_000 }
@@ -46,6 +52,9 @@ struct ChatComposerAccessory: View {
                 }
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+            }
+            if showsDraftNotice, let sync = DraftSync.of(model.machineID) {
+                DraftNotice(sync: sync, chatID: model.chatID)
             }
             if model.editingQueued != nil {
                 HStack(spacing: 8) {

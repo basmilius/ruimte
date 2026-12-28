@@ -168,7 +168,7 @@ final class DrawingEditorModel {
         } catch {
             problem = String(
                 localized:
-                    "An object changed on another device during your edit. Ruimte kept the latest version. Try again."
+                    "This changed on another device while you worked on it. You see the latest version. Try again."
             )
             return false
         }
@@ -181,7 +181,7 @@ final class DrawingEditorModel {
     }
     func updateText(_ element: JSONValue, text: String, isNew: Bool) {
         if !isNew, elements.first(where: { $0.stableID == element.stableID }) != element {
-            problem = String(localized: "This text changed on another device. Reopen it to edit the latest version.")
+            problem = String(localized: "This text changed on another device. Open it again for the latest version.")
             return
         }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && element.text("kind") == "text" {
@@ -374,7 +374,7 @@ final class DrawingEditorModel {
                     if problem == nil && dirty {
                         problem = String(
                             localized:
-                                "This drawing keeps changing on another device. Your changes are saved on this device. Tap Try again."
+                                "This drawing keeps changing on another device. Your changes are saved here. Try again."
                         )
                     }
                     return
@@ -382,7 +382,7 @@ final class DrawingEditorModel {
                     let reason = error.localizedDescription
                     problem = String(
                         localized:
-                            "Your drawing is saved on this device and syncs when the connection returns. \(reason)",
+                            "Your drawing is saved here and syncs when you are connected again. \(reason)",
                         comment: "%@ is the reason the save failed")
                     return
                 }

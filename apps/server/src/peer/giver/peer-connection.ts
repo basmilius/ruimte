@@ -91,7 +91,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
                 const reason =
                     frame.type === 'error' && frame.code === 'not-connected'
                         ? 'That machine is not online'
-                        : `The broker refused: ${frame.type === 'error' ? frame.code : frame.type}`;
+                        : `Could not connect through your account: ${frame.type === 'error' ? frame.code : frame.type}`;
                 // Before it signed this machine in, a refusal is the socket's; after, the offer's.
                 ready.reject(new Error(reason));
                 ice.resolve([]);
@@ -107,7 +107,7 @@ export async function openBrokerLine(options: BrokerLineOptions): Promise<Signal
     socket.onerror = () => ready.reject(new Error('Could not connect through your account'));
     socket.onclose = () => ready.reject(new Error('The connection through your account closed'));
     try {
-        await withTimeout(ready.promise, timeoutMs, 'The broker did not sign this machine in');
+        await withTimeout(ready.promise, timeoutMs, 'Could not connect through your account in time');
         iceId = peer.ice();
         const iceServers = await withTimeout(ice.promise, timeoutMs, 'The broker did not name ICE servers').catch(() => []);
         return {

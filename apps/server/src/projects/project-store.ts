@@ -14,7 +14,6 @@ import {
     type ProjectReferablesResult,
     type ProjectSidebarResult,
     EMPTY_PRIVATE_FILE,
-    PROJECT_PRIVATE_VERSION,
     PROJECT_VERSION,
     ProjectDocumentSchema,
     UNKNOWN_KIND,
@@ -381,7 +380,7 @@ export class ProjectStore {
             throw new ProjectError('project-invalid', `${privatePath} does not parse as a private project file`);
         }
         if (outcome.kind === 'invalid' || outcome.kind === 'too-new') {
-            const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage('private project file', outcome.version, PROJECT_PRIVATE_VERSION);
+            const why = outcome.kind === 'invalid' ? outcome.message : tooNewMessage('private project file');
             throw new ProjectError('project-invalid', why);
         }
         const file = outcome.kind === 'ok' ? outcome.document : EMPTY_PRIVATE_FILE;
@@ -512,6 +511,10 @@ export class ProjectStore {
         return this.holds.clientsOf(projectId);
     }
 
+    heldProjects(): string[] {
+        return this.holds.projects();
+    }
+
     /* The folders of the projects this client has on screen, which is as far as a save from it may reach. */
     async heldFolders(clientId: string): Promise<string[]> {
         const held = new Set(this.holds.projectsOf(clientId));
@@ -538,8 +541,8 @@ export class ProjectStore {
 
     /* Every project in the registry, without opening or resolving anything: what a folder is called
        and which project it is, for whoever has a path in hand and wants the name that goes with it. */
-    async known(): Promise<{ projectId: string; name: string; folder: string }[]> {
-        return (await this.registry.load()).map((entry) => ({ projectId: entry.projectId, name: entry.name, folder: entry.folder }));
+    async known(): Promise<{ projectId: string; name: string; color: string; folder: string }[]> {
+        return (await this.registry.load()).map((entry) => ({ projectId: entry.projectId, name: entry.name, color: entry.color, folder: entry.folder }));
     }
 
     /* The folders of the projects open on this machine, held by a client right now or not. */
@@ -658,7 +661,7 @@ export class ProjectStore {
             throw new ProjectError('project-invalid', outcome.message);
         }
         if (outcome.kind === 'too-new') {
-            throw new ProjectError('project-too-new', tooNewMessage('project', outcome.version, PROJECT_VERSION));
+            throw new ProjectError('project-too-new', tooNewMessage('project'));
         }
         if (outcome.kind === 'corrupt') {
             console.warn(`Set aside a canvas that would not parse: ${outcome.setAside}`);
@@ -1253,7 +1256,7 @@ export class ProjectStore {
             next = payload.variant === 'light' || worn === null ? null : { light: worn.light };
         } else if ('restore' in image) {
             if (!sameViewImage(worn, image.expect.image) || !sameIcon(viewIconOf(view), image.expect.icon)) {
-                throw new ProjectError('view-image-changed', 'The view wears another image or mark since then, so the undo leaves it as it is');
+                throw new ProjectError('view-image-changed', 'This view has another image or icon now, so there is nothing to undo');
             }
             // A file a write let go of may be on either side; the write below puts it on the view's own.
             for (const variant of variantsOf(image.restore)) {
@@ -1261,7 +1264,7 @@ export class ProjectStore {
                     (await readViewIcon(path, side, variant)) === null &&
                     (await readViewIcon(path, side === 'shared' ? 'private' : 'shared', variant)) === null
                 ) {
-                    throw new ProjectError('bad-icon', 'The image this undo puts back is no longer on this machine');
+                    throw new ProjectError('bad-icon', 'The earlier image is no longer on this machine');
                 }
             }
             next = image.restore;
@@ -1271,7 +1274,7 @@ export class ProjectStore {
         } else {
             const decoded = decodeViewIcon(image.base64);
             if (payload.variant === 'dark' && worn === null) {
-                throw new ProjectError('bad-icon', 'A view gets an image for the dark theme only once it has one for the light theme');
+                throw new ProjectError('bad-icon', 'Add an image for the light theme first');
             }
             // Written also when the document already names it, so a damaged file is mended.
             if (await writeViewIcon(path, side, decoded)) {
@@ -1961,7 +1964,7 @@ function parseSharedOrRefuse(text: string): ReturnType<typeof parseSharedFile> {
         throw new ProjectError('project-invalid', parsed.message);
     }
     if (parsed.kind === 'too-new') {
-        throw new ProjectError('project-too-new', tooNewMessage('project', parsed.version, PROJECT_VERSION));
+        throw new ProjectError('project-too-new', tooNewMessage('project'));
     }
     return parsed;
 }

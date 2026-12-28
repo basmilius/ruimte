@@ -435,7 +435,7 @@ enum ChatSubagents {
     static func stopsTaskWarning(_ agents: Int?) -> String {
         let warning = String(
             localized:
-                "Ends the agent and cancels the task. The chat that gave it hears nothing. Its node stays on the canvas."
+                "Stops the agent and its task, without telling the chat that gave it. The node stays on the canvas."
         )
         return agents == 0 ? warning : "\(warning) \(endsAgentsWarning(agents))"
     }
@@ -448,7 +448,7 @@ enum ChatSubagents {
     static func endsAgentsWarning(_ agents: Int?) -> String {
         guard let agents else {
             return String(
-                localized: "Also ends any agents it opened. Their nodes and work so far stay on the canvas.")
+                localized: "Also stops the agents it started. Their nodes and work stay on the canvas.")
         }
         return String(
             localized:

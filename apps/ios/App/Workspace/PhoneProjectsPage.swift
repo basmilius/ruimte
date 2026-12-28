@@ -132,8 +132,7 @@ struct PhoneProjectsPage: View {
                     ViewGlyph(entry: entry)
                 } trailing: {
                     HStack(spacing: MobileSpacing.small) {
-                        if let at = ProjectOverview.moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
-                        MobileStateMark(tone: ProjectOverview.tone(entry))
+                        EntryStateMark(entry: entry, date: date)
                     }
                 }
             }

@@ -48,8 +48,8 @@ async function openLogin(kind: 'claude' | 'grok', name: string, sentence: string
 
 describe('the login dialog', () => {
     test.each([
-        ['claude', 'Claude Code', 'This closes once you are logged in.', 'Close this once'],
-        ['grok', 'Grok', 'Close this once you are logged in.', 'This closes once']
+        ['claude', 'Claude Code', 'This closes when you are done.', 'Close this when'],
+        ['grok', 'Grok', 'Close this when you are done.', 'This closes when']
     ] as const)('for %s says who closes it', async (kind, name, sentence, other) => {
         expect(await openLogin(kind, name, sentence)).not.toContain(other);
     });
@@ -76,7 +76,7 @@ describe('typing the code of a login over the settings', () => {
         machine.answer('session.login', ({ sessionId, cols, rows }) => ({ sessionId, cols, rows }) as never);
         act(() => useUi.getState().setSettings({ open: true, section: 'accounts' } as never));
         await until(() => document.querySelector('[role="dialog"]') !== null);
-        await openLogin('claude', 'Claude Code', 'This closes once you are logged in.');
+        await openLogin('claude', 'Claude Code', 'This closes when you are done.');
         await until(() => document.activeElement?.classList.contains('xterm-helper-textarea') === true);
         terminal = document.activeElement as HTMLTextAreaElement;
     });

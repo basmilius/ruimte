@@ -4,6 +4,8 @@
 
 - The daemon runs the `@adecore/database` host behind `database.request`, with Ruimte's checks on connections and files; the compiled daemon carries the helper in `native/`. A project's connections live in `.ruimte/databases.json` and its private twin, never with a password.
 - The SQL server and SQL in PHP strings read the daemon's schema snapshots (`schema-snapshots.ts`). Which connection a file reads is one person's choice in the private project file (`sql-analysis.ts`).
+- `WriteTracker` (`database-writes.ts`) reads what was written off every request to the helper, whoever sent it, and `DatabaseChanges` tells the project's clients (`database.changed`). A write in a transaction counts at its commit. Everything that writes to a database goes through `DatabaseService.handle`, or an open table does not hear of it.
+- A write from outside Ruimte (a migration in a terminal, another program) is only seen for a SQLite file in the project, and only by a client with one of its tables open: `fs.watch` says the file moved and SQLite's own `data_version` says whether somebody committed (`apps/client/src/database/sqlite-file.ts`). Nothing polls a server.
 
 ## Product rules
 

@@ -4082,6 +4082,170 @@
       "status": "error"
     }
   ],
+  "chatStop": [
+    {
+      "name": "a finished turn",
+      "info": {
+        "status": "idle"
+      },
+      "stop": null
+    },
+    {
+      "name": "a failed turn",
+      "info": {
+        "status": "idle",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "error",
+        "at": 5
+      }
+    },
+    {
+      "name": "a failed turn that left agents working",
+      "info": {
+        "status": "idle",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        },
+        "delegating": true
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "error",
+        "at": 5
+      }
+    },
+    {
+      "name": "an error of a machine without failure",
+      "info": {
+        "status": "error"
+      },
+      "stop": null
+    },
+    {
+      "name": "a new turn after a failed one",
+      "info": {
+        "status": "running",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a turn that opens after a failed one",
+      "info": {
+        "status": "idle",
+        "activeTurnId": "turn-2",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a question after a failed turn",
+      "info": {
+        "status": "needs-you",
+        "failure": {
+          "at": 5,
+          "kind": "error"
+        }
+      },
+      "stop": null
+    },
+    {
+      "name": "a plan limit without a time",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "usage"
+        },
+        "failure": {
+          "at": 5,
+          "kind": "usage"
+        }
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "usage"
+        }
+      }
+    },
+    {
+      "name": "a plan limit it takes up again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "usage",
+          "resetsAt": 9
+        },
+        "resumeAt": 10
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "usage",
+          "resetsAt": 9
+        },
+        "resumeAt": 10
+      }
+    },
+    {
+      "name": "an overload it tries again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        },
+        "resumeAt": 10
+      },
+      "stop": {
+        "state": "paused",
+        "limit": {
+          "kind": "overload"
+        },
+        "resumeAt": 10
+      }
+    },
+    {
+      "name": "an overload nobody tries again",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        },
+        "failure": {
+          "at": 5,
+          "kind": "overload"
+        }
+      },
+      "stop": {
+        "state": "failed",
+        "kind": "overload",
+        "at": 5
+      }
+    },
+    {
+      "name": "an overload of a machine without failure",
+      "info": {
+        "status": "idle",
+        "limit": {
+          "kind": "overload"
+        }
+      },
+      "stop": null
+    }
+  ],
   "sidebar": {
     "shared": [
       "board",

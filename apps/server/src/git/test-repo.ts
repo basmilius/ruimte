@@ -67,6 +67,25 @@ export async function initRepo(repo: string, files: Record<string, string>): Pro
     await gitIn(repo, ['commit', '--quiet', '--message', 'init']);
 }
 
+/* Leaves `main` halfway a merge in which both sides changed this file. */
+export async function conflictOver(repo: string, name: string, ours: string, theirs: string): Promise<void> {
+    await gitIn(repo, ['checkout', '--quiet', '-b', 'other']);
+    await writeFile(join(repo, name), theirs);
+    await gitIn(repo, ['commit', '--quiet', '--all', '--message', 'theirs']);
+    await gitIn(repo, ['checkout', '--quiet', 'main']);
+    await writeFile(join(repo, name), ours);
+    await gitIn(repo, ['commit', '--quiet', '--all', '--message', 'ours']);
+
+    const merged = await gitIn(repo, ['merge', 'other']).then(
+        () => true,
+        () => false
+    );
+
+    if (merged) {
+        throw new Error(`Merging other into main did not conflict in ${name}`);
+    }
+}
+
 export interface RepoSnapshots {
     /* The one folder every test of the file works in, for the tests of a file run one after the other. */
     readonly root: string;

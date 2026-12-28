@@ -340,7 +340,7 @@ export class BeforeStartLaunches {
             // Thrown on, the chat would start and the outbox would then prepare the worktree under it.
             mark();
 
-            return { outcome: said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`) };
+            return { outcome: said(`The task that prepares this worktree did not start: ${errorText(e)}`) };
         }
 
         if (folder === null || !worktrees.some((candidate) => candidate.path === worktree && candidate.madeAt === madeAt)) {
@@ -361,12 +361,12 @@ export class BeforeStartLaunches {
                     await store.choose(projectId, null);
                 }
 
-                return { outcome: said('The launch chosen to prepare new worktrees is gone, so none runs from now on. Choose another in the launch menu.') };
+                return { outcome: said('The task that prepares new worktrees no longer exists. Choose another in the launch menu.') };
             }
 
             mark();
 
-            return { outcome: said(`The launch chosen to prepare this worktree did not start: ${errorText(e)}`) };
+            return { outcome: said(`The task that prepares this worktree did not start: ${errorText(e)}`) };
         }
 
         if (!resolved.approved) {

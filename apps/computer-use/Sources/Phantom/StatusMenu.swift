@@ -1,39 +1,57 @@
 import AppKit
 import ComputerUseCore
 
-/// The menu bar item while a session runs (1a of the session design): a template arrow and the time, or a pulsing
+/// The menu bar item while an agent works (1a of the session design): a template arrow and the time, or a pulsing
 /// amber dot and what the agent waits for. Its menu holds a head with the title, the step and the time, then pause,
-/// take over and stop. It is the only control of a session on the screen.
+/// take over and stop. With several agents the arrow counts them, and the menu has a row for each with the same three
+/// behind it.
 @MainActor
 public final class StatusMenu: NSObject, NSMenuDelegate {
     public struct Content: Equatable {
+        /// Whose session this is, handed back with a press.
+        public var id: String
+        public var tag: AgentTag
+        /// The app the agent works in, for its row among others.
+        public var app: String?
         /// Names the app while the agent works in the background.
         public var title: String
         public var state: PhantomState
         public var mode: SessionMode
         public var time: String
         public var step: String
-        /// False when another app holds the key, so the menu offers no shortcut for it.
-        public var pauseKey: Bool
-        public var stopKey: Bool
 
-        public init(title: String, state: PhantomState, mode: SessionMode, time: String, step: String, pauseKey: Bool, stopKey: Bool) {
+        public init(id: String, tag: AgentTag, app: String?, title: String, state: PhantomState, mode: SessionMode, time: String, step: String) {
+            self.id = id
+            self.tag = tag
+            self.app = app
             self.title = title
             self.state = state
             self.mode = mode
             self.time = time
             self.step = step
-            self.pauseKey = pauseKey
-            self.stopKey = stopKey
         }
     }
 
-    public var onTogglePause: (() -> Void)?
-    public var onTakeOver: (() -> Void)?
-    public var onStop: (() -> Void)?
+    /// False when another app holds the key, so the menu offers no shortcut for it.
+    public struct Keys: Equatable {
+        public var pause: Bool
+        public var stop: Bool
+
+        public init(pause: Bool, stop: Bool) {
+            self.pause = pause
+            self.stop = stop
+        }
+    }
+
+    /// Without an id the press is about every agent.
+    public var onTogglePause: ((String?) -> Void)?
+    public var onTakeOver: ((String) -> Void)?
+    public var onStop: ((String?) -> Void)?
     private var item: NSStatusItem?
-    private var content: Content?
+    private var contents: [Content] = []
+    private var keys = Keys(pause: false, stop: false)
     private var config = OverlayConfig()
+    private var rows: [String: NSMenuItem] = [:]
     private let head = MenuHeadView()
     private let dot = PulsingDot()
 
@@ -41,8 +59,9 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
         super.init()
     }
 
-    public func show(_ content: Content, config: OverlayConfig) {
+    public func show(_ contents: [Content], keys: Keys, config: OverlayConfig) {
         self.config = config
+        self.keys = keys
         if item == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             let menu = NSMenu()
@@ -53,7 +72,7 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
             item.button?.addSubview(dot)
             self.item = item
         }
-        update(content)
+        update(contents)
     }
 
     public func hide() {
@@ -62,75 +81,119 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
         }
         dot.removeFromSuperview()
         item = nil
-        content = nil
+        contents = []
+        rows = [:]
     }
 
-    private func update(_ content: Content) {
-        guard let button = item?.button, content != self.content else {
+    private func update(_ contents: [Content]) {
+        guard let button = item?.button, contents != self.contents, let first = contents.first else {
             return
         }
-        self.content = content
-        let needs = content.state.waitsOnPerson
+        self.contents = contents
+        let waiting = contents.first { $0.state.waitsOnPerson }
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        if needs {
+        if let waiting {
             let dark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let text = "\(config.step(for: content.state, target: nil)) · \(content.time)"
+            let text = "\(config.step(for: waiting.state, target: nil)) · \(waiting.time)"
             button.image = MenuBarLook.placeholder
             button.attributedTitle = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: MenuBarLook.needsText(dark: dark)])
         } else {
             button.image = MenuBarLook.arrow
-            button.attributedTitle = NSAttributedString(string: content.time, attributes: [.font: font])
+            button.attributedTitle = NSAttributedString(string: contents.count == 1 ? first.time : "\(contents.count)", attributes: [.font: font])
         }
         button.layoutSubtreeIfNeeded()
-        dot.isHidden = !needs
-        if needs, let cell = button.cell as? NSButtonCell {
+        dot.isHidden = waiting == nil
+        if waiting != nil, let cell = button.cell as? NSButtonCell {
             let rect = cell.imageRect(forBounds: button.bounds)
             let size = MenuBarLook.dot
             dot.frame = CGRect(x: rect.minX + MenuBarLook.dotLead, y: rect.midY - size / 2, width: size, height: size)
             dot.pulse(!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
-        head.update(title: content.title, line: "\(content.step) · \(content.time)")
+        head.update(title: first.title, line: "\(first.step) · \(first.time)")
+        // An open menu keeps its rows, so what they say follows while it is up.
+        for content in contents {
+            rows[content.id]?.subtitle = Self.line(of: content)
+        }
     }
 
     public func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard let content else {
+        rows = [:]
+        guard let first = contents.first else {
             return
         }
-        let headItem = NSMenuItem()
-        headItem.view = head
-        menu.addItem(headItem)
+        guard contents.count > 1 else {
+            let headItem = NSMenuItem()
+            headItem.view = head
+            menu.addItem(headItem)
+            addControls(of: first, to: menu, keys: keys)
+            return
+        }
+        for (content, name) in zip(contents, AgentTag.names(of: contents.map(\.tag), unnamed: config.agent)) {
+            let row = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+            row.subtitle = Self.line(of: content)
+            row.image = MenuBarLook.projectDot(content.tag.color)
+            let actions = NSMenu()
+            actions.autoenablesItems = false
+            addControls(of: content, to: actions, keys: Keys(pause: false, stop: false))
+            row.submenu = actions
+            rows[content.id] = row
+            menu.addItem(row)
+        }
+        menu.addItem(.separator())
+        let working = contents.contains { $0.mode == .running }
+        menu.addItem(pauseItem(working ? config.pauseAll : config.resumeAll, id: nil, key: keys.pause))
+        menu.addItem(stopItem(config.stopAll, id: nil, key: keys.stop))
+    }
 
-        let pause = NSMenuItem(title: content.mode == .running ? config.pause : config.resume, action: #selector(togglePause), keyEquivalent: content.pauseKey ? " " : "")
-        pause.keyEquivalentModifierMask = .option
-        pause.target = self
-        menu.addItem(pause)
+    /// Pause, take over and stop of one agent.
+    private func addControls(of content: Content, to menu: NSMenu, keys: Keys) {
+        menu.addItem(pauseItem(content.mode == .running ? config.pause : config.resume, id: content.id, key: keys.pause))
         let takeOver = NSMenuItem(title: config.takeOver, action: #selector(takeOver), keyEquivalent: "")
         takeOver.target = self
+        takeOver.representedObject = content.id
         takeOver.isEnabled = content.mode != .takenOver
         menu.addItem(takeOver)
         menu.addItem(.separator())
+        menu.addItem(stopItem(config.stop, id: content.id, key: keys.stop))
+    }
 
-        let stop = NSMenuItem(title: config.stop, action: #selector(stop), keyEquivalent: content.stopKey ? "\u{1b}" : "")
-        stop.keyEquivalentModifierMask = .option
-        stop.attributedTitle = NSAttributedString(string: config.stop, attributes: [
+    private func pauseItem(_ title: String, id: String?, key: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(togglePause), keyEquivalent: key ? " " : "")
+        item.keyEquivalentModifierMask = .option
+        item.target = self
+        item.representedObject = id
+        return item
+    }
+
+    private func stopItem(_ title: String, id: String?, key: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(stop), keyEquivalent: key ? "\u{1b}" : "")
+        item.keyEquivalentModifierMask = .option
+        item.attributedTitle = NSAttributedString(string: title, attributes: [
             .foregroundColor: NSColor.systemRed,
             .font: NSFont.menuFont(ofSize: 0),
         ])
-        stop.target = self
-        menu.addItem(stop)
+        item.target = self
+        item.representedObject = id
+        return item
     }
 
-    @objc private func togglePause() {
-        onTogglePause?()
+    private static func line(of content: Content) -> String {
+        [content.app, content.step].compactMap { $0 }.joined(separator: " · ")
     }
 
-    @objc private func takeOver() {
-        onTakeOver?()
+    @objc private func togglePause(_ sender: NSMenuItem) {
+        onTogglePause?(sender.representedObject as? String)
     }
 
-    @objc private func stop() {
-        onStop?()
+    @objc private func takeOver(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String {
+            onTakeOver?(id)
+        }
+    }
+
+    @objc private func stop(_ sender: NSMenuItem) {
+        onStop?(sender.representedObject as? String)
     }
 }
 
@@ -147,6 +210,7 @@ enum MenuBarLook {
     static let markTrail: CGFloat = 1
     static let dotLead: CGFloat = 0
     static let dotTrail: CGFloat = 3
+    static let projectDot: CGFloat = 10
 
     /// The arrow as a template image, so it takes the color of the menu bar, cut to start at its tip so the
     /// highlight has as much room on the left as on the right.
@@ -160,6 +224,14 @@ enum MenuBarLook {
 
     /// Holds the dot's place in the button; the dot itself is a view that pulses.
     static let placeholder = NSImage(size: NSSize(width: dotLead + dot + dotTrail, height: dot), flipped: false) { _ in true }
+
+    static func projectDot(_ color: ProjectColor) -> NSImage {
+        NSImage(size: NSSize(width: projectDot, height: projectDot), flipped: false) { rect in
+            NSColor(cgColor: .hex(color.rgb))?.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            return true
+        }
+    }
 
     /// A darker amber on a light menu bar, as the design has it, so the words stay legible.
     static func needsText(dark: Bool) -> NSColor {

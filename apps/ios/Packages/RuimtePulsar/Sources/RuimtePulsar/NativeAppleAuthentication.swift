@@ -17,7 +17,7 @@ enum NativeAppleLoginError: Error, LocalizedError, Equatable {
         case .expired: String(localized: "This Apple sign-in expired. Try again.", bundle: .module)
         case .invalidCredential: String(localized: "Apple did not finish the sign-in. Try again.", bundle: .module)
         case .wrongState:
-            String(localized: "Apple's response does not belong to this sign-in. Try again.", bundle: .module)
+            String(localized: "This sign-in does not match the one you started. Try again.", bundle: .module)
         }
     }
 }

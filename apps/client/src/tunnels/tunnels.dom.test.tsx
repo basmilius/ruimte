@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test';
 import type { Credential, ProjectSummary, TunnelState } from '@ruimte/contracts';
 import { act } from 'react';
 import { usePickedMachineState } from '@/machines/picked-machine';
@@ -6,6 +6,7 @@ import { useConsent } from '@/state/consent';
 import { useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
 import { useUi } from '@/state/ui';
+import { pool } from '@/transport';
 import { ConsentDialog } from '@/tunnels/ConsentDialog';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, dialog, everything, installDesktop, menuItem, menuLabels, removeDesktop, typeInto } from '../../testing/dom-helpers';
@@ -334,6 +335,42 @@ describe('the Cloudflare card', () => {
         // The machine lists credentials to the window that manages it alone.
         expect(other.requests('credential.list')).toEqual([]);
     });
+
+    test('connects to a picked machine this window had no link to, and says so until it answers', async () => {
+        const other = new FakeMachine();
+
+        other.answer('tunnel.state', () => stateOf({ clients: 1 }));
+        other.connection = { ...other.connection, status: 'connecting' };
+        pickOtherMachine(other);
+        pool.drop('tunnels-other');
+        await open();
+        expect(everything()).toContain('Connecting');
+        expect(everything()).not.toContain('Not answering');
+
+        await act(async () => other.reopen());
+        await until(() => everything().includes('1 client active lately'));
+
+        jest.useFakeTimers();
+        closedAfterTest(() => void jest.useRealTimers());
+        await page.unmount();
+        jest.advanceTimersByTime(30_000);
+        expect(pool.ids()).not.toContain('tunnels-other');
+    });
+
+    test('says a machine that stays away does not answer, also while it is tried again', async () => {
+        const other = new FakeMachine();
+
+        pickOtherMachine(other);
+        await act(async () => other.lose());
+        await open();
+        expect(everything()).toContain('Not answering');
+
+        other.connection = { ...other.connection, status: 'connecting' };
+        await page.unmount();
+        page = mount();
+        await open();
+        expect(everything()).toContain('Not answering');
+    });
 });
 
 describe('the hostnames', () => {
@@ -405,7 +442,7 @@ describe('the hostnames', () => {
         expect(document.querySelector('input[aria-label="Port"]')).not.toBeNull();
 
         await typeInto(inputNamed('Port'), '8080');
-        await until(() => everything().includes('Points to port 8080 on the computer that runs this tunnel.'));
+        await until(() => everything().includes('This is port 8080 on the computer that runs the tunnel.'));
         expect(machine.requests('tunnel.discover')).toEqual([]);
     });
 
@@ -711,7 +748,7 @@ describe('the external MCP', () => {
         ['without a token', bareState],
         ['without a tunnel', () => stateOf({ stage: 'no-tunnel', tunnel: null })]
     ])('starts only the listener again from its switch while it is not running, %s', async (_name, base) => {
-        const failed = { enabled: true, port: null, failure: 'The MCP listener did not start. Failed to start server. Is port 4230 in use?' };
+        const failed = { enabled: true, port: null, failure: 'The MCP did not start. Failed to start server. Is port 4230 in use?' };
 
         state = { ...base(), mcp: failed };
         machine.answer('tunnel.setMcp', ({ enabled }) => (state = { ...base(), mcp: { enabled, port: 4230 } }));
@@ -789,7 +826,7 @@ describe('a bearer', () => {
             await clickOn(buttonWithText('Create'));
             await until(() => everything().includes('Use it at http://127.0.0.1:4230/mcp.'));
             await clickOn(buttonWithText('Copy', dialog()!));
-            await until(() => everything().includes('Could not copy the bearer.'));
+            await until(() => everything().includes('Could not copy it.'));
             expect(copied).toEqual(['rmb_only-shown-once']);
         } finally {
             writeText.mockRestore();
@@ -821,7 +858,7 @@ describe('a bearer', () => {
         await until(() => buttonWithText('New bearer') !== null);
         await clickOn(buttonWithText('New bearer'));
         await until(() => everything().includes('Approve on your behalf'));
-        expect(everything()).toContain('The client can run shell commands on this machine as you.');
+        expect(everything()).toContain('The client can then run any command on this machine as you.');
     });
 
     test('reaches only the projects ticked in the table, and the head ticks them all', async () => {
@@ -934,7 +971,7 @@ describe('the use of a credential', () => {
         await clickOn(document.querySelector('button[aria-label="More for Hosted bot"]'));
         await until(() => menuItem('Revoke') !== null);
         await clickOn(menuItem('Revoke'));
-        await until(() => everything().includes('It loses access on its next request.'));
+        await until(() => everything().includes('It loses access right away.'));
         expect(machine.requests('credential.revoke')).toHaveLength(0);
 
         await clickOn(buttonWithText('Revoke', dialog() ?? document));
@@ -979,7 +1016,7 @@ describe('the consent of a client that waits', () => {
         // The name the document gives comes after the host and is marked as unchecked.
         expect(everything()).toContain('Calls itself "Hosted Claude" (not verified).');
         expect(everything()).not.toContain('Hosted Claude wants');
-        expect(everything()).toContain('It can read every terminal in the projects it reaches.');
+        expect(everything()).toContain('It can read every terminal in those projects.');
 
         await clickOn(buttonWithText('Approve'));
         await until(() => machine.requests('consent.answer').length === 1);

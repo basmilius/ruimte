@@ -38,7 +38,7 @@ describe('DeviceRecordings', () => {
         recorder.finish(0);
         await Promise.resolve();
 
-        expect(() => recordings.start('phone-1', '/captures/second.mp4', ['record'], null)).toThrow('was not saved yet');
+        expect(() => recordings.start('phone-1', '/captures/second.mp4', ['record'], null)).toThrow('is not saved yet');
         expect(await recordings.stop('phone-1', () => undefined)).toBe('/captures/first.mp4');
         recordings.start('phone-1', '/captures/second.mp4', ['record'], null);
         expect(recordings.settingsOf('phone-1')).toEqual({ recording: true });

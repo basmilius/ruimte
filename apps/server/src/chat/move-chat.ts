@@ -30,10 +30,10 @@ import { moveOwnFiles } from './own-files.ts';
 const REFUSAL_SENTENCES: Record<ChatMoveRefusal['reason'], string> = {
     'not-in-chats': 'Only a chat in Chats can move to a project',
     working: 'This chat is still working. Stop it or wait for it to finish, then try again',
-    agents: 'This chat started agents of its own, or an agent started it. A chat with agents cannot move to a project yet',
-    tasks: 'This chat gave a task or has one. A chat with tasks cannot move to a project yet',
-    owed: 'The machine still has work queued for this chat. Try again once it is done',
-    messages: 'Messages from other chats are waiting for this chat. It reads them in its next turn. Move it after that'
+    agents: 'This chat started agents, or an agent started it. It cannot move to a project yet',
+    tasks: 'This chat has tasks. It cannot move to a project yet',
+    owed: 'Something is still waiting to run in this chat. Try again in a moment',
+    messages: 'This chat has unread messages from other chats. Move it after its next turn'
 };
 
 interface KnownProject {
@@ -300,10 +300,7 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
         // Past this point the queue of the chat went on, so nothing is taken back: the journal stays and the next start finishes the move.
         if (whole) {
             deps.moved(chatId);
-            throw new ChatError(
-                'move-failed',
-                `The chat is in the project, but the machine could not save its new folder (${errorText(e)}). It finishes the move the next time it starts`
-            );
+            throw new ChatError('move-failed', `The chat moved, but its new folder is not saved yet (${errorText(e)}). Ruimte tries again at the next start`);
         }
         putBack();
         // The relocation throws the library's error, not Ruimte's subclass, and its sentence names the chat id.

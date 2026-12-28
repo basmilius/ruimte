@@ -190,7 +190,7 @@ struct MachinePage: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "Your devices lose it. The machine keeps running with its projects, and signing in there adds it again."
+                "It disappears from your devices. The machine and its projects keep running. Sign in there to add it again."
             )
         }
         .alert("Could not remove \(name)", isPresented: $removal.isPresent()) {

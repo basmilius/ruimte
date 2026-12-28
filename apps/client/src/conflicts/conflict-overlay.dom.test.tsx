@@ -81,18 +81,65 @@ describe('the conflicts of a checkout', () => {
 
         await openConflicts(ATLAS);
         await until(() => editorText().includes(`ours in ${ATLAS}`));
-        await clickOn(buttonWithText('Ask AI for all 1'));
+        await clickOn(buttonWithText('Ask AI for 1 file'));
         await until(() => machine.requests('git.resolveAi').length === 1);
 
         await openConflicts(null);
         await openConflicts(TREE);
         await until(() => editorText().includes(`ours in ${TREE}`));
-        expect(buttonWithText('Ask AI for all 1')!.disabled).toBe(false);
+        expect(buttonWithText('Ask AI for 1 file')!.disabled).toBe(false);
         await act(async () => land());
         await until(() => machine.requests('git.conflict').length >= 2);
 
         expect(editorText()).toContain(`ours in ${TREE}`);
         expect(everything()).not.toContain('from the agent');
+        expect(answered('src/a.ts')).toBe(false);
+    });
+
+    test('answers nobody wrote yet are there again after the window closed', async () => {
+        paths = ['src/a.ts', 'src/b.ts'];
+        await openConflicts('/work/again');
+        await until(() => entry('src/b.ts') !== null);
+        await answer('src/b.ts');
+        await answer('src/a.ts');
+
+        await openConflicts(null);
+        await openConflicts('/work/again');
+        await until(() => answered('src/a.ts') && answered('src/b.ts'));
+
+        expect(editorText()).toContain('theirs');
+        await clickOn(buttonWithText('Mark 2 resolved'));
+        await until(() => machine.requests('git.resolve').length === 2);
+        expect(machine.requests('git.resolve').map(({ path, content }) => ({ path, content }))).toEqual([
+            { path: 'src/a.ts', content: 'one\ntheirs\nthree\n' },
+            { path: 'src/b.ts', content: 'one\ntheirs\nthree\n' }
+        ]);
+    });
+
+    test('an answer is gone when the conflict it answered changed while the window was closed', async () => {
+        await openConflicts('/work/moved');
+        await until(() => entry('src/a.ts') !== null);
+        await answer('src/a.ts');
+
+        await openConflicts(null);
+        machine.answer('git.conflict', ({ cwd, path }) => ({ ...conflictIn(cwd, path), ours: 'one\nours in a new merge\nthree\n', hash: 'moved' }));
+        await openConflicts('/work/moved');
+        await until(() => editorText().includes('ours in a new merge'));
+
+        expect(answered('src/a.ts')).toBe(false);
+        expect(buttonWithText('Mark resolved')!.disabled).toBe(true);
+    });
+
+    test('aborting the merge drops the answers', async () => {
+        machine.answer('git.operation', () => ({ actionId: 'run', summary: 'Aborted', output: '' }));
+        await openConflicts('/work/aborted');
+        await until(() => entry('src/a.ts') !== null);
+        await answer('src/a.ts');
+        await clickOn(buttonWithText('Abort merge'));
+        await until(() => conflictsDialog.get() === null);
+
+        await openConflicts('/work/aborted');
+        await until(() => editorText().includes('ours in'));
         expect(answered('src/a.ts')).toBe(false);
     });
 

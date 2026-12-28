@@ -4,6 +4,7 @@ import type { AgentKind, ProviderInfo } from '@ruimte/contracts';
 import { useTranslation } from 'react-i18next';
 import { AcpServerSection, AcpServerStepBody, AgyUpdateSection } from '@/providers/AcpServerSection';
 import { ClaudeApiSection, NanoGptSection } from '@/providers/ApiKeySection';
+import { ClaudeMemorySection } from '@/providers/ClaudeMemorySection';
 import { CliVersionSection } from '@/providers/CliVersionSection';
 import { RegistryCatalogPage } from '@/providers/RegistryCatalogPage';
 import { agyTooOld, useAcpServer } from '@/providers/use-acp-server';
@@ -73,7 +74,13 @@ export function ProvidersPane({ target: ownTarget }: { target?: string }) {
     };
     const sectionsOf = (provider: ProviderInfo) => {
         const version = versions.versionOf(provider.kind);
-        return version === null ? null : <CliVersionSection provider={provider} versions={versions} version={version} />;
+
+        return (
+            <>
+                {provider.kind === 'claude' && <ClaudeMemorySection endpointId={endpointId} />}
+                {version !== null && <CliVersionSection provider={provider} versions={versions} version={version} />}
+            </>
+        );
     };
     return (
         <Pane

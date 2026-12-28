@@ -96,7 +96,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld bezig"
+            "value" : "%lld aan het werk"
           }
         }
       }
@@ -751,6 +751,26 @@
         }
       }
     },
+    "Paused" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepauzeerd"
+          }
+        }
+      }
+    },
+    "Paused until %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepauzeerd tot %@"
+          }
+        }
+      }
+    },
     "Stopped with an error" : {
       "localizations" : {
         "nl" : {
@@ -926,7 +946,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bezig"
+            "value" : "Aan het werk"
           }
         }
       }

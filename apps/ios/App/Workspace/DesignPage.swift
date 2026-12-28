@@ -203,7 +203,7 @@ private struct DesignPagesList: View {
             } else if listing.pages != nil {
                 ContentUnavailableView(
                     String(localized: "No pages yet"), lucideIcon: "swatch-book",
-                    description: Text("Ask the chat to make a page. It shows here as soon as it is written."))
+                    description: Text("Ask the chat to make a page. It shows up here."))
             } else {
                 MobileLoadingRow(String(localized: "Reading the pages"))
             }

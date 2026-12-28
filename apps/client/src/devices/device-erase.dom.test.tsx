@@ -61,7 +61,7 @@ describe('restarting and erasing a device', () => {
         await clickOn(menuItem('Erase…'));
         await until(() => eraseDialog() !== null);
 
-        expect(eraseDialog()!.textContent).toContain('Deletes every app, its data and the settings on iPhone 18 Pro');
+        expect(eraseDialog()!.textContent).toContain('Deletes every app, its data and all settings on iPhone 18 Pro');
         expect(lifecycle()).toEqual([]);
 
         await clickOn(buttonWithText('Erase', eraseDialog()!));

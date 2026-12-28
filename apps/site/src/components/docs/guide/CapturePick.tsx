@@ -100,7 +100,7 @@ function CapturePickScene() {
                             <Button variant="secondary">Cancel</Button>
                             <Button variant="primary">Start recording</Button>
                         </div>
-                        <p className="text-text-muted">Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.</p>
+                        <p className="text-text-muted">Point at the window, a view or a node. Click or press Enter to choose, Escape to cancel.</p>
                     </div>
                 </div>
             )}

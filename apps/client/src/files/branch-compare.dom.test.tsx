@@ -163,7 +163,7 @@ test('the comparison shows its files and reads the unfoldable sides from the com
         { cwd: CWD, commit: BASE, path: 'cart.ts' },
         { cwd: CWD, commit: RIGHT, path: 'cart.ts' }
     ]);
-    expect(document.body.textContent).toContain(`counted from the common ancestor ${BASE.slice(0, 7)}`);
+    expect(document.body.textContent).toContain(`at ${BASE.slice(0, 7)}`);
 });
 
 test('commits only on one side page against the pinned commits', async () => {
@@ -184,7 +184,7 @@ test('a mode switch keeps the commits it resolved after a branch moved, and Read
         comparison({ from, to, mode, toCommit: moved && to === 'refs/heads/right' ? MOVED : RIGHT, baseCommit: mode === 'tips' ? LEFT : BASE })
     );
     await act(async () => openComparison(CWD, 'refs/heads/left', 'refs/heads/right', 'merge-base'));
-    await until(() => document.body.textContent?.includes('counted from the common ancestor') === true);
+    await until(() => document.body.textContent?.includes('since it split from') === true);
     moved = true;
     await choose('Comparison', 'Difference between the two tips');
     await until(() => machine.requests('git.compare').length === 2);

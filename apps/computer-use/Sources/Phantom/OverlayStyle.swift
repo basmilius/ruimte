@@ -94,6 +94,19 @@ public enum OverlayStyle {
         }
     }
 
+    /// The name below the cursor of one of several agents.
+    public enum Label {
+        /// From the hotspot, clear of the signs beside the arrow.
+        public static let offset = CGPoint(x: 10, y: 34)
+        /// Between the hotspot and a label that hangs on the other side of it.
+        public static let gap: CGFloat = 6
+        public static let height: CGFloat = 20
+        public static let padding: CGFloat = 8
+        public static let rim: CGFloat = 1.5
+        public static let fontSize: CGFloat = 12
+        public static let maxWidth: CGFloat = 160
+    }
+
     public enum Motion {
         /// The system's smooth curve.
         public static let smooth = Easing.cubic(0.32, 0.72, 0, 1)

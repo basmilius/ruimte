@@ -152,6 +152,33 @@ describe('WorktreeMerge', () => {
         expect((await gitIn(repo, ['rev-parse', 'main'])).trim()).toBe(before);
     });
 
+    test.each(['merge', 'rebase', 'squash'] as const)('a %s into another branch than the worktree was made from removes it', async (strategy) => {
+        const path = await lexer();
+        await gitIn(repo, ['checkout', '--quiet', '-b', 'release']);
+
+        const result = await run(path, { strategy, into: 'release', subject: 'Lexer', remove: true });
+
+        expect(result).toMatchObject({ into: 'release', removed: true, branchDeleted: true });
+        expect(await fileExists(path)).toBe(false);
+        expect(await readFile(join(repo, 'lexer.txt'), 'utf8')).toBe('lexer\n');
+    });
+
+    test.each(['merge', 'squash'] as const)(
+        'a %s of the branch a worktree switched to keeps it while the branch it was made on holds commits of its own',
+        async (strategy) => {
+            const path = await lexer();
+            await gitIn(path, ['checkout', '--quiet', '-b', 'side', 'main']);
+            await writeFile(join(path, 'side.txt'), 'side\n');
+            await gitIn(path, ['add', '.']);
+            await gitIn(path, ['commit', '--quiet', '--message', 'side']);
+
+            const result = await run(path, { strategy, remove: true });
+
+            expect(result).toMatchObject({ into: 'main', removed: false, kept: expect.stringContaining('that main lacks') });
+            expect(await fileExists(path)).toBe(true);
+        }
+    );
+
     test('without remove the worktree stays, and uncommitted work without commitFirst is refused', async () => {
         const path = await lexer();
         await writeFile(join(path, 'loose.txt'), 'x\n');

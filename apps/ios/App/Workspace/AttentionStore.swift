@@ -104,6 +104,8 @@ final class AttentionStore {
     private(set) var agents: [String: ChatAgentIdentity] = [:]
     private(set) var runs: [String: ChatRun] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
+    /// Chats whose last turn failed or stopped on a limit.
+    private(set) var stops: [String: NodeStop] = [:]
     /// When this client saw a session stop, or when the machine raised its mark, in epoch milliseconds.
     private var stoppedAt: [String: Double] = [:]
     /// When the machine says a session's last turn ended, in epoch milliseconds.
@@ -207,6 +209,8 @@ final class AttentionStore {
         if delegates != delegating.contains(id) {
             if delegates { delegating.insert(id) } else { delegating.remove(id) }
         }
+        let stop = NodeStop(info)
+        if stops[id] != stop { stops[id] = stop }
         let going = ChatActivity(info: info)
         let kept = going.isEmpty ? nil : going
         if activity[id] != kept { activity[id] = kept }
@@ -308,6 +312,7 @@ final class AttentionStore {
             if let kept = Self.pruned(agents, to: ids) { agents = kept }
             if let kept = Self.pruned(runs, to: ids) { runs = kept }
             if let kept = Self.pruned(activity, to: ids) { activity = kept }
+            if let kept = Self.pruned(stops, to: ids) { stops = kept }
             let timed = ids.union(pushEntries.keys)
             if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
             if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }

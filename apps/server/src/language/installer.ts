@@ -325,7 +325,7 @@ export class LanguageInstaller {
     /* Goes back to the install before the one in use, which becomes the one to go back to in turn. */
     async rollback(kind: CatalogKind): Promise<void> {
         if (isToolchainKind(kind)) {
-            throw new Error("The version of this server is the toolchain's, so there is no earlier one here to go back to");
+            throw new Error("This server's version comes with your toolchain, so there is no earlier one here");
         }
         if (this.installing.has(kind)) {
             throw new Error('An install of this server is running');

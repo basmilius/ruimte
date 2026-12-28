@@ -14,6 +14,8 @@ struct ChatContentContext {
     var scopeID: String? = nil
     /// What a person pointed at with `#` in the thread, oldest first.
     var referenced: [ChatThreadReference] = []
+    /// The project's Output, which a chip may name.
+    var output: ProjectOutput? = nil
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -28,8 +30,15 @@ struct ChatReferenceLookup {
     var referenced: [ChatThreadReference] = []
     /// False outside a project, where a reference cannot be told apart from one that left it.
     var known = false
+    /// Whether the machine listed the project's Output. Until then an artifact is not known to be gone.
+    var knowsOutput = false
 
-    func item(_ id: String) -> ChatReferable? { items.first { $0.id == id } }
+    /// An artifact is offered at its latest version, so a chip of an earlier one is found by its artifact.
+    func item(_ id: String) -> ChatReferable? {
+        if let item = items.first(where: { $0.id == id }) { return item }
+        guard let named = ChatReferables.artifact(id) else { return nil }
+        return items.first { ChatReferables.artifact($0.id)?.artifactID == named.artifactID }
+    }
 }
 
 /// The references a run of text draws as chips: picked ones a user message spells, or, in a reply, every `#Name` of
@@ -147,6 +156,7 @@ struct ChatLinkRouting: ViewModifier {
     let context: ChatContentContext
     @State private var target: ChatFileReference?
     @State private var uiTarget: UiLinkDestination?
+    @State private var artifact: ChatOutputOpen?
     /// The later chat of a design a reference named, which the design in `uiTarget` opens on.
     @State private var designChat: String?
     @State private var conflictSession: GitConflictSession?
@@ -160,6 +170,12 @@ struct ChatLinkRouting: ViewModifier {
                 OpenURLAction { url in
                     if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { return .systemAction }
                     if let id = ChatReferables.id(from: url) {
+                        if context.workspace != nil,
+                            let open = ChatReferables.outputDestination(id, artifacts: context.output?.items ?? [])
+                        {
+                            artifact = open
+                            return .handled
+                        }
                         guard let workspace = context.workspace,
                             let place = ChatReferables.destination(id, views: workspace.storedViews)
                         else { return .discarded }
@@ -186,6 +202,21 @@ struct ChatLinkRouting: ViewModifier {
                     }
                 }
             }
+            .mobileSheet(isPresented: $artifact.isPresent()) {
+                if let artifact, let workspace = context.workspace {
+                    NavigationStack {
+                        OutputItemPage(
+                            context: OutputContext(workspace: workspace), artifactID: artifact.artifactID,
+                            title: artifact.title, pinned: artifact.versionID
+                        )
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                CloseButton { self.artifact = nil }
+                            }
+                        }
+                    }
+                }
+            }
             .mobileSheet(isPresented: $uiTarget.isPresent()) {
                 if let uiTarget {
                     NavigationStack {
@@ -204,8 +235,9 @@ struct ChatLinkRouting: ViewModifier {
         guard let workspace = context.workspace else { return ChatReferenceLookup(referenced: context.referenced) }
         return ChatReferenceLookup(
             items: ChatReferables.project(
-                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place),
-            referenced: context.referenced, known: true)
+                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place)
+                + ChatReferables.output(context.output?.items ?? []),
+            referenced: context.referenced, known: true, knowsOutput: context.output?.items != nil)
     }
 
     private var host: UiHost {

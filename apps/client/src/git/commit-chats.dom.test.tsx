@@ -139,7 +139,7 @@ describe('the chat a commit came from', () => {
         await until(() => buttonWithText('Open chat') !== null);
 
         expect(everything()).toContain('Possibly from');
-        expect(everything()).toContain('It is not certain that this chat wrote what is in the commit.');
+        expect(everything()).toContain('Something else may have written part of this commit.');
         expect(everything()).not.toContain('Turn 12');
         expect(everything()).not.toContain('Round the totals');
     });

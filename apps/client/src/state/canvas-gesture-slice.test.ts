@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView } from '@ruimte/contracts';
 import { createCanvasStore, type CanvasState } from '@/state/canvas';
+import { cameraHistoryStep } from '@/state/canvas-camera-history';
 import type { CanvasPatch } from '@/state/canvas-model';
 
 function viewWithAllKinds(): ProjectCanvasView {
@@ -293,6 +294,38 @@ describe('a move under way that is taken back', () => {
         store.getState().takeBackMove();
 
         expect(store.getState()).toBe(before);
+    });
+});
+
+describe('what lands from outside on an empty canvas', () => {
+    const far = { id: 'far', kind: 'note' as const, title: 'Far', body: '', x: 5000, y: 5000, w: 320, h: 240 };
+
+    function empty() {
+        const store = createCanvasStore();
+        store.getState().setViewport({ w: 800, h: 600 });
+        store.getState().loadView({ ...viewWithAllKinds(), id: 'empty', nodes: [], texts: [], lines: [] }, null);
+
+        return store;
+    }
+
+    test('is fitted once, which is no place to step back from', () => {
+        const store = empty();
+        expect(store.getState().viewCamera()).toBeNull();
+
+        store.getState().applyExternal(external({ nodes: [far], order: ['far'] }));
+        const fitted = store.getState().camera;
+        expect(fitted).toEqual({ x: -4760, y: -4820, zoom: 1 });
+        expect(cameraHistoryStep(store.getState(), -1)).toBeNull();
+
+        store.getState().applyExternal(external({ nodes: [{ ...far, id: 'farther', x: 9000 }], order: ['far', 'farther'] }));
+        expect(store.getState().camera).toBe(fitted);
+    });
+
+    test('leaves the camera where a person put it', () => {
+        const store = empty();
+        store.getState().panBy(30, 40);
+        store.getState().applyExternal(external({ nodes: [far], order: ['far'] }));
+        expect(store.getState().camera).toEqual({ x: 30, y: 40, zoom: 1 });
     });
 });
 

@@ -274,9 +274,11 @@ function createWindow(
     const { view, inactive } = windowChannels.takeOpening();
     // An auxiliary window holds a view or two, such as a terminal on a second screen, so it may be small and starts smaller than the window it left.
     const aux = key !== null && splitAuxWindowKey(key) !== null;
+    // One that an Undo opens again has the size it had.
+    const startsSmall = aux && origin === 'opened' && !windowState.has(key);
     const window = new BrowserWindow({
         ...bounds,
-        ...(aux && origin === 'opened' ? { width: Math.min(bounds.width, OPENING_WIDTH), height: Math.min(bounds.height, 640) } : {}),
+        ...(startsSmall ? { width: Math.min(bounds.width, OPENING_WIDTH), height: Math.min(bounds.height, 640) } : {}),
         ...(aux ? { minWidth: 360, minHeight: 240 } : { minWidth: 800, minHeight: 500 }),
         show: false,
         ...theme.windowOptions(),

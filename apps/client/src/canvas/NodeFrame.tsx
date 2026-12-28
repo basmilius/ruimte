@@ -9,7 +9,7 @@ import { memo, useDeferredValue, useRef, useState, type CSSProperties, type Reac
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction } from '@/action-port/person-actions';
 import { BackgroundMark } from '@/attention/BackgroundMark';
-import { UnseenMark } from '@/attention/UnseenMark';
+import { EndMark } from '@/attention/StopMark';
 import { ChildWaitLabel } from '@/attention/WaitLabel';
 import { WorkingMark } from '@/attention/WorkingMark';
 import { useBrowserDisplayTitle } from '@/browser/title';
@@ -44,7 +44,7 @@ import { nodeKindRegistry } from '@/registry/node-kinds';
 import type { AgentWork } from '@/state/agent-work';
 import { useUnseen } from '@/state/attention';
 import { GROUP_HEADER_PX, isNodeActive, maximizedNodeOf, useCanvas, useCanvasCamera, useCanvasStore, type AgentStatus } from '@/state/canvas';
-import { useChildWait, useNodeStatus, useNodeWork } from '@/state/chats';
+import { useChildWait, useNodeStatus, useNodeStop, useNodeWork } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useCellHasFocus } from '@/state/document';
 import { useEndpointIdOfMachine } from '@/state/endpoints';
@@ -355,6 +355,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const toolbarSlot = fixedSlot(fileControls);
     const status = useNodeStatus(node);
     const work = useNodeWork(node);
+    const stop = useNodeStop(node);
     const childWait = useChildWait(node);
     const endpointId = useEndpointId();
     const workspaceId = useWorkspace()?.connection.endpointId;
@@ -548,7 +549,8 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     {status && !renaming && <StatusMark status={status} work={work} chatId={isChat ? chatId : undefined} endpointId={nodeEndpointId} />}
                     {task && !renaming && showsTaskMark(task, work, unseen) && <TaskMark task={task} />}
                     {/* Looking clears it, so this is for a canvas zoomed out and a window beside another app. */}
-                    {unseen && !renaming && <UnseenMark />}
+                    {/* A paused chat says so in the pill of its limit. */}
+                    {stop?.state !== 'paused' && !renaming && <EndMark status={status} stop={stop} finished={unseen} />}
                     {!renaming && <ProcessAlertMark alerts={processAlerts} />}
                     {unsavedFile && (
                         <Tooltip label={t('file.unsaved')}>

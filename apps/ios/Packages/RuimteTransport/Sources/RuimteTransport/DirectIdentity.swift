@@ -30,7 +30,7 @@ enum TransportWords {
     /// A machine refused as older, at the protocol check and at the direct handshake.
     static var olderMachine: String {
         String(
-            localized: "This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.",
+            localized: "Update Ruimte on this machine. If you just did, restart it.",
             bundle: .module)
     }
 }
@@ -107,7 +107,7 @@ public enum DirectIdentity {
             DeviceKey.verify(signature: try string(daemon, "signature"), message: message, publicKey: machineKey)
         else {
             throw TransportFailure.invalid(
-                String(localized: "The machine did not prove its identity over this connection.", bundle: .module))
+                String(localized: "The machine could not prove its identity.", bundle: .module))
         }
         let signature = try signer.sign(
             clientChannelMessage(machineID: machineID, challenge: nonce, publicKey: signer.publicKey, binding: binding))

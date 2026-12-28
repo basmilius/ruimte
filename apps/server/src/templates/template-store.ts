@@ -10,7 +10,6 @@ import {
     BUILT_IN_POSTFIX_TEMPLATE_KEYS,
     LiveTemplateSchema,
     PostfixTemplateSchema,
-    TEMPLATES_VERSION,
     type LiveTemplate,
     type LiveTemplateInput,
     type PersonalTemplates,
@@ -123,7 +122,7 @@ async function readTemplateFile(path: string, personal: boolean, setAside: false
     const read = await readJsonDocument(path, parserOf(personal), { setAside });
 
     if (read.kind === 'too-new') {
-        throw new TemplateError('templates-too-new', tooNewMessage('templates file', read.version, TEMPLATES_VERSION));
+        throw new TemplateError('templates-too-new', tooNewMessage('templates file'));
     }
 
     if (read.kind === 'invalid') {

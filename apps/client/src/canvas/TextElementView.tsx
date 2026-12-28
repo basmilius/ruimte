@@ -55,12 +55,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
         if (ref.current) {
             ref.current.textContent = '';
         }
-        canvasStore.getState().updateText(id, value);
-        canvasStore.getState().setEditingText(null);
-        if (value === '') {
-            canvasStore.getState().select([id]);
-            canvasStore.getState().deleteSelected();
-        }
+        canvasStore.getState().commitText(id, value);
     };
 
     return (

@@ -64,6 +64,8 @@ export const PushActivityContentSchema = z.object({
     startedAt: z.number().int().nonnegative(),
     runningCount: z.number().int().nonnegative().optional(),
     attentionCount: z.number().int().nonnegative().optional(),
+    /* How many agents stopped with an error, sent only once the rest is done, so a phone does not call that finished. */
+    failedCount: z.number().int().positive().optional(),
     agents: z.array(PushActivityAgentSchema).max(2).optional()
 });
 export type PushActivityContent = z.infer<typeof PushActivityContentSchema>;

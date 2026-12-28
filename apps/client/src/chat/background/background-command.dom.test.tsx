@@ -89,7 +89,7 @@ describe('a background command of a chat', () => {
         machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'chat.backgroundOutput'));
         await open();
         await openCommand();
-        await until(() => document.body.textContent?.includes('cannot show what this command wrote') === true);
+        await until(() => document.body.textContent?.includes('to see what this command wrote') === true);
 
         expect(machine.requests('chat.backgroundOutput')).toEqual([]);
     });

@@ -5,6 +5,7 @@ import { usePickedMachineState } from '@/machines/picked-machine';
 import { useEndpoints } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
+import { pool } from '@/transport';
 import { dropMachine, machineFor } from '@/workspace/connections';
 import { startServerInfo } from '@/workspace/server-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
@@ -143,6 +144,18 @@ describe('Settings > Agents > Text model', () => {
         expect(mode('Automatic')?.getAttribute('aria-checked')).toBe('true');
     });
 
+    test('a picked machine this window has no link to is connected and takes a choice', async () => {
+        await start();
+        await act(async () => useUi.getState().setSettings({ open: false }));
+        await act(async () => pool.drop(REMOTE));
+        await act(async () => useUi.getState().setSettings({ open: true, section: 'agents' }));
+        await until(() => mode('Choose')?.hasAttribute('disabled') === false);
+
+        expect(document.body.textContent).not.toContain('Not answering');
+        await clickOn(mode('Choose'));
+        await until(() => choice?.provider === 'codex');
+    });
+
     test('a choice made on another client shows without a write from this one', async () => {
         await start();
         choice = { provider: 'codex', model: 'large-b', account: 'b-work' };
@@ -164,7 +177,7 @@ describe('Settings > Agents > Text model', () => {
 
     test('a choice whose CLI is gone says so instead of showing another CLI', async () => {
         await start({ provider: 'grok', model: null });
-        await until(() => document.body.textContent?.includes('is not available on this machine') === true);
+        await until(() => document.body.textContent?.includes('is not on this machine') === true);
 
         expect(pickerChip('Codex')).toBeNull();
         expect(mode('Choose')?.getAttribute('aria-checked')).toBe('true');

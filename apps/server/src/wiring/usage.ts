@@ -1,28 +1,38 @@
 import { antigravityUsageDirectory, copilotUsageDirectory } from '@adecore/agents/providers';
 import { limitAccountsOf, limitsFileIn, usageAccountsOf, usageRootsOf, UsageMonitor, UsageService, type LimitAccounts } from '@adecore/agents/usage';
+import type { AgentUsageResult } from '@ruimte/contracts';
 import type { ServerConfig } from '../config.ts';
+import { errorText } from '../error-text.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { claudeApiUsageRoots } from '../providers/anthropic-claude-api-provider.ts';
+import { AgentSessionStore } from '../usage/agent-sessions.ts';
+import { agentUsage } from '../usage/agent-usage.ts';
 import { ANTIGRAVITY_USAGE_COMMAND, readAntigravityPlan } from '../usage/antigravity-plan.ts';
 import { readGrokPlan } from '../usage/grok-plan.ts';
 import { followPlan } from '../usage/nanogpt-live.ts';
 import { sessionAccountsOf } from '../usage/session-accounts.ts';
-import type { AgentsBundle } from './agents.ts';
+import type { AgentsBundle, AgentStores } from './agents.ts';
 import type { ProvidersBundle } from './providers.ts';
 import type { DaemonSeams } from './seams.ts';
 
 export interface UsageBundle {
     usage: UsageService;
     limits: UsageMonitor;
+    agentSessions: AgentSessionStore;
+    /* What a node and every agent under it used. */
+    agentUsage(nodeId: string): Promise<AgentUsageResult>;
+    /* Notes the sessions of a chat no turn ran in since they are kept. */
+    keepSessions(chatId: string): Promise<void>;
 }
 
-export function wireUsage(
+export async function wireUsage(
     config: ServerConfig,
     providers: ProvidersBundle,
     agents: AgentsBundle,
     projects: ProjectStore,
+    stores: Pick<AgentStores, 'lineage' | 'tasks' | 'lifecycle'>,
     seams: Pick<DaemonSeams, 'clock' | 'usage'>
-): UsageBundle {
+): Promise<UsageBundle> {
     const { sessions, chats } = agents;
     const usage = new UsageService({
         home: config.home,
@@ -79,7 +89,52 @@ export function wireUsage(
     providers.nanogpt.onCall(
         followPlan(() => providers.nanogpt.readPlan(), { apply: ({ plan, windows }) => limits.applyLive({ kind: 'nanogpt', plan, windows }) })
     );
-    return { usage, limits };
+
+    const { lineage, tasks, lifecycle } = stores;
+    const { index } = projects;
+    const failed = (e: unknown): void => console.error('Keeping the sessions of a chat failed:', errorText(e));
+    const agentSessions = new AgentSessionStore(
+        config.home,
+        (nodeId) => ({
+            projectId: index.locate(nodeId)?.projectId,
+            openedBy: lineage.startedBy(nodeId) ?? undefined,
+            title: tasks.involving(nodeId).find((task) => task.childId === nodeId)?.title ?? index.titleFor(nodeId) ?? ''
+        }),
+        failed
+    );
+    await agentSessions.load();
+    lifecycle.on('placed', (projectId) => agentSessions.prune(projectId, (nodeId) => index.locate(nodeId) !== null).catch(failed));
+
+    return {
+        usage,
+        limits,
+        agentSessions,
+        agentUsage: (nodeId) =>
+            agentUsage(
+                {
+                    usage,
+                    kept: agentSessions,
+                    tasks,
+                    lineage,
+                    chat: (id) => chats.readChatInfo(id),
+                    terminal: (id) => {
+                        const agent = sessions.get(id)?.agent ?? null;
+
+                        return agent === null ? null : { provider: agent.kind, sessionId: agent.agentSessionId };
+                    },
+                    titleOf: (id) => index.titleFor(id),
+                    now: () => seams.clock.now()
+                },
+                nodeId
+            ),
+        keepSessions: async (chatId) => {
+            const info = await chats.readChatInfo(chatId);
+
+            if (info !== null) {
+                await agentSessions.note(info);
+            }
+        }
+    };
 }
 
 /* NanoGPT has no CLI to install, so without a key it is a provider nobody set up and its plan is left out of the limits. */

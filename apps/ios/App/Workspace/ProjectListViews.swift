@@ -47,11 +47,14 @@ struct PhoneProjectList: View {
         .contentMargins(.top, header == nil ? 0 : nil, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .accessibilityIdentifier("workspace.views")
-        .task(id: ProjectListLogic.chatIDs(views)) {
+        .task(id: DraftMarks(chats: ProjectListLogic.chatIDs(views), elsewhere: workspace.session.drafts.holding)) {
             state.readDrafts(machineID: workspace.session.machine.id, chatIDs: ProjectListLogic.chatIDs(views))
         }
-        .onAppear { state.watchWarnings(workspace.client) }
-        .onDisappear { state.stopWatching() }
+    }
+
+    private struct DraftMarks: Equatable {
+        let chats: [String]
+        let elsewhere: Set<String>
     }
 
     private var markSources: ProjectMarkSources {
@@ -60,7 +63,8 @@ struct PhoneProjectList: View {
             statuses: attention.statuses, unseen: attention.unseen,
             delegating: attention.delegating.union(workspace.session.tasks.parentsWithOpenTasks),
             background: attention.activity.compactMapValues { $0.background.isEmpty ? nil : $0.background },
-            drafts: state.drafts, warnings: state.warnings,
+            drafts: state.drafts, warnings: workspace.session.alerts.nodes,
+            silentSince: workspace.session.alerts.silentSince, stops: attention.stops,
             shared: Set(workspace.header?.shared ?? []),
             snoozes: workspace.session.snoozes.standing, waits: attention.waits, finishedAt: attention.finishedAt,
             runningShells: attention.runningShells, providers: attention.agents.mapValues(\.provider))
@@ -245,6 +249,8 @@ private struct ProjectListCell: View {
     @ViewBuilder private func pageDetail(_ row: ProjectItem, marks: ProjectRowMarks, tone: MobileTone?) -> some View {
         if row.kind == "canvas" && !row.nodes.isEmpty {
             Text("\(row.nodes.count) nodes")
+        } else if let resumeAt = marks.stop?.resumeAt, tone == .paused {
+            Text(verbatim: ChatLimits.moment(resumeAt))
         } else if tone != nil {
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
                 if let moment = ProjectListLogic.moment(
@@ -351,7 +357,9 @@ struct ProjectRowMarksView: View {
     var body: some View {
         HStack(spacing: 8) {
             if let task { TaskMark(task: task) }
-            if marks.warning {
+            if marks.silent {
+                MobileStateMark(tone: .silent)
+            } else if marks.warning {
                 Image(lucide: "triangle-alert", size: 12).foregroundStyle(MobileStyle.statusNeedsYou)
                     .accessibilityLabel("Process warning")
             }
@@ -361,6 +369,9 @@ struct ProjectRowMarksView: View {
             }
             if marks.draft {
                 Circle().fill(MobileStyle.faint).frame(width: 6, height: 6).accessibilityLabel("Draft")
+            }
+            if let stop = marks.stop {
+                MobileStateMark(tone: stop.hasFailed ? .failed : .paused, label: stop.label(now: .now))
             }
             if let until = marks.snoozedUntil {
                 Image(lucide: "alarm-clock", size: 12).foregroundStyle(MobileStyle.muted)
@@ -377,7 +388,7 @@ struct ProjectRowMarksView: View {
                 )
                 .foregroundStyle(MobileStyle.faint)
                 .accessibilityLabel(ProjectListLogic.backgroundLine(background))
-            } else if marks.unseen {
+            } else if marks.unseen && marks.stop == nil {
                 Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityLabel("New activity")
             }
         }

@@ -91,7 +91,8 @@ export interface DocumentState {
     /*
      * What another writer changed, taken in beside what this machine is editing: the merged list of
      * views, and what each canvas on screen has to take in. Not an edit, since it is already on disk,
-     * and no view opens by itself: a person's grid only moves when the person moves it.
+     * and no view opens by itself: a person's grid only moves when the person moves it. A view that is
+     * gone leaves the grid the way `reload` drops it, which opens the first view when no cell is left.
      */
     applyMerge(views: ProjectView[], canvases: Record<string, CanvasPatch>, shared: string[], flags: ProjectFlags): void;
     /* The accounts as the private file now has them; not an edit, since only the machine writes them. */
@@ -101,7 +102,8 @@ export interface DocumentState {
     setFlags(ids: readonly string[], color: NodeAccent | null): void;
     /* The nodes a gesture holds in any canvas on screen, which a merge leaves under the person's hand. */
     heldNodeIds(): Set<string>;
-    /* Puts a view in the cell that has the focus, or moves the focus to the cell it already stands in. */
+    /* Puts a view in the cell that has the focus, or moves the focus to the cell it already stands in. A held
+       view there (`isHeldInCell`) keeps its place, here and in every show or drop below, and gets the new one as a tab. */
     setActiveView(id: string): void;
     /* The same, for a view someone else asked for: it answers what moved, so a toast can put it back.
        Null when nothing moved, which is a view this document does not have or the one already in front. */
@@ -112,10 +114,9 @@ export interface DocumentState {
     dropViewAt(viewId: string, at: CellAt, zone: SplitZone): void;
     /*
      * A loose view, whose content `state/files.ts` holds, put on screen: a tab in the focused host, else in
-     * the place of the focused cell's view. A view `keeps` holds on to is not replaced, and grows a host with
-     * the new one instead. Null when nothing moved.
+     * the place of the focused cell's view. Null when nothing moved.
      */
-    showLoose(key: string, options?: { keeps?: (viewId: string) => boolean }): ShownView | null;
+    showLoose(key: string): ShownView | null;
     /* A loose view lands in a cell's zone, standing nowhere yet or moving from where it stands. False when the grid has no room. */
     dropLooseAt(key: string, at: CellAt, zone: SplitZone): boolean;
     /* A loose view joins the tabs of a cell, which becomes a host. False when it already fills that cell alone. */

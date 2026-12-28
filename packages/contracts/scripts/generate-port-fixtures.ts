@@ -64,6 +64,36 @@ const { diffDocument, parsePatch } = (await import(Bun.resolveSync('@adecore/mer
     diffDocument(patch: unknown, sides: undefined): unknown;
 };
 
+/* What the last turn of a chat stopped on, from its info alone. */
+interface StopInfo {
+    status: string;
+    activeTurnId?: string | null;
+    delegating?: boolean;
+    failure?: { at: number; kind: string };
+    limit?: { kind: string; resetsAt?: number };
+    resumeAt?: number;
+}
+
+const { chatStop } = (await import(resolve(import.meta.dir, '../../../apps/client/src/state/node-stop.ts'))) as {
+    chatStop(info: StopInfo): Record<string, unknown> | null;
+};
+
+const failure = { at: 5, kind: 'error' };
+const stopCases: Record<string, StopInfo> = {
+    'a finished turn': { status: 'idle' },
+    'a failed turn': { status: 'idle', failure },
+    'a failed turn that left agents working': { status: 'idle', failure, delegating: true },
+    'an error of a machine without failure': { status: 'error' },
+    'a new turn after a failed one': { status: 'running', failure },
+    'a turn that opens after a failed one': { status: 'idle', activeTurnId: 'turn-2', failure },
+    'a question after a failed turn': { status: 'needs-you', failure },
+    'a plan limit without a time': { status: 'idle', limit: { kind: 'usage' }, failure: { at: 5, kind: 'usage' } },
+    'a plan limit it takes up again': { status: 'idle', limit: { kind: 'usage', resetsAt: 9 }, resumeAt: 10 },
+    'an overload it tries again': { status: 'idle', limit: { kind: 'overload' }, resumeAt: 10 },
+    'an overload nobody tries again': { status: 'idle', limit: { kind: 'overload' }, failure: { at: 5, kind: 'overload' } },
+    'an overload of a machine without failure': { status: 'idle', limit: { kind: 'overload' } }
+};
+
 const SPACE_NINES = '12345678 '.repeat(5).trim();
 
 const titlePrompts = [
@@ -498,6 +528,7 @@ const ports = {
     groupFrame: frameCases.map((members) => ({ members, frame: groupFrame(members) })),
     addEdge: edgeCases.map((entry) => ({ ...entry, drawn: edgesDrawn(entry) })),
     sessionStatus: sessionCases.map(({ state }) => ({ state, status: sessionStatus(state ?? undefined) ?? null })),
+    chatStop: Object.entries(stopCases).map(([name, info]) => ({ name, info, stop: chatStop(info) })),
     sidebar: sidebarCases(),
     diffPatches: commentPatches,
     diffComments: commentCases(),

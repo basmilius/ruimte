@@ -8,6 +8,7 @@
             hasher.combine(startedAt)
             hasher.combine(runningCount)
             hasher.combine(attentionCount)
+            hasher.combine(failedCount)
             for agent in agents ?? [] {
                 hasher.combine(agent.nodeId)
                 hasher.combine(agent.target.rawValue)

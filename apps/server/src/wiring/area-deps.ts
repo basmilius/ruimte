@@ -18,6 +18,7 @@ import type { ChatImageDeps } from '../handlers/chat-image.ts';
 import type { ChatSearchDeps } from '../handlers/chat-search.ts';
 import type { ChatDeps } from '../handlers/chat.ts';
 import type { DesignDeps } from '../handlers/design.ts';
+import type { DraftDeps } from '../handlers/draft.ts';
 import type { FsDeps } from '../handlers/fs.ts';
 import type { GitDeps } from '../handlers/git.ts';
 import type { ProjectDeps } from '../handlers/project.ts';
@@ -200,6 +201,17 @@ export function chatSearchDeps(input: AreaInput): ChatSearchDeps {
             },
             fs: sessionFs
         })
+    };
+}
+
+/* What the person's other devices call the one behind a client: its name in `auth.json`, or the machine's own for its desktop app. */
+export function deviceNames({ machine }: AreaInput): DraftDeps['deviceOf'] {
+    return async (access) => {
+        if (access === undefined || access.sessionId === null) {
+            return machine.identity.label;
+        }
+
+        return (await machine.auth.list(null)).find((session) => session.id === access.sessionId)?.label;
     };
 }
 

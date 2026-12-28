@@ -72,7 +72,7 @@ export async function resolveUiProjectLink(
     const access = UiSourceAccessSchema.parse(input);
     const place = host.place(info.chatId);
     if (!place || place.projectId !== access.projectId || (await realpath(place.folder)) !== access.folder) {
-        return { state: 'plain', code: 'access-unavailable', reason: 'This chat moved to another project since the agent wrote this.' };
+        return { state: 'plain', code: 'access-unavailable', reason: 'This chat has moved to another project.' };
     }
     if (target.type === 'Node') {
         const node = host.node(target.id);
@@ -80,7 +80,7 @@ export async function resolveUiProjectLink(
             throw new ChatUiRefusal('target-unavailable', 'This node is outside the project or no longer available.');
         }
         if (node.hidden) {
-            return { state: 'plain', label: node.title, reason: 'This agent works out of sight and has no node or view to open.' };
+            return { state: 'plain', label: node.title, reason: 'This agent works in the background and has nothing to open.' };
         }
         return { state: 'chip', projectId: place.projectId, target, label: node.title, viewId: node.canvasId ?? undefined };
     }

@@ -80,7 +80,7 @@ public struct LanDoorPeer {
                 throw TransportFailure.invalid(
                     String(
                         localized:
-                            "A connection on the local network claims to come from the machine but cannot be verified.",
+                            "Could not verify that this connection comes from the machine.",
                         bundle: .module))
             }
             return [.signal(envelope)]
@@ -104,7 +104,7 @@ public struct LanDoorPeer {
     }
 
     private static var unproven: TransportFailure {
-        .invalid(String(localized: "The machine on the local network did not prove its identity.", bundle: .module))
+        .invalid(String(localized: "The machine could not prove its identity.", bundle: .module))
     }
 }
 

@@ -1,6 +1,7 @@
 {
     "ai": {
-        "all": "Vraag AI voor alle {{count}}",
+        "all_one": "Vraag AI voor 1 bestand",
+        "all_other": "Vraag AI voor alle {{count}}",
         "done_one": "Een agent beantwoordde 1 conflict.",
         "done_other": "Een agent beantwoordde {{count}} conflicten.",
         "failed": "De agent kon dit niet oplossen",

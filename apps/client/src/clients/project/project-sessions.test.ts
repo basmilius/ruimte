@@ -17,8 +17,8 @@ describe('closingCount', () => {
 
 describe('closeWarning', () => {
     test('says how many sessions end, that none run, or that another client keeps them', () => {
-        expect(closeWarning(3, 0)).toStartWith('Closing ends its 3 running sessions.');
+        expect(closeWarning(3, 0)).toStartWith('Closing stops the 3 sessions that are still running');
         expect(closeWarning(0, 0)).toStartWith('Nothing is running.');
-        expect(closeWarning(3, 2)).toStartWith('This project is still open on 2 other devices');
+        expect(closeWarning(3, 2)).toStartWith('Still open on 2 other devices');
     });
 });

@@ -90,5 +90,5 @@ export function useTunnels(endpointId: string, manages: boolean) {
         setRefusal(await attempt(type, payload));
     };
 
-    return { answers, open: status === 'open', state, credentials, credentialsFailure, failure: refusal ?? loadFailure, load, attempt, change };
+    return { answers, state, credentials, credentialsFailure, failure: refusal ?? loadFailure, load, attempt, change };
 }

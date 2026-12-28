@@ -53,7 +53,7 @@ struct MachineClientAccess: Identifiable, Equatable {
         }
         return String(
             localized:
-                "It loses access the next time it connects, and signing in through an account will not let it back in.")
+                "It loses access the next time it connects. Signing in does not bring it back.")
     }
 }
 

@@ -86,11 +86,11 @@ export interface ServiceController {
 }
 
 function foreignService(path: string): string {
-    return `The background service in ${path} was set up by another Ruimte or by hand, so Ruimte leaves it alone. Remove that file to let Ruimte keep this machine running when it quits.`;
+    return `Another Ruimte made the background service in ${path}, or you did. Remove that file to let this Ruimte run in the background.`;
 }
 
 const UNPROVEN =
-    'Something else answers where this machine should be, and it could not prove that it belongs to you, so Ruimte does not connect to it. If it is an earlier Ruimte started from a terminal, stop or update it and open Ruimte again.';
+    'Something else is using the port of this machine, so Ruimte does not connect to it. If you started an earlier Ruimte from a terminal, stop or update it and open Ruimte again.';
 
 const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a moment.';
 
@@ -98,7 +98,7 @@ const STILL_STARTING = 'This machine is still starting. Open Ruimte again in a m
 export class HomeInUseError extends Error {
     constructor(holder: HomeHolder) {
         super(
-            `Another Ruimte machine already uses the data of this one. It runs on port ${holder.port}${holder.pid === null ? '' : ` (process ${holder.pid})`}. Stop it and open Ruimte again.`
+            `Another Ruimte already uses the data of this machine, on port ${holder.port}${holder.pid === null ? '' : ` (process ${holder.pid})`}. Stop it and open Ruimte again.`
         );
     }
 }

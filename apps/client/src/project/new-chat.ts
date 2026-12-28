@@ -4,17 +4,14 @@ import i18next from 'i18next';
 import { create } from 'zustand';
 import { openChatWith, type ChatOpening } from '@/action-port/chat-opening';
 import { listProjects } from '@/clients/project/list';
-import { desktop } from '@/desktop/bridge';
 import { liveMachineEntries } from '@/machines/use-machine-entries';
-import { isOpenHere, openProject } from '@/project/open';
+import { showInProject } from '@/project/open';
 import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { endpointKey } from '@/state/keys';
 import { hasLocalMachine } from '@/state/local-machine';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { TransportError, fireAndForget } from '@/transport-api/transport';
-import { workspaceIsLive } from '@/workspace/connections';
 import { connectedTransport } from '@/workspace/reach';
 import { useWindow, windowWorkspace, workspaceOf } from '@/workspace/window';
 
@@ -53,24 +50,9 @@ export function useOffersNewChat(): boolean {
     return offersNewChat(newChatMachine(workspaceEndpointId), refused);
 }
 
-/*
- * The chat on screen, in the project that holds it. The window switches to that project itself, and
- * hands the chat on to the shell when the claim found the project in another window, which then comes to the front.
- */
-export async function showChatIn(endpointId: string, projectId: string, viewId: string): Promise<void> {
-    if (isOpenHere(endpointId, projectId) && workspaceIsLive()) {
-        showViewOnceThere(viewId);
-        return;
-    }
-    const outcome = await openProject(endpointId, projectId);
-    if (outcome !== 'done') {
-        return;
-    }
-    if (isOpenHere(endpointId, projectId)) {
-        showViewOnceThere(viewId);
-        return;
-    }
-    desktop()?.openWindow?.(endpointKey(endpointId, projectId), viewId);
+/* The chat on screen, in the project that holds it. */
+export function showChatIn(endpointId: string, projectId: string, viewId: string): Promise<void> {
+    return showInProject(endpointId, projectId, viewId, () => showViewOnceThere(viewId));
 }
 
 /*

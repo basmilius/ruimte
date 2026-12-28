@@ -59,7 +59,7 @@ import XCTest
         XCTAssertNil(place)
         XCTAssertEqual(
             model.problem,
-            "This machine keeps its Ruimte folder inside a git checkout, so it cannot hold chats outside a project.")
+            "This machine cannot keep chats outside a project, because Ruimte's folder is in a git repository.")
     }
 }
 

@@ -137,7 +137,7 @@ describe('DeviceManager', () => {
         const backend = bootedBackend();
         Object.assign(backend.source, { format: 'h264' });
         const manager = new DeviceManager([backend]);
-        const unsupported = new DeviceError('device-format-unsupported', 'Update Ruimte on this client to show this device');
+        const unsupported = new DeviceError('device-format-unsupported', 'Update Ruimte on this device to show it');
 
         await expect(manager.open('simctl', 'ios', 'phone-1', 'client-old')).rejects.toEqual(unsupported);
         expect(await manager.open('simctl', 'ios', 'phone-1', 'client-new', 'http', ['jpeg', 'hevc', 'h264'])).toMatchObject({ deviceId: 'phone-1' });

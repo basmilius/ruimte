@@ -345,7 +345,7 @@ describe('webRtcLink', () => {
         await turnOver();
         expect(proved).toEqual([]);
         expect(log.opened).toBe(0);
-        expect(log.closes).toEqual(['This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.']);
+        expect(log.closes).toEqual(['This machine runs an older Ruimte. Update it there, or restart it if it is already updated.']);
     });
 
     test('a refusal about the version says which side is behind', async () => {
@@ -354,7 +354,7 @@ describe('webRtcLink', () => {
         await turnOver();
         peer.channel.deliver({ type: 'direct.refused', reason: 'different versions', protocol: PROTOCOL_VERSION + 1 });
         await turnOver();
-        expect(log.closes).toEqual(['This machine runs a newer Ruimte than this app. Update this app.']);
+        expect(log.closes).toEqual(['This machine runs a newer Ruimte. Update this app.']);
     });
 
     test('closing an open link takes the peer down only after the channel closed, or after the grace', async () => {
@@ -395,7 +395,7 @@ describe('webRtcLink', () => {
         peer.channel.deliver({ type: 'direct.refused', reason: 'That is not the secret of this machine' });
         await turnOver();
         expect(log.opened).toBe(0);
-        expect(log.closes).toEqual(['The machine refused the direct connection: That is not the secret of this machine']);
+        expect(log.closes).toEqual(['The machine refused the connection: That is not the secret of this machine']);
         expect(peer.closed).toBe(true);
     });
 
@@ -403,7 +403,7 @@ describe('webRtcLink', () => {
         const { peer, log } = await negotiated();
         peer.fail();
         expect(log.closes).toHaveLength(1);
-        expect(log.closes[0]).toContain('No network path to the machine');
+        expect(log.closes[0]).toContain('Could not find a route to the machine');
     });
 
     test('a daemon that does not know the request says so, and an answer for another attempt is ignored', async () => {
@@ -415,13 +415,13 @@ describe('webRtcLink', () => {
         socket.onmessage?.({
             data: JSON.stringify({ id: 'direct-1', ok: false, error: { code: 'unknown-request', message: 'Unknown request type: direct.signal' } })
         });
-        expect(log.closes).toEqual(['The machine did not take the direct connection: Unknown request type: direct.signal']);
+        expect(log.closes).toEqual(['The machine did not accept the connection: Unknown request type: direct.signal']);
     });
 
     test('a signaling socket that closes before the channel is in is a failure; closing the link is not', async () => {
         const first = setup();
         first.socket.onclose?.();
-        expect(first.log.closes).toEqual(['Could not reach the machine to set up a direct connection']);
+        expect(first.log.closes).toEqual(['Could not reach the machine']);
 
         const second = await negotiated();
         second.link.close();
@@ -436,7 +436,7 @@ describe('webRtcLink', () => {
         expect(peer.channel.sent.some((piece) => typeof piece === 'string' && piece.includes('"server.ping"'))).toBe(true);
         expect(log.closes).toEqual([]);
         await sleep(80);
-        expect(log.closes).toEqual(['The machine stopped answering over the direct connection']);
+        expect(log.closes).toEqual(['The machine stopped answering']);
     });
 
     test('a machine that keeps talking is never taken for gone', async () => {
@@ -460,7 +460,7 @@ describe('webRtcLink', () => {
         clearInterval(packets);
         expect(log.closes).toEqual([]);
         await sleep(150);
-        expect(log.closes).toEqual(['The machine stopped answering over the direct connection']);
+        expect(log.closes).toEqual(['The machine stopped answering']);
     });
 
     test('another signaling route carries the offer and the answer, opens no socket, and is closed once the channel is in', async () => {
@@ -508,7 +508,7 @@ describe('webRtcLink', () => {
             }
         });
         await turnOver();
-        expect(refused.log.closes).toEqual(['The machine does not let this device in. Its access was revoked, or your account could not confirm it.']);
+        expect(refused.log.closes).toEqual(['The machine does not let this device in. Someone revoked its access, or your account could not confirm it.']);
         expect(forgotten).toBe(1);
 
         const failed = setup({

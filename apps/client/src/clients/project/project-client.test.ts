@@ -240,6 +240,7 @@ function setup(
         stores?: WorkspaceStores;
         window?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
         nextFrame?: (run: () => void) => () => void;
+        aux?: string;
     } = {}
 ) {
     const stores = options.stores ?? defaultWorkspaceStores;
@@ -265,7 +266,8 @@ function setup(
             forgotten.push({ endpointId: machine, nodes: sessionNodesOf(views).map((node) => `${node.kind}:${node.id}`) }),
         storage: memoryStorage(storage),
         window: options.window ?? null,
-        nextFrame: options.nextFrame ?? null
+        nextFrame: options.nextFrame ?? null,
+        aux: options.aux ?? null
     });
     if (open !== null) {
         // On the first tick, so a test can still set up what the daemon answers.
@@ -472,7 +474,7 @@ describe('ProjectClient', () => {
 
         transport.rev = 9;
         focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
-        // A rename of the project is nothing a merge takes in.
+        // The summary calls the project `p1` and the file `p`, so this is another name on both sides.
         emitChanged(transport, { ...document(10), name: 'renamed' });
         expect(state.conflict?.rev).toBe(10);
         expect(focusedCanvas().getState().order).toHaveLength(2);
@@ -659,7 +661,7 @@ describe('ProjectClient', () => {
         const editor = focusedCanvas();
         editor.getState().select(['b']);
         editor.getState().moveSelected(24, 0, true);
-        const past = editor.getState().past;
+        const steps = editor.getState().past.length;
         const camera = editor.getState().camera;
 
         emitChanged(transport, document(4, [canvasView('main', [noteNode('a', { x: 300, title: 'Moved' }), noteNode('b')])]));
@@ -668,7 +670,7 @@ describe('ProjectClient', () => {
         expect(focusedCanvas()).toBe(editor);
         expect(editor.getState().nodes.a).toMatchObject({ x: 300, title: 'Moved' });
         expect(editor.getState().nodes.b).toMatchObject({ x: 24 });
-        expect(editor.getState().past).toBe(past);
+        expect(editor.getState().past).toHaveLength(steps);
         expect(editor.getState().camera).toBe(camera);
         expect(editor.getState().selection).toEqual(['b']);
         expect(state.rev).toBe(4);
@@ -761,6 +763,43 @@ describe('ProjectClient', () => {
         expect(focusedCanvas()).toBe(editor);
         expect(state.rev).toBe(4);
         expect(state.dirty).toBe(false);
+        dispose();
+    });
+
+    test.each<{ what: string; change: (views: ProjectView[]) => Partial<ProjectDocument> }>([
+        { what: 'removed a view this screen left alone', change: (views) => ({ views: views.filter((view) => view.id !== 'notes') }) },
+        {
+            what: 'navigated a browser view',
+            change: (views) => ({ views: views.map((view) => (view.kind === 'browser' ? { ...view, url: 'https://b' } : view)) })
+        },
+        { what: 'renamed the project', change: () => ({ name: 'theirs' }) },
+        { what: 'recolored the project', change: () => ({ color: '#fff' }) },
+        { what: 'gave the project an icon', change: () => ({ icon: { kind: 'lucide', value: 'rocket' } }) }
+    ])('another writer who $what costs neither the undo history of a clean canvas nor a conflict over an unsaved one', async ({ change }) => {
+        const { transport, state, dispose } = setup();
+        const views: ProjectView[] = [canvasView('main', [noteNode('n')]), canvasView('notes'), { kind: 'browser', id: 'web', name: 'Web', url: 'https://a' }];
+        transport.projects = [{ ...summary('p1'), name: 'p' }];
+        transport.views = views;
+        await tick();
+        const editor = focusedCanvas();
+        editor.getState().addNode('note', { x: 400, y: 0 });
+        await tick(10);
+        expect(state).toMatchObject({ dirty: false, rev: 4 });
+        const saved = lastSave(transport).content.views as ProjectView[];
+
+        const theirs = { ...document(5, saved), ...change(saved) };
+        transport.rev = 5;
+        emitChanged(transport, theirs);
+        expect(focusedCanvas().getState().past).toHaveLength(1);
+        expect(state).toMatchObject({ dirty: false, rev: 5, conflict: null });
+
+        editor.getState().addNode('note', { x: 800, y: 0 });
+        transport.rev = 6;
+        emitChanged(transport, { ...document(6, saved) });
+        expect(state.conflict).toBeNull();
+        await tick(10);
+        expect(lastSave(transport)).toMatchObject({ baseRev: 6, content: { name: 'p', color: '#000' } });
+        expect(lastSave(transport).content.views.map((view) => view.id)).toEqual(['main', 'notes', 'web']);
         dispose();
     });
 
@@ -1662,6 +1701,55 @@ describe('a deleted view waiting on its undo', () => {
         dispose();
     });
 
+    test('stays undoable while an auxiliary window opens the project and deletes a view of its own', async () => {
+        const storage = new Map<string, string>();
+        const views = [canvasView('main'), canvasView('notes'), canvasView('ideas')];
+        const main = setup({ storage, open: 'p1', stores: createWorkspaceStores() });
+        main.transport.views = views;
+        await tick();
+        main.stores.document.getState().trashView('notes');
+
+        const aux = setup({ storage, open: 'p1', stores: createWorkspaceStores(), aux: 'w1' });
+        aux.transport.views = views;
+        await tick(10);
+        expect(aux.stores.document.getState().views.map((view) => view.id)).toEqual(['main', 'notes', 'ideas']);
+        expect(aux.transport.of('project.save')).toEqual([]);
+
+        aux.stores.document.getState().trashView('ideas');
+        aux.stores.document.getState().restoreView('ideas');
+        aux.dispose();
+        main.dispose();
+
+        const reopened = setup({ storage, open: 'p1', stores: createWorkspaceStores() });
+        reopened.transport.views = views;
+        await tick(10);
+        expect(lastSave(reopened.transport).content.views.map((view) => view.id)).toEqual(['main', 'ideas']);
+        reopened.dispose();
+    });
+
+    test('made in an auxiliary window that went before its save landed is finished by the window that has the project, once that window is gone', async () => {
+        const storage = new Map<string, string>();
+        const views = [canvasView('main'), canvasView('notes')];
+        const aux = setup({ storage, open: 'p1', stores: createWorkspaceStores(), aux: 'w1' });
+        aux.transport.views = views;
+        await tick();
+        aux.stores.document.getState().trashView('notes');
+        aux.dispose();
+
+        const main = setup({ storage, open: 'p1', stores: createWorkspaceStores() });
+        main.transport.views = views;
+        await tick(10);
+        main.client.finishAuxDeletions(['w1']);
+        await tick(10);
+        expect(main.transport.of('project.save')).toEqual([]);
+
+        main.client.finishAuxDeletions([]);
+        await tick(10);
+        expect(lastSave(main.transport).content.views.map((view) => view.id)).toEqual(['main']);
+        expect([...storage.keys()].filter((key) => key.startsWith('ruimte.deleted'))).toEqual([]);
+        main.dispose();
+    });
+
     test('goes for good before the project is left', async () => {
         const { transport, stores, client, dispose } = setup({ open: 'p1', stores: createWorkspaceStores() });
         transport.views = [canvasView('main'), canvasView('notes')];
@@ -1766,7 +1854,7 @@ describe('fields this version does not know', () => {
         await tick();
         focusedCanvas().getState().updateNode('other', { body: 'edited' });
         transport.rev = 12;
-        // A rename of the project is nothing a merge can take in, so this is the dialog.
+        // The summary calls the project `p1` and the file `p`, so this is another name on both sides, and the dialog.
         emitChanged(transport, { ...newerDocument(12), name: 'renamed' });
         await tick(10);
         expect(state.conflict?.rev).toBe(12);

@@ -13,6 +13,12 @@ const KIND_ICONS = {
     waiting: Hourglass
 };
 
+function shortAge(elapsed: number): string {
+    const unit = elapsed < 3_600_000 ? 60_000 : 3_600_000;
+
+    return elapsed < 60_000 ? formatAgo(0) : formatElapsedShort(Math.floor(elapsed / unit) * unit);
+}
+
 export function WaitAge({ since, quiet = false }: { since: number; quiet?: boolean }) {
     'use no memo';
     const { t } = useTranslation('shell');
@@ -28,8 +34,6 @@ export function WaitAge({ since, quiet = false }: { since: number; quiet?: boole
     const elapsed = Math.max(0, now - since);
     const long = elapsed >= LONG_WAIT_MS;
     const spoken = elapsed < 60_000 ? t('attention.underMinute', { minute: formatNumber(1) }) : formatDuration(Math.floor(elapsed / 60_000) * 60_000);
-    const unit = elapsed < 3_600_000 ? 60_000 : 3_600_000;
-    const shown = elapsed < 60_000 ? formatAgo(0) : formatElapsedShort(Math.floor(elapsed / unit) * unit);
 
     return (
         <time
@@ -37,7 +41,26 @@ export function WaitAge({ since, quiet = false }: { since: number; quiet?: boole
             className={long && !quiet ? 'whitespace-nowrap tabular-nums text-status-needs-you' : 'whitespace-nowrap tabular-nums'}
             aria-label={t(long ? 'attention.longWait' : 'attention.waitAge', { age: spoken })}
         >
-            {shown}
+            {shortAge(elapsed)}
+        </time>
+    );
+}
+
+/* How long ago something ended, stopped or was last heard of. A wait has `WaitAge`, which says so and turns loud. */
+export function ElapsedTime({ since }: { since: number }) {
+    'use no memo';
+    const now = useNow(30_000);
+    useFormatLocale();
+
+    const date = new Date(since);
+
+    if (since <= 0 || !Number.isFinite(date.getTime())) {
+        return null;
+    }
+
+    return (
+        <time dateTime={date.toISOString()} className="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-faint">
+            {shortAge(Math.max(0, now - since))}
         </time>
     );
 }

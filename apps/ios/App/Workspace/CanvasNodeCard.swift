@@ -6,7 +6,7 @@ import UIKit
 /// its chat, its screen, its paper or its page.
 struct CanvasNodeFace: Equatable {
     enum Mark: Equatable {
-        case waiting, working, done, error
+        case waiting, working, done, error, failed, paused
     }
 
     struct Line: Equatable {
@@ -42,6 +42,7 @@ struct CanvasFaceSources {
     var statuses: [String: AgentStatus] = [:]
     var needingYou = Set<String>()
     var unseen = Set<String>()
+    var stops: [String: NodeStop] = [:]
     var waits: [String: ChatWait] = [:]
     var activity: [String: ChatActivity] = [:]
     var providers: [String: String] = [:]
@@ -120,13 +121,18 @@ struct CanvasFaceSources {
         return face
     }
 
-    /// What waits on a person first, then what runs, then what ended while nobody looked.
+    /// What waits on a person first, then what runs, then why it stands still, then what ended while nobody looked.
     static func mark(_ id: String, sources: CanvasFaceSources) -> CanvasNodeFace.Mark? {
         if sources.needingYou.contains(id) { return .waiting }
         switch sources.statuses[id] {
         case .running: return .working
         case .error: return .error
-        default: return sources.unseen.contains(id) ? .done : nil
+        default: break
+        }
+        switch sources.stops[id] {
+        case .failed: return .failed
+        case .paused: return .paused
+        case nil: return sources.unseen.contains(id) ? .done : nil
         }
     }
 
@@ -304,6 +310,11 @@ struct CanvasFaceSources {
             arc.lineCapStyle = .round
             MobileStyle.statusRunningColor.setStroke()
             arc.stroke()
+        case .failed, .paused:
+            let tone = mark == .failed ? MobileTone.failed : .paused
+            drawIcon(
+                tone.symbol, in: CGRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14),
+                color: mark == .failed ? MobileStyle.statusErrorColor : MobileStyle.mutedColor)
         case .waiting, .done, .error:
             let color =
                 mark == .waiting

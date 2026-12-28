@@ -1,6 +1,7 @@
 import { matchesShortcut, isApplePlatform } from '@adecore/ui';
 import { behaviorOf, commandPlace, rawCanvasKeyHandlers, rawKeyHandlers, relayCommand, takeKey, type KeyHandler, type KeyPress } from '@/commands/behavior';
 import { keyboardOnCanvas } from '@/commands/key-context';
+import { CommandMoment } from '@/commands/moment';
 import { commandForKey } from '@/commands/registry';
 import { countCommand } from '@/commands/usage';
 import { focusedCanvas } from '@/state/canvas';
@@ -40,16 +41,34 @@ export function answerWindowKey(event: KeyboardEvent): boolean {
     return taken;
 }
 
-/* Null also for a row this window does not run, so its key goes to whatever has the focus. */
+/* Null also for a row this window does not run. */
 function workspaceCommand(event: KeyboardEvent, apple: boolean): string | null {
     const command = commandForKey('workspace', event, apple);
 
     return command !== null && commandPlace(command) === 'here' ? command : null;
 }
 
+/* Leaves the row a key binds to the window that runs it. A row nobody is offered now would only bring that window to the front. */
+function relayWorkspaceKey(event: KeyboardEvent, apple: boolean): boolean {
+    const command = commandForKey('workspace', event, apple);
+
+    if (command === null || commandPlace(command) !== 'relayed' || behaviorOf(command)?.offered?.(new CommandMoment()) === false) {
+        return false;
+    }
+
+    countCommand(command, 'shortcut');
+
+    return takeKey(pressOf(event, apple), () => relayCommand(command));
+}
+
 /* Answers a key for the workspace: the row it binds, then the keys that belong to no row. */
 export function answerWorkspaceKey(event: KeyboardEvent): void {
     const apple = isApplePlatform();
+
+    if (relayWorkspaceKey(event, apple)) {
+        return;
+    }
+
     const command = workspaceCommand(event, apple);
     const press = pressOf(event, apple);
     const behavior = command === null ? undefined : behaviorOf(command);

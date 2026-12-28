@@ -81,7 +81,7 @@ export function checkedSteps(reference: SequenceReference, steps: readonly Seque
 }
 
 interface SequenceOptions {
-    helper: ComputerHelper;
+    helper: Pick<ComputerHelper, 'ask'>;
     turn: ComputerTurn;
     reference: SequenceReference;
     steps: SequenceStep[];

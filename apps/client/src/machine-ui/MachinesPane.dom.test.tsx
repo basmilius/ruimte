@@ -72,7 +72,7 @@ describe('Settings > Machines of an app that runs no machine', () => {
 
     test('a failure of the shell itself is told in our own words', async () => {
         await setUpRefused(new Error("Error invoking remote method 'machine:choose': Error: EACCES"));
-        await until(() => everything().includes('Ruimte could not restart to run a machine here. Try again.'));
+        await until(() => everything().includes('Could not restart Ruimte. Try again.'));
         expect(everything()).not.toContain('Error invoking');
     });
 

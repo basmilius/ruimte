@@ -39,13 +39,20 @@ function reply(text: string) {
 }
 
 /* A NanoGPT chat against a fake API that answers each chat request with the next response given. */
-async function rig(responses: Array<() => Response>, options: { resume?: string; home?: string; mode?: BackendLaunch['runtimeMode'] } = {}) {
+async function rig(
+    responses: Array<() => Response>,
+    options: { resume?: string; home?: string; mode?: BackendLaunch['runtimeMode']; usage?: () => Response } = {}
+) {
     const home = options.home ?? (await newHome());
     const bodies: Array<{ model: string; messages: Array<{ role: string; content: string }> }> = [];
+    let usageReads = 0;
 
     const service = new NanoGptService(async (url, init) => {
         if (url === `${NANOGPT_URL}/usage`) {
-            return new Response('{}');
+            // The first read checks the key as it is saved.
+            const read = usageReads++;
+
+            return read > 0 && options.usage ? options.usage() : new Response('{}');
         }
 
         if (url.startsWith(`${NANOGPT_URL}/models`)) {
@@ -144,6 +151,43 @@ describe('a NanoGPT chat', () => {
 
         expect(await chat.until(isDone)).toMatchObject({ state: 'error', error: 'NanoGPT rejected the API key.' });
         expect(JSON.stringify(chat.events)).not.toContain('nano-key');
+    });
+
+    describe('a 429', () => {
+        const refused = () => new Response('', { status: 429 });
+        const RATE_LIMITED = 'NanoGPT reached a limit. Try again in a moment. You were not charged extra.';
+
+        async function endOf(usage: () => Response) {
+            const chat = await rig([refused], { usage });
+            await chat.backend.start();
+            chat.backend.sendTurn(turn);
+
+            return chat.until(isDone);
+        }
+
+        function plan(windows: Record<string, { percentUsed: number; resetAt?: number }>) {
+            return () => new Response(JSON.stringify({ active: true, state: 'active', ...windows }));
+        }
+
+        test('ends the turn on a usage limit once the plan is used up, until the last of its windows resets', async () => {
+            const end = await endOf(plan({ dailyInputTokens: { percentUsed: 1, resetAt: 5_000 }, weeklyInputTokens: { percentUsed: 1.02, resetAt: 9_000 } }));
+
+            expect(end).toMatchObject({ state: 'error', limit: { kind: 'usage', resetsAt: 9_000 } });
+        });
+
+        test('is a short rate limit while the plan has something left, also with its images used up', async () => {
+            const end = await endOf(plan({ dailyInputTokens: { percentUsed: 0.4, resetAt: 5_000 }, dailyImages: { percentUsed: 1, resetAt: 5_000 } }));
+
+            expect(end).toMatchObject({ state: 'error', error: RATE_LIMITED });
+            expect(end).not.toHaveProperty('limit');
+        });
+
+        test('is no usage limit when the plan cannot be read', async () => {
+            const end = await endOf(refused);
+
+            expect(end).toMatchObject({ state: 'error', error: RATE_LIMITED });
+            expect(end).not.toHaveProperty('limit');
+        });
     });
 
     test('keeps its conversation beside the key, and a resumed chat continues it', async () => {

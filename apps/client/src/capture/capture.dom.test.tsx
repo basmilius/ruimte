@@ -126,12 +126,12 @@ describe('the capture button in the rail', () => {
         expect(mark()!.style.width).toBe('400px');
         expect(everything()).toContain('Node note-1');
         // A note is cut from the window, so what lies over it shows; the picker says so.
-        expect(everything()).toContain('Whatever lies over this node, such as another node or a menu, shows too.');
+        expect(everything()).toContain('Anything over this node, such as a menu, is in the picture too.');
 
         capture.under = () => ({ kind: 'view', viewId: 'main' });
         await pointAt(900, 700);
         await until(() => mark()!.style.left === '48px');
-        expect(everything()).not.toContain('Whatever lies over this node');
+        expect(everything()).not.toContain('Anything over this node');
 
         await pressKey(picker()!, 'Escape');
         await until(() => picker() === null);
@@ -204,7 +204,7 @@ describe('the capture button in the rail', () => {
 
         await clickOn(buttonWithText('Save as…'));
         await until(() => everything().includes('Could not save a copy'));
-        expect(everything()).toContain('Save as only works for the last screenshot or recording.');
+        expect(everything()).toContain('Save as works only for your last screenshot or recording.');
 
         await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/person/Downloads/Other.mp4', copied: false }, null));
         await clickOn(buttonWithText('Show in Finder'));
@@ -214,7 +214,7 @@ describe('the capture button in the rail', () => {
 
     test('a recording that could not be written is kept, and Try again saves it once more', async () => {
         await recordUnsaved();
-        expect(everything()).toContain('Ruimte could not write the file.');
+        expect(everything()).toContain('Could not save the file.');
         // Said once, by the stop, not again by the controls that saw it go unsaved.
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
 
@@ -368,7 +368,7 @@ describe('a screenshot', () => {
         await until(() => buttonWithText('Take screenshot') !== null);
         await pressKey(picker()!, 'Enter');
         await until(() => everything().includes('Could not take the screenshot'));
-        expect(everything()).toContain('The window was not drawn. Bring it to the front and try again.');
+        expect(everything()).toContain('Bring the window to the front and try again.');
         expect(everything()).not.toContain('UnknownVizError');
     });
 
@@ -383,11 +383,11 @@ describe('a screenshot', () => {
         await openPicker();
         expect(buttonWithText('Take screenshot')).not.toBeNull();
         expect(buttonWithText('Start recording')).toBeNull();
-        expect(everything()).toContain('Recording needs a newer version of the desktop app.');
+        expect(everything()).toContain('Update the desktop app to record.');
 
         await pressKey(picker()!, 'Enter');
         await until(() => everything().includes('Could not take the screenshot'));
-        expect(everything()).toContain('This version of the desktop app cannot do this.');
+        expect(everything()).toContain('This desktop app is too old for this.');
     });
 });
 
@@ -400,7 +400,7 @@ describe('a shortcut', () => {
         await clickOn(menuItem('Record…'));
         await until(() => picker() !== null);
         expect(mark()!.style.width).toBe('200px');
-        expect(everything()).toContain('This node is drawn smaller than its own size');
+        expect(everything()).toContain('Zoom in or maximize this node');
 
         // The chosen node stays chosen while the mouse moves, until a person points elsewhere.
         capture.under = () => ({ kind: 'window' });
@@ -410,7 +410,7 @@ describe('a shortcut', () => {
         await clickOn(buttonWithText('Point at something else'));
         await pointAt(900, 700);
         await until(() => mark()!.style.width === '1280px');
-        expect(everything()).not.toContain('This node is drawn smaller than its own size');
+        expect(everything()).not.toContain('Zoom in or maximize this node');
     });
 
     test("a page's bar opens the picker on its node", async () => {

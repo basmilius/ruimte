@@ -12,6 +12,8 @@ final class MachineIconState {
     /// Whether the machine resolves the views and nodes a message points at with `#`, `viewReferences` in
     /// `endpoint.info`; without it a `#` reaches chats only.
     private(set) var viewReferences = false
+    /// Whether it resolves an artifact of Output a message points at with `#`, `outputReferences` in `endpoint.info`.
+    private(set) var outputReferences = false
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private var revision = 0
     @ObservationIgnored private var connected = false
@@ -55,6 +57,7 @@ final class MachineIconState {
     private func apply(_ info: EndpointInfo) {
         resumeAtReset = info.resumeAtReset ?? false
         viewReferences = info.viewReferences == true
+        outputReferences = info.outputReferences == true
         switch info.icon {
         case .missing: break
         case .null: icon = nil

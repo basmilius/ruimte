@@ -136,6 +136,7 @@ describe('readOrCreateEndpointIdentity', () => {
                     resumeAtReset: false,
                     visualReplies: true,
                     promptSuggestions: false,
+                    shareClaudeMemory: false,
                     textModel: null,
                     keepAwake: 'off',
                     keepAwakeOnBattery: false,

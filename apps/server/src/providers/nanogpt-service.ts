@@ -1,12 +1,12 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatCompletionsUsage } from '@adecore/agents/chat';
+import { ApiLimitError, type ChatCompletionsUsage } from '@adecore/agents/chat';
 import { nanoGptVendorOf } from '@adecore/agents/providers';
 import { hostUsageLine, type ProbeResult } from '@adecore/agents/usage';
-import { DEFAULT_NANOGPT_SETTINGS, NanoGptSettingsSchema, type NanoGptSettings } from '@ruimte/contracts';
+import { DEFAULT_NANOGPT_SETTINGS, NanoGptSettingsSchema, type NanoGptSettings, type UsageWindow } from '@ruimte/contracts';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
-import { readNanoGptUsage } from '../usage/nanogpt-plan.ts';
+import { NANOGPT_IMAGES_WINDOW, readNanoGptUsage } from '../usage/nanogpt-plan.ts';
 import { KeyedApiService, type ApiFetch, type CatalogContent } from './keyed-api-service.ts';
 
 // Deliberately not configurable: neither a setting nor a redirect may route a chat to pay as you go.
@@ -31,7 +31,7 @@ export function nanoHttpError(status: number): Error {
     }
 
     if (status === 429) {
-        return new Error('NanoGPT reached a limit. Wait a moment and try again. You were not charged extra.');
+        return new Error('NanoGPT reached a limit. Try again in a moment. You were not charged extra.');
     }
 
     if (status === 402 || status === 403) {
@@ -53,7 +53,7 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
                 notLoaded: 'NanoGPT is not loaded on this machine.',
                 enterKey: 'Enter a NanoGPT API key.',
                 noModels: 'NanoGPT returned no models included in the subscription.',
-                unreadableKey: 'The NanoGPT credential could not be read and counts as missing'
+                unreadableKey: 'Could not read the NanoGPT API key. Enter it again'
             }
         });
     }
@@ -118,6 +118,27 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
         return readNanoGptUsage(await (await this.get('/usage', this.apiKey)).json());
     }
 
+    /*
+     * The error of a chat's call. NanoGPT answers a short rate limit and a plan that ran out with the same 429, so only
+     * the plan itself can say which it is, and a plan that could not be read is no limit.
+     */
+    async chatError(status: number): Promise<Error> {
+        const spent = status === 429 ? await this.spentWindows() : [];
+
+        if (spent.length === 0) {
+            return nanoHttpError(status);
+        }
+
+        const resets = spent.map((window) => window.resetsAt);
+        // The chat goes on only once every window that ran out has reset.
+        const resetsAt = resets.includes(null) ? null : Math.max(...resets.filter((reset) => reset !== null));
+
+        return new ApiLimitError('NanoGPT reached the limit of your subscription. You were not charged extra.', {
+            kind: 'usage',
+            ...(resetsAt === null ? {} : { resetsAt })
+        });
+    }
+
     supportsTools(model: string): boolean {
         return this.models.find((entry) => entry.id === model)?.capabilities?.tool_calling === true;
     }
@@ -159,6 +180,19 @@ export class NanoGptService extends KeyedApiService<NanoGptSettings, NanoModel> 
 
     protected parseModelsFile(saved: unknown): NanoModel[] {
         return ModelsSchema.parse(saved).data;
+    }
+
+    /* The windows a chat spends that are used up. Images have a window of their own, which stops no chat. */
+    private async spentWindows(): Promise<UsageWindow[]> {
+        try {
+            const plan = await this.readPlan();
+
+            return 'windows' in plan ? plan.windows.filter((window) => window.id !== NANOGPT_IMAGES_WINDOW && window.used >= 1) : [];
+        } catch (e) {
+            console.warn('The NanoGPT plan could not be read after a 429:', errorText(e));
+
+            return [];
+        }
     }
 
     private async get(path: string, key: string): Promise<Response> {

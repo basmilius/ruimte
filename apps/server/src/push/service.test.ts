@@ -638,6 +638,41 @@ test('machine cards prioritize attention, bound the rows and sign session destin
     expect(verifySignature(machine.publicKey, pushMessage(push), push.signature)).toBe(false);
 });
 
+test('a machine card that ends says how many agents failed in its own round', async () => {
+    await auth.setPush(sessionId, { ...subscription, activities: true, activityScope: 'machine' });
+    const statuses = new Map<string, AgentStatus>();
+    const target = openPush({
+        activityNodes: () => [...statuses].map(([nodeId, agent]) => ({ nodeId, target: 'chat' as const, title: nodeId, status: agent }))
+    });
+    const report = (chatId: string, agent: AgentStatus, over: Partial<ChatInfo> = {}) => {
+        statuses.set(chatId, agent);
+        target.consume(chatInfo(agent, { ...over, chatId }));
+    };
+    const ended = async () => {
+        await target.settled();
+        return pushes.filter((push) => push.pushType === 'liveactivity').at(-1)!;
+    };
+
+    report('fails', 'running');
+    report('works', 'running');
+    report('fails', 'idle', { failure: { at: NOW, kind: 'error' } });
+    expect((await ended()).activity.failedCount).toBeUndefined();
+    report('works', 'idle');
+    const failed = await ended();
+    expect(failed.activity).toMatchObject({ phase: 'done', failedCount: 1 });
+    expect(verifySignature(machine.publicKey, pushMessage(failed), failed.signature)).toBe(true);
+
+    report('works', 'running');
+    report('works', 'idle');
+    const finished = await ended();
+    expect(finished.activity.phase).toBe('done');
+    expect(finished.activity.failedCount).toBeUndefined();
+
+    report('works', 'running');
+    report('works', 'idle', { failure: { at: NOW, kind: 'overload' }, limit: { kind: 'overload' } });
+    expect((await ended()).activity.failedCount).toBeUndefined();
+});
+
 test('killing the last terminal ends its machine round before another terminal starts', async () => {
     await auth.setPush(sessionId, { ...subscription, activities: true, activityScope: 'machine' });
     const harness = await makeHarness();
@@ -800,6 +835,17 @@ describe("a Monitor's turns", () => {
 
         clock.advance(1);
         expect(await finished()).toBe(1);
+    });
+
+    test("a line's turn that failed as the Monitor ended pushes the error", async () => {
+        turns += 1;
+        runningTurn('agent');
+        watching.consume(chatInfo('running', { background: [monitor] }));
+        watching.consume(chatInfo('idle', { background: [], failure: { at: NOW, kind: 'error' } }));
+        clock.advance(5_000);
+        await watching.settled();
+
+        expect(alertBodies()).toEqual(['The agent stopped with an error.']);
     });
 
     test("a turn that starts within those 5 seconds replaces the line's turn", async () => {
@@ -1292,10 +1338,32 @@ describe('a chat stopped on a usage limit', () => {
         expect(alerts().map((alert) => alert.event)).toEqual(['limit', 'limit']);
     });
 
-    test('an overload keeps the finished-turn push', async () => {
+    test('an overload keeps the finished-turn push, which says that the model is overloaded', async () => {
         stop('chat', { kind: 'overload' });
         await limited.settled();
-        expect(alerts()).toMatchObject([{ kind: 'turn', body: 'The agent stopped with an error.' }]);
+        expect(alerts()).toMatchObject([{ kind: 'turn', event: 'finished', body: 'The agent stopped because the model is overloaded.' }]);
+    });
+
+    test('an idle chat whose turn failed pushes an error, one stopped on an overload says so without one, and one on a usage limit only its limit', async () => {
+        const end = (chatId: string, ended: Partial<ChatInfo>): void => {
+            limited.consume(chatInfo('running', { chatId }));
+            limited.consume(chatInfo('idle', { chatId, ...ended }));
+        };
+
+        end('failed', { failure: { at: NOW, kind: 'error' } });
+        end('busy', { failure: { at: NOW, kind: 'overload' }, limit: { kind: 'overload' } });
+        end('limited', { failure: { at: NOW, kind: 'usage' }, limit: { kind: 'usage', resetsAt: RESET } });
+        end('stopped', {});
+        await limited.settled();
+
+        expect(alerts().map(({ nodeId, event }) => [nodeId, event])).toEqual([
+            ['failed', 'error'],
+            ['busy', 'finished'],
+            ['limited', 'limit'],
+            ['stopped', 'finished']
+        ]);
+        expect(alerts()[0]).toMatchObject({ kind: 'turn', body: 'The agent stopped with an error.' });
+        expect(alerts()[1]).toMatchObject({ kind: 'turn', body: 'The agent stopped because the model is overloaded.' });
     });
 
     test('a snoozed chat raises nothing', async () => {

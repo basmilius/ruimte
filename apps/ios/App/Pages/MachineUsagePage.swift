@@ -386,7 +386,7 @@ struct MachineUsagePage: View {
         }
         if !sections.isEmpty {
             Text(
-                "The mark shows where usage would be at an even pace. Past the mark, you use it up faster than it resets."
+                "The mark shows an even pace. Past it, you run out before the reset."
             )
             .font(.footnote).foregroundStyle(MobileStyle.muted)
             .fixedSize(horizontal: false, vertical: true)
@@ -406,7 +406,7 @@ struct MachineUsagePage: View {
         case .signedOut:
             EmptyView()
         case .notRead(let message):
-            Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
+            Text(message ?? String(localized: "No limits yet. They show up here once the machine has them."))
                 .font(.footnote).foregroundStyle(MobileStyle.muted)
         case nil:
             if let provider = section.entry {

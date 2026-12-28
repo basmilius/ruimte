@@ -1,5 +1,4 @@
 import { AGENT_WORKSPACE_DIALOGS } from '@/agents/workspace-dialogs';
-import { ATTENTION_DIALOGS } from '@/attention/dialogs';
 import { CANVAS_DIALOGS } from '@/canvas/dialogs';
 import { CAPTURE_DIALOGS } from '@/capture/dialogs';
 import { CHAT_WORKSPACE_DIALOGS } from '@/chat/workspace-dialogs';
@@ -11,6 +10,7 @@ import { FILE_DIALOGS } from '@/files/dialogs';
 import { LAUNCH_DIALOGS } from '@/launches/dialogs';
 import { MACHINE_DIALOGS } from '@/machine-ui/dialogs';
 import { NODE_DIALOGS } from '@/nodes/dialogs';
+import { ATTENTION_DIALOGS } from '@/overview/dialogs';
 import { PALETTE_WORKSPACE_DIALOGS } from '@/palette/workspace-dialogs';
 import { PROJECT_DIALOGS } from '@/project/dialogs';
 import { workspaceDialogs } from '@/registry/dialogs';

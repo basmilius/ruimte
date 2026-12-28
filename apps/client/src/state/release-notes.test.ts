@@ -70,7 +70,7 @@ describe('missingNotesNotice', () => {
         const list = LIST.slice(1);
         expect(missingNotesNotice(list, '0.0.9', true)).toBeNull();
         expect(missingNotesNotice(list, '0.0.9', false)).toEqual({
-            text: 'Notes for version 0.0.9 are not available yet',
+            text: 'No notes for version 0.0.9 yet',
             url: 'https://github.com/basmilius/ruimte/releases/tag/v0.0.9'
         });
     });
@@ -108,6 +108,6 @@ describe('loading', () => {
         expect(asked).toEqual([false, true]);
         const state = useReleaseNotes.getState();
         expect(state.open).toBe(true);
-        expect(missingNotesNotice(state.notes?.releases ?? [], state.version, state.loading)?.text).toBe('Notes for version 0.0.9 are not available yet');
+        expect(missingNotesNotice(state.notes?.releases ?? [], state.version, state.loading)?.text).toBe('No notes for version 0.0.9 yet');
     });
 });

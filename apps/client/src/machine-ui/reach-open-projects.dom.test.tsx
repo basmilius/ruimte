@@ -48,8 +48,8 @@ afterEach(async () => {
 
 describe('Settings > Agents > reaching all open projects', () => {
     test('a person turns the switch on and off, and the machine is told each time', async () => {
-        expect(document.body.textContent).toContain('Agents in one project can read your other open projects and start agents there.');
-        expect(document.body.textContent).toContain('In their own project they can search and read every chat.');
+        expect(document.body.textContent).toContain('Agents can read your other open projects and start agents there');
+        expect(document.body.textContent).toContain('search every chat in their own project.');
         expect(reachSwitch()!.getAttribute('aria-checked')).toBe('false');
 
         await clickOn(reachSwitch());

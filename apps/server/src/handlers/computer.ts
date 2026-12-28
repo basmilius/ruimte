@@ -26,11 +26,17 @@ function registerRequests(dispatcher: Dispatcher, { computer }: ComputerDeps): v
 
     dispatcher.register('computer.setEnabled', (payload) => computer.setEnabled(payload.enabled, payload.language));
 
+    dispatcher.register('computer.setAgentScreen', (payload) => computer.setAgentScreen(payload.enabled));
+
     dispatcher.register('computer.restart', () => computer.restart());
 
     dispatcher.register('computer.requestGrant', (payload) => computer.requestGrant(payload.grant));
 
-    dispatcher.register('computer.control', (payload) => computer.control(payload.action), { count: ['actions.computer'] });
+    dispatcher.register('computer.control', (payload) => computer.control(payload.action, payload.nodeId), { count: ['actions.computer'] });
+
+    dispatcher.register('computer.frame', (payload) => computer.frame(payload));
+
+    dispatcher.register('computer.icon', async (payload) => ({ image: await computer.icon(payload.app) }));
 
     dispatcher.register('computer.setLanguage', async (payload) => {
         await computer.setLanguage(payload.language);

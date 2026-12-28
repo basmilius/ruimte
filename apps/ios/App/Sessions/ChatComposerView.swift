@@ -26,6 +26,7 @@ struct ChatComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !model.composition.quote.isEmpty { quoteStrip.padding(.top, 10) }
             if !model.attachments.isEmpty || !model.composition.imports.isEmpty {
                 contextStrip.padding(.top, 10)
             }
@@ -51,13 +52,14 @@ struct ChatComposerView: View {
         }
         .onChange(of: focused) { _, value in if value { editorAccessible = true } }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { Task { await model.composition.flush() } }
+            if phase != .active { Task { await leaveScreen() } }
         }
         .onDisappear { Task { await model.composition.flush() } }
         // Again once the draft may have room, or holds no message of its own anymore.
         .task(id: LandingMoment(held: model.composition.isHeld || model.sending, files: model.attachments.count)) {
             // Another model of this chat, made and dropped on the way here, may have taken its place.
             ChatDraftInbox.register(model.composition, machineID: model.machineID, chatID: model.chatID)
+            DraftSync.of(model.machineID)?.show(model.composition)
             guard !model.sending else { return }
             await ShareLanding.shared.land(
                 in: model.composition, machineID: model.machineID, chatID: model.chatID)
@@ -148,6 +150,34 @@ struct ChatComposerView: View {
                 return model.composition.pillLooks
             }
         )
+        .disabled(model.queueBusy)
+    }
+
+    /// Another device gets the draft before iOS suspends the app. What does not make it leaves on the next link.
+    private func leaveScreen() async {
+        let lease = BackgroundTaskLease(name: "Save draft")
+        defer { lease.end() }
+        async let sent: Void? = DraftSync.of(model.machineID)?.finish()
+        await model.composition.flush()
+        await sent
+    }
+
+    private var quoteStrip: some View {
+        HStack(spacing: 4) {
+            Text(model.composition.quote)
+                .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(2)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 2) }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                model.composition.removeQuote()
+            } label: {
+                Image(lucide: "x", size: 14)
+            }
+            .buttonStyle(.mobileIcon)
+            .accessibilityLabel("Remove quote")
+        }
+        .padding(.leading, 20).padding(.trailing, 6)
         .disabled(model.queueBusy)
     }
 
@@ -400,7 +430,7 @@ struct ChatContextPicker: View {
     private var prompt: String {
         switch kind {
         case "@": String(localized: "Search files")
-        case "#": String(localized: "Search views and nodes")
+        case "#": String(localized: "Search views, nodes and Output")
         case "$": String(localized: "Search skills")
         default: String(localized: "Search commands")
         }
@@ -439,7 +469,9 @@ struct ChatSuggestionRows: View {
             let files = model.suggestions.filter { $0.section == nil }
             let shown =
                 sectioned
-                ? model.suggestions : model.suggestions.filter { $0.section != nil } + Array(files.prefix(limit))
+                ? model.suggestions
+                : model.suggestions.filter { $0.section != nil }
+                    + Array(files.filter { !$0.isOutput }.prefix(limit)) + Array(files.filter(\.isOutput).prefix(limit))
             let referables = shown.compactMap(\.referable)
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, suggestion in
                 if let section = suggestion.referable?.section {
@@ -465,9 +497,7 @@ struct ChatSuggestionRows: View {
                 } else if let group = suggestion.referable?.group,
                     index == 0 || shown[index - 1].referable?.group != group
                 {
-                    heading(
-                        group == .canvas ? String(localized: "On this canvas") : String(localized: "Views"),
-                        first: index == 0)
+                    heading(ChatReferables.heading(group), first: index == 0)
                 }
                 Button {
                     choose(suggestion)

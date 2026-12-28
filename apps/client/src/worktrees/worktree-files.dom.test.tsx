@@ -106,7 +106,7 @@ describe('a new chat in a worktree', () => {
         expect(box('data/app.sqlite')?.getAttribute('aria-checked')).toBe('false');
         expect(box('.env.shared')?.getAttribute('aria-checked')).toBe('false');
         expect(text()).toContain('Link, not copied');
-        expect(text()).toContain('gets these, also one an agent opens.');
+        expect(text()).toContain("gets these, an agent's too.");
 
         await toggle('data/app.sqlite');
         machine.answer('git.worktree-add', ({ branch }) => {
@@ -162,7 +162,7 @@ describe('a new chat in a worktree', () => {
             input.dispatchEvent(new Event('input', { bubbles: true }));
         });
 
-        await until(() => text().includes('Its files stay as they are. Nothing is copied over them.'));
+        await until(() => text().includes('The files in it stay as they are.'));
         expect(box('.env')).toBeNull();
     });
 
@@ -171,7 +171,7 @@ describe('a new chat in a worktree', () => {
         machine.answer('git.worktreeFilesCopy', () => ({ uncopied }));
         await openChatDialog();
         await clickOn(buttonWithText('Start', dialog()!));
-        await until(() => text().includes('Could not copy .env. The worktree is ready, but this file is missing. The chat has not started.'));
+        await until(() => text().includes('Could not copy .env to the worktree. The chat has not started.'));
 
         expect(text()).toContain('permission denied');
         expect(chatStarted()).toBe(false);

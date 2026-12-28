@@ -144,7 +144,7 @@ describe('the end of the walk', () => {
             'Claude Code and Codex are logged in. Turn on computer use later under Settings › Agents › Computer use.'
         );
         expect(summaryOf(tasksOf('unsupported'), facts({ computer: 'unsupported' }))).toBe(
-            'Log in to an agent CLI under Settings › Providers before your first chat.'
+            'Log in to an agent under Settings › Providers before your first chat.'
         );
     });
 });

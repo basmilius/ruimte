@@ -30,8 +30,8 @@ describe('backgroundServiceRow', () => {
 
     test('no switch in the dev app or for an AppImage, each with its reason', () => {
         const reasons = {
-            dev: 'The dev app always runs a machine of its own and stops it when it quits.',
-            appimage: 'Not available in the AppImage. Install the deb or rpm package to keep this machine running.'
+            dev: 'The dev app always stops its machine when it quits.',
+            appimage: 'Install the deb or rpm package to use this. The AppImage does not support it.'
         };
         for (const support of ['dev', 'appimage'] as const) {
             const row = backgroundServiceRow(state({ support, keepRunning: false, owner: 'app' }));
@@ -59,7 +59,7 @@ describe('backgroundServiceRow', () => {
 describe('stopRunningLines', () => {
     const home = '~/.ruimte';
     const DATA =
-        'Ruimte restarts and only connects to your machines. Your projects, chats and worktrees stay in ~/.ruimte and come back when you run a machine here again.';
+        'Ruimte restarts and then only connects to your machines. Projects, chats and worktrees stay in ~/.ruimte, for when you run a machine here again.';
 
     test('says it is checking until the machine answered', () => {
         expect(stopRunningLines(null)).toEqual(['Checking what is running…']);
@@ -84,7 +84,7 @@ describe('stopRunningLines', () => {
 
     test('a machine from the command line keeps running, and that is all the question says', () => {
         expect(stopRunningLines({ work: { agents: 2, terminals: 0 }, home, commandLine: true })).toEqual([
-            'You set up this machine from the command line, so it keeps running. Ruimte restarts without it.'
+            'This machine keeps running, because you set it up from the command line. Ruimte restarts without it.'
         ]);
     });
 });

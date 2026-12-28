@@ -281,7 +281,7 @@ import RuimtePulsar
                 throw TransportFailure.invalid(
                     frame["message"]?.stringValue
                         ?? String(
-                            localized: "The connection service is limiting this device. Try again later.",
+                            localized: "Too many attempts from this device. Try again later.",
                             bundle: .module))
             }
         }

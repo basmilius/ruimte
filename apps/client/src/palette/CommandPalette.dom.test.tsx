@@ -561,7 +561,7 @@ describe('a search the machine refuses', () => {
             () => useUi.getState().openChatSearch(),
             () => true
         );
-        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
+        await until(() => footer().includes('Could not list sessions from outside Ruimte'));
 
         await act(async () => useUi.getState().setPaletteOpen(false));
         await until(() => field() === null);
@@ -569,6 +569,6 @@ describe('a search the machine refuses', () => {
             throw new TransportError('not-open', 'Open this project first');
         });
         await act(async () => useUi.getState().openChatSearch());
-        await until(() => footer().includes('Could not list the sessions started outside Ruimte'));
+        await until(() => footer().includes('Could not list sessions from outside Ruimte'));
     });
 });

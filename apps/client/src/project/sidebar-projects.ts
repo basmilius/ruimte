@@ -118,8 +118,13 @@ export function movableKeys(projects: readonly string[], places: SeparatorPlaces
     ];
 }
 
+/* A bare line has nothing to unfold it by, so it never hides what follows. */
+function hidesProjects(separator: SidebarSeparator): boolean {
+    return separator.folded && separator.label !== '';
+}
+
 export function foldedProjects(movable: readonly string[], separators: readonly SidebarSeparator[]): Set<string> {
-    const folded = new Set(separators.filter((separator) => separator.folded && separator.label !== '').map((separator) => separatorKey(separator.id)));
+    const folded = new Set(separators.filter(hidesProjects).map((separator) => separatorKey(separator.id)));
     const hidden = new Set<string>();
     let hiding = false;
     for (const key of movable) {
@@ -130,6 +135,28 @@ export function foldedProjects(movable: readonly string[], separators: readonly 
         }
     }
     return hidden;
+}
+
+/* The order with the projects it has no place for yet: at the end, or above the folded headings that would hide them there. */
+export function withNewProjects(order: readonly string[], added: readonly string[], separators: readonly SidebarSeparator[]): string[] {
+    const byKey = new Map(separators.map((separator) => [separatorKey(separator.id), separator]));
+    let at = order.length;
+
+    for (let i = order.length - 1; i >= 0; i--) {
+        const separator = byKey.get(order[i]!);
+
+        if (separator === undefined) {
+            continue;
+        }
+
+        if (!hidesProjects(separator)) {
+            break;
+        }
+
+        at = i;
+    }
+
+    return [...order.slice(0, at), ...added, ...order.slice(at)];
 }
 
 export const useSidebarProjects = create<{

@@ -8,7 +8,7 @@ import { CommandApprovals } from '../sessions/command-approvals.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { RoutineAuthorStore, RoutineRunStore } from './routine-runs.ts';
 import { RoutineStore } from './routine-store.ts';
-import { digestOf, Routines, type AgentRunStart, type CommandResult, type RunMessage } from './routines.ts';
+import { digestOf, Routines, type AgentRunStart, type CommandResult, type RoutineLaunches, type RunMessage } from './routines.ts';
 
 const ZONE = 'Europe/Amsterdam';
 const PROJECT = 'p1';
@@ -23,6 +23,7 @@ let started: AgentRunStart[];
 let continued: Array<{ chatId: string; message: RunMessage }>;
 let chats: Map<string, Pick<ChatInfo, 'status'> & Partial<ChatInfo>>;
 let commands: Array<{ resolve: (result: CommandResult) => void }>;
+let launches: RoutineLaunches;
 let delivered: string[];
 let adapted: Array<{ chatId: string; provider: string; model: string | undefined; account: string | undefined }>;
 let adaptable: boolean;
@@ -92,7 +93,7 @@ async function build(): Promise<{ routines: Routines; store: RoutineStore; runs:
                     commands.push({ resolve });
                 })
         },
-        launches: { approved: async () => false, run: async () => ({ outcome: 'held' }) },
+        launches,
         output: {
             latest: () => null,
             byRun: () => new Map(),
@@ -142,6 +143,7 @@ beforeEach(async () => {
     continued = [];
     chats = new Map();
     commands = [];
+    launches = { approved: async () => false, run: async () => ({ outcome: 'held' }) };
     delivered = [];
     adapted = [];
     adaptable = true;
@@ -226,6 +228,20 @@ describe('the clock', () => {
         const chatId = started[0]!.chatId;
         await routines.observe(chatId, { status: 'error', usage: { turns: 0 } } as ChatInfo);
         expect(outbox.ofKind('end-run-process').map((entry) => entry.target)).toEqual([chatId]);
+    });
+
+    test('a run whose turn ended on an error failed, though its chat is idle, and the failure of an earlier run is not its own', async () => {
+        const { routines, runs } = await build();
+        await routines.save(PROJECT, 0, morning, false);
+        const { runId } = await routines.runNow(PROJECT, 'morning');
+        const chatId = started[0]!.chatId;
+        const failedAt = (at: number, turns: number) => ({ status: 'idle', usage: { turns }, failure: { at, kind: 'error' } }) as ChatInfo;
+
+        await routines.observe(chatId, failedAt(now - 1, 0));
+        expect(runs.get(runId!)?.state).toBe('starting');
+
+        await routines.observe(chatId, failedAt(now + 1, 1));
+        expect(runs.get(runId!)).toMatchObject({ state: 'failed', error: 'The agent stopped with an error' });
     });
 
     test('a due run is skipped, never queued, while the previous one still waits on a person', async () => {
@@ -538,6 +554,31 @@ describe('the clock', () => {
         await ended;
         expect(delivered).toEqual([result.runId!]);
         expect(runs.get(result.runId!)?.state).toBe('failed');
+    });
+
+    test('Run now says that nothing started when the launch waits on approval or its port is taken, and tells the clients', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, { id: 'dev', kind: 'launch', title: 'Dev', launchId: 'dev', schedule: morning.schedule, outputKey: 'dev' }, false);
+        let changes = 0;
+        heardChange = () => {
+            changes += 1;
+        };
+
+        expect(await routines.runNow(PROJECT, 'dev')).toEqual({ outcome: 'held' });
+
+        launches = { approved: async () => true, run: async () => ({ outcome: 'busy' }) };
+        expect(await (await build()).routines.runNow(PROJECT, 'dev')).toEqual({ outcome: 'busy' });
+        expect(changes).toBe(2);
+    });
+
+    test('Run now of a routine that continues its chat is busy while somebody is in that chat', async () => {
+        const { routines } = await build();
+        await routines.save(PROJECT, 0, { ...morning, perRun: 'continue' }, false);
+        await routines.runNow(PROJECT, 'morning');
+        const { chatId } = started[0]!;
+        await routines.startFailed(chatId, 'gone');
+
+        expect(await routines.runNow(PROJECT, 'morning')).toEqual({ outcome: 'busy' });
     });
 
     test('a due run whose files cannot be read stays owed, and runs once they can', async () => {

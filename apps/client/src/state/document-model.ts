@@ -12,7 +12,7 @@ import {
     type StandaloneNode
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { collapseTabHosts, focusedViewId, locateView, viewIdsIn } from '@/layout/split';
+import { cellAt, collapseTabHosts, dropAsTab, dropView, focusedViewId, locateView, viewIdsIn, type CellAt, type SplitZone } from '@/layout/split';
 import type { CanvasState } from '@/state/canvas';
 import type { DiagramState } from '@/state/diagram';
 import type { DocumentState } from '@/state/document';
@@ -187,6 +187,25 @@ export function canStandInCell(state: Pick<DocumentState, 'views' | 'layout'>, i
     const standing = state.layout !== null && locateView(state.layout, id) !== null;
     // A view that stands here may move within this grid, whatever the list of windows says at this moment.
     return view === null ? standing : isOpenableView(view) && (standing || !isElsewhere(id));
+}
+
+let heldInCell: (viewId: string) => boolean = () => false;
+
+/* Handed in by `state/files.ts`, which knows the pins and the edits and stands above the document. */
+export function provideHeldInCell(check: (viewId: string) => boolean): void {
+    heldInCell = check;
+}
+
+/* Whether another view may not take the place of this one: a pinned loose tab, or edits that would go with it. */
+export function isHeldInCell(viewId: string | null): boolean {
+    return viewId !== null && heldInCell(viewId);
+}
+
+/* A view into a cell's zone. One that would take the place of a held view becomes a tab beside it. */
+export function dropBesideHeld(layout: SplitLayout, viewId: string, at: CellAt, zone: SplitZone): SplitLayout {
+    const target = cellAt(layout, at);
+    const replaces = zone === 'center' && target !== null && locateView(layout, viewId) === null;
+    return replaces && isHeldInCell(target.viewId) ? dropAsTab(layout, viewId, at, null) : dropView(layout, viewId, at, zone);
 }
 
 /* The view of the project with this id; a loose view is none, since the document does not hold it. */

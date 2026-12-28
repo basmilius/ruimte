@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { machineMode } from '@/desktop/bridge';
+import { useMachineWait } from '@/machines/machine-wait';
 import { LOCAL_ENDPOINT_ID, type Endpoint } from '@/state/endpoints';
 import { useTunnels } from '@/tunnels/use-tunnels';
 
@@ -12,15 +13,8 @@ export function useMachineTunnels(endpoint: Endpoint, elsewhere: string) {
     const manages = endpoint.id === LOCAL_ENDPOINT_ID && machineMode() === 'local';
     const tunnels = useTunnels(endpoint.id, manages);
     const { state } = tunnels;
-    const waiting = !tunnels.open
-        ? t('machine.notAnswering')
-        : !tunnels.answers
-          ? t('tunnels.update')
-          : state === null
-            ? t('tunnels.loading')
-            : !manages
-              ? elsewhere
-              : null;
+    const wait = useMachineWait(endpoint.id);
+    const waiting = wait ?? (!tunnels.answers ? t('tunnels.update') : state === null ? t('tunnels.loading') : !manages ? elsewhere : null);
 
-    return { tunnels, manages, waiting, loading: tunnels.open && tunnels.answers && state === null };
+    return { tunnels, manages, waiting, loading: wait === null && tunnels.answers && state === null };
 }

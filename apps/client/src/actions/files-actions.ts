@@ -183,7 +183,7 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
         'file.preview': ({ path, line, column, endLine, endpointId }, { actor }) => {
             const owner = machine.endpointId();
             if (endpointId !== undefined && endpointId !== owner) {
-                throw new ActionRefusal('wrong-machine', 'Open this file in the workspace of the machine that owns it.');
+                throw new ActionRefusal('wrong-machine', 'This file is on another machine. Open it in a project there.');
             }
             const absolute = resolvedPath(machine, path, actor.kind);
             const opened = !machine.isOpen(absolute);

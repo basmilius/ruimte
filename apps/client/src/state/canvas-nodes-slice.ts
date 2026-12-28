@@ -2,6 +2,7 @@ import { DEFAULT_TITLES, emptyCanvasGroupIds, groupFrame, isUnknownNode, nodeCol
 import { centerWorld, containsPoint, snapToGrid } from '@/canvas-model/math';
 import { arrangedPlacement, arrangeGroupMembers } from '@/state/arrange-group';
 import type { CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import {
     anchorOf,
     carriedByGroups,
@@ -56,15 +57,17 @@ export function createCanvasNodesSlice(
                 if (!node || isUnknownNode(node) || (node.title === title && (node.titleSource ?? null) === source)) {
                     return {};
                 }
-                return { nodes: { ...s.nodes, [id]: { ...node, title, titleSource: source ?? undefined } } };
+                return withoutStep(s, { nodes: { ...s.nodes, [id]: { ...node, title, titleSource: source ?? undefined } } });
             });
         },
         updateNode(id, patch, undoable = false) {
-            set((s) =>
-                s.nodes[id] && !isUnknownNode(s.nodes[id])
-                    ? { nodes: { ...s.nodes, [id]: { ...s.nodes[id], ...patch } }, ...(undoable ? remember(s) : {}) }
-                    : {}
-            );
+            set((s) => {
+                if (!s.nodes[id] || isUnknownNode(s.nodes[id])) {
+                    return {};
+                }
+                const nodes = { ...s.nodes, [id]: { ...s.nodes[id], ...patch } };
+                return undoable ? { nodes, ...remember(s) } : withoutStep(s, { nodes });
+            });
         },
         duplicateNode(id) {
             const source = get().nodes[id];
@@ -301,7 +304,9 @@ export function createCanvasNodesSlice(
             set({ nodes, hidden, selection: s.selection.filter((selected) => !hidden.has(selected)), ...remember(s) });
         },
         setGroupWorktree(id, worktree) {
-            set((s) => (s.nodes[id]?.kind === 'group' ? { nodes: { ...s.nodes, [id]: { ...s.nodes[id], worktree: worktree ?? undefined } } } : {}));
+            set((s) =>
+                s.nodes[id]?.kind === 'group' ? withoutStep(s, { nodes: { ...s.nodes, [id]: { ...s.nodes[id], worktree: worktree ?? undefined } } }) : {}
+            );
         }
     };
 }

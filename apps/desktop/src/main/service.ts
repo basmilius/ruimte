@@ -71,7 +71,7 @@ async function askRestartUnproven(): Promise<boolean> {
         defaultId: 1,
         cancelId: 1,
         message: 'Ruimte was updated. Restart the machine to keep working.',
-        detail: 'Restarting ends the terminals and agents running on it. If you quit instead, the machine restarts by itself once nothing runs on it.'
+        detail: 'Restarting ends its terminals and agents. If you quit instead, it restarts by itself once nothing runs on it.'
     });
     return response === 0;
 }

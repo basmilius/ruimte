@@ -72,7 +72,7 @@ describe('an agent whose merge would run hooks of the repository', () => {
         expect(text()).toContain('/work/repo/.git/hooks/post-merge');
         expect(text()).toContain('Set in git config, runs on pre-commit, post-merge');
         expect(text()).toContain('npx lint --fix');
-        expect(text()).toContain('Hooks run as you, with access to everything you can reach on this machine.');
+        expect(text()).toContain('Hooks can do anything on this machine that you can.');
         expect(machine.requests('git.mergeProposalConfirm')).toHaveLength(0);
     });
 
@@ -130,10 +130,10 @@ describe('an agent whose merge would run hooks of the repository', () => {
 
     test('a stale card says a hook changed and only declines', async () => {
         await show([{ ...MERGE, strategy: 'squash', stale: true }]);
-        await until(() => text().includes('A hook changed since the agent asked.'));
+        await until(() => text().includes('A hook changed after the agent asked.'));
 
         expect(text()).toContain('Squash lexer into main');
-        expect(text()).not.toContain('Hooks run as you');
+        expect(text()).not.toContain('Hooks can do anything');
         expect(buttonWithText('Merge', page.host)!.disabled).toBe(true);
         expect(buttonWithText('Decline', page.host)!.disabled).toBe(false);
     });

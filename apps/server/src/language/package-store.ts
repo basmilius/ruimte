@@ -108,7 +108,7 @@ export class PackageStore {
                 await this.building.run(setId, () => this.build(setId, dependencies, entries, log));
 
                 if (!(await this.isWhole(setId, entries))) {
-                    throw new Error(`The package set ${setId} does not hold every package this server needs`);
+                    throw new Error(`The install is not complete. Try again`);
                 }
             }
 

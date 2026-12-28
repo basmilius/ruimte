@@ -20,14 +20,17 @@ import {
 import { closePlanPanel, drawnPlanWidth, pickPlan, PLAN_MIN_WIDTH } from '@/plan/plan-panel-watch';
 import { resultsText, type PlanFilter } from '@/plan/plan-view';
 import { PlanList } from '@/plan/PlanList';
-import { useChatPlans } from '@/plan/plans';
+import { useChatPlans, usePlans } from '@/plan/plans';
 import { useEndpointId } from '@/state/current-endpoint';
 import { forkOriginIn } from '@/state/fork-origin';
+import { endpointKey, useEndpointOfNode } from '@/state/keys';
+import { useMachineOfNodeId } from '@/state/node-endpoint';
 import { useShownPanel, useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
 import { usePanelGap } from '@/surface/panel-layout';
 import { useInstantWidth } from '@/surface/useInstantWidth';
 import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
+import { NodeMachineScope } from '@/workspace/node-machine';
 
 /* Only the ids; the words a person reads are `planPanel.filters.<id>`, read inside the menu. */
 const FILTERS: readonly PlanFilter[] = ['all', 'open', 'issues'];
@@ -47,13 +50,14 @@ export function PlanPanel() {
     const open = useUi((s) => s.planOpen);
     const rightOfIt = useShownPanel().open;
     const stored = useUi((s) => s.planWidth);
-    const endpointId = useEndpointId();
-    const plans = useChatPlans(anchor?.chatId ?? '');
-    const found = plans.find((entry) => entry.id === anchor?.planId) ?? null;
+    const anchoredChatId = anchor?.chatId ?? '';
+    const machine = useMachineOfNodeId(anchoredChatId);
+    const endpointId = useEndpointOfNode({ machine }, useEndpointId());
+    const found = usePlans((s) => s.byChat[endpointKey(endpointId, anchoredChatId)]?.find((entry) => entry.id === anchor?.planId) ?? null);
     /* The plan it showed last, so a panel closing because its plan went away still has something to slide out with. */
-    const [shown, setShown] = useState<{ chatId: string; plan: Plan } | null>(null);
+    const [shown, setShown] = useState<{ chatId: string; machine: string | undefined; plan: Plan } | null>(null);
     if (anchor !== null && found !== null && (shown?.plan !== found || shown.chatId !== anchor.chatId)) {
-        setShown({ chatId: anchor.chatId, plan: found });
+        setShown({ chatId: anchor.chatId, machine, plan: found });
     }
     const ref = useRef<HTMLElement>(null);
     const bounds = {
@@ -82,26 +86,22 @@ export function PlanPanel() {
             onWidthChange={(next) => useUi.getState().setPlanWidth(next)}
         >
             {shown !== null && (
-                <>
-                    <PlanHeader
-                        endpointId={endpointId}
-                        chatId={shown.chatId}
-                        plans={plans}
-                        plan={shown.plan}
-                        inset={open && !rightOfIt && hasOverlayControls()}
-                    />
+                <NodeMachineScope machine={shown.machine}>
+                    <PlanHeader chatId={shown.chatId} plan={shown.plan} inset={open && !rightOfIt && hasOverlayControls()} />
                     {/* The header stays, so the panel can still be closed when a plan fails to draw. */}
                     <ErrorBoundary label={t('planPanel.failed')} resetKeys={[shown.plan.id]} className="min-h-0 grow">
-                        <PlanList key={shown.plan.id} endpointId={endpointId} chatId={shown.chatId} plan={shown.plan} />
+                        <PlanList key={shown.plan.id} chatId={shown.chatId} plan={shown.plan} />
                     </ErrorBoundary>
-                </>
+                </NodeMachineScope>
             )}
         </SlidingColumn>
     );
 }
 
-function PlanHeader({ endpointId, chatId, plans, plan, inset }: { endpointId: string; chatId: string; plans: readonly Plan[]; plan: Plan; inset: boolean }) {
+function PlanHeader({ chatId, plan, inset }: { chatId: string; plan: Plan; inset: boolean }) {
     const { t } = useTranslation('shell');
+    const endpointId = useEndpointId();
+    const plans = useChatPlans(chatId);
     const title = useViewNodes((views, nodesOf) => forkOriginIn(views, nodesOf, chatId)?.title ?? null);
     const index = plans.findIndex((entry) => entry.id === plan.id);
     const results = resultsText(plan);

@@ -273,7 +273,7 @@ function connect(endpoint: Endpoint, onLoad: (connection: Connection, summary: P
         drawings: stores.drawings,
         diagrams: stores.diagrams,
         beforeLeave: async (): Promise<void> => {
-            await Promise.all([drawings.flush(), diagrams.flush()]);
+            await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
         },
         forgetSessions: forgetProjectSessions,
         afterResume: async (): Promise<void> => {

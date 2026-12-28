@@ -55,7 +55,7 @@ export class DiagramStore extends ProjectViewFileStore<DiagramDocument, DiagramC
                 throw new DiagramError('diagram-invalid', `The file of ${viewId} is not a diagram Ruimte will write over: ${outcome.message}`);
             }
             if (outcome.kind === 'too-new') {
-                throw new DiagramError('diagram-invalid', tooNewMessage('diagram', outcome.version, DIAGRAM_VERSION));
+                throw new DiagramError('diagram-invalid', tooNewMessage('diagram'));
             }
             const document = DIAGRAM_FILES.documentOf(content, (outcome.kind === 'ok' ? outcome.document.rev : 0) + 1);
             const text = await writeDiagram(path, document);

@@ -6,19 +6,19 @@
         "couldNotOpen": "Could not open that",
         "projectNotSaved": "Could not save the project",
         "reopenFailed": "Could not reopen the project",
-        "idsTaken": "This canvas is already open from another checkout. Close that project first, or both share terminals and chats.",
+        "idsTaken": "Another copy of this project is already open. Close it first, or both share terminals and chats.",
         "noCheckout": "This node does not work in a git checkout.",
         "noCanvas": "There is no canvas to put the node on.",
-        "transferChanged": "The transfer changed while it was being sent. Try again.",
-        "transferLost": "The other machine lost part of the transfer. Try again."
+        "transferChanged": "The files changed while they were being sent. Try again.",
+        "transferLost": "The other machine did not receive everything. Try again."
     },
     "close": {
-        "idle": "Nothing is running. It moves to Recent as you left it.",
-        "unknown": "The machine did not say what is running. Closing ends every running session: terminals lose scrollback and agents stop.",
-        "ending_one": "Closing ends its running session. Terminals lose scrollback and agents stop.",
-        "ending_other": "Closing ends its {{count}} running sessions. Terminals lose scrollback and agents stop.",
-        "held_one": "This project is still open on another device, so nothing stops. It moves to Recent here only.",
-        "held_other": "This project is still open on {{count}} other devices, so nothing stops. It moves to Recent here only."
+        "idle": "Nothing is running. You find it again under Recent.",
+        "unknown": "Could not check what is running. Closing stops every agent and terminal, and clears the terminal output.",
+        "ending_one": "Closing stops the session that is still running, and clears the terminal output.",
+        "ending_other": "Closing stops the {{count}} sessions that are still running, and clears the terminal output.",
+        "held_one": "Still open on another device, so nothing stops. It closes only here.",
+        "held_other": "Still open on {{count}} other devices, so nothing stops. It closes only here."
     },
     "showView": {
         "someone": "An agent",
@@ -36,7 +36,7 @@
     },
     "askOpen": {
         "title": "Open folder as project?",
-        "asked": "{{agent}} asks to open {{folder}} as a project. It opens in this window."
+        "asked": "{{agent}} wants to open {{folder}} as a project in this window."
     },
     "diagram": {
         "draft": "Fill the empty diagram \"{{name}}\" with `view_diagram {{viewId}}`. It should show "
@@ -73,8 +73,8 @@
         "ownFilesList_one": "{{count}} file: {{names}}",
         "ownFilesList_other": "{{count}} files: {{names}}",
         "conflict": "{{name}} is already in {{project}}. Leave the files in Chats, or rename it there first.",
-        "references_one": "A chat in Chats refers to this one with @ and loses access after the move.",
-        "references_other": "{{count}} chats in Chats refer to this one with @ and lose access after the move.",
+        "references_one": "Another chat in Chats refers to this one with @. It can no longer read it after the move.",
+        "references_other": "{{count}} chats in Chats refer to this one with @. They can no longer read it after the move.",
         "make": "Make project",
         "making": "Making project…",
         "move": "Move",
@@ -84,11 +84,11 @@
         "infoFailed": "The machine could not say where this chat worked",
         "refusal": {
             "not-in-chats": "Only a chat in Chats can move to a project.",
-            "working": "This chat is still working. Stop it or let it finish first.",
+            "working": "This chat is still working. Stop it, or wait until it is done.",
             "agents": "A chat with agents cannot move to a project yet.",
             "tasks": "A chat with tasks cannot move to a project yet.",
-            "owedAt": "This chat resumes by itself at {{time}}. Write in it or turn off resuming first.",
-            "owed": "The machine still has work queued for this chat. Try again once it is done.",
+            "owedAt": "This chat continues by itself at {{time}}. Send a message or turn that off first.",
+            "owed": "This chat still has work waiting. Try again once it is done.",
             "messages": "Messages from other chats wait for its next turn. Move it after that."
         }
     }
