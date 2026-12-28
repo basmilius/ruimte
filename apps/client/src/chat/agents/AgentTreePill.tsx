@@ -46,7 +46,7 @@ export function AgentTreePill({ chatId, items }: SubagentSlotProps) {
                 className="pointer-events-auto inline-flex h-7.5 max-w-full min-w-0 items-center gap-1.5 rounded-full px-3 text-xs text-text-muted tabular-nums hover:text-text"
             >
                 <AgentStateMark state={summary} wait={everyAgent(agents).find(({ state }) => state === summary)?.wait ?? null} />
-                {label}
+                <span className="truncate">{label}</span>
             </Surface>
             <Popover.Popup side="top" className="w-80" style={column ? { maxWidth: column } : undefined} aria-label={t('shell:agentTree.title')}>
                 <ErrorBoundary label={t('shell:agentTree.failedToDraw')} resetKeys={[column === null]}>
