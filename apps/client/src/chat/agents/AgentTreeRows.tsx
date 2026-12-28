@@ -315,7 +315,7 @@ function AgentLine({
                     <Icon icon={ChevronRight} size={14} className={clsx(open && 'rotate-90')} />
                 </button>
             )}
-            <StopAgent agent={agent} title={title} />
+            <StopAgent agent={agent} title={title} onClose={onClose} />
         </div>
     );
 }
@@ -367,7 +367,7 @@ function useOpenAgent(agent: TreeAgent, chatId: string, listed: boolean): (() =>
     return task?.result == null ? null : () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
 }
 
-function StopAgent({ agent, title }: { agent: TreeAgent; title: string }) {
+function StopAgent({ agent, title, onClose }: { agent: TreeAgent; title: string; onClose: () => void }) {
     const { t } = useTranslation('shell');
     const host = useChatHost();
     const { stopSubagent } = useChatActions();
@@ -387,6 +387,8 @@ function StopAgent({ agent, title }: { agent: TreeAgent; title: string }) {
 
     const run = (): void => {
         if (stop === 'task' && call.childId !== undefined) {
+            // A popup lies over every dialog, so the open list would cover the question.
+            onClose();
             host.confirm.stopTask(openerMachine, call.childId, title, send);
 
             return;

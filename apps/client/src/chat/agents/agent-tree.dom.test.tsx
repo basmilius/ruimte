@@ -155,6 +155,15 @@ describe('the sub-agents of a chat', () => {
         expect(row('Map the syncing')).toBeUndefined();
     });
 
+    test('one the CLI ran itself that was stopped does not read as failed', async () => {
+        const look = { id: 'a', toolUseId: 'look', title: 'Look around', status: 'failed', stopped: true } as const;
+        await open({ infos: [chatInfoOf(LEAD.id), { ...WORKING, subagents: [look] }, chatInfoOf('checker')] });
+        await openList();
+        await clickOn(named('Sub-agents of Write the queue')!);
+
+        expect(row('Look around')!.textContent).toBe('Look around, canceled');
+    });
+
     test('a branch with an agent that waits on a person opens by itself, and shows the wait on its parent once folded', async () => {
         await open({ infos: [chatInfoOf(LEAD.id), WORKING, chatInfoOf('checker', { status: 'needs-you', requests: [APPROVAL] })] });
         await until(() => pill()?.textContent === '1 of 3 sub-agents done, 1 needs you');
@@ -188,7 +197,7 @@ describe('the sub-agents of a chat', () => {
         await open();
         await openList();
         await clickOn(named('Stop Write the queue')!);
-        await until(() => confirmStop() !== undefined);
+        await until(() => confirmStop() !== undefined && list() === null);
         expect(machine.requests('chat.stopSubagent')).toEqual([]);
 
         await clickOn(confirmStop()!);

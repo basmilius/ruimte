@@ -19,7 +19,7 @@ export interface TreeStores {
 export type TreeAgentState = 'running' | 'delegating' | 'waiting' | 'paused' | 'done' | 'failed' | 'cancelled';
 
 /* What a row in the thread and the short form a machine sends of it both say of an agent. */
-type AgentCall = Pick<ChatSubagentItem, 'toolUseId' | 'status' | 'origin' | 'childId' | 'native'>;
+type AgentCall = Pick<ChatSubagentItem, 'toolUseId' | 'status' | 'stopped' | 'origin' | 'childId' | 'native'>;
 
 export interface TreeAgent {
     /* The node of an agent with a chat or terminal of its own, or the call of one the CLI runs itself. */
