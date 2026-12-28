@@ -15256,17 +15256,6 @@
         }
       }
     },
-    "Design & media" : {
-      "comment" : "Group of icons",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ontwerp & media"
-          }
-        }
-      }
-    },
     "Detached" : {
       "comment" : "Git, a checkout that is on no branch",
       "localizations" : {
@@ -18163,17 +18152,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licenties"
-          }
-        }
-      }
-    },
-    "Life & world" : {
-      "comment" : "Group of icons",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leven & wereld"
           }
         }
       }
@@ -33108,6 +33086,28 @@
         }
       }
     },
+    "Audio & video" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beeld & geluid"
+          }
+        }
+      }
+    },
+    "Business & money" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaken & geld"
+          }
+        }
+      }
+    },
     "Choosing %@" : {
       "localizations" : {
         "nl" : {
@@ -33378,6 +33378,17 @@
         }
       }
     },
+    "Design & color" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ontwerp & kleur"
+          }
+        }
+      }
+    },
     "Dragged" : {
       "localizations" : {
         "nl" : {
@@ -33478,6 +33489,50 @@
         }
       }
     },
+    "Food & drink" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eten & drinken"
+          }
+        }
+      }
+    },
+    "Games & parties" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spel & feest"
+          }
+        }
+      }
+    },
+    "Health" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gezondheid"
+          }
+        }
+      }
+    },
+    "Home & living" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wonen"
+          }
+        }
+      }
+    },
     "In Ruimte an agent can do anything you can, at your own risk." : {
       "localizations" : {
         "nl" : {
@@ -33534,6 +33589,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bekijkt de apps"
+          }
+        }
+      }
+    },
+    "Nature & weather" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natuur & weer"
           }
         }
       }
@@ -33864,6 +33930,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit werkt alleen met de app op de voorgrond"
+          }
+        }
+      }
+    },
+    "Travel" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reizen"
           }
         }
       }
