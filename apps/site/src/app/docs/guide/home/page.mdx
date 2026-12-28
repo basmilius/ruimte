@@ -1,0 +1,62 @@
+import { HomeWindow } from '@/components/docs/guide/HomeWindow.tsx';
+import { Shortcut } from '@/components/docs/Shortcut.tsx';
+
+export const metadata = { title: 'Home' };
+
+# Home
+
+<p className="lead">Home shows what your agents are doing on all your machines, next to a page an agent writes for this device.</p>
+
+<HomeWindow />
+
+Ruimte shows Home when no project is open. From a project, press <Shortcut keys="Mod+Alt+O" /> or choose **Home** in the project menu. The project stays open and its agents keep working. On an iPhone, Home is the first tab. On an iPad, it is at the top of the sidebar.
+
+Home has three columns. If your window or screen has no room for all three, swipe sideways or click the bars at the top. The first bar counts what needs you, whichever column you are on.
+
+## Your agents
+
+Ruimte fills the first column itself.
+
+| Section | What it shows |
+| --- | --- |
+| Needs you | The questions and approvals of your agents, one card at a time. Answer a chat on the card. A terminal agent you answer in its terminal. |
+| Working | Agents in the middle of a turn |
+| Stopped | Agents that failed, paused on a limit or went silent |
+| Finished | Agents that finished while you were away |
+| Recent projects | The projects you opened last |
+
+It covers every open project on every connected machine. The icon in front of an agent is that of its project. Click an agent to go to it. Below the projects you can open a folder, start a chat or connect a machine. Click the title of a section to fold it. **Needs you** does not fold.
+
+## Ask for a page
+
+The other two columns are empty until you ask for something. Type it in the prompt box at the bottom, or click one of the examples on the empty page:
+
+- "Show the open pull requests of my projects and which ones fail"
+- "Add a card with my plan for this afternoon"
+- "Take the card about the release off"
+
+The agent writes cards with figures, lists, plans or live data, such as your open pull requests, CI runs, agents, routines and plan limits. Live data refreshes while you look at it. A card can also offer choices. Click one to send it as your next message.
+
+You can fold a card. To change, move or remove one, ask.
+
+You can ask an ordinary question in the prompt box too. The answer appears above it. For everything you asked before, click the machine's name in the box and choose **Show conversation**. On an iPhone or iPad, tap the three dots and choose **Whole conversation**.
+
+<Note>Cards can show live data from every open project on the machine that keeps your Home. For the agent to read those projects itself, turn on **Agents may reach all open projects** under Settings, Agents.</Note>
+
+## A page for each device
+
+Each device has its own page, so your phone can show less than your computer. A request changes the page of the device you ask from. Name other devices to change those as well: "Put this on my Home on the desktop and the iPhone".
+
+To use the page of another device:
+
+1. Click the machine's name in the prompt box. On an iPhone or iPad, tap the three dots.
+2. Under **Use the Home of**, pick the device.
+3. Confirm that it replaces the page you have now. An empty page is replaced at once.
+
+You get a copy. After that, each device changes its own page again.
+
+One of your machines keeps your Home, and your page cannot change while that machine is off. The prompt box shows its name. If you have several machines, pick the same one on every device, or the devices do not find each other's pages.
+
+## A new page every morning
+
+Ask for it in the prompt box: "Every weekday at 8, show what my agents finished overnight and what still needs me". The agent proposes a [routine](/docs/guide/routines). Once you approve it, the routine writes the page at that time. The line above the page names the routine and says when it last wrote.
