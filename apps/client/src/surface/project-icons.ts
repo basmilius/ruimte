@@ -1088,7 +1088,7 @@ export const PROJECT_ICON_KEYWORDS: Partial<Record<ProjectIconName, readonly str
     syringe: ['vaccine'],
     hospital: ['clinic', 'care'],
     baby: ['child', 'parenting'],
-    'person-arms-spread': ['body', 'person'],
+    'person-arms-spread': ['body', 'standing'],
     footprints: ['steps', 'walking', 'hiking'],
     utensils: ['restaurant', 'dinner'],
     'chef-hat': ['cooking', 'recipes'],

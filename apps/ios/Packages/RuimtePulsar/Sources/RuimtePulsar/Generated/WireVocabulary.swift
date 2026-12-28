@@ -256,7 +256,7 @@ public enum WireVocabulary {
         "syringe": ["vaccine"],
         "hospital": ["clinic", "care"],
         "baby": ["child", "parenting"],
-        "person-arms-spread": ["body", "person"],
+        "person-arms-spread": ["body", "standing"],
         "footprints": ["steps", "walking", "hiking"],
         "utensils": ["restaurant", "dinner"],
         "chef-hat": ["cooking", "recipes"],
