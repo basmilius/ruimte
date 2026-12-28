@@ -2,18 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { stageBox } from './stage-layout';
 import { followFrame } from './use-computer-frame';
 
-const WINDOW = { width: 1800, height: 1200, scale: 2, cursor: { x: 0.5, y: 0.5, state: 'click' } };
+const WINDOW = { width: 1800, height: 1200, scale: 2 };
 
 describe('where the window of an agent goes in its card', () => {
     test('is whole and in the middle, and never larger than on the Mac', () => {
-        expect(stageBox({ width: 524, height: 320 }, WINDOW, false)).toEqual({ left: 40, top: 12, width: 444, height: 296 });
-        expect(stageBox({ width: 524, height: 320 }, { ...WINDOW, width: 400, height: 200 }, false)).toEqual({ left: 162, top: 110, width: 200, height: 100 });
-    });
-
-    test('is the part around the cursor in a close-up, without going past the edges of the window', () => {
-        const room = { width: 330, height: 208 };
-        expect(stageBox(room, WINDOW, true)).toEqual({ left: -217, top: -151, width: 765, height: 510 });
-        expect(stageBox(room, { ...WINDOW, cursor: { x: 1, y: 0, state: 'click' } }, true)).toMatchObject({ left: -435, top: 0 });
+        expect(stageBox({ width: 524, height: 320 }, WINDOW, 12)).toEqual({ left: 40, top: 12, width: 444, height: 296 });
+        expect(stageBox({ width: 524, height: 320 }, { ...WINDOW, width: 400, height: 200 }, 12)).toEqual({ left: 162, top: 110, width: 200, height: 100 });
     });
 });
 

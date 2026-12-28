@@ -29,7 +29,7 @@ export function SavedPreview({ endpointId, entry, preview }: { endpointId: strin
     const reference = refOf(entry, preview.file);
     const file = entry.version.files[preview.file]!;
     return (
-        <ErrorBoundary label={t('view.failed')} resetKeys={[entry.version.versionId]} compact className="mt-1 mb-2">
+        <ErrorBoundary label={t('view.failed')} resetKeys={[entry.version.versionId]} compact>
             <FileToolbarSlotProvider value={OWN_BAR}>
                 <FileActionsContext.Provider value={null}>
                     {(preview.view === 'markdown' || preview.view === 'code') && (
@@ -117,7 +117,7 @@ function TextPreview({
                 ref={measure}
                 aria-label={entry.artifact.title}
                 role="group"
-                className={`w-full rounded-lg border border-border bg-clip-padding text-sm select-text ${markdown ? 'px-4 py-3' : 'py-1'} ${open ? '' : 'max-h-80 overflow-hidden'} ${long && !open ? FOLD : ''}`}
+                className={`w-full text-sm select-text ${markdown ? '' : 'rounded-lg bg-surface-sunken py-1'} ${open ? '' : 'max-h-80 overflow-hidden'} ${long && !open ? FOLD : ''}`}
             >
                 {body}
             </div>
@@ -134,7 +134,7 @@ function PdfPreviewInline({ endpointId, entry, reference, file }: { endpointId: 
             <div
                 aria-label={entry.artifact.title}
                 role="group"
-                className={`flex w-full flex-col overflow-hidden rounded-lg border border-border bg-clip-padding ${open ? 'h-[720px]' : 'h-80'}`}
+                className={`flex w-full flex-col overflow-hidden rounded-lg bg-surface-sunken ${open ? 'h-[720px]' : 'h-80'}`}
             >
                 <PdfPreview source={artifactSource(endpointId, reference)} name={file.name} read={artifactBinaryRead(file, entry.version.createdAt)} />
             </div>

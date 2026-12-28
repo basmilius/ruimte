@@ -154,19 +154,31 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(text()).toContain('Switched to Reminders');
     });
 
-    test('is one line once the agent is done, which opens into everything it did, without asking for a picture', async () => {
+    test('shows the last thing it did once the agent is done, and opens into the rest, without asking for a picture', async () => {
         await openChat([LOOK(), CLICK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE)]);
-        expect(text()).toContain('Used Mail and Reminders');
-        expect(text()).toContain('3 actions');
+        expect(text()).toContain('Mail and Reminders');
+        expect(text()).toContain('3 steps');
+        expect(text()).not.toContain('failed');
         expect(text()).not.toContain('Clicked New Message');
-        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Used Mail'))!);
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Mail and Reminders'))!);
         expect(text()).toContain('Clicked New Message');
         expect(machine.requests('computer.frame')).toEqual([]);
     });
 
-    test('says why a call failed, also as one line', async () => {
+    test('keeps the last picture of the window once the agent is done', async () => {
+        await openChat([LOOK()]);
+        await atWork();
+        await until(() => page.host.querySelector('[role="img"][aria-label="Inbox"]') !== null);
+        await atWork({ sessions: [] });
+        expect(text()).toContain('1 step');
+        expect(buttonWithText('Stop', page.host)).toBeNull();
+        expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).not.toBeNull();
+    });
+
+    test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
         expect(text()).toContain("Couldn't click New Message. The app did not take it");
+        expect(text()).toContain('1 failed');
         await atWork();
         expect(text()).toContain("Couldn't click New Message");
     });
@@ -183,7 +195,8 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(text()).toContain('Paused');
         await clickOn(buttonWithText('Resume', page.host)!);
         await atWork({}, 'takenOver');
-        expect(text()).toContain('You have control. The agent continues 5 seconds after you leave the app.');
+        expect(text()).toContain('You have control');
+        expect(text()).toContain('The agent continues 5 seconds after you leave the app.');
         expect(buttonWithText('Take over', page.host)).toBeNull();
         await clickOn(buttonWithText('Stop', page.host)!);
         await until(() => machine.requests('computer.control').length === 4);
@@ -256,7 +269,7 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         await openChat([LOOK(), call('computer_state', { app: 'Mail' }, 'refused desktop-unavailable: The Mac is locked', 'error')], {
             frame: { locked: true, picture: null }
         });
-        await until(() => text().includes('The Mac is locked, so the agent cannot use its apps.'));
+        await until(() => text().includes('The Mac is locked'));
     });
 
     test('keeps the actions and the buttons on a machine that sends no picture, and asks to update it', async () => {
@@ -270,14 +283,17 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(machine.requests('computer.icon')).toEqual([]);
     });
 
-    test('shows a sharper picture for a close-up and only the last actions on a narrow node', async () => {
-        setWidth(360);
+    test('shows only the last actions until it opens, and a sharper picture when that is enlarged', async () => {
         await openChat([LOOK(), CLICK(), CLICK(), CLICK(), CLICK()]);
         await atWork();
-        await until(() => machine.requests('computer.frame').length > 0);
-        expect(machine.requests('computer.frame')[0]!.width).toBe(1600);
+        await until(() => page.host.querySelector('[role="img"][aria-label="Inbox"]') !== null);
         expect(text()).toContain('2 earlier actions');
-        await clickOn(buttonWithText('2 earlier actions', page.host)!);
+        expect(text()).not.toContain('Read the window');
+        await clickOn(page.host.querySelector('[role="group"][aria-label="Computer Use"] button[aria-expanded="false"]'));
         expect(text()).toContain('Read the window');
+
+        await clickOn(buttonNamed('Show larger', page.host));
+        await until(() => machine.requests('computer.frame').at(-1)!.width === 1600);
+        expect(document.querySelector('[role="dialog"] [role="img"][aria-label="Inbox"]')).not.toBeNull();
     });
 });

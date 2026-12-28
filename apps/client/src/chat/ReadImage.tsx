@@ -1,6 +1,7 @@
 import { ImageThumb } from '@adecore/agents-react/chat/ui';
 import { Button, Icon, messageOf } from '@adecore/ui';
 import { isImageMime, type FsReadResult } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { CornerUpRight, ImageOff, PackagePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +16,8 @@ import { useMachineUrl } from '@/transport/machine-url';
 import { useTransport } from '@/workspace/context';
 
 const PLACES = {
-    tool: { box: 'mb-1 ml-8', image: 'max-h-48 max-w-full object-contain' },
+    // The row indents it already.
+    tool: { box: '', image: 'max-h-48 max-w-full object-contain' },
     reply: { box: 'my-2', image: 'max-h-70 max-w-full object-contain' }
 };
 
@@ -96,7 +98,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     if (failure !== null) {
         const gone = failure instanceof TransportError && failure.code === 'not-found';
         return (
-            <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
+            <span className={clsx(PLACES[place].box, 'flex items-center gap-1.5 text-xs text-text-faint')}>
                 <Icon icon={ImageOff} size={12} /> {gone ? t('image.gone') : messageOf(failure)}
             </span>
         );
@@ -106,7 +108,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     }
     if (!drawable) {
         return (
-            <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
+            <span className={clsx(PLACES[place].box, 'flex items-center gap-1.5 text-xs text-text-faint')}>
                 <Icon icon={ImageOff} size={12} /> {t('image.notShown', { format: imageFormatName(binary.mime) })}
                 <Button size="sm" onClick={() => revealFile(transport, path)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('panels:file.revealIn', { app: fileManagerName(platform) })}
@@ -123,7 +125,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         void saveToOutput(endpointId, projectId, { kind: 'image', chatId, path }).finally(() => setSaving(false));
     };
     return (
-        <span className={`${PLACES[place].box} flex items-start gap-2`}>
+        <span className={clsx(PLACES[place].box, 'flex items-start gap-2')}>
             <ImageThumb source={{ ...source, key: readKey }} alt={alt} className={PLACES[place].image} />
             {projectId !== null && (
                 <Button size="xs" disabled={saving} onClick={save}>

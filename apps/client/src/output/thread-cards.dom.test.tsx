@@ -132,7 +132,7 @@ describe('what a chat saved to Output', () => {
         machine.answer('artifact.get', () => ({ artifact: renewed, versions: [renewed.latest, version(1, renewed.createdAt)], chatPresent: true }));
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 1);
-        expect(cards()[0]!.textContent).toContain('Version 2 saved to Output');
+        expect(cards()[0]!.textContent).toContain('version 2');
     });
 
     test('a screenshot a tool read saves to Output and then stands as a card in the thread', async () => {
@@ -155,7 +155,7 @@ describe('what a chat saved to Output', () => {
         expect(useArtifactSelection.getState().versions['artifact:shot']).toBeUndefined();
     });
 
-    test('a second version joins the card as a row of its own, and a row opens its version', async () => {
+    test('a second version stands under the first as a card of its own, and a card opens its version', async () => {
         saved = [{ ...artifact('shot', 'settings.png', 'image'), latest: version(2, 1_761_400_100_000), versionCount: 2 }];
         machine.answer('artifact.get', () => ({
             artifact: {
@@ -171,8 +171,7 @@ describe('what a chat saved to Output', () => {
         }));
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 2);
-        expect(cards().map((card) => card.getAttribute('aria-label'))).toEqual(['settings.png, Saved to Output', 'settings.png, Version 2 saved to Output']);
-        expect(cards()[0]!.parentElement).toBe(cards()[1]!.parentElement);
+        expect(cards().map((card) => card.getAttribute('aria-label'))).toEqual(['settings.png, Saved to Output', 'settings.png, Saved to Output, version 2']);
         expect(cards()[1]!.textContent).not.toContain('KB');
 
         await clickOn(cards()[0]!);
@@ -191,7 +190,7 @@ describe('what a chat saved to Output', () => {
         saved = [{ ...saved[0]!, latest: first, versionCount: 1 }];
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));
         await until(() => cards().length === 1);
-        expect(cards()[0]!.textContent).not.toContain('Version 2');
+        expect(cards()[0]!.textContent).not.toContain('version 2');
     });
 
     test('a row dragged onto the sidebar becomes a view of the project', async () => {
@@ -226,7 +225,14 @@ describe('what a chat saved to Output', () => {
 
         await until(() => page.host.querySelector('[role="group"][aria-label="Morning summary"]')?.textContent?.includes('green') === true);
         expect(machine.requests('bytes.read')[0]!.resource).toEqual({ kind: 'artifact', artifactId: 'morning', versionId: 'morning-v1', file: 0 });
-        expect(page.host.querySelector('button[aria-label="Morning summary, Saved to Output"]')).not.toBeNull();
+        const head = page.host.querySelector<HTMLElement>('button[aria-label="Morning summary, Saved to Output"]');
+        expect(head).not.toBeNull();
+
+        await clickOn(buttonWithText('Open', page.host));
+        await until(() => useFiles.getState().tabs.some((tab) => tab.key === 'artifact:morning'));
+
+        await clickOn(head);
+        expect(page.host.querySelector('[role="group"][aria-label="Morning summary"]')).toBeNull();
     });
 
     test('a visual and a generated image offer Save to Output, which names them by id', async () => {

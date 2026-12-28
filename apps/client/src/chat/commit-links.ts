@@ -1,0 +1,100 @@
+import type { CommitLink } from '@adecore/agents-react';
+import { GIT_FIND_COMMITS_MAX, type GitFoundCommit } from '@ruimte/contracts';
+import { useEffect } from 'react';
+import { create } from 'zustand';
+import { openUiLink } from '@/chat/ui-links';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { useProject } from '@/state/project';
+import { machineTransport } from '@/transport';
+import { orNull } from '@/transport-api/transport';
+import { useMachineAnswers } from '@/transport/features';
+
+// A hash that named nothing may name a commit later, such as one a fetch brings in.
+const ASK_AGAIN_MS = 60_000;
+
+interface CommitLinks {
+    found: Readonly<Record<string, GitFoundCommit>>;
+}
+
+export const useCommitLinks = create<CommitLinks>(() => ({ found: {} }));
+
+const askedAt = new Map<string, number>();
+/* The hashes to ask for at the end of this tick, by machine and folder, so a reply full of them is one request. */
+const waiting = new Map<string, { endpointId: string; cwd: string; hashes: Set<string> }>();
+
+function keyOf(endpointId: string, cwd: string, hash: string): string {
+    return `${endpointId}\n${cwd}\n${hash}`;
+}
+
+async function ask(endpointId: string, cwd: string, hashes: string[]): Promise<void> {
+    const folder = endpointId === currentEndpointId() ? useProject.getState().current?.folder : undefined;
+    const answer = await orNull(
+        'git.findCommits',
+        machineTransport(endpointId).request('git.findCommits', { cwd, hashes, ...(folder === undefined ? {} : { folder }) })
+    );
+
+    if (answer === null) {
+        hashes.forEach((hash) => askedAt.delete(keyOf(endpointId, cwd, hash)));
+        return;
+    }
+
+    if (answer.commits.length > 0) {
+        const entries = answer.commits.map((commit) => [keyOf(endpointId, cwd, commit.hash), commit] as const);
+
+        useCommitLinks.setState(({ found }) => ({ found: { ...found, ...Object.fromEntries(entries) } }));
+    }
+}
+
+function flush(): void {
+    const batches = [...waiting.values()];
+    waiting.clear();
+
+    for (const { endpointId, cwd, hashes } of batches) {
+        const all = [...hashes];
+
+        for (let i = 0; i < all.length; i += GIT_FIND_COMMITS_MAX) {
+            void ask(endpointId, cwd, all.slice(i, i + GIT_FIND_COMMITS_MAX));
+        }
+    }
+}
+
+function lookFor(endpointId: string, cwd: string, hash: string): void {
+    const key = keyOf(endpointId, cwd, hash);
+    const now = Date.now();
+
+    if (useCommitLinks.getState().found[key] !== undefined || now - (askedAt.get(key) ?? Number.NEGATIVE_INFINITY) < ASK_AGAIN_MS) {
+        return;
+    }
+
+    askedAt.set(key, now);
+
+    if (waiting.size === 0) {
+        queueMicrotask(flush);
+    }
+
+    const place = `${endpointId}\n${cwd}`;
+    const batch = waiting.get(place) ?? { endpointId, cwd, hashes: new Set() };
+    batch.hashes.add(hash);
+    waiting.set(place, batch);
+}
+
+/* The commit a hash in a reply names, once the chat's machine found it in its own repositories. */
+export function useCommitLink(hash: string, cwd: string, endpointId: string): CommitLink | null {
+    const answers = useMachineAnswers(endpointId, 'git.findCommits');
+    const commit = useCommitLinks((s) => s.found[keyOf(endpointId, cwd, hash)]);
+
+    useEffect(() => {
+        if (answers) {
+            lookFor(endpointId, cwd, hash);
+        }
+    }, [answers, endpointId, cwd, hash]);
+
+    if (commit === undefined) {
+        return null;
+    }
+
+    return {
+        subject: commit.subject,
+        open: () => openUiLink(endpointId, { state: 'chip', target: { type: 'Commit', sha: commit.sha }, cwd: commit.cwd })
+    };
+}

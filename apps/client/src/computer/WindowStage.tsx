@@ -10,6 +10,9 @@ import { VideoCanvas } from '@/computer/VideoCanvas';
 
 const GLIDE = 'transition-[left,top] duration-200 ease-out motion-reduce:transition-none';
 
+/* Room around a window at its full size, so its corners and its shadow show. */
+const MARGIN = 12;
+
 /* The agent's cursor over the picture, drawn apart from it so it stays sharp at any size. Its tip is the point. */
 function StageCursor({ cursor }: { cursor: NonNullable<ComputerPicture['cursor']> }) {
     return (
@@ -28,35 +31,46 @@ function StageCursor({ cursor }: { cursor: NonNullable<ComputerPicture['cursor']
     );
 }
 
-/* The window an agent works in, whole or as a close-up that follows its cursor. The stage keeps its size whatever the window is. */
-export function WindowStage({ picture: { frame, video }, closeUp, className }: { picture: WindowPicture; closeUp: boolean; className: string }) {
+interface WindowStageProps {
+    picture: WindowPicture;
+    /* A picture beside words that already say how it stands, too small for a cursor and for words of its own. */
+    small?: boolean;
+    className: string;
+}
+
+/* The whole window an agent works in. The stage keeps its size whatever the window is. */
+export function WindowStage({ picture: { frame, video }, small = false, className }: WindowStageProps) {
     const { t } = useTranslation('computer');
     const [measure, room] = useContentSize();
     const picture = frame?.picture ?? null;
-    const look = clsx('size-full', !closeUp && 'rounded-md shadow-float');
-    const box = picture === null ? null : stageBox(room, picture, closeUp);
+    const look = clsx('size-full', !small && 'rounded-md shadow-float');
+    const box = picture === null ? null : stageBox(room, picture, small ? 0 : MARGIN);
 
     return (
         <div ref={measure} className={clsx('relative overflow-hidden bg-surface-sunken', className)} role="img" aria-label={picture?.title ?? t('card.window')}>
             {picture !== null && box !== null && (video !== null || picture.image !== null) && (
-                <div className={clsx('absolute', closeUp && GLIDE, frame?.locked && 'opacity-40')} style={box}>
+                <div className={clsx('absolute', frame?.locked && 'opacity-40')} style={box}>
                     {video !== null ? (
                         <VideoCanvas video={video} className={look} />
                     ) : (
                         picture.image !== null && <PictureCanvas image={picture.image} type="image/jpeg" className={look} />
                     )}
-                    {picture.cursor !== null && !frame?.locked && <StageCursor cursor={picture.cursor} />}
+                    {!small && picture.cursor !== null && !frame?.locked && <StageCursor cursor={picture.cursor} />}
                 </div>
             )}
             {frame?.locked && (
                 <div className="absolute inset-0 grid place-items-center p-4">
-                    <p className="flex max-w-72 items-start gap-2 rounded-lg border border-border bg-surface-raised bg-clip-padding px-3 py-2 text-xs text-text">
-                        <Icon icon={Lock} size={14} className="mt-0.5 shrink-0 text-text-muted" />
-                        {t('card.locked')}
-                    </p>
+                    {small ? (
+                        <Icon icon={Lock} size={16} className="text-text-muted" />
+                    ) : (
+                        <p className="flex max-w-72 items-start gap-2 rounded-lg border border-border bg-surface-raised bg-clip-padding px-3 py-2 text-xs text-text">
+                            <Icon icon={Lock} size={14} className="mt-0.5 shrink-0 text-text-muted" />
+                            {t('card.locked')}
+                        </p>
+                    )}
                 </div>
             )}
-            {picture?.still === true && !frame?.locked && (
+            {!small && picture?.still === true && !frame?.locked && (
                 <span className="absolute bottom-2 left-2 rounded-md border border-border bg-surface-raised bg-clip-padding px-2 py-0.5 text-2xs text-text-muted">
                     {t('card.still')}
                 </span>

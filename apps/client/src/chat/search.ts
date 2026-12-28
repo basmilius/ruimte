@@ -1,5 +1,5 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, sentMessageOf, toolSummary, stripAnsi } from '@adecore/agents-react/chat';
+import { handbackReportOf, lookRunOf, sentMessageOf, toolLine, stripAnsi } from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -80,7 +80,7 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
                 return [];
             }
             return [
-                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolSummary(item.name, item.input) },
+                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolLine(item.name, item.input) },
                 { field: 'output', text: stripAnsi(item.output ?? '') }
             ];
         }
@@ -145,7 +145,7 @@ export function hitKey(hit: ChatHit): string {
 type HitPlace = { kind: 'row'; index: number } | { kind: 'group'; id: string } | { kind: 'turn'; turnId: string } | null;
 
 interface RowIndex {
-    /* The row an item is drawn in, or the closed run of tool calls it is in. */
+    /* The row an item is drawn in, or the run of tool calls it titles or is folded in. */
     rows: Map<string, number>;
     folds: Map<string, number>;
 }
@@ -154,9 +154,16 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
     rows.forEach((row, index) => {
-        if (row.kind === 'work-group' && !row.expanded) {
-            for (const tool of row.tools) {
-                byItem.set(tool.id, index);
+        if (row.kind === 'work-group') {
+            if (row.thought !== undefined) {
+                byItem.set(row.thought.id, index);
+            }
+
+            // An open run draws each call as a row of its own.
+            if (!row.expanded) {
+                for (const tool of row.tools) {
+                    byItem.set(tool.id, index);
+                }
             }
         } else if (row.kind === 'work-card') {
             byItem.set(row.id, index);
@@ -187,7 +194,13 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
     const own = index.rows.get(item.id);
     if (own !== undefined) {
         const row = rows[own]!;
-        return row.kind === 'work-group' || (row.kind === 'work-card' && !row.expanded) ? { kind: 'group', id: row.id } : { kind: 'row', index: own };
+
+        // A closed run shows only the first sentence of its thought, so it opens for a match in that too.
+        if ((row.kind === 'work-group' || row.kind === 'work-card') && !row.expanded) {
+            return { kind: 'group', id: row.kind === 'work-group' ? row.toggleId : row.id };
+        }
+
+        return { kind: 'row', index: own };
     }
     return item.turnId !== null && index.folds.has(item.turnId) ? { kind: 'turn', turnId: item.turnId } : null;
 }
