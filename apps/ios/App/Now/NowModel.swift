@@ -160,7 +160,7 @@ final class NowModel {
     func home(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> HomeBoard {
         HomeBoard(
             board(with: routines, failures: failures), entries: entries,
-            away: Set(feeds.filter { $0.value.session.lost }.keys), task: task(for:))
+            away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), task: task(for:))
     }
 
     /// Whether every machine said what its agents do, without which nobody can say that nothing waits.

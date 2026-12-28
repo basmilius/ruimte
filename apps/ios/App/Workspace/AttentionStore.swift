@@ -321,7 +321,8 @@ final class AttentionStore {
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
         } catch { report("Could not read the state of the sessions", error) }
         // Last, since it asks iOS for its notifications, which may take long to answer and holds up nothing here.
-        guard answered else { return }
+        // A read that was called off holds what the machine said on an earlier link.
+        guard answered, !Task.isCancelled else { return }
         // Gathered only now, or a push that came in during the lists would count as read and lose its notification.
         await onUnread?(Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)))
     }

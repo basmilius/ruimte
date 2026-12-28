@@ -1,5 +1,6 @@
 import Observation
 import RuimtePulsar
+import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -120,6 +121,22 @@ final class AttentionStoreTests: XCTestCase {
         machine.release(.chatList)
         await refresh.finish()
         XCTAssertEqual(unread, [["early", "late"]])
+    }
+
+    /// What it read may be old by the time another link is up, and would take away the notifications of now.
+    @MainActor func testAReadThatWasCalledOffSaysNothingAboutWhatIsUnread() async {
+        let machine = ScriptedMachine.attention(.object(["entries": .array([entry("early", issued: 150, read: 0)])]))
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        var unread: [Set<String>] = []
+        store.onUnread = { unread.append($0) }
+        let refresh = NativeTaskDrain { store.start() }
+        await machine.waitForRequest(.chatList)
+        store.stop()
+        machine.answers[.chatList] = { _ in throw MachineClientError.disconnected }
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertTrue(unread.isEmpty)
     }
 
     @MainActor func testAChatNobodyHasOpenSaysWhatItDoesThroughChatStatus() async {

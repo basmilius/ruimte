@@ -53,12 +53,15 @@ struct ChatScreen: View {
     let machineSession: SharedMachineSession?
     /// Under the title, such as the run of a routine this chat is.
     let subtitle: String?
+    /// Set for the conversation behind Home.
+    let home: ChatHome?
 
     init(
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
         blocksReady: Bool = true, workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil,
-        subtitle: String? = nil
+        subtitle: String? = nil, home: ChatHome? = nil
     ) {
+        self.home = home
         let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
         _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
         _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
@@ -73,14 +76,13 @@ struct ChatScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let error = model.error {
-                SessionErrorBanner(message: error, retryTitle: String(localized: "Reload conversation")) {
-                    model.attach()
-                }
+            if let error = home?.trouble() ?? model.error {
+                SessionErrorBanner(
+                    message: error, retryTitle: String(localized: "Reload conversation"), retry: reload)
             }
             if let missing = model.missingProvider {
                 PageBanner(icon: "circle-alert", title: missing, warning: true) {
-                    if let turnID = model.presentation.lastSettledTurnID,
+                    if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID,
                         model.presentation.forkRefusal(turnID: turnID) == nil
                     {
                         Button(String(localized: "Continue with another provider")) {
@@ -373,6 +375,8 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
+        chat.steersByDefault = { [weak machineSession] in machineSession?.icons.steerMessages ?? false }
+        model.presentation.home = home
         model.presentation.blocksReady = blocksReady
         model.presentation.agentSources = ChatAgentSources(
             tasks: machineSession?.tasks, attention: machineSession?.attention
@@ -403,7 +407,6 @@ struct ChatScreen: View {
                         reached: chat?.reachedProjects ?? [])
                 },
                 viewReferences: { [weak session] in session?.icons.viewReferences ?? false })
-            chat.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
             // Up front as well as at a `#`, so a chip of a message already sent shows where it points.
             Task { await chat.refreshReachedProjects() }
             model.presentation.places = ChatPlaces(
@@ -489,7 +492,7 @@ struct ChatScreen: View {
             Group {
                 forkItem
                 snoozeItems
-                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw") { model.attach() }
+                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw", action: reload)
             }
             .disabled(!isPrepared)
             Picker(selection: $streamingMode) {
@@ -528,6 +531,18 @@ struct ChatScreen: View {
         }
     }
 
+    private func reload() {
+        guard let home else {
+            model.attach()
+            return
+        }
+        Task {
+            // Read what there is all the same. The banner says why a message would not go out.
+            try? await home.prepare()
+            model.attach()
+        }
+    }
+
     private func rename() {
         guard let workspace else { return }
         Task { await workspace.rename(model.chatID, to: renameText) }
@@ -535,7 +550,7 @@ struct ChatScreen: View {
 
     /// "Fork conversation" after the last turn that ended.
     @ViewBuilder private var forkItem: some View {
-        if let turnID = model.presentation.lastSettledTurnID {
+        if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID {
             let refusal = model.presentation.forkRefusal(turnID: turnID)
             Button {
                 model.presentation.forkRequest = ChatForkRequest(turnID: turnID)
@@ -784,7 +799,10 @@ struct ChatScreen: View {
     private func send(_ delivery: ChatDelivery?) {
         guard model.canSend else { return }
         if model.editingQueued != nil {
-            Task { await model.send() }
+            Task {
+                do { try await home?.prepare() } catch { return }
+                await model.send()
+            }
             return
         }
         let snapshot = model.draft
@@ -802,9 +820,13 @@ struct ChatScreen: View {
                 model.sending = true
                 defer { model.sending = false }
                 let action: WireRequest = command == "/stop" ? .chatCancel : .chatCompact
+                if action == .chatCompact { do { try await home?.prepare() } catch { return } }
                 if await model.perform(action), model.draft == snapshot { model.draft = "" }
             }
-        default: Task { await model.send(delivery) }
+        default:
+            Task {
+                if let home { await home.send(model, delivery) } else { await model.send(delivery) }
+            }
         }
     }
 }

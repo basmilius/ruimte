@@ -14,6 +14,8 @@ struct HomeWait: Identifiable, Equatable {
 /// The board as the first column of Home lists it, by the rules of `own-rows.ts` on the desktop. Each thing that waits
 /// keeps a card of its own, so the count is the one of the board. Everywhere else a sub-agent has no row.
 struct HomeBoard {
+    private static let finishedLimit = 10
+
     let needsYou: [HomeWait]
     private let board: NowBoard
     private let roots: Set<String>
@@ -52,7 +54,9 @@ struct HomeBoard {
 
     var isEmpty: Bool { needsYou.isEmpty && roots.isEmpty }
 
+    /// Only the last ten that finished, counted after what has no row of its own went out.
     func entries(in section: HomeSection) -> [ProjectViewEntry] {
-        section.entries(in: board).filter { roots.contains($0.id) }
+        let shown = section.entries(in: board).filter { roots.contains($0.id) }
+        return section == .finished ? Array(shown.prefix(Self.finishedLimit)) : shown
     }
 }

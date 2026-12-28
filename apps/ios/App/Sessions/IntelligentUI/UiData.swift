@@ -621,12 +621,14 @@ enum UiReason {
         case "block-stale": String(localized: "This block changed since it was drawn.")
         case "busy": String(localized: "Too many live blocks read at once.")
         case "diffs-unsupported": String(localized: "The machine does not show diffs in blocks.")
+        case "home-unreadable": String(localized: "This machine could not read your Home.")
         case "link-unchecked": String(localized: "This link has to be checked again.")
         case "link-unsupported": String(localized: "This is not a link the machine can open.")
         case "links-unsupported": String(localized: "The machine does not open links from blocks.")
         case "no-unique-match": String(localized: "The source found no single match for that name.")
         case "outside-project": String(localized: "This is outside the project the agent wrote this in.")
         case "project-not-open": String(localized: "This project is not open on the machine.")
+        case "project-required": String(localized: "This card names no project.")
         case "projects-not-reachable":
             String(
                 localized:
@@ -634,6 +636,10 @@ enum UiReason {
         case "query-undeclared": String(localized: "This block does not read that source.")
         case "refresh-limit": String(localized: "This source reads at most once every ten seconds.")
         case "result-too-large": String(localized: "What the source returned is too large.")
+        case "scratch-unavailable":
+            String(
+                localized:
+                    "This machine cannot keep chats outside a project, because Ruimte's folder is in a git repository.")
         case "snapshot-too-large": String(localized: "The first readings were too large to keep.")
         case "source-unregistered": String(localized: "The machine does not know this source.")
         case "stale-read": String(localized: "Read the source again before you choose.")

@@ -203,7 +203,9 @@ struct PhoneHome: View {
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
         case .conversation(let conversation):
-            HomeConversationPage(runtime: runtime, home: home, conversation: conversation).id(conversation)
+            HomeConversationPage(
+                runtime: runtime, home: home, conversation: conversation, open: { open($0, from: .home) }
+            ).id(conversation)
         }
     }
 

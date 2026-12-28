@@ -107,16 +107,31 @@ struct HomeDeviceEntry: Identifiable, Hashable {
     let updatedAt: Date?
     /// Whether an agent wrote its page, so there is something to take over.
     var written: Bool { updatedAt != nil }
+    /// Whether the machine said that nothing is on its page. Leaving the time out says nothing.
+    let empty: Bool
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.stringValue, let name = json["name"]?.stringValue else { return nil }
         self.id = id
         self.name = name
         updatedAt = json["updatedAt"]?.moment
+        empty = json["updatedAt"] == .null
     }
 
-    /// iOS calls every iPhone "iPhone", so two of them also say when their page was written.
+    /// iOS calls every iPhone "iPhone", so two of them also say when their page was written, and the end of their id
+    /// where that is the same as well.
     static func distinct(_ devices: [HomeDeviceEntry]) -> [HomeDeviceEntry] {
+        let dated = dated(devices)
+        let names = Dictionary(grouping: dated, by: \.name)
+        return dated.map { device in
+            guard names[device.name, default: []].count > 1 else { return device }
+            var told = device
+            told.name = "\(device.name) (\(device.id.suffix(4)))"
+            return told
+        }
+    }
+
+    private static func dated(_ devices: [HomeDeviceEntry]) -> [HomeDeviceEntry] {
         let names = Dictionary(grouping: devices, by: \.name)
         return devices.map { device in
             guard names[device.name, default: []].count > 1 else { return device }
@@ -146,6 +161,10 @@ struct HomeState: Equatable {
     }
 
     var otherDevices: [HomeDeviceEntry] { devices.filter { $0.id != deviceID } }
+
+    /// Whether nothing is lost when another page comes here. By what the machine says, since this app may not know every
+    /// kind of card that stands on the page.
+    var knownEmpty: Bool { devices.first { $0.id == deviceID }?.empty == true }
 }
 
 /// This iPhone or iPad as it names itself to the machine. The id only says which page is meant.

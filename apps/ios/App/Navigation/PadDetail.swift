@@ -45,7 +45,8 @@ struct PadDetailColumn: View {
                         bars: !runtime.machines.isEmpty)
                 }
                 .navigationDestination(for: HomeConversation.self) { conversation in
-                    HomeConversationPage(runtime: runtime, home: home, conversation: conversation).id(conversation)
+                    HomeConversationPage(runtime: runtime, home: home, conversation: conversation, open: open)
+                        .id(conversation)
                 }
             }
         case .scheduled:

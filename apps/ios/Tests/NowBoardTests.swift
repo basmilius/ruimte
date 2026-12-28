@@ -137,7 +137,7 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(keys, Set(expected))
     }
 
-    func testRecentlyFinishedListsTheLastTenThatStoppedReadOrNotTheLatestFirst() {
+    func testRecentlyFinishedListsWhatStoppedReadOrNotTheLatestFirst() {
         let ids = (1...12).map { "done-\($0)" }
         let projects = [
             project(
@@ -155,8 +155,8 @@ final class NowBoardTests: XCTestCase {
                     statuses: ["running": .running, "asks": .needsYou], unseen: ["done-1", "done-12"],
                     finishedAt: finishedAt))
         ])
-        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (3...12).reversed().map { "done-\($0)" })
-        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 1)
+        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (1...12).reversed().map { "done-\($0)" })
+        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 2)
         XCTAssertEqual(board.finished.map(\.target.itemID), ["done-1", "done-12"])
     }
 

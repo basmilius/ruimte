@@ -114,13 +114,13 @@ struct UiBlockView: View {
         node.type == "Choices" || node.children.contains(where: holdsChoices)
     }
 
-    /// The links a final block shows without a reading yet, such as after an input changed what one points to.
+    /// The links a final block has to ask for, such as after an input changed what one points to.
     private func linkCheck(_ nodes: [UiNode]) -> [String] {
         guard model.complete, host.connected, host.open != nil else { return [] }
         var ids: [String] = []
         func visit(_ nodes: [UiNode]) {
             for node in nodes where node.error == nil && node.complete {
-                if UiCatalog.hasLinkTarget(node), model.resolvedLinks[node.id] == nil { ids.append(node.id) }
+                if UiCatalog.hasLinkTarget(node), model.asksLink(node.id) { ids.append(node.id) }
                 visit(node.children)
             }
         }

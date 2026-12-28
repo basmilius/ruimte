@@ -19,11 +19,14 @@ public final class UiBlockModel {
     public private(set) var reading = false
     public private(set) var error: String?
     public private(set) var failedChoiceID: String?
+    @ObservationIgnored private var failedShown: JSONValue?
     /// Why that choice did not go through.
     public private(set) var choiceFailure: (any Error)?
     private(set) var connected = false
     private(set) var queryInputsDirty = false
     public private(set) var resolvedLinks: [String: JSONValue] = [:]
+    /// The links refused for something that can pass, once there is a reason to ask again.
+    private var linksToAsk: Set<String> = []
     /// What the machine read for each open Diff, by node id, dropped with the links when an input changes the block.
     public private(set) var diffs: [String: JSONValue] = [:]
     /// When each query last read successfully, in milliseconds since the epoch; a failed read leaves it as it was.
@@ -68,6 +71,11 @@ public final class UiBlockModel {
 
     /// Answers for a read the daemon never tried; while a value stands they say nothing about it.
     private static let notTried: Set<String> = ["busy", "refresh-limit"]
+
+    /// Refusals of a link that say nothing about the link itself.
+    private static let passing: Set<String> = [
+        "project-not-open", "projects-not-reachable", "target-unavailable", "read-failed", "stale-read",
+    ]
 
     public var nodes: [JSONValue] { result["nodes"]?.arrayValue ?? [] }
 
@@ -126,6 +134,9 @@ public final class UiBlockModel {
         let changed = self.block["id"] != block["id"] || self.block["revision"] != block["revision"]
         self.block = block
         if changed {
+            failedChoiceID = nil
+            failedShown = nil
+            choiceFailure = nil
             values = .object([:])
             readings = [:]
             queryValues = [:]
@@ -164,6 +175,7 @@ public final class UiBlockModel {
     }
 
     public func setActive(visible: Bool, connected: Bool) {
+        if connected && !self.connected { askRefusedLinks() }
         self.visible = visible
         self.connected = connected
         schedulePolling()
@@ -194,14 +206,54 @@ public final class UiBlockModel {
         await send(choice: nodeID)
         guard failedChoiceID != nil else { return }
         // The machine may have refused the readings the choice was made from, and every retry would send the same ones.
+        await readAgain()
+    }
+
+    private func readAgain() async {
         lastRead = nil
         await refresh()
+    }
+
+    /// What stands where a choice does: its row, since the place of a row in a live list says nothing about which row
+    /// it is, or the choice alone outside a list.
+    public func shown(choice nodeID: String) -> JSONValue? {
+        func row(_ nodes: [JSONValue], of place: String) -> [JSONValue]? {
+            guard nodes.contains(where: { Self.node(nodeID, in: [$0]) != nil }) else { return nil }
+            let mine = nodes.filter { Self.place($0) == place }
+            if mine.contains(where: { Self.node(nodeID, in: [$0]) != nil }) { return mine }
+            return nodes.lazy.compactMap { row($0["children"]?.arrayValue ?? [], of: place) }.first
+        }
+        guard let choice = Self.node(nodeID, in: nodes) else { return nil }
+        let place = Self.place(choice)
+        guard !place.isEmpty, let row = row(nodes, of: place) else { return choice["props"] }
+        return .array(row)
+    }
+
+    /// Whether the person sent this choice, and its place still shows what they pressed.
+    public func chose(_ nodeID: String) -> Bool {
+        answer?["choiceId"]?.stringValue == nodeID && stands(answer?["shown"], at: nodeID)
+    }
+
+    public func failed(_ nodeID: String) -> Bool {
+        answer == nil && failedChoiceID == nodeID && stands(failedShown, at: nodeID)
+    }
+
+    /// Which row of a list a node was drawn for, which the interpreter writes behind its id; empty outside a list.
+    private static func place(_ node: JSONValue) -> String {
+        guard let id = node["id"]?.stringValue, let source = node["sourceId"]?.stringValue else { return "" }
+        return String(id.dropFirst(source.count))
+    }
+
+    private func stands(_ pressed: JSONValue?, at nodeID: String) -> Bool {
+        guard let pressed, pressed != .null else { return true }
+        return pressed == shown(choice: nodeID)
     }
 
     private func send(choice nodeID: String) async {
         sending = true
         failedChoiceID = nil
         choiceFailure = nil
+        let shown = shown(choice: nodeID)
         let revision = block["revision"]
         let blockID = block["id"]
         defer { sending = false }
@@ -211,10 +263,12 @@ public final class UiBlockModel {
             answer = .object([
                 "choiceId": .string(nodeID),
                 "state": .string(response["queued"]?.boolValue == true ? "queued" : "sent"),
+                "shown": shown ?? .null,
             ])
             error = nil
         } catch {
             guard revision == block["revision"], blockID == block["id"] else { return }
+            failedShown = shown
             failedChoiceID = nodeID
             choiceFailure = error
             self.error = String(describing: error)
@@ -228,7 +282,24 @@ public final class UiBlockModel {
         let response = try await request(.uiLink, payload(["nodeId": .string(nodeID)]))
         guard current == generation else { throw CancellationError() }
         resolvedLinks[nodeID] = response
+        linksToAsk.remove(nodeID)
         return response
+    }
+
+    /// The link a person tapped, read once more where the readings it was asked with had passed.
+    public func follow(nodeID: String) async throws -> JSONValue {
+        let response = try await link(nodeID: nodeID)
+        guard response["code"] == .string("stale-read") else { return response }
+        await readAgain()
+        return try await link(nodeID: nodeID)
+    }
+
+    /// Whether nobody knows yet what this link is, or its last answer may have passed.
+    public func asksLink(_ nodeID: String) -> Bool { resolvedLinks[nodeID] == nil || linksToAsk.contains(nodeID) }
+
+    private func askRefusedLinks() {
+        let refused = resolvedLinks.filter { Self.passing.contains($0.value["code"]?.stringValue ?? "") }
+        linksToAsk.formUnion(refused.keys)
     }
 
     /// Checks the links `open` names until each has a reading. One whose check failed is asked again after a pause that
@@ -316,6 +387,7 @@ public final class UiBlockModel {
             resolvedLinks = [:]
             diffs = [:]
         }
+        askRefusedLinks()
         if allFresh, queriedValues == values { queryInputsDirty = false }
     }
 

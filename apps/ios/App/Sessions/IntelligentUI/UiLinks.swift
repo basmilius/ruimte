@@ -115,7 +115,7 @@ struct UiLinkFace {
 @MainActor enum UiLinkOpening {
     static func open(_ node: UiNode, context: UiRenderContext) async -> String? {
         do {
-            let reading = try await context.model.link(nodeID: node.id)
+            let reading = try await context.model.follow(nodeID: node.id)
             if let destination = UiLinkDestination.parse(
                 reading, projectID: context.host.projectID, nodesAnywhere: context.host.nodesAnywhere)
             {

@@ -18,8 +18,15 @@ struct HomeTake: Equatable {
 final class HomeKept {
     /// What a person types before there is a chat, and an example they tapped. The composer of the chat takes it over.
     var draft = ""
+    /// The first question is on its way, whichever store sent it.
+    var asking = false
     /// The answer over the prompt box they closed.
     var dismissed: String?
+    /// Puts back what did not go out, above what was typed since.
+    func restore(_ message: String) {
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = typed.isEmpty ? message : "\(message)\n\n\(draft)"
+    }
 
     /// Adds a suggestion under what is typed, which it never replaces.
     static func adding(_ text: String, to draft: String) -> String {
@@ -43,7 +50,7 @@ final class HomeStore {
     private(set) var tooOld = false
     /// The last read of the page failed on a link that is up.
     private(set) var unread = false
-    private(set) var asking = false
+    var asking: Bool { kept.asking }
     var taking: HomeTake?
     /// Why what a person asked for did not happen. A read of the page leaves it standing.
     var problem: String?
@@ -97,6 +104,7 @@ final class HomeStore {
         // Nothing says anymore when the link comes and goes, and a card reads on a clock while it is up.
         connected = false
         ready = false
+        for block in blocks.values { block.model.stop() }
         let held = watch
         watch = nil
         Task { await held?.release() }
@@ -129,9 +137,10 @@ final class HomeStore {
         }
     }
 
-    /// Takes the page of an answer, unless a newer one came by itself while the answer was on its way.
+    /// Takes the page of an answer, unless one came by itself while the answer was on its way. That one is newer also at
+    /// the same rev, which stands still when only the devices or the chat change.
     private func apply(_ answer: JSONValue, askedAt seen: Int) {
-        if changes != seen, let state, let next = HomeState(answer), next.document.rev < state.document.rev { return }
+        if changes != seen, let state, let next = HomeState(answer), next.document.rev <= state.document.rev { return }
         apply(answer)
     }
 
@@ -148,7 +157,9 @@ final class HomeStore {
     /// The model of a card's block, kept while the card stands, so paging away and back loses no input.
     func block(for card: HomeCard) -> HomeBlock {
         if let block = blocks[card.id] { return block }
-        let block = HomeBlock(card: card, deviceID: device.id, client: client) { [choices, machineID] in
+        let block = HomeBlock(
+            card: card, deviceID: device.id, client: client
+        ) { [choices, machineID] in
             choices.note($0, machineID: machineID, cardID: card.id)
         }
         blocks[card.id] = block
@@ -163,9 +174,9 @@ final class HomeStore {
 
     /// Takes a page over at once where this one is empty, and asks first where something would be lost.
     func requestTake(from entry: HomeDeviceEntry) async {
-        guard let document else { return }
-        let take = HomeTake(from: entry, baseRev: document.rev)
-        if document.isEmpty { await self.take(take) } else { taking = take }
+        guard let state else { return }
+        let take = HomeTake(from: entry, baseRev: state.document.rev)
+        if state.knownEmpty { await self.take(take) } else { taking = take }
     }
 
     func take(_ take: HomeTake) async {
@@ -215,16 +226,46 @@ final class HomeStore {
     /// Has the machine load the chat, which it puts away once it was quiet for a while, and says which chat that is:
     /// where its view was gone the machine makes another.
     @discardableResult func wake() async throws -> HomeChat? {
+        // A new link knows nothing of a chat until the page came.
+        try await meet()
         guard let chat = state?.chat else { return nil }
         let started = try await startChat()
-        if started != chat { await refresh() }
+        if started != chat {
+            state?.chat = started
+            await refresh()
+        }
         return started
     }
 
-    private func startChat() async throws -> HomeChat {
-        // The machine starts it for the device it knows on this link.
+    /// Sends what stands in the composer of the chat once the machine loaded it for this device. Throws when another chat
+    /// took its place, whose composer gets the text.
+    func send(_ delivery: ChatDelivery?, in model: ChatModel) async throws {
+        let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
+        await model.send(delivery) {
+            let chat: HomeChat?
+            do { chat = try await self.wake() } catch { throw DraftFailure(Self.message(for: error)) }
+            if let chat, chat.chatID != model.chatID { throw replaced }
+        }
+        guard let chat = state?.chat, chat.chatID != model.chatID, model.composition.hasContent else { return }
+        handOver(model)
+        throw replaced
+    }
+
+    /// Leaves what is typed in a chat that made place for another to the composer of that one, but not its attachments.
+    func handOver(_ model: ChatModel) {
+        guard !model.draft.isEmpty else { return }
+        draft = HomeKept.adding(model.draft, to: draft)
+        model.draft = ""
+    }
+
+    /// The machine starts the chat for the device it knows on this link.
+    private func meet() async throws {
         if !ready { await refresh() }
         guard ready else { throw failure ?? MachineClientError.disconnected }
+    }
+
+    private func startChat() async throws -> HomeChat {
+        try await meet()
         guard let chat = HomeChat(try await client.request(.homeStart, payload: .object([:]))) else {
             throw MachineClientError.invalid(String(localized: "The machine did not say where the chat is."))
         }
@@ -238,15 +279,15 @@ final class HomeStore {
         guard !message.isEmpty, !asking else { return }
         // Before the chat is there, since its composer takes over whatever still stands here.
         draft = ""
-        asking = true
+        kept.asking = true
         problem = nil
-        defer { asking = false }
+        defer { kept.asking = false }
         let chat: HomeChat
         do {
             chat = try await startChat()
         } catch {
             problem = Self.message(for: error)
-            draft = message
+            kept.restore(message)
             return
         }
         do {
@@ -258,7 +299,7 @@ final class HomeStore {
             let uncertain = ChatModel.mayHaveArrived(error)
             let kept = await NotificationReply.keep(
                 message, uncertain: uncertain, in: ChatDraftInbox.draft(machineID: machineID, chatID: chat.chatID))
-            if !kept { draft = message }
+            if !kept { self.kept.restore(message) }
             if !kept || !uncertain { problem = error.localizedDescription }
             // A link that went down brings no page that names the chat, and the text stands in its composer.
             state?.chat = chat
@@ -294,6 +335,7 @@ final class HomeChoices {
 
     @MainActor private final class Version {
         var card: HomeCard
+        weak var model: UiBlockModel?
         /// The press whose answer never came, and the id it went under. The same press again is a repeat to the
         /// machine, which may have taken the first.
         var unanswered: (press: JSONValue, id: String)?
@@ -312,9 +354,11 @@ final class HomeChoices {
         let version = Version(card)
         self.version = version
         model = UiBlockModel(chatID: "", itemID: card.id, block: card.block) { request, payload in
+            // The place of a row in a live list says nothing about which row it is, so the press holds what it showed.
             let press: [String: JSONValue] = [
                 "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
                 "values": payload["values"] ?? .object([:]),
+                "shown": payload["choiceId"]?.stringValue.flatMap { version.model?.shown(choice: $0) } ?? .null,
             ]
             let id = version.requestID(for: .object(press))
             guard
@@ -333,6 +377,7 @@ final class HomeChoices {
                 throw error
             }
         }
+        version.model = model
     }
 
     func update(_ card: HomeCard, answered: JSONValue? = nil) async {

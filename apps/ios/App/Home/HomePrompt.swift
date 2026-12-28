@@ -12,8 +12,11 @@ struct HomeConversationPage: View {
     let runtime: AppRuntime
     let home: HomeModel
     let conversation: HomeConversation
-    /// Whether the machine had its chance to load the chat, which it puts away once it was quiet for a while.
-    @State private var prepared = false
+    let open: (ProjectViewTarget) -> Void
+    /// The link on which the machine had its chance to load the chat, which it puts away once it was quiet for a while.
+    @State private var prepared: ObjectIdentifier?
+    /// Why the machine did not load the chat, or a message did not go out.
+    @State private var trouble: String?
 
     private var store: HomeStore? { home.machineID == conversation.machineID ? home.store : nil }
     /// The machine makes another chat where the view of this one went.
@@ -22,23 +25,71 @@ struct HomeConversationPage: View {
     var body: some View {
         if let session = runtime.session(machineID: conversation.machineID) {
             ChatScreen(
-                client: session.rpc, chatID: chatID, title: String(localized: "Home"), isPrepared: prepared,
-                blocksReady: store?.ready == true, session: session
+                client: session.rpc, chatID: chatID, title: String(localized: "Home"),
+                isPrepared: prepared == ObjectIdentifier(session), blocksReady: store?.ready == true, session: session,
+                home: links
             )
-            .id(chatID)
-            .task(id: store?.connected) {
+            // A new link brings a new session, whose chat this page has to hold instead of the old one.
+            .id(HomeScreenID(session: ObjectIdentifier(session), chatID: chatID))
+            .task(id: HomeLinkID(session: ObjectIdentifier(session), connected: store?.connected)) {
                 if store?.connected == true {
-                    prepared = false
-                    // The page says itself why the chat does not open.
-                    _ = try? await store?.wake()
+                    prepared = nil
+                    // The chat may still be read, and the page says why nothing can be sent.
+                    try? await prepare()
                     guard !Task.isCancelled else { return }
+                } else {
+                    trouble = nil
                 }
-                prepared = true
+                prepared = ObjectIdentifier(session)
             }
         } else {
             ContentUnavailableView(String(localized: "This machine is gone"), lucideIcon: "server-off")
         }
     }
+
+    private var links: ChatHome {
+        ChatHome(
+            projectID: { store?.state?.chat?.projectID },
+            openNode: { projectID, viewID, nodeID in
+                open(
+                    ProjectViewTarget(
+                        machineID: conversation.machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
+            },
+            prepare: prepare, send: send, trouble: { trouble })
+    }
+
+    private func prepare() async throws {
+        do {
+            try await standing().wake()
+            trouble = nil
+        } catch {
+            if !Task.isCancelled { trouble = HomeStore.message(for: error) }
+            throw error
+        }
+    }
+
+    private func send(_ model: ChatModel, _ delivery: ChatDelivery?) async {
+        do {
+            try await standing().send(delivery, in: model)
+            trouble = nil
+        } catch { trouble = error.localizedDescription }
+    }
+
+    private func standing() throws -> HomeStore {
+        guard let store else { throw DraftFailure(String(localized: "Your Home is on another machine now.")) }
+        return store
+    }
+}
+
+/// What the page behind Home draws anew for: another chat, or another link to it.
+private struct HomeScreenID: Hashable {
+    let session: ObjectIdentifier
+    let chatID: String
+}
+
+private struct HomeLinkID: Hashable {
+    let session: ObjectIdentifier
+    let connected: Bool?
 }
 
 /// The end of the last turn, short, for above the prompt box.
@@ -453,31 +504,9 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         focused = false
         store.kept.dismissed = nil
-        Task {
-            var replaced = false
-            await model.send(delivery) {
-                do {
-                    // The machine may have put the quiet chat away since this box came up.
-                    let chat = try await store.wake()
-                    replaced = chat.map { $0.chatID != model.chatID } ?? false
-                } catch { throw DraftFailure(HomeStore.message(for: error)) }
-                if replaced { throw DraftFailure(Self.replacedMessage) }
-            }
-            if replaced {
-                store.problem = Self.replacedMessage
-                handOver()
-            }
+        Task { [store, model] in
+            do { try await store.send(delivery, in: model) } catch { store.problem = error.localizedDescription }
         }
-    }
-
-    private static var replacedMessage: String {
-        String(localized: "Your Home has a new conversation. Send your message again.")
-    }
-
-    /// The composer of the chat that came in the place of this one takes over the text.
-    private func handOver() {
-        store.draft = HomeKept.adding(model.draft, to: store.draft)
-        model.draft = ""
     }
 
     /// Takes the chat the session holds, so the draft here is the one every other screen of it has.
@@ -501,9 +530,10 @@ private struct HomeChatComposer<Bar: View>: View {
         waking = true
         do {
             let chat = try await store.wake()
+            // Before the cancel, since another chat brings a composer of its own.
+            if let chat, chat.chatID != model.chatID { store.handOver(model) }
             guard !Task.isCancelled else { return }
             failure = nil
-            if let chat, chat.chatID != model.chatID, model.composition.hasContent { handOver() }
         } catch {
             guard !Task.isCancelled else { return }
             failure = HomeStore.message(for: error)

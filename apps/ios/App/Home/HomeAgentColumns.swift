@@ -64,6 +64,8 @@ struct HomeAgentColumns: View {
             if store.unread && part != .second { unread(store) }
             page()
         }
+        // Two machines can have a card with the same id, and a card of the other one would keep the first one's block.
+        .id(ObjectIdentifier(store))
     }
 
     private func unread(_ store: HomeStore) -> some View {
@@ -302,9 +304,21 @@ struct HomeCardView: View {
 }
 
 /// A file, diff or commit a card points at, and the machine it is on.
-struct HomeLink {
+@MainActor struct HomeLink {
     let destination: UiLinkDestination
     let client: any MachineRequesting
+    /// Holds what a person picks in a file with conflicts while the sheet is up.
+    let conflict: GitConflictSession?
+
+    init(destination: UiLinkDestination, client: any MachineRequesting) {
+        self.destination = destination
+        self.client = client
+        if case .diff(let cwd, _, _, true) = destination {
+            conflict = GitConflictSession(cwd: cwd)
+        } else {
+            conflict = nil
+        }
+    }
 }
 
 /// Shows a link over Home. On the page and not on the card, which goes when the page is written anew or folds into
@@ -328,7 +342,9 @@ struct HomeLinkSheet: ViewModifier {
         let client = link.client
         switch link.destination {
         case .file(let path, let line): FileContentPage(client: client, path: path, initialLine: line)
-        case .diff(let cwd, let path, let staged, _):
+        case .diff(_, let path, _, true):
+            if let conflict = link.conflict { GitConflictFilePage(client: client, session: conflict, path: path) }
+        case .diff(let cwd, let path, let staged, false):
             GitDiffPage(client: client, target: GitDiffTarget(cwd: cwd, path: path, staged: staged, commit: nil))
         case .commit(let cwd, let sha):
             GitDiffPage(client: client, target: GitDiffTarget(cwd: cwd, path: nil, staged: false, commit: sha))
@@ -439,6 +455,7 @@ private struct HomeExamples: View {
                 .padding(.vertical, MobileSpacing.medium)
             ForEach(questions, id: \.self) { question in
                 HomeChoiceButton(title: question, icon: "sparkles") { store.suggest(question) }
+                    .disabled(store.asking)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

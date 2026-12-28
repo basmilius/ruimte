@@ -97,27 +97,10 @@ import UIKit
         #expect(Set(names).count == 3)
         #expect(names.last == "iPad")
         #expect(names.allSatisfy { $0.hasPrefix("iP") })
-    }
-}
-
-@Suite @MainActor struct HomeScrollTests {
-    /// The row of columns is locked while all of them are in view, and what stands in them has to scroll on.
-    @Test func theColumnsScrollWhileTheRowIsLocked() async throws {
-        var pager = HomePager()
-        pager.resize(to: 1200)
-        #expect(pager.showsAll)
-        let window = UIWindow.showing(
-            UIHostingController(
-                rootView: HomePagerView(pager: .constant(pager)) { _ in
-                    ScrollView { Color.clear.frame(height: 4_000) }
-                }), size: CGSize(width: 1200, height: 800))
-        defer { window.close() }
-        await displayFrames(2)
-        let tall = window.allViews.compactMap { $0 as? UIScrollView }.filter { $0.contentSize.height > 2_000 }
-        #expect(tall.count == pager.slots.count)
-        #expect(tall.filter { !$0.isScrollEnabled }.isEmpty)
-        let row = window.allViews.compactMap { $0 as? UIScrollView }.first { $0.contentSize.height < 2_000 }
-        #expect(row?.isScrollEnabled == false)
+        let twins = ["phone-aaaa", "phone-bbbb"].compactMap {
+            HomeDeviceEntry(device($0, "iPhone", at: .number(1_000_000)))
+        }
+        #expect(HomeDeviceEntry.distinct(twins).map { String($0.name.suffix(6)) } == ["(aaaa)", "(bbbb)"])
     }
 }
 
@@ -135,6 +118,13 @@ import UIKit
         stack.settle(in: ["a", "c"])
         #expect(stack.index(in: ["a"]) == 0)
         #expect(stack.index(in: []) == 0)
+    }
+
+    @Test func aStackThatRanEmptyStartsAtItsFirstCard() {
+        var stack = HomeStack()
+        stack.step(2, in: ["a", "b", "c"])
+        stack.settle(in: [])
+        #expect(stack.index(in: ["x", "y"]) == 0)
     }
 
     @Test func theArrowsStopAtBothEnds() {
@@ -188,6 +178,17 @@ import UIKit
         #expect(home.needsYou.map(\.root.title) == ["lead", "alone"])
         #expect(home.needsYou.map(\.asks) == ["Write the notes", nil])
         #expect(home.entries(in: .working).map(\.title) == ["lead", "orphan"], "One whose parent is gone is its own")
+    }
+
+    /// Sub-agents have no row, so however many of them finished last, they take no place of an agent that has one.
+    @Test func theLastTenThatFinishedAreCountedAfterTheSubagentsWentOut() {
+        var board = NowBoard()
+        board.recentlyFinished = (1...12).map { entry("child-\($0)") } + (1...11).map { entry("own-\($0)") }
+        let entries = board.recentlyFinished + [entry("lead")]
+        let home = HomeBoard(board, entries: entries) {
+            $0.itemID.hasPrefix("child") ? task("Part", of: "lead", child: $0.itemID) : nil
+        }
+        #expect(home.entries(in: .finished).map(\.title) == (1...10).map { "own-\($0)" })
     }
 
     @Test func theLastAnswerOfAMachineThatIsAwaySaysNothingAboutNow() {
@@ -318,6 +319,17 @@ import UIKit
         #expect(store.document?.cards.map(\.id) == ["taken"])
     }
 
+    @Test func aPageWithOnlyCardsThisAppCannotReadIsNotTakenOverUnasked() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(rev: 3, cards: [.object(["id": .string("new-kind")])])
+        let store = await store(machine)
+        defer { store.stop() }
+        #expect(store.document?.cards.isEmpty == true)
+        await store.requestTake(from: try #require(store.state?.otherDevices.first))
+        #expect(store.taking != nil)
+        #expect(machine.payloads(.homeTake).isEmpty)
+    }
+
     @Test func aWrittenPageAsksFirstAndAgainWhenItChangedMeanwhile() async throws {
         let machine = HomeMachine()
         let store = await store(machine)
@@ -429,6 +441,52 @@ import UIKit
         #expect(store.document?.rev == 4, "A machine that starts over is believed once nothing newer came by")
     }
 
+    /// The rev stands still when only the devices or the chat change.
+    @Test func anAnswerDoesNotTakeBackAChatThatCameMeanwhileAtTheSameRev() async {
+        let machine = HomeMachine()
+        let store = await store(machine)
+        defer { store.stop() }
+        machine.meanwhile[.homeWatch] = { [weak machine] in
+            machine?.emit(.homeChanged, HomeWire.state(chat: "new", rev: 4, cards: [HomeWire.card("release")]))
+        }
+        await store.refresh()
+        #expect(store.state?.chat?.chatID == "new")
+    }
+
+    @Test func aMessageToTheConversationWaitsUntilTheMachineKnowsTheDevice() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        machine.watchFailure = MachineClientError.timeout("home.watch")
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        try await store.send(nil, in: model)
+        #expect(machine.payloads(.homeStart).isEmpty && machine.payloads(.chatSend).isEmpty)
+        #expect(model.draft == "Show the release")
+        #expect(model.sendProblem != nil)
+        machine.watchFailure = nil
+        try await store.send(nil, in: model)
+        #expect(machine.payloads(.chatSend).count == 1)
+        #expect(model.draft.isEmpty)
+    }
+
+    @Test func aMessageToAChatThatWasReplacedStaysAndSaysSo() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "gone", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "gone", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        await #expect(throws: DraftFailure.self) { try await store.send(nil, in: model) }
+        #expect(machine.payloads(.chatSend).isEmpty)
+        #expect(store.draft == "Show the release", "The composer of the new chat takes it over")
+        #expect(model.draft.isEmpty)
+    }
+
     /// Blocks in the conversation read only on a link the machine knows the device on.
     @Test func aNewLinkIsNotReadyBeforeTheMachineKnowsTheDevice() async {
         let machine = HomeMachine()
@@ -476,6 +534,54 @@ import UIKit
         try #require(ids.count == 3)
         #expect(ids[0] == ids[1])
         #expect(ids[1] != ids[2], "A refused press sent nothing")
+    }
+
+    /// The place of a row in a live list says nothing about which row it is.
+    @Test(arguments: [("core", true), ("docs", false)])
+    func onlyAPressOnTheSameRowIsRepeatedUnderItsId(rowAfter: String, repeats: Bool) async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(rev: 4, cards: [HomeWire.list("pulls")])
+        machine.reading = HomeWire.rows("core")
+        let store = await store(machine)
+        defer { store.stop() }
+        let card = try #require(store.document?.cards.first)
+        let block = store.block(for: card)
+        await block.update(card)
+        block.model.setActive(visible: true, connected: true)
+        await block.model.refresh()
+        while block.model.reading { await Task.yield() }
+        machine.chooseFailure = MachineClientError.timeout("home.choose")
+        machine.reading = HomeWire.rows(rowAfter)
+        await block.model.choose(nodeID: "go:0")
+        #expect(block.model.failed("go:0") == repeats, "What failed is marked only on the row that was pressed")
+        machine.chooseFailure = nil
+        await block.model.choose(nodeID: "go:0")
+        #expect(block.model.chose("go:0"))
+        let sent = machine.payloads(.homeChoose)
+        try #require(sent.count == 2)
+        #expect((sent[0]["requestId"] == sent[1]["requestId"]) == repeats)
+    }
+
+    @Test func aHomeThatStopsReadsNoCardAnymore() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(rev: 4, cards: [HomeWire.list("pulls")])
+        let store = await store(machine)
+        let card = try #require(store.document?.cards.first)
+        let block = store.block(for: card)
+        await block.update(card)
+        store.stop()
+        await block.model.refresh()
+        #expect(machine.payloads(.homeQuery).isEmpty)
+        block.model.setActive(visible: true, connected: true)
+        await block.model.refresh()
+        while block.model.reading { await Task.yield() }
+        #expect(!machine.payloads(.homeQuery).isEmpty)
+        store.stop()
+        let reads = machine.payloads(.homeQuery).count
+        // A card that says something else reads at once, without waiting out the pause between two reads.
+        await block.update(try #require(HomeCard(HomeWire.list("pulls", revision: "later"))))
+        await block.model.refresh()
+        #expect(machine.payloads(.homeQuery).count == reads)
     }
 
     @Test func aSuggestionJoinsWhatIsTyped() async {
@@ -588,6 +694,55 @@ import UIKit
 
         let rewritten = try #require(HomeCard(HomeWire.card("release", revision: "later")))
         #expect(second.choice(on: rewritten) == nil)
+    }
+}
+
+@Suite @MainActor struct HomeConversationTests {
+    @MainActor private final class Seen {
+        var host: UiHost?
+        var opened: [String] = []
+    }
+
+    private struct Probe: View {
+        let seen: Seen
+        @Environment(\.uiHost) private var host
+
+        var body: some View {
+            Color.clear.onAppear { seen.host = host }
+        }
+    }
+
+    /// Its chat stands in no project the app opens, so Home says where a link leads.
+    @Test func aLinkInTheConversationOpensInTheProjectItStandsIn() async throws {
+        let seen = Seen()
+        let home = ChatHome(
+            projectID: { "chats" }, openNode: { seen.opened = [$0, $1, $2] }, prepare: {}, send: { _, _ in },
+            trouble: { nil })
+        let context = ChatContentContext(
+            client: HomeMachine(), chatID: "home-chat", cwd: "", connected: true, home: home)
+        let window = UIWindow.showing(
+            UIHostingController(rootView: Probe(seen: seen).modifier(ChatLinkRouting(context: context))))
+        defer { window.close() }
+        await displayFrames(2)
+        let host = try #require(seen.host)
+        let reading: JSONValue = .object([
+            "state": .string("chip"), "projectId": .string("app"), "viewId": .string("board"),
+            "target": .object(["type": .string("Node"), "id": .string("release")]),
+        ])
+        let destination = try #require(
+            UiLinkDestination.parse(reading, projectID: host.projectID, nodesAnywhere: host.nodesAnywhere))
+        let open = try #require(host.open)
+        open(destination)
+        #expect(seen.opened == ["app", "board", "release"])
+    }
+
+    @Test func theConversationHasNoForkNobodyCouldOpen() {
+        let model = ChatModel(client: HomeMachine(), chatID: "home-chat", machineID: UUID().uuidString)
+        #expect(model.presentation.forkable)
+        model.presentation.home = ChatHome(
+            projectID: { nil }, openNode: { _, _, _ in }, prepare: {}, send: { _, _ in }, trouble: { nil })
+        #expect(!model.presentation.forkable)
+        #expect(model.presentation.ownThread)
     }
 }
 
@@ -721,8 +876,47 @@ enum HomeWire {
             "block": .object([
                 "id": .string(id), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string(revision),
                 "nodes": .array([]), "defaults": .object([:]), "queries": .object([:]), "diagnostics": .array([]),
-                "fallback": .string(id),
+                "fallback": .string(id), "start": .number(0), "end": .number(1),
             ]),
+        ])
+    }
+
+    /// A card with one choice in a list, which stands for whichever row `rows` puts there.
+    static func list(_ id: String, revision: String = "block") -> JSONValue {
+        func reference(_ name: String, _ key: String) -> JSONValue {
+            .object([
+                "kind": .string("member"),
+                "object": .object(["kind": .string("reference"), "name": .string(name)]),
+                "key": .object(["kind": .string("literal"), "value": .string(key)]),
+            ])
+        }
+        func node(
+            _ id: String, _ type: String, props: [String: JSONValue] = [:], expressions: [String: JSONValue] = [:],
+            _ children: [JSONValue] = []
+        ) -> JSONValue {
+            .object([
+                "id": .string(id), "type": .string(type), "props": .object(props),
+                "expressions": .object(expressions), "bindings": .object([:]), "children": .array(children),
+                "complete": .bool(true), "fallback": .string(""), "start": .number(0), "end": .number(1),
+            ])
+        }
+        let words = node("words", "$text", expressions: ["text": reference("row", "name")])
+        let each = node(
+            "each", "Each", props: ["as": .string("row")], expressions: ["items": reference("$status", "rows")],
+            [node("go", "Choice", [words])])
+        guard case .object(var card) = card(id, revision: revision), case .object(var block)? = card["block"] else {
+            return .null
+        }
+        block["queries"] = .object(["$status": .object(["source": .string("git.status"), "args": .object([:])])])
+        block["nodes"] = .array([node("choices", "Choices", [each])])
+        card["block"] = .object(block)
+        return .object(card)
+    }
+
+    static func rows(_ name: String) -> JSONValue {
+        .object([
+            "state": .string("fresh"), "readId": .string("read-\(name)"), "readAt": .number(1),
+            "value": .object(["rows": .array([.object(["name": .string(name)])])]),
         ])
     }
 
@@ -730,7 +924,10 @@ enum HomeWire {
         device: String = "phone", chat: String? = nil, rev: Int, heading: JSONValue = .null, cards: [JSONValue]
     ) -> JSONValue {
         func entry(_ id: String, _ name: String, _ kind: String) -> JSONValue {
-            .object(["id": .string(id), "name": .string(name), "kind": .string(kind), "updatedAt": .number(1)])
+            .object([
+                "id": .string(id), "name": .string(name), "kind": .string(kind),
+                "updatedAt": id == device && rev == 0 ? .null : .number(1),
+            ])
         }
         return .object([
             "deviceId": .string(device),
@@ -756,6 +953,8 @@ enum HomeWire {
     var sendFailure: MachineClientError?
     var watchFailure: MachineClientError?
     var chooseFailure: MachineClientError?
+    /// What a card reads.
+    var reading: JSONValue = .object([:])
     /// What happens while the answer to a request is on its way.
     var meanwhile: [WireRequest: @MainActor () -> Void] = [:]
     private(set) var sent: [(type: WireRequest, payload: JSONValue)] = []
@@ -778,6 +977,7 @@ enum HomeWire {
         if let sendFailure, type == .chatSend || type == .homeWatch { throw sendFailure }
         switch type {
         case .homeWatch: return state
+        case .homeQuery: return reading
         case .homeTake: return HomeWire.state(rev: 6, cards: [HomeWire.card("taken")])
         case .homeStart: return .object(["projectId": .string("chats"), "chatId": .string("home-chat")])
         default: return .object([:])

@@ -192,7 +192,7 @@ final class ChatModel {
         composition = ChatComposition(machineID: machineID, chatID: chatID, root: draftRoot)
         composition.referenceName = { [weak self] id in self?.referables.first { $0.id == id }?.name }
         if composition.deliveryUncertain { sendProblem = Self.uncertainSendMessage }
-        presentation.forkable = true
+        presentation.ownThread = true
         presentation.machine = client
     }
 

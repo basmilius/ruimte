@@ -18,6 +18,21 @@ struct ChatContentContext {
     var referenced: [ChatThreadReference] = []
     /// The project's Output, which a chip may name.
     var output: ProjectOutput? = nil
+    var home: ChatHome? = nil
+}
+
+/// What the conversation behind Home takes from Home, since its chat stands in no project the app opens. Each is asked
+/// when it is needed, so a page that stays up follows the Home of now.
+@MainActor struct ChatHome {
+    /// The project the chat stands in, by which the machine reads its links.
+    let projectID: () -> String?
+    /// Opens a node in whichever project it stands.
+    let openNode: (_ projectID: String, _ viewID: String, _ nodeID: String) -> Void
+    /// Has the machine know this device and load the chat. Until then it does not know whose Home a message is about.
+    let prepare: () async throws -> Void
+    let send: (ChatModel, ChatDelivery?) async -> Void
+    /// Why the last of those did not work.
+    let trouble: () -> String?
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -245,10 +260,15 @@ struct ChatLinkRouting: ViewModifier {
 
     private var host: UiHost {
         var host = UiHost(
-            projectID: context.workspace?.projectID, connected: context.connected && context.blocksReady)
+            projectID: context.workspace?.projectID ?? context.home?.projectID(), nodesAnywhere: context.home != nil,
+            connected: context.connected && context.blocksReady)
         host.readsDiffs = context.client.machineAnswers(.uiDiff)
-        if context.workspace != nil {
+        if context.workspace != nil || context.home != nil {
             host.open = { destination in
+                if let home = context.home, case .node(let projectID, let viewID, let nodeID) = destination {
+                    home.openNode(projectID, viewID, nodeID)
+                    return
+                }
                 if case .diff(let cwd, _, _, true) = destination {
                     conflictSession = GitConflictSession(cwd: cwd)
                 } else {

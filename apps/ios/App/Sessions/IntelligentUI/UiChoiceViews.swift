@@ -48,11 +48,11 @@ struct UiChoiceView: View {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
         }
         let answeredID = model.answer?["choiceId"]?.stringValue
-        let chosen = answeredID == node.id || (model.sending && context.local.pick("choosing") == node.id)
+        let chosen = model.chose(node.id) || (model.sending && context.local.pick("choosing") == node.id)
         let waiting = context.streaming
         let refused = model.readings.values.contains { $0["state"] == .string("refused") }
         let unavailable = node.bool("disabled") == true || !context.host.connected || refused
-        let failed = model.answer == nil && model.failedChoiceID == node.id
+        let failed = model.failed(node.id)
         let closed = waiting || unavailable || model.answer != nil || model.sending
         // A live reading or a changed input closes a block for a moment; only what lasts dims the rows.
         let reading = !closed && !model.canChoose

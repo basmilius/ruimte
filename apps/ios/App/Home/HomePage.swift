@@ -137,6 +137,7 @@ struct HomePagerView<Column: View>: View {
     @ViewBuilder let column: (HomePager.Slot) -> Column
     @State private var position = ScrollPosition(idType: HomePager.Slot.self)
     @State private var paging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -179,7 +180,7 @@ struct HomePagerView<Column: View>: View {
         }
         // Once the columns have the new width, or it would scroll to where they stood before.
         .onChange(of: pager.width) { _, _ in show() }
-        .onChange(of: pager.asked) { _, _ in withAnimation(.smooth(duration: 0.35)) { show() } }
+        .onChange(of: pager.asked) { _, _ in withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { show() } }
         .onAppear(perform: show)
         .sensoryFeedback(.selection, trigger: pager.leftmost)
     }
@@ -203,6 +204,7 @@ struct HomePagerView<Column: View>: View {
 struct HomeBars: View {
     @Bindable var home: HomeModel
     let waiting: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
@@ -220,7 +222,7 @@ struct HomeBars: View {
                 .accessibilityIdentifier("home.bar.\(column)")
             }
         }
-        .animation(.smooth(duration: 0.2), value: home.pager.lit)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: home.pager.lit)
     }
 
     @ViewBuilder private func bar(_ column: Int, lit: Bool) -> some View {

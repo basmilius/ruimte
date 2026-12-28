@@ -132,9 +132,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     }
 
     /// What works can be put aside before it asks, and a snooze that stands can always be ended. The machine snoozes a
-    /// node, which a launch card has none of, and of a routine only the run that waits.
+    /// node of a project, which neither a launch card nor the run of a routine is.
     var canSnooze: Bool {
-        guard !target.isLaunch, run == nil || status == .needsYou else { return false }
+        guard !target.isLaunch, run == nil else { return false }
         return snoozedUntil != nil || works || waits(besides: [])
     }
 
@@ -235,16 +235,13 @@ struct NowBoard: Equatable {
     /// Every agent at work, the silent ones first.
     var atWork: [ProjectViewEntry] { silent + working }
 
-    static let recentLimit = 10
-
     static func build(_ machines: [NowMachineInput]) -> NowBoard {
         var board = NowBoard()
         let all = entries(machines)
         let waiting = Self.waiting(all)
         for entry in all { board.add(entry, besides: waiting) }
         board.needsYou += launches(machines)
-        board.recentlyFinished = Array(
-            board.recentlyFinished.sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }.prefix(recentLimit))
+        board.recentlyFinished.sort { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }
         board.snoozed.sort { ($0.snoozedUntil ?? .distantPast) < ($1.snoozedUntil ?? .distantPast) }
         return board
     }

@@ -123,6 +123,19 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
             ])
     }
 
+    @Test func aFailedChoiceLeavesWithTheBlockItWasMadeOn() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        let model = try await model(script)
+        await model.choose(nodeID: "go")
+        #expect(model.failed("go"))
+        guard case .object(var next) = try parityBlock("live table") else { return }
+        next["revision"] = .string("later")
+        await model.update(block: .object(next))
+        #expect(!model.failed("go"))
+        #expect(model.choiceFailure == nil)
+    }
+
     @Test func aChangedValueLightsOnceAndAnAddedRowLightsNothing() async throws {
         let script = UiQueryScript()
         await script.next(fresh(status(files: 2, rows: [("core", "ok")]), at: 1_000))
@@ -273,6 +286,47 @@ private actor UiRequestRecorder {
         await model.checkLinks(pause: .zero) { model.resolvedLinks[nodeID] == nil ? [nodeID] : [] }
         #expect(model.resolvedLinks[nodeID]?["state"] == .string("plain"))
         #expect(await recorder.calls.count == 2)
+    }
+
+    @Test(arguments: [("project-not-open", true), ("outside-project", false)])
+    func onlyARefusalThatCanPassIsAskedAgain(code: String, again: Bool) async throws {
+        let block = try block(3)
+        let refusal: JSONValue = .object(["state": .string("refused"), "code": .string(code)])
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            request == .uiLink
+                ? refusal : fresh(.object(["files": .array([.string("a")])]), at: 1_000)
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        _ = try await model.link(nodeID: "link")
+        #expect(!model.asksLink("link"))
+        await model.refresh()
+        #expect(model.asksLink("link") == again, "With the next reading of the card")
+        _ = try await model.link(nodeID: "link")
+        model.setActive(visible: true, connected: false)
+        #expect(!model.asksLink("link"))
+        model.setActive(visible: true, connected: true)
+        #expect(model.asksLink("link") == again, "And when the connection comes back")
+    }
+
+    @Test func aTapOnALinkWithOldReadingsReadsOnceMore() async throws {
+        let block = try block(3)
+        var calls: [WireRequest] = []
+        let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, pollInterval: nil) { request, _ in
+            calls.append(request)
+            guard request == .uiLink else { return fresh(.object(["files": .array([])]), at: 1_000) }
+            let first = calls.filter { $0 == .uiLink }.count == 1
+            return .object(
+                first ? ["state": .string("refused"), "code": .string("stale-read")] : ["state": .string("chip")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        let reading = try await model.follow(nodeID: "link")
+        #expect(reading["state"] == .string("chip"))
+        #expect(calls == [.uiLink, .uiQuery, .uiLink])
     }
 
     @Test func aDiffIsReadByItsNodeAndAFailedReadStandsAsARefusal() async throws {

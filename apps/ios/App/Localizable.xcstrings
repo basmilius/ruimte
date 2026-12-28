@@ -32250,6 +32250,26 @@
         }
       }
     },
+    "This card names no project." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze kaart noemt geen project."
+          }
+        }
+      }
+    },
+    "Your Home is on another machine now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home staat nu op een andere machine."
+          }
+        }
+      }
+    },
     "Could not read the agents on %@" : {
       "localizations" : {
         "nl" : {

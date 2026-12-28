@@ -1402,7 +1402,7 @@ struct ChatEntryView: View {
                     client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
                     connected: presentation.connected, blocksReady: presentation.blocksReady,
                     scopeID: uiModels?.scopeID,
-                    referenced: presentation.referenced, output: presentation.projectOutput))
+                    referenced: presentation.referenced, output: presentation.projectOutput, home: presentation.home))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }
         .frame(maxWidth: entry.visual?.wide == true ? .infinity : MobileMetrics.chatColumn, alignment: .leading)
@@ -1464,7 +1464,7 @@ struct ChatObservedRow: View {
     }
 
     /// Whether this row can carry a bookmark: a message of the chat's own thread.
-    private var bookmarkable: Bool { presentation.forkable && ChatBookmarks.markable(record.item) }
+    private var bookmarkable: Bool { presentation.ownThread && ChatBookmarks.markable(record.item) }
 
     /// Whether "Fork from here" belongs on this row: what the person asked or the answer of a turn.
     private var forkable: Bool {

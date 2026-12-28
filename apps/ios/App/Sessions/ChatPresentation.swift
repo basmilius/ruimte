@@ -255,8 +255,12 @@ final class ChatPresentation {
     private(set) var requestedItemID: String?
     /// A subagent row asked to open its conversation; the screen that shows this timeline pushes it.
     var conversationRequest: SubagentCrumb?
-    /// Whether this is a chat's own thread, which can fork; a sub-agent's thread in its place cannot.
-    @ObservationIgnored var forkable = false
+    /// Whether this is a chat's own thread, and not a sub-agent's in its place.
+    @ObservationIgnored var ownThread = false
+    /// Set on the conversation behind Home.
+    var home: ChatHome?
+    /// A fork of the conversation behind Home would stand where nobody can open it.
+    var forkable: Bool { ownThread && home == nil }
     /// The machine whose `provider.list` says whether this chat's CLI forks.
     @ObservationIgnored weak var machine: (any MachineRequesting)?
     /// A row asked to fork after this turn; the screen shows the fork sheet.
