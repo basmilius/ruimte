@@ -41,9 +41,11 @@ export class Home {
     /* Which device each connection is, from its first `home.watch` until it closes, so a prompt still has one after the page did. */
     private readonly devices = new Map<string, string>();
     private readonly watching = new Set<string>();
+    private toldChat: string | null;
 
     constructor(deps: HomeDeps) {
         this.deps = deps;
+        this.toldChat = deps.chats.current?.chatId ?? null;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -51,10 +53,12 @@ export class Home {
     }
 
     watch(clientId: string, device: HomeDevice): HomeState {
+        // First, since it writes to disk: a device that could not be kept has no Home to tell anyone about.
+        const met = this.deps.store.meet(device);
         this.devices.set(clientId, device.id);
         this.watching.add(clientId);
 
-        if (this.deps.store.meet(device)) {
+        if (met) {
             this.tell(() => true, clientId);
         }
 
@@ -99,14 +103,20 @@ export class Home {
     }
 
     async start(payload: ProjectNewChatPayload): Promise<HomeChat> {
-        const before = this.deps.chats.current?.chatId;
         const chat = await this.deps.chats.start(payload);
-
-        if (chat.chatId !== before) {
-            this.tell(() => true);
-        }
+        this.chatMoved();
 
         return chat;
+    }
+
+    /* Tells every device once the Home chat is another one, or gone with its view. */
+    chatMoved(): void {
+        const chatId = this.deps.chats.current?.chatId ?? null;
+
+        if (chatId !== this.toldChat) {
+            this.toldChat = chatId;
+            this.tell(() => true);
+        }
     }
 
     async query({ deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
@@ -136,8 +146,8 @@ export class Home {
         return await this.sent(deviceId, text, card.title, () => this.deps.send(chatId, text));
     }
 
-    /* Sends a message of a client, remembering from which device when it goes to the Home chat. */
-    async sentFrom<T extends { turnId?: string }>(clientId: string, chatId: string, text: string, send: () => Promise<T>): Promise<T> {
+    /* Sends a message of a client, remembering from which device when it goes to the Home chat. `text` is null for a choice in an answer. */
+    async sentFrom<T extends { turnId?: string }>(clientId: string, chatId: string, text: string | null, send: () => Promise<T>): Promise<T> {
         const deviceId = this.devices.get(clientId);
 
         return deviceId === undefined || this.deps.chats.current?.chatId !== chatId ? await send() : await this.sent(deviceId, text, null, send);
@@ -178,7 +188,7 @@ export class Home {
         return card?.revision === revision ? card : null;
     }
 
-    private async sent<T extends { turnId?: string }>(deviceId: string, text: string, card: string | null, send: () => Promise<T>): Promise<T> {
+    private async sent<T extends { turnId?: string }>(deviceId: string, text: string | null, card: string | null, send: () => Promise<T>): Promise<T> {
         const noted = this.deps.prompts.sending(deviceId, text, card);
 
         try {

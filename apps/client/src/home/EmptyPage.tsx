@@ -9,7 +9,7 @@ import { useHome } from '@/state/home';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { useKeyOf } from '@/surface/shortcut-overrides';
-import { ask, useAsking } from './asking';
+import { suggest, useAsking } from './asking';
 import type { HomeMachine } from './home-machine';
 import { retryHomePage, type HomePage } from './pages';
 import { pagesElsewhere, takeOver } from './take-over';
@@ -102,7 +102,7 @@ function Examples({ endpointId }: { endpointId: string }) {
                     icon={<Icon icon={MessageCircle} size={14} />}
                     title={t(`examples.${example}`)}
                     disabled={sending}
-                    onClick={() => void ask(endpointId, t(`examples.${example}`))}
+                    onClick={() => suggest(endpointId, t(`examples.${example}`))}
                 />
             ))}
         </Group>

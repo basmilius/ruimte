@@ -35,7 +35,7 @@ export function LatestAnswer({ chatId }: { chatId: string }) {
                 )}
             </div>
             {text !== null && (
-                <ScrollArea className="max-h-40" viewportClassName="px-4 pb-3 text-sm">
+                <ScrollArea className="max-h-28" viewportClassName="px-4 pb-3 text-sm">
                     <Markdown text={text} fileLinks={false} />
                 </ScrollArea>
             )}

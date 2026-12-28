@@ -22,9 +22,10 @@ export function FoldingSection({ id, label, count, children }: { id: string; lab
                     aria-controls={panel}
                     onClick={() => useHome.getState().setFolded(OWN_PLACE, id, !folded)}
                 >
+                    <span className="min-w-0 truncate">{label}</span>
+                    {count !== undefined && <span className="tabular-nums text-text-faint">{formatNumber(count)}</span>}
+                    <span className="grow" />
                     <Icon icon={folded ? ChevronRight : ChevronDown} size={12} className="shrink-0" />
-                    <span className="grow">{label}</span>
-                    {count !== undefined && <span className="tabular-nums">{formatNumber(count)}</span>}
                 </button>
             </SectionLabel>
             <div id={panel} hidden={folded} className="min-w-0">

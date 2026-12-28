@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
-import type { HomeChat, HomeDevice, HomeState, ServerFrame } from '@ruimte/contracts';
+import type { HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
+import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
+import { connectionOpener } from '../connection.ts';
+import { OWNER } from '../handlers/test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
@@ -31,7 +34,8 @@ export class HomeMachine {
     readonly projects: { parser: string; shop: string };
     daemon!: TestDaemon;
     private store: ProjectStore;
-    private readonly leaves: Array<() => void> = [];
+    private connect!: ReturnType<typeof connectionOpener>;
+    private asked = 0;
 
     private constructor(root: string, store: ProjectStore, projects: { parser: string; shop: string }) {
         this.root = root;
@@ -65,6 +69,7 @@ export class HomeMachine {
 
     async boot(): Promise<void> {
         this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock });
+        this.connect = connectionOpener(connectionHostOf(this.daemon.dispatcher, this.daemon.areas));
     }
 
     /* The machine as it comes back over the same home. `between` runs while it is down. */
@@ -87,28 +92,24 @@ export class HomeMachine {
         await this.store.closeProject(projectId, 'client-mac');
     }
 
-    client(id: string): HomeClient {
-        const { daemon } = this;
-        const heard: HomeState[] = [];
-
-        const leave = daemon.bundles.home.home.subscribe(id, (event) => {
-            if (event.event === 'home.changed') {
-                heard.push(event.payload);
-            }
-        });
-        this.leaves.push(leave);
+    client(): HomeClient {
+        const { dispatcher } = this.daemon;
+        const channel = new FakeChannel();
+        const { client } = this.connect(channel, OWNER);
 
         const ask = async <T>(type: string, payload: unknown): Promise<Reply<T>> => {
-            const frames: ServerFrame[] = [];
-            await daemon.dispatcher.handle({ id, send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));
+            const id = `request-${this.asked++}`;
+            await dispatcher.handle(client, JSON.stringify({ id, type, payload }));
 
-            return frames[0] as Reply<T>;
+            return channel.frames.find((frame) => 'id' in frame && frame.id === id) as Reply<T>;
         };
 
         return {
             ask,
-            heard,
-            leave,
+            get heard() {
+                return channel.frames.flatMap((frame) => ('event' in frame && frame.event === 'home.changed' ? [frame.payload as HomeState] : []));
+            },
+            leave: () => channel.fireClose(),
             watch: async (device) => resultOf(await ask<HomeState>('home.watch', { device }))
         };
     }

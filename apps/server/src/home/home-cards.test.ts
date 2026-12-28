@@ -12,7 +12,7 @@ let chat: HomeChat;
 
 beforeEach(async () => {
     machine = await HomeMachine.open();
-    mac = machine.client('client-mac');
+    mac = machine.client();
     chat = resultOf(await mac.ask<HomeChat>('home.start', {}));
     await mac.watch(MAC);
 });

@@ -8,6 +8,7 @@ import type { ManualClock } from '@adecore/agents/testing';
 import type { ChatItem, ChatTurnItem, ProjectContent, ServerFrame } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
+import type { Area } from '../area.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
@@ -47,6 +48,8 @@ export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'code
     plans: PlanStore;
     visuals: VisualStore;
     dispatcher: Dispatcher;
+    /* What a connection subscribes a client to. */
+    areas: readonly Area[];
     wiring: TaskWiring;
     endChildren: EndChildrenWiring;
     /* The tasks other machines gave. */
@@ -162,6 +165,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         visuals: agents.visuals,
         adapter: fakes.adapter,
         dispatcher: wired.dispatcher,
+        areas: wired.areas,
         claude: fakes.claude,
         codex: fakes.codex,
         chatEnvs: fakes.chatEnvs,

@@ -112,6 +112,7 @@ function registerRequests(
             return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
         },
         'chat.send': (payload, clientId) => home.sentFrom(clientId, payload.chatId, payload.text, async () => await shared['chat.send'](payload, clientId)),
+        'chat.uiChoice': (payload, clientId) => home.sentFrom(clientId, payload.chatId, null, async () => await shared['chat.uiChoice'](payload, clientId)),
         'chat.editQueued': async (payload, clientId) => {
             const answer = await shared['chat.editQueued'](payload, clientId);
 

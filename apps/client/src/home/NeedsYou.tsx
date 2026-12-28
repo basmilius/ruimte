@@ -1,13 +1,19 @@
 import { ButtonGroup, ErrorBoundary, Icon, IconButton, LazyBoundary, lazyNamed } from '@adecore/ui';
 import { formatNumber, useFormatLocale } from '@adecore/ui/format';
+import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, ExternalLink, Hand } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { WaitAge } from '@/attention/WaitLabel';
+import { waitOf } from '@/surface/sidebar-rows';
 import type { HomeRow } from './own-rows';
 import { AgentName } from './OwnRow';
 import { openRow, placeOf, targetOf } from './row-target';
 
 const WaitingAnswer = lazyNamed(() => import('./WaitingAnswer'), 'WaitingAnswer');
+
+/* The lower edges of the cards behind the one on screen, each narrower than the one before it. */
+const EDGES = ['mx-1.5', 'mx-3'] as const;
 
 /* What waits on a person, one at a time and answered where it stands. It never folds, since somebody is held up. */
 export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; showMachine: boolean }) {
@@ -25,6 +31,8 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
         return null;
     }
 
+    const since = waitOf(row.entry.node)?.since;
+
     const step = (delta: number): void => {
         const next = rows[index + delta];
 
@@ -38,11 +46,13 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
             <div className="flex h-8 items-center gap-1.5 px-2 text-xs font-medium text-status-needs-you">
                 <Icon icon={Hand} size={14} />
                 <h2>{t('shell:attention.waiting')}</h2>
-                <span className="tabular-nums">{formatNumber(rows.length)}</span>
                 <span className="grow" />
                 {rows.length > 1 && (
-                    <ButtonGroup>
+                    <ButtonGroup className="font-normal text-text-muted">
                         <IconButton icon={ChevronLeft} size="sm" label={t('canvas:promptStack.previous')} disabled={index === 0} onClick={() => step(-1)} />
+                        <span className="px-1 whitespace-nowrap tabular-nums">
+                            {t('canvas:promptStack.position', { index: formatNumber(index + 1), count: formatNumber(rows.length) })}
+                        </span>
                         <IconButton
                             icon={ChevronRight}
                             size="sm"
@@ -53,11 +63,16 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                     </ButtonGroup>
                 )}
             </div>
-            <div className="overflow-hidden rounded-xl border border-border bg-surface">
+            <div className="relative z-1 overflow-hidden rounded-xl border border-status-needs-you/50 bg-surface">
                 <div className="flex min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
                     <AgentName row={row} />
                     <span className="sr-only">{placeOf(row.project, showMachine)}</span>
                     <span className="grow" />
+                    {since !== undefined && (
+                        <span className="shrink-0 text-xs text-status-needs-you">
+                            <WaitAge since={since} />
+                        </span>
+                    )}
                     {targetOf(row) !== null && (
                         <IconButton icon={ExternalLink} size="sm" label={t('shell:attention.openSession')} onClick={() => openRow(row)} />
                     )}
@@ -69,6 +84,9 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                     </LazyBoundary>
                 </ErrorBoundary>
             </div>
+            {EDGES.slice(0, rows.length - 1).map((edge) => (
+                <div key={edge} aria-hidden className={clsx('-mt-1 h-2 shrink-0 rounded-b-xl border border-t-0 border-status-needs-you/30 bg-surface', edge)} />
+            ))}
         </section>
     );
 }

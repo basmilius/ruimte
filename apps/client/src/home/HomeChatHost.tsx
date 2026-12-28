@@ -1,11 +1,12 @@
 import { ChatHostProvider, type ChatHostLayer } from '@adecore/agents-react';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
 import { openHomeLink, openHomeUrl } from './card-port';
-import { HomeBoxHeader } from './HomeBoxHeader';
+import { HomeBoxMachine } from './HomeBoxMachine';
 
 /* A link in the Home chat leads out of Home, where the workspace's own refuses whatever is not in the open project. */
 const CONVERSATION_HOST: ChatHostLayer = {
@@ -16,9 +17,13 @@ const CONVERSATION_HOST: ChatHostLayer = {
     ComposerHeaderSlot: null
 };
 
-const BOX_HOST: ChatHostLayer = { ComposerHeaderSlot: HomeBoxHeader };
+function useBoxPlaceholder(): string {
+    return useTranslation('home').t('box.placeholder');
+}
 
-/* The Home chat as a workspace draws a chat. `box` puts the machine and its menu at the top of the composer. */
+const BOX_HOST: ChatHostLayer = { ComposerSlot: HomeBoxMachine, useComposerPlaceholder: useBoxPlaceholder };
+
+/* The Home chat as a workspace draws a chat. `box` puts the machine and its menu among the controls of the composer. */
 export function HomeChatHost({ endpointId, box = false, children }: { endpointId: string; box?: boolean; children: ReactNode }) {
     const machine = machineIn(
         useEndpoints((state) => state.endpoints),

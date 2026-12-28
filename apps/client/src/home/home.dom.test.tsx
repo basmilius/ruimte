@@ -41,6 +41,7 @@ import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
 import { chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
+import { useAsking } from './asking';
 import { takeOverDialog } from './take-over';
 
 const STUDIO = 'home-studio';
@@ -197,6 +198,7 @@ afterEach(async () => {
     globalThis.IntersectionObserver = layoutObserver;
     useTasks.setState({ byEndpoint: {} });
     useHome.setState({ machine: null, folded: {} });
+    useAsking.setState({ draft: '', wantsFocus: false, sending: false, failure: null });
     removeDesktop();
 });
 
@@ -220,6 +222,21 @@ describe('the first column', () => {
         await until(() => sectionTitled('Needs you') === null);
         expect(studio.requests('chat.approve')).toMatchObject([{ chatId: 'build', requestId: 'write', decision: 'allow' }]);
         expect(studio.requests('project.open')).toEqual([]);
+    });
+
+    test('several that wait stand in one stack, with the place of the one on screen', async () => {
+        chats = [waiting('build'), waiting('docs')];
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('1 of 2') === true);
+        const names = (): string[] => ['Fix the build', 'Write docs'].filter((name) => sectionTitled('Needs you')?.textContent?.includes(name));
+        const first = names();
+        expect(first).toHaveLength(1);
+
+        await clickOn(button('Next prompt'));
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('2 of 2') === true);
+        expect(names()).toHaveLength(1);
+        expect(names()).not.toEqual(first);
     });
 
     test('a hidden sub-agent that asks has its question at the chat it works for, by the name of its task', async () => {
@@ -349,7 +366,7 @@ describe('the page of this device', () => {
         expect(studio.requests('home.watch')[0]!.device).toEqual({ id: homeDeviceId(), name: expect.stringMatching(/\S/), kind: 'desktop' });
     });
 
-    test('an example makes the Home chat first and then asks it', async () => {
+    test('an example only fills the prompt box, and sending it makes the Home chat first', async () => {
         studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'home-chat' }));
         studio.answer('chat.send', () => ({ queued: false }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -357,6 +374,12 @@ describe('the page of this device', () => {
         const question = 'Show what changed in my projects this week';
         await until(() => button(question) !== null);
         await clickOn(button(question));
+        const box = (): HTMLElement | null => page.host.querySelector<HTMLElement>('.cm-content');
+        await until(() => box()?.textContent === question && box()!.contains(document.activeElement));
+        expect(studio.requests('home.start')).toEqual([]);
+        expect(studio.requests('chat.send')).toEqual([]);
+
+        await clickOn(button('Send'));
         await until(() => studio.requests('chat.send').length === 1);
 
         expect(studio.sent.map(({ type }) => type).filter((type) => type === 'home.start' || type === 'chat.send')).toEqual(['home.start', 'chat.send']);
@@ -408,6 +431,7 @@ describe('the page of this device', () => {
         const choice = (): HTMLButtonElement | undefined =>
             [...sectionTitled('Merge')!.querySelectorAll('button')].find((row) => row.textContent === 'Merge itmain');
         await until(() => choice()?.disabled === false);
+        expect(sectionTitled('Merge')?.textContent).toContain('Atlas');
         await clickOn(choice()!);
         await until(() => studio.requests('home.choose').length === 1);
 
@@ -536,7 +560,11 @@ describe('the Home of another device', () => {
         await act(async () => takeOverDialog.set(null));
     });
 
-    test('a device a person no longer uses is removed after a question', async () => {
+    test('a device a person no longer uses is removed after a question, unless it has Home open', async () => {
+        const refuse = async (): Promise<Record<string, never>> => {
+            throw new TransportError('device-in-use', 'The device is connected');
+        };
+        studio.answer('home.forget', refuse);
         await open();
         await until(() => button('Studio, options for Home') !== null);
         await clickOn(button('Studio, options for Home'));
@@ -545,8 +573,12 @@ describe('the Home of another device', () => {
         expect(studio.requests('home.forget')).toEqual([]);
 
         await clickOn(button('Remove'));
-        await until(() => studio.requests('home.forget').length === 1);
-        expect(studio.requests('home.forget')).toEqual([{ deviceId: 'laptop' }]);
+        await until(() => document.body.textContent?.includes('That device has Home open now.') === true);
+
+        studio.answer('home.forget', () => ({}));
+        await clickOn(button('Remove'));
+        await until(() => studio.requests('home.forget').length === 2);
+        expect(studio.requests('home.forget')[1]).toEqual({ deviceId: 'laptop' });
         await until(() => button('Travel laptop') === null);
     });
 });

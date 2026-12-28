@@ -2,6 +2,7 @@ import { PromptDialog } from '@adecore/ui';
 import { useTranslation } from 'react-i18next';
 import { AddMachineDialog } from '@/machine-ui/AddMachineDialog';
 import { LinkMachineDialog } from '@/machine-ui/LinkMachineDialog';
+import { inHomeWords } from './home-errors';
 import { forgetHomeDevice } from './pages';
 import { forgetDeviceDialog, settleTakeOver, takeOverDialog } from './take-over';
 import { addMachineDialog } from './ways';
@@ -20,7 +21,7 @@ export function HomeDialogs() {
                 description={t(take?.changed ? 'take.changedDescription' : 'take.description')}
                 confirmLabel={t('take.confirm')}
                 fallbackMessage={t('take.failed', { device: take?.device.name ?? '' })}
-                onConfirm={() => (take === null ? undefined : settleTakeOver(take))}
+                onConfirm={() => (take === null ? undefined : inHomeWords(settleTakeOver(take)))}
                 onOpenChange={() => takeOverDialog.set(null)}
             />
             <PromptDialog
@@ -31,7 +32,7 @@ export function HomeDialogs() {
                 danger
                 onConfirm={async () => {
                     if (forget !== null) {
-                        await forgetHomeDevice(forget.endpointId, forget.device.id);
+                        await inHomeWords(forgetHomeDevice(forget.endpointId, forget.device.id));
                         forgetDeviceDialog.set(null);
                     }
                 }}

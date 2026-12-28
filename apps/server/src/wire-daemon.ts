@@ -132,7 +132,10 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
     const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
-    const homeBundle = provide('home', wireHome({ home, identity, providers, agents, projects, routines, git, usage, uiHosts: agents.uiHosts, seams }));
+    const homeBundle = provide(
+        'home',
+        wireHome({ home, identity, providers, agents, projects, routines, git, usage, uiHosts: agents.uiHosts, lifecycle: stores.lifecycle, seams })
+    );
     const processes = provide(
         'processes',
         await wireProcesses({

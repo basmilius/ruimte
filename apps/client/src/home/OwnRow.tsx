@@ -2,10 +2,12 @@ import { Button, Tooltip } from '@adecore/ui';
 import clsx from 'clsx';
 import { CalendarClock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ElapsedTime } from '@/attention/WaitLabel';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { ViewGlyph } from '@/project/ViewGlyph';
 import { AgentMarks, ICON_SLOT } from '@/sidebar/AgentRow';
 import type { HomeRow } from './own-rows';
+import { ROW } from './row-style';
 import { openRow, placeOf, targetOf } from './row-target';
 
 /* The project's icon, the view's own and the name, with the canvas behind the name of a node. */
@@ -50,15 +52,18 @@ export function AgentName({ row: { project, agent } }: { row: HomeRow }) {
 
 export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolean }) {
     const place = placeOf(row.project, showMachine);
+    // No machine says when a turn began. Its last change for a person is that moment, until somebody opens the agent.
+    const workingSince = row.entry.group === 'working' ? (row.agent.node.activity ?? null) : null;
 
     return (
         <Tooltip label={place}>
-            <Button className="h-8 w-full justify-start gap-2 px-2 text-left font-normal" disabled={targetOf(row) === null} onClick={() => openRow(row)}>
+            <Button className={ROW} disabled={targetOf(row) === null} onClick={() => openRow(row)}>
                 <AgentName row={row} />
                 <span className="sr-only">{place}</span>
                 <span className="grow" />
                 <span className="flex shrink-0 items-center gap-2">
-                    <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} timed />
+                    {workingSince !== null && <ElapsedTime since={workingSince} />}
+                    <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} timed={workingSince === null} />
                 </span>
             </Button>
         </Tooltip>

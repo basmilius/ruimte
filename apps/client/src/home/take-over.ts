@@ -1,9 +1,9 @@
-import { messageOf } from '@adecore/ui';
 import type { HomeDeviceEntry, HomeState } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { createDialogState } from '@/registry/dialog-state';
 import { useToasts } from '@/state/toasts';
 import { useWindow } from '@/workspace/window';
+import { homeErrorOf } from './home-errors';
 import { hasPage, homePageOf, takeHome } from './pages';
 
 export interface TakeOver {
@@ -50,6 +50,6 @@ export function takeOver(endpointId: string, state: HomeState, device: HomeDevic
     }
 
     settleTakeOver(ask).catch((e: unknown) =>
-        useToasts.getState().show({ kind: 'error', title: i18next.t('home:take.failed', { device: device.name }), description: messageOf(e) })
+        useToasts.getState().show({ kind: 'error', title: i18next.t('home:take.failed', { device: device.name }), description: homeErrorOf(e) })
     );
 }

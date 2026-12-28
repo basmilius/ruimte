@@ -1,11 +1,11 @@
 import { useChatPreferences } from '@adecore/agents-react/chat';
-import { ComposerBox, ComposerInput } from '@adecore/agents-react/chat/ui';
+import { ComposerBox, ComposerInput, type ComposerInputHandle } from '@adecore/agents-react/chat/ui';
 import { Icon, Tooltip } from '@adecore/ui';
 import { ArrowUp } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ask, useAsking } from './asking';
-import { HomeBoxHeader } from './HomeBoxHeader';
+import { askFirst, useAsking } from './asking';
+import { HomeBoxMachine } from './HomeBoxMachine';
 
 /*
  * The prompt box before there is a Home chat. The composer of a chat needs one, so this one only sends:
@@ -14,15 +14,21 @@ import { HomeBoxHeader } from './HomeBoxHeader';
 export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointId: string; disabled: boolean; placeholder: string }) {
     const { t } = useTranslation(['home', 'agent-chat']);
     const sendKey = useChatPreferences((preferences) => preferences.sendKey);
-    const sending = useAsking((state) => state.sending);
-    const failure = useAsking((state) => state.failure);
-    const [text, setText] = useState('');
+    const { draft: text, sending, failure, wantsFocus } = useAsking();
     const [aria] = useState(() => ({ 'aria-label': t('box.label') }));
+    const input = useRef<ComposerInputHandle | null>(null);
     const blocked = disabled || sending || text.trim() === '';
 
-    const send = async (): Promise<void> => {
-        if (!blocked && (await ask(endpointId, text.trim()))) {
-            setText('');
+    useEffect(() => {
+        if (wantsFocus) {
+            input.current?.setCaret(useAsking.getState().draft.length);
+            useAsking.setState({ wantsFocus: false });
+        }
+    }, [wantsFocus]);
+
+    const send = (): void => {
+        if (!blocked) {
+            void askFirst(endpointId);
         }
     };
 
@@ -34,7 +40,7 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
             return false;
         }
 
-        void send();
+        send();
 
         return true;
     };
@@ -44,6 +50,7 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
             className="@container/composer pointer-events-auto shadow-float backdrop-blur-[14px]"
             footer={
                 <>
+                    <HomeBoxMachine />
                     <span className="min-w-0 grow text-xs text-status-error" role={failure === null ? undefined : 'alert'}>
                         {failure}
                     </span>
@@ -52,7 +59,7 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
                             type="button"
                             className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-accent-text hover:brightness-90 disabled:opacity-50 disabled:hover:brightness-100"
                             disabled={blocked}
-                            onClick={() => void send()}
+                            onClick={send}
                         >
                             <Icon icon={ArrowUp} size={16} />
                         </button>
@@ -60,15 +67,15 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
                 </>
             }
         >
-            <HomeBoxHeader />
             <ComposerInput
+                ref={input}
                 className="composer-input select-text text-sm leading-normal text-text"
                 value={text}
                 placeholder={placeholder}
                 disabled={disabled || sending}
                 tabbable
                 aria={aria}
-                onChange={setText}
+                onChange={(draft) => useAsking.setState({ draft })}
                 onKeyDown={onKeyDown}
             />
         </ComposerBox>

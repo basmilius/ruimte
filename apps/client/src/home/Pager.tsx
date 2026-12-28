@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode 
 import { columnsFor, firstInView, HOME_COLUMNS, type ColumnCount } from './columns';
 import { showColumn, usePager } from './pager-state';
 
-/* What is under the prompt box fades out before it, however high the box is. */
-const FADE = 'mask-[linear-gradient(black_calc(100%-var(--home-dock)-24px),transparent_calc(100%-var(--home-dock)+28px))]';
+/* What is under the prompt box has faded out where the box begins, 16px over the bottom, however high it is. */
+const FADE = 'mask-[linear-gradient(black_calc(100%-var(--home-dock)-88px),transparent_calc(100%-var(--home-dock)-16px))]';
 
 /* The columns side by side, a page of one column wide, scrolled sideways by a trackpad or a finger and snapped to a column. */
 function useColumnScroll(count: ColumnCount, width: number) {
@@ -61,7 +61,7 @@ export function Pager({ own, page, covered }: PagerProps) {
     const { scroller, onScroll } = useColumnScroll(count, width);
     const { lead, first, second } = page(count);
     const column = { width: Math.floor(width / count) } satisfies CSSProperties;
-    const area = { coveredBottom: covered, viewportClassName: clsx('pb-[calc(var(--home-dock)+32px)]', FADE) };
+    const area = { coveredBottom: covered, viewportClassName: clsx('pb-[calc(var(--home-dock)+88px)]', FADE) };
 
     if (count === HOME_COLUMNS) {
         return (

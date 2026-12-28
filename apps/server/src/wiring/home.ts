@@ -10,6 +10,7 @@ import { homeLinks, homeSources, projectUi } from '../home/home-sources.ts';
 import { HomeStore } from '../home/home-store.ts';
 import { Home } from '../home/home.ts';
 import { PromptDevices } from '../home/prompt-devices.ts';
+import type { NodeLifecycle } from '../node-lifecycle.ts';
 import { machineTimeZone } from '../routines/machine-time-zone.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { GitBundle } from './git.ts';
@@ -40,11 +41,12 @@ interface HomeInput {
     usage: UsageBundle;
     /* What the UI blocks of a chat read a project through, which a card that names one reads through as well. */
     uiHosts: UiSourceHosts;
+    lifecycle: NodeLifecycle;
     seams: Pick<DaemonSeams, 'clock' | 'git'>;
 }
 
 /* Home: a page per device in `$RUIMTE_HOME/home.json`, its one chat, and the live data its cards read. */
-export function wireHome({ home: folder, identity, providers, agents, projects, routines, git, usage, uiHosts, seams }: HomeInput): HomeBundle {
+export function wireHome({ home: folder, identity, providers, agents, projects, routines, git, usage, uiHosts, lifecycle, seams }: HomeInput): HomeBundle {
     const { clock } = seams;
     const { chats: core, sessions } = agents;
     const project = projects.store;
@@ -100,7 +102,8 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         store,
         home,
         roleOf: (chatId) => chats.roleOf(chatId),
-        promptDevice: () => prompts.current,
+        // One the person removed since has no page to write.
+        promptDevice: () => store.device(prompts.current ?? '')?.id ?? null,
         routineTitle: (chatId) => project.hiddenAgents.get(chatId)?.node.title ?? null,
         openProjects: () => reach.open(),
         reachable: () => identity.reachOpenProjects
@@ -108,16 +111,21 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
 
     // A message goes into the thread as its turn opens, which is when the agent begins to work for that device.
     core.observe((event) => {
-        if (event.event !== 'chat.event' || event.payload.event.type !== 'item' || event.payload.event.item.kind !== 'user') {
+        if (event.event !== 'chat.event' || event.payload.chatId !== store.chat?.chatId) {
             return;
         }
 
-        const { item } = event.payload.event;
+        const change = event.payload.event;
 
-        if (event.payload.chatId === store.chat?.chatId) {
-            prompts.went(item.id, item.turnId, item.text);
+        if (change.type === 'info') {
+            prompts.queued((change.info.queue ?? []).flatMap(({ turnId }) => (turnId === undefined ? [] : [turnId])));
+        } else if (change.type === 'item' && change.item.kind === 'user') {
+            prompts.went(change.item.id, change.item.turnId, change.item.text, change.item.uiChoice !== undefined);
+        } else if (change.type === 'item' && change.item.kind === 'turn' && change.item.origin === 'agent') {
+            prompts.woke(change.item.id);
         }
     });
+    lifecycle.on('placed', () => home.chatMoved());
 
     return {
         home,

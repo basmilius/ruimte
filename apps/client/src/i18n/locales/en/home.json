@@ -23,17 +23,24 @@
         "failed": "Your page could not be read. {{reason}}"
     },
     "card": {
-        "linkWithoutProject": "This link belongs to no project"
+        "linkWithoutProject": "This link belongs to no project",
+        "choiceFailed": "Your choice was not sent"
+    },
+    "refused": {
+        "pageChanged": "Your page was just updated. Look at it and try again.",
+        "nothingToTake": "That page is empty.",
+        "deviceInUse": "That device has Home open now.",
+        "deviceNotFound": "That device has no Home here anymore.",
+        "cardChanged": "This card was just updated. Look at it and try again.",
+        "dataChanged": "This just changed. Look at it and try again."
     },
     "machine": {
         "choose": "Which machine keeps your Home?",
         "keeps": "Machine that keeps your Home",
-        "away": "Not connected",
-        "old": "Needs an update",
         "outdated": "Update {{machine}} to use Home there."
     },
     "box": {
-        "placeholder": "Ask or change Home",
+        "placeholder": "Ask something or change Home",
         "away": "{{machine}} is not connected",
         "label": "Message to Home",
         "menu": "{{machine}}, options for Home",

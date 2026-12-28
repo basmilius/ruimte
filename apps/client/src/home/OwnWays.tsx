@@ -12,10 +12,12 @@ import { linkDot, linkHint, machineLink } from '@/palette/palette-browse';
 import { newChat } from '@/project/new-chat';
 import { openProjectClickAction } from '@/project/open-actions';
 import { usePulsarAccount } from '@/pulsar/account';
+import { ICON_SLOT } from '@/sidebar/AgentRow';
 import { useUi } from '@/state/ui';
 import { RowKbd } from '@/surface/RowKbd';
 import { useEndpointConnection } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
+import { ROW } from './row-style';
 import { addMachineDialog, useWays } from './ways';
 
 function Way({
@@ -34,8 +36,10 @@ function Way({
     onClick(event: MouseEvent<HTMLElement>): void;
 }) {
     return (
-        <Button className="h-8 w-full justify-start gap-2 px-2 font-normal" disabled={disabled} onClick={onClick}>
-            <Icon icon={icon} size={14} className="shrink-0 text-text-muted" />
+        <Button className={ROW} disabled={disabled} onClick={onClick}>
+            <span className={clsx(ICON_SLOT, 'text-text-muted')}>
+                <Icon icon={icon} size={14} />
+            </span>
             <span className="min-w-0 truncate">{label}</span>
             <span className="grow" />
             {hint !== undefined && <span className="min-w-0 truncate text-xs text-text-faint">{hint}</span>}
@@ -73,8 +77,10 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
     const hint = linkHint(link);
 
     return (
-        <Button className="min-h-8 w-full justify-start gap-2 px-2 font-normal" onClick={() => useUi.getState().openFolderBrowser(endpointId)}>
-            <MachineGlyph icon={icon} size={14} className="shrink-0 text-text-muted" />
+        <Button className={ROW} onClick={() => useUi.getState().openFolderBrowser(endpointId)}>
+            <span className={clsx(ICON_SLOT, 'text-text-muted')}>
+                <MachineGlyph icon={icon} size={14} />
+            </span>
             <span className="min-w-0 truncate">{nameOf(entry)}</span>
             <span className="grow" />
             {hint && <span className={clsx('min-w-0 truncate text-xs', link.kind === 'failed' ? 'text-status-error' : 'text-text-faint')}>{hint}</span>}

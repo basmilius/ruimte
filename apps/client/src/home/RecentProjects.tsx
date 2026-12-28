@@ -1,23 +1,24 @@
 import { Button, ContextMenu, Icon } from '@adecore/ui';
 import { isRecentProject } from '@ruimte/contracts';
-import clsx from 'clsx';
 import { FolderOpen, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ElapsedTime } from '@/attention/WaitLabel';
 import { openableRows, recentProjects, type ProjectMenuRow } from '@/clients/project/list';
 import { openProject } from '@/project/open';
 import { openProjectAction, openProjectClickAction } from '@/project/open-actions';
 import { ProjectPlaceActions } from '@/project/ProjectActions';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { ICON_SLOT } from '@/sidebar/AgentRow';
 import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
 import { useServers } from '@/state/server';
 import { useOpenEndpoints } from '@/transport/status';
 import { useWindow, type BootFailure } from '@/workspace/window';
 import { FoldingSection } from './FoldingSection';
+import { ROW } from './row-style';
 
 const SHOWN_ROWS = 8;
-const ROW = 'flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm';
 
 /* A project to go back to. A row of a machine that is not connected is what that machine last answered, so it says so. */
 function RecentRow({ row, showMachine }: { row: ProjectMenuRow; showMachine: boolean }) {
@@ -32,15 +33,14 @@ function RecentRow({ row, showMachine }: { row: ProjectMenuRow; showMachine: boo
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                render={<button type="button" />}
-                className={clsx(ROW, 'hover:bg-surface-hover')}
-                onClick={(event) => openProjectClickAction(event, row.endpointId, summary.projectId)}
-            >
-                <ProjectGlyph projectId={summary.projectId} endpointId={row.endpointId} icon={summary.icon} color={summary.color} size={14} />
-                <span className={clsx('min-w-0 truncate', !row.connected && 'text-text-muted')}>{summary.name}</span>
+            <ContextMenu.Trigger render={<Button className={ROW} />} onClick={(event) => openProjectClickAction(event, row.endpointId, summary.projectId)}>
+                <span className={ICON_SLOT}>
+                    <ProjectGlyph projectId={summary.projectId} endpointId={row.endpointId} icon={summary.icon} color={summary.color} size={14} />
+                </span>
+                <span className="min-w-0 truncate">{summary.name}</span>
                 <span className="grow" />
-                <span className="min-w-0 truncate text-xs text-text-faint">{where.join(' · ')}</span>
+                {where.length > 0 && <span className="min-w-0 truncate text-text-faint">{where.join(' · ')}</span>}
+                <ElapsedTime since={summary.lastOpenedAt} />
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
                 <ContextMenu.Item onClick={() => openProjectAction(row.endpointId, summary.projectId)}>
@@ -59,12 +59,14 @@ function FailedRow({ failure, row }: { failure: BootFailure; row: ProjectMenuRow
     const machine = useEndpointLabel(failure.endpointId) ?? t('start.anotherMachine');
 
     return (
-        <div className={clsx(ROW, 'py-1.5')}>
-            {row ? (
-                <ProjectGlyph projectId={row.summary.projectId} endpointId={row.endpointId} icon={row.summary.icon} color={row.summary.color} size={14} />
-            ) : (
-                <span className="size-3.5 shrink-0 rounded-sm bg-text-faint" />
-            )}
+        <div className="flex min-h-8 w-full min-w-0 items-center gap-2 px-2 py-1.5 text-xs">
+            <span className={ICON_SLOT}>
+                {row ? (
+                    <ProjectGlyph projectId={row.summary.projectId} endpointId={row.endpointId} icon={row.summary.icon} color={row.summary.color} size={14} />
+                ) : (
+                    <span className="size-3.5 rounded-sm bg-text-faint" />
+                )}
+            </span>
             <span className="flex min-w-0 grow flex-col">
                 <span className="truncate text-text">{row?.summary.name ?? t('start.lastProject')}</span>
                 <span className="text-xs text-status-error" role="alert">

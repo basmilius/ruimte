@@ -6,6 +6,7 @@ import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigat
 import { homeDeviceId } from '@/state/home';
 import { useToasts } from '@/state/toasts';
 import { connectedTransport } from '@/workspace/reach';
+import { homeErrorOf, homeRefusal } from './home-errors';
 import type { UiBlockPort } from './ui-block/port';
 
 /* Home stands outside every project, so what a link names opens in its own project first. */
@@ -37,20 +38,36 @@ export function openHomeUrl(input: string): void {
     }
 }
 
+/* The words beside a reading or a link that was refused, in the language of this client where it knows the code. */
+function inWords<Answer extends { code?: string; reason?: string }>(answer: Answer): Answer {
+    const reason = homeRefusal(answer.code);
+
+    return reason === null ? answer : { ...answer, reason };
+}
+
 /* What the block of a card may ask: its sources, links and choices, each as the card stood when the person saw it. */
 export function cardPort(endpointId: string, card: HomeCard): UiBlockPort<ChatUiLinkReading> {
     const at = () => ({ deviceId: homeDeviceId(), cardId: card.id, revision: card.revision });
     const machine = async () => (await connectedTransport(endpointId)).transport;
 
     return {
-        query: async (query, values) => (await machine()).request('home.query', { ...at(), values, query }),
-        link: async (nodeId, values, reads) => (await machine()).request('home.link', { ...at(), values, nodeId, reads }),
+        query: async (query, values) => inWords(await (await machine()).request('home.query', { ...at(), values, query })),
+        link: async (nodeId, values, reads) => inWords(await (await machine()).request('home.link', { ...at(), values, nodeId, reads })),
         openLink: (link) => void openHomeLink(endpointId, link, card.projectId),
         openUrl: openHomeUrl,
         choose: async (choiceId, values, reads) => {
-            const { queued } = await (await machine()).request('home.choose', { ...at(), values, choiceId, reads });
+            const transport = await machine();
 
-            return queued ? 'queued' : 'sent';
+            try {
+                const { queued } = await transport.request('home.choose', { ...at(), values, choiceId, reads });
+
+                return queued ? 'queued' : 'sent';
+            } catch (e) {
+                // The card itself only says that the choice failed.
+                useToasts.getState().show({ kind: 'error', title: i18next.t('home:card.choiceFailed'), description: homeErrorOf(e) });
+
+                throw e;
+            }
         }
     };
 }

@@ -1,4 +1,4 @@
-import { Card, ErrorBoundary, Icon, LazyBoundary, Tooltip, lazyNamed } from '@adecore/ui';
+import { Card, ErrorBoundary, Icon, LazyBoundary, lazyNamed } from '@adecore/ui';
 import type { HomeCard } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
@@ -16,18 +16,17 @@ function CardProject({ endpointId, projectId }: { endpointId: string; projectId:
     }
 
     return (
-        <Tooltip label={summary.name}>
-            <span role="img" aria-label={summary.name} className="inline-flex shrink-0">
-                <ProjectGlyph
-                    projectId={projectId}
-                    endpointId={endpointId}
-                    icon={summary.icon}
-                    color={summary.color}
-                    scratch={summary.scratch === true}
-                    size={14}
-                />
-            </span>
-        </Tooltip>
+        <span className="flex min-w-0 items-center gap-1.5">
+            <ProjectGlyph
+                projectId={projectId}
+                endpointId={endpointId}
+                icon={summary.icon}
+                color={summary.color}
+                scratch={summary.scratch === true}
+                size={14}
+            />
+            <span className="max-w-40 truncate">{summary.name}</span>
+        </span>
     );
 }
 

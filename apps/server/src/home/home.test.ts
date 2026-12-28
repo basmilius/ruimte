@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
+import { itemsOf } from '../testing/test-daemon.ts';
 import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient } from './home-test-helpers.ts';
 
 let machine: HomeMachine;
@@ -12,8 +13,8 @@ let phone: HomeClient;
 
 beforeEach(async () => {
     machine = await HomeMachine.open();
-    mac = machine.client('client-mac');
-    phone = machine.client('client-phone');
+    mac = machine.client();
+    phone = machine.client();
 });
 
 afterEach(() => machine.close());
@@ -85,17 +86,29 @@ describe('the pages', () => {
         expect(mac.heard.at(-1)!.devices.map(({ id }) => id)).toEqual([MAC.id]);
     });
 
+    test('go on for the others after one device could not be written down', async () => {
+        const file = join(machine.home, 'home.json');
+        await mkdir(join(file, 'in-the-way'), { recursive: true });
+        expect((await mac.ask('home.watch', { device: MAC })).ok).toBe(false);
+        await rm(file, { recursive: true });
+
+        await phone.watch(PHONE);
+
+        expect(resultOf(await phone.ask('home.forget', { deviceId: MAC.id }))).toEqual({});
+        expect((await mac.watch(MAC)).devices.map(({ id }) => id)).toEqual([PHONE.id, MAC.id]);
+    });
+
     test('stay after a restart, and a file that does not read is kept beside the empty Home', async () => {
         const { chatId } = await start();
         await mac.watch(MAC);
         await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
 
         await machine.restart();
-        expect(titles(await machine.client('again').watch(MAC))).toEqual(['All builds pass']);
+        expect(titles(await machine.client().watch(MAC))).toEqual(['All builds pass']);
 
         const file = join(machine.home, 'home.json');
         await machine.restart(() => writeFile(file, '{ broken'));
-        expect(titles(await machine.client('empty').watch(MAC))).toEqual([]);
+        expect(titles(await machine.client().watch(MAC))).toEqual([]);
 
         const aside = (await readdir(machine.home)).find((name) => name.startsWith('home-unreadable-'));
         expect(await readFile(join(machine.home, aside!), 'utf8')).toBe('{ broken');
@@ -104,6 +117,7 @@ describe('the pages', () => {
 
 describe('the Home chat', () => {
     test('is one chat out of sight that a window cannot list or remove, and is made anew once it is gone', async () => {
+        await phone.watch(PHONE);
         const first = await start();
         const other = resultOf(await phone.ask<HomeChat>('home.start', {}));
 
@@ -121,10 +135,12 @@ describe('the Home chat', () => {
             content: { ...content, views: content.views.filter((view) => view.id !== first.chatId) },
             result: undefined
         }));
+        await machine.daemon.pruned();
+        expect(phone.heard.at(-1)!.chat).toBeNull();
         const second = await start();
 
         expect(second.chatId).not.toBe(first.chatId);
-        expect((await mac.watch(MAC)).chat).toEqual(second);
+        expect(phone.heard.at(-1)!.chat).toEqual(second);
     });
 
     test('is still in chat.list after a restart, so a client knows whether it waits', async () => {
@@ -132,7 +148,7 @@ describe('the Home chat', () => {
         await machine.say(mac, chat, 'hello');
         await machine.restart();
 
-        const { chats } = resultOf(await machine.client('later').ask<{ chats: ChatInfo[] }>('chat.list', {}));
+        const { chats } = resultOf(await machine.client().ask<{ chats: ChatInfo[] }>('chat.list', {}));
 
         expect(chats.map(({ chatId }) => chatId)).toContain(chat.chatId);
     });
@@ -156,7 +172,7 @@ describe('the Home chat', () => {
         expect(titles(await mac.watch(MAC))).toEqual([]);
 
         // From a window that shows no Home, the agent has to say which device it means.
-        await machine.say(machine.client('elsewhere'), chat, 'And now?');
+        await machine.say(machine.client(), chat, 'And now?');
         expect((await machine.tool(chat.chatId, 'home_card', { card: card('news', 'Still nothing') }))[0]).toStartWith('refused\tdevice-required');
     });
 
@@ -176,6 +192,52 @@ describe('the Home chat', () => {
 
         expect(titles(await mac.watch(MAC))).toEqual(['For the Mac']);
         expect(titles(await phone.watch(PHONE))).toEqual(['For the phone']);
+    });
+
+    test('tells apart the same words waiting from two devices', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        resultOf(await mac.ask('chat.send', { chatId: chat.chatId, text: 'slow' }));
+        await machine.daemon.until(() => machine.daemon.chats.get(chat.chatId)?.info.agentSessionId !== null);
+        resultOf(await mac.ask('chat.send', { chatId: chat.chatId, text: 'go on', delivery: 'queue' }));
+        resultOf(await phone.ask('chat.send', { chatId: chat.chatId, text: 'go on', delivery: 'queue' }));
+
+        const [, fromPhone] = machine.daemon.chats.get(chat.chatId)!.info.queue ?? [];
+        resultOf(await phone.ask('chat.sendNow', { chatId: chat.chatId, messageId: fromPhone!.id }));
+        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('go on'));
+
+        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
+    });
+
+    test('has no device to write to in a turn that woke the agent, so it names one', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.say(mac, chat, 'What is new?');
+
+        machine.daemon.chats.get(chat.chatId)!.wake({ text: 'A task is done', label: 'Task', taskIds: [] });
+
+        expect((await machine.tool(chat.chatId, 'home_card', { card: card('news', 'News') }))[0]).toStartWith('refused\tdevice-required');
+    });
+
+    test('works for the device where a choice in its answer was pressed', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        await machine.say(mac, chat, '```ruimte-ui\n<Choices><Choice>Start now</Choice></Choices>\n```');
+        const answer = itemsOf(machine.daemon, chat.chatId).findLast((item) => item.kind === 'assistant');
+        const block = answer?.kind === 'assistant' ? answer.ui![0]! : null;
+        const choice = block!.nodes.flatMap((node) => node.children).find((node) => node.type === 'Choice')!;
+
+        resultOf(await phone.ask('chat.attach', { chatId: chat.chatId }));
+        resultOf(
+            await phone.ask('chat.uiChoice', { chatId: chat.chatId, itemId: answer!.id, blockId: block!.id, revision: block!.revision, choiceId: choice.id })
+        );
+        await machine.settled(chat.chatId);
+
+        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
+        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'Started') });
+        expect(titles(phone.heard.at(-1))).toEqual(['Started']);
     });
 });
 

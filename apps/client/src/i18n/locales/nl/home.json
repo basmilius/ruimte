@@ -23,13 +23,20 @@
         "failed": "Je pagina kon niet worden gelezen. {{reason}}"
     },
     "card": {
-        "linkWithoutProject": "Deze link hoort bij geen project"
+        "linkWithoutProject": "Deze link hoort bij geen project",
+        "choiceFailed": "Je keuze is niet verstuurd"
+    },
+    "refused": {
+        "pageChanged": "Je pagina is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
+        "nothingToTake": "Die pagina is leeg.",
+        "deviceInUse": "Dat apparaat heeft Home nu open.",
+        "deviceNotFound": "Dat apparaat heeft hier geen Home meer.",
+        "cardChanged": "Deze kaart is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
+        "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw."
     },
     "machine": {
         "choose": "Welke machine bewaart je Home?",
         "keeps": "Machine die je Home bewaart",
-        "away": "Niet verbonden",
-        "old": "Heeft een update nodig",
         "outdated": "Werk {{machine}} bij om Home daar te gebruiken."
     },
     "box": {

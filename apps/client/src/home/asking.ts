@@ -1,25 +1,45 @@
-import { messageOf } from '@adecore/ui';
+import { offerDraft } from '@adecore/agents-react/chat';
 import { create } from 'zustand';
-import { askHome } from './pages';
+import { homeErrorOf } from './home-errors';
+import { askHome, homePageOf } from './pages';
 
-/* A question on its way to the Home chat from outside its composer: the first one, or an example. */
-export const useAsking = create<{ sending: boolean; failure: string | null }>(() => ({ sending: false, failure: null }));
+interface Asking {
+    /* What stands in the prompt box before there is a Home chat, whose composer keeps a draft itself. */
+    draft: string;
+    /* The box takes the focus once it is on screen. */
+    wantsFocus: boolean;
+    sending: boolean;
+    failure: string | null;
+}
 
-export async function ask(endpointId: string, text: string): Promise<boolean> {
-    if (useAsking.getState().sending) {
-        return false;
+export const useAsking = create<Asking>(() => ({ draft: '', wantsFocus: false, sending: false, failure: null }));
+
+/* Puts a question in the prompt box, for the person to change and send. */
+export function suggest(endpointId: string, text: string): void {
+    const chat = homePageOf(endpointId)?.chat ?? null;
+
+    if (chat === null) {
+        useAsking.setState({ draft: text, wantsFocus: true });
+    } else {
+        offerDraft(chat.chatId, text);
+    }
+}
+
+/* Sends what stands in the prompt box, which makes the Home chat. A failure leaves it there. */
+export async function askFirst(endpointId: string): Promise<void> {
+    const { draft, sending } = useAsking.getState();
+    const text = draft.trim();
+
+    if (sending || text === '') {
+        return;
     }
 
     useAsking.setState({ sending: true, failure: null });
 
     try {
         await askHome(endpointId, text);
-        useAsking.setState({ sending: false });
-
-        return true;
+        useAsking.setState({ draft: '', sending: false });
     } catch (e) {
-        useAsking.setState({ sending: false, failure: messageOf(e) });
-
-        return false;
+        useAsking.setState({ sending: false, failure: homeErrorOf(e) });
     }
 }

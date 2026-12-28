@@ -67,7 +67,7 @@ export function HomeScreen() {
                     className="pointer-events-none absolute bottom-4 z-10"
                     style={count === 3 ? { left: 'calc(clamp(296px, 24%, 328px) + 24px)', right: 24 } : { left: 16, right: 16 }}
                 >
-                    <div ref={measureDock} className={count === 3 ? undefined : 'mx-auto max-w-[760px]'}>
+                    <div ref={measureDock} className="mx-auto max-w-[680px]">
                         <ErrorBoundary label={t('box.failed')} compact resetKeys={[machine.id]}>
                             <LazyBoundary fallback={<div className="h-28" />}>
                                 <Dock machine={machine} page={page} />
