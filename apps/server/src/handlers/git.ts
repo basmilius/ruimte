@@ -15,6 +15,7 @@ import { cloneRepository } from '../git/clone.ts';
 import { compareBranches, compareCommits, readSnapshot } from '../git/compare.ts';
 import { abortOperation, readConflict, readConflicts, resolveConflict, runOperation } from '../git/conflict.ts';
 import { diffCheckout, diffCommit, diffFile } from '../git/diff.ts';
+import { findCommits } from '../git/find-commits.ts';
 import { IdentityReader } from '../git/identity.ts';
 import type { IgnoredCopies } from '../git/ignored-copies.ts';
 import { listIgnoredFiles } from '../git/ignored.ts';
@@ -345,6 +346,11 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
     dispatcher.register('git.log', async (payload) => {
         await refuse(payload.cwd);
         return await readLog(payload.cwd, payload.limit, payload.cursor, payload.withBody);
+    });
+
+    dispatcher.register('git.findCommits', async ({ cwd, folder, hashes }) => {
+        await refuse(cwd, ...(folder === undefined ? [] : [folder]));
+        return { commits: await findCommits(cwd, folder, hashes) };
     });
 
     dispatcher.register('git.authors', async (payload) => {

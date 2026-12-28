@@ -54177,6 +54177,68 @@
       "commit"
     ]
   },
+  "request.git.findCommits.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "folder": {
+        "type": "string",
+        "minLength": 1
+      },
+      "hashes": {
+        "minItems": 1,
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,64}$"
+        }
+      }
+    },
+    "required": [
+      "cwd",
+      "hashes"
+    ]
+  },
+  "request.git.findCommits.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "commits": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string"
+            },
+            "sha": {
+              "type": "string"
+            },
+            "subject": {
+              "type": "string"
+            },
+            "cwd": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "hash",
+            "sha",
+            "subject",
+            "cwd"
+          ]
+        }
+      }
+    },
+    "required": [
+      "commits"
+    ]
+  },
   "request.git.identity.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
