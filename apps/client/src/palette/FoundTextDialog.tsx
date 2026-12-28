@@ -5,11 +5,11 @@ import { formatMoment } from '@adecore/ui/format';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChatsById } from '@/chat-offer/chat-chooser';
-import { foundTextDialog, type FoundText } from '@/palette/found-text';
 import { focusChat } from '@/plan/plan-actions';
 import { usePlans } from '@/plan/plans';
 import { endpointKey } from '@/state/keys';
 import { useTasks } from '@/state/tasks';
+import { foundTextDialog, type FoundText } from '@/surface/found-text';
 
 interface Shown {
     title: string;

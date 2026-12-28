@@ -1,6 +1,5 @@
 import type { ProjectSearchHit } from '@ruimte/contracts';
 import { openArtifact } from '@/output/open';
-import { foundTextDialog } from '@/palette/found-text';
 import { openChatHit } from '@/palette/palette-chats';
 import { focusChat, planViewKey, revealPlanStep } from '@/plan/plan-actions';
 import { openPlanFromPill } from '@/plan/plan-panel-watch';
@@ -8,6 +7,7 @@ import { findPlan } from '@/plan/plans';
 import { useFiles } from '@/state/files';
 import { hiddenAgents } from '@/state/hidden-agents';
 import { useSettings } from '@/state/settings';
+import { foundTextDialog } from '@/surface/found-text';
 
 /* Opens what a hit was found in, each where the rest of the app shows it. */
 export function openProjectHit(endpointId: string, hit: ProjectSearchHit): void {

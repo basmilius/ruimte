@@ -3,7 +3,7 @@ import { isApplePlatform } from '@adecore/ui';
 import i18next from 'i18next';
 import { createElement, useMemo } from 'react';
 import { answerComputerAsPerson } from '@/action-port/person-actions';
-import { AgentTreePill } from '@/chat/AgentTreePill';
+import { AgentTreePill } from '@/chat/agents/AgentTreePill';
 import { BackgroundCanvasToggle } from '@/chat/background/BackgroundCanvasToggle';
 import { ChatModelView } from '@/chat/ChatModelView';
 import { useCommitLink } from '@/chat/commit-links';

@@ -85,6 +85,7 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         scratch: false,
         routines: false,
         chat: false,
+        chatAgents: false,
         chatTextSize: null,
         terminalKeys: false,
         terminalFind: false,

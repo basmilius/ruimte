@@ -16,6 +16,7 @@ import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
 import { nodesOfView, projectNodes } from '@/state/view-nodes';
+import { waitAskLine } from '@/state/wait-ask';
 import { auxWindowId } from '@/state/window-target';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { watchPool } from '@/transport/pool-watch';
@@ -23,7 +24,6 @@ import { watchEveryMachine } from '@/workspace/connections';
 import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
-import { waitAskLine } from './wait-ask';
 import { holdWindowProjects, isLeftToAnotherWindow } from './window-projects';
 
 /*

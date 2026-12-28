@@ -1,0 +1,384 @@
+import { useChatHost, useChatScope } from '@adecore/agents-react';
+import { stopOf, useChatActions } from '@adecore/agents-react/chat';
+import { modelName } from '@adecore/agents-react/providers';
+import { useChats, useProvidersStore } from '@adecore/agents-react/state';
+import { Icon, IconButton, messageOf, ScrollArea, Tooltip, useNow } from '@adecore/ui';
+import { formatElapsedShort, formatMoment, formatMoney, useFormatLocale } from '@adecore/ui/format';
+import type { AgentSpent, AgentUsageResult, ChatSubagentItem } from '@ruimte/contracts';
+import clsx from 'clsx';
+import { ChevronRight, Square } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useChatsById } from '@/chat-offer/chat-chooser';
+import { focusChat } from '@/plan/plan-actions';
+import { showInChat } from '@/project/sidebar-navigation';
+import { useDocument, viewOfNode } from '@/state/document';
+import { endpointKey } from '@/state/keys';
+import { useToasts } from '@/state/toasts';
+import { nodesOfView } from '@/state/view-nodes';
+import { waitAskLine } from '@/state/wait-ask';
+import { foundTextDialog } from '@/surface/found-text';
+import { transportFor } from '@/transport';
+import { useMachineAnswers } from '@/transport/features';
+import { everyAgent, isFinished, isSettled, waitBelow, type TreeAgent } from './agent-tree';
+import { AgentStateMark } from './AgentStateMark';
+
+const MINUTE_MS = 60_000;
+
+const HOUR_MS = 60 * MINUTE_MS;
+
+/* Beyond this a row steps no further in, so a deep tree keeps room for its titles. */
+const MAX_INDENT = 4;
+
+const INDENT_PX = 24;
+
+const FINISHED = 'finished';
+
+type Folds = Readonly<Record<string, boolean>>;
+
+interface RowsProps {
+    chatId: string;
+    agents: readonly TreeAgent[];
+    folds: Folds;
+    onFolds: (folds: Folds) => void;
+    onClose: () => void;
+}
+
+/* What the agents used, read each time the list opens and never on a clock. Only the tooltip shows it, so a machine that cannot say goes unmentioned. */
+function useSpent(endpointId: string, chatId: string): ReadonlyMap<string, AgentSpent | null> {
+    const answers = useMachineAnswers(endpointId, 'agent.usage');
+    const [usage, setUsage] = useState<AgentUsageResult | null>(null);
+
+    useEffect(() => {
+        const transport = transportFor(endpointId);
+
+        if (!answers || transport === null) {
+            return;
+        }
+
+        let left = false;
+
+        transport.request('agent.usage', { nodeId: chatId }).then(
+            (result) => !left && setUsage(result),
+            (e: unknown) => console.warn('Could not read what the agents of a chat used', e)
+        );
+
+        return () => {
+            left = true;
+        };
+    }, [endpointId, chatId, answers]);
+
+    return new Map(usage?.agents.map((agent) => [agent.nodeId, agent.spent]));
+}
+
+/* Whole minutes from the first one on, so a row does not count seconds for hours. */
+function elapsed(ms: number): string {
+    const unit = ms < MINUTE_MS ? 1 : ms < HOUR_MS ? MINUTE_MS : HOUR_MS;
+
+    return formatElapsedShort(Math.floor(ms / unit) * unit);
+}
+
+function timeOf(agent: TreeAgent, now: number): string {
+    if (agent.state === 'paused') {
+        return agent.resumesAt === null ? '' : formatMoment(agent.resumesAt, now);
+    }
+
+    if (agent.wait !== null && agent.wait.since > 0 && Number.isFinite(agent.wait.since)) {
+        return elapsed(Math.max(0, now - agent.wait.since));
+    }
+
+    if (agent.startedAt <= 0 || (isSettled(agent) && agent.endedAt === null)) {
+        return '';
+    }
+
+    return elapsed(Math.max(0, (agent.endedAt ?? now) - agent.startedAt));
+}
+
+function firstLine(text: string | null): string | null {
+    return (
+        text
+            ?.split('\n')
+            .map((line) => line.replace(/^[#>*\s-]+/, '').trim())
+            .find((line) => line !== '') ?? null
+    );
+}
+
+/* The agents that still go on or went wrong, and one line at the end that holds the finished ones. */
+export function AgentTreeRows({ chatId, agents, folds, onFolds, onClose }: RowsProps) {
+    const { t } = useTranslation('shell');
+    const { id: endpointId } = useChatScope();
+    useFormatLocale();
+    const now = useNow(
+        1000,
+        everyAgent(agents).some((agent) => !isSettled(agent))
+    );
+    const spent = useSpent(endpointId, chatId);
+    const finished = agents.filter(isFinished);
+    const rest = agents.filter((agent) => !isFinished(agent));
+    const showsFinished = folds[FINISHED] ?? rest.length === 0;
+    const stopped = finished.filter(({ state }) => state === 'cancelled').length;
+
+    const words = [
+        finished.length > stopped && t('agentTree.finished', { count: finished.length - stopped }),
+        stopped > 0 && t('agentTree.stopped', { count: stopped })
+    ];
+
+    const fold = (id: string, open: boolean, byItself: boolean): void => {
+        const { [id]: _was, ...others } = folds;
+
+        onFolds(open === byItself ? others : { ...others, [id]: open });
+    };
+
+    const branch = (agent: TreeAgent, depth: number) => (
+        <AgentBranch key={agent.id} agent={agent} depth={depth} now={now} chatId={chatId} spent={spent} folds={folds} onFold={fold} onClose={onClose} />
+    );
+
+    return (
+        <ScrollArea className="max-h-94">
+            <ul>
+                {rest.map((agent) => branch(agent, 0))}
+                {finished.length > 0 && (
+                    <li>
+                        <button
+                            type="button"
+                            aria-expanded={showsFinished}
+                            className="flex min-h-9 w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs text-text-muted hover:bg-surface-hover"
+                            onClick={() => fold(FINISHED, !showsFinished, rest.length === 0)}
+                        >
+                            <Icon icon={ChevronRight} size={14} className={clsx('shrink-0 text-text-faint', showsFinished && 'rotate-90')} />
+                            {words.filter(Boolean).join(', ')}
+                        </button>
+                        {showsFinished && <ul>{finished.map((agent) => branch(agent, 0))}</ul>}
+                    </li>
+                )}
+            </ul>
+        </ScrollArea>
+    );
+}
+
+interface BranchProps {
+    agent: TreeAgent;
+    depth: number;
+    now: number;
+    chatId: string;
+    spent: ReadonlyMap<string, AgentSpent | null>;
+    folds: Folds;
+    onFold: (id: string, open: boolean, byItself: boolean) => void;
+    onClose: () => void;
+}
+
+function AgentBranch(props: BranchProps) {
+    const { agent, depth, folds } = props;
+    const waiting = waitBelow(agent);
+    const open = agent.agents.length > 0 && (folds[agent.id] ?? waiting !== null);
+
+    return (
+        <li>
+            <AgentLine {...props} open={open} waiting={open ? null : waiting} opensByItself={waiting !== null} />
+            {open && (
+                <ul>
+                    {agent.agents.map((child) => (
+                        <AgentBranch key={child.id} {...props} agent={child} depth={depth + 1} />
+                    ))}
+                </ul>
+            )}
+        </li>
+    );
+}
+
+function AgentLine({
+    agent,
+    depth,
+    now,
+    chatId,
+    spent,
+    onFold,
+    onClose,
+    open,
+    waiting,
+    opensByItself
+}: BranchProps & { open: boolean; waiting: TreeAgent | null; opensByItself: boolean }) {
+    const { t } = useTranslation(['shell', 'agent-chat', 'canvas', 'common']);
+    const listed = useChatsById().get(agent.id);
+    const title = listed?.title || agent.title || t('agentTree.untitled');
+    const opens = useOpenAgent(agent, chatId, listed !== undefined);
+    const hint = useSpentHint(agent, spent.get(agent.id));
+    const branches = agent.agents.length > 0;
+    const below = everyAgent(agent.agents).length;
+    const state = waiting === null || agent.state === 'waiting' ? agent.state : 'waiting';
+    const time = timeOf(agent, now);
+    const inset = Math.min(depth, MAX_INDENT) * INDENT_PX;
+
+    const reason =
+        agent.wait !== null
+            ? agent.wait.ask === null
+                ? t('canvas:status.needs-you')
+                : waitAskLine(agent.wait.ask)
+            : agent.state === 'failed'
+              ? (firstLine(agent.failure) ?? t('attention.failedTurn'))
+              : null;
+
+    const body = (
+        <>
+            <AgentStateMark
+                state={state}
+                wait={agent.wait ?? waiting?.wait ?? null}
+                className={clsx(reason !== null && 'mt-1 self-start', branches && 'group-hover:invisible group-has-focus-visible:invisible')}
+            />
+            <span className="flex min-w-0 grow flex-col">
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                    <span className="truncate text-sm text-text">{title}</span>
+                    {branches && !open && (
+                        <span className="shrink-0 text-xs text-text-faint tabular-nums">
+                            <span aria-hidden="true">{below}</span>
+                            <span className="sr-only">, {t('agent-chat:activity.subagents', { count: below })}</span>
+                        </span>
+                    )}
+                    <span className="sr-only">
+                        ,{' '}
+                        {state === 'waiting' ? t('canvas:status.needs-you') : t(state === 'delegating' ? 'canvas:status.delegating' : `common:status.${state}`)}
+                    </span>
+                </span>
+                {reason !== null && <span className="truncate text-xs text-text-muted">{reason}</span>}
+            </span>
+            {time !== '' && (
+                <span
+                    className={clsx(
+                        'shrink-0 text-xs text-text-faint tabular-nums',
+                        reason !== null && 'mt-px self-start',
+                        'group-has-[[data-stop]]:group-hover:invisible group-has-[[data-stop]]:group-has-focus-visible:invisible pointer-coarse:group-has-[[data-stop]]:invisible'
+                    )}
+                >
+                    {time}
+                </span>
+            )}
+        </>
+    );
+
+    const row = {
+        className: 'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md py-1.5 pr-2.5 text-left',
+        style: { paddingLeft: 10 + inset }
+    };
+
+    const line =
+        opens === null ? (
+            <div {...row}>{body}</div>
+        ) : (
+            <button
+                type="button"
+                {...row}
+                onClick={() => {
+                    onClose();
+                    opens();
+                }}
+            >
+                {body}
+            </button>
+        );
+
+    // The chevron and the stop are buttons of their own over the line, since a button cannot hold another.
+    return (
+        <div className="group relative rounded-md hover:bg-surface-hover">
+            {hint === null ? line : <Tooltip label={hint}>{line}</Tooltip>}
+            {branches && (
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-label={t('agentTree.branch', { title })}
+                    className="absolute top-1.5 grid size-6 place-items-center rounded-md text-text-muted opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 hover:bg-surface-active hover:text-text"
+                    style={{ left: 5 + inset }}
+                    onClick={() => onFold(agent.id, !open, opensByItself)}
+                >
+                    <Icon icon={ChevronRight} size={14} className={clsx(open && 'rotate-90')} />
+                </button>
+            )}
+            <StopAgent agent={agent} title={title} />
+        </div>
+    );
+}
+
+/* The model and the cost of an agent, for the tooltip of its row; null when neither is known. */
+function useSpentHint(agent: TreeAgent, spent: AgentSpent | null | undefined): string | null {
+    const { t } = useTranslation('shell');
+    const { id } = useChatScope();
+    const slug = agent.model ?? spent?.models[0];
+    const models = useProvidersStore((state) => state.byScope[id]?.providers.find(({ kind }) => kind === agent.provider)?.models);
+    const model = slug === undefined || slug === null ? null : modelName(slug, models);
+
+    if (spent === undefined) {
+        return model;
+    }
+
+    if (spent === null || spent.costUsd === null) {
+        return [model, t(spent === null ? 'agentTree.costUnknown' : 'agentTree.noPrice')].filter(Boolean).join(' · ');
+    }
+
+    const amount = formatMoney(spent.costUsd, 'USD', spent.costUsd !== 0 && spent.costUsd < 0.01 ? 4 : undefined);
+
+    return [model, t(spent.partial ? 'agentTree.costFrom' : 'agentTree.cost', { amount })].filter(Boolean).join(' · ');
+}
+
+/* The chat of an agent where it stands, a hidden one over the window; for one that was cleaned up, the result it left. */
+function useOpenAgent(agent: TreeAgent, chatId: string, listed: boolean): (() => void) | null {
+    const placed = useDocument((state) => viewOfNode(state.views, nodesOfView, agent.id) !== null);
+    const { task, call } = agent;
+
+    if (!agent.ownChat) {
+        if (call === null) {
+            return null;
+        }
+
+        return () => {
+            showInChat(agent.openerMachine, agent.openedBy, { toolUseId: call.toolUseId, description: agent.title });
+
+            if (agent.openedBy !== chatId) {
+                focusChat(agent.openedBy);
+            }
+        };
+    }
+
+    if (listed || placed) {
+        return () => focusChat(agent.id);
+    }
+
+    return task?.result == null ? null : () => foundTextDialog.set({ kind: 'result', endpointId: agent.openerMachine, taskId: task.id });
+}
+
+function StopAgent({ agent, title }: { agent: TreeAgent; title: string }) {
+    const { t } = useTranslation('shell');
+    const host = useChatHost();
+    const { stopSubagent } = useChatActions();
+    const { openedBy, openerMachine, call } = agent;
+    const turnRunning = useChats((state) => (state.statusByKey[endpointKey(openerMachine, openedBy)]?.info.activeTurnId ?? null) !== null);
+    // It reads no more of the row than `AgentCall` holds.
+    const stop = call === null || isSettled(agent) ? null : stopOf(call as ChatSubagentItem, turnRunning);
+
+    if (call === null || stop === null) {
+        return null;
+    }
+
+    const send = (): void => {
+        stopSubagent(openedBy, call.toolUseId).catch((e: unknown) => {
+            useToasts.getState().show({ kind: 'error', title: t('agentTree.stopFailed', { title }), description: messageOf(e) });
+        });
+    };
+
+    const run = (): void => {
+        if (stop === 'task' && call.childId !== undefined) {
+            host.confirm.stopTask(openerMachine, call.childId, title, send);
+
+            return;
+        }
+
+        send();
+    };
+
+    return (
+        <span
+            data-stop
+            className="absolute top-1.5 right-1.5 grid size-6 place-items-center opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 pointer-coarse:opacity-100"
+        >
+            <IconButton icon={Square} size="xs" label={t('agentTree.stop', { title })} onClick={run} />
+        </span>
+    );
+}
