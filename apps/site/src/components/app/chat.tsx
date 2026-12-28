@@ -1,6 +1,5 @@
 'use client';
 
-import { Spinner } from '@adecore/ui';
 import {
     AlarmClock,
     ArrowUp,
@@ -8,7 +7,6 @@ import {
     ChevronRight,
     Circle,
     CircleCheck,
-    CirclePause,
     Eye,
     Hand,
     MessageCircleQuestionMark,
@@ -25,8 +23,6 @@ import { ClaudeMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, Typed } from './primitives.tsx';
 
 const TOOL_ICON = { read: Eye, edit: SquarePen, bash: Terminal } as const satisfies Record<string, LucideIcon>;
-
-const TURN_WORDS = { working: 'Working', waiting: 'Waiting for you', done: 'Worked' } as const;
 
 const FLOATING_CARD =
     'flex flex-col overflow-hidden rounded-2xl border border-border bg-[color-mix(in_srgb,var(--surface-raised)_92%,transparent)] shadow-float backdrop-blur-[14px]';
@@ -52,7 +48,7 @@ export function AssistantText({ text, shown, className = '' }: { readonly text: 
     );
 }
 
-/** A tool call on one line (`rows/Line.tsx` and `rows/WorkRows.tsx`); `live` is the call still running. */
+/** A collapsed tool call (`WorkRows.tsx` `ToggleLine`); `live` is the call still running. */
 export function ToolRow({
     tool,
     label,
@@ -66,32 +62,25 @@ export function ToolRow({
 }) {
     const Icon = TOOL_ICON[tool];
     return (
-        <div className="flex h-7 items-center gap-2 text-[13px] leading-[19px] text-text-muted">
-            <span className="grid h-5 w-4 shrink-0 place-items-center">
-                {live ? <Spinner size={12} className="text-status-running" /> : <Icon size={12} strokeWidth={1.75} />}
+        <div className="-mx-1 flex h-7 items-center gap-2 rounded-md px-1 text-[13px] leading-[19px] text-text-muted">
+            <span className="grid h-5 w-4 place-items-center">
+                <Icon size={12} strokeWidth={1.75} className={live ? 'text-accent' : ''} />
             </span>
-            <span className={live ? 'shrink-0 text-text' : 'shrink-0'}>{label}</span>
-            <span className={`truncate font-mono ${live ? 'text-text' : ''}`}>{detail}</span>
+            <span className={live ? 'shine' : ''}>{label}</span>
+            <span className="truncate font-mono text-text-faint">{detail}</span>
             <span className="grow" />
-            <ChevronRight size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+            <ChevronRight size={12} strokeWidth={1.75} className="text-text-faint" />
         </div>
     );
 }
 
-/** The header over the work of a turn (`rows/TurnHeader.tsx`), which waits on the person while `waiting`. */
-export function TurnHeader({ seconds, state }: { readonly seconds: number; readonly state: 'working' | 'waiting' | 'done' }) {
-    const time = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-
+export function WorkingRow({ seconds }: { readonly seconds: number }) {
+    const time = `00:${String(seconds).padStart(2, '0')}`;
     return (
-        <div className="flex items-center gap-2 border-b border-border pb-2 text-[13px] leading-[19px] text-text">
-            <span className="grid h-5 w-4 shrink-0 place-items-center">
-                {state === 'working' && <Spinner size={12} className="text-status-running" />}
-                {state === 'waiting' && <CirclePause size={14} strokeWidth={1.75} className="text-status-needs-you" />}
-                {state === 'done' && <ChevronRight size={12} strokeWidth={1.75} className="rotate-90 text-text-muted" />}
-            </span>
-            <span className="tabular-nums">
-                {TURN_WORDS[state]}, {time}
-            </span>
+        <div className="flex items-center gap-2 text-[13px] leading-[19px]">
+            <span className="size-2 rounded-full bg-status-running" />
+            <span className="shine">Working for</span>
+            <span className="text-text-faint tabular-nums">{time}</span>
         </div>
     );
 }

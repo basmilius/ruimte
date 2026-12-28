@@ -3,7 +3,7 @@
 import { Globe, PenTool, Terminal } from 'lucide-react';
 import { motion } from 'motion/react';
 import { TerminalBody } from '../app/bodies.tsx';
-import { AssistantText, Composer, ToolRow, TurnHeader, UserBubble } from '../app/chat.tsx';
+import { AssistantText, Composer, ToolRow, UserBubble } from '../app/chat.tsx';
 import { CellToolbar, type SidebarRow } from '../app/chrome.tsx';
 import { Sketch } from '../app/drawing.tsx';
 import type { Rect } from '../app/edge-route.ts';
@@ -91,7 +91,6 @@ function ChatView({ step, wide }: { readonly step: number; readonly wide: boolea
         <div className="absolute inset-0 flex flex-col bg-bg">
             <div className={`mx-auto flex w-full grow flex-col gap-4 overflow-hidden px-5 pt-5 ${wide ? 'max-w-[768px]' : ''}`}>
                 <UserBubble>Fix the bug in the note and check it in the browser.</UserBubble>
-                <TurnHeader seconds={27} state="done" />
                 <div>
                     <ToolRow tool="read" label="Read" detail="src/SignupForm.tsx" />
                     <ToolRow tool="edit" label="Edit" detail="src/SignupForm.tsx" />

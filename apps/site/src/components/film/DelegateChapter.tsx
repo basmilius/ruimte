@@ -2,7 +2,7 @@
 
 import { GitBranch, GitMerge } from 'lucide-react';
 import { CanvasEdge, CanvasNode } from '../app/canvas.tsx';
-import { AssistantText, Composer, ToolRow, TurnHeader, UserBubble } from '../app/chat.tsx';
+import { AssistantText, Composer, ToolRow, UserBubble, WorkingRow } from '../app/chat.tsx';
 import { Dock } from '../app/chrome.tsx';
 import type { Rect } from '../app/edge-route.ts';
 import { Reveal } from '../app/primitives.tsx';
@@ -66,8 +66,8 @@ export function DelegateChapter({ step }: { readonly step: number }) {
                                     <span className="font-mono">ruimte/{child.id}</span>
                                 </span>
                             </div>
-                            {step >= 3 && <TurnHeader seconds={8 + (finished ? child.doneAt : step) * 5 + i * 3} state={finished ? 'done' : 'working'} />}
                             {step >= 3 && <ToolRow tool="edit" label={finished ? 'Edited' : 'Edit'} detail={child.tool} live={!finished} />}
+                            {step >= 3 && !finished && <WorkingRow seconds={8 + step * 5 + i * 3} />}
                             {finished && <div className="text-[13px] leading-[19px] text-status-idle">Task done</div>}
                         </div>
                     </CanvasNode>

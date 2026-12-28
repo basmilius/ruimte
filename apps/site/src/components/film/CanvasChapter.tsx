@@ -3,7 +3,7 @@
 import { Check } from 'lucide-react';
 import { BrowserBody, TerminalBody } from '../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../app/canvas.tsx';
-import { ApprovalCard, AssistantText, Composer, PromptDrawer, PromptStack, ToolRow, TurnHeader, UserBubble } from '../app/chat.tsx';
+import { ApprovalCard, AssistantText, Composer, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../app/chat.tsx';
 import { Dock } from '../app/chrome.tsx';
 import type { Rect } from '../app/edge-route.ts';
 import { PersonCursor, Reveal, Typed } from '../app/primitives.tsx';
@@ -55,9 +55,6 @@ export function CanvasChapter({ step }: { readonly step: number }) {
                 <div className="flex h-full flex-col">
                     <div className="flex min-h-0 grow flex-col gap-3 overflow-hidden px-4 pt-4">
                         <UserBubble>Fix the bug in the note and check it in the browser.</UserBubble>
-                        {step >= 1 && (
-                            <TurnHeader seconds={waiting ? step + 1 : step * 4 + 3} state={status === 'idle' ? 'done' : waiting ? 'waiting' : 'working'} />
-                        )}
                         <AssistantText
                             shown={step >= 1}
                             text="The form resets its state before the request resolves, so a failed submit clears the email. I'll keep the values until the server answers."
@@ -77,6 +74,7 @@ export function CanvasChapter({ step }: { readonly step: number }) {
                         <Reveal shown={step >= 6} delay={0.5} className="text-[14px] leading-[21px] text-text">
                             <Typed shown={step >= 6} words speed={22} text="Committed. The email now survives a failed submit." />
                         </Reveal>
+                        {status === 'running' && step >= 1 && <WorkingRow seconds={step * 4 + 3} />}
                     </div>
                     <div className="px-3 pt-2 pb-3">
                         <Composer />
