@@ -130,6 +130,7 @@ describe('the Home chat', () => {
         expect(refusalOf(await mac.ask('chat.move', { chatId: first.chatId, to: { projectId: machine.projects.shop }, ownFiles: 'leave' }))).toBe(
             'move-refused'
         );
+        expect((await machine.tool(first.chatId, 'project_propose', { name: 'Shelf', reason: 'It grew' }))[0]).toStartWith('refused\tnot-in-chats');
 
         await machine.daemon.bundles.projects.store.mutate(first.projectId, (content) => ({
             content: { ...content, views: content.views.filter((view) => view.id !== first.chatId) },
