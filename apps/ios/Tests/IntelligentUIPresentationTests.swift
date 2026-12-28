@@ -27,6 +27,12 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertTrue(UiCatalog.chips.isSubset(of: UiCatalogData.links))
     }
 
+    func testAComponentThisAppDoesNotDrawShowsItsText() throws {
+        XCTAssertTrue(UiCatalog.undrawn.isSubset(of: UiCatalogData.components))
+        let flow = try node(#"{"id":"f","type":"Flow","props":{},"fallback":"A to B"}"#)
+        XCTAssertEqual(UiFallbackProblem.of(flow, catalogVersion: 1), .unknown("Flow"))
+    }
+
     func testAChipCopiesTheHashOfACommitAndTheTitleOfANode() throws {
         let commit = try node(#"{"id":"c","type":"Commit","props":{"sha":"30e7316aa"}}"#)
         XCTAssertEqual(UiLinkFace(commit, label: "fix: a bug").copy.text, "30e7316aa")
