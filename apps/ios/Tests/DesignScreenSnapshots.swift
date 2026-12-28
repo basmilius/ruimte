@@ -40,7 +40,7 @@ import UIKit
         defer { window.isHidden = true }
         projects.reconcile(runtime: design.runtime)
         now.reconcile(runtime: design.runtime)
-        // Until both machines answered what the Inbox and Projects show, or ten seconds passed.
+        // Until both machines answered what Home and Projects show, or ten seconds passed.
         for _ in 0..<50 where now.board.needsYou.count < 2 || projects.open.count < 5 {
             try await Task.sleep(for: .milliseconds(200))
         }
@@ -48,7 +48,7 @@ import UIKit
         try await Task.sleep(for: .milliseconds(1000))
 
         let shots: [(String, PhoneTab, String)] = [
-            ("I1", .inbox, ""), ("P1", .projects, ""), ("I7", .routines, ""), ("M1", .machines, ""),
+            ("I1", .home, ""), ("P1", .projects, ""), ("I7", .routines, ""), ("M1", .machines, ""),
             ("Z1", .search, ""), ("Z2", .search, "relea"),
         ]
         for (name, tab, query) in shots {
@@ -185,14 +185,14 @@ import UIKit
             ]))
         try await Task.sleep(for: .milliseconds(2000))
         try save(window, name: "C1-live")
-        // To the Inbox with the tab bar, the chat left open under Projects, and in again from there.
-        router.tab = .inbox
+        // To Home with the tab bar, the chat left open under Projects, and in again from there.
+        router.tab = .home
         try await Task.sleep(for: .milliseconds(800))
         router.show(
             ProjectViewTarget(
                 machineID: ruimte.id.machineID, projectID: "ruimte", viewID: "composer-queue",
                 itemID: "composer-queue"),
-            from: .inbox)
+            from: .home)
         try await Task.sleep(for: .milliseconds(2500))
         try save(window, name: "C1-again")
         // What the queue chat opens over itself: its queue, plan, sub-agents, a fork and its messages.

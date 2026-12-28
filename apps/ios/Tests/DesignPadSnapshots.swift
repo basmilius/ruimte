@@ -7,7 +7,7 @@ import UIKit
 
 @testable import Ruimte
 
-/// Renders the iPad's home in landscape (the Inbox, a chat with Git in its inspector, a canvas with the sidebar
+/// Renders the iPad's home in landscape (Home, a chat with Git in its inspector, a canvas with the sidebar
 /// collapsed, the palette and Needs you as a popover) against machines that answer from the design's sample data.
 /// Runs only on an iPad and when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignPadSnapshots {
@@ -117,7 +117,7 @@ import UIKit
             try await Task.sleep(for: .milliseconds(200))
         }
         #expect(router.compact)
-        try await shoot(window, name: "N1-inbox")
+        try await shoot(window, name: "N1-home")
         router.showSidebar()
         try await shoot(window, name: "N2-sidebar")
         #expect(router.column == .sidebar)

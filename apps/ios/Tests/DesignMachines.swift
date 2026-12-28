@@ -72,7 +72,10 @@ let designSnapshotFolder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SN
         let window = UIWindow.overApp()
         window.rootViewController = UIHostingController(
             rootView: PhoneHome(
-                runtime: runtime, projects: projects, now: now, router: router, showSettings: {}, addMachine: {}))
+                runtime: runtime, projects: projects, now: now, router: router, showSettings: {}, addMachine: {}
+            )
+            // A window outside the app's scene reads as in the background, where Home lets its machine go.
+            .environment(\.scenePhase, .active))
         window.isHidden = false
         return window
     }

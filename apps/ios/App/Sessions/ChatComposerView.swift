@@ -10,6 +10,7 @@ struct ChatComposerView: View {
     @Bindable var sheets: ChatComposerSheets
     @Binding var focused: Bool
     let availableHeight: CGFloat
+    var placeholder = String(localized: "Message the agent…")
     /// Nil leaves it to the machine's setting whether the message joins a running turn.
     let send: (ChatDelivery?) -> Void
     @Environment(\.scenePhase) private var scenePhase
@@ -143,7 +144,7 @@ struct ChatComposerView: View {
             text: model.draft, selection: selection,
             mentions: model.mentions, skills: model.skills, references: model.composition.picked, focused: focus,
             placeholder: model.working && model.sendDelivery == .queue
-                ? String(localized: "Add to queue…") : String(localized: "Message the agent…"),
+                ? String(localized: "Add to queue…") : placeholder,
             maximumHeight: maximumHeight,
             importItems: importAction, pasteLongText: pasteAction,
             pills: model.composition.pillLooks,

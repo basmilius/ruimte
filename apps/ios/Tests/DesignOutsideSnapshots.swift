@@ -8,11 +8,11 @@ import UIKit
 
 @testable import Ruimte
 
-/// Renders the first run, what the Inbox opens over itself (Needs you, a routine, New chat and Chat with), a project's
+/// Renders the first run, what Home opens over itself (Needs you, a routine, New chat and Chat with), a project's
 /// routines and landing in the app from a notification, against machines that answer from the design's sample data.
 /// Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignOutsideSnapshots {
-    @Test(.enabled(if: designSnapshotFolder != nil)) func startAndInbox() async throws {
+    @Test(.enabled(if: designSnapshotFolder != nil)) func startAndHome() async throws {
         let domain = "DesignOutsideSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
@@ -86,9 +86,9 @@ import UIKit
         try await Task.sleep(for: .milliseconds(2000))
         try window.saveDesign("I3")
 
-        // New chat over the Inbox, and the accounts it picks from.
+        // New chat over Home, and the accounts it picks from.
         router.path = []
-        router.tab = .inbox
+        router.tab = .home
         try await Task.sleep(for: .milliseconds(1000))
         try await window.saveDesign(
             NowNewChatSheet(

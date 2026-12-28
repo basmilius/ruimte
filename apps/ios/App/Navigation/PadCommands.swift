@@ -67,7 +67,7 @@ struct PadCommands: Commands {
         }
         CommandMenu("Go") {
             button("Search", .search) { $0.search() }
-            button("Inbox", .inbox) { $0.router.detail = .now }
+            button("Home", .home) { $0.router.detail = .now }
             button("Needs you", .needsYou) { target in
                 target.router.showNeedsYou(waiting: target.now.board.needsYou.map(\.target.itemID))
             }
@@ -93,7 +93,7 @@ struct PadCommands: Commands {
 enum PadKey: CaseIterable {
     case search, newChat, settings, sidebar, previousView, nextView, needsYou
     // The desktop has no key for these.
-    case inbox, files, git, stopTurn
+    case home, files, git, stopTurn
 
     /// The key of a command the palette lists; nil for one without a key.
     init?(_ action: PaletteCommand.Action) {
@@ -113,7 +113,7 @@ enum PadKey: CaseIterable {
         case .previousView: KeyboardShortcut("[", modifiers: [.command, .shift])
         case .nextView: KeyboardShortcut("]", modifiers: [.command, .shift])
         case .needsYou: KeyboardShortcut("p", modifiers: [.command, .option, .shift])
-        case .inbox: KeyboardShortcut("i", modifiers: [.command, .shift])
+        case .home: KeyboardShortcut("i", modifiers: [.command, .shift])
         case .files: KeyboardShortcut("e", modifiers: [.command, .shift])
         case .git: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .stopTurn: KeyboardShortcut(".", modifiers: .command)

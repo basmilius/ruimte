@@ -373,8 +373,8 @@ final class AppRuntime {
         }
     }
 
-    /// How the account names this device's session and its access to a machine.
-    private static var deviceLabel: String { "Ruimte on \(UIDevice.current.model)" }
+    /// How the account names this device's session and its access to a machine, and a machine its Home.
+    static var deviceLabel: String { "Ruimte on \(UIDevice.current.model)" }
 
     /// The broker a machine announces, which a phone reaches only over `wss`.
     static func broker(of machine: Machine) -> URL? {

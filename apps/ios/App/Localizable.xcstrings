@@ -32019,12 +32019,312 @@
         }
       }
     },
-    "Inbox" : {
+    "%@ has Home open now." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inbox"
+            "value" : "%@ heeft Home nu open."
+          }
+        }
+      }
+    },
+    "The Home of %@ is empty." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Home van %@ is leeg."
+          }
+        }
+      }
+    },
+    "%@ has no Home here anymore." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ heeft hier geen Home meer."
+          }
+        }
+      }
+    },
+    "Recent projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recente projecten"
+          }
+        }
+      }
+    },
+    "Choose a machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies een machine"
+          }
+        }
+      }
+    },
+    "It keeps your Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daar staat je Home."
+          }
+        }
+      }
+    },
+    "%@ needs an update" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ heeft een update nodig"
+          }
+        }
+      }
+    },
+    "Update Ruimte there to use the rest of Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werk Ruimte daar bij om de rest van Home te gebruiken."
+          }
+        }
+      }
+    },
+    "Your Home is empty" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home is leeg"
+          }
+        }
+      }
+    },
+    "Ask for what you want to see here." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag wat je hier wilt zien."
+          }
+        }
+      }
+    },
+    "Use the Home of %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home van %@ gebruiken"
+          }
+        }
+      }
+    },
+    "Try asking" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag bijvoorbeeld"
+          }
+        }
+      }
+    },
+    "Show my open pull requests" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon mijn open pull requests"
+          }
+        }
+      }
+    },
+    "What did my agents finish today?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wat hebben mijn agents vandaag afgerond?"
+          }
+        }
+      }
+    },
+    "Give me a morning report every weekday" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geef me elke werkdag een ochtendrapport"
+          }
+        }
+      }
+    },
+    "This machine is gone" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze machine is er niet meer"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwijderen?"
+          }
+        }
+      }
+    },
+    "Its Home is removed too." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Home ervan verdwijnt ook."
+          }
+        }
+      }
+    },
+    "Whole conversation" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hele gesprek"
+          }
+        }
+      }
+    },
+    "Use the Home of" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home gebruiken van"
+          }
+        }
+      }
+    },
+    "Remove a device" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparaat verwijderen"
+          }
+        }
+      }
+    },
+    "Home actions" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acties voor Home"
+          }
+        }
+      }
+    },
+    "Ask or change Home" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag iets of pas Home aan"
+          }
+        }
+      }
+    },
+    "Opens the whole conversation" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent het hele gesprek"
+          }
+        }
+      }
+    },
+    "Your agents" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je agents"
+          }
+        }
+      }
+    },
+    "Your agents, %lld need you" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je agents, %lld wachten op jou"
+          }
+        }
+      }
+    },
+    "First column" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerste kolom"
+          }
+        }
+      }
+    },
+    "Second column" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tweede kolom"
+          }
+        }
+      }
+    },
+    "Replace this Home?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze Home vervangen?"
+          }
+        }
+      }
+    },
+    "You get a copy of %@ and lose what is here now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je krijgt een kopie van %@ en raakt kwijt wat hier nu staat."
+          }
+        }
+      }
+    },
+    "It just changed. You get a copy of %@ and lose what is here now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze Home is net gewijzigd. Je krijgt een kopie van %@ en raakt kwijt wat hier nu staat."
           }
         }
       }

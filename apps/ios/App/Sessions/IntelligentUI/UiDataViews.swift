@@ -6,12 +6,21 @@ import SwiftUI
 struct UiStatsView: View {
     let node: UiNode
     let context: UiRenderContext
+    private static let narrowest: CGFloat = 128
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 8)], alignment: .leading, spacing: 8) {
-            ForEach(node.children.filter { !$0.isText }) { child in
-                UiNodeView(node: child, parent: node.type, context: context)
-            }
+        ViewThatFits(in: .horizontal) {
+            // The grid would leave its spare columns empty where there is room, and cut the values.
+            HStack(alignment: .top, spacing: 8) { tiles.frame(minWidth: Self.narrowest, maxWidth: .infinity) }
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: Self.narrowest), spacing: 8)], alignment: .leading, spacing: 8
+            ) { tiles }
+        }
+    }
+
+    private var tiles: some View {
+        ForEach(node.children.filter { !$0.isText }) { child in
+            UiNodeView(node: child, parent: node.type, context: context)
         }
     }
 }

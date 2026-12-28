@@ -2,7 +2,7 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// A session or routine run waiting on a person, as a card of its own, in the Inbox and the Needs you sheet. A chat's
+/// A session or routine run waiting on a person, as a card of its own, in Home and the Needs you sheet. A chat's
 /// oldest request is answered on the card; its header opens the chat, as does every card without a request it can
 /// answer here.
 struct NowCard: View {

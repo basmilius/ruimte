@@ -329,7 +329,7 @@ struct LaunchFollowUpModifier: ViewModifier {
     }
 }
 
-/// A card with its answers, above a chat's composer and in the Inbox alike.
+/// A card with its answers, above a chat's composer and in Home alike.
 struct ProposalAnswerCard: View {
     let store: ProposalStore
     let card: ChatProposal

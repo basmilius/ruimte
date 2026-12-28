@@ -3,7 +3,7 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: Inbox, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
+/// The iPhone: Home, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
 /// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
 /// back with the pop, a swipe back included; a project keeps the bar under its list of views. Every pushed page has the
 /// amber button into Needs you while something waits elsewhere. The iPad has a split view instead, in `PadHome`.
@@ -17,28 +17,27 @@ struct PhoneHome: View {
     @Bindable var router: PhoneRouter
     let showSettings: () -> Void
     let addMachine: () -> Void
-    @State private var newChat = false
     @State private var openingProject = false
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
-    @Environment(\.voiceScene) private var voiceScene
+    @State private var home = HomeModel()
 
     var body: some View {
         TabView(selection: $router.tab) {
-            Tab(value: PhoneTab.inbox) {
-                stack(.inbox) {
-                    InboxPage(
-                        runtime: runtime, now: now, scheduled: scheduled,
-                        open: { open($0, from: .inbox) }, openRoutine: { router.show($0) },
-                        openProject: { target in
-                            guard let workspace = workspace(for: target) else { return }
-                            router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
-                        },
-                        addMachine: addMachine
-                    )
+            Tab(value: PhoneTab.home) {
+                stack(.home) {
+                    HomePage(
+                        runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
+                        doors: HomeDoors(
+                            open: { open($0, from: .home) }, openRoutine: { router.show($0) },
+                            openProject: { target in
+                                guard let workspace = workspace(for: target) else { return }
+                                router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
+                            },
+                            openConversation: { router.path.append(.conversation($0)) }, addMachine: addMachine))
                 }
             } label: {
-                Label(String(localized: "Inbox"), lucideIcon: "inbox")
+                Label(String(localized: "Home"), lucideIcon: "house")
             }
             .badge(now.waiting(with: scheduled))
 
@@ -96,9 +95,6 @@ struct PhoneHome: View {
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewSearchActivation(.searchTabSelection)
-        .mobileSheet(isPresented: $newChat) {
-            NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
-        }
         .sheet(isPresented: $router.needsYou) {
             NeedsYouSheet(now: now, focus: router.needsYouFocus) { open($0, from: router.tab) }
         }
@@ -107,6 +103,7 @@ struct PhoneHome: View {
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
+        .modifier(HomeKeeper(runtime: runtime, home: home))
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
@@ -125,7 +122,8 @@ struct PhoneHome: View {
         ) {
             page()
                 .navigationTitle(tab.title)
-                .navigationBarTitleDisplayMode(.large)
+                // Home names itself on the row of its bars, and has no list whose scroll would fold a large title.
+                .navigationBarTitleDisplayMode(tab == .home ? .inline : .large)
                 .toolbar { tabToolbar(tab) }
                 .navigationDestination(for: PhoneRoute.self) { route in
                     // A project keeps the tab bar under its list of views; `TabBarPushes` slides it out with the push.
@@ -156,20 +154,8 @@ struct PhoneHome: View {
     }
 
     @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
-        if tab == .inbox, runtime.showsVoice(in: voiceScene), let voiceScene {
-            ToolbarItem(id: "now.voice", placement: .topBarTrailing) {
-                VoiceMicButton(voice: runtime.voice, scene: voiceScene, target: runtime.voiceStartingPoint(now: now))
-            }
-        }
-        if tab == .inbox && !runtime.machines.isEmpty {
-            ToolbarItem(id: "now.newChat", placement: .topBarTrailing) {
-                Button {
-                    newChat = true
-                } label: {
-                    Image(lucide: "message-square-plus").accessibilityLabel("New chat")
-                }
-                .accessibilityIdentifier("now.newChat")
-            }
+        if tab == .home && !runtime.machines.isEmpty {
+            HomeToolbar(home: home, waiting: now.waiting(with: scheduled), large: true)
         }
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
@@ -215,6 +201,8 @@ struct PhoneHome: View {
                 filter: filter)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
+        case .conversation(let conversation):
+            HomeConversationPage(runtime: runtime, conversation: conversation).id(conversation)
         }
     }
 

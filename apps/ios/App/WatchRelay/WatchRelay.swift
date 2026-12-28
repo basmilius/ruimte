@@ -8,7 +8,7 @@ import UIKit
 import os
 
 /// The iPhone's end of the watch app. It answers the fixed commands of `WatchCommand` and hands the watch the latest
-/// state of the Inbox; the watch never reaches a machine itself.
+/// state of Home; the watch never reaches a machine itself.
 @MainActor final class WatchRelay {
     private static var current: WatchRelay?
 

@@ -58,7 +58,7 @@ struct AppDoorWatch: ViewModifier {
                     NowChatProject(machineID: $0.machineID, projectID: $0.projectID, name: $0.name)
                 })
         case .needsYou:
-            // The Inbox, whose first group it is, since a window that just opened does not know yet what waits.
+            // Home, whose first group it is, since a window that just opened does not know yet what waits.
             runtime.notifications.destination = NotificationDestination(machineID: "", nodeID: "", target: "machine")
         case .project(let project):
             let place = ScenePlace(machineID: project.machineID, projectID: project.projectID)
@@ -72,7 +72,7 @@ struct AppDoorWatch: ViewModifier {
 
     private func open(_ target: ProjectViewTarget) {
         guard MobileDevice.isPad else {
-            router.show(target, from: .inbox)
+            router.show(target, from: .home)
             return
         }
         guard let session = runtime.session(machineID: target.machineID) else { return }

@@ -55,6 +55,7 @@ struct ChatComposerAction: ViewModifier {
 
 struct ChatComposerMorph<Draft: View, Prompt: View>: View {
     let request: ChatItem?
+    let interactive: Bool
     @ViewBuilder let draft: () -> Draft
     @ViewBuilder let prompt: (ChatItem) -> Prompt
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -68,10 +69,11 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
     @State private var transitionID = 0
 
     init(
-        request: ChatItem?,
+        request: ChatItem?, interactive: Bool = true,
         @ViewBuilder draft: @escaping () -> Draft, @ViewBuilder prompt: @escaping (ChatItem) -> Prompt
     ) {
         self.request = request
+        self.interactive = interactive
         self.draft = draft
         self.prompt = prompt
         _retained = State(initialValue: request)
@@ -148,7 +150,7 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
         }
         .clipShape(shape)
         // Only the field answers a touch; a prompt card's own buttons do, so the card itself stays still.
-        .glassEffect(request == nil ? .regular.interactive() : .regular, in: shape)
+        .glassEffect(request == nil && interactive ? .regular.interactive() : .regular, in: shape)
         .onPreferenceChange(ChatPromptHeightKey.self) { measured in
             guard let measured, measured.requestID == request?.requestId, measured.height > 0 else { return }
             measuredRequestID = measured.requestID

@@ -22,14 +22,14 @@ enum PadInspector: Hashable {
     case subagent(PadSubagentPane)
 }
 
-/// Where the iPad stands. The sidebar lists the Inbox, the machines, the routines and the open projects with what moves
+/// Where the iPad stands. The sidebar lists Home, the machines, the routines and the open projects with what moves
 /// in them. A view opened from anywhere stands beside it and leaves the list as it is; only a project opened itself is
 /// pushed in it with its views.
 @MainActor @Observable
 final class PadRouter {
     private(set) var project: WorkspaceNavigation?
     /// Whether the sidebar shows `project` pushed with all its views, as opening the project itself does. A view opened
-    /// from the sidebar's projects, the Inbox or Search leaves them standing.
+    /// from the sidebar's projects, Home or Search leaves them standing.
     var browsing = false
     /// Whatever opens stands on top in a window with room for one column, also when it was the page already.
     var detail = PadDetail.now {
@@ -198,8 +198,8 @@ final class PadRouter {
         show(view: views[(index % views.count + views.count) % views.count])
     }
 
-    /// Needs you hangs under a button in the content's bar, which the Inbox and Machines leave out and which goes when
-    /// nothing waits elsewhere. Without that button the Inbox answers.
+    /// Needs you hangs under a button in the content's bar, which Home and Machines leave out and which goes when
+    /// nothing waits elsewhere. Without that button Home answers.
     func showNeedsYou(waiting: [String]) {
         if detail != .now, detail != .machines, waiting.contains(where: { $0 != shownID }) {
             if compact { column = .detail }

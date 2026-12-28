@@ -2,19 +2,17 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The Inbox before any machine answered: connecting while each is on its first try, and the machines with Reconnect
-/// once one of them failed.
-struct InboxMachines: View {
+/// The first column before any machine answered: connecting while each is on its first try, and the machines with
+/// Reconnect once one of them failed.
+struct HomeMachines: View {
     let runtime: AppRuntime
     let now: NowModel
 
     var body: some View {
         if now.unanswered {
-            PageGroup(String(localized: "Machines")) {
-                ForEach(runtime.machines, id: \.id) { machine in
-                    InboxMachineRow(session: runtime.session(for: machine), problem: now.problem(on: machine.id)) {
-                        Task { await now.reconnect(machine.id) }
-                    }
+            ForEach(runtime.machines, id: \.id) { machine in
+                HomeMachineRow(session: runtime.session(for: machine), problem: now.problem(on: machine.id)) {
+                    Task { await now.reconnect(machine.id) }
                 }
             }
         } else {
@@ -24,7 +22,7 @@ struct InboxMachines: View {
     }
 }
 
-private struct InboxMachineRow: View {
+private struct HomeMachineRow: View {
     let session: SharedMachineSession
     /// Why a machine that is connected still gave no answer.
     let problem: String?
@@ -42,7 +40,7 @@ private struct InboxMachineRow: View {
                     .padding(.trailing, PageMetrics.margin)
             }
         }
-        .accessibilityIdentifier("inbox.machine.\(session.machine.id)")
+        .accessibilityIdentifier("home.machine.\(session.machine.id)")
     }
 
     private var state: String {

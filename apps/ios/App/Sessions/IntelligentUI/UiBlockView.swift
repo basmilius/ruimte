@@ -11,6 +11,8 @@ struct UiBlockView: View {
     /// Chat, item and block, which keys what a person opened here (a tab, a folded section).
     let localKey: String
     let flash: UUID?
+    /// Whether the hatched band marks the block off from a thread. A card of Home already stands on its own.
+    let banded: Bool
     @State private var highlighted = false
     @AccessibilityFocusState private var focused: Bool
     @Environment(\.uiHost) private var host
@@ -20,10 +22,11 @@ struct UiBlockView: View {
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
 
-    init(model: UiBlockModel, localKey: String, flash: UUID? = nil) {
+    init(model: UiBlockModel, localKey: String, flash: UUID? = nil, banded: Bool = true) {
         self.model = model
         self.localKey = localKey
         self.flash = flash
+        self.banded = banded
         _streamed = State(initialValue: !model.complete)
     }
 
@@ -50,20 +53,22 @@ struct UiBlockView: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: nodes.map(\.id))
             UiBlockFooter(context: context, nodes: nodes, shownAsText: shownAsText)
         }
-        .padding(.vertical, 20 + UiBandEdge.height)
+        .padding(.vertical, banded ? 20 + UiBandEdge.height : 0)
         .frame(maxWidth: .infinity, minHeight: max(44, context.streaming ? floor : 0), alignment: .topLeading)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             if !model.complete { floor = max(floor, height) }
         }
         .background {
-            VStack(spacing: 0) {
-                UiBandEdge()
-                Spacer(minLength: 0)
-                UiBandEdge()
+            if banded {
+                VStack(spacing: 0) {
+                    UiBandEdge()
+                    Spacer(minLength: 0)
+                    UiBandEdge()
+                }
+                .background(MobileStyle.accent.opacity(highlighted ? 0.18 : 0))
+                .padding(.horizontal, -bleed)
+                .animation(.easeOut(duration: highlighted ? 0 : 1.6), value: highlighted)
             }
-            .background(MobileStyle.accent.opacity(highlighted ? 0.18 : 0))
-            .padding(.horizontal, -bleed)
-            .animation(.easeOut(duration: highlighted ? 0 : 1.6), value: highlighted)
         }
         .background(UiBlockRevealMarker(flash: flash))
         .accessibilityFocused($focused)

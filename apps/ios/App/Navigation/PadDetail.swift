@@ -8,10 +8,12 @@ struct PadDetailColumn: View {
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     let router: PadRouter
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
+    @State private var conversations: [HomeConversation] = []
     @State private var scheduledPath: [ScheduledRoute] = []
     @Environment(\.voiceScene) private var voiceScene
 
@@ -25,17 +27,26 @@ struct PadDetailColumn: View {
     @ViewBuilder private var content: some View {
         switch router.detail {
         case .now:
-            NavigationStack {
-                PadNowPage(
-                    runtime: runtime, now: now, scheduled: scheduled, open: open,
-                    openRoutine: { route in
-                        scheduledPath = [route]
-                        router.detail = .scheduled
-                    },
-                    openProject: openProject, addMachine: addMachine
+            NavigationStack(path: $conversations) {
+                HomePage(
+                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
+                    doors: HomeDoors(
+                        open: open,
+                        openRoutine: { route in
+                            scheduledPath = [route]
+                            router.detail = .scheduled
+                        },
+                        openProject: openProject, openConversation: { conversations = [$0] }, addMachine: addMachine)
                 )
-                .modifier(MobilePageSurface())
-                .toolbar { toolbar }
+                .toolbar {
+                    sidebarToggle
+                    if !runtime.machines.isEmpty {
+                        HomeToolbar(home: home, waiting: now.waiting(with: scheduled), large: false)
+                    }
+                }
+                .navigationDestination(for: HomeConversation.self) { conversation in
+                    HomeConversationPage(runtime: runtime, conversation: conversation).id(conversation)
+                }
             }
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
@@ -86,13 +97,8 @@ struct PadDetailColumn: View {
     /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // In a window with one column the system's back button leads to the sidebar.
-        if !router.sidebarShown && !router.compact {
-            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
-        }
-        if router.detail != .now {
-            NeedsYouToolbarItem(nodeID: router.shownID)
-        }
+        sidebarToggle
+        NeedsYouToolbarItem(nodeID: router.shownID)
         if let voiceScene, runtime.showsVoice(in: voiceScene) {
             ToolbarItem(placement: .topBarTrailing) {
                 VoiceMicButton(
@@ -107,6 +113,13 @@ struct PadDetailColumn: View {
             ToolbarItem(placement: .topBarTrailing) {
                 inspectorButton(.files, icon: "folder", label: "Files", id: "pad.files")
             }
+        }
+    }
+
+    @ToolbarContentBuilder private var sidebarToggle: some ToolbarContent {
+        // In a window with one column the system's back button leads to the sidebar.
+        if !router.sidebarShown && !router.compact {
+            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
         }
     }
 
@@ -207,7 +220,7 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
                 MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
             }
         }
-        // A view opened from the sidebar's projects, the Inbox or a notification leaves the project's page unpushed, so
+        // A view opened from the sidebar's projects, Home or a notification leaves the project's page unpushed, so
         // the content opens the project and the view itself.
         .task { workspace.start() }
         // Not a task with an id: in a window with one column that one does not start again once the project is there.

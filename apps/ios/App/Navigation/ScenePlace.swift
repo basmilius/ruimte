@@ -10,10 +10,10 @@ struct ScenePlace: Codable, Hashable {
     let machineID: String
     var projectID: String?
     var viewID: String?
-    /// Whether the view stands without its project around it, as one opened from the Inbox does.
+    /// Whether the view stands without its project around it, as one opened from Home does.
     var alone = false
 
-    /// What a scene stores. The Inbox is empty data, since a scene that never stored anything has none.
+    /// What a scene stores. Home is empty data, since a scene that never stored anything has none.
     static func stored(_ place: Self?) -> Data {
         place.flatMap { try? JSONEncoder().encode($0) } ?? Data()
     }
@@ -63,7 +63,7 @@ enum ScenePlaceCheck: Equatable {
 }
 
 extension PadRouter {
-    /// The place in the content; nil for the Inbox and every page that belongs to no machine.
+    /// The place in the content; nil for Home and every page that belongs to no machine.
     var place: ScenePlace? {
         switch detail {
         case .project:
@@ -112,7 +112,7 @@ extension PhoneRouter {
         if place.alone, let viewID = place.viewID {
             show(
                 ProjectViewTarget(
-                    machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .inbox)
+                    machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .home)
         } else {
             openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
         }
@@ -144,7 +144,7 @@ struct SceneRestoration: ViewModifier {
     private var place: ScenePlace? { MobileDevice.isPad ? padRouter.place : router.place }
 
     private var untouched: Bool {
-        MobileDevice.isPad ? padRouter.detail == .now : router.path.isEmpty && router.tab == .inbox
+        MobileDevice.isPad ? padRouter.detail == .now : router.path.isEmpty && router.tab == .home
     }
 
     private func restore() async {

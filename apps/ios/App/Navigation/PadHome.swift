@@ -1,7 +1,7 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad: a sidebar with the Inbox, the machines, the routines and the open projects with what moves in them, and
+/// The iPad: a sidebar with Home, the machines, the routines and the open projects with what moves in them, and
 /// beside it the page or view picked there. Files, Git and sub-agents stand in an inspector beside the content, the
 /// palette opens in the middle with ⌘K, and settings and adding a machine are form sheets.
 struct PadHome: View {
@@ -13,6 +13,7 @@ struct PadHome: View {
     let addMachine: () -> Void
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
+    @State private var home = HomeModel()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -25,8 +26,8 @@ struct PadHome: View {
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
             PadDetailColumn(
-                runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router, open: open,
-                addMachine: addMachine
+                runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
+                open: open, addMachine: addMachine
             )
             .onGeometryChange(for: Bool.self) {
                 $0.frame(in: .global).minX < 1
@@ -71,6 +72,7 @@ struct PadHome: View {
         }
         .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
         .environment(router)
+        .modifier(HomeKeeper(runtime: runtime, home: home))
         .environment(
             \.needsYou,
             NeedsYouPresenter(

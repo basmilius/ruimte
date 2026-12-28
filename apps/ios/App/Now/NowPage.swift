@@ -20,13 +20,15 @@ struct NowWatch: ViewModifier {
     }
 }
 
-/// What a long press on an entry of the Inbox offers: open it or its project, snooze it, answer its approval and mute
-/// its project.
+/// What a long press on an entry of Home offers: open it or its project, snooze it, mark it as read, answer its approval
+/// and mute its project.
 struct NowEntryMenu: View {
     let now: NowModel
     let entry: ProjectViewEntry
     let open: () -> Void
     let openProject: () -> Void
+    /// Nil for an entry with nothing left to read.
+    let markRead: (() -> Void)?
     let mute: () -> Void
 
     var body: some View {
@@ -34,6 +36,9 @@ struct NowEntryMenu: View {
             entry.kind == "chat" ? String(localized: "Open chat") : String(localized: "Open", comment: "Opens a view"),
             lucideIcon: entry.iconName, action: open)
         Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
+        if let markRead {
+            Button(String(localized: "Mark as read"), lucideIcon: "check", action: markRead)
+        }
         let request = entry.shownRequest
         if entry.canSnooze || request?.approval != nil {
             Divider()

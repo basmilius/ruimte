@@ -23,7 +23,7 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.path, [.view(target)])
     }
 
-    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnTheInbox() {
+    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnHome() {
         let router = PhoneRouter()
         router.tab = .projects
         let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
@@ -33,7 +33,7 @@ final class PhoneRouterTests: XCTestCase {
 
         router.tab = .search
         router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"), waits: false)
-        XCTAssertEqual(router.tab, .inbox)
+        XCTAssertEqual(router.tab, .home)
         XCTAssertEqual(router.path, [])
     }
 

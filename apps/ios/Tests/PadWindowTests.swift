@@ -134,12 +134,12 @@ import UIKit
         #expect(router.shownID == "notes")
     }
 
-    @Test func needsYouOpensWhereItsButtonStandsAndTheInboxElsewhere() {
+    @Test func needsYouOpensWhereItsButtonStandsAndHomeElsewhere() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
         router.showNeedsYou(waiting: ["other"])
-        #expect(!router.needsYou, "The Inbox lists them itself")
+        #expect(!router.needsYou, "Home lists them itself")
 
         router.openProject(fixture.workspace)
         router.show(view: "notes")
@@ -206,7 +206,7 @@ import UIKit
 }
 
 @MainActor @Suite struct ScenePlaceTests {
-    @Test func aPlaceSurvivesItsStorageAndTheInboxIsNotNothing() {
+    @Test func aPlaceSurvivesItsStorageAndHomeIsNotNothing() {
         let place = ScenePlace(machineID: "mac", projectID: "app", viewID: "chat", alone: true)
         #expect(ScenePlace.read(ScenePlace.stored(place)) == place)
         #expect(ScenePlace.read(ScenePlace.stored(nil)) == nil)
@@ -249,7 +249,7 @@ import UIKit
         let project = PhoneRouter()
         project.openProject(mac.workspace(), view: "chat")
         let view = PhoneRouter()
-        view.show(ProjectViewTarget(machineID: id, projectID: "app", viewID: "chat", itemID: "chat"), from: .inbox)
+        view.show(ProjectViewTarget(machineID: id, projectID: "app", viewID: "chat", itemID: "chat"), from: .home)
         let machine = PhoneRouter()
         machine.tab = .machines
         machine.showMachine(id)
@@ -294,7 +294,7 @@ import UIKit
     }
 }
 
-@MainActor @Suite struct InboxMachinesTests {
+@MainActor @Suite struct HomeMachinesTests {
     @Test func aMachineThatCannotBeReachedIsNamedAndTriedAgain() async {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }

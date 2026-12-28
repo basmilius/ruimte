@@ -47,7 +47,7 @@ final class PadRouterTests: XCTestCase {
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.openProject(mac.workspace(), view: "chat")
-        XCTAssertFalse(router.browsing, "A view from the sidebar, the Inbox or Search leaves the projects standing")
+        XCTAssertFalse(router.browsing, "A view from the sidebar, Home or Search leaves the projects standing")
         router.openProject(mac.workspace())
         XCTAssertTrue(router.browsing)
         router.openProject(mac.workspace("site"), view: "notes")

@@ -41,7 +41,7 @@ final class NowModel {
 
     func reconnect(_ machineID: String) async { await feeds[machineID]?.retry() }
 
-    /// Whether no machine answered yet and at least one failed to, so the Inbox names them instead of waiting on.
+    /// Whether no machine answered yet and at least one failed to, so Home names them instead of waiting on.
     var unanswered: Bool {
         !loaded && feeds.values.contains { $0.session.lost || $0.problem != nil }
     }

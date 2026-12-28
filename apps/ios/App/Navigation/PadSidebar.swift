@@ -1,7 +1,7 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad's sidebar: New chat and the avatar in its bar, Search as a field that opens the palette, Inbox, Machines
+/// The iPad's sidebar: New chat and the avatar in its bar, Search as a field that opens the palette, Home, Machines
 /// and Routines, then the open projects with what moves in each under it. A view opened from here stands in the
 /// content and leaves the list where it is; a project opened itself is pushed in it with all its views, and going
 /// back brings the list again.
@@ -25,7 +25,7 @@ struct PadSidebar: View {
                 Section {
                     SidebarSearchField(open: openPalette)
                         .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: MobileSpacing.small, trailing: 22))
-                    row(String(localized: "Inbox"), icon: "inbox", detail: .now, id: "sidebar.now") {
+                    row(String(localized: "Home"), icon: "house", detail: .now, id: "sidebar.now") {
                         let waiting = now.waiting(with: scheduled)
                         if waiting > 0 {
                             PageCount(count: waiting).accessibilityLabel("\(waiting) need you")

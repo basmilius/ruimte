@@ -1,13 +1,13 @@
 import Foundation
 import Observation
 
-/// Inbox, Projects, Routines and Machines, and Search in a circle of its own.
+/// Home, Projects, Routines and Machines, and Search in a circle of its own.
 enum PhoneTab: Hashable {
-    case inbox, projects, routines, machines, search
+    case home, projects, routines, machines, search
 
     var title: String {
         switch self {
-        case .inbox: String(localized: "Inbox")
+        case .home: String(localized: "Home")
         case .projects: String(localized: "Projects")
         case .routines: String(localized: "Routines")
         case .machines: String(localized: "Machines")
@@ -41,6 +41,8 @@ enum PhoneRoute: Hashable {
     case routines(RoutineFilter)
     /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
+    /// The whole conversation behind Home.
+    case conversation(HomeConversation)
 
     var isProject: Bool {
         if case .project = self { true } else { false }
@@ -56,13 +58,13 @@ struct ProjectFileTarget: Hashable {
 }
 
 /// Where the iPhone stands: the tab under the stack and the pages pushed over it. A project opened from a machine goes
-/// to Projects and a view opened from the Inbox stays under the Inbox.
+/// to Projects and a view opened from Home stays under Home.
 ///
 /// Every route is a value of `path`, which the stack only shortens once a pop settles; a swipe back the person takes
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
 @MainActor @Observable
 final class PhoneRouter {
-    var tab = PhoneTab.inbox {
+    var tab = PhoneTab.home {
         // Search raises its field itself, in place of the tab bar; raised from here, it opens in the bar at the top.
         didSet {
             if tab != .search { searching = false }
@@ -132,7 +134,7 @@ final class PhoneRouter {
     }
 
     /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
-    /// the Inbox, and any other its chat or terminal on its own over the tab the person was on.
+    /// Home, and any other its chat or terminal on its own over the tab the person was on.
     func open(_ notification: NotificationDestination, waits: Bool) {
         if waits {
             needsYou = true
@@ -140,7 +142,7 @@ final class PhoneRouter {
             return
         }
         if notification.opensMachine {
-            tab = .inbox
+            tab = .home
             path = []
         } else {
             path = [.notification(notification)]

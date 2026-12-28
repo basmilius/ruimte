@@ -137,7 +137,7 @@ import Testing
         #expect(entry.waitingRun == nil)
     }
 
-    @Test func aRunStandsInTheInboxWhileItGoesOnAndItsFailureUntilSomebodyLooks() throws {
+    @Test func aRunStandsOnHomeWhileItGoesOnAndItsFailureUntilSomebodyLooks() throws {
         let suite = "routine-failures-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

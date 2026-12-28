@@ -7,7 +7,7 @@ import RuimtePulsar
 /// the one, Observatory and Homey Flows on the other, the accounts Personal and Work with their limits, and the cards
 /// Release notes and Retention job.
 @MainActor enum DesignSample {
-    private static let now = Date.now.timeIntervalSince1970 * 1000
+    private static let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
     private static let minute = 60_000.0
 
     static let macBook: DesignAnswers = { request, payload in

@@ -7,7 +7,7 @@ import UIKit
 @testable import Ruimte
 
 /// Renders what has to fit a small width: the terminal's keys and its held command, the sheet with the whole command,
-/// and the Inbox with every machine away. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
+/// and Home with every machine away. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignNarrowSnapshots {
     @Test(.enabled(if: designSnapshotFolder != nil)) func narrow() async throws {
         let command = "docker compose --profile dev up --build --remove-orphans && bun run --cwd apps/server dev"
@@ -29,12 +29,13 @@ import UIKit
         defer { now.stop() }
         try await shoot(
             NavigationStack {
-                InboxPage(
-                    runtime: runtime, now: now, scheduled: ScheduledModel(), open: { _ in }, openRoutine: { _ in },
-                    openProject: { _ in }, addMachine: {}
-                )
-                .navigationTitle("Inbox")
-            }, name: "S3-inbox-offline")
+                HomePage(
+                    runtime: runtime, projects: UnifiedProjects(), now: now, scheduled: ScheduledModel(),
+                    home: HomeModel(),
+                    doors: HomeDoors(
+                        open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, openConversation: { _ in },
+                        addMachine: {}))
+            }, name: "S3-home-offline")
         try await shoot(
             NavigationStack { MachinesPage(runtime: runtime, addMachine: {}, open: { _ in }) },
             name: "S4-machines-offline")
