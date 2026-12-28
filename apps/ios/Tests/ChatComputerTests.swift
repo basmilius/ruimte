@@ -226,18 +226,16 @@ final class ChatComputerRunTests: XCTestCase {
         XCTAssertEqual(machine.sent.map { $0.payload["since"]?.stringValue }, [nil, "s1", "s1"])
     }
 
-    func testACloseUpFollowsTheCursorAndStaysOnTheWindow() {
-        func box(_ x: Double, _ y: Double, closeUp: Bool = true) -> CGRect {
+    func testTheWindowIsWholeAndInTheMiddleAndNeverLargerThanOnTheMac() {
+        func box(_ width: Double, _ height: Double) -> CGRect {
             ComputerStageLayout.box(
                 in: CGSize(width: 340, height: 200),
                 of: ComputerFramePicture(
-                    image: nil, stamp: "", width: 2_000, height: 1_600, scale: 2, title: nil,
-                    cursor: ComputerFramePictureCursor(x: x, y: y, state: "act"), still: false),
-                closeUp: closeUp)
+                    image: nil, stamp: "", width: width, height: height, scale: 2, title: nil,
+                    cursor: ComputerFramePictureCursor(x: 0, y: 1, state: "act"), still: false))
         }
-        XCTAssertEqual(box(0.5, 0.5), CGRect(x: -255, y: -240, width: 850, height: 680))
-        XCTAssertEqual(box(0, 1).origin, CGPoint(x: 0, y: -480), "an edge of the window stays at the edge of the room")
-        XCTAssertEqual(box(0.5, 0.5, closeUp: false), CGRect(x: 60, y: 12, width: 220, height: 176))
+        XCTAssertEqual(box(2_000, 1_600), CGRect(x: 60, y: 12, width: 220, height: 176))
+        XCTAssertEqual(box(200, 100), CGRect(x: 120, y: 75, width: 100, height: 50))
     }
 }
 

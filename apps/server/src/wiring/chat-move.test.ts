@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -152,6 +152,7 @@ describe('what the machine says about moving a chat', () => {
         });
 
         test('wakes the chat once in its new project, with the move in the preamble of that turn', async () => {
+            const owed = spyOn(daemon.link, 'enqueue');
             const folder = join(root, 'vinyl');
             const result = await chatMover(wiring(proposals)).move({
                 chatId,
@@ -159,8 +160,9 @@ describe('what the machine says about moving a chat', () => {
                 ownFiles: 'leave'
             });
 
-            await daemon.until(() => daemon.enqueued.some((work) => work.kind === 'deliver-answer'));
-            expect(daemon.outbox.list()).toMatchObject([{ kind: 'deliver-answer', target: chatId, projectId: result.summary.projectId }]);
+            // What it was asked to deliver and not what still waits, since the worker may have delivered it already.
+            await daemon.until(() => owed.mock.calls.length > 0);
+            expect(owed.mock.calls).toMatchObject([[result.summary.projectId, chatId, { kind: 'deliver-answer' }]]);
 
             const answered = () =>
                 daemon.chats

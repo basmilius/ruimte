@@ -227,7 +227,7 @@ export function SubagentRow({ row, tabbable }: RowProps & { row: SidebarSubagent
         }
 
         showView(viewId);
-        showInChat(endpointId, viewId, { toolUseId: subagent.toolUseId, description: subagent.title });
+        showInChat(endpointId, viewId, [{ toolUseId: subagent.toolUseId, description: subagent.title }]);
     };
 
     return (
@@ -469,7 +469,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: Omit<ViewRowProps, 
                 onClick={(event) => {
                     // The rows under it open a sub-agent in the chat's place, so its own row is the way back.
                     if (view.subagents) {
-                        showInChat(row.target?.endpointId ?? endpointId, view.id, null);
+                        showInChat(row.target?.endpointId ?? endpointId, view.id, []);
                     }
 
                     if (row.target && !ofThisProject) {

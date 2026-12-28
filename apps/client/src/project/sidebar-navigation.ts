@@ -1,4 +1,4 @@
-import { openFromMain, useSubagentView, type SubagentStep } from '@adecore/agents-react/chat';
+import { useSubagentView, type SubagentTrail } from '@adecore/agents-react/chat';
 import { isDrawnChatView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
@@ -31,9 +31,9 @@ export async function showSidebarProject(endpointId: string, projectId: string):
     return current.endpointId === endpointId && current.projectId === projectId;
 }
 
-/* Puts the conversation of a sub-agent in front in its chat, or with null the chat's own. */
-export function showInChat(endpointId: string, chatId: string, subagent: SubagentStep | null): void {
-    useSubagentView.getState().show(endpointKey(endpointId, chatId), subagent === null ? [] : openFromMain(subagent));
+/* Puts the conversation at the end of a trail of sub-agents in front in its chat, or with an empty one the chat's own. */
+export function showInChat(endpointId: string, chatId: string, trail: SubagentTrail): void {
+    useSubagentView.getState().show(endpointKey(endpointId, chatId), trail);
 }
 
 export const openSidebarTarget = sidebarNavigator({
@@ -57,7 +57,7 @@ export const openSidebarTarget = sidebarNavigator({
         }
         showView(target.viewId);
         if (target.subagent) {
-            showInChat(target.endpointId, target.viewId, target.subagent);
+            showInChat(target.endpointId, target.viewId, [target.subagent]);
         }
         if (target.nodeId) {
             useSidebarProjects.getState().collapse(sidebarProjectKey(target.endpointId, target.projectId), false);

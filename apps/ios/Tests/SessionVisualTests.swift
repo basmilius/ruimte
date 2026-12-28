@@ -157,7 +157,7 @@ final class SessionVisualTests: XCTestCase {
             let window = UIWindow.showing(host, size: size)
             await displayFrames(20)
             let image = capture(window, name: name)
-            if !signedIn { try assertLogoVisible(image, name: name) }
+            if !signedIn { try assertLogoVisible(image, name: name, dark: dark) }
             if signedIn {
                 XCTAssertEqual(model.open.map(\.summary.name), ["Ruimte", "Flux", "Homey dashboard"])
                 let recentHost = UIHostingController(
@@ -369,20 +369,34 @@ final class SessionVisualTests: XCTestCase {
         return own + (layer.sublayers ?? []).flatMap(strokes)
     }
 
-    @MainActor private func assertLogoVisible(_ image: UIImage, name: String) throws {
-        let pixels = try XCTUnwrap(image.cgImage, "Missing screenshot pixels: \(name)").rgba()
-        var navy = 0
-        var silver = 0
-        for offset in stride(from: 0, to: pixels.count, by: 4) {
-            let red = Int(pixels[offset])
-            let green = Int(pixels[offset + 1])
-            let blue = Int(pixels[offset + 2])
-            if abs(red - 15) <= 4 && abs(green - 21) <= 4 && abs(blue - 41) <= 4 { navy += 1 }
-            if abs(red - 214) <= 4 && abs(green - 217) <= 4 && abs(blue - 224) <= 4 { silver += 1 }
+    /// The icon stands in the middle of the page at a height the text decides, so it is looked for down the middle.
+    @MainActor private func assertLogoVisible(_ image: UIImage, name: String, dark: Bool) throws {
+        let screen = try XCTUnwrap(image.cgImage, "Missing screenshot pixels: \(name)")
+        let pixels = try screen.rgba()
+        let side = Int(104 * image.scale)
+        let icon = try XCTUnwrap(
+            UIImage(
+                named: "RuimteLogo", in: .main,
+                compatibleWith: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: side, height: side)
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            icon.draw(in: CGRect(origin: .zero, size: size))
         }
-        // Both original fills must survive initial rendering and the fixture's light/dark transitions.
-        XCTAssertGreaterThan(navy, 200, "Missing navy logo shape: \(name)")
-        XCTAssertGreaterThan(silver, 200, "Missing silver logo shape: \(name)")
+        let wanted = try XCTUnwrap(drawn.cgImage).rgba()
+        // Clear of the round corners, where the page shows.
+        let inside = stride(from: side / 6, to: side - side / 6, by: 16)
+        let samples = inside.flatMap { y in inside.map { x in (x: x, y: y, green: Int(wanted[(y * side + x) * 4 + 1])) }
+        }
+        let left = (screen.width - side) / 2
+        let nearest = (0...(screen.height - side)).map { top in
+            samples.reduce(0) { sum, sample in
+                let offset = ((top + sample.y) * screen.width + left + sample.x) * 4
+                return sum + abs(Int(pixels[offset + 1]) - sample.green)
+            } / samples.count
+        }.min()
+        XCTAssertLessThan(try XCTUnwrap(nearest), 10, "Missing \(dark ? "dark" : "light") app icon: \(name)")
     }
 }
 

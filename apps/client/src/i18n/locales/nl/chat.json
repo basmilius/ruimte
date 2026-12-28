@@ -96,7 +96,8 @@
     "backgroundOutputOlder": "Werk Ruimte bij op de machine van deze chat om te zien wat dit commando schreef.",
     "uiLink": {
         "elsewhere": "Linkt naar een project dat niet in dit venster open is.",
-        "invalidUrl": "Ruimte kan deze link niet openen."
+        "invalidUrl": "Ruimte kan deze link niet openen.",
+        "commitGone": "Deze commit staat niet meer op deze machine."
     },
     "restart": {
         "done": "Agentsessie herstart",

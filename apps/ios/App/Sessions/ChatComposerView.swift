@@ -147,6 +147,10 @@ struct ChatComposerView: View {
                 ? String(localized: "Add to queue…") : placeholder,
             maximumHeight: maximumHeight,
             importItems: importAction, pasteLongText: pasteAction,
+            chips: ChatComposerChips(
+                providers: model.providers, accounts: model.accounts,
+                referables: model.composition.picked.isEmpty ? [] : model.referables,
+                provider: model.provider, account: model.accountID),
             pills: model.composition.pillLooks,
             edited: { text, edit in
                 model.composition.edit(text, replacing: edit)
