@@ -11598,6 +11598,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "origin": {
                   "type": "string",
                   "enum": [
@@ -11610,6 +11613,17 @@
                 },
                 "parentToolUseId": {
                   "type": "string"
+                },
+                "native": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "agentId"
+                  ]
                 }
               },
               "required": [
@@ -13001,6 +13015,9 @@
                     "done",
                     "failed"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 },
                 "startedAt": {
                   "type": "number"
@@ -14772,6 +14789,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "startedAt": {
                   "type": "number"
                 },
@@ -16536,6 +16556,9 @@
                             "failed"
                           ]
                         },
+                        "stopped": {
+                          "type": "boolean"
+                        },
                         "startedAt": {
                           "type": "number"
                         },
@@ -18019,6 +18042,9 @@
                               "failed"
                             ]
                           },
+                          "stopped": {
+                            "type": "boolean"
+                          },
                           "origin": {
                             "type": "string",
                             "enum": [
@@ -18031,6 +18057,17 @@
                           },
                           "parentToolUseId": {
                             "type": "string"
+                          },
+                          "native": {
+                            "type": "object",
+                            "properties": {
+                              "agentId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "agentId"
+                            ]
                           }
                         },
                         "required": [
@@ -18797,6 +18834,9 @@
                               "failed"
                             ]
                           },
+                          "stopped": {
+                            "type": "boolean"
+                          },
                           "origin": {
                             "type": "string",
                             "enum": [
@@ -18809,6 +18849,17 @@
                           },
                           "parentToolUseId": {
                             "type": "string"
+                          },
+                          "native": {
+                            "type": "object",
+                            "properties": {
+                              "agentId": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "agentId"
+                            ]
                           }
                         },
                         "required": [
@@ -20201,6 +20252,9 @@
                               "failed"
                             ]
                           },
+                          "stopped": {
+                            "type": "boolean"
+                          },
                           "startedAt": {
                             "type": "number"
                           },
@@ -21113,6 +21167,9 @@
                 "done",
                 "failed"
               ]
+            },
+            "stopped": {
+              "type": "boolean"
             },
             "startedAt": {
               "type": "number"
@@ -22502,6 +22559,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "startedAt": {
                   "type": "number"
                 },
@@ -23852,6 +23912,9 @@
                 "failed"
               ]
             },
+            "stopped": {
+              "type": "boolean"
+            },
             "origin": {
               "type": "string",
               "enum": [
@@ -23864,6 +23927,17 @@
             },
             "parentToolUseId": {
               "type": "string"
+            },
+            "native": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agentId"
+              ]
             }
           },
           "required": [
@@ -24642,6 +24716,9 @@
                         "failed"
                       ]
                     },
+                    "stopped": {
+                      "type": "boolean"
+                    },
                     "origin": {
                       "type": "string",
                       "enum": [
@@ -24654,6 +24731,17 @@
                     },
                     "parentToolUseId": {
                       "type": "string"
+                    },
+                    "native": {
+                      "type": "object",
+                      "properties": {
+                        "agentId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "agentId"
+                      ]
                     }
                   },
                   "required": [
@@ -25574,6 +25662,9 @@
                 "failed"
               ]
             },
+            "stopped": {
+              "type": "boolean"
+            },
             "origin": {
               "type": "string",
               "enum": [
@@ -25586,6 +25677,17 @@
             },
             "parentToolUseId": {
               "type": "string"
+            },
+            "native": {
+              "type": "object",
+              "properties": {
+                "agentId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agentId"
+              ]
             }
           },
           "required": [
@@ -26820,6 +26922,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "origin": {
                   "type": "string",
                   "enum": [
@@ -26832,6 +26937,17 @@
                 },
                 "parentToolUseId": {
                   "type": "string"
+                },
+                "native": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "agentId"
+                  ]
                 }
               },
               "required": [
@@ -28483,6 +28599,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "startedAt": {
                   "type": "number"
                 },
@@ -29775,6 +29894,9 @@
                       "failed"
                     ]
                   },
+                  "stopped": {
+                    "type": "boolean"
+                  },
                   "origin": {
                     "type": "string",
                     "enum": [
@@ -29787,6 +29909,17 @@
                   },
                   "parentToolUseId": {
                     "type": "string"
+                  },
+                  "native": {
+                    "type": "object",
+                    "properties": {
+                      "agentId": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agentId"
+                    ]
                   }
                 },
                 "required": [
@@ -32585,6 +32718,9 @@
                     "done",
                     "failed"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 },
                 "startedAt": {
                   "type": "number"
@@ -50152,6 +50288,9 @@
                     "done",
                     "failed"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 },
                 "startedAt": {
                   "type": "number"
@@ -94350,6 +94489,9 @@
                           "failed"
                         ]
                       },
+                      "stopped": {
+                        "type": "boolean"
+                      },
                       "startedAt": {
                         "type": "number"
                       },
@@ -95833,6 +95975,9 @@
                             "failed"
                           ]
                         },
+                        "stopped": {
+                          "type": "boolean"
+                        },
                         "origin": {
                           "type": "string",
                           "enum": [
@@ -95845,6 +95990,17 @@
                         },
                         "parentToolUseId": {
                           "type": "string"
+                        },
+                        "native": {
+                          "type": "object",
+                          "properties": {
+                            "agentId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agentId"
+                          ]
                         }
                       },
                       "required": [
@@ -96611,6 +96767,9 @@
                             "failed"
                           ]
                         },
+                        "stopped": {
+                          "type": "boolean"
+                        },
                         "origin": {
                           "type": "string",
                           "enum": [
@@ -96623,6 +96782,17 @@
                         },
                         "parentToolUseId": {
                           "type": "string"
+                        },
+                        "native": {
+                          "type": "object",
+                          "properties": {
+                            "agentId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "agentId"
+                          ]
                         }
                       },
                       "required": [
@@ -98015,6 +98185,9 @@
                             "failed"
                           ]
                         },
+                        "stopped": {
+                          "type": "boolean"
+                        },
                         "startedAt": {
                           "type": "number"
                         },
@@ -99277,6 +99450,9 @@
                     "failed"
                   ]
                 },
+                "stopped": {
+                  "type": "boolean"
+                },
                 "origin": {
                   "type": "string",
                   "enum": [
@@ -99289,6 +99465,17 @@
                 },
                 "parentToolUseId": {
                   "type": "string"
+                },
+                "native": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "agentId"
+                  ]
                 }
               },
               "required": [
