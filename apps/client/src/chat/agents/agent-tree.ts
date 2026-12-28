@@ -1,6 +1,6 @@
 import { statusWordOf, subagentTitle, taskStatusWord } from '@adecore/agents-react/chat';
 import type { ChatStatuses } from '@adecore/agents-react/state';
-import { taskIdOfRow, type AgentKind, type ChatSubagentItem, type ChatSubagentSummary, type Task } from '@ruimte/contracts';
+import { HOST_TASK_ORIGIN, taskIdOfRow, taskRowId, type AgentKind, type ChatSubagentItem, type ChatSubagentSummary, type Task } from '@ruimte/contracts';
 import { nodeWork } from '@/state/agent-work';
 import { taskWait } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
@@ -38,7 +38,7 @@ export interface TreeAgent {
     /* The chat that started it, and the machine that chat runs on. */
     readonly openedBy: string;
     readonly openerMachine: string;
-    /* The row of the chat that started it, which stopping it goes by; null when that chat no longer has one. */
+    /* The row of the chat that started it, which stopping it goes by; null when that chat no longer has one and no task is open. */
     readonly call: AgentCall | null;
     /* False for one the CLI runs itself, whose conversation is read in the chat that started it. */
     readonly ownChat: boolean;
@@ -112,7 +112,7 @@ function agentsUnder(chatId: string, machine: string, stores: TreeStores, seen: 
 
         seen.add(task.childId);
 
-        const call = summaries.findLast((summary) => summary.childId === task.childId) ?? null;
+        const call = summaries.findLast((summary) => summary.childId === task.childId) ?? openCall(task);
 
         return [nodeAgent(task.childId, call, task, chatId, machine, stores, seen)];
     });
@@ -130,6 +130,20 @@ function agentsUnder(chatId: string, machine: string, stores: TreeStores, seen: 
 
     // A machine dates a task and never a sub-agent of the CLI's own, so between the two there is no order to keep.
     return [...tasked, ...untasked, ...own(undefined)];
+}
+
+/* The row a chat has for a task it gave, for one its short form leaves out: that names only so many, and the machine finds the row by this id all the same. */
+function openCall(task: Task): ChatSubagentSummary | null {
+    return task.status !== 'open'
+        ? null
+        : {
+              id: taskRowId(task.id),
+              toolUseId: taskRowId(task.id),
+              title: task.title,
+              status: 'running',
+              origin: HOST_TASK_ORIGIN,
+              childId: task.childId
+          };
 }
 
 function nodeAgent(

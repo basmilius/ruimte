@@ -4,7 +4,7 @@ import { modelName } from '@adecore/agents-react/providers';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { Icon, IconButton, messageOf, ScrollArea, Tooltip, useNow } from '@adecore/ui';
 import { formatElapsedShort, formatMoment, formatMoney, useFormatLocale } from '@adecore/ui/format';
-import type { AgentSpent, AgentUsageResult, ChatSubagentItem } from '@ruimte/contracts';
+import type { AgentSpent, AgentUsageResult } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronRight, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -373,8 +373,7 @@ function StopAgent({ agent, title }: { agent: TreeAgent; title: string }) {
     const { stopSubagent } = useChatActions();
     const { openedBy, openerMachine, call } = agent;
     const turnRunning = useChats((state) => (state.statusByKey[endpointKey(openerMachine, openedBy)]?.info.activeTurnId ?? null) !== null);
-    // It reads no more of the row than `AgentCall` holds.
-    const stop = call === null || isSettled(agent) ? null : stopOf(call as ChatSubagentItem, turnRunning);
+    const stop = call === null || isSettled(agent) ? null : stopOf(call, turnRunning);
 
     if (call === null || stop === null) {
         return null;

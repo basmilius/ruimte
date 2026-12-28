@@ -71,6 +71,8 @@ const list = (): HTMLElement | null => document.querySelector('[role="dialog"][a
 const buttons = (): HTMLElement[] => [...(list()?.querySelectorAll('button') ?? [])];
 const named = (label: string): HTMLElement | undefined => buttons().find((button) => button.getAttribute('aria-label') === label);
 const row = (title: string): HTMLElement | undefined => buttons().find((button) => !button.hasAttribute('aria-label') && button.textContent?.includes(title));
+const confirmStop = (): HTMLElement | undefined =>
+    [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button, [role="dialog"] button')].find((button) => button.textContent?.trim() === 'Stop');
 const offered = (): boolean => behaviorOf('chat-agent-tree')!.offered!(new CommandMoment()) !== false;
 
 async function open(options: { tasks?: Task[]; infos?: ChatInfo[]; rows?: typeof ROWS; features?: RequestType[] } = {}): Promise<void> {
@@ -186,16 +188,34 @@ describe('the sub-agents of a chat', () => {
         await open();
         await openList();
         await clickOn(named('Stop Write the queue')!);
-        const confirm = () =>
-            [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button, [role="dialog"] button')].find(
-                (button) => button.textContent?.trim() === 'Stop'
-            );
-        await until(() => confirm() !== undefined);
+        await until(() => confirmStop() !== undefined);
         expect(machine.requests('chat.stopSubagent')).toEqual([]);
 
-        await clickOn(confirm()!);
+        await clickOn(confirmStop()!);
         await until(() => machine.requests('chat.stopSubagent').length === 1);
         expect(machine.requests('chat.stopSubagent')).toEqual([{ chatId: LEAD.id, toolUseId: 'spawn-t1' }]);
+    });
+
+    test('every running agent below another can be stopped, through the one that started it', async () => {
+        machine.answer('chat.stopSubagent', () => ({}) as never);
+        const look = { id: 'a', toolUseId: 'look', title: 'Look around', status: 'running', native: { agentId: 'a-one' } } as const;
+        await open({ infos: [chatInfoOf(LEAD.id), { ...WORKING, subagents: [look] }, chatInfoOf('checker', { status: 'running', activeTurnId: 'turn' })] });
+        await openList();
+        await clickOn(named('Sub-agents of Write the queue')!);
+
+        // One the CLI runs itself, while the turn of its chat goes on.
+        await clickOn(named('Stop Look around')!);
+        await until(() => machine.requests('chat.stopSubagent').length === 1);
+
+        // One on a task that the short form of its opener leaves out.
+        await clickOn(named('Stop Check the versions')!);
+        await until(() => confirmStop() !== undefined);
+        await clickOn(confirmStop()!);
+        await until(() => machine.requests('chat.stopSubagent').length === 2);
+        expect(machine.requests('chat.stopSubagent')).toEqual([
+            { chatId: 'writer', toolUseId: 'look' },
+            { chatId: 'writer', toolUseId: 'task-task-checker' }
+        ]);
     });
 
     test('the command opens the same list, and is not offered for a chat without sub-agents', async () => {
