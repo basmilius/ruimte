@@ -16,11 +16,11 @@ struct ChatComputerCard: View {
     @State private var failure: String?
     @Environment(\.scenePhase) private var scenePhase
 
-    /// Below this the window and the list do not fit side by side, and a whole window is too small to read.
+    /// Below this the window and the list do not fit side by side.
     private static let sideBySide: CGFloat = 600
     /// The actions that fit beside the window, and below it.
     private static let tail = (wide: 10, narrow: 3)
-    private static let picturePixels = (wide: 1_280, closeUp: 1_600)
+    private static let picturePixels = (card: 1_280, enlarged: 1_600)
 
     private var store: ComputerStore? { presentation.computer }
     private var narrow: Bool { width < Self.sideBySide }
@@ -59,7 +59,7 @@ struct ChatComputerCard: View {
     /// How many pixels wide the window is asked for; nil while nobody sees it.
     private func watch(_ state: ComputerCardState) -> Int? {
         guard state.watches, visible || enlarged, scenePhase == .active, width > 0 else { return nil }
-        return narrow || enlarged ? Self.picturePixels.closeUp : Self.picturePixels.wide
+        return enlarged ? Self.picturePixels.enlarged : Self.picturePixels.card
     }
 
     // MARK: At work
@@ -123,7 +123,7 @@ struct ChatComputerCard: View {
     private var windowPane: some View {
         VStack(spacing: 0) {
             // No button, which would round the corners of what fills it.
-            ComputerStage(window: window, closeUp: narrow).frame(height: narrow ? 208 : 320)
+            ComputerStage(window: window).frame(height: narrow ? 208 : 320)
                 .contentShape(.rect)
                 .onTapGesture { if window?.shot != nil { enlarged = true } }
                 .accessibilityElement()
