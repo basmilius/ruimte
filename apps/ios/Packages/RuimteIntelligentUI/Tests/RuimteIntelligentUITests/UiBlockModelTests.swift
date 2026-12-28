@@ -86,6 +86,22 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
         #expect(model.readings["$status"]?["state"] == .string("fresh"))
     }
 
+    @Test func aRefusedReadingClosesTheChoicesUntilAReadSucceeds() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        await script.next(.object(["state": .string("refused"), "readAt": .number(2_000)]))
+        await script.next(failed("busy"))
+        await script.next(fresh(status(files: 1, rows: []), at: 3_000))
+        let model = try await model(script)
+        #expect(model.canChoose)
+        await model.refresh()
+        #expect(!model.canChoose)
+        await model.refresh()
+        #expect(!model.canChoose, "A read the machine never tried changes nothing")
+        await model.refresh()
+        #expect(model.canChoose)
+    }
+
     @Test func aChangedValueLightsOnceAndAnAddedRowLightsNothing() async throws {
         let script = UiQueryScript()
         await script.next(fresh(status(files: 2, rows: [("core", "ok")]), at: 1_000))
@@ -139,9 +155,15 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
 private actor UiRequestRecorder {
     private(set) var calls: [(WireRequest, JSONValue)] = []
     var queued = false
+    private var failingLinks = 0
     func setQueued() { queued = true }
+    func failLinks(_ count: Int) { failingLinks = count }
     func request(_ name: WireRequest, _ payload: JSONValue) async throws -> JSONValue {
         calls.append((name, payload))
+        if name == .uiLink, failingLinks > 0 {
+            failingLinks -= 1
+            throw UiInterpreterError.invalid("busy")
+        }
         if name == .chatUiChoice {
             try await Task.sleep(for: .milliseconds(20))
             return .object(["queued": .bool(queued)])
@@ -217,6 +239,19 @@ private actor UiRequestRecorder {
         #expect(call.1["nodeId"] == .string(nodeID))
         #expect(call.1["target"] == nil)
         #expect(call.1["path"] == nil)
+    }
+
+    @Test func aLinkWhoseCheckFailedIsAskedAgain() async throws {
+        let recorder = UiRequestRecorder()
+        await recorder.failLinks(1)
+        let block = try block(2)
+        let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, request: recorder.request)
+        await model.update(block: block)
+        model.setActive(visible: false, connected: true)
+        let nodeID = try #require(model.nodes.first?["id"]?.stringValue)
+        await model.checkLinks(pause: .zero) { model.resolvedLinks[nodeID] == nil ? [nodeID] : [] }
+        #expect(model.resolvedLinks[nodeID]?["state"] == .string("plain"))
+        #expect(await recorder.calls.count == 2)
     }
 
     @Test func aDiffIsReadByItsNodeAndAFailedReadStandsAsARefusal() async throws {

@@ -186,7 +186,16 @@ import UIKit
     /// The state under the id this device made, without which the app takes it for another device's.
     static func named(_ state: JSONValue) -> JSONValue {
         guard case .object(var values) = state else { return state }
-        values["deviceId"] = .string(HomeDevice.current().id)
+        let device = HomeDevice.current()
+        values["deviceId"] = .string(device.id)
+        if case .array(let devices) = values["devices"] {
+            values["devices"] = .array(
+                devices.map { entry in
+                    guard case .object(var fields) = entry, fields["kind"] == .string(device.kind) else { return entry }
+                    fields["id"] = .string(device.id)
+                    return .object(fields)
+                })
+        }
         if var document = values["document"].flatMap({ value -> [String: JSONValue]? in
             if case .object(let fields) = value { fields } else { nil }
         }), document["updatedAt"] != .null {

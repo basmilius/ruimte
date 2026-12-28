@@ -165,7 +165,7 @@ private struct HomeHeadingView: View {
     }
 
     private var byline: String? {
-        let time = at.map { Format.moment($0, now: .now) }
+        let time = at.map { Format.moment($0, now: .now, padded: false) }
         let parts = [heading.from, time].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -250,8 +250,14 @@ struct HomeCardView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
+    private struct Shown: Equatable {
+        let card: HomeCard
+        let choice: JSONValue?
+    }
+
     private var block: some View {
         let block = store.block(for: card)
+        let shown = Shown(card: card, choice: store.choice(on: card))
         return UiBlockView(model: block.model, localKey: "home/\(card.id)", banded: false)
             .environment(
                 \.uiHost,
@@ -266,7 +272,7 @@ struct HomeCardView: View {
                             machineID: machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
                 }
             )
-            .task(id: card) { await block.update(card) }
+            .task(id: shown) { await block.update(card, answered: shown.choice) }
     }
 }
 

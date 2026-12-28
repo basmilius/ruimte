@@ -75,14 +75,17 @@ struct HomeOwnColumn: View {
             .frame(minHeight: 44)
             .padding(.leading, MobileSpacing.large).padding(.trailing, MobileSpacing.xSmall)
             let entry = waiting[index]
-            NowCard(now: now, entry: entry, highlighted: true, followUp: followUp) { open(entry) }
-                .contextMenu { menu(entry) }
-                .id(entry.id)
-                .background { HomeStackEdges(behind: waiting.count - 1) }
-                .padding(.horizontal, MobileSpacing.large - MobileSpacing.cardPadding)
-                .padding(.bottom, HomeStackEdges.height(behind: waiting.count - 1) + MobileSpacing.small)
-                .accessibilityIdentifier("now.\(entry.target.itemID)")
-                .onChange(of: ids, initial: true) { _, ids in stack.settle(in: ids) }
+            NowCard(
+                now: now, entry: entry, highlighted: true, project: HomeEntryProject(entry.target, now: now),
+                followUp: followUp
+            ) { open(entry) }
+            .contextMenu { menu(entry) }
+            .id(entry.id)
+            .background { HomeStackEdges(behind: waiting.count - 1) }
+            .padding(.horizontal, MobileSpacing.large - MobileSpacing.cardPadding)
+            .padding(.bottom, HomeStackEdges.height(behind: waiting.count - 1) + MobileSpacing.small)
+            .accessibilityIdentifier("now.\(entry.target.itemID)")
+            .onChange(of: ids, initial: true) { _, ids in stack.settle(in: ids) }
         }
     }
 
@@ -357,6 +360,11 @@ struct HomeEntryProject {
         canvas =
             target.viewID == target.itemID ? nil : project?.views?.first { $0.id == target.viewID }?.name
     }
+
+    @MainActor func badge(size: CGFloat) -> ProjectBadge? {
+        guard let summary, let session else { return nil }
+        return ProjectBadge(summary: summary, session: session, chats: summary.isChats, size: size, tile: false)
+    }
 }
 
 private struct HomeEntryRow: View {
@@ -370,10 +378,7 @@ private struct HomeEntryRow: View {
             title: entry.title, detail: project.canvas,
             spoken: [entry.title, project.canvas, entry.place].compactMap(\.self).joined(separator: ", ")
         ) {
-            if let summary = project.summary, let session = project.session {
-                ProjectBadge(
-                    summary: summary, session: session, chats: summary.isChats, size: HomeRowMetrics.icon, tile: false)
-            }
+            project.badge(size: HomeRowMetrics.icon)
             ViewGlyph(entry: entry)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
@@ -390,7 +395,7 @@ private struct HomeEntryRow: View {
             switch ProjectOverview.tone(entry) {
             case .working:
                 if let since = entry.workingSince {
-                    Text(verbatim: Format.duration(milliseconds: date.timeIntervalSince1970 * 1000 - since))
+                    Text(verbatim: MobileTime.since(Date(timeIntervalSince1970: since / 1000), now: date))
                 }
                 if entry.onlyBackground {
                     // No agent works on these, so the row wears the icon of the chat's background chip.

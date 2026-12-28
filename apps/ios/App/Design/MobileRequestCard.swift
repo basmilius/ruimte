@@ -10,6 +10,8 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     var provider: String?
     let title: String
     var subtitle: String?
+    /// The asker on one line, its project told by the icon alone. The subtitle and the account are only spoken then.
+    var line: MobileRequestLine?
     /// The account the asking chat runs on, after where it stands.
     var account: MobileAccountTag?
     /// How long it waits, on the right of the title.
@@ -44,7 +46,38 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func header(disclosure: Bool) -> some View {
+    @ViewBuilder private func header(disclosure: Bool) -> some View {
+        if let line {
+            lineHeader(line)
+        } else {
+            fullHeader
+        }
+    }
+
+    private func lineHeader(_ line: MobileRequestLine) -> some View {
+        HStack(spacing: MobileSpacing.small) {
+            HStack(spacing: MobileSpacing.small) {
+                line.project
+                line.glyph
+                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
+                    .lineLimit(1).truncationMode(.tail)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                Text(verbatim: [title, subtitle, account?.name].compactMap(\.self).joined(separator: ", ")))
+            accessory
+            Spacer(minLength: MobileSpacing.small)
+            if let time {
+                Text(verbatim: time).font(.caption).monospacedDigit().foregroundStyle(MobileStyle.statusNeedsYou)
+            } else {
+                MobileStateMark(tone: .waiting)
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var fullHeader: some View {
         HStack(spacing: MobileSpacing.medium) {
             HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
                 ViewGlyph(kind: kind, icon: symbol ?? MobileTone.waiting.symbol, provider: provider)
@@ -76,6 +109,13 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
+
+/// The icons in front of an asker's name on a card that keeps it to one line.
+struct MobileRequestLine {
+    /// Nil while the machine did not say yet which project it is.
+    let project: ProjectBadge?
+    let glyph: ViewGlyph
 }
 
 /// An account as a row names it: its provider's mark in its color and its name.

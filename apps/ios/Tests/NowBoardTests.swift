@@ -470,26 +470,36 @@ final class NowBoardTests: XCTestCase {
         let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.target.itemID, $0) })
         let old = try secret("old", chat: "a", at: 2)
         XCTAssertEqual(byID["a"]?.asks, [.card(old), .request(request)])
-        XCTAssertNil(byID["a"]?.shownRequest)
+        XCTAssertEqual(byID["a"]?.shownAsk(held: nil), .card(old))
+        XCTAssertEqual(
+            byID["a"]?.shownAsk(held: WaitingAsk.request(request).id), .request(request),
+            "an older one that comes in later takes no place from what is on screen")
+        XCTAssertEqual(byID["a"]?.shownAsk(held: "request:settled"), .card(old))
         XCTAssertEqual(byID["a"]?.waitingSince, 2)
-        XCTAssertEqual(byID["b"]?.shownRequest, request, "a card that comes in later takes no request's place")
+        XCTAssertEqual(byID["b"]?.shownAsk(held: nil), .request(request))
     }
 
     @MainActor func testAParentsCardShowsTheCardOfItsHiddenChildUnlessItHasOneItself() throws {
         let projects = [project("app", name: "App", opened: 1, views: [view("lead", kind: "chat")])]
-        func shown(_ cards: [String: [WaitingCard]]) -> ProjectViewEntry? {
+        func shown(_ cards: [String: [WaitingCard]], held: String? = nil) -> ProjectViewEntry? {
             NowBoard.build([
                 NowMachineInput(
                     machineID: "mac", machineName: "MacBook Pro", projects: projects,
                     attention: NowAttention(
                         statuses: ["lead": .needsYou, "hidden": .needsYou], cards: cards, delegating: ["lead"],
-                        waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]))
+                        waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]),
+                    held: held.map { ["lead": $0] } ?? [:])
             ]).needsYou.first
         }
         let child = try secret("child", chat: "hidden", at: 1)
         let own = try secret("own", chat: "lead", at: 2)
         XCTAssertEqual(shown(["hidden": [child]])?.cards, [child])
         XCTAssertEqual(shown(["hidden": [child], "lead": [own]])?.cards, [own])
+        let reading = shown(["hidden": [child], "lead": [own]], held: WaitingAsk.card(child).id)
+        XCTAssertEqual(reading?.cards, [child], "what a person reads stays until it is settled")
+        XCTAssertEqual(reading?.requestChatID, "hidden")
+        XCTAssertEqual(reading.flatMap(NowCard.childLine), "Sub-agent: Install")
+        XCTAssertEqual(shown(["lead": [own]], held: WaitingAsk.card(child).id)?.cards, [own])
     }
 
     func testALaunchWithoutAChatWaitsAsAnEntryOfItsOwn() throws {

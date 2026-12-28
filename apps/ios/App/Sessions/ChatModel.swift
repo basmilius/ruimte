@@ -676,6 +676,9 @@ final class ChatModel {
         }
     }
 
+    /// What the composer says of the last message. One kept from outside the composer brings only the mark on its draft.
+    var shownSendProblem: String? { sendProblem ?? (sendUncertain && !sending ? Self.uncertainSendMessage : nil) }
+
     static let uncertainSendMessage =
         String(
             localized:

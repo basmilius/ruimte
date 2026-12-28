@@ -39,7 +39,7 @@ struct NowEntryMenu: View {
         if let markRead {
             Button(String(localized: "Mark as read"), lucideIcon: "check", action: markRead)
         }
-        let request = entry.shownRequest
+        let request = now.request(of: entry)
         if entry.canSnooze || request?.approval != nil {
             Divider()
         }

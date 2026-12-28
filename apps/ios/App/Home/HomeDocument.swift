@@ -101,7 +101,7 @@ struct HomeDeviceEntry: Identifiable, Hashable {
 
 struct HomeState: Equatable {
     let deviceID: String
-    let chat: HomeChat?
+    var chat: HomeChat?
     let document: HomeDocument
     let devices: [HomeDeviceEntry]
 

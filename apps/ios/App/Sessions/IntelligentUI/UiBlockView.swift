@@ -128,13 +128,10 @@ struct UiBlockView: View {
         return Array(ids.prefix(64))
     }
 
-    /// Asks the daemon once per link whether it is a chip, so a link reads right before anyone taps it; the daemon
-    /// checks again at the tap.
+    /// Asks the daemon whether each link is a chip, so a link reads right before anyone taps it; the daemon checks
+    /// again at the tap.
     private func checkLinks(_ nodes: [UiNode]) async {
-        for id in linkCheck(nodes) {
-            guard !Task.isCancelled else { return }
-            _ = try? await model.link(nodeID: id)
-        }
+        await model.checkLinks { linkCheck(nodes) }
     }
 
     /// The open Diffs a final block shows the change of, on a machine that reads diffs.

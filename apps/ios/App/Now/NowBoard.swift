@@ -72,6 +72,8 @@ struct NowMachineInput {
     var denyReason: Set<String> = []
     /// The launch cards that stand under no chat.
     var launches: [LaunchApproval] = []
+    /// What the cards on screen show, by `WaitingAsk.id` under the id of their view or node.
+    var held: [String: String] = [:]
 }
 
 /// A view or node of an open project, with what Now and Search show of it.
@@ -326,7 +328,7 @@ struct NowBoard: Equatable {
                     let child = machine.attention.waitingChildren[itemID]
                     let own = machine.attention.requests[itemID] ?? []
                     let ownCards = machine.attention.cards[itemID] ?? []
-                    let asking = own.isEmpty && ownCards.isEmpty && child?.reason == .person ? child?.id : nil
+                    let asking = Self.asking(child, asksItself: !own.isEmpty || !ownCards.isEmpty, itemID, machine)
                     result.append(
                         ProjectViewEntry(
                             target: ProjectViewTarget(
@@ -356,6 +358,20 @@ struct NowBoard: Equatable {
             }
         }
         return result
+    }
+
+    /// The hidden child whose request stands on the card of its parent: while the parent asks nothing itself, and until
+    /// it is settled once a card shows it.
+    private static func asking(
+        _ child: WaitingChild?, asksItself: Bool, _ itemID: String, _ machine: NowMachineInput
+    ) -> String? {
+        guard let child, child.reason == .person else { return nil }
+        guard asksItself else { return child.id }
+        guard let held = machine.held[itemID] else { return nil }
+        let asks =
+            (machine.attention.requests[child.id] ?? []).map(WaitingAsk.request)
+            + (machine.attention.cards[child.id] ?? []).map(WaitingAsk.card)
+        return asks.contains { $0.id == held } ? child.id : nil
     }
 
     /// Waiting on a person outranks the work a node left running, as on the desktop, and so does an error.

@@ -219,6 +219,21 @@ public final class UiBlockModel {
         return response
     }
 
+    /// Checks the links `open` names until each has a reading. One whose check failed is asked again after a pause that
+    /// doubles, up to five minutes, since nothing else would ask for it.
+    public func checkLinks(pause: Duration = .seconds(10), _ open: @MainActor () -> [String]) async {
+        var pause = pause
+        while !Task.isCancelled {
+            for id in open() {
+                guard !Task.isCancelled else { return }
+                _ = try? await link(nodeID: id)
+            }
+            guard !open().isEmpty else { return }
+            do { try await Task.sleep(for: pause) } catch { return }
+            pause = min(pause * 2, .seconds(300))
+        }
+    }
+
     /// Reads the change an open Diff shows, which the daemon takes from git for the path of its stored node. A read
     /// that fails on an open link stands as a refusal; one a dropped link ended is asked again on the next link.
     public func readDiff(nodeID: String) async {

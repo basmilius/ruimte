@@ -56,7 +56,7 @@ struct HomePromptBox: View {
 
     var body: some View {
         VStack(spacing: MobileSpacing.small) {
-            if let problem = home.store?.problem, home.store?.connected == true { problemLine(problem) }
+            if let problem = home.store?.problem { problemLine(problem) }
             if let store = home.store, let session = home.session, !store.tooOld {
                 if session.lost {
                     HomeMachineAway(name: home.machineName) { session.tryAgain() }
@@ -70,7 +70,7 @@ struct HomePromptBox: View {
                     ) { bar(chat: chat, model: $0) }
                     .id(chat)
                 } else {
-                    HomeFirstQuestion(store: store, machineID: session.machine.id) { bar(chat: nil, model: nil) }
+                    HomeFirstQuestion(store: store) { bar(chat: nil, model: nil) }
                 }
             } else if runtime.machines.count > 1 {
                 bar(chat: nil, model: nil)
@@ -215,7 +215,6 @@ private struct HomePromptBar: View {
 
 private struct HomeFirstQuestion<Bar: View>: View {
     @Bindable var store: HomeStore
-    let machineID: String
     @ViewBuilder let bar: Bar
     @FocusState private var focused: Bool
 
@@ -233,7 +232,7 @@ private struct HomeFirstQuestion<Bar: View>: View {
                     .accessibilityIdentifier("home.prompt")
                 Button {
                     focused = false
-                    Task { await store.ask(machineID: machineID) }
+                    Task { await store.ask() }
                 } label: {
                     Group {
                         if store.asking { ProgressView() } else { Image(lucide: "arrow-up", size: 19) }

@@ -2,8 +2,8 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// A session or routine run waiting on a person, as a card of its own, in Home and the Needs you sheet. A chat's
-/// oldest request is answered on the card; its header opens the chat, as does every card without a request it can
+/// A session or routine run waiting on a person, as a card of its own, in Home and the Needs you sheet. A request of a
+/// chat is answered on the card, one at a time; its header opens the chat, as does every card without a request it can
 /// answer here.
 struct NowCard: View {
     let now: NowModel
@@ -13,12 +13,14 @@ struct NowCard: View {
     var answerField = false
     /// The card a person came for, outlined, as a notification lands on it.
     var highlighted = false
+    /// The project whose icon stands before the name in place of its name, as Home shows every agent.
+    var project: HomeEntryProject?
     /// Held by the page, since a launch that starts outlives its card.
     let followUp: LaunchFollowUp
     let open: () -> Void
     @FocusState private var replyFocused: Bool
 
-    private var request: NowRequest? { entry.shownRequest }
+    private var request: NowRequest? { now.request(of: entry) }
     private var key: String {
         NowAnswers.key(machineID: entry.target.machineID, requestID: request?.requestID ?? "")
     }
@@ -31,14 +33,17 @@ struct NowCard: View {
 
     /// Its project, and a waiting child agent where that is what waits.
     static func subtitle(_ entry: ProjectViewEntry) -> String {
-        guard entry.status != .needsYou, entry.waitingChild?.reason == .person else { return entry.projectName }
+        guard entry.status != .needsYou || entry.asking != nil, entry.waitingChild?.reason == .person else {
+            return entry.projectName
+        }
         let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person")
         return "\(entry.projectName) · \(child)"
     }
 
     /// Which sub-agent waits, by the title of the task it was given, where the card stands for its parent.
     static func childLine(_ entry: ProjectViewEntry) -> String? {
-        guard entry.status != .needsYou, let child = entry.waitingChild, child.reason == .person else { return nil }
+        guard entry.status != .needsYou || entry.asking != nil, let child = entry.waitingChild, child.reason == .person
+        else { return nil }
         return String(
             localized: "Sub-agent: \(child.title)", comment: "%@ is the title of the task a child agent works on")
     }
@@ -46,7 +51,7 @@ struct NowCard: View {
     var body: some View {
         MobileRequestCard(
             symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
-            title: entry.title, subtitle: Self.subtitle(entry), account: now.account(of: entry),
+            title: entry.title, subtitle: Self.subtitle(entry), line: line, account: now.account(of: entry),
             time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
             highlighted: highlighted,
             openHint: openHint,
@@ -54,9 +59,7 @@ struct NowCard: View {
         ) {
             if let task = now.task(for: entry.target) { TaskMark(task: task) }
         } content: {
-            if let line = Self.childLine(entry) {
-                Label(line, lucideIcon: "bot").font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
-            }
+            if !askerFollows { asker }
             if let request {
                 switch request.kind {
                 case .approval(let approval): approvalBody(request, approval)
@@ -64,7 +67,7 @@ struct NowCard: View {
                 }
                 moreWait
                 MobileRequestProblem(error: now.answers.problems[key], connected: connected, font: .caption)
-            } else if case .card(let card) = entry.asks.first, let session = now.session(entry.target.machineID) {
+            } else if case .card(let card) = now.ask(of: entry), let session = now.session(entry.target.machineID) {
                 // A new identity per card, so nothing typed for one secret is ever offered to the next.
                 cardBody(card, session: session).id(card.id).labelStyle(MobileButtonLabelStyle())
                 moreWait
@@ -74,6 +77,24 @@ struct NowCard: View {
                         ? String(localized: "Waiting for your answer")
                         : String(localized: "Waiting for you in the terminal"))
             }
+        }
+        .onChange(of: entry.asks.map(\.id), initial: true) { now.hold(entry) }
+    }
+
+    private var line: MobileRequestLine? {
+        project.map { MobileRequestLine(project: $0.badge(size: HomeRowMetrics.icon), glyph: ViewGlyph(entry: entry)) }
+    }
+
+    /// Whether the line of the asking sub-agent stands under a question instead of over the whole request.
+    private var askerFollows: Bool {
+        guard project != nil, let request else { return false }
+        if case .approval = request.kind { return request.lead != nil }
+        return true
+    }
+
+    @ViewBuilder private var asker: some View {
+        if let line = Self.childLine(entry) {
+            Label(line, lucideIcon: "bot").font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
         }
     }
 
@@ -108,6 +129,7 @@ struct NowCard: View {
         if let lead = request.lead {
             // The end of a path is its file name, so it is never cut.
             MobileRequestHeadline(text: lead, maxLines: approval.diff == nil ? 4 : nil)
+            if askerFollows { asker }
         }
         if let reason = approval.reason {
             Text(verbatim: reason).font(.caption).foregroundStyle(MobileStyle.muted)
@@ -140,6 +162,7 @@ struct NowCard: View {
     @ViewBuilder private func questionBody(_ request: NowRequest) -> some View {
         if let question = request.inlineQuestion {
             MobileRequestHeadline(text: question.text)
+            if askerFollows { asker }
             if answerField && !question.multiSelect {
                 HStack(alignment: .top, spacing: MobileSpacing.small) {
                     UiFlowLayout(spacing: MobileSpacing.small) {
@@ -193,6 +216,7 @@ struct NowCard: View {
             }
         } else {
             MobileRequestHeadline(text: request.headline)
+            if askerFollows { asker }
             Button("Answer in the chat", action: open).buttonStyle(.mobileCapsule)
         }
     }

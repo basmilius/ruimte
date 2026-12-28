@@ -236,8 +236,11 @@ struct HomeToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItem(id: "home.title", placement: .topBarLeading) { HomeTitle(large: large) }
             .sharedBackgroundVisibility(.hidden)
-        ToolbarItem(id: "home.bars", placement: .topBarTrailing) { HomeBars(home: home, waiting: waiting) }
-            .sharedBackgroundVisibility(.hidden)
+        // With every column in view there is none to go to.
+        if !home.pager.showsAll {
+            ToolbarItem(id: "home.bars", placement: .topBarTrailing) { HomeBars(home: home, waiting: waiting) }
+                .sharedBackgroundVisibility(.hidden)
+        }
     }
 }
 

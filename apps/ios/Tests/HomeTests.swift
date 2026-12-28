@@ -145,9 +145,11 @@ import Testing
 
 @Suite @MainActor struct HomeStoreTests {
     private let phone = HomeDevice(id: "phone", name: "Ruimte on iPhone", kind: "iphone")
+    /// A machine of its own per test, since a draft is saved under it.
+    private let machineID = UUID().uuidString
 
-    private func store(_ machine: HomeMachine) async -> HomeStore {
-        let store = HomeStore(client: machine, device: phone)
+    private func store(_ machine: HomeMachine, choices: HomeChoices = HomeChoices()) async -> HomeStore {
+        let store = HomeStore(client: machine, machineID: machineID, device: phone, choices: choices)
         store.start()
         await store.refresh()
         return store
@@ -304,7 +306,7 @@ import Testing
         let store = await store(machine)
         defer { store.stop() }
         store.draft = " Show the release "
-        await store.ask(machineID: "mac")
+        await store.ask()
         #expect(store.draft.isEmpty)
         #expect(
             machine.payloads(.chatSend) == [
@@ -313,10 +315,101 @@ import Testing
 
         machine.refusal = "scratch-unavailable"
         store.draft = "Again"
-        await store.ask(machineID: "mac")
+        await store.ask()
         #expect(store.draft == "Again")
         #expect(store.problem != nil)
         #expect(machine.payloads(.chatSend).count == 1)
+    }
+
+    /// The composer of the chat is where the box goes on once there is one, also when its page never came.
+    @Test func aFirstQuestionThatWasNotSentStandsInTheComposerOfTheChat() async {
+        let machine = HomeMachine()
+        let store = await store(machine)
+        defer { store.stop() }
+        machine.sendFailure = MachineClientError.server(code: "chat-limit", message: "Too many chats")
+        store.draft = "Show the release"
+        await store.ask()
+        #expect(store.problem != nil)
+        #expect(store.state?.chat?.chatID == "home-chat")
+        let kept = ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat")
+        #expect(kept.text == "Show the release")
+        #expect(!kept.deliveryUncertain)
+    }
+
+    @Test func aFirstQuestionThatMayHaveArrivedIsHeldBack() async {
+        let machine = HomeMachine()
+        let store = await store(machine)
+        defer { store.stop() }
+        machine.sendFailure = MachineClientError.timeout("chat.send")
+        store.draft = "Show the release"
+        await store.ask()
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        #expect(model.draft == "Show the release")
+        #expect(!model.canSend)
+        #expect(model.shownSendProblem == ChatModel.uncertainSendMessage)
+    }
+
+    @Test func aChoiceStaysMadeWhenTheCardComesBackInAnotherStore() async throws {
+        let machine = HomeMachine()
+        let choices = HomeChoices()
+        let first = await store(machine, choices: choices)
+        defer { first.stop() }
+        let card = try #require(first.document?.cards.first)
+        let block = first.block(for: card)
+        await block.update(card)
+        block.model.setActive(visible: true, connected: true)
+        await block.model.choose(nodeID: "ship")
+        block.model.stop()
+        await block.update(card, answered: first.choice(on: card))
+        #expect(!block.model.canChoose, "Folded and opened again")
+
+        let second = await store(machine, choices: choices)
+        defer { second.stop() }
+        let again = second.block(for: card)
+        await again.update(card, answered: second.choice(on: card))
+        again.model.setActive(visible: true, connected: true)
+        #expect(again.model.answer?["choiceId"] == .string("ship"))
+        await again.model.choose(nodeID: "ship")
+        #expect(machine.payloads(.homeChoose).count == 1)
+
+        let rewritten = try #require(HomeCard(HomeWire.card("release", revision: "later")))
+        #expect(second.choice(on: rewritten) == nil)
+    }
+}
+
+@Suite @MainActor struct HomeAnswerRouteTests {
+    @MainActor private final class Log {
+        var approvals: [String] = []
+    }
+
+    /// Both machines ask under the same ids, so only the machine of the entry tells them apart.
+    @Test func anAnswerGoesToTheMachineWhoseAgentAsks() async throws {
+        let log = Log()
+        func answers(_ machine: String) -> DesignAnswers {
+            { request, payload in
+                guard request == .chatApprove else { return DesignSample.macBook(request, payload) }
+                log.approvals.append(machine)
+                return .object([:])
+            }
+        }
+        let design = DesignMachines(
+            order: ["Keeps Home", "Asks"], answers: ["Keeps Home": answers("Keeps Home"), "Asks": answers("Asks")],
+            offline: [])
+        defer { design.shutdown() }
+        let now = NowModel()
+        now.reconcile(runtime: design.runtime)
+        defer { now.stop() }
+        func asking(_ index: Int) -> ProjectViewEntry? {
+            now.board.needsYou.first {
+                $0.target.machineID == design.machines[index].id && now.request(of: $0)?.approval != nil
+            }
+        }
+        for _ in 0..<100 where asking(0) == nil || asking(1) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let entry = try #require(asking(1))
+        await now.approve(entry, try #require(now.request(of: entry)), decision: .allow)
+        #expect(log.approvals == ["Asks"])
+        #expect(asking(0) != nil, "The other machine still waits")
+        #expect(asking(1)?.target != entry.target)
     }
 }
 
@@ -360,12 +453,14 @@ import Testing
 
 /// What a machine with a Home sends, as `packages/contracts/src/home.ts` has it.
 enum HomeWire {
-    static func card(_ id: String, column: String = "first", wide: Bool = false) -> JSONValue {
+    static func card(
+        _ id: String, column: String = "first", wide: Bool = false, revision: String = "block"
+    ) -> JSONValue {
         .object([
             "id": .string(id), "column": .string(column), "wide": .bool(wide), "title": .string(id.capitalized),
             "revision": .string("\(id)-1"),
             "block": .object([
-                "id": .string(id), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string("block"),
+                "id": .string(id), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string(revision),
                 "nodes": .array([]), "defaults": .object([:]), "queries": .object([:]), "diagnostics": .array([]),
                 "fallback": .string(id),
             ]),
@@ -398,6 +493,8 @@ enum HomeWire {
     var state = HomeWire.state(rev: 4, cards: [HomeWire.card("release")])
     /// The code `home.take` and `home.start` are refused with.
     var refusal: String?
+    /// What `chat.send` fails with, and every read of the page after it.
+    var sendFailure: MachineClientError?
     private(set) var sent: [(type: WireRequest, payload: JSONValue)] = []
     private let answersHome: Bool
 
@@ -412,6 +509,7 @@ enum HomeWire {
         if let refusal, type == .homeTake || type == .homeStart {
             throw MachineClientError.server(code: refusal, message: refusal)
         }
+        if let sendFailure, type == .chatSend || type == .homeWatch { throw sendFailure }
         switch type {
         case .homeWatch: return state
         case .homeTake: return HomeWire.state(rev: 6, cards: [HomeWire.card("taken")])

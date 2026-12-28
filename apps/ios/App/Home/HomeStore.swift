@@ -16,6 +16,7 @@ struct HomeTake: Equatable {
 @MainActor @Observable
 final class HomeStore {
     let client: any MachineRequesting
+    let machineID: String
     let device: HomeDevice
     private(set) var state: HomeState?
     private(set) var connected = false
@@ -41,9 +42,13 @@ final class HomeStore {
         connection: { [weak self] in self?.connected = $0 },
         read: { [weak self] in await self?.load() })
 
-    init(client: any MachineRequesting, device: HomeDevice) {
+    @ObservationIgnored private let choices: HomeChoices
+
+    init(client: any MachineRequesting, machineID: String, device: HomeDevice, choices: HomeChoices = .shared) {
         self.client = client
+        self.machineID = machineID
         self.device = device
+        self.choices = choices
     }
 
     var document: HomeDocument? { state?.document }
@@ -88,10 +93,15 @@ final class HomeStore {
     /// The model of a card's block, kept while the card stands, so paging away and back loses no input.
     func block(for card: HomeCard) -> HomeBlock {
         if let block = blocks[card.id] { return block }
-        let block = HomeBlock(card: card, deviceID: device.id, client: client)
+        let block = HomeBlock(card: card, deviceID: device.id, client: client) { [choices, machineID] in
+            choices.note($0, machineID: machineID, cardID: card.id)
+        }
         blocks[card.id] = block
         return block
     }
+
+    /// The choice a person sent from this version of the card, in any window.
+    func choice(on card: HomeCard) -> JSONValue? { choices.answer(machineID: machineID, card: card) }
 
     /// Takes a page over at once where this one is empty, and asks first where something would be lost.
     func requestTake(from entry: HomeDeviceEntry) async {
@@ -149,8 +159,8 @@ final class HomeStore {
     }
 
     /// Sends the draft as the first question, which makes the chat. Later ones go through the composer of that chat.
-    /// Text the machine did not take stands in the draft of the chat, or here while there is none.
-    func ask(machineID: String) async {
+    /// Text the machine did not take stands in the draft of that chat, or here while there is none.
+    func ask() async {
         let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !asking else { return }
         // Before the chat is there, since its composer takes over whatever still stands here.
@@ -175,16 +185,37 @@ final class HomeStore {
                 .chatSend, payload: .object(["chatId": .string(chat.chatID), "text": .string(message)]))
             AppUsage.count(.messageSent)
         } catch {
-            problem = error.localizedDescription
-            // A second copy in the draft would be sent again once the first did arrive.
-            if !ChatModel.mayHaveArrived(error) {
-                let draft = ChatComposition(machineID: machineID, chatID: chat.chatID)
-                draft.text = message
-                await draft.flush()
-            }
+            // The composer holds back what may have arrived after all, and says so itself.
+            let uncertain = ChatModel.mayHaveArrived(error)
+            let kept = await NotificationReply.keep(
+                message, uncertain: uncertain, in: ChatDraftInbox.draft(machineID: machineID, chatID: chat.chatID))
+            if !kept { draft = message }
+            if !kept || !uncertain { problem = error.localizedDescription }
+            // A link that went down brings no page that names the chat, and the text stands in its composer.
+            state?.chat = chat
         }
         await refresh()
     }
+}
+
+/// The choices a person sent from cards. They outlive the page and its stores, so a card that comes back in another
+/// window or after another machine kept Home does not offer an answered choice again.
+@MainActor @Observable
+final class HomeChoices {
+    static let shared = HomeChoices()
+    private var answers: [String: JSONValue] = [:]
+
+    func note(_ answer: JSONValue, machineID: String, cardID: String) { answers[Self.key(machineID, cardID)] = answer }
+
+    /// What `UiBlockModel.update` takes as its answer; nil once the card says something else.
+    func answer(machineID: String, card: HomeCard) -> JSONValue? {
+        guard let answer = answers[Self.key(machineID, card.id)], answer["revision"] == card.block["revision"] else {
+            return nil
+        }
+        return answer
+    }
+
+    private static func key(_ machineID: String, _ cardID: String) -> String { "\(machineID):\(cardID)" }
 }
 
 /// The block of a card with its model, whose requests go to the version of the card the model holds.
@@ -197,7 +228,10 @@ final class HomeStore {
         init(_ card: HomeCard) { self.card = card }
     }
 
-    init(card: HomeCard, deviceID: String, client: any MachineRequesting) {
+    init(
+        card: HomeCard, deviceID: String, client: any MachineRequesting,
+        chosen: @escaping @MainActor (JSONValue) -> Void
+    ) {
         let version = Version(card)
         self.version = version
         model = UiBlockModel(chatID: "", itemID: card.id, block: card.block) { request, payload in
@@ -205,13 +239,22 @@ final class HomeStore {
                 let (type, home) = HomePayload.card(
                     version.card, deviceID: deviceID, request: request, payload: payload)
             else { throw MachineClientError.invalid(request.rawValue) }
-            return try await client.request(type, payload: home)
+            let response = try await client.request(type, payload: home)
+            if type == .homeChoose {
+                chosen(
+                    .object([
+                        "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
+                        "values": payload["values"] ?? .object([:]),
+                        "state": .string(response["queued"]?.boolValue == true ? "queued" : "sent"),
+                    ]))
+            }
+            return response
         }
     }
 
-    func update(_ card: HomeCard) async {
+    func update(_ card: HomeCard, answered: JSONValue? = nil) async {
         version.card = card
-        await model.update(block: card.block)
+        await model.update(block: card.block, answered: answered)
     }
 }
 
@@ -243,7 +286,9 @@ final class HomeModel {
             stop()
             machineID = id
             session = next
-            store = next.map { HomeStore(client: $0.rpc, device: .current(defaults: defaults)) }
+            store = next.map {
+                HomeStore(client: $0.rpc, machineID: $0.machine.id, device: .current(defaults: defaults))
+            }
         }
         guard active != self.active else { return }
         self.active = active

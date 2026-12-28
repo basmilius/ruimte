@@ -9,6 +9,9 @@ import RuimteTransport
 final class NowModel {
     private(set) var feeds: [String: NowFeed] = [:]
     let answers = NowAnswers()
+    /// What each card shows, by machine and then by view or node. Only what comes in later is held against it, so a
+    /// change of its own redraws nothing.
+    @ObservationIgnored private var held: [String: [String: String]] = [:]
     @ObservationIgnored private var contextID = ""
     // Several views read the board, the entries and the activity on every event, and each read built them again.
     @ObservationIgnored private lazy var inputsMemo = ObservedMemo { [unowned self] in buildInputs() }
@@ -80,7 +83,7 @@ final class NowModel {
                     activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
                     stops: attention.stops, silentSince: feed.session.alerts.silentSince),
                 snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
-                launches: feed.session.proposals.launchCards)
+                launches: feed.session.proposals.launchCards, held: held[machineID] ?? [:])
         }
     }
 
@@ -92,6 +95,22 @@ final class NowModel {
                     NowAnswers.key(machineID: feed.session.machine.id, requestID: $0.requestId)
                 }
             })
+    }
+
+    /// What the card of an entry shows.
+    func ask(of entry: ProjectViewEntry) -> WaitingAsk? {
+        entry.shownAsk(held: held[entry.target.machineID]?[entry.target.itemID])
+    }
+
+    /// The request a card answers; nil while a card of Ruimte's own stands in its place.
+    func request(of entry: ProjectViewEntry) -> NowRequest? {
+        if entry.kind == "chat", case .request(let request) = ask(of: entry) { return request }
+        return nil
+    }
+
+    /// Keeps what a card shows in place until it is settled, whatever comes in while a person reads or types.
+    func hold(_ entry: ProjectViewEntry) {
+        held[entry.target.machineID, default: [:]][entry.target.itemID] = ask(of: entry)?.id
     }
 
     func approve(_ entry: ProjectViewEntry, _ request: NowRequest, decision: ApprovalDecision, message: String? = nil)
