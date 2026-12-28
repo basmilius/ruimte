@@ -2,7 +2,7 @@
 
 import { Hash, Terminal } from 'lucide-react';
 import { CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, PromptDrawer, PromptStack, QuestionCard, WorkingRow } from '../../app/chat.tsx';
+import { AssistantText, PromptDrawer, PromptStack, QuestionCard, TurnHeader } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, type SidebarRow, TopRow } from '../../app/chrome.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
@@ -58,8 +58,8 @@ function NeedsYouScene() {
                 <div className="canvas-dots absolute inset-0 overflow-hidden">
                     <CanvasNode rect={{ x: 40, y: 28, w: 420, h: 150 }} kind="chat" agent title="Saved carts" status={answered ? 'running' : 'needs-you'}>
                         <div className="flex flex-col gap-3 px-4 py-3">
+                            <TurnHeader seconds={answered ? 48 : 4} state={answered ? 'working' : 'waiting'} />
                             <AssistantText shown text="The cart now survives sign-in. How long should it stay?" />
-                            {answered && <WorkingRow seconds={4} />}
                         </div>
                     </CanvasNode>
                     {/* `canvas/PromptStack.tsx`: the canvas's prompts above the dock, at most `max-w-xl` wide. */}

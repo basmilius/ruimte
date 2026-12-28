@@ -3,7 +3,7 @@
 import { Hash, StickyNote, Terminal } from 'lucide-react';
 import { NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
+import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
@@ -71,10 +71,10 @@ function WorkspaceScene() {
                     <CanvasNode rect={CHAT} kind="chat" agent title="Saved carts" status={waiting ? 'needs-you' : 'running'}>
                         <div className="flex flex-col gap-3 px-4 pt-4">
                             <UserBubble>Build saved carts from the brief, and push when the tests pass.</UserBubble>
+                            <TurnHeader seconds={waiting ? 6 : step * 9 + 14} state={waiting ? 'waiting' : 'working'} />
                             <ToolRow tool="read" label="Read" detail="Brief" />
                             <ToolRow tool="edit" label="Edit" detail="src/cart.ts" live={step === 0} />
                             <AssistantText shown={step >= 1} text="Saved carts work and the tests pass. Pushing the branch now." />
-                            {!waiting && <WorkingRow seconds={step * 9 + 14} />}
                         </div>
                     </CanvasNode>
                     <PromptDrawer shown={waiting} width={576} inset="px-6">

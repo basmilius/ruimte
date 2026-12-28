@@ -1,7 +1,7 @@
 'use client';
 
 import { Hash, Terminal } from 'lucide-react';
-import { ApprovalCard, AssistantText, Composer, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
+import { ApprovalCard, AssistantText, Composer, ToolRow, TurnHeader, UserBubble } from '../../app/chat.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Reveal } from '../../app/primitives.tsx';
 import { useTimeline } from '../../film/playback.ts';
@@ -46,6 +46,7 @@ function ChatScene() {
                 <div className="absolute inset-0 flex flex-col bg-surface">
                     <div className="mx-auto flex min-h-0 w-full max-w-[560px] grow flex-col gap-3 overflow-hidden pt-6">
                         <UserBubble>Add saved carts as the brief says, and push the branch when the tests pass.</UserBubble>
+                        <TurnHeader seconds={asking ? step + 1 : step * 8 + 5} state={asking ? 'waiting' : status === 'idle' ? 'done' : 'working'} />
                         <Reveal shown={step >= 1}>
                             <ToolRow tool="read" label="Read" detail="src/cart.ts" />
                             <ToolRow tool="edit" label="Edit" detail="src/cart.ts" />
@@ -55,7 +56,6 @@ function ChatScene() {
                         <Reveal shown={step === 4}>
                             <ToolRow tool="bash" label="Bash" detail="git push origin saved-carts" />
                         </Reveal>
-                        {status === 'running' && <WorkingRow seconds={step * 8 + 5} />}
                     </div>
                     <div className="mx-auto w-full max-w-[600px] px-4 pb-5">
                         <Composer prompt={asking ? <ApprovalCard cwd="~/acme-web" command="git push origin saved-carts" pressed={step === 3} /> : undefined} />
