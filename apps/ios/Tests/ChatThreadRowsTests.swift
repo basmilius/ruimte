@@ -238,7 +238,7 @@ final class ChatWorkflowLayoutTests: XCTestCase {
         XCTAssertEqual(phases[0].settled, 2)
         XCTAssertEqual(
             String(ChatWorkflowRow.countsText(ChatWorkflowLayout.counts(phases)).characters),
-            "4 agents · 1 working · 2 done")
+            "4 agents")
     }
 
     func testTheDescriptionReadsOutOfTheMetaLiteralQuotesAndEscapesIncluded() {
@@ -305,9 +305,8 @@ final class ChatTaskRowTests: XCTestCase {
     }
 
     func testASettledSubAgentSaysHowItEndedAndHowLongItTook() {
-        XCTAssertEqual(ChatSubagents.outcome(task("done", finished: 6000)), "done in 5s")
-        XCTAssertEqual(ChatSubagents.outcome(task("failed", finished: 3000)), "failed in 2s")
-        XCTAssertEqual(ChatSubagents.outcome(task("done")), "Done")
-        XCTAssertNil(ChatSubagents.outcome(task()))
+        XCTAssertEqual(ChatSubagents.outcome(task("done", finished: 6000)), "5s")
+        XCTAssertEqual(ChatSubagents.outcome(task("failed", finished: 3000)), "failed after 2s")
+        XCTAssertEqual(ChatSubagents.outcome(task("done")), "done")
     }
 }

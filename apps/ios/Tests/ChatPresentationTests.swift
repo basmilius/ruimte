@@ -391,7 +391,7 @@ final class ChatPresentationTests: XCTestCase {
                 self.item("p5", "approval").setting("toolUseId", .string("c5")).setting("decision", .string(decision)),
             ]
         }
-        XCTAssertEqual(entries(refusal("deny")).map(\.id), ["u5", "fold-t1", "a5", "tools-c5", "p5"])
+        XCTAssertEqual(entries(refusal("deny")).map(\.id), ["u5", "fold-t1", "a5", "c5", "p5"])
         XCTAssertEqual(entries(refusal("allow")).map(\.id), ["u5", "fold-t1", "a5"])
     }
 
@@ -430,16 +430,16 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(rows("done").map(\.id), ["u1", "fold-t1", "sa1", "a1"])
     }
 
-    func testAnUnfoldedTurnShowsItsWorkInPlaceThenTheChangedFilesThenTheAnswerAndWhatFollowsIt() {
+    func testAnUnfoldedTurnShowsItsWorkInPlaceThenTheAnswerAndWhatFollowsItThenTheChangedFiles() {
         let edit = tool(
             "e1", "Edit", ["file_path": .string("a.ts"), "old_string": .string("x"), "new_string": .string("y")])
         let early = item("n1", "note")
         let late = item("n2", "note")
         let values = [settled, item("u1", "user"), tool("r1"), early, edit, reply("a1"), late]
-        XCTAssertEqual(entries(values).map(\.id), ["u1", "fold-t1", "files-t1", "a1", "n2"])
+        XCTAssertEqual(entries(values).map(\.id), ["u1", "fold-t1", "a1", "n2", "files-t1"])
         XCTAssertEqual(
             entries(values, expanded: "t1").map(\.id),
-            ["u1", "fold-t1", "tools-r1", "n1", "tools-e1", "files-t1", "a1", "n2"])
+            ["u1", "fold-t1", "r1", "n1", "e1", "a1", "n2", "files-t1"])
     }
 
     func testTheActiveTurnKeepsARunOfCallsInOneGroupInTheOrderTheyStarted() {
@@ -448,8 +448,8 @@ final class ChatPresentationTests: XCTestCase {
             item("a2", "assistant").setting("streaming", .bool(true)),
         ]
         let rows = entries(values, active: "t1")
-        XCTAssertEqual(rows.map(\.id), ["u2", "tools-b1", "a2", "working-t1"])
-        XCTAssertEqual(rows[1].items.map(\.id), ["b1", "b2", "b3"])
+        XCTAssertEqual(rows.map(\.id), ["u2", "working-t1", "group-b1", "a2"])
+        XCTAssertEqual(rows[2].items.map(\.id), ["b1", "b2", "b3"])
     }
 
     func testAnEmptyReplyThatNoLongerStreamsHasNoRow() {
@@ -457,31 +457,27 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ["u", "live"])
     }
 
-    func testTheLiveThoughtStandsOverTheRunningImageTheLatestThoughtLedTo() {
-        let thought = { (id: String) in
-            self.item(id, "thinking").setting("text", .string("The entry is written first."))
-        }
-        let call = { (id: String, state: String) in
-            self.tool(id, "Bash", ["command": .string("bun test")], state: state)
-        }
+    func testAThoughtTitlesTheCallsOrTheRunningImageItLedTo() {
+        let thought = item("k1", "thinking").setting("text", .string("The entry is written first."))
         let image = tool("image", "ImageGeneration", state: "running")
-        let ids = { (values: [JSONValue]) in
-            self.entries([self.running, self.item("u2", "user")] + values, active: "t1").map(\.id)
+        let rows = { (values: [JSONValue]) in
+            self.entries([self.running, self.item("u2", "user")] + values, active: "t1")
         }
-        // A running call joins its group, so only an image still stands apart for the thought to repeat over.
-        XCTAssertEqual(
-            ids([thought("k1"), call("r1", "done"), call("b1", "running")]), ["u2", "k1", "tools-r1", "working-t1"])
-        XCTAssertEqual(
-            ids([thought("k1"), call("r1", "done"), image]),
-            ["u2", "k1", "tools-r1", "live-thought-k1", "image", "working-t1"])
-        XCTAssertFalse(ids([thought("k1"), image]).contains("live-thought-k1"))
-        // Only the answer between the thought and the call it waits to run, as while it waits on an approval.
-        XCTAssertFalse(ids([thought("k1"), reply("a1"), image]).contains("live-thought-k1"))
-        XCTAssertTrue(
-            ids([thought("k1"), call("r1", "done"), thought("k2"), call("r2", "done"), image])
-                .contains("live-thought-k2"))
-        XCTAssertFalse(ids([call("r1", "done"), image, thought("k1")]).contains { $0.hasPrefix("live") })
-        XCTAssertFalse(ids([thought("k1"), call("r1", "done"), call("r2", "done")]).contains { $0.hasPrefix("live") })
+        let calls = rows([thought, tool("r1"), tool("b1", "Bash", state: "running")])
+        XCTAssertEqual(calls.map(\.id), ["u2", "working-t1", "group-r1"])
+        XCTAssertEqual(calls[2].thought?.id, "k1")
+
+        let alone = rows([thought, image])
+        XCTAssertEqual(alone.map(\.id), ["u2", "working-t1", "image"])
+        XCTAssertEqual(alone[2].thought?.id, "k1")
+
+        let after = rows([thought, tool("r1"), image])
+        XCTAssertEqual(after.map(\.id), ["u2", "working-t1", "group-r1", "image"])
+        XCTAssertEqual(after[2].thought?.id, "k1")
+        XCTAssertNil(after[3].thought)
+
+        // Words between the thought and the image leave the thought a line of its own.
+        XCTAssertEqual(rows([thought, reply("a1"), image]).map(\.id), ["u2", "working-t1", "k1", "a1", "image"])
     }
 
     func testAnEditThatFailedOrWasRefusedCountsAsACallNeverAsAFileEdited() {
@@ -492,10 +488,10 @@ final class ChatPresentationTests: XCTestCase {
             self.tool(path, "Edit", ["file_path": .string(path)], state: state).chatTool
         }
         XCTAssertEqual(
-            ChatToolPresentation.groupLabel([write("a", "done"), write("b", "error")]).text, "Edited 1 file")
+            ChatToolPresentation.groupLabel([write("a", "done"), write("b", "error")]).text, "1 file edited, 1 tool")
         XCTAssertEqual(
-            ChatToolPresentation.groupLabel([write("a", "error"), write("b", "error")]).text, "Write 2 calls")
-        XCTAssertEqual(ChatToolPresentation.groupLabel([edit("a", "error"), edit("b", "error")]).text, "Edit 2 calls")
+            ChatToolPresentation.groupLabel([write("a", "error"), write("b", "error")]).text, "2 tools")
+        XCTAssertEqual(ChatToolPresentation.groupLabel([edit("a", "error"), edit("b", "error")]).text, "2 tools")
     }
 
     func testARunSaysHowManyOfItsCallsFailedApartFromItsLine() {
@@ -512,7 +508,7 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertNil(ChatToolPresentation.groupFailures([stopped]))
         XCTAssertEqual(
             ChatToolPresentation.groupLabel([read("a", "error"), read("b", "done"), read("c", "error")]).text,
-            "Read 3 files")
+            "3 files")
     }
 
     func testATurnTheMachineCutShortKeepsWhatItLastSaidInSight() {
@@ -529,36 +525,38 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(entries(thinking).map(\.id), ["u1", "fold-t1"])
     }
 
-    func testAMessageFromAnotherNodeAfterTheAnswerSplitsTheTurnWhereAPlainNoteDoesNot() {
+    func testAMessageFromAnotherNodeAfterTheAnswerIsWorkOfTheTurnWhereAPlainNoteStays() {
         let message = item("m1", "note").setting(
             "message", .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")]))
         let values = [settled, item("u1", "user"), tool("r1"), reply("a1")]
         XCTAssertEqual(entries(values + [item("n1", "note")]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
-        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "tools-r1", "a1", "m1"])
+        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1", "a1"])
+        XCTAssertEqual(
+            entries(values + [message], expanded: "t1").map(\.id), ["u1", "fold-t1", "r1", "a1", "m1"])
     }
 
-    func testEachRunningTurnEndsOnAWorkingRowOfItsOwnUnderTheCallItRunsLast() {
+    func testEachRunningTurnStartsOnAWorkingRowOfItsOwnOverItsCalls() {
         let rows = entries([
             running, item("u1", "user"), tool("b1", "Bash", state: "running"), tool("g1", "Grep", state: "running"),
             tool("r1"), item("t2", "turn", turn: "t2"), item("u2", "user", turn: "t2"), reply("a2", turn: "t2"),
         ])
-        XCTAssertEqual(rows.map(\.id), ["u1", "tools-b1", "working-t1", "u2", "a2"])
-        XCTAssertEqual(rows[2].items.map(\.id), ["t1", "g1"])
+        XCTAssertEqual(rows.map(\.id), ["u1", "working-t1", "group-b1", "u2", "a2"])
+        XCTAssertEqual(rows[2].items.map(\.id), ["b1", "g1", "r1"])
         let answered = [settled, item("u1", "user"), reply("a1")]
-        XCTAssertEqual(entries(answered, active: "t1").map(\.id), ["u1", "a1", "working-t1"])
-        // An active turn without items yet has nothing to close.
+        XCTAssertEqual(entries(answered, active: "t1").map(\.id), ["u1", "working-t1", "a1"])
+        // An active turn without items yet has nothing to stand over.
         XCTAssertFalse(entries(answered, active: "t9").contains { $0.kind == .activity })
     }
 
     func testAnEarlierPageFoldsTheTurnItStartsAndJoinsTheRunItContinues() {
         let presentation = ChatPresentation()
         presentation.replace([tool("b2", "Bash"), reply("a1")].map(\.chatItem), info: nil)
-        XCTAssertEqual(presentation.entries.map(\.id), ["tools-b2", "a1"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["b2", "a1"])
         presentation.prepend([settled, item("u1", "user"), tool("b1", "Bash")].map(\.chatItem))
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "a1"])
         XCTAssertEqual(presentation.expandedTurns, [])
         presentation.toggleTurn("t1")
-        XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "tools-b1", "a1"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "group-b1", "a1"])
         XCTAssertEqual(presentation.entries[2].items.map(\.id), ["b1", "b2"])
     }
 
@@ -580,10 +578,10 @@ final class ChatPresentationTests: XCTestCase {
     func testAnOpenRunOfCallsStaysOpenWithItsThread() {
         let presentation = ChatPresentation()
         presentation.replace([item("u1", "user"), tool("r1"), tool("r2")].map(\.chatItem), info: nil)
-        presentation.toggleGroup("tools-r1")
-        XCTAssertEqual(presentation.expandedGroups, ["tools-r1"])
+        presentation.toggleGroup("group-r1")
+        XCTAssertEqual(presentation.expandedGroups, ["group-r1"])
         presentation.upsert(tool("r3").chatItem)
-        XCTAssertEqual(presentation.expandedGroups, ["tools-r1"])
+        XCTAssertEqual(presentation.expandedGroups, ["group-r1"])
         presentation.replace([item("u1", "user")].map(\.chatItem), info: nil)
         XCTAssertEqual(presentation.expandedGroups, [])
     }
@@ -594,11 +592,11 @@ final class ChatPresentationTests: XCTestCase {
             self.item(id, "subagent", turn: turn).setting("toolUseId", .string("use-\(id)"))
         }
         let first = [
-            settled, item("u1", "user"), tool("r1"), agent("s1", "t1"), reply("a1"),
+            settled, item("u1", "user"), tool("r1"), tool("q1"), agent("s1", "t1"), reply("a1"),
         ]
         let second = [
             settled.setting("id", .string("t2")).setting("turnId", .string("t2")), item("u2", "user", turn: "t2"),
-            tool("r2", turn: "t2"), agent("s2", "t2"), reply("a2", turn: "t2"),
+            tool("r2", turn: "t2"), tool("q2", turn: "t2"), agent("s2", "t2"), reply("a2", turn: "t2"),
         ]
         let open = {
             presentation.expandedTurns.count + presentation.expandedGroups.count + presentation.expandedSubagents.count
@@ -606,7 +604,7 @@ final class ChatPresentationTests: XCTestCase {
         presentation.replace((first + second).map(\.chatItem), info: nil)
         for id in ["1", "2"] {
             presentation.toggleTurn("t\(id)")
-            presentation.toggleGroup("tools-r\(id)")
+            presentation.toggleGroup("group-r\(id)")
             presentation.toggleSubagent("s\(id)")
         }
         let rows = presentation.entries.map(\.id)
@@ -619,11 +617,12 @@ final class ChatPresentationTests: XCTestCase {
         // The page starts inside the second turn, whose own item is on the page before it.
         presentation.replace(second.dropFirst().map(\.chatItem), info: nil)
         XCTAssertEqual(presentation.expandedTurns, ["t2"])
-        XCTAssertEqual(presentation.expandedGroups, ["tools-r2"])
+        XCTAssertEqual(presentation.expandedGroups, ["group-r2"])
         XCTAssertEqual(presentation.expandedSubagents, ["s2"])
         presentation.prepend((first + second.prefix(1)).map(\.chatItem))
         XCTAssertEqual(
-            presentation.entries.map(\.id), ["u1", "fold-t1", "s1", "a1", "u2", "fold-t2", "tools-r2", "s2", "a2"])
+            presentation.entries.map(\.id),
+            ["u1", "fold-t1", "s1", "a1", "u2", "fold-t2", "group-r2", "r2", "q2", "s2", "a2"])
 
         let other = [item("u9", "user", turn: "t9"), tool("r9", turn: "t9"), agent("s9", "t9")]
         presentation.replace(other.map(\.chatItem), info: nil)
@@ -647,7 +646,7 @@ final class ChatPresentationTests: XCTestCase {
         _ = ids([settled, item("u1", "user"), thought, tool("r1"), reply("a1")], nil)
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "a1"])
         presentation.setHidesToolCalls(false)
-        XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "tools-r1", "a1"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "group-r1", "a1"])
         presentation.setHidesToolCalls(true)
         XCTAssertEqual(
             ids([running, item("u1", "user"), tool("r1", state: "running")], "t1"), ["u1", "working-t1"])
@@ -658,18 +657,17 @@ final class ChatPresentationTests: XCTestCase {
         let call = tool("m1", "mcp__ruimte__context_read", ["id": .string("note-1")]).chatTool
         XCTAssertEqual(ChatToolPresentation.groupLabel([command, command]).text, "Used Ruimte Context 2 times")
         XCTAssertEqual(ChatToolPresentation.groupLabel([call, call]).text, "Used Ruimte Context 2 times")
-        XCTAssertEqual(ChatToolPresentation.groupLabel([command, call]).text, "2 tool calls")
+        XCTAssertEqual(ChatToolPresentation.groupLabel([command, call]).text, "Used Ruimte Context once, 1 tool")
         XCTAssertEqual(ChatToolPresentation.groupMark([command, call]), .lucide("terminal"))
         XCTAssertEqual(ChatToolPresentation.groupMark([call, call]), .ruimte)
     }
 
-    func testARunningRunWearsTheMarkOfItsLatestCall() {
+    func testARunWearsTheMarkOfItsFirstCall() {
         let read = tool("r1").chatTool
         let grep = tool("g1", "Grep", state: "running").chatTool
         let bash = tool("b1", "Bash", state: "running").chatTool
-        XCTAssertEqual(ChatToolPresentation.groupMark([read, grep, bash]), .lucide("terminal"))
-        XCTAssertEqual(ChatToolPresentation.groupMark([read, grep]), .lucide("search"))
-        XCTAssertEqual(ChatToolPresentation.groupMark([read, tool("g2", "Grep").chatTool]), .lucide("eye"))
+        XCTAssertEqual(ChatToolPresentation.groupMark([read, grep, bash]), .lucide("eye"))
+        XCTAssertEqual(ChatToolPresentation.groupMark([grep, read]), .lucide("search"))
     }
 
     func testACallThatWaitsOnAnApprovalIsKnownByItsToolUse() {
@@ -733,7 +731,7 @@ final class ChatToolPresentationTests: XCTestCase {
         XCTAssertEqual(summary("Unknown", ["depth": .number(3)]), "")
     }
 
-    func testALiveCallThatNamesNothingSaysWhatItsProgressReports() {
+    func testACallThatNamesNothingSaysWhatItsProgressReports() {
         let progress: JSONValue = .object(["startedAt": .null, "description": .string("Still going"), "output": .null])
         let call = { (state: String, input: [String: JSONValue]) in
             ChatWire.item([
@@ -743,7 +741,7 @@ final class ChatToolPresentationTests: XCTestCase {
         }
         XCTAssertEqual(ChatToolPresentation.lineDetail(call("running", [:])), "Still going")
         XCTAssertEqual(ChatToolPresentation.lineDetail(call("running", ["target": .string("a.ts")])), "a.ts")
-        XCTAssertEqual(ChatToolPresentation.lineDetail(call("done", [:])), "")
+        XCTAssertEqual(ChatToolPresentation.lineDetail(call("done", [:])), "Still going")
     }
 
     func testThePatchANotebookReadAPlanAndAWorkflowSayWhatTheDesktopsCatalogDoes() {
