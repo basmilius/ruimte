@@ -1,19 +1,29 @@
 import { resolve } from 'node:path';
-import { ChatItemSchema, activeSubagents, taskIdOfRow, toolFileEdit } from '@adecore/agent-contracts';
+import { ChatItemSchema, activeSubagents, notResumedNote, taskIdOfRow, toolFileEdit, type ChatItem } from '@adecore/agent-contracts';
 import { packageDirectory, writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import { adecore, adecoreDependency, compactFixture, pickBy, seeded } from './adecore-port.ts';
 
 /*
  * The cases the phone's chat is held to, with the answer the desktop's chat logic in `@adecore/agents-react` gives:
- * the marks of a tool, the files a call changes, and how a sub-agent and a workflow read.
+ * the rows a thread is drawn as, the sentences of a run of calls, the marks of a tool, and the files a call changes.
  */
 const destination = resolve(import.meta.dir, '../../../apps/ios/Tests/Fixtures/ports-chat.json');
 
-/*
- * The rows a thread is drawn as and the sentences of a run of calls stay as the fixture has them: the phone kept its
- * own timeline when the desktop's changed, so these cases hold it to itself.
- */
-const { timeline, sentences } = (await Bun.file(destination).json()) as { timeline: unknown[]; sentences: unknown[] };
+interface TimelineRow {
+    kind: string;
+    id: string;
+    [key: string]: unknown;
+}
+
+interface Options {
+    expandedGroups: Set<string>;
+    expandedTurns: Set<string>;
+    expandedSubagents: Set<string>;
+    activeTurnId: string | null;
+    forkedTurns?: Set<string>;
+    openCalls?: Set<string>;
+    hideTools?: boolean;
+}
 
 const root = packageDirectory('@adecore/agents-react', resolve(import.meta.dir, '../../../apps/client/package.json'));
 const chatLogic = `${root}/dist/chat/logic`;
@@ -23,7 +33,13 @@ const { default: agentChat } = await adecore<{ default: Record<string, unknown> 
 
 await i18next.init({ lng: 'en', fallbackLng: 'en', ns: ['agent-chat'], resources: { en: { 'agent-chat': agentChat } }, interpolation: { escapeValue: false } });
 
-let clock = 36_340;
+const timelineLogic = await adecore<{
+    deriveTimelineRows(items: ChatItem[], options: Options): TimelineRow[];
+    summarizeGroup(tools: ChatItem[]): string;
+    turnCounts(items: ChatItem[]): Record<string, unknown>;
+}>(`${chatLogic}/timeline.js`);
+
+let clock = 1000;
 
 function base(id: string, turnId: string | null): { id: string; createdAt: number; turnId: string | null } {
     clock += 10;
@@ -32,6 +48,17 @@ function base(id: string, turnId: string | null): { id: string; createdAt: numbe
 }
 
 type Fields = Record<string, unknown>;
+
+function turn(id: string, state: 'running' | 'done' | 'aborted' | 'error' = 'done', extra: Fields = {}): Fields {
+    return {
+        ...base(id, id),
+        kind: 'turn',
+        state,
+        endedAt: state === 'running' ? null : clock + 12_400,
+        costUsd: 0,
+        ...extra
+    };
+}
 
 function user(id: string, turnId: string | null = 't1', text = 'do it'): Fields {
     return { ...base(id, turnId), kind: 'user', text };
@@ -43,6 +70,31 @@ function reply(id: string, turnId: string | null = 't1', text = 'Done.', extra: 
         kind: 'assistant',
         text,
         streaming: false,
+        ...extra
+    };
+}
+
+function thinking(id: string, turnId: string | null = 't1', text = 'Looking at the entry first.', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'thinking',
+        text,
+        streaming: false,
+        endedAt: null,
+        ...extra
+    };
+}
+
+function tool(id: string, name = 'Read', input: unknown = { file_path: 'a.ts' }, state = 'done', turnId: string | null = 't1', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'tool',
+        toolUseId: id,
+        name,
+        input,
+        output: null,
+        state,
+        parentToolUseId: null,
         ...extra
     };
 }
@@ -67,6 +119,682 @@ function agent(id: string, turnId: string | null = 't1', extra: Fields = {}): Fi
         ...extra
     };
 }
+
+function note(id: string, turnId: string | null = 't1', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'note',
+        level: 'info',
+        text: 'Noted.',
+        ...extra
+    };
+}
+
+function approval(id: string, decision: string, toolUseId: string | null, turnId: string | null = 't1'): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'approval',
+        requestId: `request-${id}`,
+        toolUseId,
+        toolName: 'Bash',
+        input: null,
+        description: null,
+        canAllowAlways: false,
+        decision
+    };
+}
+
+function question(id: string, state: string, turnId: string | null = 't1', asked = 'Which one?'): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'question',
+        requestId: `request-${id}`,
+        questions: [{ id: 'q', header: '', question: asked, choices: [], multiSelect: false }],
+        answers: null,
+        state
+    };
+}
+
+function compaction(id: string, turnId: string | null = 't1'): Fields {
+    return { ...base(id, turnId), kind: 'compaction', preTokens: 1200 };
+}
+
+function edit(id: string, path = 'a.ts', turnId: string | null = 't1', state = 'done'): Fields {
+    return tool(id, 'Edit', { file_path: path, old_string: 'x', new_string: 'y' }, state, turnId);
+}
+
+const diff = { files: [{ path: 'a.ts', kind: 'update', added: 1, deleted: 0, diff: '@@\n-a\n+b\n' }], truncated: false };
+
+interface TimelineCase {
+    name: string;
+    items: Fields[];
+    activeTurnId?: string;
+    expandedTurns?: string[];
+    /* The groups a person opened or closed, by the id that toggles them. */
+    expandedGroups?: string[];
+    openCalls?: string[];
+    hideTools?: boolean;
+    forkedTurns?: string[];
+}
+
+const timelineCases: TimelineCase[] = [];
+
+function add(name: string, items: Fields[], extra: Partial<TimelineCase> = {}): void {
+    timelineCases.push({ name, items, ...extra });
+}
+
+add('a settled turn folds its work behind the label', [turn('t1'), user('u1'), tool('r1'), tool('r2', 'Read', { file_path: 'b.ts' }), reply('a1')]);
+add('the same turn opened', [turn('t1'), user('u1'), tool('r1'), tool('r2'), reply('a1')], { expandedTurns: ['t1'] });
+add('a turn of an answer only has no fold', [turn('t1'), user('u1'), reply('a1')]);
+add('a turn of only tools folds all of them', [turn('t1'), user('u1'), tool('r1'), tool('b1', 'Bash', { command: 'ls' })]);
+add(
+    'a run of calls splits where a thought or a note sits between',
+    [turn('t1'), user('u1'), tool('r1'), thinking('th1'), tool('r2'), note('n1'), tool('r3'), reply('a1')],
+    { expandedTurns: ['t1'] }
+);
+add('steering splits the conversation inside a turn', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    reply('a1', 't1', 'First.'),
+    user('u2'),
+    tool('r2'),
+    reply('a2', 't1', 'Second.')
+]);
+add('work after the last answer folds and the answer stays in sight', [turn('t1'), user('u1'), reply('a1'), tool('r1')]);
+add('an empty reply that no longer streams has no row', [turn('t1'), user('u1'), reply('a0', 't1', ''), tool('r1'), reply('a1')]);
+add('a reply of only whitespace has no row and closes nothing', [turn('t1'), user('u1'), tool('r1'), reply('a1'), tool('r2'), reply('a2', 't1', '  \n')]);
+
+const longAnswer = `The review found three problems. ${'The parser drops a trailing comment and the lexer reads a stray brace. '.repeat(4)}`;
+
+add('a long answer stays in sight beside a short wrap-up after it', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    reply('a1', 't1', longAnswer),
+    tool('b1', 'Bash', { command: 'link' }),
+    reply('a2', 't1', 'Watching #12.')
+]);
+add('a short answer before a short wrap-up folds', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    reply('a1', 't1', 'Short note.'),
+    tool('b1', 'Bash', {}),
+    reply('a2', 't1', 'Watching #12.')
+]);
+add('the answer stays in sight above an answered question', [turn('t1'), user('u1'), tool('r1'), reply('a1'), question('q1', 'answered')]);
+add('the reply marked final closes the turn and commentary folds', [
+    turn('t1'),
+    user('u1'),
+    reply('c1', 't1', 'Reading the parser first.', { phase: 'commentary' }),
+    tool('r1'),
+    reply('a1', 't1', 'The parser is fixed.', { phase: 'final_answer' }),
+    reply('c2', 't1', 'Cleaning up.', { phase: 'commentary' }),
+    tool('r2', 'Bash', {})
+]);
+add('commentary alone closes nothing', [turn('t1'), user('u1'), reply('c1', 't1', longAnswer, { phase: 'commentary' }), tool('r1')]);
+add('a reply after the final answer folds', [
+    turn('t1'),
+    user('u1'),
+    reply('n1', 't1', 'I will read it.'),
+    tool('r1'),
+    reply('a1', 't1', 'Done.', { phase: 'final_answer' }),
+    reply('n2', 't1', 'One more thing.')
+]);
+add('a short final answer keeps the long final answer before it', [
+    turn('t1'),
+    user('u1'),
+    reply('a1', 't1', longAnswer, { phase: 'final_answer' }),
+    reply('n1', 't1', longAnswer),
+    tool('r1'),
+    reply('a2', 't1', 'Done.', { phase: 'final_answer' })
+]);
+add(
+    'the same wrap-up opened',
+    [turn('t1'), user('u1'), tool('r1'), reply('a1', 't1', longAnswer), tool('b1', 'Bash', {}), note('n1'), reply('a2', 't1', 'Watching #12.')],
+    {
+        expandedTurns: ['t1']
+    }
+);
+add('a note after the closing answer stays in sight and one before it folds', [
+    turn('t1'),
+    user('u1'),
+    note('n1'),
+    tool('r1'),
+    reply('a1'),
+    note('n2'),
+    tool('r2')
+]);
+add('a streaming empty reply keeps its row', [turn('t1', 'running'), user('u1'), reply('a1', 't1', '', { streaming: true })], { activeTurnId: 't1' });
+
+for (const decision of ['deny', 'allow', 'allow-always', 'cancelled', 'pending']) {
+    add(`a turn ends on a call that was ${decision}`, [
+        turn('t1'),
+        user('u1'),
+        tool('r1'),
+        reply('a1', 't1', 'I will do it.'),
+        tool('c1', 'Change', {}, 'error'),
+        approval('p1', decision, 'c1')
+    ]);
+}
+
+add('a refused call without a tool use id', [turn('t1'), user('u1'), tool('r1'), reply('a1'), approval('p1', 'deny', null)]);
+add('pending questions stay out and answered ones show', [turn('t1'), user('u1'), question('q1', 'pending'), question('q2', 'answered'), reply('a1')]);
+add('an image after the closing answer stays with it', [turn('t1'), user('u1'), tool('r1'), reply('a1'), tool('image', 'ImageGeneration', {})]);
+add('an image before the answer stands in the fold', [turn('t1'), user('u1'), tool('r1'), tool('image', 'ImageGeneration', {}), tool('r2'), reply('a1')]);
+add('a running image', [turn('t1', 'running'), user('u1'), tool('image', 'ImageGeneration', {}, 'running')], { activeTurnId: 't1' });
+
+for (const status of ['running', 'done', 'failed']) {
+    for (const background of [false, true]) {
+        add(`a ${background ? 'background ' : ''}subagent that is ${status} in a settled turn`, [
+            turn('t1'),
+            user('u1'),
+            tool('r1'),
+            agent('sa1', 't1', { status, background }),
+            reply('a1')
+        ]);
+    }
+}
+
+add('a subagent after the closing answer', [turn('t1'), user('u1'), tool('r1'), reply('a1'), agent('sa1')]);
+add('a turn of a subagent only has no fold', [turn('t1'), agent('sa1')]);
+add('a subagent carries its own work and the agents it opened', [
+    turn('t1'),
+    user('u1'),
+    agent('sa1', 't1', { toolUseId: 'spawn' }),
+    tool('c1', 'Read', { file_path: 'x' }, 'done', 't1', { parentToolUseId: 'spawn' }),
+    reply('c2', 't1', 'inside', { parentToolUseId: 'spawn' }),
+    agent('sa2', 't1', { toolUseId: 'inner', parentToolUseId: 'spawn' }),
+    tool('c3', 'Bash', { command: 'ls' }, 'done', 't1', { parentToolUseId: 'inner' }),
+    reply('a1')
+]);
+add('a subagent whose parent is unknown has no row of its own place', [
+    turn('t1'),
+    user('u1'),
+    tool('c1', 'Read', {}, 'done', 't1', { parentToolUseId: 'gone' }),
+    reply('a1')
+]);
+add('rows of agents that name each other end at the depth', [
+    turn('t1'),
+    agent('sa1', 't1', { toolUseId: 'one', parentToolUseId: 'two' }),
+    agent('sa2', 't1', { toolUseId: 'two', parentToolUseId: 'one' })
+]);
+
+const nested: Fields[] = [turn('t1'), agent('root', 't1', { toolUseId: 'l0' })];
+
+for (let level = 1; level <= 10; level += 1) {
+    nested.push(agent(`level-${level}`, 't1', { toolUseId: `l${level}`, parentToolUseId: `l${level - 1}` }));
+}
+
+add('agents ten deep stop being drawn at eight', nested);
+add('a running workflow stands in a settled turn', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    tool('w1', 'Workflow', {}, 'running', 't1', { workflow: { name: 'flow', phases: [], agents: [] } }),
+    reply('a1')
+]);
+add('a settled workflow folds', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    tool('w1', 'Workflow', {}, 'done', 't1', { workflow: { name: 'flow', phases: [], agents: [] } }),
+    reply('a1')
+]);
+add('a compaction stays out of the fold', [turn('t1'), user('u1'), tool('r1'), compaction('c1'), reply('a1')]);
+add('a turn that only compacted shows its divider and no fold', [turn('t1'), compaction('c1')]);
+add('a handback call reads as a report', [turn('t1'), user('u1'), tool('r1'), tool('h1', 'SubagentHandback', { message: 'All done.' }), reply('a1')]);
+add('a handback without a message stays a call', [turn('t1'), user('u1'), tool('h1', 'SubagentHandback', {}), reply('a1')]);
+
+add('edits make a changed files card', [turn('t1'), user('u1'), edit('e1'), edit('e2', 'b.ts'), reply('a1')]);
+add('a failed edit makes no card', [turn('t1'), user('u1'), edit('e1', 'a.ts', 't1', 'error'), reply('a1')]);
+add('an edit that is still running makes no card', [turn('t1'), user('u1'), edit('e1', 'a.ts', 't1', 'running'), reply('a1')]);
+add('a checkpoint without a diff or edits makes no card', [turn('t1', 'done', { checkpoint: 'tree' }), user('u1'), tool('r1'), reply('a1')]);
+add('a checkpoint with edits makes a card', [turn('t1', 'done', { checkpoint: 'tree' }), user('u1'), edit('e1'), reply('a1')]);
+add('a checkpoint diff makes a card without edits', [turn('t1', 'done', { checkpoint: 'tree', checkpointDiff: diff }), user('u1'), tool('r1'), reply('a1')]);
+add('an empty checkpoint diff hides the edits', [
+    turn('t1', 'done', { checkpoint: 'tree', checkpointDiff: { files: [], truncated: false } }),
+    user('u1'),
+    edit('e1'),
+    reply('a1')
+]);
+add('a diff held back makes a card', [turn('t1', 'done', { checkpointDiff: diff, checkpointDiffRef: { id: 'r', bytes: 1 } }), user('u1'), reply('a1')]);
+add('a Write and a MultiEdit are edits too', [
+    turn('t1'),
+    user('u1'),
+    tool('w1', 'Write', { file_path: 'a.ts', content: 'x' }),
+    tool('m1', 'MultiEdit', { file_path: 'b.ts', edits: [{ old_string: 'a', new_string: 'b' }] }),
+    reply('a1')
+]);
+add('a patch with changes of its own is an edit', [
+    turn('t1'),
+    user('u1'),
+    tool('p1', 'ApplyPatch', {}, 'done', 't1', { changes: [{ path: 'a.ts', kind: 'update', diff: '@@\n-a\n+b\n' }] }),
+    reply('a1')
+]);
+
+add('forks hang under a turn', [turn('t1'), user('u1'), reply('a1')], { forkedTurns: ['t1'] });
+add('a running turn has no forks', [turn('t1', 'running'), user('u1')], { forkedTurns: ['t1'], activeTurnId: 't1' });
+
+add('an agent turn says why it started', [turn('t1'), user('u1'), reply('a1'), turn('t2', 'done', { origin: 'agent', label: 'Found it' }), reply('a2', 't2')]);
+add('an agent turn without a label continues', [turn('t1', 'done', { origin: 'agent' }), reply('a1')]);
+add('an agent turn woken by tasks', [turn('t1', 'done', { origin: 'agent', taskIds: ['x', 'y'], label: 'Build, Test' }), reply('a1')]);
+add('an agent turn woken by tasks without a label', [turn('t1', 'done', { origin: 'agent', taskIds: ['x'] }), reply('a1')]);
+add('an agent turn woken by a subagent', [turn('t1', 'done', { origin: 'agent', label: 'Report', taskToolUseId: 'use-sa1' }), reply('a1')]);
+add('an agent turn woken by a background command', [turn('t1', 'done', { origin: 'agent', label: 'Dev server' }), reply('a1')]);
+add('an agent turn woken by messages with the messages above it', [
+    note('m1', null, { message: { from: 'node-a', title: 'A', text: 'hi' } }),
+    note('m2', null, { message: { from: 'node-b', title: 'B', text: 'hey' } }),
+    turn('t1', 'done', { origin: 'agent', messageFrom: ['node-a', 'node-b'] }),
+    reply('a1')
+]);
+add('an agent turn woken by messages that are not all above it', [
+    note('m1', null, { message: { from: 'node-a', title: 'A', text: 'hi' } }),
+    turn('t1', 'done', { origin: 'agent', messageFrom: ['node-a', 'node-b'], label: 'A, B' }),
+    reply('a1')
+]);
+add('a message note outside any turn', [note('m1', null, { message: { from: 'node-a', title: 'A', text: 'hi' } }), user('u1', null), reply('a1', null)]);
+
+function selection(model: string, effort?: string): Fields {
+    return { model, options: effort === undefined ? {} : { effort } };
+}
+
+add('a selection switch stands above the turn that ran on it', [
+    turn('t1', 'done', { selection: selection('opus', 'low') }),
+    user('u1', 't1'),
+    turn('t2', 'done', { selection: selection('opus', 'low') }),
+    user('u2', 't2'),
+    turn('t3', 'done', { selection: selection('sonnet', 'low') }),
+    user('u3', 't3'),
+    turn('t4', 'done'),
+    user('u4', 't4'),
+    turn('t5', 'done', { selection: selection('sonnet', 'high') }),
+    user('u5', 't5')
+]);
+
+add('a stopped turn by the person', [turn('t1', 'aborted'), user('u1'), tool('r1'), reply('a1')]);
+add('a stopped turn by the machine', [
+    turn('t1', 'aborted'),
+    user('u1'),
+    tool('r1'),
+    note('n1', 't1', { level: 'warning', text: notResumedNote('the machine restarted') })
+]);
+add('a stopped turn by the machine keeps its last answer', [
+    turn('t1', 'aborted'),
+    user('u1'),
+    reply('a1', 't1', 'Partial.'),
+    tool('r1'),
+    note('n1', 't1', { level: 'warning', text: notResumedNote('gone') })
+]);
+add('a stopped turn with an ordinary warning note', [
+    turn('t1', 'aborted'),
+    user('u1'),
+    tool('r1'),
+    note('n1', 't1', { level: 'warning', text: 'Something else.' })
+]);
+add('a failed turn', [turn('t1', 'error'), user('u1'), tool('r1')]);
+add('a turn that took an hour', [turn('t1', 'done', { endedAt: 1000 + 3_725_000, createdAt: 1000 }), user('u1'), tool('r1'), reply('a1')]);
+add('a turn that took a moment', [turn('t1', 'done', { endedAt: 1100, createdAt: 1000 }), user('u1'), tool('r1'), reply('a1')]);
+
+add('items without a turn show as they are', [user('u1', null), tool('r1', 'Read', {}, 'done', null), reply('a1', null), note('n1', null)]);
+add('a subagent without a turn', [agent('sa1', null), reply('a1', null)]);
+add('notes around the work', [turn('t1'), note('n1'), user('u1'), note('n2'), tool('r1'), note('n3'), reply('a1'), note('n4')]);
+add('a thought is a row of its own in a settled turn', [turn('t1'), user('u1'), thinking('th1'), tool('r1'), thinking('th2'), reply('a1')], {
+    expandedTurns: ['t1']
+});
+
+add(
+    'a running turn with calls',
+    [
+        turn('t1', 'running'),
+        user('u1'),
+        tool('b1', 'Bash', { command: 'ls' }),
+        tool('b2', 'Bash', { command: 'pwd' }, 'running'),
+        tool('b3', 'Bash', { command: 'who' })
+    ],
+    { activeTurnId: 't1' }
+);
+add('a running turn streaming an answer', [turn('t1', 'running'), user('u1'), tool('r1'), reply('a1', 't1', 'Working', { streaming: true })], {
+    activeTurnId: 't1'
+});
+add(
+    'a running turn with a thought over a running image',
+    [turn('t1', 'running'), user('u1'), thinking('th1'), tool('r1'), tool('image', 'ImageGeneration', {}, 'running')],
+    { activeTurnId: 't1' }
+);
+add(
+    'a running turn with a thought and a running image right after it',
+    [turn('t1', 'running'), user('u1'), thinking('th1'), tool('image', 'ImageGeneration', {}, 'running')],
+    { activeTurnId: 't1' }
+);
+add(
+    'a newer thought came after the image',
+    [turn('t1', 'running'), user('u1'), thinking('th1'), tool('r1'), tool('image', 'ImageGeneration', {}, 'running'), thinking('th2')],
+    { activeTurnId: 't1' }
+);
+add('an empty thought stays put', [turn('t1', 'running'), user('u1'), thinking('th1', 't1', ''), tool('r1'), tool('image', 'ImageGeneration', {}, 'running')], {
+    activeTurnId: 't1'
+});
+add('a thought with only a subagent call after it', [turn('t1', 'running'), user('u1'), thinking('th1'), agent('sa1', 't1', { status: 'running' })], {
+    activeTurnId: 't1'
+});
+add(
+    'a running turn with a running workflow',
+    [turn('t1', 'running'), user('u1'), thinking('th1'), tool('w1', 'Workflow', {}, 'running', 't1', { workflow: { name: 'flow', phases: [], agents: [] } })],
+    { activeTurnId: 't1' }
+);
+add(
+    'an earlier turn and a running one',
+    [turn('t1'), user('u1'), tool('r1'), reply('a1'), turn('t2', 'running'), user('u2'), tool('r2', 'Read', {}, 'running', 't2')],
+    { activeTurnId: 't2' }
+);
+add('a running turn with a pending approval', [turn('t1', 'running'), user('u1'), approval('p1', 'pending', null), approval('p2', 'allow', null)], {
+    activeTurnId: 't1'
+});
+
+/* The to-do list an agent sends whole at every change, one row per turn. */
+function todos(id: string, written: [string, string][] | unknown, turnId = 't1', extra: Fields = {}): Fields {
+    const list = Array.isArray(written) ? written.map((entry) => (Array.isArray(entry) ? { content: entry[0], status: entry[1] } : entry)) : written;
+
+    return tool(id, 'TodoWrite', { todos: list }, 'done', turnId, extra);
+}
+
+const begun: [string, string][] = [
+    ['Read', 'in_progress'],
+    ['Fix', 'pending']
+];
+const halfway: [string, string][] = [
+    ['Read', 'completed'],
+    ['Fix', 'in_progress']
+];
+const finished: [string, string][] = [
+    ['Read', 'completed'],
+    ['Fix', 'completed']
+];
+
+add('a to-do list that a running turn updates', [turn('t1', 'running'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', halfway), tool('r2')], {
+    activeTurnId: 't1'
+});
+add('a to-do list that finished with its turn', [turn('t1'), user('u1'), tool('r1'), todos('l1', begun), tool('r2'), todos('l2', finished), reply('a1')]);
+add('a to-do list a turn stopped halfway in', [turn('t1', 'aborted'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', halfway)]);
+add('a to-do list that was cleared', [turn('t1'), user('u1'), todos('l1', begun), tool('r1'), todos('l2', []), reply('a1')]);
+add('a to-do list of a sub-agent', [turn('t1'), user('u1'), todos('l1', begun, 't1', { parentToolUseId: 'use-x' }), reply('a1')]);
+add('a to-do list nobody can read', [turn('t1'), user('u1'), todos('l1', [{ content: ' ' }, 3]), reply('a1')]);
+add('a to-do list of its own in every turn', [
+    turn('t1'),
+    user('u1'),
+    todos('l1', finished),
+    reply('a1'),
+    turn('t2'),
+    user('u2', 't2'),
+    todos('l2', begun, 't2'),
+    reply('a2', 't2')
+]);
+
+/* A run of calls under the thought that led to it, and what a person opened in it. */
+const run = (): Fields[] => [turn('t1'), user('u1'), thinking('th1'), tool('r1'), tool('g1', 'Grep', { pattern: 'x' }), reply('a1')];
+const single = (): Fields[] => [turn('t1'), user('u1'), tool('r1'), reply('m1', 't1', 'Next.'), tool('r2'), tool('r3'), reply('a1')];
+
+add('a thought titles the calls it led to', run(), { expandedTurns: ['t1'] });
+add('a group a person opened lists its calls', run(), { expandedTurns: ['t1'], expandedGroups: ['group-r1'] });
+add('a group with an open call stands open', run(), { expandedTurns: ['t1'], openCalls: ['g1'] });
+add('a group with an open call that a person closed', run(), { expandedTurns: ['t1'], openCalls: ['g1'], expandedGroups: ['group-r1:open'] });
+add('two open calls hold no group of their own', run(), { expandedTurns: ['t1'], openCalls: ['r1', 'g1'] });
+add('an opened group with one open call', run(), { expandedTurns: ['t1'], openCalls: ['g1'], expandedGroups: ['group-r1'] });
+add('a single call is a line of its own', single(), { expandedTurns: ['t1'], openCalls: ['r1'] });
+add('tool lines left out', run(), { expandedTurns: ['t1'], hideTools: true });
+add('tool lines left out of a turn that only ran tools', [turn('t1'), user('u1'), tool('r1'), tool('r2')], { expandedTurns: ['t1'], hideTools: true });
+add('a thought without words titles nothing', [turn('t1'), user('u1'), thinking('th1', 't1', ' '), tool('r1'), reply('a1')], { expandedTurns: ['t1'] });
+add('two thoughts in a row', [turn('t1'), user('u1'), thinking('th1'), thinking('th2'), tool('r1'), reply('a1')], { expandedTurns: ['t1'] });
+add('a thought that still streams stands by itself', [turn('t1', 'running'), user('u1'), tool('r1'), thinking('th1', 't1', 'Hm', { streaming: true })], {
+    activeTurnId: 't1'
+});
+add('a group with a failed call stays closed', [turn('t1'), user('u1'), tool('r1'), tool('b1', 'Bash', { command: 'x' }, 'error'), reply('a1')], {
+    expandedTurns: ['t1']
+});
+add('a call that was cut off is no error', [turn('t1', 'aborted'), user('u1'), tool('b1', 'Bash', { command: 'x' }, 'error', 't1', { stopped: true })]);
+add('a sub-agent that was stopped is no error', [
+    turn('t1'),
+    user('u1'),
+    agent('sa1', 't1', { status: 'failed', stopped: true }),
+    agent('sa2', 't1', { status: 'failed' }),
+    tool('r1'),
+    reply('a1')
+]);
+add('a failed task counts as a task and an error', [
+    turn('t1'),
+    user('u1'),
+    agent('task-x', 't1', { status: 'failed', origin: 'ruimte' }),
+    tool('r1'),
+    reply('a1')
+]);
+
+const ask = (id: string, input: unknown, state = 'done'): Fields => tool(id, 'AskUserQuestion', input, state);
+
+add('the call of a question draws no line of its own', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    ask('c1', { questions: [{ question: 'Which one?' }] }),
+    question('q1', 'answered'),
+    reply('a1')
+]);
+add('the call of one question of a plain API', [turn('t1'), user('u1'), ask('c1', { question: 'Which one?' }), question('q1', 'answered'), reply('a1')]);
+add('a call that failed before it asked keeps its line', [
+    turn('t1'),
+    user('u1'),
+    ask('c1', { questions: [{ question: 'Another?' }] }, 'error'),
+    question('q1', 'answered'),
+    reply('a1')
+]);
+add('a call that asked nothing keeps its line', [turn('t1'), user('u1'), ask('c1', { questions: [] }), question('q1', 'answered'), reply('a1')]);
+add('a question that waits', [turn('t1', 'running'), user('u1'), tool('r1'), ask('c1', { question: 'Which one?' }, 'running'), question('q1', 'pending')], {
+    activeTurnId: 't1'
+});
+add('messages that opened a turn and one that came in while it ran', [
+    turn('t1', 'done', { origin: 'agent', messageFrom: ['node-a'] }),
+    note('m1', 't1', { message: { from: 'node-a', title: 'A', text: 'hi' } }),
+    note('s1', 't1', { said: true }),
+    tool('r1'),
+    note('m2', 't1', { message: { from: 'node-b', title: 'B', text: 'hey' } }),
+    tool('r2'),
+    reply('a1')
+]);
+add(
+    'a running turn a message opened',
+    [turn('t1', 'running', { origin: 'agent' }), note('m1', 't1', { message: { from: 'node-a', title: 'A', text: 'hi' } }), tool('r1')],
+    { activeTurnId: 't1' }
+);
+add('a running turn that did nothing yet', [turn('t1', 'running'), user('u1')], { activeTurnId: 't1' });
+add('a failed turn that said why', [turn('t1', 'error'), user('u1'), tool('r1'), note('n1', 't1', { level: 'error', text: 'It broke.' })]);
+add('a failed turn with nothing behind its header', [turn('t1', 'error'), user('u1'), note('n1', 't1', { level: 'error', text: 'It broke.' })]);
+add('a stopped turn with only an answer', [turn('t1', 'aborted'), user('u1'), reply('a1')]);
+add('an agent turn at a scheduled wake-up', [turn('t1', 'done', { origin: 'agent', wakeup: true }), reply('a1')]);
+add('an agent turn woken by a finished command', [
+    turn('t1', 'done', { origin: 'agent', label: 'Background command "bun test" completed (exit code 0)' }),
+    reply('a1')
+]);
+add('an agent turn woken by one task it names', [turn('t1', 'done', { origin: 'agent', taskIds: ['x'], label: 'Build' }), reply('a1')]);
+
+const random = seeded(4242);
+const pick = pickBy(random);
+
+let serial = 0;
+
+function randomItem(turnId: string, depth: number): Fields[] {
+    serial += 1;
+    const id = `x${serial}`;
+
+    switch (
+        pick(['read', 'read', 'bash', 'edit', 'reply', 'reply', 'think', 'note', 'agent', 'image', 'workflow', 'compaction', 'user', 'write', 'grep', 'web'])
+    ) {
+        case 'read':
+            return [tool(id, 'Read', { file_path: `${id}.ts` }, 'done', turnId)];
+        case 'bash':
+            return [tool(id, 'Bash', { command: `echo ${id}` }, pick(['done', 'done', 'error']), turnId)];
+        case 'edit':
+            return [edit(id, pick(['a.ts', 'b.ts', `${id}.ts`]), turnId, pick(['done', 'done', 'error']))];
+        case 'write':
+            return [tool(id, 'Write', { file_path: pick(['a.ts', `${id}.ts`]), content: 'x' }, pick(['done', 'error']), turnId)];
+        case 'grep':
+            return [tool(id, pick(['Grep', 'Glob', 'Grep']), { pattern: 'x' }, 'done', turnId)];
+        case 'web':
+            return [tool(id, pick(['WebFetch', 'WebSearch', 'Skill', 'TodoWrite', 'Task', 'mcp__srv__call']), { url: 'u', query: 'q' }, 'done', turnId)];
+        case 'reply':
+            return [reply(id, turnId, pick(['Done.', 'Here you go.', '']))];
+        case 'think':
+            return [thinking(id, turnId)];
+        case 'note':
+            return [note(id, turnId, pick([{}, { level: 'warning' }]))];
+        case 'agent':
+            return [
+                agent(id, turnId, { status: pick(['running', 'done', 'failed']), background: random() < 0.5, toolUseId: `use-${id}` }),
+                ...(depth < 2 && random() < 0.5 ? [tool(`${id}-c`, 'Read', {}, 'done', turnId, { parentToolUseId: `use-${id}` })] : [])
+            ];
+        case 'image':
+            return [tool(id, 'ImageGeneration', {}, pick(['done', 'running']), turnId)];
+        case 'workflow':
+            return [tool(id, 'Workflow', {}, pick(['done', 'running']), turnId, { workflow: { name: 'flow', phases: [], agents: [] } })];
+        case 'compaction':
+            return [compaction(id, turnId)];
+        default:
+            return [user(id, turnId)];
+    }
+}
+
+for (let index = 0; index < 120; index += 1) {
+    const items: Fields[] = [];
+    const turns = Math.floor(random() * 3) + 1;
+    let active: string | undefined;
+
+    for (let position = 0; position < turns; position += 1) {
+        const turnId = `rt${position}`;
+        const running = position === turns - 1 && random() < 0.35;
+        const state = running ? 'running' : pick(['done', 'done', 'done', 'aborted', 'error'] as const);
+
+        if (running) {
+            active = turnId;
+        }
+
+        items.push(
+            turn(turnId, state, {
+                ...(random() < 0.2 ? { origin: 'agent', label: pick(['Found', undefined]) } : {}),
+                ...(random() < 0.2 ? { checkpoint: 'tree' } : {}),
+                ...(random() < 0.15 ? { checkpointDiff: random() < 0.5 ? diff : { files: [], truncated: false } } : {})
+            })
+        );
+
+        if (random() < 0.8) {
+            items.push(user(`u-${turnId}`, turnId));
+        }
+
+        for (let count = Math.floor(random() * 7); count > 0; count -= 1) {
+            items.push(...randomItem(turnId, 0));
+        }
+
+        if (!running && random() < 0.7) {
+            items.push(reply(`end-${turnId}`, turnId));
+        }
+    }
+
+    const calls = items.filter((item) => item.kind === 'tool' && (item.parentToolUseId ?? null) === null).map((item) => String(item.id));
+
+    add(`seeded thread ${index}`, items, {
+        ...(active === undefined ? {} : { activeTurnId: active }),
+        expandedGroups: calls.flatMap((id) => (random() < 0.2 ? [`group-${id}`] : random() < 0.1 ? [`group-${id}:open`] : [])),
+        openCalls: calls.filter(() => random() < 0.12),
+        hideTools: random() < 0.1,
+        expandedTurns: random() < 0.3 ? ['rt0'] : [],
+        forkedTurns: random() < 0.3 ? ['rt0'] : []
+    });
+}
+
+/* What a turn did, the zeros left out; `failedTasks` names the ones a host may call canceled. */
+function countsOf(counts: Record<string, unknown>): string {
+    return Object.entries(counts)
+        .filter(([, count]) => count !== 0)
+        .map(([key, count]) => `${key}=${Array.isArray(count) ? count.join('+') : String(count)}`)
+        .join(' ');
+}
+
+interface Branch {
+    item: { id: string };
+    children: { id: string }[];
+    nested: Branch[];
+}
+
+function branchOf(branch: Branch): string {
+    return `${branch.item.id}[${branch.children.map((child) => child.id).join(',')}][${branch.nested.map(branchOf).join(',')}]`;
+}
+
+const idsOf = (items: unknown): string => (items as { id: string }[]).map((entry) => entry.id).join(',');
+
+/* A row as one line of words, which the Swift test writes of its own rows and compares. */
+function describeRow(row: TimelineRow): string {
+    const words: string[] = [row.kind, row.id];
+    const thought = row.thought as { id: string } | undefined;
+
+    switch (row.kind) {
+        case 'work':
+        case 'work-live':
+            words.push(...(row.nested ? ['nested'] : []), ...(row.open ? ['open'] : []), ...(row.holds ? [`holds=${String(row.holds)}`] : []));
+            break;
+        case 'work-group':
+            words.push(idsOf(row.tools), row.expanded ? 'expanded' : 'folded', `toggle=${String(row.toggleId)}`, `"${String(row.summary)}"`);
+            break;
+        case 'turn-fold':
+            words.push(`"${String(row.label)}"`, row.expandable ? (row.expanded ? 'expanded' : 'folded') : 'label', countsOf(row.counts as never));
+            break;
+        case 'working':
+            words.push(countsOf(row.counts as never));
+            break;
+        case 'turn-start':
+            words.push(`"${String(row.label)}"`);
+            break;
+        case 'subagent':
+            words.push(branchOf(row as never));
+            break;
+        case 'changed-files':
+            words.push(idsOf(row.tools));
+            break;
+        case 'todos':
+            words.push(
+                (row.todos as { text: string; state: string }[]).map((todo) => `${todo.state} ${todo.text}`).join(','),
+                row.expanded ? 'expanded' : 'folded'
+            );
+            break;
+    }
+
+    words.push(...(thought === undefined ? [] : [`thought=${thought.id}`]), ...(row.opens === true ? ['opens'] : []));
+
+    return words.filter((word) => word !== '').join(' ');
+}
+
+const timeline = timelineCases.map((entry) => {
+    const items = entry.items.map((item) => ChatItemSchema.parse(item));
+    const rows = timelineLogic.deriveTimelineRows(items, {
+        expandedGroups: new Set(entry.expandedGroups ?? []),
+        openCalls: new Set(entry.openCalls ?? []),
+        expandedTurns: new Set(entry.expandedTurns ?? []),
+        expandedSubagents: new Set(),
+        activeTurnId: entry.activeTurnId ?? null,
+        forkedTurns: new Set(entry.forkedTurns ?? []),
+        hideTools: entry.hideTools === true
+    });
+
+    return {
+        name: entry.name,
+        items,
+        activeTurnId: entry.activeTurnId ?? null,
+        expandedTurns: entry.expandedTurns ?? [],
+        expandedGroups: entry.expandedGroups ?? [],
+        openCalls: entry.openCalls ?? [],
+        hideTools: entry.hideTools === true,
+        forkedTurns: entry.forkedTurns ?? [],
+        rows: rows.map(describeRow)
+    };
+});
 
 const { shortTodos } = await adecore<{
     shortTodos(todos: { text: string; state: string }[]): { done: number; shown: { text: string }[]; more: number } | null;
@@ -95,6 +823,8 @@ const catalogModule = await adecore<{
 }>(`${chatLogic}/tool-catalog.js`);
 const toolsModule = await adecore<{
     toolSummary(name: string, input: unknown): string;
+    toolLine(name: string, input: unknown): string;
+    changedLines(tool: ChatItem): { added: number; removed: number } | null;
     toolSummaryIsPath(name: string, input: unknown): boolean;
     isFileChange(name: string): boolean;
 }>(`${chatLogic}/tools.js`);
@@ -156,14 +886,155 @@ const summaryInputs: [string, unknown][] = [
     ['Unknown', 'text'],
     ['Read', null],
     ['Read', 'text'],
-    ['Bash', []]
+    ['Bash', []],
+    ['Bash', { description: 'Serve', command: 'bun dev', run_in_background: true }],
+    ['PowerShell', { description: 'Serve', command: 'bun dev' }],
+    ['Bash', { description: 'Nothing', command: '  ' }]
 ];
 
 const toolSummaries = summaryInputs.map(([name, input]) => ({
     name,
     input,
     summary: toolsModule.toolSummary(name, input),
+    line: toolsModule.toolLine(name, input),
     isPath: toolsModule.toolSummaryIsPath(name, input)
+}));
+
+const { splitThought } = await adecore<{ splitThought(text: string): { title: string; body: string } }>(`${chatLogic}/thought.js`);
+
+const thoughts = [
+    '**Checking the failing test**\n\nThe test fails because the entry is written first.',
+    '\n\n  **Reading the outbox**  \nIt holds two entries.',
+    'The entry is written first.\n\n**Then** the task settles.',
+    'The entry is written first. So it races, and **that** is it.',
+    '**Note** that the outbox runs first.',
+    '**The outbox runs first. Then** the task settles.',
+    'Version 1.5 of `a.ts` breaks it? Then revert.',
+    'It says "stop." Then it stops.',
+    'No sentence end here\nbut a second line',
+    'A lead without an end\n \nand a second paragraph.',
+    '- read it\n- fix it. Test it.',
+    'Looking at the outbox',
+    '**Only a heading**',
+    '',
+    '  \n '
+].map((text) => ({ text, ...splitThought(text) }));
+
+const lineOf = (count: number): string => Array.from({ length: count }, (_, index) => `line ${index}`).join('\n');
+
+const changedLineCalls: { name: string; input: unknown; changes?: Fields[] }[] = [
+    { name: 'Edit', input: { file_path: 'a.ts', old_string: 'a\nb\nc', new_string: 'a\nx\nc\nd' } },
+    { name: 'Edit', input: { file_path: 'a.ts', old_string: 'a\n', new_string: 'a\nb\n' } },
+    { name: 'Edit', input: { file_path: 'a.ts', old_string: 'a', new_string: '' } },
+    { name: 'Edit', input: { file_path: 'a.ts', old_string: lineOf(401), new_string: 'x' } },
+    { name: 'Edit', input: {} },
+    { name: 'Write', input: { file_path: 'a.ts', content: lineOf(900) } },
+    {
+        name: 'MultiEdit',
+        input: {
+            file_path: 'a.ts',
+            edits: [
+                { old_string: 'a', new_string: 'b' },
+                { old_string: 'c\nd', new_string: 'd\nc' }
+            ]
+        }
+    },
+    { name: 'Read', input: { file_path: 'a.ts' } },
+    {
+        name: 'ApplyPatch',
+        input: {},
+        changes: [
+            { path: 'a.ts', kind: 'update', diff: '--- a\n+++ b\n@@ -1,3 +1,3 @@\n a\n--- gone\n+++ new\n c\n\\ No newline at end of file' },
+            { path: 'b.ts', kind: 'add', diff: '--- a\n+++ b\n+one\n+two\n-three' }
+        ]
+    }
+];
+
+const changedLines = changedLineCalls.map((call) => ({
+    ...call,
+    lines: toolsModule.changedLines(
+        ChatItemSchema.parse(tool('c1', call.name, call.input, 'done', 't1', call.changes === undefined ? {} : { changes: call.changes }))
+    )
+}));
+
+const groupNames = [...catalogNames, 'ImageGeneration', 'Change', 'mcp__server__tool', 'Unknown'];
+const groupRuns: ChatItem[][] = [];
+let groupId = 0;
+
+function groupTool(name: string, state = 'done', input: unknown = { file_path: `f${groupId}.ts` }, extra: Fields = {}): ChatItem {
+    groupId += 1;
+
+    return ChatItemSchema.parse(tool(`g${groupId}`, name, input, state, 't1', extra));
+}
+
+for (const name of groupNames) {
+    for (const count of [1, 2, 3]) {
+        groupRuns.push(Array.from({ length: count }, () => groupTool(name)));
+    }
+
+    groupRuns.push([groupTool(name, 'error'), groupTool(name)]);
+}
+
+for (const first of groupNames) {
+    for (const second of groupNames) {
+        groupRuns.push([groupTool(first), groupTool(second)]);
+    }
+}
+
+groupRuns.push(
+    [groupTool('Edit', 'done', { file_path: 'a.ts' }), groupTool('Edit', 'done', { file_path: 'a.ts' }), groupTool('Edit', 'done', { file_path: 'b.ts' })],
+    [groupTool('Edit', 'error', { file_path: 'a.ts' }), groupTool('Edit', 'error', { file_path: 'b.ts' })],
+    [groupTool('Edit', 'error', { file_path: 'a.ts' }), groupTool('Write', 'done', { file_path: 'b.ts' })],
+    [groupTool('Write', 'done', { file_path: 'a.ts' }), groupTool('Edit', 'done', { file_path: 'a.ts' }), groupTool('Edit', 'done', {})],
+    [groupTool('Write', 'error', { file_path: 'a.ts' }), groupTool('Write', 'done', { file_path: 'a.ts' })],
+    [groupTool('ApplyPatch', 'done', {}), groupTool('Edit', 'done', { file_path: 'a.ts' })],
+    [
+        groupTool('Read'),
+        groupTool('Edit', 'done', { file_path: 'a.ts' }),
+        groupTool('Bash', 'done', { command: 'ls' }),
+        groupTool('Read'),
+        groupTool('Mystery')
+    ],
+    [groupTool('Read'), groupTool('Read'), groupTool('Grep', 'done', { pattern: 'x' }), groupTool('Zed'), groupTool('Zed')],
+    [groupTool('NotebookEdit', 'done', { notebook_path: 'n' }), groupTool('NotebookEdit', 'done', { notebook_path: 'm' })],
+    [groupTool('Task', 'done', { description: 'a' }), groupTool('Agent', 'done', { description: 'b' })],
+    [groupTool('Read', 'done', { file_path: 'a.PNG' }), groupTool('Read'), groupTool('NotebookRead', 'done', { file_path: 'b.svg' })],
+    [groupTool('Bash', 'done', { command: 'bun dev', run_in_background: true }), groupTool('Bash', 'done', { command: 'ls' })],
+    [
+        groupTool(
+            'ApplyPatch',
+            'done',
+            {},
+            {
+                changes: [
+                    { path: 'a.ts', kind: 'update', diff: '' },
+                    { path: 'b.ts', kind: 'update', diff: '' }
+                ]
+            }
+        ),
+        groupTool('Edit', 'done', { file_path: 'b.ts' })
+    ]
+);
+
+const groupSeed = seeded(99);
+const pickGroup = pickBy(groupSeed);
+
+for (let index = 0; index < 120; index += 1) {
+    const length = Math.floor(groupSeed() * 8) + 1;
+    groupRuns.push(
+        Array.from({ length }, () =>
+            groupTool(pickGroup(groupNames), groupSeed() < 0.2 ? 'error' : 'done', groupSeed() < 0.5 ? { file_path: `f${Math.floor(groupSeed() * 3)}.ts` } : {})
+        )
+    );
+}
+
+const sentences = groupRuns.map((run) => ({
+    tools: run.map((entry) => {
+        const { id, name, state, input, changes } = entry as ChatItem & { name: string; state: string; input: unknown; changes?: unknown };
+        return { id, name, state, input, ...(changes === undefined ? {} : { changes }) };
+    }),
+    group: timelineLogic.summarizeGroup(run),
+    counts: countsOf(timelineLogic.turnCounts(run))
 }));
 
 const editInputs: [string, unknown][] = [
@@ -293,35 +1164,10 @@ const shells = shellLines.map((source) => ({
     }))
 }));
 
-const { summaryWordOf, badgeCountOf, progressOf, statusWordOf, subagentTitle } = await adecore<{
-    summaryWordOf(words: string[]): string;
-    badgeCountOf(words: string[]): number;
-    progressOf(states: string[]): { done: number; total: number; waiting: number; active: number };
+const { statusWordOf, subagentTitle } = await adecore<{
     statusWordOf(item: unknown, task: unknown): string;
     subagentTitle(item: unknown): string;
 }>(`${root}/dist/chat/subagent-list.js`);
-
-const statusWords = ['running', 'paused', 'done', 'failed', 'cancelled'];
-const rowStates = ['running', 'waiting', 'paused', 'done', 'failed', 'cancelled'];
-
-function sequences(words: string[], longest: number): string[][] {
-    const found: string[][] = [[]];
-
-    for (let length = 1; length <= longest; length += 1) {
-        let layer: string[][] = [[]];
-
-        for (let position = 0; position < length; position += 1) {
-            layer = layer.flatMap((prefix) => words.map((word) => [...prefix, word]));
-        }
-
-        found.push(...layer);
-    }
-
-    return found;
-}
-
-const subagentWords = sequences(statusWords, 3).map((words) => ({ words, summary: summaryWordOf(words), badge: badgeCountOf(words) }));
-const subagentProgress = sequences(rowStates, 3).map((states) => ({ states, ...progressOf(states) }));
 
 const taskRows = [
     { id: 'task-abc', origin: 'ruimte' },
@@ -519,11 +1365,11 @@ await writeGenerated(
                 shortTodos: shortened,
                 toolTable,
                 toolSummaries,
+                thoughts,
+                changedLines,
                 sentences,
                 fileEdits,
                 shells,
-                subagentWords,
-                subagentProgress,
                 taskRows,
                 subagentStatuses,
                 titles,

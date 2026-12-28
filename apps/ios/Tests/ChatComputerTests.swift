@@ -133,7 +133,7 @@ final class ChatComputerRunTests: XCTestCase {
             call("b", "computer_act"), item("after", "thinking"), item("answer", "assistant"),
         ])
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "answer"])
-        XCTAssertEqual(presentation.entries[0].items.map(\.id), ["turn", "a", "b"])
+        XCTAssertEqual(presentation.entries[0].counts?.steps, 2)
         presentation.toggleTurn("turn")
         XCTAssertEqual(
             presentation.entries.map(\.id), ["fold-turn", "before", "computer-a", "after", "answer"])
@@ -147,7 +147,7 @@ final class ChatComputerRunTests: XCTestCase {
             ChatWire.item(["id": .string("read"), "kind": .string("tool")]), call("c", "computer_act"),
         ])
         XCTAssertEqual(
-            presentation.entries.map(\.id), ["computer-a", "reply", "computer-b", "tools-read", "computer-c"])
+            presentation.entries.map(\.id), ["computer-a", "reply", "computer-b", "read", "computer-c"])
         XCTAssertEqual(presentation.latestComputerRun, "computer-c")
     }
 

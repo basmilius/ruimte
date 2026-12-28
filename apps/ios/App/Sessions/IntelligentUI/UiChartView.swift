@@ -13,6 +13,7 @@ struct UiChartView: View {
     @ScaledMetric(relativeTo: .footnote) private var rowHeight: CGFloat = 28
     @ScaledMetric(relativeTo: .footnote) private var stackedRowHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .footnote) private var plotHeight: CGFloat = 160
+    @ScaledMetric(relativeTo: .footnote) private var axisHeight: CGFloat = 20
 
     /// The tone a chart gives a series, by its key.
     private var tones: [String: UiTone] {
@@ -34,31 +35,31 @@ struct UiChartView: View {
                 .accessibilityHidden(true)
         } else if let chart = UiChartData(node) {
             let unit = node.string("unit")
-            let summary = Self.summary(chart, unit: unit)
+            let horizontal = chart.kind == "hbar" || chart.kind == "stacked"
+            let target = target(chart, unit: unit)
+            let values = Self.summary(chart, unit: unit)
+            let summary = target.map { String(localized: "\(values), with a line at \($0.label)") } ?? values
             let title = node.string("title") ?? ""
             VStack(alignment: .leading, spacing: 10) {
-                if !title.isEmpty {
-                    Text(title).font(.subheadline.weight(.medium)).foregroundStyle(MobileStyle.text)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    plot(chart, kind: chart.kind, unit: unit).frame(
-                        height: height(chart.kind, rows: chart.labels.count))
-                    if chart.series.count > 1 || chart.series.contains(where: { tones[$0.key] != nil }) {
-                        legend(chart)
+                UiFlowLayout(spacing: 12) {
+                    if !title.isEmpty {
+                        Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
+                            .accessibilityAddTraits(.isHeader)
                     }
+                    legend(chart, target: horizontal ? target : nil)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(summary)
-                .accessibilityChartDescriptor(
-                    UiChartDescriptor(
-                        chart: chart, unit: unit, summary: summary, tones: tones,
-                        line: chart.kind == "line" || chart.kind == "area")
-                )
-                .modifier(UiChartValues(values: chart.values, unit: unit))
+                plot(chart, kind: chart.kind, unit: unit, target: target)
+                    .frame(height: height(chart.kind, rows: chart.labels.count, series: chart.series.count))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(summary)
+                    .accessibilityChartDescriptor(
+                        UiChartDescriptor(
+                            chart: chart, unit: unit, summary: summary, tones: tones,
+                            line: chart.kind == "line" || chart.kind == "area")
+                    )
+                    .modifier(UiChartValues(values: chart.values, unit: unit))
                 notes(chart, unit: unit)
             }
-            .uiTile(flat: true, horizontal: 14, vertical: 14)
             .onAppear {
                 guard !grown else { return }
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.4)) { grown = true }
@@ -68,11 +69,18 @@ struct UiChartView: View {
         }
     }
 
-    private func height(_ kind: String, rows: Int) -> CGFloat {
+    private func target(_ chart: UiChartData, unit: String?) -> (value: Double, label: String)? {
+        guard let value = chart.target else { return nil }
+        let label = node.string("targetLabel") ?? ""
+        return (value, label.isEmpty ? UiFormat.withUnit(UiFormat.number(value), unit) : label)
+    }
+
+    /// Bars that lie down take their height from the rows, with the values of the axis under them.
+    private func height(_ kind: String, rows: Int, series: Int = 1) -> CGFloat {
         let count = CGFloat(min(max(1, rows), UiChartData.maxRows))
         return switch kind {
-        case "hbar": count * rowHeight
-        case "stacked": count * stackedRowHeight
+        case "hbar": count * rowHeight * max(1, CGFloat(series) * 0.6) + axisHeight
+        case "stacked": count * stackedRowHeight + axisHeight
         default: plotHeight
         }
     }
@@ -112,42 +120,61 @@ struct UiChartView: View {
         }
     }
 
-    private func plot(_ chart: UiChartData, kind: String, unit: String?) -> some View {
+    private func plot(
+        _ chart: UiChartData, kind: String, unit: String?, target: (value: Double, label: String)?
+    ) -> some View {
         let scale = grown || reduceMotion ? 1.0 : 0.0
         let horizontal = kind == "hbar" || kind == "stacked"
-        return Chart(chart.points) { point in
-            let value = point.value * scale
-            switch kind {
-            case "hbar":
-                BarMark(x: .value("Value", value), y: .value("Label", point.row))
-                    .foregroundStyle(by: .value("Series", point.series))
-                    .position(by: .value("Series", point.series))
-                    .cornerRadius(3)
-            case "stacked":
-                BarMark(x: .value("Value", value), y: .value("Label", point.row))
-                    .foregroundStyle(by: .value("Series", point.series))
-            case "line", "area":
-                if kind == "area" {
-                    // Unstacked, so each series stands on the zero line as it does on the desktop.
-                    AreaMark(
-                        x: .value("Label", point.row), y: .value("Value", value),
-                        series: .value("Series", point.series), stacking: .unstacked
-                    )
-                    .foregroundStyle(by: .value("Series", point.series))
-                    .interpolationMethod(.monotone).opacity(0.16)
+        return Chart {
+            ForEach(chart.points) { point in
+                let value = point.value * scale
+                switch kind {
+                case "hbar":
+                    BarMark(x: .value("Value", value), y: .value("Label", point.row))
+                        .foregroundStyle(by: .value("Series", point.series))
+                        .position(by: .value("Series", point.series))
+                        .cornerRadius(3)
+                case "stacked":
+                    BarMark(x: .value("Value", value), y: .value("Label", point.row))
+                        .foregroundStyle(by: .value("Series", point.series))
+                case "line", "area":
+                    if kind == "area" {
+                        // Unstacked, so each series stands on the zero line as it does on the desktop.
+                        AreaMark(
+                            x: .value("Label", point.row), y: .value("Value", value),
+                            series: .value("Series", point.series), stacking: .unstacked
+                        )
+                        .foregroundStyle(by: .value("Series", point.series))
+                        .interpolationMethod(.monotone).opacity(0.16)
+                    }
+                    LineMark(x: .value("Label", point.row), y: .value("Value", value))
+                        .foregroundStyle(by: .value("Series", point.series))
+                        .interpolationMethod(.monotone)
+                    if chart.labels.count <= 30 {
+                        PointMark(x: .value("Label", point.row), y: .value("Value", value))
+                            .foregroundStyle(by: .value("Series", point.series)).symbolSize(16)
+                    }
+                default:
+                    BarMark(x: .value("Label", point.row), y: .value("Value", value))
+                        .foregroundStyle(by: .value("Series", point.series))
+                        .position(by: .value("Series", point.series))
+                        .cornerRadius(3)
                 }
-                LineMark(x: .value("Label", point.row), y: .value("Value", value))
-                    .foregroundStyle(by: .value("Series", point.series))
-                    .interpolationMethod(.monotone)
-                if chart.labels.count <= 30 {
-                    PointMark(x: .value("Label", point.row), y: .value("Value", value))
-                        .foregroundStyle(by: .value("Series", point.series)).symbolSize(16)
+            }
+            if let target {
+                let dashes = StrokeStyle(lineWidth: 1, dash: [4, 4])
+                if horizontal {
+                    RuleMark(x: .value("Target", target.value)).lineStyle(dashes).foregroundStyle(MobileStyle.muted)
+                } else {
+                    RuleMark(y: .value("Target", target.value)).lineStyle(dashes).foregroundStyle(MobileStyle.muted)
+                        .annotation(
+                            position: .top, alignment: .trailing, spacing: 2,
+                            overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
+                        ) {
+                            Text(target.label).font(.caption).foregroundStyle(MobileStyle.text)
+                                .padding(.horizontal, 2).background(MobileStyle.surface.opacity(0.8))
+                        }
                 }
-            default:
-                BarMark(x: .value("Label", point.row), y: .value("Value", value))
-                    .foregroundStyle(by: .value("Series", point.series))
-                    .position(by: .value("Series", point.series))
-                    .cornerRadius(3)
             }
         }
         .chartForegroundStyleScale(domain: chart.series.map(\.key), range: colors(chart))
@@ -182,22 +209,39 @@ struct UiChartView: View {
     }
 
     /// A series with a tone shows the tone's icon in place of its square, so the tone is never its color alone.
-    private func legend(_ chart: UiChartData) -> some View {
+    /// A target stands here where the plot has no room to write beside its line.
+    @ViewBuilder private func legend(_ chart: UiChartData, target: (value: Double, label: String)?) -> some View {
         let colors = colors(chart)
         let tones = tones
-        return UiFlowLayout(spacing: 12) {
-            ForEach(Array(chart.series.enumerated()), id: \.element.key) { index, series in
-                HStack(spacing: 6) {
-                    if let tone = tones[series.key] {
-                        Image(lucide: tone.icon, size: 12).foregroundStyle(colors[index])
-                    } else {
-                        RoundedRectangle(cornerRadius: 2).fill(colors[index]).frame(width: 8, height: 8)
-                    }
-                    Text(series.key).font(.caption).foregroundStyle(MobileStyle.muted)
+        let named = chart.series.count > 1 || chart.series.contains { tones[$0.key] != nil }
+        ForEach(Array((named ? chart.series : []).enumerated()), id: \.element.key) { index, series in
+            HStack(spacing: 6) {
+                if let tone = tones[series.key] {
+                    Image(lucide: tone.icon, size: 12).foregroundStyle(colors[index])
+                } else {
+                    RoundedRectangle(cornerRadius: 2).fill(colors[index]).frame(width: 8, height: 8)
                 }
+                Text(series.key).font(.caption).foregroundStyle(MobileStyle.muted)
+            }
+            .accessibilityHidden(true)
+        }
+        if let target {
+            HStack(spacing: 6) {
+                Line().stroke(MobileStyle.muted, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .frame(width: 1, height: 12)
+                Text(target.label).font(.caption).foregroundStyle(MobileStyle.muted)
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
             }
         }
-        .accessibilityHidden(true)
     }
 
     /// One sentence with the main point, which VoiceOver reads in place of the drawing.

@@ -320,7 +320,7 @@ struct PadSubagentPane: Hashable {
 
 /// A sub-agent of a chat, opened as a view of its own.
 struct PadSubagent: Hashable {
+    /// The chat it was opened from, which Show chat goes back to.
     let chatID: String
-    let toolUseID: String
-    let title: String
+    let crumb: SubagentCrumb
 }

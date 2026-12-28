@@ -46,6 +46,7 @@ extension ChatItem {
 
     public var userItem: ChatUserItem? { if case .user(let item) = self { item } else { nil } }
     public var assistantItem: ChatAssistantItem? { if case .assistant(let item) = self { item } else { nil } }
+    public var thinkingItem: ChatThinkingItem? { if case .thinking(let item) = self { item } else { nil } }
     public var toolItem: ChatToolItem? { if case .tool(let item) = self { item } else { nil } }
     public var subagentItem: ChatSubagentItem? { if case .subagent(let item) = self { item } else { nil } }
     public var turnItem: ChatTurnItem? { if case .turn(let item) = self { item } else { nil } }

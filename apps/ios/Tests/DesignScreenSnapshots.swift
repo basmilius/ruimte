@@ -267,13 +267,11 @@ import UIKit
             sheet.dismiss(animated: false)
             try await Task.sleep(for: .milliseconds(500))
         }
-        // The sub-agents, pushed from the chat as the app pushes them.
+        // The sub-agents, on the sheet over the chat.
         let subagents = UIHostingController(
-            rootView: Pushed {
-                SubagentListPage(
-                    model: chat, tasks: workspace.session.tasks, session: workspace.session,
-                    chatTitle: "iOS composer queue")
-            }
+            rootView: ChatAgentSheet(
+                model: chat, tasks: workspace.session.tasks, attention: workspace.session.attention, scope: .all
+            ) { _ in }
             .environment(\.colorScheme, .dark))
         subagents.modalPresentationStyle = .fullScreen
         window.rootViewController?.present(subagents, animated: false)

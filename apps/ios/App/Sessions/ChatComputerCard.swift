@@ -34,13 +34,12 @@ struct ChatComputerCard: View {
             shows: store?.showsWindows == true, locked: window?.locked == true)
         Group {
             if state.isLive {
-                live(state)
+                live(state).modifier(ChatCardFrame(filled: true))
             } else {
                 finished(actions)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cardPanel()
         .onGeometryChange(for: CGFloat.self) {
             $0.size.width
         } action: {
@@ -71,7 +70,7 @@ struct ChatComputerCard: View {
                 ComputerAppIcon(app: state.app, store: store, size: 30)
                     .overlay(alignment: .bottomTrailing) {
                         Circle().fill(state.tone).frame(width: 9, height: 9)
-                            .padding(2).background(MobileStyle.panel, in: .circle).offset(x: 3, y: 3)
+                            .padding(2).background(MobileStyle.surface, in: .circle).offset(x: 3, y: 3)
                     }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: state.appName).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
@@ -115,7 +114,6 @@ struct ChatComputerCard: View {
                 controls(mode).padding(10)
             }
         }
-        .clipShape(.rect(cornerRadius: MobileMetrics.cardRadius))
         .fullScreenCover(isPresented: $enlarged) {
             ComputerWindowPage(window: window) { enlarged = false }
         }
@@ -208,41 +206,17 @@ struct ChatComputerCard: View {
 
     private func finished(_ actions: [ComputerAction]) -> some View {
         let apps = ChatComputerRun.apps(actions)
-        return VStack(alignment: .leading, spacing: 0) {
-            ChatExpansionButton(expanding: !expanded) {
-                presentation.toggleGroup(entry.id)
-            } label: {
-                HStack(spacing: 10) {
-                    HStack(spacing: -4) {
-                        if apps.isEmpty { ComputerAppIcon(app: nil, store: store, size: 18) }
-                        ForEach(apps.prefix(3), id: \.name) { ComputerAppIcon(app: $0, store: store, size: 18) }
-                    }
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(verbatim: ComputerWords.used(apps)).fontWeight(.medium).foregroundStyle(
-                                MobileStyle.text)
-                            Text("\(actions.count) actions").foregroundStyle(MobileStyle.muted).layoutPriority(1)
-                        }
-                        if let last = actions.last, last.state == .failed {
-                            Text(verbatim: "\(ComputerWords.line(last)). \(ComputerWords.reason(last.code))")
-                                .foregroundStyle(MobileStyle.statusError)
-                        }
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 14)
-                        .foregroundStyle(MobileStyle.faint)
-                }
-                .font(.footnote)
-                .padding(.horizontal, 14).frame(minHeight: 44).contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            if expanded {
-                MobileStyle.separator.frame(height: 1)
-                ComputerActionList(actions: actions, first: 0, store: store, thoughts: entry.items)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-            }
+        let failed = actions.count { $0.state == .failed }
+        return ChatLineCard(open: expanded, press: .folds { presentation.toggleGroup(entry.id) }, filled: true) {
+            ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
+        } words: {
+            Text(verbatim: ComputerWords.used(apps)).chatLineName()
+            Text("\(actions.count) actions").monospacedDigit().chatLineAside()
+        } side: {
+            if failed > 0 { Text("\(failed) failed").foregroundStyle(MobileStyle.statusError) }
+        } content: {
+            ComputerActionList(actions: actions, first: 0, store: store, thoughts: entry.items)
+                .padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 10)
         }
     }
 }
@@ -335,7 +309,7 @@ private struct ComputerActionList: View {
         let action = actions[index]
         if let app = ChatComputerRun.switched(actions, at: index) {
             HStack(spacing: 8) {
-                ComputerAppIcon(app: app, store: store, size: 14)
+                ComputerAppIcon(app: app, store: store, size: 14).frame(width: ChatLineMetrics.gutter)
                 Text("Switched to \(app.name)").fontWeight(.medium).foregroundStyle(MobileStyle.text).lineLimit(1)
             }
             .frame(minHeight: 26)
@@ -353,7 +327,7 @@ private struct ComputerActionList: View {
 
     private func line(_ icon: String, _ words: String, reason: String? = nil, failed: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(lucide: icon, size: 14).centeredOnFirstLine(of: .footnote)
+            Image(lucide: icon, size: 14).frame(width: ChatLineMetrics.gutter).centeredOnFirstLine(of: .footnote)
                 .foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: words).foregroundStyle(failed ? MobileStyle.text : MobileStyle.muted).lineLimit(2)

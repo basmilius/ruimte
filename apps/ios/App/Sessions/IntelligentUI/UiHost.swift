@@ -87,7 +87,7 @@ struct UiRecentlyUsed<Value> {
     let host: UiHost
     /// The `$text` nodes the agent wrote out, which read as inline Markdown.
     let written: Set<String>
-    let headID: String?
+    let layout: UiBlockLayout
     let catalogVersion: Int?
     /// The open Diffs of the block whose change the machine is asked for; one past these stays a chip.
     var openDiffs: Set<String> = []

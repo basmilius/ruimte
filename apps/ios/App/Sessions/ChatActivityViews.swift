@@ -47,7 +47,8 @@ struct ChatLiveLabel: View {
 struct ChatElapsed: View {
     let startedAt: Double
     var clock = false
-    var runningFor = false
+    /// The words around the time, which say it in one sentence.
+    var words: (String) -> String = { $0 }
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var visible = false
@@ -56,257 +57,450 @@ struct ChatElapsed: View {
         TimelineView(.animation(minimumInterval: 1, paused: !visible || scenePhase != .active)) { context in
             let elapsed = max(0, context.date.timeIntervalSince1970 * 1000 - startedAt)
             let value = clock ? Format.clockDuration(milliseconds: elapsed) : Format.elapsedShort(milliseconds: elapsed)
-            Text(Self.label(value, runningFor: runningFor)).monospacedDigit()
+            Text(words(value)).monospacedDigit()
         }
         .onAppear { visible = true }
         .onDisappear { visible = false }
     }
+}
 
-    private static func label(_ value: String, runningFor: Bool) -> String {
-        guard runningFor else { return value }
-        return String(
-            localized: "running for \(value)", comment: "How long a sub-agent or a workflow's agent has run so far")
+/// The header of a turn: how long it takes or took and what it did, over a hairline that sets it apart from its work.
+/// The counts go under the title where a phone has no room for both.
+private struct ChatTurnHeader<Icon: View, Title: View>: View {
+    let counts: AttributedString
+    var icon: Icon?
+    @ViewBuilder var title: Title
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) {
+                lead
+                if !counts.characters.isEmpty { Text(counts).lineLimit(1) }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { lead }
+                Text(counts).padding(.leading, icon == nil ? 0 : ChatLineMetrics.indent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.footnote).monospacedDigit().foregroundStyle(MobileStyle.muted)
+        .frame(maxWidth: .infinity, minHeight: ChatLineMetrics.height, alignment: .leading)
+        .padding(.bottom, 8)
+        .overlay(alignment: .bottom) { ChatCardRule() }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var lead: some View {
+        if let icon {
+            icon.frame(width: ChatLineMetrics.gutter).centeredOnFirstLine(of: .footnote)
+        }
+        title.foregroundStyle(MobileStyle.text).lineLimit(1)
     }
 }
 
-/// The line closing a running turn, under the mark of the call it runs last and a spinner between calls. While it
-/// waits on a person or lost its machine it says so instead of its clock, which the desktop does not.
+extension ChatTurnCounts {
+    /// "6 steps · 1 thought · 1 error", without the zeros. The errors come last, where their color closes the line.
+    func line(canceled: Int = 0, thinkingTokens: Double? = nil) -> AttributedString {
+        let errors = errors - canceled
+        var parts = [
+            steps > 0 ? String(localized: "\(steps) steps", comment: "What a turn of an agent did") : nil,
+            thoughts > 0 ? String(localized: "\(thoughts) thoughts", comment: "What a turn of an agent did") : nil,
+            questions > 0 ? String(localized: "\(questions) questions") : nil,
+            subagents > 0 ? String(localized: "\(subagents) sub-agents") : nil,
+            tasks > 0 ? String(localized: "\(tasks) tasks", comment: "Tasks an agent gave to other agents") : nil,
+            messages > 0 ? String(localized: "\(messages) messages") : nil,
+        ].compactMap { $0.map { AttributedString($0) } }
+        if errors > 0 {
+            var words = AttributedString(String(localized: "\(errors) errors", comment: "What a turn of an agent did"))
+            words.foregroundColor = MobileStyle.statusError
+            parts.append(words)
+        }
+        if let thinkingTokens {
+            parts.append(
+                AttributedString(
+                    String(
+                        localized: "thinking, ~\(Format.tokens(thinkingTokens)) tokens",
+                        comment: "Follows how long a turn has worked so far. %@ is a compact number, like 12K")))
+        }
+        return parts.enumerated().reduce(into: AttributedString()) { line, part in
+            if part.offset > 0 { line += AttributedString(" · ") }
+            line += part.element
+        }
+    }
+}
+
+extension ChatPresentation {
+    /// The failed tasks of a turn that were canceled, which only a task's own record says and which is no error.
+    func canceledTasks(_ counts: ChatTurnCounts?) -> Int {
+        counts?.failedTasks.count { agentSources?.tasks?.task($0)?.status == .cancelled } ?? 0
+    }
+}
+
+/// The header of a running turn, in the place its settled one takes: a spinner while it works, a yellow pause while it
+/// waits on the person, and that its machine is gone, which the desktop says elsewhere.
 struct ChatWorkingRow: View {
     let entry: ChatTimelineEntry
     let presentation: ChatPresentation
 
     var body: some View {
-        let call = entry.items.last?.item.toolItem
-        let startedAt = entry.items.first?.item.turnItem?.createdAt ?? presentation.startedAt
-        HStack(spacing: 8) {
-            if let call {
-                ChatToolMarkView(mark: ChatToolPresentation.mark(call)).foregroundStyle(MobileStyle.accent)
-            } else {
-                Spinner(size: 14).foregroundStyle(MobileStyle.statusRunning)
-            }
-            ChatLiveLabel(text: presentation.activityLabel, active: presentation.isAnimating)
-            if presentation.isAnimating, let startedAt {
-                ChatElapsed(startedAt: startedAt, clock: true).fixedSize().accessibilityHidden(true)
-            }
-            if let tokens = presentation.thinkingTokens(turn: entry.items.first?.id) {
-                let estimate = String(
-                    localized: "thinking, ~\(Format.tokens(tokens)) tokens",
-                    comment: "Follows how long a turn has worked so far. %@ is a compact number, like 12K")
-                Text(verbatim: "· \(estimate)").monospacedDigit().lineLimit(1)
+        let startedAt = entry.startedAt ?? presentation.startedAt
+        let waiting = presentation.connected ? presentation.waitingSince : nil
+        let tokens = presentation.thinkingTokens(turn: entry.turnID)
+        let counts =
+            entry.counts?.line(canceled: presentation.canceledTasks(entry.counts), thinkingTokens: tokens) ?? ""
+        ChatTurnHeader(counts: counts, icon: mark(waiting: waiting != nil)) {
+            if !presentation.connected {
+                Text("Connection lost")
+            } else if let waiting {
+                ChatElapsed(startedAt: waiting) {
+                    String(localized: "Waiting for you, \($0)", comment: "%@ is how long, as 1m 21s")
+                }
+            } else if let startedAt {
+                ChatElapsed(startedAt: startedAt) {
+                    String(localized: "Working, \($0)", comment: "%@ is how long a turn works so far, as 1m 58s")
+                }
             }
         }
-        .font(.footnote).foregroundStyle(MobileStyle.muted)
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            presentation.isAnimating ? String(localized: "Agent is working") : presentation.activityLabel
-        )
+        .accessibilityElement(children: .combine)
         .accessibilityIdentifier("chat.working")
+    }
+
+    @ViewBuilder private func mark(waiting: Bool) -> some View {
+        if !presentation.connected {
+            Image(lucide: "wifi-off", size: 14).foregroundStyle(MobileStyle.muted)
+        } else if waiting {
+            Image(lucide: "circle-pause", size: 14).foregroundStyle(MobileStyle.statusNeedsYou)
+        } else {
+            Spinner(size: 14).foregroundStyle(MobileStyle.statusRunning)
+        }
     }
 }
 
+/// The header of a settled turn, with the work folded behind it. One that hides nothing is a label.
+struct ChatTurnFoldRow: View {
+    let entry: ChatTimelineEntry
+    let presentation: ChatPresentation
+
+    var body: some View {
+        if let record = entry.items.first, let turn = record.item.turnItem {
+            let turnID = turn.turnId ?? turn.id
+            let counts = entry.counts?.line(canceled: presentation.canceledTasks(entry.counts)) ?? ""
+            let header = ChatTurnHeader(
+                counts: counts,
+                icon: entry.expandable
+                    ? Image(lucide: entry.expanded ? "chevron-down" : "chevron-right", size: 12) : nil
+            ) {
+                Text(ChatPresentation.turnLabel(turn, items: entry.items.map(\.item)))
+                    .foregroundStyle(turn.state == .error ? MobileStyle.statusError : MobileStyle.text)
+            }
+            Group {
+                if entry.expandable {
+                    ChatExpansionButton(expanding: !entry.expanded) {
+                        presentation.toggleTurn(turnID)
+                    } label: {
+                        header
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(entry.expanded ? "Expanded" : "Collapsed")
+                } else {
+                    header.accessibilityElement(children: .combine)
+                }
+            }
+            .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
+        }
+    }
+}
+
+/// What the model thought, on the line of its heading or its first sentence; opening it adds the rest.
 struct ChatThinkingRow: View {
     let item: ChatThinkingItem
     @AppStorage(Settings.chatStreaming) private var streamingMode
     @State private var expanded = false
-    private var streaming: Bool { item.streaming }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ChatExpansionButton(expanding: !expanded) {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    Image(lucide: "brain", size: 14)
-                    if streaming {
-                        // Whole, the thought stays behind its placeholder until it is done.
-                        let live = streamingMode == .whole ? "" : ChatThought.line(item.text)
-                        ChatLiveLabel(text: live.isEmpty ? String(localized: "Thinking…") : live).lineLimit(1)
-                    } else {
-                        let duration = Format.elapsedShort(
-                            milliseconds: (item.endedAt ?? item.createdAt) - item.createdAt)
-                        let preview = ChatThought.preview(item.text)
-                        let stopped = item.stopped == true
-                        if preview.isEmpty {
-                            Text(stopped ? "Stopped thinking after \(duration)" : "Thought for \(duration)")
-                                .lineLimit(1)
-                        } else {
-                            Text(expanded ? String(localized: "Thought") : preview).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Group {
-                                if stopped {
-                                    Text("Stopped after \(duration)")
-                                } else {
-                                    Text(duration)
-                                }
-                            }
-                            .monospacedDigit().foregroundStyle(MobileStyle.faint).fixedSize()
-                        }
-                        Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                    }
-                }.frame(minHeight: 28).contentShape(Rectangle())
+        if item.streaming {
+            // Whole, the thought stays behind its placeholder until it is done.
+            let live = streamingMode == .whole ? "" : ChatThought.line(item.text)
+            ChatLine {
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } words: {
+                Text(live.isEmpty ? String(localized: "Thinking…") : live).lineLimit(1)
+                    .foregroundStyle(MobileStyle.text)
+            } side: {
+                ChatElapsed(startedAt: item.createdAt)
             }
-            .buttonStyle(.plain).disabled(streaming)
-            .font(.footnote).foregroundStyle(MobileStyle.muted)
-            .accessibilityValue(streaming || expanded ? "Expanded" : "Collapsed")
-            if expanded || streaming && streamingMode != .whole {
-                ChatStreamingMessage(text: item.text, streaming: streaming)
-                    .foregroundStyle(MobileStyle.muted)
-                    .padding(.leading, 14)
-                    .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 1) }
+        } else {
+            settled
+        }
+    }
+
+    private var settled: some View {
+        let duration = Format.elapsedShort(milliseconds: (item.endedAt ?? item.createdAt) - item.createdAt)
+        let stopped = item.stopped == true
+        let thought = ChatThought.split(item.text)
+        let opens = !thought.body.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            ChatLine(open: expanded && opens, press: opens ? .folds { expanded.toggle() } : .none) {
+                Image(lucide: "brain", size: ChatLineMetrics.icon)
+            } words: {
+                if thought.title.isEmpty {
+                    Text(stopped ? "Stopped thinking after \(duration)" : "Thought for \(duration)").lineLimit(1)
+                } else {
+                    Text(thought.title).lineLimit(opens && !expanded ? 1 : nil).multilineTextAlignment(.leading)
+                }
+            } side: {
+                if !thought.title.isEmpty {
+                    Text(
+                        stopped
+                            ? String(localized: "stopped after \(duration)", comment: "A thought that was cut off")
+                            : duration
+                    )
+                    .monospacedDigit()
+                }
             }
+            if expanded && opens { ChatThoughtBody(text: thought.body).chatLineBody() }
         }
     }
 }
 
-/// The latest thought of a running turn over the call it led to, so what the model found stays in sight while the
-/// call checks it.
-struct ChatLiveThoughtRow: View {
-    let item: ChatThinkingItem
+struct ChatThoughtBody: View {
+    let text: String
 
     var body: some View {
-        let line = ChatThought.line(item.text)
-        if !line.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(lucide: "brain", size: 14)
-                Text(line).lineLimit(4).textSelection(.enabled)
-            }
-            .font(.footnote).foregroundStyle(MobileStyle.muted)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
+        MarkdownMessage(text: text).font(.footnote).foregroundStyle(MobileStyle.muted)
     }
 }
 
+/// Whether a call stands open, kept by the thread, so it survives the call joining a run or settling.
+struct ChatCallFold {
+    let open: Bool
+    let toggle: () -> Void
+}
+
+/// One call on a line, with what it was asked and what it answered behind it. A running one counts its time and
+/// prints only once a person opens it, so a line never grows by itself.
 struct ChatToolRow: View {
     let item: ChatToolItem
-    /// Said instead of what the call was called with, as a workflow's name.
-    var detail: String?
     /// Whether the call waits on a person's answer to an approval of it, when its clock is not running yet.
     var awaitingApproval = false
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var expanded = false
+    /// Listed under the line of the run it belongs to.
+    var nested = false
+    /// The fold the thread keeps; a row of a sub-agent's step keeps its own.
+    var fold: ChatCallFold?
+    @State private var own = false
     private var running: Bool { item.state == .running }
 
     var body: some View {
-        let opens = ChatToolBody.opens(item)
-        VStack(alignment: .leading, spacing: 6) {
-            if opens {
-                ChatExpansionButton(expanding: !expanded) {
-                    expanded.toggle()
-                } label: {
-                    ChatToolLine(
-                        item: item, expanded: expanded, opens: true, detail: detail, awaitingApproval: awaitingApproval)
+        let tail = running ? ChatToolPresentation.tail(item) : []
+        let opens = ChatToolBody.opens(item) || !tail.isEmpty
+        let expanded = opens && (fold?.open ?? own)
+        let failed = ChatToolPresentation.failed(item)
+        VStack(alignment: .leading, spacing: 0) {
+            ChatLine(
+                tone: running && awaitingApproval ? .waiting : failed ? .failed : nil, open: expanded,
+                press: opens ? .folds { toggle() } : .none
+            ) {
+                if running {
+                    ChatRunningMark(waiting: awaitingApproval)
+                } else {
+                    ChatToolMarkView(mark: ChatToolPresentation.mark(item))
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(expanded ? "Expanded" : running ? "Running, collapsed" : "Collapsed")
-            } else {
-                ChatToolLine(
-                    item: item, expanded: false, opens: false, detail: detail, awaitingApproval: awaitingApproval
-                )
-                .accessibilityElement(children: .combine)
+            } words: {
+                ChatCallWords(item: item, live: running)
+            } side: {
+                if running {
+                    ChatRunningSide(
+                        waiting: awaitingApproval, startedAt: item.progress?.startedAt ?? item.createdAt)
+                } else {
+                    ChatCallOutcome(item: item, failed: failed)
+                }
             }
             // The suffixes `readImagePath` on the desktop draws, without SVG, which UIImage cannot.
-            if item.state == .done, ["Read", "NotebookRead"].contains(item.name),
-                let path = item.input["file_path"]?.stringValue,
-                ["png", "jpg", "jpeg", "gif", "webp"].contains((path as NSString).pathExtension.lowercased())
+            if item.state == .done, let path = ChatToolPresentation.readImagePath(item),
+                !path.lowercased().hasSuffix(".svg")
             {
                 ChatInlineImage(
                     resource: .object(["kind": .string("file"), "path": .string(path)]),
-                    name: (path as NSString).lastPathComponent)
+                    name: (path as NSString).lastPathComponent
+                )
+                .chatLineBody()
             }
-            if expanded && opens {
-                ChatToolBodyView(item: item)
-            } else if running {
-                let tail = ChatToolPresentation.tail(item)
-                if !tail.isEmpty {
-                    ScrollView(.horizontal) {
-                        Text(
-                            ChatAnsi.attributed(
-                                tail, dark: colorScheme == .dark, base: MobileStyle.text, ground: MobileStyle.panel)
-                        )
-                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                        .padding(12)
-                    }
-                    .frame(maxHeight: 180)
-                    .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 10))
-                    .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(MobileStyle.border) }
-                }
+            if expanded {
+                ChatToolBodyView(item: item, tail: tail)
+                    // Under a run the hairline already sets it in, and a phone has no width to give twice.
+                    .padding(.leading, nested ? 0 : ChatLineMetrics.indent).padding(.top, 2).padding(.bottom, 8)
             }
+        }
+        .chatLineChildren(nested)
+    }
+
+    private func toggle() {
+        if let fold { fold.toggle() } else { own.toggle() }
+    }
+}
+
+/// The mark of what runs now: a spinner, or a hand while it waits on the person.
+private struct ChatRunningMark: View {
+    let waiting: Bool
+
+    var body: some View {
+        if waiting {
+            Image(lucide: "hand", size: ChatLineMetrics.icon)
+        } else {
+            Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
         }
     }
 }
 
-/// The one line of a call: what did it, then what it worked on, cut where the line ends and never wrapped.
-private struct ChatToolLine: View {
-    let item: ChatToolItem
-    let expanded: Bool
-    let opens: Bool
-    var detail: String?
-    var awaitingApproval = false
-    private var running: Bool { item.state == .running }
-    private var failed: Bool { ChatToolPresentation.failed(item) }
+private struct ChatRunningSide: View {
+    let waiting: Bool
+    let startedAt: Double
 
     var body: some View {
-        let run = RuimteCommandLook.run(of: item)
-        HStack(spacing: 8) {
-            ChatToolMarkView(mark: ChatToolPresentation.mark(item))
-                .foregroundStyle(running ? MobileStyle.accent : MobileStyle.muted)
-            // The label is the body face and the detail mono, so only a shared baseline puts them on one line.
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                ChatLiveLabel(
-                    attributed: run.map(RuimteCommandLook.title) ?? AttributedString(item.name), active: running
-                )
-                .lineLimit(1).layoutPriority(2)
-                Group {
-                    if let run {
-                        if !run.detail.isEmpty {
-                            ChatCommandDetail(run: run).foregroundStyle(MobileStyle.faint)
-                        }
-                        ForEach(RuimteCommandLook.tags(run), id: \.self) { tag in
-                            Text(tag).font(.caption2).foregroundStyle(MobileStyle.faint)
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(MobileStyle.hover, in: RoundedRectangle(cornerRadius: 4))
-                                .layoutPriority(1)
-                        }
-                    } else {
-                        let summary = detail ?? ChatToolPresentation.lineDetail(item)
-                        if !summary.isEmpty {
-                            Text(summary).font(.system(.caption, design: .monospaced))
-                                .foregroundStyle(MobileStyle.faint)
-                                .truncationMode(
-                                    detail == nil && ChatToolPresentation.summaryIsPath(item) ? .middle : .tail)
-                        }
-                    }
-                }
-                .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            Group {
-                if running && awaitingApproval {
-                    Text("waiting for you", comment: "On a call that waits on a person's approval, lowercase")
-                        .foregroundStyle(MobileStyle.faint)
-                } else if running {
-                    ChatElapsed(startedAt: item.progress?.startedAt ?? item.createdAt)
-                } else if failed {
-                    // Only a cross says it failed, so the line stays readable in its own tone.
-                    Image(lucide: "x", size: 12).foregroundStyle(MobileStyle.statusError)
-                        .accessibilityLabel(String(localized: "Failed"))
-                }
-                if opens {
-                    Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                }
-            }
-            .fixedSize().layoutPriority(3)
+        if waiting {
+            Text("waiting for you", comment: "On a call that waits on a person's approval, lowercase")
+                .foregroundStyle(MobileStyle.statusNeedsYou)
+        } else {
+            ChatElapsed(startedAt: startedAt)
         }
-        .font(.footnote).foregroundStyle(MobileStyle.muted)
-        .frame(minHeight: 28).contentShape(Rectangle())
+    }
+}
+
+/// How a settled call went, at the end of its line: only what is not the ordinary outcome, and the lines an edit
+/// changed.
+private struct ChatCallOutcome: View {
+    let item: ChatToolItem
+    let failed: Bool
+
+    var body: some View {
+        if failed {
+            let code = ChatToolBody.exitCode(ChatToolPresentation.resultText(item.output) ?? "").code
+            Text(
+                code.map { String(localized: "exit \($0)", comment: "%lld is the exit code of a command, lowercase") }
+                    ?? String(localized: "failed", comment: "On the line of a call, lowercase")
+            )
+            .foregroundStyle(MobileStyle.statusError)
+        } else if item.stopped == true {
+            Text("interrupted", comment: "On the line of a call that was cut off, lowercase")
+        } else if ChatToolPresentation.inBackground(item) {
+            Text("background", comment: "A sub-agent that runs in the background, lowercase")
+        } else if item.state == .done, let lines = ChatFileChanges.changedLines(item) {
+            ChatLineCounts(added: lines.added, deleted: lines.removed)
+        }
+    }
+}
+
+/// The words of a call. The icon already says what kind a known tool is, so its line opens with the file, the command
+/// or the pattern itself; an MCP tool is named after its server, and a tool without an icon of its own keeps its name.
+private struct ChatCallWords: View {
+    let item: ChatToolItem
+    let live: Bool
+    /// Whether something stands before it on the line, so it may be left out where it does not fit.
+    var trailing = false
+
+    var body: some View {
+        if let run = RuimteCommandLook.run(of: item) {
+            Text(RuimteCommandLook.title(run)).foregroundStyle(tone).lineLimit(1).layoutPriority(2)
+            if !run.detail.isEmpty { ChatCommandDetail(run: run).chatLineAside() }
+            ForEach(RuimteCommandLook.tags(run), id: \.self) { tag in
+                Text(tag).font(.caption2).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(MobileStyle.hover, in: RoundedRectangle(cornerRadius: 4))
+                    .layoutPriority(1)
+            }
+        } else {
+            let line = ChatLineWords.flat(ChatToolPresentation.lineDetail(item))
+            let mcp = ChatToolPresentation.mcpTool(item.name)
+            if mcp != nil || line.isEmpty || !ChatToolPresentation.known(item.name) {
+                Text(mcp?.server ?? item.name).foregroundStyle(tone).lineLimit(1).layoutPriority(2)
+            }
+            if let mcp { Text(mcp.tool).foregroundStyle(tone).chatLineCode().layoutPriority(1) }
+            if !line.isEmpty {
+                let said =
+                    ChatToolPresentation.inBackground(item)
+                    && ChatToolPresentation.command(item).map(ChatLineWords.flat) != line
+                Text(line).foregroundStyle(tone)
+                    .font(said ? .footnote : .system(.caption, design: .monospaced)).lineLimit(1)
+                    .truncationMode(ChatToolPresentation.summaryIsPath(item) ? .middle : .tail)
+                    .chatLineAside(droppable: trailing || mcp != nil || !ChatToolPresentation.known(item.name))
+                    .accessibilityLabel(
+                        ChatToolPresentation.known(item.name) && mcp == nil ? "\(item.name), \(line)" : line)
+            }
+        }
+    }
+
+    private var tone: Color { live ? MobileStyle.text : MobileStyle.muted }
+}
+
+/// A run of calls as one line, "4 files, 2 searches"; opening it lists every call under it. The thought that led to
+/// them comes first where there is one, and the count follows it. While a call runs the line says which and for how
+/// long, in the same place.
+struct ChatToolGroupRow: View {
+    let entry: ChatTimelineEntry
+    let presentation: ChatPresentation
+
+    var body: some View {
+        let tools = entry.items.compactMap(\.item.toolItem)
+        let running = tools.filter { $0.state == .running }
+        let waiting = running.contains { presentation.awaitingApproval.contains($0.toolUseId) }
+        let thought = entry.thought?.item.thinkingItem.map { ChatThought.split($0.text) }
+        let summary = ChatToolPresentation.groupLabel(tools).attributed
+        VStack(alignment: .leading, spacing: 0) {
+            ChatLine(
+                tone: waiting ? .waiting : nil, open: entry.expanded,
+                press: .folds { presentation.toggleGroup(entry.toggleID ?? entry.id) }
+            ) {
+                if !running.isEmpty {
+                    ChatRunningMark(waiting: waiting)
+                } else if thought != nil {
+                    Image(lucide: "brain", size: ChatLineMetrics.icon)
+                } else {
+                    ChatToolMarkView(mark: ChatToolPresentation.groupMark(tools))
+                }
+            } words: {
+                if let thought {
+                    Text(thought.title).lineLimit(entry.expanded ? nil : 1).multilineTextAlignment(.leading)
+                        .fontWeight(entry.expanded ? .medium : .regular)
+                        .foregroundStyle(entry.expanded ? MobileStyle.text : MobileStyle.muted)
+                        // Folded, a long count leaves room for the start of the thought. Opened, the thought goes first.
+                        .frame(minWidth: entry.expanded ? nil : 60, alignment: .leading)
+                        .layoutPriority(entry.expanded ? 2 : 0)
+                    Text(summary).foregroundStyle(MobileStyle.faint).chatLineAside().layoutPriority(1)
+                } else {
+                    Text(summary).lineLimit(1).layoutPriority(1)
+                    // Opened, the running call has a line of its own.
+                    if !entry.expanded { runningWords(running) }
+                }
+            } side: {
+                if let failures = ChatToolPresentation.groupFailures(tools) {
+                    Text(failures).foregroundStyle(MobileStyle.statusError)
+                }
+                if !running.isEmpty {
+                    ChatRunningSide(
+                        waiting: waiting,
+                        startedAt: running.map { $0.progress?.startedAt ?? $0.createdAt }.min() ?? 0)
+                }
+            }
+            .monospacedDigit()
+            if entry.expanded, let thought, !thought.body.isEmpty {
+                ChatThoughtBody(text: thought.body).padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading).chatLineChildren()
+            }
+        }
+    }
+
+    @ViewBuilder private func runningWords(_ running: [ChatToolItem]) -> some View {
+        if running.count > 1 {
+            Text("\(running.count) running").chatLineAside()
+        } else if let tool = running.first {
+            ChatCallWords(item: tool, live: false, trailing: true)
+        }
     }
 }
 
 struct ChatToolMarkView: View {
     let mark: ChatToolMark
-    private let size: CGFloat = 14
+    private let size = ChatLineMetrics.icon
 
     var body: some View {
         switch mark {

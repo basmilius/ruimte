@@ -61,6 +61,9 @@ final class ChatModel {
     var subagentRows: [ChatSubagentItem] {
         rows.subagents(revision: subagentRevision, count: messageCount) { history.subagents + items }
     }
+    /// The row of one agent, loaded or not.
+    func subagentRow(toolUseID: String) -> ChatSubagentItem? { subagentRows.last { $0.toolUseId == toolUseID } }
+
     @ObservationIgnored private let workflowActivity = ChatWorkflowDerivation()
     /// The workflows the composer's chip speaks for, derived again only when a Workflow call or the thread's length
     /// moves.
@@ -284,6 +287,17 @@ final class ChatModel {
         }
         return entry.installed
             ? nil : String(localized: "\(entry.name) is not installed on this machine.", comment: "%@ is a CLI")
+    }
+
+    /// Gives the thread what its machine and project know, for whichever screen shows it first.
+    func furnish(session: SharedMachineSession?, workspace: MobileWorkspace?) {
+        presentation.agentSources = ChatAgentSources(tasks: session?.tasks, attention: session?.attention) {
+            [weak self] provider in
+            self?.providers.first { $0.kind == provider }?.models ?? []
+        }
+        presentation.agentSources?.workspace = workspace
+        presentation.computer = session?.computer
+        presentation.chatModels = { [weak self] in self?.models ?? [] }
     }
 
     func start() {

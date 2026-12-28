@@ -2,6 +2,7 @@ import Foundation
 import RuimtePulsar
 import RuimteShared
 import RuimteTransport
+import SwiftUI
 
 /// Numbers as a block shows them. A tone, never the renderer, says whether a change is good.
 enum UiFormat {
@@ -161,6 +162,8 @@ struct UiTableColumn: Equatable {
     let kind: Kind
     /// The tone of a tag cell, by the text it shows.
     var tones: [String: UiTone] = [:]
+    /// Yes, partly and no as marks.
+    var check = false
 
     var numeric: Bool { [.number, .bytes, .duration, .percent].contains(kind) }
 
@@ -182,13 +185,15 @@ struct UiTableColumn: Equatable {
                     kind: column.string("as").flatMap(Kind.init(rawValue:)) ?? .text,
                     tones: (column.props["tones"]?.objectValue ?? [:]).compactMapValues {
                         $0.stringValue.flatMap(UiTone.init(rawValue:))
-                    })
+                    }, check: column.bool("check") == true)
             }
         }
         var keys: [String] = []
         // A row's keys reach the app without the order the agent wrote them in, so a derived table sorts them.
+        // The note already stands under the first cell of its row.
+        let note = table.string("note")
         for row in rows {
-            for key in row.keys.sorted() where !keys.contains(key) { keys.append(key) }
+            for key in row.keys.sorted() where !keys.contains(key) && key != note { keys.append(key) }
         }
         return keys.map { key in
             let values = rows.compactMap { $0[key] }.filter { $0 != .null }
@@ -207,11 +212,16 @@ enum UiTableCell: Equatable {
     case date(Double)
     case file(String)
     case tag(String)
+    /// With what stands behind the mark, or empty.
+    case check(UiTableMark, String)
 
     /// A duration is in milliseconds, a percent is the number before the sign and a date is milliseconds since the
     /// epoch or an ISO string.
     static func of(_ value: JSONValue?, column: UiTableColumn) -> Self {
         guard let value, value != .null, value != .string("") else { return .empty }
+        if column.check {
+            return UiTableMark.of(value).map { .check($0.mark, $0.text) } ?? .text(textOf(value))
+        }
         switch column.kind {
         case .number, .bytes, .duration, .percent:
             if let number = numberOf(value) { return .number(number, column.kind) }
@@ -284,6 +294,7 @@ enum UiTableCell: Equatable {
         switch self {
         case .empty: ""
         case .text(let text), .file(let text), .tag(let text): text
+        case .check(let mark, let text): text.isEmpty ? mark.word : "\(mark.word), \(text)"
         case .number(let value, let kind):
             switch kind {
             case .bytes: Format.bytes(value)
@@ -292,6 +303,53 @@ enum UiTableCell: Equatable {
             default: UiFormat.withUnit(UiFormat.number(value), column.unit)
             }
         case .date(let at): Format.moment(UiFormat.moment(milliseconds: at))
+        }
+    }
+}
+
+enum UiTableMark: String {
+    case yes, partly, no
+
+    /// Yes, partly or no, also as a boolean, with the words behind it. Nil for anything else, such as "unknown".
+    static func of(_ value: JSONValue) -> (mark: Self, text: String)? {
+        if let bool = value.boolValue { return (bool ? .yes : .no, "") }
+        guard
+            let match = value.stringValue?.wholeMatch(
+                of: /\s*(yes|partly|no)\s*(?:[:,]\s*(.*?)\s*)?/.ignoresCase()),
+            let mark = Self(rawValue: match.1.lowercased())
+        else { return nil }
+        return (mark, match.2.map(String.init) ?? "")
+    }
+
+    var order: Int {
+        switch self {
+        case .yes: 2
+        case .partly: 1
+        case .no: 0
+        }
+    }
+
+    var word: String {
+        switch self {
+        case .yes: String(localized: "Yes")
+        case .partly: String(localized: "Partly")
+        case .no: String(localized: "No")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .yes: "check"
+        case .partly: "circle-dashed"
+        case .no: "x"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .yes: MobileStyle.positive
+        case .partly: MobileStyle.statusNeedsYou
+        case .no: MobileStyle.muted
         }
     }
 }
@@ -322,6 +380,7 @@ struct UiTableSort: Equatable {
             switch cell {
             case .empty: return nil
             case .number(let value, _), .date(let value): self = .number(value)
+            case .check(let mark, _): self = .number(Double(mark.order))
             case .text(let text), .file(let text), .tag(let text): self = .text(text)
             }
         }
@@ -355,19 +414,11 @@ struct UiTableSort: Equatable {
 
 /// What a Stat shows beside its label. A value in words stands as written and compares with nothing.
 struct UiStatFigure: Equatable {
-    enum Direction: Equatable { case up, down, level }
-
-    struct Change: Equatable {
-        let direction: Direction
-        /// The change as a signed percentage, or what it changed from where that was zero.
-        let text: String
-        let said: String
-    }
-
     let value: String
     /// A unit that stands apart from its number and smaller. A percent sign hugs the number inside `value`.
     let unit: String?
-    let change: Change?
+    /// The change and what it changed from, or only the latter where nothing changed.
+    let change: String?
 
     /// Nil for a Stat without a value, which draws its fallback.
     init?(_ node: UiNode) {
@@ -387,13 +438,10 @@ struct UiStatFigure: Equatable {
             return
         }
         let difference = number - previous
-        let from = UiFormat.withUnit(UiFormat.number(previous), written)
-        // A change from zero has no percentage.
-        let percent = previous == 0 ? nil : Format.percent(abs(difference / previous * 100))
-        change = Change(
-            direction: difference == 0 ? .level : difference > 0 ? .up : .down,
-            text: percent.map { (difference == 0 ? "" : difference > 0 ? "+" : "-") + $0 } ?? from,
-            said: percent.map { String(localized: "\($0) from \(from)") } ?? String(localized: "from \(from)"))
+        let from = UiFormat.number(previous)
+        let by = (difference > 0 ? "+" : "-") + UiFormat.number(abs(difference))
+        change =
+            difference == 0 ? String(localized: "from \(from)") : String(localized: "\(by) from \(from)")
     }
 }
 
@@ -464,6 +512,8 @@ struct UiChartData: Equatable {
     let series: [Series]
     /// What it is drawn as: stacked data with a negative value stands side by side as bars.
     let kind: String
+    /// The value a line is drawn at. Stacked bars start at zero, so a line below it has no place among them.
+    let target: Double?
     /// The range the axis covers, from zero or below it, never empty.
     let min: Double
     let max: Double
@@ -490,13 +540,16 @@ struct UiChartData: Equatable {
             kind == "stacked"
             ? drawn.labels.indices.map { index in drawn.series.reduce(0) { $0 + ($1.values[index] ?? 0) } }
             : drawn.series.flatMap { $0.values.compactMap { $0 } }
-        let low = Swift.min(0, extents.min() ?? 0)
-        let high = Swift.max(0, extents.max() ?? 0)
+        // The range reaches the target, so its line is always in the plot.
+        let target = chart.number("target").flatMap { kind == "stacked" && $0 < 0 ? nil : $0 }
+        let low = Swift.min(0, target ?? 0, extents.min() ?? 0)
+        let high = Swift.max(0, target ?? 0, extents.max() ?? 0)
         guard let domain = Self.range(low, high) else { return nil }
         self.domain = domain
         labels = drawn.labels
         series = drawn.series
         self.kind = kind
+        self.target = target
         min = low
         max = high == low ? low + 1 : high
         truncated = data.count > rows.count

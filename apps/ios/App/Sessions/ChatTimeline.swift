@@ -502,18 +502,18 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                     \.chatWillExpand,
                     ChatWillExpandAction(id: id) { [weak self] expanding, headerOffset in
                         guard let self else { return }
+                        // A turn and a run of calls open rows of their own under theirs.
+                        let opensRows = item.kind == .turnFold || item.kind == .tools
                         let ids = self.source.snapshot().itemIdentifiers
                         let next = ids.firstIndex(of: id).flatMap { index in
                             ids.indices.contains(index + 1) ? ids[index + 1] : nil
                         }
                         self.collection.changeDisclosure(
-                            id: id, followingID: item.kind == .turnFold ? next : nil,
-                            throughEnd: item.kind == .turnFold && next == nil,
+                            id: id, followingID: opensRows ? next : nil, throughEnd: opensRows && next == nil,
                             expanding: expanding, headerOffset: headerOffset,
                             animated: !UIAccessibility.isReduceMotionEnabled)
                     }
                 )
-                .disclosureGroupStyle(ChatDisclosureStyle())
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .fixedSize(horizontal: false, vertical: true)
                 // The collection owns toolbar and keyboard insets; individual messages must scroll through them.
@@ -1238,28 +1238,6 @@ struct ChatExpansionButton<Label: View>: View {
     }
 }
 
-private struct ChatDisclosureStyle: DisclosureGroupStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ChatExpansionButton(expanding: !configuration.isExpanded) {
-                configuration.isExpanded.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    configuration.label
-                    Spacer(minLength: 0)
-                    Image(lucide: configuration.isExpanded ? "chevron-down" : "chevron-right", size: 12)
-                        .foregroundStyle(MobileStyle.muted)
-                }
-                .frame(minHeight: 28).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
-            if configuration.isExpanded { configuration.content }
-        }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-}
-
 struct ChatEntryView: View {
     let entry: ChatTimelineEntry
     let presentation: ChatPresentation
@@ -1272,40 +1250,17 @@ struct ChatEntryView: View {
         Group {
             switch entry.kind {
             case .activity: ChatWorkingRow(entry: entry, presentation: presentation)
-            case .turnFold:
-                if let record = entry.items.first, let turn = record.item.turnItem {
-                    let turnID = turn.turnId ?? turn.id
-                    let expanded = entry.expandable && presentation.expandedTurns.contains(turnID)
-                    // A line and not a button, like the tool lines it hides; the work reads fainter than the time.
-                    let line = HStack(spacing: 8) {
-                        if entry.expandable {
-                            Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
-                        }
-                        Text(ChatPresentation.turnLabel(turn, items: entry.items.map(\.item)))
-                            .layoutPriority(1)
-                        let work = ChatToolPresentation.turnSummary(entry.items.compactMap(\.item.toolItem))
-                        if !work.isEmpty {
-                            Text(ChatToolPresentation.turnLine(work)).foregroundStyle(MobileStyle.faint)
-                        }
-                    }
-                    .font(.footnote).lineLimit(1).foregroundStyle(
-                        turn.state == .error ? MobileStyle.statusError : MobileStyle.muted
-                    )
-                    .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).contentShape(Rectangle())
-                    Group {
-                        if entry.expandable {
-                            ChatExpansionButton(expanding: !expanded) {
-                                presentation.toggleTurn(turnID)
-                            } label: {
-                                line
-                            }.buttonStyle(.plain)
-                                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-                        } else {
-                            line.accessibilityElement(children: .combine)
-                        }
-                    }
-                    .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
+            case .turnFold: ChatTurnFoldRow(entry: entry, presentation: presentation)
+            case .call:
+                if let tool = entry.items.first?.item.toolItem {
+                    ChatToolRow(
+                        item: tool, awaitingApproval: presentation.awaitingApproval.contains(tool.toolUseId),
+                        nested: entry.nested,
+                        fold: ChatCallFold(open: entry.expanded) {
+                            presentation.toggleCall(entry.id, holds: entry.expanded ? entry.holds : nil)
+                        })
                 }
+            case .tools: ChatToolGroupRow(entry: entry, presentation: presentation)
             case .forks:
                 if let turn = entry.items.first {
                     ChatForksRow(forkIDs: presentation.forks[turn.id] ?? [], presentation: presentation)
@@ -1313,19 +1268,17 @@ struct ChatEntryView: View {
             case .turnStart:
                 if let turn = entry.items.first?.item.turnItem {
                     let task = turn.taskToolUseId ?? ""
-                    Button {
-                        presentation.openSubagent(toolUseID: task)
-                    } label: {
-                        Label(
-                            ChatPresentation.agentTurnLabel(turn), lucideIcon: turn.wakeup == true ? "clock" : "bot",
-                            iconSize: 14
-                        )
-                        .lineLimit(1).font(.footnote).foregroundStyle(MobileStyle.muted).frame(minHeight: 28)
-                    }.buttonStyle(.plain).disabled(task.isEmpty)
+                    ChatLine(press: task.isEmpty ? .none : .leads { presentation.openSubagent(toolUseID: task) }) {
+                        Image(lucide: turn.wakeup == true ? "clock" : "bot", size: ChatLineMetrics.icon)
+                    } words: {
+                        Text(ChatPresentation.agentTurnLabel(turn)).lineLimit(1)
+                    } side: {
+                        Text(verbatim: ChatLineWords.clock(turn.createdAt)).monospacedDigit()
+                    }
                 }
             case .selectionSwitch:
                 if let from = entry.switchedFrom, let to = entry.items.first?.item.turnItem?.selection {
-                    ChatSelectionSwitchRule(
+                    ChatSelectionSwitchRow(
                         from: from, to: to, models: presentation.chatModels(), provider: presentation.info?.provider)
                 }
             case .changedFiles:
@@ -1340,11 +1293,11 @@ struct ChatEntryView: View {
 
             case .message:
                 if let item = entry.items.first {
-                    ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
-                }
-            case .liveThought:
-                if let record = entry.items.first, case .thinking(let thought) = record.item {
-                    ChatLiveThoughtRow(item: thought)
+                    if let tool = item.item.toolItem, let thought = entry.thought?.item.thinkingItem {
+                        GeneratedImageRow(item: tool, thought: thought)
+                    } else {
+                        ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
+                    }
                 }
             case .visual:
                 if let visual = entry.visual {
@@ -1358,42 +1311,6 @@ struct ChatEntryView: View {
                 if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
             case .computer:
                 ChatComputerCard(entry: entry, presentation: presentation, client: client, chatID: chatID)
-            case .tools:
-                DisclosureGroup(
-                    isExpanded: Binding(
-                        get: { presentation.expandedGroups.contains(entry.id) },
-                        set: {
-                            if $0 != presentation.expandedGroups.contains(entry.id) {
-                                presentation.toggleGroup(entry.id)
-                            }
-                        }
-                    )
-                ) {
-                    ForEach(entry.items) { item in
-                        ChatObservedRow(record: item, client: client, chatID: chatID, presentation: presentation)
-                    }
-                } label: {
-                    let tools = entry.items.compactMap(\.item.toolItem)
-                    let running = tools.filter { $0.state == .running }.count
-                    let failures = ChatToolPresentation.groupFailures(tools)
-                    HStack(spacing: 8) {
-                        // The call running last wears the live tone, as a running call's own line does.
-                        ChatToolMarkView(mark: ChatToolPresentation.groupMark(tools))
-                            .foregroundStyle(running > 0 ? MobileStyle.accent : MobileStyle.muted)
-                        if running > 0 {
-                            Text("\(tools.count) tool calls").lineLimit(1)
-                            Text("\(running) running").foregroundStyle(MobileStyle.faint).fixedSize()
-                        } else {
-                            Text(ChatToolPresentation.groupLabel(tools).attributed).lineLimit(1)
-                        }
-                        // The failures stand apart in the error tone, so the run's own line keeps its tone.
-                        if let failures {
-                            Text(verbatim: "· \(failures)").foregroundStyle(MobileStyle.statusError).fixedSize()
-                        }
-                    }
-                    .font(.footnote).monospacedDigit()
-                    .foregroundStyle(MobileStyle.muted)
-                }
             }
         }
         .modifier(
@@ -1402,7 +1319,8 @@ struct ChatEntryView: View {
                     client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
                     connected: presentation.connected, blocksReady: presentation.blocksReady,
                     scopeID: uiModels?.scopeID,
-                    referenced: presentation.referenced, output: presentation.projectOutput, home: presentation.home))
+                    referenced: presentation.referenced, output: presentation.projectOutput, home: presentation.home,
+                    commits: presentation.commits))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }
         .frame(maxWidth: entry.visual?.wide == true ? .infinity : MobileMetrics.chatColumn, alignment: .leading)
@@ -1499,7 +1417,8 @@ private struct ChatTimelineRow: View {
 
     /// Only the chat's own reply can hand a command to a terminal, never a sub-agent's text.
     private func replySource(_ reply: ChatAssistantItem) -> ChatReplySource? {
-        record.item.parentToolUseID == nil ? ChatReplySource(itemID: reply.id, streaming: reply.streaming) : nil
+        guard !presentation.isReadBack, record.item.parentToolUseID == nil else { return nil }
+        return ChatReplySource(itemID: reply.id, streaming: reply.streaming)
     }
 
     private var content: some View {
@@ -1529,9 +1448,7 @@ private struct ChatTimelineRow: View {
                 ChatThinkingRow(item: thought)
             case .tool(let tool):
                 if let report = ChatSubagents.handbackReport(record.item) {
-                    Text("Report").font(.caption.weight(.medium)).foregroundStyle(MobileStyle.faint)
-                        .accessibilityAddTraits(.isHeader)
-                    MarkdownMessage(text: report)
+                    ChatReportCard(text: report)
                 } else if let sent = RuimteCommandLook.sent(of: tool) {
                     ChatAgentSentMessage(item: tool, sent: sent)
                 } else if UiGeneratedImage.isGeneration(tool) {
@@ -1539,42 +1456,34 @@ private struct ChatTimelineRow: View {
                 } else if let workflow = tool.workflow {
                     ChatWorkflowRow(item: tool, workflow: workflow, presentation: presentation)
                 } else {
-                    ChatToolRow(
-                        item: tool, awaitingApproval: presentation.awaitingApproval.contains(tool.toolUseId))
+                    ChatToolRow(item: tool)
                 }
             // The timeline draws a sub-agent as an entry of its own and a turn not at all.
             case .subagent, .turn: EmptyView()
             case .approval(let approval):
                 ChatApprovalHistoryLine(approval: approval)
             case .question(let asked):
-                ForEach(Array(asked.questions.enumerated()), id: \.offset) { _, question in
-                    Label(question.question, lucideIcon: "message-circle-question-mark", iconSize: 14).font(
-                        .subheadline)
-                    if asked.state == .answered, let answer = asked.answers?[question.id] {
-                        Text(answer).font(.subheadline)
-                    } else if asked.state == .cancelled {
-                        Text("(not answered)").font(.caption).foregroundStyle(MobileStyle.muted)
-                    } else if asked.state == .dismissed {
-                        Text("(dismissed)").font(.caption).foregroundStyle(MobileStyle.muted)
-                    }
-                }
+                ChatQuestionHistoryLines(asked: asked)
             case .note(let note):
                 if let message = note.message {
-                    ChatSentMessage(message: message, client: client, chatID: chatID)
+                    ChatSentMessage(message: message, at: note.createdAt, client: client, chatID: chatID)
                 } else if note.said == true {
-                    ChatRuimteSaid(text: note.text)
+                    ChatRuimteSaid(text: note.text, at: note.createdAt)
                 } else {
                     ChatNoteRow(item: note, presentation: presentation)
                 }
             case .compaction(let compaction):
-                ChatCompactionRule(
+                ChatCompactionRow(
                     preTokens: compaction.preTokens.map(Double.init), postTokens: compaction.postTokens.map(Double.init)
                 )
             case .secret(let secret):
                 ChatSecretHistoryLine(item: secret)
             case .unknown(let unknown):
-                Label(ChatUnknownItem.words(unknown), lucideIcon: "info", iconSize: 14)
-                    .font(.callout).foregroundStyle(MobileStyle.muted)
+                ChatLine(tone: ChatUnknownItem.waitsForAnswer(unknown) ? .waiting : nil) {
+                    Image(lucide: "info", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(ChatUnknownItem.words(unknown))
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1589,7 +1498,7 @@ enum ChatUnknownItem {
             : String(localized: "Update Ruimte to see this.")
     }
 
-    private static func waitsForAnswer(_ item: ChatItemUnknown) -> Bool {
+    static func waitsForAnswer(_ item: ChatItemUnknown) -> Bool {
         switch item.kind {
         case "approval": item.raw["decision"] == .string("pending")
         case "question": item.raw["state"] == .string("pending")
@@ -1600,79 +1509,121 @@ enum ChatUnknownItem {
 
 /// What became of a secret card, one quiet line in the work log. It names the card and never a value.
 enum ChatSecretRecord {
-    static func symbol(_ outcome: ChatSecretItemOutcome) -> String {
-        switch outcome {
-        case .saved: "checkmark.circle"
-        case .declined: "minus.circle"
-        case .timedOut: "clock"
-        case .cancelled: "xmark.circle"
-        }
-    }
-
     static func words(_ outcome: ChatSecretItemOutcome) -> String {
         switch outcome {
-        case .saved: String(localized: "Saved")
-        case .declined: String(localized: "Declined")
-        case .timedOut: String(localized: "Not answered in time")
-        case .cancelled: String(localized: "No longer needed")
+        case .saved: String(localized: "saved", comment: "What became of a request for a secret, lowercase")
+        case .declined: String(localized: "declined", comment: "What became of a request for a secret, lowercase")
+        case .timedOut:
+            String(localized: "not answered in time", comment: "What became of a request for a secret, lowercase")
+        case .cancelled: String(localized: "no longer needed", comment: "What became of a request, lowercase")
         }
     }
-
-    static func line(_ item: ChatSecretItem) -> String { "\(item.label) · \(words(item.outcome))" }
 }
 
 private struct ChatSecretHistoryLine: View {
     let item: ChatSecretItem
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: ChatSecretRecord.symbol(item.outcome)).font(.caption).foregroundStyle(MobileStyle.faint)
-                .accessibilityHidden(true)
-            Text(ChatSecretRecord.line(item)).foregroundStyle(MobileStyle.muted).lineLimit(1)
+        let declined = item.outcome == .declined
+        ChatLine(tone: declined ? .failed : nil) {
+            Image(lucide: "shield", size: ChatLineMetrics.icon)
+        } words: {
+            Text(item.label).lineLimit(1)
+        } side: {
+            Text(ChatSecretRecord.words(item.outcome))
+                .foregroundStyle(declined ? MobileStyle.statusError : MobileStyle.muted)
         }
-        .font(.caption)
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The report a sub-agent handed back: the result of its conversation, so a card that stands open.
+struct ChatReportCard: View {
+    let text: String
+    @State private var open = true
+
+    var body: some View {
+        ChatLineCard(open: open, press: .folds { open.toggle() }) {
+            Image(lucide: "file-text", size: ChatLineMetrics.icon)
+        } words: {
+            Text("Report").chatLineName().accessibilityAddTraits(.isHeader)
+        } side: {
+        } content: {
+            MarkdownMessage(text: text).padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 12)
+        }
+    }
+}
+
+/// The questions the person was asked and what they answered, a line each; the form itself lived on the composer.
+private struct ChatQuestionHistoryLines: View {
+    let asked: ChatQuestionItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(asked.questions.enumerated()), id: \.offset) { _, question in
+                ChatLine {
+                    Image(lucide: "message-circle-question-mark", size: ChatLineMetrics.icon)
+                } words: {
+                    Text(words(question)).textSelection(.enabled)
+                } side: {
+                    if asked.state == .cancelled {
+                        Text("not answered", comment: "A question of an agent, lowercase")
+                    } else if asked.state == .dismissed {
+                        Text("dismissed", comment: "A question of an agent, lowercase")
+                    }
+                }
+            }
+        }
+    }
+
+    private func words(_ question: ChatQuestionItemQuestionsItem) -> AttributedString {
+        var words = AttributedString(question.question)
+        if asked.state == .answered, let answer = asked.answers?[question.id], !answer.isEmpty {
+            var said = AttributedString("  \(answer)")
+            said.foregroundColor = MobileStyle.text
+            words += said
+        }
+        return words
     }
 }
 
 /// The outcome of a permission request, one quiet line with what the call was about; the request itself lived on the
-/// composer.
+/// composer. Only a refusal has a color.
 private struct ChatApprovalHistoryLine: View {
     let approval: ChatApprovalItem
 
     var body: some View {
         let denied = approval.decision == .deny
-        let summary = ChatToolPresentation.summary(name: approval.toolName, input: approval.input)
-        HStack(spacing: 8) {
-            Image(lucide: denied ? "x" : "check", size: 14)
-                .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.faint)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Self.decisionWord(approval.decision))
-                    .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.faint)
-                Text(approval.toolName).foregroundStyle(MobileStyle.muted)
-                if !summary.isEmpty {
-                    Text(summary).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.faint)
-                        .truncationMode(
-                            ChatToolPresentation.summaryIsPath(name: approval.toolName, input: approval.input)
-                                ? .middle : .tail
-                        )
-                        .layoutPriority(-1)
-                }
+        let allowed = approval.decision == .allow || approval.decision == .allowAlways
+        let summary = ChatLineWords.flat(
+            ChatToolPresentation.line(name: approval.toolName, input: approval.input))
+        ChatLine(tone: denied ? .failed : nil) {
+            Image(lucide: "hand", size: ChatLineMetrics.icon)
+        } words: {
+            if allowed { Text(Self.decisionWord(approval.decision)).lineLimit(1).layoutPriority(1) }
+            // A command or a file says itself what was asked; anything else is named after its tool.
+            if summary.isEmpty || !ChatToolPresentation.known(approval.toolName) {
+                Text(approval.toolName).lineLimit(1).layoutPriority(1)
             }
-            .lineLimit(1)
+            if !summary.isEmpty {
+                Text(summary).chatLineCode()
+                    .truncationMode(
+                        ChatToolPresentation.summaryIsPath(name: approval.toolName, input: approval.input)
+                            ? .middle : .tail)
+            }
+        } side: {
+            if !allowed {
+                Text(Self.decisionWord(approval.decision))
+                    .foregroundStyle(denied ? MobileStyle.statusError : MobileStyle.muted)
+            }
         }
-        .font(.caption)
-        .frame(minHeight: 28)
-        .accessibilityElement(children: .combine)
     }
 
     private static func decisionWord(_ decision: ChatApprovalDecision) -> String {
         switch decision {
         case .allow: String(localized: "Allowed")
         case .allowAlways: String(localized: "Always allowed")
-        case .deny: String(localized: "Denied")
-        case .cancelled: String(localized: "No longer needed")
+        case .deny: String(localized: "denied", comment: "What became of a permission request, lowercase")
+        case .cancelled: String(localized: "no longer needed", comment: "What became of a request, lowercase")
         case .pending: decision.rawValue
         }
     }

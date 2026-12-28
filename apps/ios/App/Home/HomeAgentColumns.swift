@@ -222,7 +222,7 @@ struct HomeCardView: View {
             .modifier(HomeFoldAccessibility(folded: folded))
             if !folded {
                 Rectangle().fill(MobileStyle.separator).frame(height: 1)
-                block.padding(14)
+                block
             }
         }
         .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
@@ -286,7 +286,7 @@ struct HomeCardView: View {
     private var block: some View {
         let block = store.block(for: card)
         let shown = Shown(card: card, choice: store.choice(on: card))
-        return UiBlockView(model: block.model, localKey: "home/\(store.machineID)/\(card.id)", banded: false)
+        return UiBlockView(model: block.model, localKey: "home/\(store.machineID)/\(card.id)", framed: false)
             .environment(
                 \.uiHost,
                 UiHost(projectID: projectID, nodesAnywhere: true, connected: store.ready) { destination in

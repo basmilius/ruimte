@@ -1,8 +1,34 @@
 import RuimtePulsar
 import RuimteShared
+import SwiftUI
 import XCTest
 
 @testable import Ruimte
+
+final class ChatLineTests: XCTestCase {
+    @MainActor func testWhatALineAddsLeavesItWhereOnlyASliverWouldFit() async {
+        final class Widths { var words: CGFloat = -1 }
+        let shown = { (room: CGFloat) async -> CGFloat in
+            let widths = Widths()
+            let host = UIHostingController(
+                rootView: Text(verbatim: "bun run check --filter client").chatLineAside()
+                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { widths.words = $0 }
+                    .frame(width: room, alignment: .leading))
+            let window = UIWindow.showing(host, size: CGSize(width: 400, height: 100))
+            defer { window.close() }
+            await displayFrames(3)
+            return widths.words
+        }
+        let sliver = await shown(20)
+        XCTAssertEqual(sliver, 0)
+        let cut = await shown(90)
+        XCTAssertGreaterThan(cut, 44)
+        XCTAssertLessThanOrEqual(cut, 90)
+        let whole = await shown(390)
+        XCTAssertGreaterThan(whole, 90)
+        XCTAssertLessThan(whole, 390)
+    }
+}
 
 final class ChatThoughtTests: XCTestCase {
     func testFlattenDropsTheMarksAndFoldsEveryLineIntoOne() {
@@ -10,23 +36,6 @@ final class ChatThoughtTests: XCTestCase {
             ChatThought.flatten("The test in `chat.test.ts` fails.\n\nIt **races** the [outbox](https://bas.dev)."),
             "The test in chat.test.ts fails. It races the outbox.")
         XCTAssertEqual(ChatThought.flatten("## Plan\n- read it\n* fix it\n1. test it"), "Plan read it fix it test it")
-    }
-
-    func testPreviewIsTheHeadingAThoughtOpensWith() {
-        XCTAssertEqual(
-            ChatThought.preview("**Checking the failing test**\n\nThe test fails because the entry is written first."),
-            "Checking the failing test")
-        XCTAssertEqual(
-            ChatThought.preview("\n\n  **Reading the outbox**  \nIt holds two entries."), "Reading the outbox")
-    }
-
-    func testPreviewIsTheWholeThoughtFlattenedWithoutAHeading() {
-        XCTAssertEqual(
-            ChatThought.preview("The entry is written first.\n\n**Then** the task settles."),
-            "The entry is written first. Then the task settles.")
-        XCTAssertEqual(ChatThought.preview("**Note** that the outbox runs first."), "Note that the outbox runs first.")
-        XCTAssertEqual(ChatThought.preview(""), "")
-        XCTAssertEqual(ChatThought.preview("  \n "), "")
     }
 
     func testLineIsTheLastHeadingTheModelIsOn() {
@@ -50,7 +59,7 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(ChatThought.line(""), "")
     }
 
-    @MainActor func testARunningTurnKeepsItsThoughtAboveTheToolGroupWithoutRepeatingIt() {
+    @MainActor func testAThoughtTitlesTheRunItLedToUnderTheHeaderOfARunningTurn() {
         let presentation = ChatPresentation()
         let info = ChatWire.info(["activeTurnId": .string("turn")]).chatInfo
         presentation.replace(
@@ -61,7 +70,8 @@ final class ChatThoughtTests: XCTestCase {
                 item("live", "tool").setting("state", .string("running")),
             ].map { $0.setting("turnId", .string("turn")).chatItem }, info: info)
         XCTAssertEqual(
-            presentation.entries.map(\.id), ["thought", "tools-read", "working-turn"])
+            presentation.entries.map(\.id), ["working-turn", "group-read"])
+        XCTAssertEqual(presentation.entries.last?.thought?.id, "thought")
     }
 
     @MainActor func testARunningWorkflowStaysInSightAfterItsTurnEnded() {
@@ -100,7 +110,7 @@ final class ChatThoughtTests: XCTestCase {
                 item("answer", "assistant").setting("text", .string("Done.")),
             ].map { $0.setting("turnId", .string("turn")).chatItem }, info: nil)
         presentation.toggleTurn("turn")
-        XCTAssertEqual(presentation.entries.map(\.kind), [.message, .turnFold, .tools, .message])
+        XCTAssertEqual(presentation.entries.map(\.kind), [.message, .turnFold, .call, .message])
         XCTAssertEqual(presentation.entries.map(\.isWorkLine), [false, true, true, false])
     }
 
@@ -132,7 +142,7 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.rhythm), [.question, .block])
     }
 
-    @MainActor func testAMessageThatJoinedATurnStaysInSightOnceTheTurnSettled() {
+    @MainActor func testAMessageThatJoinedATurnFoldsWithItOnceTheTurnSettled() {
         let presentation = ChatPresentation()
         presentation.replace(
             [
@@ -144,10 +154,10 @@ final class ChatThoughtTests: XCTestCase {
                     .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")])),
                 item("answer", "assistant").setting("text", .string("Done.")),
             ].map { $0.setting("turnId", .string("turn")).chatItem }, info: nil)
-        XCTAssertEqual(presentation.entries.map(\.id), ["ask", "before", "message", "answer"])
+        XCTAssertEqual(presentation.entries.map(\.id), ["ask", "fold-turn", "answer"])
     }
 
-    @MainActor func testThoughtsAreBlocksQuestionsAndNotesWorkLinesAndMessagesSaidToTheChat() {
+    @MainActor func testThoughtsQuestionsAndNotesAreWorkLinesAndMessagesOfOthersOpen() {
         let presentation = ChatPresentation()
         presentation.replace(
             [
@@ -160,7 +170,7 @@ final class ChatThoughtTests: XCTestCase {
                     .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")])),
                 item("said", "note").setting("said", .bool(true)).setting("text", .string("Ruimte: Read this.")),
             ].map(\.chatItem), info: nil)
-        XCTAssertEqual(presentation.entries.map(\.rhythm), [.question, .block, .work, .work, .question, .question])
+        XCTAssertEqual(presentation.entries.map(\.rhythm), [.question, .work, .work, .work, .question, .question])
     }
 
     @MainActor func testASelectionSwitchAndAMessageTheAgentSentHaveNoTimeOfTheirOwn() {
@@ -254,7 +264,7 @@ final class ChatWorkflowLayoutTests: XCTestCase {
         XCTAssertEqual(phases[0].settled, 2)
         XCTAssertEqual(
             String(ChatWorkflowRow.countsText(ChatWorkflowLayout.counts(phases)).characters),
-            "4 agents · 1 working · 2 done")
+            "4 agents")
     }
 
     func testTheDescriptionReadsOutOfTheMetaLiteralQuotesAndEscapesIncluded() {
@@ -300,37 +310,15 @@ final class ChatTaskRowTests: XCTestCase {
         XCTAssertEqual(ChatSubagents.taskRowState(task("done"), task: nil, childWaiting: false), .done)
     }
 
-    /// A child that waits on the person must not look like one at work: its row names the wait and opens the question.
-    func testTheChipsMenuNamesTheChildThatWaitsOnThePerson() {
-        XCTAssertTrue(ChatSubagents.asksPerson(task(), task: nil, waiting: true))
-        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: true, time: nil), "Waiting for you")
-        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: nil, waiting: false))
-        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: false, time: nil), "Running")
-        let paused = TaskWire.task(paused: .object(["kind": .string("usage")]))
-        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: paused, waiting: false))
-        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: paused, waiting: false, time: nil), "Paused")
-        XCTAssertEqual(ChatSubagents.menuDetail(task("done"), task: nil, waiting: false, time: "2m"), "Done · 2m")
-        XCTAssertFalse(ChatSubagents.asksPerson(task(extra: ["childId": .null]), task: nil, waiting: true))
-    }
-
-    func testTheStateLineSaysUntilWhenAPausedTaskWaits() {
+    func testAPausedTaskSaysUntilWhenItWaits() {
         let locale = FormatLocale(
             region: Locale(identifier: "en_US"), language: Locale(identifier: "en"),
             timeZone: TimeZone(identifier: "UTC")!)
         let now = Date(timeIntervalSince1970: 2 * 86_400 + 12 * 3600)
         let until = (now.timeIntervalSince1970 + 3600) * 1000
         let paused = TaskWire.task(paused: .object(["kind": .string("usage"), "until": .number(until)]))
-        XCTAssertEqual(
-            ChatSubagents.taskStateText(.paused, task: paused, now: now, locale: locale), "Paused until 01:00 PM")
-        XCTAssertEqual(ChatSubagents.taskStateText(.paused, task: nil, now: now, locale: locale), "Paused")
-        XCTAssertEqual(ChatSubagents.taskStateText(.waiting, task: nil, now: now, locale: locale), "Waiting for you")
-        XCTAssertEqual(ChatSubagents.taskStateText(.cancelled, task: nil, now: now, locale: locale), "Canceled")
-    }
-
-    func testTheTitleNamesTheModelBeforeTheTask() {
-        XCTAssertEqual(ChatSubagents.taskTitle(task(), model: "Opus 5.5"), "Opus 5.5: Fix the outbox")
-        XCTAssertEqual(ChatSubagents.taskTitle(task(), model: nil), "Fix the outbox")
-        XCTAssertEqual(ChatSubagents.taskTitle(task(extra: ["description": .string("")]), model: nil), "Task")
+        XCTAssertEqual(ChatSubagents.pausedWords(paused, now: now, locale: locale), "paused until 01:00 PM")
+        XCTAssertEqual(ChatSubagents.pausedWords(nil, now: now, locale: locale), "paused")
     }
 
     func testASettledTaskSaysHowLongItTookFromItsOwnRecord() {
@@ -343,9 +331,8 @@ final class ChatTaskRowTests: XCTestCase {
     }
 
     func testASettledSubAgentSaysHowItEndedAndHowLongItTook() {
-        XCTAssertEqual(ChatSubagents.outcome(task("done", finished: 6000)), "done in 5s")
-        XCTAssertEqual(ChatSubagents.outcome(task("failed", finished: 3000)), "failed in 2s")
-        XCTAssertEqual(ChatSubagents.outcome(task("done")), "Done")
-        XCTAssertNil(ChatSubagents.outcome(task()))
+        XCTAssertEqual(ChatSubagents.outcome(task("done", finished: 6000)), "5s")
+        XCTAssertEqual(ChatSubagents.outcome(task("failed", finished: 3000)), "failed after 2s")
+        XCTAssertEqual(ChatSubagents.outcome(task("done")), "done")
     }
 }

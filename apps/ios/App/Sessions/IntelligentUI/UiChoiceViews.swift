@@ -4,8 +4,7 @@ import RuimteTransport
 import SwiftUI
 import UIKit
 
-/// Buttons side by side, wrapping where the row runs out, the primary one first and in the accent. In a block
-/// wide enough for two columns a choice takes at most half the row, so two long ones end on one edge.
+/// The foot of a card: a line per choice, the primary one first.
 struct UiChoicesView: View {
     let node: UiNode
     let context: UiRenderContext
@@ -13,12 +12,9 @@ struct UiChoicesView: View {
     var body: some View {
         let choices = node.children.filter { !$0.isText }
         let ordered = choices.filter { $0.bool("primary") == true } + choices.filter { $0.bool("primary") != true }
-        UiFlowLayout(spacing: 8, halvesFrom: UiBlockWidth.two) {
-            ForEach(ordered) { choice in UiNodeView(node: choice, parent: node.type, context: context) }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(String(localized: "Choices"))
+        UiRows(nodes: ordered) { choice in UiNodeView(node: choice, parent: node.type, context: context) }
+            .background(UiTileStyle.tile)
+            .accessibilityLabel(String(localized: "Choices"))
     }
 }
 
@@ -29,13 +25,12 @@ struct UiChoiceView: View {
     let node: UiNode
     let context: UiRenderContext
     @State private var slow = false
-    @Environment(\.uiInSection) private var inSection
 
     var body: some View {
         // A choice the host would refuse draws as its text and offers nothing to press; while the reply streams it
         // waits as a closed row, since its label may still come.
         if !context.streaming && node.choiceLabel == nil {
-            UiFallbackPart(fallback: node.fallback, problem: .failed)
+            UiFallbackPart(fallback: node.fallback, problem: .failed).uiPartPadding()
         } else {
             choice
         }
@@ -62,15 +57,15 @@ struct UiChoiceView: View {
             : reading
                 ? String(localized: "Reading live data")
                 : model.answer == nil && !model.sending && unavailable ? String(localized: "Not available") : nil
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Button {
                 choose()
             } label: {
-                row(label: label, detail: detail, chosen: chosen, failed: failed, reading: reading)
+                row(label: label, detail: detail, chosen: chosen, reading: reading, closed: closed)
             }
             .buttonStyle(UiChoiceStyle(open: !closed && !reading))
             .disabled(closed || reading)
-            .opacity(waiting ? 0.6 : closed && !chosen ? 0.5 : 1)
+            .opacity(closed && !chosen ? 0.6 : 1)
             .accessibilityLabel(label)
             .accessibilityHint(reason ?? detail ?? "")
             .accessibilityValue(chosen ? stateWord : "")
@@ -92,7 +87,7 @@ struct UiChoiceView: View {
                 Text(verbatim: UiReason.choice(model.choiceFailure)).font(.caption)
                     .foregroundStyle(MobileStyle.statusError)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, UiCardMetrics.padding).padding(.bottom, 8)
             }
         }
         .animation(.easeOut(duration: 0.15), value: waiting)
@@ -112,47 +107,32 @@ struct UiChoiceView: View {
         context.model.answerState == "queued" ? String(localized: "Queued") : String(localized: "Sent")
     }
 
-    private func row(label: String, detail: String?, chosen: Bool, failed: Bool, reading: Bool) -> some View {
-        let strong = node.bool("primary") == true
-        let ink = strong ? MobileStyle.onAccent : MobileStyle.text
-        return HStack(spacing: 10) {
+    private func row(label: String, detail: String?, chosen: Bool, reading: Bool, closed: Bool) -> some View {
+        HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(label).font(.subheadline.weight(strong ? .semibold : .medium)).foregroundStyle(ink)
-                if let detail {
-                    Text(detail).font(.caption).lineLimit(2)
-                        .foregroundStyle(strong ? MobileStyle.onAccent.opacity(0.8) : MobileStyle.muted)
-                }
+                Text(label).fontWeight(.medium).foregroundStyle(MobileStyle.text)
+                if let detail { Text(detail).font(.caption).lineLimit(2).foregroundStyle(MobileStyle.muted) }
             }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if chosen {
-                HStack(spacing: 4) {
-                    if slow && context.model.sending {
-                        Spinner(size: 12)
-                    } else {
-                        Image(lucide: "check", size: 12)
-                    }
+                HStack(spacing: 6) {
+                    if slow && context.model.sending { Spinner(size: 12) }
                     Text(stateWord)
                 }
-                .font(.caption).foregroundStyle(strong ? MobileStyle.onAccent : MobileStyle.accent)
-                .accessibilityHidden(true)
+                .font(.caption).foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
             } else if reading {
-                Spinner(size: 12).foregroundStyle(ink).accessibilityHidden(true)
+                Spinner(size: 12).foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
+            } else {
+                Image(lucide: "arrow-right", size: 14)
+                    .foregroundStyle(node.bool("primary") == true && !closed ? MobileStyle.accent : MobileStyle.faint)
+                    .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .font(.footnote)
+        .padding(.horizontal, UiCardMetrics.padding).padding(.vertical, 8)
         .frame(minHeight: 44)
-        .background(
-            strong ? MobileStyle.accent : inSection ? UiTileStyle.inset : UiTileStyle.tile,
-            in: RoundedRectangle(cornerRadius: UiTileStyle.radius)
-        )
-        .overlay {
-            if chosen {
-                RoundedRectangle(cornerRadius: UiTileStyle.radius + 4).strokeBorder(MobileStyle.accent, lineWidth: 2)
-                    .padding(-4)
-            } else if failed {
-                RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.statusError, lineWidth: 2)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
+        .contentShape(Rectangle())
     }
 
     private func choose() {
@@ -165,12 +145,10 @@ struct UiChoiceView: View {
 
 private struct UiChoiceStyle: ButtonStyle {
     let open: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .brightness(open && configuration.isPressed ? -0.03 : 0)
-            .scaleEffect(open && configuration.isPressed && !reduceMotion ? 0.99 : 1)
+            .background(open && configuration.isPressed ? MobileStyle.active : .clear)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
