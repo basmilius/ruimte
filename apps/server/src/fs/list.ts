@@ -29,6 +29,8 @@ interface ListOptions {
     hidden?: boolean;
     /* The machine's own state, which a deeper level never descends into. */
     policy?: MachineHomePolicy;
+    /* The most entries one listing holds, over all its levels. */
+    limit?: number;
 }
 
 function kindOf(dirent: { isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }): FsEntryKind {
@@ -111,6 +113,7 @@ export async function listDirectory(path: string, options: ListOptions = {}): Pr
     const depth = options.depth ?? 1;
     const includeHidden = options.hidden ?? false;
     const policy = options.policy ?? NO_MACHINE_HOME;
+    const limit = options.limit ?? FS_LIST_MAX_ENTRIES;
     const stats = await stat(root).catch((error: unknown) => {
         throw listFailure(error);
     });
@@ -130,7 +133,7 @@ export async function listDirectory(path: string, options: ListOptions = {}): Pr
             const repository = await repositoryRootOf(dir, repositories);
             let read: FsEntry[];
             try {
-                const listed = await readEntries(dir, includeHidden, repository !== null, FS_LIST_MAX_ENTRIES - total);
+                const listed = await readEntries(dir, includeHidden, repository !== null, limit - total);
                 read = listed.entries;
                 truncated = listed.truncated;
             } catch (error) {
