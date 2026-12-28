@@ -364,13 +364,12 @@ describe('the Home chat', () => {
 });
 
 describe('the tools', () => {
-    test('are there for the Home chat and a routine run in Chats, and for no other chat', async () => {
+    test('are listed for the Home chat and a routine run in Chats, and for no other chat', async () => {
         const chat = await start();
         await mac.watch(MAC);
 
         expect(await homeTools(chat.chatId)).toEqual(['home_read', 'home_write', 'home_card']);
         expect(await homeTools('lexer')).toEqual([]);
-        expect((await machine.tool('lexer', 'home_read'))[0]).toStartWith('refused\tnot-home');
 
         const run = async (projectId: string): Promise<string> => {
             const { revs } = resultOf(await mac.ask<{ revs: Record<string, number> }>('routine.list', { projectId }));
@@ -405,6 +404,62 @@ describe('the tools', () => {
         await machine.tool(inChats, 'home_write', { devices: ['desktop'], heading: 'Good morning', cards: [card('builds', 'All builds pass')] });
 
         expect((await mac.watch(MAC)).document.heading).toEqual({ title: 'Good morning', from: 'Morning page', routine: true, at: machine.clock.now() });
+    });
+
+    test('are there on request for any other agent of this machine, which names the devices', async () => {
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+
+        const run = (name: string, input: unknown) => machine.tool('lexer', 'tool_run', { id: name, input: JSON.stringify(input) });
+        const offered = (await machine.tool('lexer', 'tool_list')).map((line) => line.split('\t')[1]);
+
+        expect(offered).toEqual(expect.arrayContaining(['home_read', 'home_write', 'home_card']));
+        expect((await machine.tool('lexer', 'guide', { topic: 'home' })).join('\n')).toContain('`tool_run`');
+        expect((await run('home_card', { card: card('lexer', 'The lexer is done') }))[0]).toStartWith('refused\tdevice-required');
+        expect((await run('home_card', { devices: ['desktop', 'iphone'], card: { id: 'lexer' } }))[0]).toStartWith('refused\tbad-');
+
+        await run('home_card', { devices: ['desktop', 'iphone'], card: card('lexer', 'The lexer is done') });
+
+        expect(titles(mac.heard.at(-1))).toEqual(['The lexer is done']);
+        expect(titles(phone.heard.at(-1))).toEqual(['The lexer is done']);
+        expect(JSON.stringify(mac.heard.at(-1))).not.toContain('writtenFrom');
+    });
+
+    test('hide what other projects wrote from an agent that may not reach them, and still let it keep those cards', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: 'The cart is broken', cards: [card('cart', 'Fix the cart today')] });
+
+        const read = async () => (await machine.tool('lexer', 'tool_run', { id: 'home_read', input: '{"device":"mac-1"}' })).join('\n');
+        const write = (input: unknown) => machine.tool('lexer', 'tool_run', { id: 'home_write', input: JSON.stringify(input) });
+
+        await write({ devices: ['mac-1'], cards: [{ id: 'cart' }, card('lexer', 'The lexer is done')] });
+
+        expect(titles(mac.heard.at(-1))).toEqual(['Fix the cart today', 'The lexer is done']);
+        expect(mac.heard.at(-1)?.document.heading?.title).toBe('The cart is broken');
+
+        const hidden = await read();
+
+        expect(hidden).toContain('The lexer is done');
+        expect(hidden).toContain(machine.projects.parser);
+        expect(hidden).not.toContain('The cart is broken');
+        expect(hidden).not.toContain('Fix the cart today');
+
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        expect(await read()).toContain('Fix the cart today');
+    });
+
+    test('are not there for an agent another machine started', async () => {
+        await mac.watch(MAC);
+        const fromPeer = spyOn(machine.daemon.bundles.agents.untrusted, 'fromPeer').mockReturnValue(true);
+
+        try {
+            expect((await machine.tool('lexer', 'tool_list')).join('\n')).not.toContain('home_');
+            expect((await machine.tool('lexer', 'home_read'))[0]).toStartWith('refused\tnot-home');
+        } finally {
+            fromPeer.mockRestore();
+        }
     });
 
     test('come with a routine the Home chat proposes in Chats, which waits for the person', async () => {

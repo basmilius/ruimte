@@ -14,6 +14,7 @@ test('a write goes to the device it was asked from, also when another one speaks
         store,
         home: { write: (pages) => store.write(pages) },
         roleOf: () => 'chat',
+        visitor: () => null,
         promptDevice: () => asking,
         routineTitle: () => null,
         openProjects: () => projects.promise,

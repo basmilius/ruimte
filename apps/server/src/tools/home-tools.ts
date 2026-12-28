@@ -1,10 +1,12 @@
 import { ToolRefusal, field } from '@adecore/agents/context';
 import { HOME_MAX_CARDS } from '@ruimte/contracts';
 import { z } from 'zod';
+import { homeNote } from '../context/context-note.ts';
+import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
 import type { HomeAgent, HomeCardInput, HomeWritten } from '../home/home-agent.ts';
 import type { StoredCard } from '../home/home-store.ts';
 import { jsonLines } from './action-tool.ts';
-import { defineTool, defineToolkit, REVISION_INPUT, type ToolCall } from './tool.ts';
+import { defineTool, defineToolkit, REVISION_INPUT, type Tool, type ToolCall } from './tool.ts';
 
 // The verb of the other Ruimte UI tool, since a client draws only the verbs it knows.
 const COUNTER = 'ui';
@@ -40,8 +42,8 @@ const DEVICES_INPUT = z
 function homeOf(call: ToolCall): HomeAgent {
     const home = call.host.home;
 
-    if (home === undefined || home.roleOf(call.caller) === null) {
-        throw new ToolRefusal('not-home', 'Only the Home chat and a routine in Chats work on Home');
+    if (home === undefined || call.external !== undefined) {
+        throw new ToolRefusal('not-home', 'Only an agent on this machine works on Home');
     }
 
     return home;
@@ -121,4 +123,13 @@ const homeCard = defineTool('home', {
     }
 });
 
-export const homeToolkit = defineToolkit('home', [homeRead, homeWrite, homeCard]);
+export const homeToolkit = defineToolkit(
+    'home',
+    [homeRead, homeWrite, homeCard],
+    [{ name: 'home', lines: (host) => [homeNote('visitor', host.reach?.enabled() === true, RUIMTE_UI_FENCE)] }]
+);
+
+/* The tools of Home for an agent whose session does not list them, so only one that is asked about Home pays for their schemas. */
+export function homeToolsOnRequest({ caller, external, host }: Pick<ToolCall, 'caller' | 'external' | 'host'>): readonly Tool[] {
+    return external === undefined && host.home?.visits(caller) === true ? homeToolkit.tools : [];
+}

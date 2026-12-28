@@ -100,6 +100,15 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         store,
         home,
         roleOf: (chatId) => chats.roleOf(chatId),
+        visitor: (chatId) => {
+            const place = project.locate(chatId);
+
+            if (place === null || agents.untrusted.fromPeer(chatId)) {
+                return null;
+            }
+
+            return { projectId: place.folder === project.scratchFolder ? null : place.projectId };
+        },
         // One the person removed since has no page to write.
         promptDevice: () => store.device(prompts.current ?? '')?.id ?? null,
         routineTitle: (chatId) => project.hiddenAgents.get(chatId)?.node.title ?? null,

@@ -16,6 +16,8 @@ const StoredCardSchema = z.looseObject({
     icon: z.string().optional(),
     tone: z.string().optional(),
     projectId: z.string().optional(),
+    /* The project of the agent that wrote it, for one that works in a project. */
+    writtenFrom: z.string().optional(),
     ui: z.string()
 });
 export type StoredCard = z.infer<typeof StoredCardSchema>;

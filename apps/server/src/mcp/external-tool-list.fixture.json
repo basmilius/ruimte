@@ -151,6 +151,7 @@
                     "enum": [
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",
@@ -909,6 +910,7 @@
                     "enum": [
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",
@@ -4212,6 +4214,7 @@
                     "enum": [
                         "diagram",
                         "drawing",
+                        "home",
                         "layout",
                         "models",
                         "nodes",

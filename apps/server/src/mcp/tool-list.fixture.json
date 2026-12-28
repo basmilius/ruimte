@@ -1897,7 +1897,8 @@
                             "schedule",
                             "roles",
                             "models",
-                            "plan"
+                            "plan",
+                            "home"
                         ]
                     }
                 },
@@ -3828,7 +3829,7 @@
         },
         {
             "name": "tool_list",
-            "description": "Lists the tools extensions on this machine offer.",
+            "description": "Lists more tools, such as those of extensions.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}
@@ -3840,7 +3841,7 @@
         },
         {
             "name": "tool_run",
-            "description": "Runs a tool an extension offers.",
+            "description": "Runs a tool from tool_list.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

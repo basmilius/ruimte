@@ -33,10 +33,17 @@ export interface HomeWritten {
     warnings: string[];
 }
 
+/* An agent the person asked for something on Home elsewhere; `projectId` is null for one in Chats, which is no project. */
+export interface HomeVisitor {
+    projectId: string | null;
+}
+
 interface HomeAgentDeps {
     store: HomeStore;
     home: Pick<Home, 'write'>;
     roleOf(chatId: string): HomeRole | null;
+    /* Null for an agent that has no business here, such as one another machine started. */
+    visitor(chatId: string): HomeVisitor | null;
     /* The device the running prompt of the Home chat came from. */
     promptDevice(): string | null;
     /* The title of the routine a chat is a run of. */
@@ -66,15 +73,26 @@ export class HomeAgent {
         return this.deps.roleOf(chatId);
     }
 
-    /* Every device, and the page of the one named or asked from; no page for a routine that names none. */
+    /* Whether an agent gets the tools through `tool_list`, since its session does not list them. */
+    visits(chatId: string): boolean {
+        return this.deps.roleOf(chatId) === null && this.deps.visitor(chatId) !== null;
+    }
+
+    /*
+     * Every device, and the page of the one named or asked from; no page for a caller that has neither. A page may
+     * tell about any project, so while agents may not reach those, an agent of one reads only the cards written there.
+     */
     read(caller: string, wanted: string | undefined) {
-        this.admit(caller);
+        const { visitor } = this.admit(caller);
         const { store } = this.deps;
+        const all = visitor === null || this.deps.reachable();
+        const readable = ({ writtenFrom }: StoredCard): boolean => all || (writtenFrom !== undefined && writtenFrom === visitor.projectId);
         const here = this.promptDevice(caller);
         const device = wanted === undefined ? store.device(here ?? '') : this.named([wanted])[0]!;
 
         return {
             revision: store.revision,
+            ...(visitor === null || visitor.projectId === null ? {} : { ownProject: visitor.projectId }),
             devices: store.devices.map(({ id, name, kind, page }) => ({
                 id,
                 name,
@@ -88,17 +106,22 @@ export class HomeAgent {
                     ? null
                     : {
                           device: device.id,
-                          heading: device.page.heading?.title ?? null,
-                          cards: device.page.cards.map(({ projectId, ui, ...card }) => ({
-                              ...card,
-                              ...(projectId === undefined ? {} : { project: projectId }),
-                              ui
-                          }))
+                          heading: all ? (device.page.heading?.title ?? null) : null,
+                          cards: device.page.cards.map((stored) => {
+                              const { projectId, writtenFrom: _writtenFrom, ui, ...card } = stored;
+
+                              return readable(stored)
+                                  ? { ...card, ...(projectId === undefined ? {} : { project: projectId }), ui }
+                                  : { id: card.id, column: card.column, ...(card.wide === undefined ? {} : { wide: card.wide }), hidden: true };
+                          }),
+                          ...(all ? {} : { note: 'The heading and the cards marked hidden were not written from your project, so you cannot read them' })
                       }
         };
     }
 
-    async write(caller: string, { devices, revision, heading, cards }: HomePageInput): Promise<HomeWritten> {
+    async write(caller: string, { devices, revision, heading, cards: given }: HomePageInput): Promise<HomeWritten> {
+        const cards = given.map((card) => (isWhole(card) ? this.signed(caller, card) : card));
+
         return await this.change(caller, devices, revision, cards.filter(isWhole), (device, newHeading) => {
             const standing = new Map(device.page.cards.map((card) => [card.id, card]));
             const ids = new Set<string>();
@@ -126,7 +149,9 @@ export class HomeAgent {
         });
     }
 
-    async put(caller: string, { devices, revision, card, before, remove }: HomeCardChange): Promise<HomeWritten> {
+    async put(caller: string, { devices, revision, card: given, before, remove }: HomeCardChange): Promise<HomeWritten> {
+        const card = given === undefined ? undefined : this.signed(caller, given);
+
         return await this.change(caller, devices, revision, card === undefined ? [] : [card], (device) => {
             const { heading, cards } = device.page;
 
@@ -146,14 +171,21 @@ export class HomeAgent {
         });
     }
 
-    private admit(caller: string): HomeRole {
+    private admit(caller: string): { role: HomeRole | null; visitor: HomeVisitor | null } {
         const role = this.deps.roleOf(caller);
+        const visitor = role === null ? this.deps.visitor(caller) : null;
 
-        if (role === null) {
-            throw new ToolRefusal('not-home', 'Only the Home chat and a routine in Chats work on Home');
+        if (role === null && visitor === null) {
+            throw new ToolRefusal('not-home', 'You do not work for the person of this machine, so its Home is not yours to read or write');
         }
 
-        return role;
+        return { role, visitor };
+    }
+
+    private signed(caller: string, card: StoredCard): StoredCard {
+        const projectId = this.admit(caller).visitor?.projectId ?? null;
+
+        return projectId === null ? card : { ...card, writtenFrom: projectId };
     }
 
     private promptDevice(caller: string): string | null {
@@ -173,7 +205,7 @@ export class HomeAgent {
         next: (device: StoredDevice, heading: (title: string) => StoredHeading) => PageContent
     ): Promise<HomeWritten> {
         const { store, home } = this.deps;
-        const role = this.admit(caller);
+        const { role } = this.admit(caller);
         const from = role === 'routine' ? this.deps.routineTitle(caller) : null;
         const here = this.promptDevice(caller);
         const open = await this.deps.openProjects();

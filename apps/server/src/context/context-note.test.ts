@@ -107,8 +107,8 @@ describe('toolsNote', () => {
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2850);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2975);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2925);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(3050);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {
@@ -144,13 +144,14 @@ describe('toolsNote', () => {
         expect(chatPrompt({ sources: [], depth: 0, computer: true })).toContain('`computer_*`');
     });
 
-    test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat nothing of it', () => {
+    test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat only where to read it', () => {
         const chat = { sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
         const blocks = 'Components by group';
         const home = chatPrompt({ ...chat, home: 'chat' });
 
         expect(chatPrompt(chat)).not.toContain('home_');
-        expect(home).toStartWith(chatPrompt(chat));
+        expect(chatPrompt(chat)).toContain('`guide` topic `home`');
+        expect(home).not.toContain('`guide` topic `home`');
         expect(home.split(blocks)).toHaveLength(2);
         expect(home).toContain('Agents may reach all open projects');
         expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');

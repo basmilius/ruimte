@@ -152,6 +152,9 @@ export const PUBLISHED_INLINE_NOTE =
 const ROUTINE_NOTE =
     "Recurring or later work the person wants from this project goes in `routine_new`, never your CLI's own scheduler; the person approves it before it runs. A short wait inside your task stays your own.";
 
+/* The tools of Home are in no other session's list, so without it a model asked for a card there finds nothing. */
+const HOME_NOTE = 'For Home, the page the person opens Ruimte on, read `guide` topic `home` once they ask.';
+
 // The tool rather than the projects themselves, since which projects are open changes during a session.
 const REACH_NOTE =
     "You may work in the other open projects (`project_list`, then `project`) for what the person asks of them, and search your own project's other chats (`context_list` with `find`).";
@@ -169,6 +172,7 @@ export function toolsNote({
     databases = false,
     reach = false,
     designs = true,
+    onHome = false,
     uiFence
 }: {
     depth: number;
@@ -183,6 +187,9 @@ export function toolsNote({
     /* Whether design work goes to another agent; false in a chat of a design, which does it itself. */
     designs?: boolean;
 
+    /* Whether the agent works on Home already, and hears about it in full. */
+    onHome?: boolean;
+
     /* The fence the chat core compiles UI blocks under; a chat with visuals is told about blocks, so it needs it. */
     uiFence?: string;
 }): string {
@@ -196,6 +203,7 @@ export function toolsNote({
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
         ROUTINE_NOTE,
+        ...(onHome ? [] : [HOME_NOTE]),
         BACKGROUND_WATCH_NOTE,
         ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
@@ -357,20 +365,28 @@ export function designTaskNote(path: string): string {
     ].join(' ');
 }
 
-/* Who hears about Home: the chat a person asks from there, or the run of a routine in Chats, which nobody sits beside. */
+/* Who hears about Home as its session starts: the chat a person asks from there, or the run of a routine in Chats, which nobody sits beside. */
 export type HomeNoteRole = 'chat' | 'routine';
 
-/* What an agent that writes Home hears. `catalogFence` is set for one that was not told about UI blocks already. */
-function homeNote(role: HomeNoteRole, reach: boolean, catalogFence: string | undefined): string {
+const HOME_ROLE_NOTES: Record<HomeNoteRole | 'visitor', string> = {
+    chat: 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them.',
+    routine: 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
+    visitor:
+        'Change Home only when the person asks you to. `tool_list` prints these three tools and `tool_run` runs them. Nobody asks you from a device, so name the ones the person means in `devices`, after `home_read` lists them; it also prints the id of your own project. Add or change one card with `home_card`, and use `home_write` only for a page the person wants written anew. A card marked hidden is not yours to read: keep it by giving only its id.'
+};
+
+/*
+ * What an agent that writes Home hears; a `visitor` is any other agent, which reads it from `guide` once a person
+ * asks it for something there. `catalogFence` is set for one that was not told about UI blocks already.
+ */
+export function homeNote(role: HomeNoteRole | 'visitor', reach: boolean, catalogFence: string | undefined): string {
     const sources = homeSourceExamples()
         .map(({ name, args, fields }) => `${name} ${args}${fields === null ? '' : ` with ${fields.join(', ')}`}`)
         .join('; ');
 
     return [
         "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both while all three fit. A narrower screen shows one or two columns at a time, which the person pages through in that order, and a wide card then leads `first`, so put what matters most in `first`. `home_read` lists the devices and prints a page, `home_card` puts one card on, replaces it or takes it off and leaves the rest alone, and `home_write` writes a whole page with its heading.",
-        role === 'chat'
-            ? 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them.'
-            : 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
+        HOME_ROLE_NOTES[role],
         'A title says the news in one short sentence ("Two pull requests wait for your review"), never a label such as "Pull requests". Keep to a few cards a person takes in at a glance, keep the id of a card you write again, and leave cards nobody asked you to change as they are.',
         ...(catalogFence === undefined
             ? []
@@ -412,12 +428,13 @@ export interface ChatPromptOptions {
 /* The part of a chat's prompt that is about Ruimte's tools, without the names of what is linked. */
 export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, design, home }: ChatPromptOptions): string {
     const designs = design === null || design === undefined;
-    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, designs, uiFence });
+    const onHome = home !== null && home !== undefined;
+    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, designs, onHome, uiFence });
 
     return [
         tools,
         ...(designs ? [] : [designNote(design.folder, design.onCanvas)]),
-        ...(home === null || home === undefined ? [] : [homeNote(home, reach === true, visuals === true && depth === 0 ? undefined : uiFence)])
+        ...(!onHome ? [] : [homeNote(home, reach === true, visuals === true && depth === 0 ? undefined : uiFence)])
     ].join(' ');
 }
 
