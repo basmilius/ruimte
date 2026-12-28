@@ -83,6 +83,6 @@
     "@pierre/trees": "1.5.0"
   },
   "patchedDependencies": {
-    "werift@0.29.4": "patches/werift@0.29.4.patch"
+    "werift@0.27.0": "patches/werift@0.27.0.patch"
   }
 }

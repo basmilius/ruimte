@@ -128,23 +128,6 @@ test('a connection on a relay moves to a direct route once that answers and the 
     expect(news).toEqual([{ kind: 'moved', afterMs: 2 * TRY_EVERY_MS }]);
 });
 
-test('when werift switched between checks, a failed direct route can still return to the relay', async () => {
-    const relay = route('relay', RELAY, working);
-    const direct = route('srflx', DIRECT);
-    const { agent, news, pass } = connection([relay, direct]);
-
-    Object.assign(direct, working);
-    agent.nominated = direct;
-    await pass(TRY_EVERY_MS);
-    expect(news).toEqual([{ kind: 'moved', afterMs: TRY_EVERY_MS }]);
-    expect(agent.consents).toBe(0);
-
-    direct.protocol.request = () => Promise.reject(new Error('timeout'));
-    await pass(PROBE_EVERY_MS + (MISSES_BEFORE_RETURN - 1) * PROBE_AGAIN_MS);
-    expect(agent.nominated).toBe(relay);
-    expect(news.at(-1)).toEqual({ kind: 'returned' });
-});
-
 test('the end that chooses needs nobody to ask for the route', () => {
     const direct = route('host', DIRECT, { state: CandidatePairState.SUCCEEDED });
     const { agent } = connection([route('relay', RELAY, working), direct], { iceControlling: true });
@@ -178,57 +161,6 @@ test('the place on the relay goes once the direct route held, not a probe earlie
     expect(refreshes).toEqual(['refresh 0', 'closed']);
     expect(news.map(({ kind }) => kind)).toEqual(['moved', 'released']);
     expect(waiting).toEqual([]);
-});
-
-test('a nomination during a probe keeps the relay available if the new route fails', async () => {
-    const relay = route('relay', RELAY, working);
-    const first = route('srflx', DIRECT, working);
-    const second = route('host', ['10.0.0.4', 1], working);
-    const { agent, news, pass, refreshes } = connection([relay, first, second]);
-
-    first.protocol.request = async () => {
-        agent.nominated = second;
-    };
-    second.protocol.request = () => Promise.reject(new Error('timeout'));
-    await pass(PROBE_EVERY_MS);
-    expect(agent.nominated).toBe(second);
-
-    await pass(PROBE_EVERY_MS + (MISSES_BEFORE_RETURN - 1) * PROBE_AGAIN_MS);
-    expect(agent.nominated).toBe(relay);
-    expect(news.map(({ kind }) => kind)).toEqual(['moved', 'returned']);
-    expect(refreshes).toEqual([]);
-});
-
-test('a new direct route between probes must hold for the full interval', async () => {
-    const first = route('srflx', DIRECT, working);
-    const second = route('host', ['10.0.0.4', 1], working);
-    const { agent, news, pass, refreshes } = connection([route('relay', RELAY, working), first, second]);
-    await pass(HOLD_MS - PROBE_EVERY_MS);
-    agent.nominated = second;
-    await pass(PROBE_EVERY_MS);
-    await pass(HOLD_MS - PROBE_EVERY_MS);
-    expect(refreshes).toEqual([]);
-
-    await pass(PROBE_EVERY_MS);
-    await turnOver();
-    expect(news.map(({ kind }) => kind)).toEqual(['moved', 'released']);
-});
-
-test('a client returning to the relay supersedes the earlier nomination and leaves other routes open', async () => {
-    const relay = route('relay', RELAY, working);
-    const direct = route('srflx', DIRECT, working);
-    const other = route('host', ['10.0.0.4', 1]);
-    const { agent, news, pass, refreshes, checked } = connection([relay, direct, other]);
-    agent.nominated = relay;
-    await pass(PROBE_EVERY_MS + TRY_EVERY_MS);
-    expect(agent.nominated).toBe(relay);
-    expect(news.map(({ kind }) => kind)).toEqual(['moved', 'returned']);
-    expect(checked).toContain(other);
-    expect(refreshes).toEqual([]);
-
-    Object.assign(other, working);
-    await pass(TRY_EVERY_MS);
-    expect(agent.nominated).toBe(other);
 });
 
 test('a connection that was direct from the start gives its unused place back as well', async () => {

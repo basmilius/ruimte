@@ -111,8 +111,8 @@ async function answers(agent: IceAgent, { protocol, localCandidate, remoteAddr }
 }
 
 /*
- * Moves an open connection off a relay once a direct route works. A relay can answer first.
- * Keep trying direct routes even when the ICE agent has stopped checking them.
+ * Moves an open connection off a relay once a direct route works. werift sends over the first route that answers and
+ * stays on it, also when the client asks for a better one, so a relay that is a moment faster would carry everything.
  *
  * The relay stays at hand until the direct route has held for `HOLD_MS`. Then this end gives its place there back, also
  * for a connection that was direct from the start. Answers how to stop, for when the connection ends.
@@ -148,48 +148,25 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         void bestEffort('checking a direct route', agent.checkStart(route).awaitable).finally(() => checking.delete(route));
     };
 
-    // A previous nomination can still look successful after the client switched back to a relay.
-    const superseded = new Set<Route>();
-
-    const hold = (route: Route, relayed: Route | null, heldMs = 0, misses = 0): void => {
+    const hold = (relayed: Route | null, heldMs = 0, misses = 0): void => {
         const waitMs = misses > 0 ? PROBE_AGAIN_MS : PROBE_EVERY_MS;
 
-        // Werift follows new nominations both between probes and while a probe is in flight.
-        const stillCurrent = (): boolean => {
-            const current = agent.nominated;
+        next(() => {
+            const route = agent.nominated;
 
-            if (stopped || current === undefined) {
-                return false;
+            if (route === undefined) {
+                return;
             }
 
-            if (isRelayed(agent, current)) {
-                if (relayed !== null) {
-                    told({ kind: 'returned' });
-                }
-
-                superseded.add(route);
+            // The client named this address as its relay only after the connection opened on it.
+            if (relayed === null && isRelayed(agent, route)) {
                 attempt(0);
 
-                return false;
-            }
-
-            if (current !== route) {
-                superseded.add(route);
-                hold(current, relayed);
-
-                return false;
-            }
-
-            return true;
-        };
-
-        next(() => {
-            if (!stillCurrent()) {
                 return;
             }
 
             void answers(agent, route).then((answered) => {
-                if (!stillCurrent()) {
+                if (stopped || agent.nominated !== route) {
                     return;
                 }
 
@@ -215,12 +192,12 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
                     return;
                 }
 
-                hold(route, relayed, held, missed);
+                hold(relayed, held, missed);
             });
         }, waitMs);
     };
 
-    const attempt = (triedMs: number, previousRelay: Route | null = null): void => {
+    const attempt = (triedMs: number): void => {
         const current = agent.nominated;
 
         if (current === undefined) {
@@ -228,24 +205,19 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         if (!isRelayed(agent, current)) {
-            // Werift can switch routes between checks. Keep the old relay available for the same fallback.
-            if (previousRelay !== null) {
-                told({ kind: 'moved', afterMs: triedMs });
-            }
-
-            hold(current, previousRelay);
+            hold(null);
 
             return;
         }
 
         const direct = agent.checkList.filter((route) => !isRelayed(agent, route));
         // The controlling end chooses; the other one follows what it asked for.
-        const working = direct.find((route) => !superseded.has(route) && route.state === SUCCEEDED && (agent.iceControlling || route.remoteNominated));
+        const working = direct.find((route) => route.state === SUCCEEDED && (agent.iceControlling || route.remoteNominated));
 
         if (working !== undefined) {
             sendOver(working);
             told({ kind: 'moved', afterMs: triedMs });
-            hold(working, current);
+            hold(current);
 
             return;
         }
@@ -257,7 +229,7 @@ export function preferDirect(peer: RTCPeerConnection, { told = () => undefined, 
         }
 
         direct.filter((route) => route.state !== SUCCEEDED).forEach(check);
-        next(() => attempt(triedMs + TRY_EVERY_MS, current), TRY_EVERY_MS);
+        next(() => attempt(triedMs + TRY_EVERY_MS), TRY_EVERY_MS);
     };
 
     attempt(0);
