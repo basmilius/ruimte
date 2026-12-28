@@ -27,6 +27,11 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
     const index = found === -1 ? Math.min(shown?.index ?? 0, rows.length - 1) : found;
     const row = rows[index];
 
+    if (row?.key !== shown?.key || (row !== undefined && index !== shown?.index)) {
+        // Kept from the first render on, so one that comes in later never takes the place of the card being answered.
+        setShown(row === undefined ? null : { key: row.key, index });
+    }
+
     if (row === undefined) {
         return null;
     }

@@ -1,7 +1,9 @@
 import { PromptDialog } from '@adecore/ui';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AddMachineDialog } from '@/machine-ui/AddMachineDialog';
 import { LinkMachineDialog } from '@/machine-ui/LinkMachineDialog';
+import { conversationDialog } from './conversation';
 import { inHomeWords } from './home-errors';
 import { forgetHomeDevice } from './pages';
 import { forgetDeviceDialog, settleTakeOver, takeOverDialog } from './take-over';
@@ -12,6 +14,17 @@ export function HomeDialogs() {
     const take = takeOverDialog.useRequest();
     const forget = forgetDeviceDialog.useRequest();
     const machine = addMachineDialog.useRequest();
+
+    // A project that opens takes Home off the screen, and a dialog left open would hold its keys and come back with Home.
+    useEffect(
+        () => () => {
+            takeOverDialog.set(null);
+            forgetDeviceDialog.set(null);
+            addMachineDialog.set(null);
+            conversationDialog.set(false);
+        },
+        []
+    );
 
     return (
         <>

@@ -32,7 +32,6 @@ import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
-import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
@@ -43,6 +42,7 @@ import { machineTransport } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
 import { chatScopeOf } from '@/workspace/chat-scope';
 import { chatClientFor } from '@/workspace/connections';
+import { useWorkspaceEndpointId } from '@/workspace/window';
 import type { SidebarNode } from '../surface/sidebar-rows';
 
 const NO_APPROVALS: readonly ComputerApproval[] = [];
@@ -66,7 +66,7 @@ function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeI
     return stackFront(waiting, activeId, activeIndex);
 }
 
-/* The workspace's actions only reach the machine it runs on, so a chat on another machine is answered on that machine's own link. */
+/* The workspace's actions only reach the machine it runs on, so a chat on another machine, or one answered on Home, goes over that machine's own link. */
 function clientsOn(endpointId: string): ChatPromptClients {
     const transport = machineTransport(endpointId);
     return {
@@ -139,16 +139,15 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
     const key = endpointKey(endpointId, node.id);
     const session = useSessions((state) => (node.kind === 'terminal' ? state.byKey[key] : undefined));
     const since = useWaitingSince((state) => state.byKey.get(key));
-    const local = useEndpointId() === endpointId;
+    const local = useWorkspaceEndpointId() === endpointId;
     // A design's row stands for its own chat, under the node's id.
     const isChat = node.kind === 'chat' || node.kind === 'design';
     const [held] = useState(() => isChat && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
     const inspects = isChat && !held;
     const heldChat = useHeldChat(held ? key : null);
-    // The machine's cards are only answered through the workspace's own actions.
-    const computer = useComputer((state) => (local ? (state.approvals[endpointId] ?? NO_APPROVALS) : NO_APPROVALS));
+    const computer = useComputer((state) => state.approvals[endpointId] ?? NO_APPROVALS);
     const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
-    // Review opens the dialog of this window, so only the machine it works on is reviewed here.
+    // Review opens a dialog of the workspace, so only the machine it works on is reviewed here.
     const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
@@ -258,7 +257,7 @@ export function WaitingPrompt({
     preferredKind?: WaitDetails['kind'];
 }) {
     const { t } = useTranslation(['shell', 'canvas']);
-    const local = useEndpointId() === endpointId;
+    const local = useWorkspaceEndpointId() === endpointId;
     const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node);
     const disabled = useEndpointConnection(endpointId).status !== 'open';
     const chatHost = useChatHost();
@@ -397,10 +396,7 @@ export function WaitingPrompt({
  */
 export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointId: string; node: SidebarNode; onOpen(): void; children: ReactNode }) {
     const asking = useAskingNode(endpointId, node);
-    const local = useEndpointId() === asking.endpointId;
-    const asksForApp = useComputer(
-        (state) => local && (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id)
-    );
+    const asksForApp = useComputer((state) => (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id));
     const [open, setOpen] = useState(false);
     const close = () => setOpen(false);
     return (

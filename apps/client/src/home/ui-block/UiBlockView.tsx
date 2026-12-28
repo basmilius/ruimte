@@ -10,8 +10,9 @@ import {
     type UiViewNode
 } from '@adecore/intelligent-ui';
 import { ErrorBoundary } from '@adecore/ui';
-import { Fragment, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { create } from 'zustand';
 import type { UiBlockLink, UiBlockPort } from './port';
 import { UiProse } from './UiProse';
 import { useBlockLinks } from './use-block-links';
@@ -31,6 +32,23 @@ function stateFor(name: string, block: UiBlock): UiState {
     }
 
     return state;
+}
+
+interface Picked {
+    revision: string;
+    choiceId: string;
+    state: 'sending' | 'sent' | 'queued' | 'failed';
+}
+
+/* The choice a person made in each block, by the same name. It outlives the view, or a card that folded would offer an answered choice again. */
+const usePicked = create<Record<string, Picked>>(() => ({}));
+
+function pick(name: string, picked: Picked): void {
+    usePicked.setState(({ [name]: _before, ...others }) => {
+        const kept = Object.entries(others).slice(-(KEPT_STATES - 1));
+
+        return { ...Object.fromEntries(kept), [name]: picked };
+    }, true);
 }
 
 /* Parents whose text is a label, read as it is written. */
@@ -145,8 +163,7 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { b
     const { t } = useTranslation('agent-chat');
     const [state] = useState(() => stateFor(name, block));
     const [element, setElement] = useState<HTMLDivElement | null>(null);
-    const [picked, setPicked] = useState<{ revision: string; choiceId: string; state: 'sending' | 'sent' | 'queued' | 'failed' } | null>(null);
-    const sending = useRef(false);
+    const picked = usePicked((all) => all[name]);
     state.sync(block);
     useSyncExternalStore(
         (listener) => state.subscribe(listener),
@@ -163,21 +180,17 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port }: { b
     const answer = picked?.revision === revision ? picked : null;
 
     const choose = (choiceId: string): void => {
-        if (sending.current) {
+        const before = usePicked.getState()[name];
+
+        if (before?.state === 'sending' || (before?.revision === revision && before.state !== 'failed')) {
             return;
         }
 
-        sending.current = true;
-        setPicked({ revision, choiceId, state: 'sending' });
-        void port
-            .choose(choiceId, uiInputValues(block, state), queries.reads)
-            .then(
-                (sent) => setPicked({ revision, choiceId, state: sent }),
-                () => setPicked({ revision, choiceId, state: 'failed' })
-            )
-            .finally(() => {
-                sending.current = false;
-            });
+        pick(name, { revision, choiceId, state: 'sending' });
+        void port.choose(choiceId, uiInputValues(block, state), queries.reads).then(
+            (sent) => pick(name, { revision, choiceId, state: sent }),
+            () => pick(name, { revision, choiceId, state: 'failed' })
+        );
     };
 
     const context: UiRenderContext = {

@@ -18,7 +18,7 @@ interface Held {
 
 interface LiveQueries {
     status: UiLiveStatus | null;
-    /* Whether every query was read for the inputs as they stand, which a choice waits for. */
+    /* Whether every query was read for the inputs as they stand and none is refused since, which a choice waits for. */
     ready: boolean;
     reads: UiReads;
     nodeState(nodeId: string): UiLiveNodeState | undefined;
@@ -161,7 +161,7 @@ export function useLiveQueries(block: UiBlock, state: UiState, port: UiBlockPort
             ...(trouble?.code === undefined ? {} : { code: trouble.code })
         },
         reads: Object.fromEntries(names.flatMap((name, index) => (current[index]?.readId ? [[name, current[index].readId]] : []))),
-        ready: current.every((entry) => typeof entry?.freshAt === 'number'),
+        ready: current.every((entry) => typeof entry?.freshAt === 'number' && entry.last.state !== 'refused'),
         nodeState: (nodeId) => {
             const reads = queriesOf[nodeId];
 

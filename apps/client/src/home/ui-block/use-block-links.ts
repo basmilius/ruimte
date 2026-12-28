@@ -55,18 +55,16 @@ export function useBlockLinks<Link extends UiBlockLink>(
     }, [block.id, block.revision]);
 
     useEffect(() => {
-        const moved = Object.entries(JSON.parse(signature) as Record<string, UiLinkTarget>)
-            .slice(0, UI_HOST_LIMITS.links)
-            .map(([nodeId, target]) => ({ nodeId, target: JSON.stringify(target) }))
-            .filter(({ nodeId, target }) => asked.current.get(nodeId) !== target);
-
-        if (moved.length === 0) {
-            return;
-        }
-
         let stopped = false;
 
         const check = async (): Promise<void> => {
+            const moved = Object.entries(JSON.parse(signature) as Record<string, UiLinkTarget>)
+                .slice(0, UI_HOST_LIMITS.links)
+                .map(([nodeId, target]) => ({ nodeId, target: JSON.stringify(target) }))
+                .filter(({ nodeId, target }) => asked.current.get(nodeId) !== target);
+
+            let failed = false;
+
             for (const { nodeId, target } of moved) {
                 const link = await latest.current.port.link(nodeId, JSON.parse(inputs) as UiInputs, latest.current.reads).catch(() => null);
 
@@ -74,15 +72,21 @@ export function useBlockLinks<Link extends UiBlockLink>(
                     return;
                 }
 
-                // A link whose check failed stays plain and is asked for again with the next change or reading.
-                if (link !== null && link.code !== STALE_READ) {
+                if (link === null) {
+                    failed = true;
+                } else if (link.code !== STALE_READ) {
                     asked.current.set(nodeId, target);
                     setChecked((before) => ({ ...before, [nodeId]: { target, link } }));
                 }
             }
+
+            // A failed check says nothing about its link, and in a block that stands still nothing else asks again.
+            if (failed) {
+                timer = setTimeout(() => void check(), UI_HOST_LIMITS.refreshMilliseconds);
+            }
         };
 
-        const timer = setTimeout(() => void check(), asked.current.size === 0 ? 0 : SETTLE_MS);
+        let timer = setTimeout(() => void check(), asked.current.size === 0 ? 0 : SETTLE_MS);
 
         return () => {
             stopped = true;

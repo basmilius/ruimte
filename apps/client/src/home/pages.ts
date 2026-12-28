@@ -193,9 +193,14 @@ async function startHomeChat(endpointId: string): Promise<HomeChat> {
     return chat;
 }
 
-/* Asks the Home chat, which is made with the first question. */
+/*
+ * Asks the Home chat, which is made with the first question. A start that failed or went unanswered carried no
+ * question, so it gets a code of its own: the text can be offered again (`failedSendOutcome`).
+ */
 export async function askHome(endpointId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    const { chatId } = await startHomeChat(endpointId);
+    const { chatId } = await startHomeChat(endpointId).catch((e: unknown): never => {
+        throw new TransportError('not-asked', messageOf(e), e instanceof Error ? { cause: e } : undefined);
+    });
     const chats = chatClientFor(endpointId);
 
     if (chats === null) {

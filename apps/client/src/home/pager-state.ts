@@ -7,7 +7,7 @@ interface PagerState {
     first: number;
     /* What waits on a person, which the bar of the first column carries. */
     waiting: number;
-    /* Where somebody asked the pager to go; a new object is a new ask. */
+    /* Where somebody asked the pager to go; null once it went, so the next visit to Home does not go there again. */
     ask: { first: number } | null;
 }
 

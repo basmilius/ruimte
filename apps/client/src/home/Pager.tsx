@@ -24,12 +24,18 @@ function useColumnScroll(count: ColumnCount, width: number) {
     }, [count, step]);
 
     useEffect(() => {
-        if (ask === null || scroller.current === null) {
+        if (ask === null) {
+            return;
+        }
+
+        if (scroller.current === null) {
+            usePager.setState({ ask: null });
+
             return;
         }
 
         const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        usePager.setState({ first: ask.first });
+        usePager.setState({ first: ask.first, ask: null });
         scroller.current.scrollTo({ left: ask.first * step, behavior: still ? 'auto' : 'smooth' });
         // Only a new ask moves the pager; a new width is the effect above.
         // oxlint-disable-next-line react-hooks/exhaustive-deps
