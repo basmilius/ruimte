@@ -7,31 +7,22 @@ import XCTest
 @testable import Ruimte
 
 @MainActor final class ChatVisualTests: XCTestCase {
-    private func item(
-        _ id: String, _ kind: String, turn: String = "t1", at createdAt: Double, _ extra: [String: JSONValue] = [:]
-    ) -> JSONValue {
-        ChatWire.item(
-            [
-                "id": .string(id), "kind": .string(kind), "turnId": .string(turn), "createdAt": .number(createdAt),
-            ].merging(extra) { _, extra in extra })
-    }
-
     private var settledTurn: [JSONValue] {
         [
-            item("u1", "user", at: 1000, ["text": .string("Show me")]),
-            item("t1", "turn", at: 1001, ["state": .string("done"), "endedAt": .number(1400)]),
-            item("x1", "tool", at: 1100, ["state": .string("done"), "name": .string("Bash")]),
-            item("a1", "assistant", at: 1300, ["text": .string("Here it is")]),
+            ChatWire.item("u1", "user", at: 1000, ["text": .string("Show me")]),
+            ChatWire.item("t1", "turn", at: 1001, ["state": .string("done"), "endedAt": .number(1400)]),
+            ChatWire.item("x1", "tool", at: 1100, ["state": .string("done"), "name": .string("Bash")]),
+            ChatWire.item("a1", "assistant", at: 1300, ["text": .string("Here it is")]),
         ]
     }
 
     private var runningTurn: [JSONValue] {
         [
-            item("u2", "user", turn: "t2", at: 3000, ["text": .string("And now")]),
-            item("t2", "turn", turn: "t2", at: 3001, ["state": .string("running")]),
-            item("x2", "tool", turn: "t2", at: 3100, ["state": .string("done"), "name": .string("Read")]),
-            item("a2", "assistant", turn: "t2", at: 3150, ["text": .string("Drawing it")]),
-            item("x3", "tool", turn: "t2", at: 3300, ["state": .string("running"), "name": .string("Bash")]),
+            ChatWire.item("u2", "user", turn: "t2", at: 3000, ["text": .string("And now")]),
+            ChatWire.item("t2", "turn", turn: "t2", at: 3001, ["state": .string("running")]),
+            ChatWire.item("x2", "tool", turn: "t2", at: 3100, ["state": .string("done"), "name": .string("Read")]),
+            ChatWire.item("a2", "assistant", turn: "t2", at: 3150, ["text": .string("Drawing it")]),
+            ChatWire.item("x3", "tool", turn: "t2", at: 3300, ["state": .string("running"), "name": .string("Bash")]),
         ]
     }
 
@@ -56,7 +47,6 @@ import XCTest
         XCTAssertEqual(visual?.title, "Revenue")
         XCTAssertEqual(visual?.maxHeight, 600)
         XCTAssertEqual(visual?.heights, [ChatVisual.Measure(width: 320, height: 400)])
-        XCTAssertEqual(visual?.turnID, "t1")
         XCTAssertEqual(visual?.wide, false)
         XCTAssertEqual(ChatVisual(value.setting("layout", .string("wide")))?.wide, true)
         XCTAssertEqual(ChatVisual(value.setting("layout", .string("inline")))?.wide, false)
@@ -310,16 +300,10 @@ import XCTest
                 heights.append(height)
                 sized.fulfill()
             })
-        let coordinator = ChatVisualFrame.Coordinator()
-        coordinator.parent = frame
-        let view = ChatVisualFrame.webView(frame, coordinator: coordinator)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
-        view.frame = CGRect(x: 0, y: 0, width: 360, height: 240)
-        window.addSubview(view)
-        window.isHidden = false
-        defer { window.isHidden = true }
+        let mounted = VisualWindow(
+            frame, size: CGSize(width: 360, height: 800), viewSize: CGSize(width: 360, height: 240))
+        defer { mounted.close() }
+        let view = mounted.view
         await fulfillment(of: [sized], timeout: 30)
         XCTAssertEqual(heights.first ?? 0, 320, accuracy: 1)
         // The theme goes over a message only once the page finished loading.
@@ -344,7 +328,7 @@ import XCTest
         _ = try await view.callAsyncJavaScript(
             "window.nextMessage = new Promise((resolve) => addEventListener('message', () => setTimeout(resolve)));",
             contentWorld: .page)
-        coordinator.show(.light, in: view)
+        mounted.coordinator.show(.light, in: view)
         let light = try await read("await window.nextMessage; " + background)
         XCTAssertEqual(light, "#ffffff")
         XCTAssertEqual(view.url?.absoluteString, ChatVisualPageScheme.url("page").absoluteString)

@@ -2,7 +2,7 @@
     "dialog": {
         "title": "Compare models",
         "subtitle": "Artificial Analysis benchmarks",
-        "description": "Compare intelligence, engineering, cost and speed. Filter models and reasoning levels, then pick two measurements.",
+        "description": "Compare intelligence, engineering, cost and speed. Pick two measurements to see the difference.",
         "close": "Close model comparison",
         "failed": "Could not show the model comparison",
         "scale": "Horizontal axis scale",
@@ -24,7 +24,7 @@
         "frontier": "Not beaten on both axes in this selection.",
         "pareto": "Not beaten on both axes",
         "logarithmic": "log scale",
-        "hint": "Select a measurement to pin A, then hover or select another to compare."
+        "hint": "Select a measurement as A, then point at or select another to compare."
     },
     "bars": {
         "grouped": "Grouped",
@@ -128,10 +128,10 @@
         "change": "Change",
         "unavailable": "n/a",
         "pinHint": "Select to pin as reference A.",
-        "changeHint": "Indices show the difference in points. Costs, times and speed show B / A.",
+        "changeHint": "Indices show the difference in points. Cost, time and speed show B / A.",
         "notices": {
-            "referenceHidden": "A filter hid the reference, so the comparison was cleared.",
-            "candidateHidden": "A filter hid measurement B. Reference A stays pinned.",
+            "referenceHidden": "A filter hid measurement A, so the comparison is gone.",
+            "candidateHidden": "A filter hid measurement B. A stays pinned.",
             "cleared": "Comparison cleared."
         },
         "tokenPrices": "Token prices (USD per 1M tokens)",
@@ -140,7 +140,7 @@
     "empty": {
         "unavailable": "No benchmarks yet.",
         "unreachable": "Could not load benchmarks. Check the connection and try again.",
-        "models": "No models selected. Turn on a model to see its measurements.",
+        "models": "Turn on a model to see its measurements.",
         "efforts": "All reasoning levels are turned off.",
         "matching": "No measurements match these models and reasoning levels.",
         "metric": "No measurements for this chart and selection."
@@ -165,9 +165,9 @@
         "timeToFirstToken": "Time to first token",
         "timeToFirstAnswer": "Time to first answer",
         "responseTime": "Total response time",
-        "context": "Averages over the workloads measured in the last 5 days. Total response time is the first answer plus 500 answer tokens."
+        "context": "Averages over the last 5 days. Total response time is the first answer plus 500 answer tokens."
     },
     "evaluation": {
-        "context": "Cost of the full Artificial Analysis Intelligence Index evaluation."
+        "context": "What the full Artificial Analysis Intelligence Index costs to run."
     }
 }

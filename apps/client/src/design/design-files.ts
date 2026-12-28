@@ -1,26 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useFolderWatch } from '@/controllers/fs-watch';
-import { changeReaches, designScope, listingOf, pagesByChange, scopedListingAfter, type ScopedListing } from '@/design/design-page';
+import { changeReaches, designScope, listingOf, pagesByChange, scopedListingAfter, type DesignListing, type ScopedListing } from '@/design/design-page';
 import { listDesignFolder } from '@/design/design-read';
 import { useTransport } from '@/workspace/context';
 
-interface DesignPages {
-    /* Null until the machine first answers. */
-    pages: string[] | null;
-    /* When each page was last written, so what shows a page can open it again after a write. */
-    writtenAt: Readonly<Record<string, number>>;
-    /* Why the last read failed, with the pages of the read before it still in `pages`. */
-    problem: string | null;
-    retry(): void;
-}
-
 /*
- * The pages of a design folder the most recently changed first, read again whenever something in it
- * changes; none while the folder is not there yet. A read that failed keeps the pages already known and
- * says why. The folder may not exist until the chat makes it, so `watched` (the project folder) is the
- * watch that sees it come.
+ * What a design folder holds, read again whenever something in it changes; null until the machine first
+ * answers. Every read gives a new listing, also one that failed, so an effect on it runs once per read. The
+ * folder may not exist until the chat makes it, so `watched` (the project folder) is the watch that sees it come.
  */
-export function useDesignPages(endpointId: string, folder: string | null, watched: string | null): DesignPages {
+export function useDesignListing(endpointId: string, folder: string | null, watched: string | null): { listing: DesignListing | null; retry(): void } {
     const transport = useTransport();
     const [scoped, setScoped] = useState<ScopedListing | null>(null);
     const [version, setVersion] = useState(0);
@@ -60,7 +49,26 @@ export function useDesignPages(endpointId: string, folder: string | null, watche
         [transport, folder, found]
     );
 
-    const retry = (): void => setVersion((previous) => previous + 1);
+    return { listing, retry: () => setVersion((previous) => previous + 1) };
+}
+
+interface DesignPages {
+    /* Null until the machine first answers. */
+    pages: string[] | null;
+    /* When each page was last written, so what shows a page can open it again after a write. */
+    writtenAt: Readonly<Record<string, number>>;
+    /* Why the last read failed, with the pages of the read before it still in `pages`. */
+    problem: string | null;
+    retry(): void;
+}
+
+/*
+ * The pages of a design folder the most recently changed first, read again whenever something in it
+ * changes; none while the folder is not there yet. A read that failed keeps the pages already known and
+ * says why.
+ */
+export function useDesignPages(endpointId: string, folder: string | null, watched: string | null): DesignPages {
+    const { listing, retry } = useDesignListing(endpointId, folder, watched);
 
     if (folder === null || listing === null) {
         return { pages: null, writtenAt: {}, problem: null, retry };

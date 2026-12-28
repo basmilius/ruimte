@@ -14,6 +14,8 @@ interface SignalGateOptions {
     admitStatement?(publicKey: string, access: SignalOfferAccess): Promise<StatementVerdict>;
     /* The WebRTC answer code, which takes a signal and a way back and knows nothing of where either goes. */
     receive(envelope: SignalEnvelope, reply: (envelope: SignalEnvelope) => void): void;
+    /* Whether an attempt became a connection that is still open, which its client may offer another route for hours later. */
+    isOpen?(connectionId: string): boolean;
     log?: Pick<Console, 'warn'>;
     now?(): number;
 }
@@ -59,7 +61,7 @@ export class SignalGate {
         }
         const now = (this.options.now ?? Date.now)();
         for (const [connectionId, owner] of this.owners) {
-            if (owner.expiresAt < now) {
+            if (owner.expiresAt < now && this.options.isOpen?.(connectionId) !== true) {
                 this.owners.delete(connectionId);
             }
         }

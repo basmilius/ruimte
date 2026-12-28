@@ -21,12 +21,11 @@ import {
     agentFor,
     canvasNow,
     canvasOnScreen,
-    centerWorld,
     deletionConsequences,
     hasNode,
     historyUndo,
     isOnScreen,
-    kindOfNode,
+    lastStep,
     nodeOnScreen,
     quoted,
     refuseResumeWithout,
@@ -38,7 +37,7 @@ import {
 } from '@/actions/action-reach';
 import { crossMoveSteps, itemsMover, moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
 import { agentNodeOptions } from '@/agents/nodes';
-import { isMeasured, visibleRect } from '@/canvas-model/math';
+import { centerWorld, isMeasured, visibleRect } from '@/canvas-model/math';
 import { LOCK_KEYS } from '@/canvas/locks';
 import { liesWithin, nearestFreeNodeRect } from '@/canvas/place-node';
 import { basenameOf } from '@/paths/file-path';
@@ -129,7 +128,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     view: view.name,
                     nodeId,
                     node: browserLabel(actor, node.kind, node.title),
-                    kind: kindOfNode(node)
+                    kind: node.kind
                 }
             };
         },
@@ -178,18 +177,13 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 return { output };
             }
             const colorAfter = 'color' in patch ? undefined : node.color;
-            const depth = canvas.past.length;
             canvas.setNodeColor(nodeId, color);
             return {
                 output,
-                undo: () => {
-                    const current: CanvasState | null = liveCanvas(viewId);
-                    const now = current?.nodes[nodeId];
-                    if (current === null || now === undefined || current.past.length !== depth + 1 || now.accent !== patch.accent || now.color !== colorAfter) {
-                        throw new ActionRefusal('stale-undo', 'The canvas changed after the node was colored, so it cannot be safely undone here.');
-                    }
-                    current.undo();
-                }
+                undo: historyUndo(viewId, (current) => {
+                    const now = current.nodes[nodeId];
+                    return now !== undefined && now.accent === patch.accent && now.color === colorAfter;
+                })
             };
         },
         'node.create': (
@@ -212,7 +206,6 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (kind === 'routine' && routine == null) {
                 throw new ActionRefusal('missing-routine', 'Name the routine a routine node shows.');
             }
-            const depth = canvas.past.length;
             const options: AddNodeOptions = {
                 ...(agent === null ? {} : agentNodeOptions(agent.target, agent.info, sessionOf(resume, cwd))),
                 ...(agent !== null && account != null ? { account } : {}),
@@ -248,17 +241,16 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     node: node.title,
                     kind
                 },
-                undo: historyUndo(viewId, depth + 1, hasNode(nodeId))
+                undo: historyUndo(viewId, hasNode(nodeId))
             };
         },
         'node.duplicate': ({ viewId, nodeId }, { actor }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);
             const source = canvas.nodes[nodeId];
-            if (!source || isUnknownNode(source)) {
+            if (!source || isUnknownNode(source) || source.kind === 'design') {
                 throw new ActionRefusal('unknown-node', `No duplicable node with id “${nodeId}” exists on this canvas.`);
             }
             requireBrowserPerson(actor, source.kind);
-            const depth = canvas.past.length;
             canvas.duplicateNode(nodeId);
             const copyId = canvasNow(document, viewId).selection[0];
             const copy = copyId ? canvasNow(document, viewId).nodes[copyId] : undefined;
@@ -272,9 +264,9 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     sourceNodeId: nodeId,
                     nodeId: copy.id,
                     node: copy.title,
-                    kind: kindOfNode(copy)
+                    kind: copy.kind
                 },
-                undo: historyUndo(viewId, depth + 1, hasNode(copy.id))
+                undo: historyUndo(viewId, hasNode(copy.id))
             };
         },
         'canvas.select': ({ viewId, nodeIds }, { actor }) => {
@@ -325,12 +317,11 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (nodeIds.some((nodeId) => current.nodes[nodeId] === undefined)) {
                 throw new ActionRefusal('unknown-node', `${nodeIds.length === 1 ? what : 'A node to delete'} is no longer on “${view.name}”.`);
             }
-            const depth = current.past.length;
             current.select(nodeIds);
             current.deleteSelected();
             return {
                 output: { viewId, view: view.name, nodeIds, nodes: titles },
-                undo: historyUndo(viewId, depth + 1)
+                undo: historyUndo(viewId)
             };
         },
         'group.create': ({ viewId, nodeIds }) => {
@@ -339,7 +330,6 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (missing) {
                 throw new ActionRefusal('unknown-node', `No node with id “${missing}” exists on this canvas.`);
             }
-            const depth = canvas.past.length;
             canvas.select(nodeIds);
             const groupId = canvas.groupSelection();
             if (!groupId) {
@@ -347,7 +337,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             }
             return {
                 output: { viewId, view: view.name, groupId, members: nodeIds.filter((id) => canvas.nodes[id]?.kind !== 'group') },
-                undo: historyUndo(viewId, depth + 1, hasNode(groupId))
+                undo: historyUndo(viewId, hasNode(groupId))
             };
         },
         'group.arrange': ({ viewId, groupId }) => {
@@ -355,7 +345,6 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (canvas.nodes[groupId]?.kind !== 'group') {
                 throw new ActionRefusal('unknown-node', `No group with id “${groupId}” exists on this canvas.`);
             }
-            const depth = canvas.past.length;
             const result = canvas.arrangeGroup(groupId);
             if ('refused' in result) {
                 const reasons = {
@@ -366,10 +355,10 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 };
                 throw new ActionRefusal('arrange-refused', reasons[result.refused]);
             }
-            const changed = canvasNow(document, viewId).past.length > depth;
+            const changed = lastStep(canvasNow(document, viewId)) !== lastStep(canvas);
             return {
                 output: { viewId, view: view.name, groupId, nodeIds: result.moved, changed },
-                ...(changed ? { undo: historyUndo(viewId, depth + 1) } : {})
+                ...(changed ? { undo: historyUndo(viewId) } : {})
             };
         },
         'link.create': ({ viewId, from, to }) => {
@@ -385,11 +374,15 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (targets.includes(from)) {
                 throw new ActionRefusal('self-link', 'A line runs between two nodes, and this one names the same node at both ends.');
             }
-            const depth = canvas.past.length;
             const before = new Set(canvas.edges.map((edge) => edge.id));
+            let steps = 0;
+
             for (const target of targets) {
-                canvasNow(document, viewId).addEdge(from, target);
+                if (canvasNow(document, viewId).addEdge(from, target) !== null) {
+                    steps += 1;
+                }
             }
+
             const after = canvasNow(document, viewId);
             const lineOf = (tail: string, head: string) => after.edges.find((edge) => edge.from === tail && edge.to === head);
             const edges = targets.flatMap((target) => {
@@ -402,10 +395,9 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                         : [{ edgeId: back.id, from: target, to: from, state: 'new' as const, way: 'back' as const }])
                 ];
             });
-            const steps = after.past.length - depth;
             return {
                 output: { viewId, edges },
-                ...(steps === 0 ? {} : { undo: historyUndo(viewId, depth + steps, undefined, steps) })
+                ...(steps === 0 ? {} : { undo: historyUndo(viewId, undefined, steps) })
             };
         },
         'canvas.fit': ({ viewId }) => {
@@ -434,7 +426,6 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
         },
         'canvasText.create': ({ viewId, text, at }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);
-            const depth = canvas.past.length;
             const textId = canvas.addText(at ?? centerWorld(canvas));
             if (text !== null) {
                 const written = canvasNow(document, viewId);
@@ -443,7 +434,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             }
             return {
                 output: { viewId, view: view.name, textId },
-                undo: historyUndo(viewId, depth + 1, (current) => current.texts[textId] !== undefined)
+                undo: historyUndo(viewId, (current) => current.texts[textId] !== undefined)
             };
         },
         'node.promoteToView': ({ viewId, nodeId }, { actor, confirmed }) => {
@@ -531,9 +522,8 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (!canvas.layouts.some((layout) => layout.name === name)) {
                 throw new ActionRefusal('unknown-layout', `“${view.name}” has no layout saved as “${name}”.`);
             }
-            const depth = canvas.past.length;
             canvas.applyLayout(name);
-            return { output: { viewId, view: view.name, name }, undo: historyUndo(viewId, depth + 1) };
+            return { output: { viewId, view: view.name, name }, undo: historyUndo(viewId) };
         },
         'layout.delete': ({ viewId, name }, { confirmed }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);

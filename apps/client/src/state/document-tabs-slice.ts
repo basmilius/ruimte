@@ -7,15 +7,15 @@ import {
     closeTab,
     dropAsTab,
     dropView,
-    focusCell,
-    isTabHost,
+    focusedViewId,
     locateView,
     moveTabBy,
     replaceViewId,
-    showViewIn
+    showViewIn,
+    singleLayout
 } from '@/layout/split';
 import type { DocumentState } from '@/state/document';
-import { canStandInCell, type DocumentKit } from '@/state/document-model';
+import { canStandInCell, dropBesideHeld, isHeldInCell, type DocumentKit } from '@/state/document-model';
 
 export function createDocumentTabsSlice({
     get,
@@ -23,34 +23,20 @@ export function createDocumentTabsSlice({
     change
 }: DocumentKit): Pick<
     DocumentState,
-    | 'showLoose'
-    | 'dropLooseAt'
-    | 'dropLooseAsTab'
-    | 'dropViewAsTab'
-    | 'moveTab'
-    | 'splitTabOff'
-    | 'closeLoose'
-    | 'closeViewTab'
-    | 'replaceViewKey'
-    | 'activateTab'
-    | 'stepTab'
+    'showLoose' | 'dropLooseAt' | 'dropLooseAsTab' | 'dropViewAsTab' | 'moveTab' | 'splitTabOff' | 'closeViewTab' | 'replaceViewKey' | 'activateTab' | 'stepTab'
 > {
     return {
-        showLoose(key, options) {
+        showLoose(key) {
             const layout = get().layout;
             if (layout === null) {
-                commit({ columns: [{ size: 1, cells: [{ viewId: key, size: 1 }] }], focus: { column: 0, cell: 0 } });
+                commit(singleLayout(key));
                 return null;
             }
-            const focused = cellAt(layout, layout.focus);
-            // A loose view a person holds on to (pinned, or with edits) grows tabs rather than being replaced.
-            const grows = focused !== null && !isTabHost(focused) && options?.keeps?.(focused.viewId) === true;
-            const shown = showViewIn(layout, key, { newTab: grows });
+            const shown = showViewIn(layout, key, { newTab: isHeldInCell(focusedViewId(layout)) });
             if (shown === null) {
                 return null;
             }
-            // Quietly the view lands in a host the focus is not in; where it took a cell's place the focus goes with it.
-            commit(options?.focus === false && shown.replaced === null ? focusCell(shown.layout, layout.focus) : shown.layout);
+            commit(shown.layout);
             return shown;
         },
 
@@ -59,7 +45,7 @@ export function createDocumentTabsSlice({
             if (state.layout === null || !canSplit(state.layout, at, zone, key)) {
                 return false;
             }
-            commit(dropView(state.layout, key, at, zone));
+            commit(dropBesideHeld(state.layout, key, at, zone));
             return true;
         },
 
@@ -92,14 +78,6 @@ export function createDocumentTabsSlice({
             }
             commit(dropView(state.layout, viewId, at, 'right'));
             return true;
-        },
-
-        closeLoose(key) {
-            const state = get();
-            if (state.layout === null || locateView(state.layout, key) === null) {
-                return;
-            }
-            commit(closeTab(state.layout, key));
         },
 
         closeViewTab(viewId) {

@@ -1,6 +1,7 @@
 import { clientChannelMessage, daemonChannelMessage, localChannelProof } from '@ruimte/pulsar';
 import { z } from 'zod';
 import {
+    DIRECT_ABILITIES,
     DIRECT_COMPRESSION_OFFERED,
     DirectAcceptedFrameSchema,
     DirectChallengeFrameSchema,
@@ -41,7 +42,8 @@ export function challengeFrame(issued: Pick<DirectChallengeFrame, 'challenge' | 
         protocol: PROTOCOL_VERSION,
         challenge: issued.challenge,
         daemon: issued.daemon,
-        compression: [...DIRECT_COMPRESSION_OFFERED]
+        compression: [...DIRECT_COMPRESSION_OFFERED],
+        abilities: [...DIRECT_ABILITIES]
     };
 }
 

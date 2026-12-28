@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -169,11 +169,39 @@ describe('DatabaseConnectionStore', () => {
         expect(await readFile(sharedPath(), 'utf8')).toBe('{ "version": 1, <<<<<<< HEAD');
     });
 
+    test('a file with merge conflicts is refused on the first read and left as it is', async () => {
+        const conflicted = '<<<<<<< HEAD\n{ "version": 1 }\n=======\n{}\n>>>>>>> main\n';
+        await writeFile(sharedPath(), conflicted);
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+
+        try {
+            await expect(store.read('p1', 'c1')).rejects.toMatchObject({ code: 'connections-invalid' });
+        } finally {
+            warned.mockRestore();
+        }
+
+        expect(await readFile(sharedPath(), 'utf8')).toBe(conflicted);
+    });
+
     test('a file from a newer Ruimte is refused and left as it is', async () => {
         const newer = JSON.stringify({ version: 9, connections: [{ id: 'pg', engine: 'postgres' }] });
         await writeFile(sharedPath(), newer);
         await expect(store.read('p1', 'c1')).rejects.toMatchObject({ code: 'connections-invalid' });
         expect(await readFile(sharedPath(), 'utf8')).toBe(newer);
+    });
+
+    test('a file that does not parse is refused for a project nobody holds, and left as it is', async () => {
+        holders = [];
+        const broken = '<<<<<<< HEAD\n{"version": 1}';
+
+        for (const path of [sharedPath(), privatePath()]) {
+            await writeFile(path, broken);
+            await expect(store.connectionsOf('p1')).rejects.toMatchObject({ code: 'connections-invalid' });
+            expect(await readFile(path, 'utf8')).toBe(broken);
+            await rm(path);
+        }
+
+        expect(await store.connectionsOf('p1')).toEqual([]);
     });
 
     test('a newer private file refuses a save and stays untouched', async () => {

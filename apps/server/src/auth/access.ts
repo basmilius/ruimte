@@ -1,4 +1,5 @@
 import { DESKTOP_APP_ORIGIN, type AuthTicketResult, type Reachability } from '@ruimte/contracts';
+import { bearerToken } from '../agents/bearer.ts';
 import type { TicketGrant, TicketUse } from './handshake.ts';
 import { sameSecret } from './local-secret.ts';
 
@@ -108,11 +109,6 @@ export interface AccessOptions {
  */
 type AccessUse = TicketUse | 'local';
 
-function bearerOf(request: Request): string {
-    const header = request.headers.get('authorization') ?? '';
-    return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-}
-
 /*
  * Decides whether an upgrade or an API request may proceed and as whom. The source address never
  * grants anything: a tunnel or a reverse proxy makes every visitor loopback. It still decides
@@ -123,10 +119,10 @@ export async function decideAccess(request: Request, remoteAddress: string, opti
         return { ok: false, status: 403, reason: 'Origin not allowed' };
     }
     const reachability = reachabilityOf(remoteAddress);
-    const bearer = bearerOf(request);
+    const bearer = bearerToken(request);
     // A browser cannot put a header on a WebSocket or an `<img>`, so a ticket may ride in the URL; the
     // local secret never does, since a URL ends up in logs, history and copied links.
-    const token = bearer || (new URL(request.url).searchParams.get('token') ?? '');
+    const token = bearer ?? new URL(request.url).searchParams.get('token');
     if (!token) {
         return { ok: false, status: 401, reason: 'Only the app on this machine or a device its account let in gets in' };
     }
@@ -155,7 +151,7 @@ export function handleLocalTicketRequest(request: Request, options: AccessOption
     if (!originAllowed(request.headers.get('origin'), request.headers.get('host'))) {
         return new Response('Origin not allowed', { status: 403 });
     }
-    const secret = bearerOf(request);
+    const secret = bearerToken(request);
     if (!secret || !sameSecret(secret, options.localSecret)) {
         return new Response('That is not the secret of this machine', { status: 401 });
     }

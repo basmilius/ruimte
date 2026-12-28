@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_STUN_SERVER } from '@ruimte/pulsar';
 import { bundledThemesInfo } from 'shiki/themes';
+import { memoryStorage } from '../../testing/memory-storage';
 import { codeLineHeight, codeThemesOf, iceServersFrom, SETTINGS_STORAGE_KEY, settingsFrom, terminalFontOf, useSettings, type Settings } from './settings';
 
 /*
@@ -11,21 +12,31 @@ import { codeLineHeight, codeThemesOf, iceServersFrom, SETTINGS_STORAGE_KEY, set
 test.each([
     ['accentFollowsProject', false],
     ['agentsShowViews', false],
-    ['chatMapTiles', true],
+    ['sidebarSubagents', false],
     ['voiceConfirmDestructiveActions', true],
     ['keepAwakeOnBattery', false],
     ['onboardingSeen', false],
-    ['onboardingIntroSeen', false]
+    ['onboardingIntroSeen', false],
+    ['captureCopyAfter', true]
 ] as const)('%s is %p until a person flips it, and nothing but a boolean flips it', (key, fallback) => {
     expect(settingsFrom({ accent: 'blue' })[key]).toBe(fallback);
     expect(settingsFrom({ [key]: !fallback })[key]).toBe(!fallback);
     expect(settingsFrom({ [key]: fallback ? 0 : 'yes' } as Partial<Settings>)[key]).toBe(fallback);
 });
 
+test('a recording runs at 60 frames a second until a person picks 24 or 30, and any other rate reads as 60', () => {
+    expect(settingsFrom({}).captureFps).toBe(60);
+    expect(settingsFrom({ captureFps: 24 }).captureFps).toBe(24);
+    expect(settingsFrom({ captureFps: 30 }).captureFps).toBe(30);
+    expect(settingsFrom({ captureFps: 120 } as unknown as Partial<Settings>).captureFps).toBe(60);
+    expect(settingsFrom({ captureFps: '30' } as unknown as Partial<Settings>).captureFps).toBe(60);
+});
+
 /* A value a newer or an older client stored falls back, never reaches the surface that reads it. */
 test.each([
     ['projectNavigation', 'switcher', 'tabs', 'native'],
     ['panelLayout', 'standard', 'roomy', 'wide'],
+    ['projectGlow', 'normal', 'subtle', 'loud'],
     ['terminalLinkDestination', 'external', 'ruimte', 'browser'],
     ['worktreeMergeStrategy', 'squash', 'rebase', 'octopus'],
     ['codeFoldOutline', 'hover', 'always', 'sometimes'],
@@ -34,7 +45,10 @@ test.each([
     ['sidebarNodeSort', 'canvas', 'status', 'size'],
     ['sidebarNodeSortThen', 'recent', 'name', 'size'],
     ['sidebarScope', 'current', 'all-open', 'all'],
-    ['terminalFont', 'editor', 'fira', 'comic']
+    ['terminalFont', 'editor', 'fira', 'comic'],
+    ['captureScale', 'screen', 'standard', 'retina'],
+    ['captureOpensOn', 'last', 'screenshot', 'both'],
+    ['captureLastKind', 'video', 'screenshot', 'both']
 ] as const)('%s starts on %p, keeps %p and reads %p as the start', (key, fallback, valid, unknown) => {
     expect(settingsFrom({})[key]).toBe(fallback);
     expect(settingsFrom({ [key]: valid } as Partial<Settings>)[key]).toBe(valid);
@@ -46,15 +60,19 @@ test('the terminal resolves to the editor font while it follows and to its own f
     expect(terminalFontOf({ font: 'jetbrains', terminalFont: 'menlo' })).toBe('menlo');
 });
 
+test('the glow reads the switch it used to be', () => {
+    const legacy = (value: boolean) => settingsFrom({ projectGlow: value } as unknown as Partial<Settings>).projectGlow;
+
+    expect(legacy(false)).toBe('off');
+    expect(legacy(true)).toBe('normal');
+});
+
 describe('an update', () => {
     test('keeps every choice through unrelated updates and reloads it for another window', () => {
         const previousStorage = globalThis.localStorage;
         const previous = useSettings.getState();
         const items = new Map<string, string>();
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().update({ panelLayout: 'roomy', chatSteerByDefault: true });
             useSettings.getState().update({ terminalLinkDestination: 'ruimte' });
@@ -80,10 +98,7 @@ describe('an update', () => {
         const previousStorage = globalThis.localStorage;
         const previous = useSettings.getState();
         const items = new Map<string, string>([[SETTINGS_STORAGE_KEY, JSON.stringify({ pets: true, petsSets: ['animals'] })]]);
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().update({ dockAutoHide: true });
             expect(JSON.parse(items.get(SETTINGS_STORAGE_KEY) ?? '{}')).toMatchObject({ pets: true, petsSets: ['animals'], dockAutoHide: true });
@@ -103,11 +118,6 @@ describe('help from the editor model', () => {
         expect(settingsFrom({ aiCodeHelp: 'yes' as unknown as boolean, accent: 'blue' }).aiCodeHelp).toBe(false);
     });
 
-    test('keeps a switch written since, over the one left beside it', () => {
-        expect(settingsFrom({ ...legacy(false), aiCodeHelp: true }).aiCodeHelp).toBe(true);
-        expect(settingsFrom({ ...legacy(true), aiCodeHelp: false }).aiCodeHelp).toBe(false);
-    });
-
     test.each([
         ['missing', null],
         ['empty', '{}'],
@@ -121,10 +131,7 @@ describe('help from the editor model', () => {
             items.set(SETTINGS_STORAGE_KEY, blob);
         }
 
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
 
         try {
             useSettings.getState().reload();
@@ -146,10 +153,7 @@ describe('help from the editor model', () => {
             [SETTINGS_STORAGE_KEY, JSON.stringify({ aiOnDeviceHelp: true, accent: 'blue', pets: true, petsSets: ['animals'] })]
         ]);
         const stored = (): Record<string, unknown> => JSON.parse(items.get(SETTINGS_STORAGE_KEY)!);
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
         try {
             useSettings.getState().reload();
             expect(useSettings.getState().aiCodeHelp).toBe(false);
@@ -248,6 +252,9 @@ describe('GPT-Live speech', () => {
             voiceInputDeviceId: 'default'
         });
         expect(settingsFrom({ voiceInputDeviceId: 42 as unknown as string }).voiceInputDeviceId).toBe('default');
+        expect(settingsFrom({ voiceSpeechEagerness: 'low' }).voiceSpeechEagerness).toBe('low');
+        expect(settingsFrom({ voiceSpeechEagerness: 'auto' as 'low' }).voiceSpeechEagerness).toBe('medium');
+        expect(settingsFrom({}).voiceSpeechEagerness).toBe('medium');
     });
 
     test('moves the earlier male and female choices to their named voices', () => {
@@ -303,8 +310,9 @@ describe('the code font size', () => {
 });
 
 describe('the STUN servers of a direct connection', () => {
-    test('start on the coturn Ruimte runs, and leave the value under the old key behind', () => {
-        expect(iceServersFrom(DEFAULT_STUN_SERVER)).toEqual([{ urls: ['stun:turn.ruimte.app:3478'] }]);
+    test('start on the default, also when the default before it is stored, and leave the value under the old key behind', () => {
+        expect(iceServersFrom(settingsFrom({}).directStunServers)).toEqual([{ urls: ['stun:stun.cloudflare.com:3478'] }]);
+        expect(settingsFrom({ directStunServers: 'stun:turn.ruimte.app:3478' }).directStunServers).toBe(DEFAULT_STUN_SERVER);
         const stored = { directStunServer: 'stun:stun.example.com:19302' } as Partial<Parameters<typeof settingsFrom>[0]>;
         expect(settingsFrom(stored).directStunServers).toBe(DEFAULT_STUN_SERVER);
     });
@@ -346,18 +354,18 @@ describe('the colors of code', () => {
     });
 });
 
-test('a setting another window changed is read again, and every surface that reads the version sees it moved', () => {
+test('a setting another window changed is read again', () => {
     const items = new Map<string, string>([['ruimte.settings', JSON.stringify({ keepAwake: 'always', agentsShowViews: true })]]);
     const before = globalThis.localStorage;
+    const previous = useSettings.getState();
     globalThis.localStorage = { getItem: (key: string) => items.get(key) ?? null } as Storage;
     try {
-        const version = useSettings.getState().version;
         useSettings.getState().reload();
         expect(useSettings.getState().keepAwake).toBe('always');
         expect(useSettings.getState().agentsShowViews).toBe(true);
-        expect(useSettings.getState().version).toBe(version + 1);
     } finally {
         globalThis.localStorage = before;
+        useSettings.setState(previous);
     }
 });
 

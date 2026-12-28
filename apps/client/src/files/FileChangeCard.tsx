@@ -9,7 +9,6 @@ import { useChangePreview } from './use-change-preview';
 export function FileChangeCard({
     editor,
     base,
-    path,
     plain,
     readOnly,
     attribution,
@@ -17,14 +16,13 @@ export function FileChangeCard({
 }: {
     editor: Editor | null;
     base: string | null;
-    path: string;
     plain: boolean;
     readOnly: string | null;
     attribution: AgentHover | null;
     onAttributionHold(inside: boolean): void;
 }) {
     const { t } = useTranslation('panels');
-    const changes = useChangePreview(editor, base, path);
+    const changes = useChangePreview(editor, base);
     if (editor !== null && changes.preview !== null) {
         const author =
             changes.preview.after.length === 0 ||

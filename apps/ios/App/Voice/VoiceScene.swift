@@ -1,4 +1,5 @@
 import Observation
+import RuimteTransport
 import SwiftUI
 import UIKit
 
@@ -12,6 +13,8 @@ final class VoiceScene {
 
     let id: String
     var showsPanel = false
+    /// Whether a start asked for outside the app still waits for a machine to say it offers Voice.
+    private(set) var isSeeking = false
     /// What the mic or the keyboard proposed when the sheet opened.
     private(set) var proposal: Place?
     /// The project this scene shows, set by its home.
@@ -46,6 +49,18 @@ final class VoiceScene {
 
     func start(_ voice: VoiceCoordinator, at place: Place) {
         Task { await voice.start(scene: id, target: place.target, client: place.session.rpc) }
+    }
+
+    /// Start Voice from Shortcuts, a control or the app's icon: the sheet, and Voice once a machine offers it. The app
+    /// may have just launched, so no machine has answered yet; without one in time the sheet says so.
+    func startFromOutside(_ voice: VoiceCoordinator, timeout: Duration = .seconds(15)) async {
+        showPanel()
+        guard !isSeeking else { return }
+        isSeeking = true
+        _ = await waitUntil(timeout: timeout) { !self.showsPanel || self.place(voice) != nil }
+        isSeeking = false
+        guard showsPanel, let place = place(voice) else { return }
+        start(voice, at: place)
     }
 }
 

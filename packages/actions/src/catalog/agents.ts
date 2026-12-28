@@ -1,6 +1,6 @@
 import { AgentKindSchema, AgentStatusSchema, RuntimeModeSchema, TaskSchema } from '@ruimte/contracts';
 import { z } from 'zod';
-import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '../limits.ts';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, START_REQUEST_ID_PATTERN } from '../limits.ts';
 import {
     PERSON_AND_VOICE,
     AGENT,
@@ -10,6 +10,7 @@ import {
     agentField,
     CLIENT_ACTORS,
     drawnLine,
+    uncopied,
     OperationStatusSchema,
     OPERATION_ACTIONS,
     agentNodeKind,
@@ -35,7 +36,7 @@ export const AGENTS_ACTIONS = {
                     id: z.string(),
                     name: z.string(),
                     view: z.string(),
-                    kind: z.enum(['chat', 'terminal']),
+                    kind: agentNodeKind,
                     status: z.union([AgentStatusSchema, z.literal('unknown')]),
                     working: z.boolean().nullable(),
                     selected: z.boolean(),
@@ -206,7 +207,7 @@ export const AGENTS_ACTIONS = {
             branch: agentField(z.string().min(1)).describe('The branch of that worktree instead of one named after the task or the title'),
             requestId: z
                 .string()
-                .regex(/^[A-Za-z0-9._:-]{1,128}$/)
+                .regex(START_REQUEST_ID_PATTERN)
                 .nullish()
                 .describe('An id of your choosing; a retry with the same id and the same input answers with what the first call made'),
             base: agentField(z.string().min(1)).describe('With a worktree: the branch, tag or commit a new branch starts at instead of HEAD'),
@@ -237,7 +238,8 @@ export const AGENTS_ACTIONS = {
             // Null without a task, and in a dry run, which gives none.
             taskId: z.string().nullable(),
             // The folder of a design agent, relative to the project folder; absent for any other start.
-            design: z.string().optional()
+            design: z.string().optional(),
+            uncopied: uncopied.optional()
         })
     },
     'team.start': {
@@ -252,7 +254,7 @@ export const AGENTS_ACTIONS = {
                 .array(
                     z.object({
                         title: givenName.describe('The title of the node; the session never renames over it'),
-                        prompt: z.string().trim().min(1).max(MAX_PROMPT_LENGTH).describe('What that agent starts working on'),
+                        prompt: z.string().trim().min(1).max(MAX_CHAT_PROMPT_LENGTH).describe('What that agent starts working on'),
                         provider: AgentKindSchema,
                         model: z.string().trim().min(1).nullable().describe("The model id for a chat role, with that model's default options"),
                         terminal: z.boolean().describe('Opens a terminal node instead of a chat node'),
@@ -306,7 +308,8 @@ export const AGENTS_ACTIONS = {
                     title: z.string(),
                     provider: AgentKindSchema,
                     edge: drawnLine.nullable(),
-                    taskId: z.string().nullable()
+                    taskId: z.string().nullable(),
+                    uncopied: uncopied.optional()
                 })
             ),
             reads: z.array(drawnLine)

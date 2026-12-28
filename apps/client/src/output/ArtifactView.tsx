@@ -58,7 +58,7 @@ import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
 import { RemoveArtifactDialog, type RemoveArtifactRequest } from '@/output/RemoveArtifactDialog';
 import { useArtifact } from '@/output/use-artifact';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
+import { useEndpointIdOfMachine, useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { artifactTabKey } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { showRoutine } from '@/state/routines-stage';
@@ -106,8 +106,11 @@ export function ArtifactView({
     if (state.status === 'unreachable') {
         return <Centered icon={WifiOff}>{t('view.unreachable')}</Centered>;
     }
-    if (state.status === 'gone' || state.result.versions.length === 0) {
+    if (state.status === 'gone') {
         return <Centered icon={Package}>{t('view.gone')}</Centered>;
+    }
+    if (state.status === 'failed') {
+        return <Centered icon={CircleAlert}>{state.message}</Centered>;
     }
     return <ArtifactBody endpointId={endpointId} machineId={machineId} result={state.result} pin={pin} inItsRoutine={inItsRoutine} />;
 }
@@ -551,11 +554,9 @@ function CompareBody({ endpointId, artifact, version, base }: { endpointId: stri
 function ImagesBody({ endpointId, artifact, version }: { endpointId: string; artifact: Artifact; version: ArtifactVersion }) {
     return (
         <ScrollArea axis="both" className="grow bg-surface-sunken" viewportClassName="flex flex-col items-center gap-4 p-4">
-            {version.files.map((file, index) =>
-                file.mime.startsWith('image/') ? (
-                    <ArtifactImage key={index} endpointId={endpointId} reference={refOf(artifact, version, index)} name={file.name} />
-                ) : null
-            )}
+            {version.files.map((file, index) => (
+                <ArtifactImage key={index} endpointId={endpointId} reference={refOf(artifact, version, index)} name={file.name} />
+            ))}
         </ScrollArea>
     );
 }
@@ -622,7 +623,7 @@ function OriginPopover({
     const chatName = useChatName(chatId);
     const listed = useChats((s) => chatId !== undefined && s.statusByKey[endpointKey(endpointId, chatId)] !== undefined);
     const present = chatName !== null || listed || (chatId !== undefined && chatId === latest.provenance.chatId && chatPresent);
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     const originId = version.origin?.machineId;
     const origin = useEndpoints((s) =>
         originId === undefined ? null : (s.endpoints.find((entry) => entry.id === originId || entry.daemonId === originId)?.label ?? null)

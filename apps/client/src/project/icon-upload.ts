@@ -1,13 +1,12 @@
+import { ICON_MAX_BYTES } from '@ruimte/contracts';
 import i18next from 'i18next';
 
-// The daemon refuses larger files, so a picker catches them before it sends the bytes.
-export const ICON_MAX_BYTES = 256 * 1024;
 export const ICON_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/heic,image/heif,.heic,.heif';
 
 /* What a picked image goes to the machine as, or why it does not: the same for a project's logo and a view's image. */
 export type IconUpload = { mime: string; base64: string } | { refused: 'too-large' };
 
-export function readAsBase64(file: File): Promise<string> {
+function readAsBase64(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
 
@@ -28,6 +27,7 @@ export function iconMimeOf(file: Pick<File, 'type' | 'name'>): string {
 }
 
 export async function iconUploadOf(file: File): Promise<IconUpload> {
+    // The machine refuses it too, so nothing larger is sent.
     if (file.size > ICON_MAX_BYTES) {
         return { refused: 'too-large' };
     }

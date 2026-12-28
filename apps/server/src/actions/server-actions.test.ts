@@ -17,7 +17,6 @@ const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/nowhere', standi
 
 let content: ProjectContent;
 let made: Map<string, string>;
-let ended: string[];
 let conflict: boolean;
 let rev: number;
 // Stands for a write that lands between the check before an action and its own write.
@@ -62,7 +61,9 @@ function host(): AgentHost {
                 }
                 return { text: tail === null ? 'one\ntwo' : 'two' };
             },
-            answerSource: async (targetId: string, source: ContextSource) => ({ text: `${targetId} read ${source.kind} ${source.id}` })
+            answerSource: async (targetId: string, source: ContextSource) => ({ text: `${targetId} read ${source.kind} ${source.id}` }),
+            referenced: () => [],
+            sourceFor: () => null
         },
         lineage: {
             put: async (record) => {
@@ -71,9 +72,6 @@ function host(): AgentHost {
             madeBy: (nodeId) => made.get(nodeId) ?? null
         } as Partial<AgentHost['lineage']> as AgentHost['lineage'],
         machine: { agentsDeleteAnyView: false, nodeSize: (kind) => NODE_SIZE[kind] },
-        endSession: async (kind, nodeId) => {
-            ended.push(`${kind}\t${nodeId}`);
-        },
         messages: {
             notify: async (notice) => {
                 notices.push(notice);
@@ -182,7 +180,6 @@ const newHome = tempHomes('ruimte-server-actions-');
 beforeEach(async () => {
     made = new Map();
     bound = new Set();
-    ended = [];
     conflict = false;
     rev = 1;
     writtenMeanwhile = false;
@@ -277,30 +274,6 @@ describe('the daemon actions', () => {
         expect(nodesOnMain()).toEqual(['term-1', 'term-2']);
     });
 
-    test('a line given no label or role reads, so between two agents it is drawn both ways', async () => {
-        const drawn = await serverActions.execute('link.create', { viewId: 'main', from: null, to: ['term-2'] }, agent());
-        expect(drawn).toMatchObject({
-            status: 'completed',
-            output: {
-                edges: [
-                    { from: 'term-1', to: 'term-2', state: 'new', way: 'out' },
-                    { from: 'term-2', to: 'term-1', state: 'new', way: 'back' }
-                ]
-            }
-        });
-    });
-
-    test('node.delete removes only what the caller made, and ends the session it held', async () => {
-        const refused = await serverActions.execute('node.delete', { viewId: 'main', nodeIds: ['term-2'] }, agent());
-        expect(refused).toMatchObject({ status: 'failed', error: { code: 'not-yours' } });
-
-        made.set('term-2', 'term-1');
-        const deleted = await serverActions.execute('node.delete', { viewId: 'main', nodeIds: ['term-2'] }, agent());
-        expect(deleted).toMatchObject({ status: 'completed', output: { removed: [{ nodeId: 'term-2', kind: 'terminal', ended: true }] } });
-        expect(ended).toEqual(['terminal\tterm-2']);
-        expect(nodesOnMain()).toEqual(['term-1']);
-    });
-
     test('a write the store refuses comes back under the store code, with nothing written', async () => {
         conflict = true;
         expect(await serverActions.execute('node.create', note(), agent())).toMatchObject({ status: 'failed', error: { code: 'rev-conflict' } });
@@ -309,17 +282,6 @@ describe('the daemon actions', () => {
 
     test('only an agent reaches the actions an agent alone may run', async () => {
         expect(await serverActions.execute('node.list', { viewId: 'main' }, voice())).toMatchObject({ status: 'failed', error: { code: 'forbidden-action' } });
-    });
-
-    test('agent.notify reaches an agent of the project with no line, and says where the message went', async () => {
-        const sent = await serverActions.execute('agent.notify', { nodeId: 'term-2', text: 'hello' }, agent());
-        expect(sent).toMatchObject({ status: 'completed', output: { nodeId: 'term-2', at: 'waiting' } });
-        expect(notices).toMatchObject([{ targetId: 'term-2', from: 'term-1', fromTitle: 'shell', text: 'hello' }]);
-
-        expect(await serverActions.execute('agent.notify', { nodeId: 'term-2', text: 'hello' }, voice())).toMatchObject({
-            status: 'failed',
-            error: { code: 'forbidden-action' }
-        });
     });
 
     test('task.create gives a task only to a chat the caller opened itself', async () => {
@@ -346,18 +308,20 @@ describe('the daemon actions', () => {
         expect(settled).toEqual(['it works']);
     });
 
-    test('a dry run of plan.create writes nothing, and a step only a person checks stays out of reach of an agent', async () => {
-        onMain({ id: 'chat-1', kind: 'chat', title: 'lead', x: 0, y: 1200, w: 560, h: 360 });
-        const document = JSON.stringify({ meta: { title: 'Check it' }, items: [{ type: 'step', id: 'look', title: 'Look', checks: 'person' }] });
-        const create = { document, markdown: null, title: null, kind: null, checks: null };
-
-        expect(await serverActions.execute('plan.create', create, as('chat-1', true))).toMatchObject({ status: 'completed', dryRun: true });
-        expect(await plans.read('chat-1')).toEqual([]);
-
-        expect(await serverActions.execute('plan.create', create, as('chat-1'))).toMatchObject({ status: 'completed' });
-        const set = await serverActions.execute('plan.setStepState', { planId: null, stepIds: ['look'], state: 'done', note: null, next: null }, as('chat-1'));
-        expect(set).toMatchObject({ status: 'failed', error: { code: 'person-only' } });
+    test('plan.list is refused to a caller that is no chat', async () => {
         expect(await serverActions.execute('plan.list', {}, as('term-1'))).toMatchObject({ status: 'failed', error: { code: 'plan-needs-chat' } });
+    });
+
+    test('a chat its opener keeps off every canvas keeps plans too', async () => {
+        const node = { id: 'chat-hidden', kind: 'chat' as const, title: 'Runner', x: 0, y: 0, w: 560, h: 360 };
+        const hiddenAgents = { get: (id: string) => (id === node.id ? { projectId: 'project-1', openedBy: 'chat-1', node } : undefined) };
+        const call = serverActionCall({ ...host(), hiddenAgents: hiddenAgents as AgentHost['hiddenAgents'] }, PLACE, node.id);
+        const document = JSON.stringify({ meta: { title: 'Nightly' }, items: [{ type: 'step', id: 'look', title: 'Look' }] });
+
+        expect(await serverActions.execute('plan.create', { document, markdown: null, title: null, kind: null, checks: null }, call)).toMatchObject({
+            status: 'completed'
+        });
+        expect((await plans.read(node.id)).map((plan) => plan.meta.title)).toEqual(['Nightly']);
     });
 
     test('the lengths a CLI flag held are held for every call of the action', async () => {
@@ -410,7 +374,7 @@ describe('the daemon actions', () => {
     test('operation.get reads a start off what runs in its node, and only for the one who started it', async () => {
         const states: Record<string, AgentState> = { 'term-2': 'needs-you' };
         const call = (caller: string) =>
-            withAgents(caller, { stateOf: async (id) => states[id] ?? 'none', startedBy: (id) => made.get(id) ?? null, cancelTurn: () => false });
+            withAgents(caller, { stateOf: async (id) => states[id] ?? 'none', startedBy: (id) => made.get(id) ?? null, cancelTurn: async () => 'none' });
         made.set('term-2', 'term-1');
 
         expect(await serverActions.execute('operation.get', { operationId: 'agent.start:term-2' }, call('term-1'))).toMatchObject({
@@ -446,12 +410,12 @@ describe('the daemon actions', () => {
             withAgents(caller, {
                 stateOf: async (id) => states[id] ?? 'none',
                 startedBy: (id) => made.get(id) ?? null,
-                cancelTurn: (id) => {
+                cancelTurn: async (id) => {
                     if (id !== 'chat-2' || states[id] !== 'running') {
-                        return false;
+                        return 'none';
                     }
                     stopped.push(id);
-                    return true;
+                    return 'turn';
                 }
             });
         made.set('chat-2', 'term-1');
@@ -594,7 +558,6 @@ describe('a chat view', () => {
                 layouts: []
             }
         );
-        onMain({ id: 'web-1', kind: 'browser', title: 'Docs', url: 'https://example.com', x: 700, y: 0, w: 560, h: 360 });
     }
 
     function read(caller: string, sourceId: string, viewId: string | null) {

@@ -107,14 +107,14 @@ describe('the providers task', () => {
         expect(missingClisOf(apis)).toEqual([]);
     });
 
-    test('lists the installed CLIs, logs in the default account and names the missing ones in one row', () => {
+    test('lists the installed CLIs, logs in the default account and keeps the missing ones apart', () => {
         const rows = cliRowsOf(PROVIDERS, accounts({ claude_work: 'ready' }));
         expect(rows.map((row) => row.provider.kind)).toEqual(['claude', 'codex']);
         expect(rows[0]?.loggedIn?.id).toBe('claude_work');
         expect(rows[0]?.loginAccount?.id).toBe('claude');
         expect(rows[1]?.loggedIn).toBeNull();
-        expect(missingClisOf(PROVIDERS)).toEqual(['Antigravity', 'Copilot']);
-        expect(joinNames(missingClisOf(PROVIDERS))).toBe('Antigravity and Copilot');
+        expect(missingClisOf(PROVIDERS).map((entry) => entry.name)).toEqual(['Antigravity', 'Copilot']);
+        expect(joinNames(['A', 'B'])).toBe('A and B');
         expect(joinNames(['A', 'B', 'C'])).toBe('A, B and C');
     });
 
@@ -144,7 +144,7 @@ describe('the end of the walk', () => {
             'Claude Code and Codex are logged in. Turn on computer use later under Settings › Agents › Computer use.'
         );
         expect(summaryOf(tasksOf('unsupported'), facts({ computer: 'unsupported' }))).toBe(
-            'Log in to an agent CLI under Settings › Providers before your first chat.'
+            'Log in to an agent under Settings › Providers before your first chat.'
         );
     });
 });

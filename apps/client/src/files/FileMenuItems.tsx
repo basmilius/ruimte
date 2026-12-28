@@ -39,15 +39,9 @@ export function FileMenuItems({ tabKey, onRefresh }: { tabKey: string; onRefresh
     const stageable = aboutFile && view !== undefined && view.scope === 'worktree';
 
     const stage = (): void => {
-        if (view === undefined) {
-            return;
+        if (view !== undefined) {
+            void stageFiles(view.cwd, [relativeTo(view.cwd, path)], !view.staged);
         }
-        const staged = !view.staged;
-        void stageFiles(view.cwd, [relativeTo(view.cwd, path)], staged).then((ok) => {
-            if (ok) {
-                useFiles.getState().setStaged(tabKey, staged);
-            }
-        });
     };
 
     return (

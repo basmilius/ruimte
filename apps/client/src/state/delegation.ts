@@ -15,6 +15,17 @@ export function openChildTasks(tasks: TasksById | undefined, parentId: string): 
         .sort((before, next) => before.createdAt - next.createdAt);
 }
 
+/* Why the child of this task holds still, or null while it goes on. `endpointId` is the machine that keeps the task. */
+export function taskWait(task: Task, sessions: SessionsByKey, chats: ChatStatuses, endpointId: string): ChildWait | null {
+    const key = endpointKey(endpointOfNode(task, endpointId), task.childId);
+
+    if (childNeedsYou(key, sessions, chats)) {
+        return { kind: 'needs-you', task, since: waitDate(chats[key]?.info.requests ?? [], undefined, sessions[key]?.agent?.updatedAt) };
+    }
+
+    return task.paused === undefined ? null : { kind: 'paused', task, limit: task.paused.kind, until: task.paused.until ?? null };
+}
+
 /*
  * The child of this node a person should look at, read from the child's own status and never written to
  * the parent's. A child that waits on a person comes before one paused on a limit, the longest wait first.
@@ -27,24 +38,16 @@ export function childWaitOf(
     chats: ChatStatuses,
     endpointId: string
 ): ChildWait | null {
-    let waiting: ChildWait | null = null;
+    let waiting: Extract<ChildWait, { kind: 'needs-you' }> | null = null;
     let paused: ChildWait | null = null;
 
     for (const task of openChildTasks(tasks, parentId)) {
-        const key = endpointKey(endpointOfNode(task, endpointId), task.childId);
+        const wait = taskWait(task, sessions, chats, endpointId);
 
-        if (childNeedsYou(key, sessions, chats)) {
-            const since = waitDate(chats[key]?.info.requests ?? [], undefined, sessions[key]?.agent?.updatedAt);
-
-            if (waiting === null || since < waiting.since) {
-                waiting = { kind: 'needs-you', task, since };
-            }
-
-            continue;
-        }
-
-        if (task.paused !== undefined && paused === null) {
-            paused = { kind: 'paused', task, limit: task.paused.kind, until: task.paused.until ?? null };
+        if (wait?.kind === 'needs-you') {
+            waiting = waiting === null || wait.since < waiting.since ? wait : waiting;
+        } else {
+            paused ??= wait;
         }
     }
 

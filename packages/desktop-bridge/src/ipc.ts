@@ -4,6 +4,14 @@ import type { SessionLoginCode } from '@ruimte/pulsar';
 import type {
     BrowserContextAction,
     BrowserContextParams,
+    CaptureControlsState,
+    CaptureFolder,
+    CaptureGrant,
+    CaptureHold,
+    CaptureHoldAnswer,
+    CapturePointerSample,
+    CaptureRect,
+    CaptureTarget,
     EditMenuAction,
     EditMenuParams,
     OpenAiCredentialStatus,
@@ -11,13 +19,15 @@ import type {
     WindowPoint
 } from './bridge.ts';
 import type { BrowserControlAttachment, BrowserControlFromDesktop, BrowserControlPorts, BrowserControlToDesktop } from './browser-control.ts';
-import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
+import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
-import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { OpenedFile, OpenFileRequest } from './open-file.ts';
+import type { SystemIdleState } from './power.ts';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -80,19 +90,28 @@ export const IPC_INVOKE = {
     'browser-control:stop': invoke<[binding: BrowserControlBinding], boolean>(),
     'machine-ports:open': invoke<[request: MachinePortsRequest], MachinePortsOpened | null>(),
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
+    'browser:accept-certificate': invoke<[webContentsId: number], boolean>(),
+    'capture:arm': invoke<[target: CaptureTarget], CaptureGrant | null>(),
+    'capture:window': invoke<[rect?: CaptureRect], Uint8Array | null>(),
+    'capture:folder': invoke<[], CaptureFolder>(),
+    'capture:choose-folder': invoke<[], CaptureFolder | null>(),
+    'capture:reset-folder': invoke<[], CaptureFolder>(),
     'dialog:pick-folder': invoke<[initialPath?: string], string | null>(),
     'dialog:save-file': invoke<[suggestedName: string, bytes: Uint8Array, mime: string], string | null>(),
     'dialog:choose-save-path': invoke<[request: SavePathRequest], string | null>(),
     'dialog:choose-open-path': invoke<[request: OpenPathRequest], string | null>(),
+    'dialog:open-file': invoke<[request: OpenFileRequest], OpenedFile | null>(),
     'shell:open-external': invoke<[url: string]>(),
     'shell:open-system-settings': invoke<[url: string]>(),
     'shell:reveal-computer-use': invoke<[], boolean>(),
     'image:open': invoke<[suggestedName: string, bytes: Uint8Array, mime: string]>(),
     'clipboard:copy-files': invoke<[paths: string[]], boolean>(),
     'save-stream:begin': invoke<[suggestedName: string, mime: string], string | null>(),
+    'save-stream:begin-capture': invoke<[suggestedName: string, mime: string], string>(),
     'save-stream:write': invoke<[id: string, bytes: Uint8Array]>(),
     'save-stream:end': invoke<[id: string], string>(),
     'save-stream:abort': invoke<[id: string]>(),
+    'save-stream:reveal': invoke<[path: string], boolean>(),
     'window:controls': invoke<[], WindowControlsState>(),
     'window:claim': invoke<[key: string | null], boolean>(),
     'window:move-to-new': invoke<[at: WindowPoint | null], boolean>(),
@@ -125,6 +144,7 @@ export const IPC_INVOKE = {
     'speech:stop': invoke<[sessionId: string]>(),
     'speech:cancel': invoke<[sessionId: string]>(),
     'machine:stop-preview': invoke<[], MachineStopPreview>(),
+    'machine:settle-captures': invoke<[], boolean>(),
     'machine:choose': invoke<[mode: 'local' | 'none']>(),
     'pulsar:address-book': invoke<[], string>(),
     'pulsar:login-listen': invoke<[], { redirectUri: string }>(),
@@ -133,7 +153,9 @@ export const IPC_INVOKE = {
     'pulsar:exchange': invoke<[payload: SessionLoginCode], unknown>(),
     'pulsar:refresh': invoke<[], unknown>(),
     'pulsar:restore': invoke<[], unknown>(),
-    'pulsar:sign-out': invoke<[]>()
+    'pulsar:sign-out': invoke<[]>(),
+    'render:document': invoke<[request: RenderDocumentRequest], RenderDocumentResult>(),
+    'render:print': invoke<[request: PrintDocumentRequest], PrintDocumentResult>()
 };
 
 /* The page tells and goes on (`ipcRenderer.send`, `ipc.on`). */
@@ -141,8 +163,13 @@ export const IPC_SEND = {
     'usage:count': send<[name: string]>(),
     'service:stop-machine': send(),
     'quick-look:close': send(),
+    'browser:driven': send<[webContentsId: number]>(),
     'devtools:guest': send<[webContentsId: number]>(),
     'browser:context-action': send<[action: BrowserContextAction]>(),
+    'browser:sign-in-answer': send<[answer: BrowserSignInAnswer]>(),
+    'capture:end': send<[grantId: number]>(),
+    'capture:hold': send<[hold: CaptureHold | null]>(),
+    'capture-controls:show': send<[state: CaptureControlsState | null]>(),
     'machine-ports:close': send<[id: string]>(),
     'machine-ports:send': send<[message: MachinePortsToShell]>(),
     'browser-control:send': send<[message: BrowserControlToDesktop]>(),
@@ -154,8 +181,6 @@ export const IPC_SEND = {
     'window:open': send<[key: string | null, view: string | null, at: WindowPoint | null]>(),
     'window:state': send<[state: string | null]>(),
     'window:tab-strip': send<[rect: { x: number; y: number; width: number; height: number } | null]>(),
-    'power:keep-awake': send<[keep: boolean]>(),
-    'power:keep-awake-request': send<[request: KeepAwakeRequest | null]>(),
     'agents:activity': send<[activity: AgentActivity]>(),
     'update:install': send<[confirmed: boolean]>(),
     'microphone:claim': send()
@@ -169,6 +194,10 @@ export const IPC_EVENT = {
     'browser-control:message': push<[event: BrowserControlFromDesktop]>(),
     'machine-ports:message': push<[message: MachinePortsToPage]>(),
     'browser:context-menu': push<[params: BrowserContextParams]>(),
+    'browser:sign-in': push<[event: BrowserSignIn]>(),
+    'capture:pointer': push<[sample: CapturePointerSample]>(),
+    'capture-controls:stop': push(),
+    'capture:hold-answer': push<[answer: CaptureHoldAnswer]>(),
     'page:edit-menu': push<[params: EditMenuParams]>(),
     'guest:focus': push<[webContentsId: number]>(),
     'menu:settings': push<[section: string | null]>(),

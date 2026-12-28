@@ -1,5 +1,5 @@
 import type { BytesPiece } from '../transport-api/piece';
-import { BYTES_STREAM_PATH, answerRange, type PieceQuestion } from '../transport/bytes-stream';
+import { BYTES_STREAM_PATH, answerRange, type PieceAnswer, type PieceQuestion } from '../transport/bytes-stream';
 
 /*
  * The service worker behind a video over a direct connection. A media element can only ask HTTP for
@@ -7,8 +7,6 @@ import { BYTES_STREAM_PATH, answerRange, type PieceQuestion } from '../transport
  * pieces it asks the page for. It answers its own path and lets every other request pass.
  */
 const worker = self as unknown as ServiceWorkerGlobalScope;
-
-type PieceAnswer = { ok: true; result: BytesPiece } | { ok: false; message: string };
 
 async function askPage(clientId: string, question: PieceQuestion): Promise<BytesPiece> {
     const client = await worker.clients.get(clientId);

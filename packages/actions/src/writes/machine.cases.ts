@@ -224,8 +224,11 @@ export const cases: WriteCases = {
     },
     'computer.control': {
         actors: ['person'],
-        input: { endpointId: 'endpoint-1', action: 'pause' },
-        refused: { 'an action the bar has not': { endpointId: 'endpoint-1', action: 'take-over' } }
+        input: { endpointId: 'endpoint-1', action: 'pause', nodeId: 'chat-1' },
+        refused: {
+            'an action the bar has not': { endpointId: 'endpoint-1', action: 'take-over' },
+            'an empty node': { endpointId: 'endpoint-1', action: 'pause', nodeId: '' }
+        }
     },
     'device.control': {
         actors: ['person'],
@@ -247,7 +250,6 @@ export const cases: WriteCases = {
             'pid zero': { ...signal, pid: 0 },
             'a signal it does not send': { ...signal, signal: 'SIGHUP' },
             'no start time': { pid: 4210, name: 'bun', signal: 'SIGINT' }
-        },
-        confirms: true
+        }
     }
 };

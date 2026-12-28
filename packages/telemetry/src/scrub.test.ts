@@ -8,7 +8,9 @@ const scrubber = createScrubber({
     home: '/Users/jane',
     username: 'jane',
     hostname: 'Janes-MacBook-Pro.local',
-    redactions: () => [LOCAL_SECRET, 'acme-portal', '/Volumes/work/acme-portal']
+    redactions: () => [LOCAL_SECRET, 'acme-portal', '/Volumes/work/acme-portal'],
+    tags: ['launcher', 'helper'],
+    breadcrumbs: ['ui.click']
 });
 const { scrubText } = scrubber;
 
@@ -34,7 +36,7 @@ describe('scrubText', () => {
 
     test('reads the redactions at every scrub', () => {
         const names: string[] = [];
-        const growing = createScrubber({ redactions: () => names });
+        const growing = createScrubber({ redactions: () => names, tags: [] });
         expect(growing.scrubText('project zebra-app')).toBe('project zebra-app');
         names.push('zebra-app');
         expect(growing.scrubText('project zebra-app')).toBe('project <redacted>');
@@ -98,15 +100,6 @@ describe('blankQuoted', () => {
     });
 });
 
-describe('scrubPath', () => {
-    test('keeps the frame resolvable and drops the person and the query', () => {
-        expect(scrubber.scrubPath('/Users/jane/Applications/Ruimte.app/Contents/Resources/app.asar/main.js?v=1')).toBe(
-            '~/Applications/Ruimte.app/Contents/Resources/app.asar/main.js'
-        );
-        expect(scrubber.scrubPath('src/daemon.ts')).toBe('src/daemon.ts');
-    });
-});
-
 describe('scrubEvent', () => {
     const event = {
         event_id: 'abc',
@@ -133,7 +126,8 @@ describe('scrubEvent', () => {
         breadcrumbs: [
             { category: 'console', message: 'chat says hello' },
             { category: 'ui.click', message: 'button[aria-label="Delete acme-portal now"]', timestamp: 2, data: { target: 'x' } },
-            { category: 'navigation', data: { from: 'https://station.ruimte.app/p/123?x=1', to: 'https://station.ruimte.app/' } }
+            { category: 'fetch', data: { url: 'https://x' } },
+            { message: 'no category' }
         ],
         exception: {
             values: [
@@ -192,15 +186,32 @@ describe('scrubEvent', () => {
         ]);
     });
 
+    test('keeps the file name of a frame resolvable and drops the person and the query', () => {
+        const main = '/Users/jane/Applications/Ruimte.app/Contents/Resources/app.asar/main.js?v=1';
+        const frames = [{ filename: main, in_app: true }, { filename: main }, { filename: 'src/daemon.ts' }];
+        expect(scrubber.scrubEvent<object>({ exception: { values: [{ stacktrace: { frames } }] } })).toEqual({
+            exception: {
+                values: [
+                    {
+                        stacktrace: {
+                            frames: [
+                                { filename: '~/Applications/Ruimte.app/Contents/Resources/app.asar/main.js', in_app: true },
+                                { filename: '~/Applications/Ruimte.app/Contents/Resources/app.asar/main.js' },
+                                { filename: 'src/daemon.ts' }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+    });
+
     test('keeps the operating system, the runtime and the device architecture only', () => {
         expect(scrubbed.contexts).toEqual({ os: { name: 'macOS', version: '26.1' }, device: { arch: 'arm64' } });
     });
 
-    test('keeps the allowed breadcrumbs, scrubbed', () => {
-        expect(scrubbed.breadcrumbs).toEqual([
-            { category: 'ui.click', message: 'button[aria-label="<text>"]', timestamp: 2 },
-            { category: 'navigation', data: { from: 'https://station.ruimte.app/<path>', to: 'https://station.ruimte.app/' } }
-        ]);
+    test('keeps only the allowed breadcrumbs, scrubbed and without their data', () => {
+        expect(scrubbed.breadcrumbs).toEqual([{ category: 'ui.click', message: 'button[aria-label="<text>"]', timestamp: 2 }]);
     });
 
     test('keeps the debug ids of the images', () => {
@@ -219,7 +230,7 @@ describe('scrubEvent', () => {
 });
 
 describe('scrubEvent with a project named like a folder of the app', () => {
-    const own = createScrubber({ home: '/Users/jane', username: 'jane', redactions: () => ['server', '/Users/jane/work/server'] });
+    const own = createScrubber({ home: '/Users/jane', username: 'jane', redactions: () => ['server', '/Users/jane/work/server'], tags: [] });
     const frames = (input: Array<Record<string, unknown>>): unknown[] => {
         const event = own.scrubEvent({ exception: { values: [{ type: 'Error', value: 'server failed', stacktrace: { frames: input } }] } }) as {
             exception: { values: Array<{ value: string; stacktrace: { frames: unknown[] } }> };
@@ -242,14 +253,6 @@ describe('scrubEvent with a project named like a folder of the app', () => {
             { filename: '<redacted>/node_modules/zod/index.js', in_app: false },
             { filename: '<redacted>/lib.js' }
         ]);
-    });
-});
-
-describe('scrubBreadcrumb', () => {
-    test('drops a category outside the allow-list', () => {
-        expect(scrubber.scrubBreadcrumb({ category: 'console', message: 'hello' })).toBeNull();
-        expect(scrubber.scrubBreadcrumb({ category: 'fetch', data: { url: 'https://x' } })).toBeNull();
-        expect(scrubber.scrubBreadcrumb({ message: 'no category' })).toBeNull();
     });
 });
 

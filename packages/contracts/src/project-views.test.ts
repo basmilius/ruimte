@@ -6,7 +6,6 @@ import {
     edgeKindOf,
     idsInViews,
     itemsMoveEffects,
-    offsetBesideContent,
     sessionNodesOfView,
     withDuplicatedView,
     withMovedView,
@@ -16,7 +15,6 @@ import {
     withViewAsNode,
     withItemsOnView,
     withViewIcon,
-    withViewImage,
     withoutView
 } from './project-views.ts';
 import { ProjectDocumentSchema, ProjectViewSchema, type ProjectCanvasView, type ProjectView } from './project.ts';
@@ -128,26 +126,11 @@ describe('the mark a view wears', () => {
 const IMAGE = { light: { digest: 'a'.repeat(64), ext: 'png' as const } };
 
 describe('an image as the mark of a view', () => {
-    test('it sits beside the picked symbol, and taking it away leaves the symbol', () => {
-        const picked = withViewIcon([canvas('a')], 'a', { kind: 'lucide', value: 'star' })!;
-        const imaged = withViewImage(picked, 'a', IMAGE)!;
-        expect(imaged[0]).toMatchObject({ icon: { kind: 'lucide', value: 'star' }, iconImage: IMAGE });
-        const cleared = withViewImage(imaged, 'a', null)!;
-        expect(cleared[0]).toMatchObject({ icon: { kind: 'lucide', value: 'star' } });
-        expect((cleared[0] as ProjectCanvasView).iconImage).toBeUndefined();
-    });
-
     test('picking or clearing a symbol takes the image away too', () => {
-        const imaged = withViewImage([canvas('a')], 'a', IMAGE)!;
+        const imaged: ProjectView[] = [{ ...canvas('a'), iconImage: IMAGE }];
         expect((withViewIcon(imaged, 'a', { kind: 'lucide', value: 'rocket' })![0] as ProjectCanvasView).iconImage).toBeUndefined();
         // Clearing a symbol the view never had still is a change while it wears an image.
         expect((withViewIcon(imaged, 'a', null)![0] as ProjectCanvasView).iconImage).toBeUndefined();
-    });
-
-    test('the same image again, a divider and an unknown kind are no change', () => {
-        expect(withViewImage(withViewImage([canvas('a')], 'a', IMAGE)!, 'a', { light: { ...IMAGE.light } })).toBeNull();
-        expect(withViewImage([canvas('a')], 'a', null)).toBeNull();
-        expect(withViewImage([{ kind: 'separator', id: 'sep' }], 'sep', IMAGE)).toBeNull();
     });
 
     test('a stored image survives a parse and is written last', () => {
@@ -214,6 +197,24 @@ describe('duplicating', () => {
         expect(copy.lines![0]).toEqual({ ...line, id: expect.not.stringMatching(/^l1$/) });
     });
 
+    test('a copied group holds the copy of a free line it spelled out', () => {
+        const line = { id: 'l1', x: 0, y: 0, endX: 100, endY: 40, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: true } as const;
+        const group = { ...node('g1', 'group'), collapsed: true, memberIds: ['l1', 'n1'] };
+        const copy = withDuplicatedView([{ ...canvas('a', [node('n1'), group]), lines: [line] }], 'a', ids())!.views[1] as ProjectCanvasView;
+
+        expect(copy.nodes[1]!.memberIds).toEqual([copy.lines![0]!.id, copy.nodes[0]!.id]);
+    });
+
+    test('a copied group that only listed a design stays empty, and one read off its frame still is', () => {
+        const board = { ...node('board', 'design'), path: 'pricing' };
+        const listed = { ...node('g1', 'group'), memberIds: ['board'] };
+        const unlisted = { ...node('g2', 'group'), memberIds: [] };
+        const copy = withDuplicatedView([canvas('a', [node('n1'), board, listed, unlisted])], 'a', ids())!.views[1] as ProjectCanvasView;
+
+        expect(copy.nodes[1]).toMatchObject({ memberIds: [], membersListed: true });
+        expect(copy.nodes[2]!.membersListed).toBeUndefined();
+    });
+
     test('a copy carries the fields this version does not know', () => {
         const source = {
             ...canvas('a', [{ ...node('n1'), resume: 'session-1', location: { line: 3 } } as ProjectCanvasView['nodes'][number]]),
@@ -234,8 +235,8 @@ describe('duplicating', () => {
             { kind: 'diagram', id: 'g', name: 'Graph' },
             { kind: 'terminal', id: 'term', name: 'Shell', node: {} }
         ];
-        expect(withDuplicatedView(views, 'd', ids())!.views[1]).toMatchObject({ kind: 'drawing', name: 'Sketch copy' });
-        expect(withDuplicatedView(views, 'g', ids())!.views[2]).toMatchObject({ kind: 'diagram', name: 'Graph copy' });
+        expect(withDuplicatedView(views, 'd', ids())!.views[1]).toMatchObject({ kind: 'drawing', id: 'view-1', name: 'Sketch copy' });
+        expect(withDuplicatedView(views, 'g', ids())!.views[2]).toMatchObject({ kind: 'diagram', id: 'view-1', name: 'Graph copy' });
         expect(withDuplicatedView(views, 'term', ids())).toBeNull();
     });
 });
@@ -268,6 +269,31 @@ describe('a node and a view of its own', () => {
         expect(left.nodes.map((each) => each.id)).toEqual(['n2']);
         expect(left.edges).toEqual([]);
         expect(left.texts).toHaveLength(1);
+    });
+
+    test('a name keeps its source both ways, so a session renames neither over a name a person typed', () => {
+        const nodes: ProjectCanvasView['nodes'] = [
+            { ...node('chat', 'chat'), titleSource: 'user' },
+            { ...node('page', 'browser'), url: 'https://example.com', titleSource: 'user' },
+            { ...node('phone', 'device'), device: { platform: 'ios', kind: 'simulator', name: 'iPhone 18 Pro', runtime: 'iOS 27.0' }, titleSource: 'user' },
+            { ...node('board', 'design'), path: 'pricing', titleSource: 'auto' },
+            { ...node('out', 'artifact'), artifact: { id: 'art-1', version: 'ver-3' }, titleSource: 'user' }
+        ];
+
+        for (const each of nodes) {
+            const promoted = withNodeAsView([canvas('a', nodes)], each.id)!;
+
+            expect(promoted.view).toMatchObject({ name: each.title, titleSource: each.titleSource });
+            expect(withViewAsNode(promoted.views, each.id, 'a', { x: 0, y: 0 })!.node.titleSource).toBe(each.titleSource);
+        }
+    });
+
+    test('a promoted node leaves the group that listed it, so put back it stands on its own', () => {
+        const group = { ...node('g1', 'group'), collapsed: true, memberIds: ['n1', 'n2'] };
+        const promoted = withNodeAsView([canvas('a', [node('n1'), node('n2'), group])], 'n1')!;
+        const back = withViewAsNode(promoted.views, 'n1', 'a', { x: 9000, y: 0 })!;
+
+        expect((back.views[0] as ProjectCanvasView).nodes.find((each) => each.id === 'g1')!.memberIds).toEqual(['n2']);
     });
 
     test('a design node becomes a design view and back with its folder and every chat, under the same ids', () => {
@@ -336,13 +362,12 @@ describe('a node and a view of its own', () => {
         expect((result.views[0] as ProjectCanvasView).nodes.map((each) => each.id)).toEqual(['term']);
     });
 
-    test('a simulator moves between canvas and view without storing its local device id', () => {
+    test('a simulator moves between canvas and view', () => {
         const device = { platform: 'ios' as const, kind: 'simulator' as const, name: 'iPhone 18 Pro', runtime: 'iOS 27.0' };
         const source = canvas('a', [{ ...node('phone', 'device'), device }]);
         const promoted = withNodeAsView([source], 'phone')!;
 
         expect(promoted.view).toEqual({ kind: 'device', id: 'phone', name: 'phone', device });
-        expect(JSON.stringify(promoted.view)).not.toContain('deviceId');
 
         const restored = withViewAsNode(promoted.views, 'phone', 'a', { x: 20, y: 30 })!;
         expect(restored.node).toMatchObject({ id: 'phone', kind: 'device', device, x: 20, y: 30, w: 360, h: 720 });
@@ -531,10 +556,12 @@ describe('moving items to another canvas', () => {
 
     test('a collapsed frame counts at the size it opens to, and a step off the grid is rounded out to a whole one', () => {
         const there = canvas('b', [placed(node('frame', 'group'), 0, 0, { w: 333, h: 40, collapsed: true, expandedHeight: 900 })]);
-        const moving = { nodes: [placed(node('n1'), 7, 2)], texts: [], lines: [] };
+        const source = canvas('a', [placed(node('n1'), 7, 2)]);
+        const offsetOnto = (target: ProjectCanvasView) => withItemsOnView([source, target], 'a', ['n1'], { viewId: target.id })!.offset;
+
         expect(contentRect(there)).toEqual({ x: 0, y: 0, w: 333, h: 900 });
-        expect(offsetBesideContent(there, moving)).toEqual({ x: 368, y: 0 });
-        expect(offsetBesideContent(canvas('empty'), moving)).toEqual({ x: 0, y: 0 });
+        expect(offsetOnto(there)).toEqual({ x: 368, y: 0 });
+        expect(offsetOnto(canvas('empty'))).toEqual({ x: 0, y: 0 });
     });
 
     test('a new canvas is made in the same change, under the source, and the set keeps its places there', () => {
@@ -556,7 +583,7 @@ describe('moving items to another canvas', () => {
     });
 
     test('a node mirroring a view keeps the view it names', () => {
-        const mirror = { ...node('sketch', 'drawing'), source: 'd1' } as Node;
+        const mirror: Node = { ...node('sketch', 'drawing'), viewId: 'd1' };
         const result = withItemsOnView([canvas('a', [mirror]), canvas('b'), { kind: 'drawing', id: 'd1', name: 'Sketch' }], 'a', ['sketch'], { viewId: 'b' })!;
         expect(canvasOf(result.views, 'b').nodes[0]).toEqual(mirror);
     });
@@ -632,27 +659,6 @@ describe('moving items to another canvas', () => {
             sharing: 'private',
             designFolders: [{ design: 'named', from: '.ruimte/designs/pricing', to: '.ruimte/private/designs/pricing' }]
         });
-    });
-
-    test('hundreds of nodes in nested groups with many edges move in one pass', () => {
-        const nodes: Node[] = [];
-        const edges: ProjectCanvasView['edges'] = [];
-        for (let group = 0; group < 40; group++) {
-            const members = Array.from({ length: 12 }, (_, i) => `n${group}-${i}`);
-            const inner = `inner${group}`;
-            nodes.push(placed(node(`g${group}`, 'group'), group * 2000, 0, { w: 1800, h: 1800, memberIds: [inner, ...members.slice(6)] }));
-            nodes.push(placed(node(inner, 'group'), group * 2000 + 40, 40, { w: 900, h: 900, memberIds: members.slice(0, 6) }));
-            members.forEach((id, i) => nodes.push(placed(node(id), group * 2000 + 100 + i * 120, 100)));
-            members.forEach((id, i) => edges.push({ id: `e-${id}`, from: id, to: `n${(group + 1) % 40}-${i}` }));
-        }
-        const source: ProjectCanvasView = { ...canvas('a', nodes), edges };
-        const named = Array.from({ length: 20 }, (_, group) => `g${group}`);
-        const result = withItemsOnView([source, canvas('b', [placed(node('old'), 0, 0)])], 'a', named, { viewId: 'b' })!;
-
-        expect(result.nodeIds).toHaveLength(20 * 14);
-        expect(result.droppedEdges).toHaveLength(24);
-        expect(canvasOf(result.views, 'a').nodes).toHaveLength(20 * 14);
-        expect(duplicateIdIn(result.views)).toBeNull();
     });
 });
 

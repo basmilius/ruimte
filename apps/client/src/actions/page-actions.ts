@@ -49,6 +49,7 @@ const LIVE_MACHINE: PageMachine = {
             }
             return;
         }
+        browserRegistry.personDrives(key);
         switch (drive.kind) {
             case 'go':
                 browserRegistry.navigate(key, drive.url);

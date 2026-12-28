@@ -54,6 +54,24 @@ describe('BrowserPages', () => {
         expect((await driving)?.state?.url).toBe('https://example.com/two');
     });
 
+    test('what the page put on its console comes back beside its text', async () => {
+        const pages = new BrowserPages();
+        const events = clientOf(pages, 'client-1');
+        pages.hold('client-1', stateOf('page-1'));
+        const pageErrors = { since: 1, errors: 1, warnings: 0, entries: [{ level: 'error' as const, text: 'TypeError: bad', count: 1, at: 2 }] };
+
+        const recipient: BrowserControlRecipient = {
+            clientId: 'client-1',
+            binding: { version: 1, generation: 'generation', pageId: 'page', route: 'local', target: { projectId: 'project', id: 'page-1', kind: 'node' } }
+        };
+        const reading = pages.drive('page-1', { kind: 'text' }, recipient);
+        const askId = (events.at(-1)!.payload as { askId: string }).askId;
+        const result = { askId, state: stateOf('page-1'), text: 'Orders', pageErrors };
+        pages.settle('client-2', { ...result, text: 'Forged text' }, () => true);
+        pages.settle('client-1', result, () => true);
+        expect(await reading).toMatchObject({ text: 'Orders', pageErrors });
+    });
+
     test('a client that never answers leaves the agent with what that client last reported', async () => {
         const pages = new BrowserPages(0);
         clientOf(pages, 'client-1');

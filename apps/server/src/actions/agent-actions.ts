@@ -1,29 +1,12 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { answerQuestion } from '@adecore/agents/coordination';
 import type { ActionHandlers } from '@ruimte/actions';
-import { chatNameOf, isAgentKind, isCanvasView, nodeChats, viewChats, type CanvasNodeKind, type ProjectView } from '@ruimte/contracts';
+import { isAgentKind, isCanvasView, nodeChats, viewChats, type CanvasNodeKind, type ProjectView } from '@ruimte/contracts';
 import { externalActorTitle } from '../agent-calls/external-caller.ts';
 import { field } from '../agent-calls/host.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
+import { titleIn } from '../projects/project-index.ts';
 import { hostService, type ServerActionContext } from './context.ts';
-
-/* The caller's name as a message signs it: any chat by its own name, a later one of a design too, else its node on a canvas or the view it is. */
-function titleOf(views: readonly ProjectView[], caller: string): string {
-    const chatName = chatNameOf(views, caller);
-    if (chatName !== null) {
-        return chatName;
-    }
-    for (const view of views) {
-        if (view.id === caller) {
-            return view.name ?? '';
-        }
-        const node = isCanvasView(view) ? view.nodes.find((candidate) => candidate.id === caller) : undefined;
-        if (node) {
-            return node.title;
-        }
-    }
-    return '';
-}
 
 /* What a message to this id would reach: an agent, the kind of a node that has none, or null where the project has no such id. */
 function messageTarget(views: readonly ProjectView[], id: string): 'agent' | CanvasNodeKind | null {
@@ -78,7 +61,10 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
            its own, with no line: the one step a message wakes and no further, decided in `deliverNotice`,
            is what keeps two agents from waking each other on and on. */
         const content = await host.projects.read(place.projectId);
-        const target = messageTarget(content.views, nodeId);
+        const agent = host.hiddenAgents?.get(nodeId);
+        // A hidden agent has no node to find it by, so only the one that opened it, which was told its id, reaches it.
+        const hidden = agent?.projectId === place.projectId && host.lineage.madeBy(nodeId) === caller ? agent : undefined;
+        const target = hidden === undefined ? messageTarget(content.views, nodeId) : 'agent';
         if (target === null) {
             throw new ToolRefusal('unknown-node', `${nodeId} is no terminal or chat of this project`, [
                 'see\tnode_list\tlists the nodes of a canvas with their ids',
@@ -96,8 +82,8 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             context.external !== undefined
                 ? externalActorTitle(context.external)
                 : own === null
-                  ? titleOf(content.views, caller)
-                  : `${titleOf(own.views, caller)} in ${own.name}`;
+                  ? (host.hiddenAgents?.get(caller)?.node.title ?? titleIn(content.views, caller) ?? '')
+                  : `${titleIn(own.views, caller) ?? ''} in ${own.name}`;
 
         const delivery = await host.messages.notify({
             projectId: place.projectId,
@@ -107,7 +93,7 @@ export const agentActions: ActionHandlers<ServerActionContext> = {
             text
         });
 
-        const title = titleOf(content.views, nodeId).replace(/\s+/g, ' ').trim();
+        const title = (hidden?.node.title ?? titleIn(content.views, nodeId) ?? '').replace(/\s+/g, ' ').trim();
 
         return { output: { nodeId, at: delivery.at, detail: delivery.detail, ...(title === '' ? {} : { title }) } };
     }

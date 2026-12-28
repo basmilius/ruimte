@@ -6,7 +6,6 @@ struct WorkspacePage: View {
     @Bindable var navigation: WorkspaceNavigation
     /// The router the page stands in: on an iPad the list opens views beside it instead of over it.
     let navigator: any ProjectNavigator
-    var settingsLink: SettingsLink?
     var gitLines: ProjectGitLines?
     /// What the iPhone's card for a machine that does not answer opens its diagnostics with.
     var runtime: AppRuntime?
@@ -20,7 +19,7 @@ struct WorkspacePage: View {
     @State private var deleteView: ViewDeletion?
     @State private var showProcesses = false
     @State private var forkProblem: String?
-    @State private var listState: ProjectListState
+    @State private var listState = ProjectListState()
     @State private var newView: NewViewResult?
     /// A view New view made that opens once its settings asked what it shows.
     @State private var openAfterSettings: String?
@@ -29,18 +28,6 @@ struct WorkspacePage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.voiceScene) private var voiceScene
     @Environment(\.showRoutines) private var showRoutines
-
-    init(
-        navigation: WorkspaceNavigation, navigator: any ProjectNavigator, settingsLink: SettingsLink? = nil,
-        gitLines: ProjectGitLines? = nil, runtime: AppRuntime? = nil
-    ) {
-        _navigation = Bindable(navigation)
-        self.navigator = navigator
-        self.settingsLink = settingsLink
-        self.gitLines = gitLines
-        self.runtime = runtime
-        _listState = State(initialValue: ProjectListState())
-    }
 
     private var isSidebar: Bool { navigator.placement == .beside }
 
@@ -68,10 +55,10 @@ struct WorkspacePage: View {
                     selectedID: navigation.selectedViewID, open: openView, act: act,
                     header: workspace.isScratch ? nil : AnyView(phonePills), page: true
                 )
-                .opacity(machineLost ? 0.3 : 1)
-                .allowsHitTesting(!machineLost)
+                .opacity(workspace.session.lost ? 0.3 : 1)
+                .allowsHitTesting(!workspace.session.lost)
                 .overlay {
-                    if machineLost {
+                    if workspace.session.lost {
                         EmptyView()
                     } else if !workspace.ready {
                         openingStatus
@@ -83,7 +70,7 @@ struct WorkspacePage: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if !isSidebar && machineLost {
+            if !isSidebar && workspace.session.lost {
                 MachineLostCard(
                     session: workspace.session, diagnostics: runtime == nil ? nil : { showDiagnostics = true },
                     otherProject: { dismiss() })
@@ -93,12 +80,12 @@ struct WorkspacePage: View {
             VStack(spacing: 0) {
                 if isSidebar && workspace.ready && !workspace.session.connected {
                     HStack {
-                        if workspace.session.failedAttempts >= 3 {
+                        if MachineLost.retrying(failedAttempts: workspace.session.failedAttempts) {
+                            MobileLoadingRow(String(localized: "Reconnecting to your machine"))
+                        } else {
                             Text("Could not reconnect to your machine.").font(.caption)
                             Spacer()
                             Button("Try again") { workspace.session.reconnect() }
-                        } else {
-                            MobileLoadingRow(String(localized: "Reconnecting to your machine"))
                         }
                     }.frame(maxWidth: .infinity).padding(8).background(.thinMaterial)
                 }
@@ -118,9 +105,22 @@ struct WorkspacePage: View {
                     HStack {
                         Text(problem).font(.caption)
                         Spacer()
-                        Button("Try saving again") { Task { await workspace.save() } }
+                        if workspace.canSaveAgain {
+                            Button("Try saving again") { Task { await workspace.save() } }
+                        } else {
+                            Button(String(localized: "Dismiss"), lucideIcon: "x") { workspace.problem = nil }
+                                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        }
                     }.padding().background(.thinMaterial)
                 }
+                if workspace.endingFailed {
+                    HStack {
+                        Text("Something you deleted is still running on your machine.").font(.caption)
+                        Spacer()
+                        Button("Try again") { Task { await workspace.endSessions() } }
+                    }.padding().background(.thinMaterial)
+                }
+                UnsavedEditsNote(workspace: workspace)
             }
         }
         .navigationTitle(isSidebar ? "" : workspace.title)
@@ -258,12 +258,8 @@ struct WorkspacePage: View {
         ) {
             TextField("Name", text: $renameText)
             Button("Save") {
-                guard let id = renamed?.id, !renameText.isEmpty else { return }
-                Task {
-                    await workspace.updateView(id) {
-                        $0.setting("name", .string(renameText)).setting("titleSource", .string("user"))
-                    }
-                }
+                guard let id = renamed?.id else { return }
+                Task { [renameText] in await workspace.rename(id, to: renameText) }
                 renamed = nil
             }
             Button("Cancel", role: .cancel) { renamed = nil }
@@ -276,13 +272,10 @@ struct WorkspacePage: View {
             Button(pending.item.kind == "chat" ? "Delete chat" : "Delete view", role: .destructive) {
                 deleteView = nil
                 Task {
-                    await workspace.edit { document in
+                    await workspace.edit(ending: pending.question) { document in
                         var views = document.list("views").filter { $0.stableID != pending.item.id }
-                        if views.isEmpty && !workspace.isScratch { views = [newCanvas()] }
+                        if views.isEmpty && !workspace.isScratch { views = [NewViewFactory.view(kind: "canvas")] }
                         return document.setting("views", .array(views))
-                    }
-                    if workspace.problem == nil {
-                        await SessionEnding.end(pending.question, session: workspace.session)
                     }
                 }
             }
@@ -297,14 +290,14 @@ struct WorkspacePage: View {
             Button("Save my version", role: .destructive) { Task { await workspace.keepLocal() } }
         } message: {
             Text(
-                "Your edits are kept until you choose. Saving your version replaces conflicting changes on the machine."
+                "Your changes stay until you choose. If you save your version, you lose the conflicting changes on the machine."
             )
         }
     }
 
-    /// The project's menu beside the avatar, so Settings is one tap away here too. The Chats project's folder is the
-    /// machine's own, so its menu holds New chat, Output and Usage only. Its entries wait for the project, not the item, so the
-    /// item stays the same through a push the project opens during.
+    /// Voice, a new view or chat, and the project's menu. The Chats project's folder is the machine's own, so its menu
+    /// has no settings and no way to close it. The entries wait for the project, not the item, so the item stays the
+    /// same through a push the project opens during.
     @ToolbarContentBuilder private var phoneToolbar: some ToolbarContent {
         // Voice stands in a glass of its own, apart from what acts on the project.
         if let runtime, let voiceScene, showsVoice(runtime.voice, scene: voiceScene) {
@@ -329,7 +322,7 @@ struct WorkspacePage: View {
                     .accessibilityLabel(workspace.isScratch ? Text("New chat") : Text("New view"))
             }
             .accessibilityIdentifier(workspace.isScratch ? "project.newChat" : "project.newView")
-            .disabled(!workspace.ready || machineLost)
+            .disabled(!workspace.ready || workspace.session.lost)
         }
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
@@ -362,25 +355,28 @@ struct WorkspacePage: View {
     private var phonePills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MobileSpacing.small) {
-                pill(String(localized: "Files"), icon: "folder", id: "project.files") {
-                    navigation.showingFiles = true
+                MobilePill(title: String(localized: "Files"), icon: "folder") { navigation.showingFiles = true }
+                    .accessibilityIdentifier("project.files")
+                MobilePill(title: String(localized: "Git"), count: gitLine?.changed ?? 0, icon: "git-branch") {
+                    navigation.showingGit = true
                 }
-                pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
-                pill(String(localized: "Launches"), icon: "rocket", id: "project.launches") {
+                .accessibilityIdentifier("project.git")
+                MobilePill(title: String(localized: "Launches"), count: waitingLaunches, icon: "rocket") {
                     navigation.showingLaunches = true
                 }
+                .accessibilityIdentifier("project.launches")
                 if let showRoutines {
-                    pill(String(localized: "Routines"), icon: "calendar-clock", id: "project.routines") {
+                    MobilePill(title: String(localized: "Routines"), icon: "calendar-clock") {
                         showRoutines(
                             RoutineFilter(
                                 machineID: workspace.session.machine.id, projectID: workspace.projectID,
                                 name: workspace.title))
                     }
+                    .accessibilityIdentifier("project.routines")
                 }
                 if OutputMachine.answers(workspace.client) {
-                    pill(String(localized: "Output"), icon: "package", id: "project.output") {
-                        navigation.showingOutput = true
-                    }
+                    MobilePill(title: String(localized: "Output"), icon: "package") { navigation.showingOutput = true }
+                        .accessibilityIdentifier("project.output")
                 }
             }
             .padding(.horizontal, PageMetrics.margin)
@@ -392,20 +388,8 @@ struct WorkspacePage: View {
         .listRowSeparator(.hidden)
     }
 
-    private var gitPillTitle: String {
-        guard let changed = gitLine?.changed, changed > 0 else { return String(localized: "Git") }
-        return "\(String(localized: "Git")) · \(changed.formatted())"
-    }
-
-    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
-                Text(verbatim: title)
-            }
-        }
-        .buttonStyle(MobileCapsuleButtonStyle())
-        .accessibilityIdentifier(id)
+    private var waitingLaunches: Int {
+        workspace.session.proposals.launchCards(ofProject: workspace.projectID).count
     }
 
     /// The mic stands in a project whose machine offers Voice, and stays to stop a session this scene runs.
@@ -438,19 +422,13 @@ struct WorkspacePage: View {
         }
     }
 
-    /// Once git answered, the branch with the lines that changed on it, then the machine.
+    /// The machine and, once git answered, the branch.
     private var phoneSubtitle: String {
         [workspace.session.machine.name, gitLine?.branchName].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var gitLine: ProjectGitLine? {
         gitLines?.line(UnifiedProjectRow.ID(machineID: workspace.session.machine.id, projectID: workspace.projectID))
-    }
-
-    private var machineLost: Bool {
-        MachineLost.isLost(
-            connected: workspace.session.connected, failedAttempts: workspace.session.failedAttempts,
-            problem: workspace.session.problem)
     }
 
     private func act(_ action: ProjectRowAction, on item: ProjectItem) {
@@ -522,8 +500,8 @@ struct WorkspacePage: View {
         guard workspace.ready, let kind = navigation.pendingKind else { return }
         navigation.pendingKind = nil
         let item = NewViewFactory.view(kind: kind, existing: workspace.views)
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
-        if workspace.problem == nil { openView(item.stableID) }
+        let outcome = await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
+        if outcome.opens(kind) { openView(item.stableID) }
     }
 
     private var listedViews: [ProjectItem] {
@@ -531,9 +509,7 @@ struct WorkspacePage: View {
     }
 
     private func openPendingView() async {
-        guard workspace.ready, let id = navigation.pendingViewID else { return }
-        navigation.pendingViewID = nil
-        if await workspace.arrival(of: id) { openView(id) }
+        if let id = await navigation.takePendingView() { openView(id) }
     }
 
     private func openView(_ id: String) {
@@ -685,16 +661,11 @@ private struct ViewDeletion {
     let question: SessionEnding.Question
 }
 
-func newCanvas() -> JSONValue {
-    .object([
-        "id": .string("canvas-" + UUID().uuidString), "kind": .string("canvas"), "name": .string("Canvas"),
-        "nodes": .array([]), "texts": .array([]), "edges": .array([]), "layouts": .array([]),
-    ])
-}
-
-/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows.
+/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows. Only a title
+/// a person `named` it by is marked as theirs, since a marked one never gives way to the session's own.
 func newCanvasNode(
-    kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:], center: CGPoint? = nil
+    kind: String, title: String, named: Bool = false, after nodes: [JSONValue], extra: [String: JSONValue] = [:],
+    center: CGPoint? = nil
 ) -> JSONValue {
     let right = nodes.map { $0.number("x") + $0.number("w") }.max() ?? -40
     let width: Double = kind == "chat" ? 480 : 400
@@ -704,11 +675,25 @@ func newCanvasNode(
     }
     var node: [String: JSONValue] = [
         "id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind), "title": .string(title),
-        "titleSource": .string("user"), "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0),
-        "w": .number(width), "h": .number(height),
+        "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0), "w": .number(width),
+        "h": .number(height),
     ]
+    if named { node["titleSource"] = .string("user") }
     node.merge(extra) { _, new in new }
     return .object(node)
+}
+
+/// Says that edits wait on this phone, for as long as they do.
+struct UnsavedEditsNote: View {
+    let workspace: MobileWorkspace
+
+    var body: some View {
+        if workspace.hasUnsavedEdits {
+            Text("Your changes are not saved yet.")
+                .font(.caption).foregroundStyle(MobileStyle.muted)
+                .frame(maxWidth: .infinity).padding(8).background(.thinMaterial)
+        }
+    }
 }
 
 struct WorkspaceOpeningStatus: View {
@@ -718,7 +703,8 @@ struct WorkspaceOpeningStatus: View {
 
     var body: some View {
         if let problem = workspace.problem
-            ?? (workspace.session.failedAttempts >= 3 ? String(localized: "Could not connect to your machine.") : nil)
+            ?? (MachineLost.retrying(failedAttempts: workspace.session.failedAttempts)
+                ? nil : String(localized: "Could not connect to your machine."))
         {
             ContentUnavailableView {
                 Label(failure, lucideIcon: "triangle-alert", iconSize: 48)
@@ -750,9 +736,13 @@ struct ProjectItemPage: View {
     var canvasName: String?
     /// A selection or a line set on a canvas from outside its gestures, for the design harness.
     var canvasPreset = CanvasPreset()
+    /// The chat a design opens on; nil opens its newest.
+    var designChat: String?
     @State private var renaming = false
     @State private var renameText = ""
     @State private var ending = false
+    @State private var endingProblem: String?
+    @Environment(\.projectNavigator) private var navigator
     @State private var ready = false
     @State private var problem: String?
     @State private var selectedMember: String?
@@ -777,7 +767,7 @@ struct ProjectItemPage: View {
                 if let design = workspace.rawItem(current.id).flatMap({
                     DesignPlace($0, canvasID: current.isView ? nil : canvasHolding.stableID)
                 }) {
-                    DesignPage(workspace: workspace, design: design, title: title)
+                    DesignPage(workspace: workspace, design: design, title: title, picked: designChat)
                 } else {
                     ContentUnavailableView(
                         String(localized: "No folder for this design"), lucideIcon: "swatch-book",
@@ -802,6 +792,10 @@ struct ProjectItemPage: View {
             }
         }
         .modifier(MobilePageSurface())
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Beside the project's list, the list says it already.
+            if navigator?.placement != .beside { UnsavedEditsNote(workspace: workspace) }
+        }
         .accessibilityIdentifier("workspace.destination.\(item.id)")
         .navigationDestination(item: $selectedMember) { id in
             if let node = workspace.item(id) {
@@ -818,44 +812,38 @@ struct ProjectItemPage: View {
         .task(id: "\(workspace.session.generation):\(workspace.ready)") { await prepare() }
         .alert("Rename", isPresented: $renaming) {
             TextField("Name", text: $renameText)
-            Button("Save") { Task { await rename(to: renameText) } }
+            Button("Save") { Task { await workspace.rename(current.id, to: renameText) } }
             Button("Cancel", role: .cancel) {}
         }
         .alert("End this terminal?", isPresented: $ending) {
             Button("End terminal", role: .destructive) {
-                Task { await SessionEnding.endTerminals([current.id], client: workspace.client) }
+                Task { _ = await endTerminal() }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its shell ends on the machine, with everything running in it. The view stays, to start it again.")
+            Text("The shell and everything running in it stop. The view stays, so you can start it again.")
+        }
+        .alert("Could not end this terminal", isPresented: $endingProblem.isPresent(), presenting: endingProblem) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { problem in
+            Text(problem)
         }
     }
 
-    /// A view takes the name itself; a node on a canvas takes it as its title.
-    private func rename(to typed: String) async {
-        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        let id = current.id
-        if current.isView {
-            await workspace.updateView(id) {
-                $0.setting("name", .string(name)).setting("titleSource", .string("user"))
-            }
-            return
-        }
-        await workspace.updateView(canvasHolding.stableID) { view in
-            view.setting(
-                "nodes",
-                .array(
-                    view.list("nodes").map {
-                        $0.stableID == id
-                            ? $0.setting("title", .string(name)).setting("titleSource", .string("user")) : $0
-                    }))
+    private func endTerminal() async -> Bool {
+        do {
+            try await SessionEnding.end(
+                SessionEnding.Session(kind: .terminal, id: current.id), client: workspace.client)
+            return true
+        } catch {
+            endingProblem = error.localizedDescription
+            return false
         }
     }
 
     /// An ended shell starts over as a new session under the same id, as the desktop restarts it.
     private func restartTerminal() async {
-        _ = try? await workspace.client.request(.sessionKill, payload: .object(["sessionId": .string(current.id)]))
+        guard await endTerminal() else { return }
         do {
             try await workspace.ensureSession(current)
         } catch {
@@ -910,10 +898,10 @@ struct ProjectItemPage: View {
                 subtitle: shownSubtitle)
         case "file":
             FileContentPage(
-                client: workspace.client, path: absolutePath(current.path ?? ""),
+                client: workspace.client, path: MachinePath.resolve(current.path ?? "", in: workspace.folder),
                 project: FilesProject(workspace: workspace),
                 isView: current.isView, projectName: projectTitle)
-        case "note": NotePage(workspace: workspace, nodeID: current.id, bodyText: current.body ?? "")
+        case "note": NotePage(workspace: workspace, nodeID: current.id, preview: item.body ?? "")
         case "drawing":
             DrawingEditorPage(
                 client: workspace.client, machineID: workspace.session.machine.id,
@@ -921,7 +909,7 @@ struct ProjectItemPage: View {
         case "diagram":
             RenderDocumentPage(
                 client: workspace.client, projectID: workspace.projectID,
-                viewID: current.viewId ?? current.id, kind: current.kind,
+                viewID: current.viewId ?? current.id,
                 agent: workspace.isScratch
                     ? nil : DiagramAgentTarget(workspace: workspace, item: current, title: title),
                 openChat: { selectedMember = $0 })
@@ -959,6 +947,10 @@ struct ProjectItemPage: View {
                     String(localized: "Not on this machine"), lucideIcon: "package",
                     description: Text("Output stays on the machine that made it."))
             }
+        case let kind where ProjectKinds.row(kind) != nil:
+            ContentUnavailableView(
+                String(localized: "Open this on your computer"), lucideIcon: "monitor",
+                description: Text("This app cannot show this kind of view."))
         default:
             ContentUnavailableView(
                 String(localized: "A newer view"), lucideIcon: "circle-question-mark",
@@ -967,9 +959,7 @@ struct ProjectItemPage: View {
         }
     }
 
-    private var canvasHolding: JSONValue {
-        workspace.views.first { $0.list("nodes").contains { $0.stableID == item.id } } ?? .object([:])
-    }
+    private var canvasHolding: JSONValue { workspace.canvas(holding: item.id) ?? .object([:]) }
 
     /// The nodes inside a group's frame, which the document alone can say.
     private var members: [JSONValue] {
@@ -992,9 +982,6 @@ struct ProjectItemPage: View {
     /// here would win over theirs, so they set it themselves.
     private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file", "terminal"]
     private var title: String { current.name }
-    private func absolutePath(_ path: String) -> String {
-        path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path
-    }
     private func prepare() async {
         guard workspace.ready, isPresent else { return }
         let needsSession = ["chat", "terminal"].contains(current.kind)
@@ -1005,48 +992,6 @@ struct ProjectItemPage: View {
             ready = true
             problem = nil
         } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-}
-
-struct NotePage: View {
-    let workspace: MobileWorkspace
-    let nodeID: String
-    @State var bodyText: String
-    @State private var editing = false
-    var body: some View {
-        Group {
-            if editing {
-                TextEditor(text: $bodyText).padding()
-            } else {
-                ScrollView {
-                    Text((try? AttributedString(markdown: bodyText)) ?? AttributedString(bodyText)).frame(
-                        maxWidth: .infinity, alignment: .leading
-                    ).padding().textSelection(.enabled)
-                }
-            }
-        }.toolbar {
-            Button(editing ? "Save" : "Edit") {
-                if editing {
-                    Task {
-                        if let view = workspace.views.first(where: {
-                            $0.list("nodes").contains(where: { $0.stableID == nodeID })
-                        }) {
-                            await workspace.updateView(view.stableID) {
-                                $0.setting(
-                                    "nodes",
-                                    .array(
-                                        $0.list("nodes").map {
-                                            $0.stableID == nodeID ? $0.setting("body", .string(bodyText)) : $0
-                                        }))
-                            }
-                        }
-                        if workspace.problem == nil { editing = false }
-                    }
-                } else {
-                    editing = true
-                }
-            }
-        }
     }
 }
 

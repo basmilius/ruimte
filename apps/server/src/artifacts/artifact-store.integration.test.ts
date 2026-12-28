@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ArtifactProvenance } from '@ruimte/contracts';
 import { readBytes } from '../bytes/read-bytes.ts';
 import { MachineHome } from '../disk/machine-home.ts';
+import { byteSourcesWith } from '../handlers/test-helpers.ts';
 import { NODE_ARTIFACT_FS, type ArtifactFs } from './artifact-fs.ts';
 import { ArtifactStore, type CommitInput } from './artifact-store.ts';
 import { Artifacts } from './artifacts.ts';
@@ -79,7 +80,8 @@ function artifactsOver(store: ArtifactStore): Artifacts {
         projects: { known: async () => [{ projectId: 'project-1', name: 'Project', folder: project }], projectOf: () => 'project-1' },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: new MachineHome(home),
-        provenanceOf: async () => PROVENANCE
+        provenanceOf: async () => PROVENANCE,
+        pinned: () => new Set()
     });
 }
 
@@ -105,7 +107,7 @@ describe('artifact store on a real disk', () => {
         const made = await store.commit(await stage(store, 'hello'), input());
         const artifacts = artifactsOver(store);
         const piece = await readBytes(
-            { attachment: async () => null, projectIcon: async () => null, file: async () => null, artifact: async (...ids) => artifacts.file(...ids) },
+            byteSourcesWith({ artifact: async (...ids) => artifacts.file(...ids) }),
             { resource: { kind: 'artifact', artifactId: made.artifactId, versionId: made.versionId, file: 0 }, offset: 0, length: 1024 },
             'client'
         );
@@ -145,6 +147,23 @@ describe('artifact store on a real disk', () => {
         const paths = await artifacts.copyToProject({ artifactId: made.artifactId, versionId: made.versionId, projectId: 'project-1', path: 'out' });
         expect(paths).toEqual(['out', 'out/a.txt', 'out/nested/b.txt']);
         expect(await readFile(join(project, 'out', 'nested', 'b.txt'), 'utf8')).toBe('b');
+    });
+
+    test('a copy that fails while it writes a file leaves nothing of it, so the same path is free again', async () => {
+        const store = await storeOn(NODE_ARTIFACT_FS);
+        const artifacts = artifactsOver(store);
+        const stagingId = await store.openStaging();
+        await store.stageAppend(stagingId, 0, new TextEncoder().encode('a'));
+        await store.stageAppend(stagingId, 1, new TextEncoder().encode('b'));
+        const made = await store.commit(stagingId, input({ names: ['a.txt', 'nested/b.txt'] }));
+        const copy = { artifactId: made.artifactId, versionId: made.versionId, projectId: 'project-1', path: 'out' };
+        const stored = store.file(made.artifactId, made.versionId, 1)!.path;
+        await rm(stored);
+        await expect(artifacts.copyToProject(copy)).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readdir(project)).toEqual([]);
+
+        await writeFile(stored, 'b');
+        expect(await artifacts.copyToProject(copy)).toEqual(['out', 'out/a.txt', 'out/nested/b.txt']);
     });
 
     test('a person saves a picture from the project or the shots, never a link, the machine own state or a file that is no image', async () => {

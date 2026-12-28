@@ -170,7 +170,7 @@ struct ChatToolBodyView: View {
 enum ChatWholeReads {
     /// Only a machine that answers `chat.toolOutput` keeps an output apart, so on any other there is nothing to ask.
     @MainActor static func offersToolOutput(_ client: any MachineRequesting) -> Bool {
-        (client as? MachineFeatures)?.answers(.chatToolOutput) == true
+        client.machineAnswers(.chatToolOutput)
     }
 
     @MainActor static func toolOutput(client: any MachineRequesting, chatID: String, itemID: String) async throws

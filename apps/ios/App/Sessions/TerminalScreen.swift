@@ -130,7 +130,6 @@ struct TerminalScreen: View {
                         localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
                     lucideIcon: "eraser"
                 ) { clearing = true }
-                .keyboardShortcut("k", modifiers: .command)
                 .disabled(!model.usable)
                 if let viewActions {
                     // Only an ended shell starts over, as on the desktop.
@@ -158,9 +157,7 @@ struct TerminalScreen: View {
                     Label(String(localized: "Font size"), lucideIcon: "a-large-small")
                 }
                 Picker(selection: $theme) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 } label: {
                     Label(String(localized: "Theme"), lucideIcon: "sun-moon")
                 }
@@ -207,7 +204,7 @@ private struct TerminalChrome<Actions: View>: ViewModifier {
 private struct NativeTerminal: UIViewRepresentable {
     let model: TerminalModel
     let fontSize: Double
-    let theme: String
+    let theme: AppAppearance
 
     func makeUIView(context: Context) -> TerminalContainer {
         let container = TerminalContainer()
@@ -220,14 +217,16 @@ private struct NativeTerminal: UIViewRepresentable {
         container.terminal.onClear = { Task { await model.clear() } }
         model.render = { [weak container] text, reset in
             guard let terminal = container?.terminal else { return }
-            if reset { terminal.getTerminal().resetToInitialState() }
+            if reset { terminal.resetToInitialState() }
             terminal.feed(text: text)
         }
         model.resizeDisplay = { [weak container] cols, rows in container?.setDimensions(cols: cols, rows: rows) }
-        model.applicationCursor = { [weak container] in container?.terminal.getTerminal().applicationCursor ?? false }
+        model.applicationCursor = { [weak container] in
+            container?.terminal.terminalInputStateSnapshot()?.applicationCursor ?? false
+        }
         model.toggleKeyboard = { [weak container] in container?.toggleKeyboard() }
         model.bufferText = { [weak container] in
-            guard let data = container?.terminal.getTerminal().getBufferAsData() else { return "" }
+            guard let data = container?.terminal.getBufferAsData() else { return "" }
             return String(decoding: data, as: UTF8.self)
         }
         model.flushOutput()
@@ -279,7 +278,7 @@ final class TerminalContainer: UIScrollView {
     private var cols = 80
     private var rows = 24
     private var chosenFont = 0.0
-    private var chosenTheme = ""
+    private var chosenTheme: AppAppearance?
     private let focusTap = UITapGestureRecognizer()
 
     override init(frame: CGRect) {
@@ -288,13 +287,15 @@ final class TerminalContainer: UIScrollView {
         alwaysBounceHorizontal = true
         isDirectionalLockEnabled = true
         terminal.accessibilityIdentifier = "terminal.screen"
+        // `TerminalKeyBar` has these keys, and SwiftTerm's own row would stand under it whenever the keyboard is up.
+        terminal.inputAccessoryView = nil
         terminal.changeScrollback(10000)
         focusTap.addTarget(self, action: #selector(focusTerminal))
         addGestureRecognizer(focusTap)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
-    func configure(fontSize: Double, theme: String) {
+    func configure(fontSize: Double, theme: AppAppearance) {
         if chosenFont != fontSize {
             chosenFont = fontSize
             terminal.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -302,7 +303,7 @@ final class TerminalContainer: UIScrollView {
         }
         if chosenTheme != theme {
             chosenTheme = theme
-            overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
+            overrideUserInterfaceStyle = UIUserInterfaceStyle(theme.colorScheme)
             terminal.nativeBackgroundColor = MobileStyle.insetColor
             terminal.nativeForegroundColor = MobileStyle.textColor
             backgroundColor = MobileStyle.insetColor
@@ -318,18 +319,13 @@ final class TerminalContainer: UIScrollView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let emulator = terminal.getTerminal()
-        if emulator.cols != cols || emulator.rows != rows {
-            // The view's own `resize` soft-resets as well, which drops the cursor, modes and scroll region a program
-            // on the remote set.
-            emulator.resize(cols: cols, rows: rows)
-            terminal.sizeChanged(source: emulator)
-        }
-        // SwiftTerm sizes its grid from the frame on its own, so the frame is the remote grid and nothing else. Half a
-        // cell over it keeps its division by the cell size from rounding a row or column away.
+        // SwiftTerm derives its grid from the frame without the soft reset its explicit resize performs.
+        // Leave half a cell for rounding so a font change never costs the remote a row or column.
+        let dimensions = terminal.terminalDimensions
         let grid = terminal.getOptimalFrameSize().size
         let size = CGSize(
-            width: grid.width + grid.width / CGFloat(2 * cols), height: grid.height + grid.height / CGFloat(2 * rows))
+            width: grid.width / CGFloat(max(1, dimensions.cols)) * (CGFloat(cols) + 0.5),
+            height: grid.height / CGFloat(max(1, dimensions.rows)) * (CGFloat(rows) + 0.5))
         if terminal.frame.size != size {
             terminal.frame = CGRect(origin: .zero, size: size)
         }
@@ -354,6 +350,21 @@ final class TerminalContainer: UIScrollView {
         guard terminal.isUserInteractionEnabled else { return }
         terminal.becomeFirstResponder()
     }
+
+    // The terminal's own shortcuts land here: SwiftTerm refuses every action it does not know, which passes them on to
+    // the next responder.
+    @objc func lineStart() { terminal.send(txt: "\u{1b}[H") }
+    @objc func lineEnd() { terminal.send(txt: "\u{1b}[F") }
+    @objc func wordBack() { terminal.send(txt: "\u{1b}b") }
+    @objc func wordForward() { terminal.send(txt: "\u{1b}f") }
+    @objc func eraseLine() { terminal.send(txt: "\u{15}") }
+    @objc func clearScrollback() { terminal.onClear?() }
+
+    /// Clears the terminal that has the keyboard; false when none has it. The palette has the same key in the menu bar,
+    /// which may get it first.
+    static func clearFocused() -> Bool {
+        UIApplication.shared.sendAction(#selector(clearScrollback), to: nil, from: nil, for: nil)
+    }
 }
 
 @MainActor
@@ -361,21 +372,24 @@ final class RemoteTerminalView: TerminalView {
     var onClear: (() -> Void)?
     override var keyCommands: [UIKeyCommand]? {
         (super.keyCommands ?? []) + [
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: .command, action: #selector(lineStart)),
-            UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: .command, action: #selector(lineEnd)),
-            UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: .alternate, action: #selector(wordBack)),
             UIKeyCommand(
-                input: UIKeyCommand.inputRightArrow, modifierFlags: .alternate, action: #selector(wordForward)),
-            UIKeyCommand(input: "\u{08}", modifierFlags: .command, action: #selector(eraseLine)),
-            UIKeyCommand(input: "k", modifierFlags: .command, action: #selector(clearScrollback)),
+                input: UIKeyCommand.inputLeftArrow, modifierFlags: .command,
+                action: #selector(TerminalContainer.lineStart)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputRightArrow, modifierFlags: .command,
+                action: #selector(TerminalContainer.lineEnd)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputLeftArrow, modifierFlags: .alternate,
+                action: #selector(TerminalContainer.wordBack)),
+            UIKeyCommand(
+                input: UIKeyCommand.inputRightArrow, modifierFlags: .alternate,
+                action: #selector(TerminalContainer.wordForward)),
+            UIKeyCommand(
+                input: "\u{08}", modifierFlags: .command, action: #selector(TerminalContainer.eraseLine)),
+            UIKeyCommand(
+                input: "k", modifierFlags: .command, action: #selector(TerminalContainer.clearScrollback)),
         ]
     }
-    @objc private func lineStart() { send(txt: "\u{1b}[H") }
-    @objc private func lineEnd() { send(txt: "\u{1b}[F") }
-    @objc private func wordBack() { send(txt: "\u{1b}b") }
-    @objc private func wordForward() { send(txt: "\u{1b}f") }
-    @objc private func eraseLine() { send(txt: "\u{15}") }
-    @objc private func clearScrollback() { onClear?() }
 
     override func paste(_ sender: Any?) {
         guard let text = UIPasteboard.general.string else { return }
@@ -394,7 +408,7 @@ final class RemoteTerminalView: TerminalView {
         alert.addAction(
             UIAlertAction(title: String(localized: "Paste"), style: .default) { [weak self] _ in
                 guard let self else { return }
-                let bracketed = getTerminal().bracketedPasteMode
+                let bracketed = terminalInputStateSnapshot()?.bracketedPasteMode ?? false
                 if bracketed { send(txt: "\u{1b}[200~") }
                 send(txt: text)
                 if bracketed { send(txt: "\u{1b}[201~") }

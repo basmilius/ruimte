@@ -102,7 +102,7 @@ export function askRefusal(id: string, method: string, args: readonly unknown[],
 }
 
 // A loop of an extension and a chat costs the person's plan, so a chat stops listening well before that hurts.
-export const MAX_SENDS_PER_HOUR = 20;
+const MAX_SENDS_PER_HOUR = 20;
 const HOUR_MS = 3_600_000;
 
 export class SendLimit {
@@ -143,7 +143,7 @@ export function everyMs(every: string): number {
     const match = /^(\d+)([smh])$/.exec(every);
     const ms = match === null ? 0 : Number(match[1]) * (UNITS[match[2] as string] as number);
 
-    if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+    if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
         throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
     }
 

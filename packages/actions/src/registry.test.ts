@@ -21,13 +21,13 @@ function call(kind: 'person' | 'voice' = 'person'): ActionCall<Context> {
 }
 
 describe('ActionRegistry', () => {
-    test('catalog only exposes handlers installed in this adapter', () => {
+    test('names only the actions with a handler in this adapter that the actor may run', () => {
         const registry = new ActionRegistry<Context>({
             'view.focus': ({ viewId }, { context }) => ({ output: { viewId, view: context.name, kind: 'canvas', changed: true } })
         });
 
-        expect(registry.catalog(call()).map((entry) => entry.name)).toEqual(['view.focus']);
-        expect(registry.catalog(call())[0]?.input).toMatchObject({ type: 'object' });
+        expect(registry.namesFor('person')).toEqual(['view.focus']);
+        expect(registry.namesFor('extension')).toEqual([]);
     });
 
     test('answers work that goes on after it with its status and an operation id', async () => {
@@ -236,13 +236,13 @@ describe('ActionRegistry', () => {
         const waiting = await registry.execute('view.rename', { viewId: 'board', name: 'Plan' }, call('voice'));
         expect(waiting.status).toBe('needs_confirmation');
         if (waiting.status !== 'needs_confirmation') {
-            return;
+            throw new Error('expected a confirmation');
         }
         const completed = await registry.confirm(waiting.confirmationToken, true, call('voice'));
         expect(completed).toMatchObject({ status: 'completed', output: { name: 'Plan' } });
         expect(name).toBe('Plan');
         if (completed.status !== 'completed' || !completed.undoToken) {
-            return;
+            throw new Error('expected an undo');
         }
         expect(await registry.undo(completed.undoToken, call())).toMatchObject({ status: 'failed', error: { code: 'unknown-undo' } });
         expect(await registry.undo(completed.undoToken, call('voice'))).toMatchObject({ status: 'completed' });
@@ -263,11 +263,13 @@ describe('ActionRegistry', () => {
         const voiceToken = await asked('voice');
         const personToken = await asked('person');
         const done = await registry.confirm(await asked('voice'), true, call('voice'));
-        const undoToken = done.status === 'completed' ? done.undoToken! : '';
+        if (done.status !== 'completed' || !done.undoToken) {
+            throw new Error('expected an undo');
+        }
 
         registry.forget(call('voice').actor);
         expect(await registry.confirm(voiceToken, true, call('voice'))).toMatchObject({ error: { code: 'unknown-confirmation' } });
-        expect(await registry.undo(undoToken, call('voice'))).toMatchObject({ error: { code: 'unknown-undo' } });
+        expect(await registry.undo(done.undoToken, call('voice'))).toMatchObject({ error: { code: 'unknown-undo' } });
         expect(await registry.confirm(personToken, true, call())).toMatchObject({ status: 'completed' });
     });
 

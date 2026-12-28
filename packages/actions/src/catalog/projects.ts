@@ -1,4 +1,4 @@
-import { ChatMoveTargetSchema, PROJECT_PROPOSAL_LIMITS } from '@ruimte/contracts';
+import { ChatMoveTargetSchema, PROJECT_PROPOSAL_LIMITS, ProjectColorSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 import { PERSON_AND_VOICE, AGENT, PERSON, givenName, forActors, CLIENT_ACTORS, chatTarget, projectMachine, listedProjectId } from './fields.ts';
 
@@ -99,14 +99,13 @@ export const PROJECTS_ACTIONS = {
         }),
         output: z.object({
             proposalId: z.string(),
-            outcome: z.enum(['declined', 'waiting'])
+            outcome: z.literal('waiting')
         })
     },
     'project.ignoredFiles': {
         title: 'List the ignored files of the project',
         description:
             'Lists the files git ignores in the repository of the project (.env files, local settings), which a clone elsewhere does not bring. A folder ignored whole, such as node_modules, is left out.',
-        agentDescription: 'Lists the files git ignores in the project repository: path, size, link; folders ignored whole are left out',
         effect: 'read',
         domain: 'projects',
         actors: AGENT,
@@ -142,11 +141,7 @@ export const PROJECTS_ACTIONS = {
             image: forActors(PERSON, z.object({ mime: z.string().min(1), base64: z.string().min(1) })).describe(
                 'An image the icon becomes, written into the folder'
             ),
-            color: z
-                .string()
-                .regex(/^#[0-9a-fA-F]{6}$/)
-                .nullable()
-                .describe('The color of the project as #rrggbb')
+            color: ProjectColorSchema.nullable().describe('The color of the project as #rrggbb')
         }),
         output: z.object({ project: z.string(), endpointId: z.string(), projectId: z.string(), icon: z.string() })
     }

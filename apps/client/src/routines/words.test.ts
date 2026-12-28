@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AgendaBlock } from './agenda';
-import { clockWords, everyWords, foldWords, scheduleWords } from './words';
+import { clockWords, foldWords, scheduleWords } from './words';
 
 // The test region writes its own clock, so a time is read back through the same words.
 function at(time: string): string {
@@ -24,10 +24,6 @@ describe('a repeat within a day in words', () => {
         expect(scheduleWords({ kind: 'interval', days: [2], every: 240, from: '06:00', to: '22:00' })).toBe(
             `Tuesday, every 4 hours from ${at('06:00')} to ${at('22:00')}`
         );
-    });
-
-    test('writes a step in minutes or hours', () => {
-        expect([15, 45, 60, 180].map(everyWords)).toEqual(['every 15 minutes', 'every 45 minutes', 'every hour', 'every 3 hours']);
     });
 });
 

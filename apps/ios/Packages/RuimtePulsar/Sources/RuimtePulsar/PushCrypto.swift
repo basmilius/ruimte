@@ -105,48 +105,13 @@ public enum PushSigning {
     public static func routing(_ push: JSONValue) throws -> String {
         try SigningBytes.message(SigningPurposes.pushRouting, fields: fields(push))
     }
+    /// The signed bytes of an encrypted push. A live activity reaches ActivityKit without passing the app, so nothing
+    /// here verifies one.
     public static func message(_ push: JSONValue) throws -> String {
         var fields = try fields(push)
-        guard let type = push["pushType"]?.stringValue else { throw PushCryptoError.invalid }
-        fields.append(.string(type))
-        if type == "alert" || type == "background" {
-            for key in ["ephemeralKey", "nonce", "ciphertext"] {
-                guard let value = push[key]?.stringValue else { throw PushCryptoError.invalid }
-                fields.append(.string(value))
-            }
-        } else {
-            guard let title = push["activity"]?["title"]?.stringValue,
-                let phase = push["activity"]?["phase"]?.stringValue,
-                let started = push["activity"]?["startedAt"]?.numberValue, started >= 0, started < Double(Int64.max)
-            else { throw PushCryptoError.invalid }
-            fields += [.string(title), .string(phase), .integer(Int64(started))]
-            if push["activity"]?["runningCount"] != nil || push["activity"]?["attentionCount"] != nil {
-                for name in ["runningCount", "attentionCount"] {
-                    if let value = push["activity"]?[name]?.numberValue {
-                        guard value >= 0, value < Double(Int64.max), value.rounded() == value else {
-                            throw PushCryptoError.invalid
-                        }
-                        fields.append(.integer(Int64(value)))
-                    } else {
-                        fields.append(.null)
-                    }
-                }
-            }
-        }
-        if type == "liveactivity", let agents = push["activity"]?["agents"]?.arrayValue {
-            fields.append(.integer(Int64(agents.count)))
-            for agent in agents {
-                for key in ["nodeId", "target", "title", "phase"] {
-                    guard let value = agent[key]?.stringValue else { throw PushCryptoError.invalid }
-                    fields.append(.string(value))
-                }
-                if let started = agent["startedAt"]?.numberValue {
-                    guard started >= 0, started < Double(Int64.max), started.rounded() == started else {
-                        throw PushCryptoError.invalid
-                    }
-                    fields.append(.integer(Int64(started)))
-                }
-            }
+        for key in ["pushType", "ephemeralKey", "nonce", "ciphertext"] {
+            guard let value = push[key]?.stringValue else { throw PushCryptoError.invalid }
+            fields.append(.string(value))
         }
         return try SigningBytes.message(SigningPurposes.push, fields: fields)
     }

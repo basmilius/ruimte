@@ -1,6 +1,5 @@
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
 import { LaunchesPanel } from '@/components/docs/guide/LaunchesPanel.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Launches' };
 
@@ -45,18 +44,40 @@ The Launches panel, in the rail, lists every launch with its state and output.
 
 If another launch holds a service's port, **Stop and launch** stops that one first. **Force stop** ends a launch that does not stop.
 
+When a launch fails, **Add to chat** in the notification and in the panel puts its name, exit code, running time and last 80 lines of output in a chat's draft. For a part of the output, select it, right-click and choose **Add to chat**. You send the message yourself.
+
 ## Approval
 
-A command from a project file runs on your machine only after you approve it. The first run shows **Run a command from the project file?** with the command, folder and environment. Click **Launch** to approve and run it.
+A command from a project file runs on your machine only after you approve it. When you start a launch that waits for approval, a card comes up in the stack at the bottom of the canvas with the command, folder and environment. Click **Approve and start** to approve and run it, or **Not now** to leave it.
 
-An approval holds while the launch stays the same. When its command, folder or environment changes, for example after `git pull`, it asks again.
+An approval holds while the launch stays the same. When its command, folder or environment changes, for example after `git pull`, the next start asks again. A launch that changed after the card came up can't be approved from that card. Start it again for a new card with what it runs now.
 
-<Note>Agents can add and change launches, but never approve one. An agent starts, restarts and stops only launches you approved. For any other, its chat shows a card that asks you.</Note>
+Without a canvas on screen, a dialog asks the same question.
+
+<Note>An agent in Full access approves the launches it adds, and its changes to launches you approved. It can't approve a launch that already waits for you, for example after `git pull`. A launch from any other agent waits for you. When an agent starts a waiting launch from its chat, the card shows there and the agent hears your answer.</Note>
 
 An agent that needs a secret, such as an API key or a password, asks for it in a card in its chat instead of in the conversation. Type or paste the value and click **Save securely**, or click **Decline**. The card can open the page where you find the value, and you can answer it later: the agent hears your answer when you give it.
 
 A secret for a launch goes only to that launch, never to the agent. A secret the agent needs for its own commands goes to a private file on your machine that those commands can read for a day, or as long as you pick on the card: 3 days, a week, a month or forever. The card says which of the two it is.
 
+## Launches in a worktree
+
+An agent in a worktree starts, restarts and stops launches in that worktree, so it can open the app with its own changes. It never touches what runs in your project folder or in another worktree.
+
+You approve a launch for worktrees apart from your project folder. In the launches menu in the rail, open **Approve for worktrees** and pick the launch. When an agent starts one you did not approve, a card in its chat names the worktree. Your approval counts for every worktree of the project, until the command, folder or environment of the launch changes.
+
+The same launch can run in several worktrees at once when each uses its own port. Every worktree gets one, in the variable `PORT`. Read it in the command and write it in the address, as in `http://localhost:$PORT`. See [A port for each worktree](/docs/guide/git#a-port-for-each-worktree).
+
+The launches menu lists what runs under **In worktrees**. Click a row to see its output, or stop it there.
+
+## Run a task before a worktree chat
+
+A new worktree has no installed dependencies, so an agent that starts there cannot run the tests yet. In the launches menu in the rail, **Before a worktree chat starts** picks one task that prepares it, such as an install. It runs once in each worktree Ruimte makes after you choose it. Choosing the task approves it for this project's worktrees.
+
+The first chat in the worktree waits until the task ends, and what you send meanwhile stays in its queue. If the task fails, the chat starts anyway, and you and the agent see the end of the output. The same happens after 10 minutes. The task then keeps running beside the chat until it ends or you stop it. Stop the task to start the chat sooner. Several new worktrees are prepared one after another. If the task is still running after 10 minutes, the chats in line behind it start without it. An agent in a terminal does not wait.
+
+If the task's command or environment changes, it stops running until you approve it again in the same menu. Chats start without it until then.
+
 ## Run a task after a worktree chat
 
-In the launches menu in the rail, **After a worktree chat finishes** picks one task, such as the tests. It runs in a chat's worktree each time that chat ends a turn with nothing left running. Choosing the task approves it for this project's worktrees. The chat gets a note with the result; the run does not wake it.
+In the launches menu in the rail, **After a worktree chat finishes** picks one task, such as the tests. It runs in a chat's worktree each time that chat ends a turn with nothing left running. If the task is already running for another worktree, this one runs after it, unless the chat takes another turn first. Choosing the task approves it for this project's worktrees. The chat gets a note with the result; the run does not wake it. The [Git panel](/docs/guide/git#worktrees) shows the last result of each worktree.

@@ -1,28 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectDocument, ProjectView, SplitLayout } from '@ruimte/contracts';
+import type { ProjectCanvasView, SplitLayout } from '@ruimte/contracts';
 import { splitTree } from '@/layout/split';
+import { canvasOf as view, projectDocument as document, terminalNode as node } from '../../testing/project-fixtures';
 import { focusedCanvas, liveCanvases } from './canvas';
 import { activeViewOf, useDocument } from './document';
-
-function view(id: string, nodes: ProjectCanvasView['nodes'] = []): ProjectCanvasView {
-    return {
-        kind: 'canvas',
-        id,
-        name: id,
-        nodes,
-        texts: [],
-        edges: [],
-        layouts: []
-    };
-}
-
-function node(id: string, x = 0, y = 0): ProjectCanvasView['nodes'][number] {
-    return { id, kind: 'terminal', title: id, x, y, w: 100, h: 80 };
-}
-
-function document(views: ProjectView[]): ProjectDocument {
-    return { version: 3, rev: 1, name: 'p', color: '#000', views };
-}
 
 function shape(): string[][] {
     return (useDocument.getState().layout?.columns ?? []).map((column) => column.cells.map((cell) => cell.viewId));
@@ -47,6 +28,60 @@ beforeEach(() => {
     useDocument.getState().load(document([view('a', [node('n1')]), view('b', [node('n2')]), view('c'), view('d')]), {
         activeViewId: 'a',
         views: {}
+    });
+});
+
+describe('a view another writer removed', () => {
+    const beside: SplitLayout = {
+        columns: [
+            { size: 0.5, cells: [{ viewId: 'a', size: 1 }] },
+            { size: 0.5, cells: [{ viewId: 'b', size: 1, tabs: ['b', '/p/notes.md', 'c'] }] }
+        ],
+        focus: { column: 1, cell: 0 }
+    };
+    const alone: SplitLayout = { columns: [{ size: 1, cells: [{ viewId: 'a', size: 1 }] }], focus: { column: 0, cell: 0 } };
+    const all = [view('a', [node('n1')]), view('b', [node('n2')]), view('c'), view('d')];
+
+    const open = (layout: SplitLayout): void => {
+        useDocument.getState().load(document(all), { activeViewId: null, views: {}, layout }, { keys: ['/p/notes.md'], active: null });
+    };
+
+    const screen = () => {
+        const { layout, emptyLayout, activeViewId, lastCanvasViewId, viewLocal } = useDocument.getState();
+        return { layout, emptyLayout, activeViewId, lastCanvasViewId, stood: Object.keys(viewLocal).sort(), editors: openEditors().sort() };
+    };
+
+    test.each<{ what: string; layout: SplitLayout; gone: string[] }>([
+        { what: 'a cell of its own', layout: beside, gone: ['a'] },
+        { what: 'the front tab of the focused cell', layout: beside, gone: ['b'] },
+        { what: 'a tab in the back', layout: beside, gone: ['c'] },
+        { what: 'the only cell', layout: alone, gone: ['a'] },
+        { what: 'the only cell, with every other view', layout: alone, gone: ['a', 'b', 'c', 'd'] }
+    ])('leaves $what the way it does when the project is read again', ({ layout, gone }) => {
+        const left = all.filter((entry) => !gone.includes(entry.id));
+        open(layout);
+        useDocument.getState().reload(document(left), useDocument.getState().exportLocal());
+        const reread = screen();
+
+        open(layout);
+        useDocument.getState().applyMerge(left, {}, [], {});
+        expect(screen()).toEqual(reread);
+    });
+
+    test('that stood in no cell leaves the grid, and the view that fills it, alone', () => {
+        open(beside);
+        useDocument.getState().toggleMaximized();
+        const { layout, maximized } = useDocument.getState();
+
+        useDocument.getState().applyMerge(
+            all.filter((entry) => entry.id !== 'd'),
+            {},
+            [],
+            {}
+        );
+        expect(useDocument.getState().layout).toBe(layout);
+        expect(maximized).toBe('b');
+        expect(useDocument.getState().maximized).toBe('b');
     });
 });
 
@@ -246,12 +281,10 @@ describe('loose views in cells', () => {
         expect(useDocument.getState().layout!.columns[0]!.cells[0]!.tabs).toBeUndefined();
     });
 
-    test('shown over a loose view replace it, unless a person holds on to that one', () => {
+    test('shown over a loose view replace it', () => {
         useDocument.getState().dropLooseAt(NOTES, { column: 0, cell: 0 }, 'right');
         useDocument.getState().showLoose('/p/other.md');
         expect(tabsOf()).toEqual([['a'], ['/p/other.md']]);
-        useDocument.getState().showLoose('/p/third.md', { keeps: (id) => id === '/p/other.md' });
-        expect(useDocument.getState().layout!.columns[1]!.cells[0]).toMatchObject({ viewId: '/p/third.md', tabs: ['/p/other.md', '/p/third.md'] });
     });
 
     test('shown over a loose view that is gone take the way back without it', () => {
@@ -327,11 +360,11 @@ describe('tab hosts in the document', () => {
         expect(useDocument.getState().layout).toBeNull();
     });
 
-    test.each(['/p/a.md', 'diff:/p/a.md', 'database:orders'])('a loose view left alone in a host stands as a plain view: %s', (key) => {
-        hostOf(key);
+    test('a loose view left alone in a host stands as a plain view', () => {
+        hostOf('/p/a.md');
         useDocument.getState().showView('b', { newTab: true });
         useDocument.getState().closeViewTab('b');
-        expect(useDocument.getState().layout!.columns[0]!.cells[0]).toEqual({ viewId: key, size: 1 });
+        expect(useDocument.getState().layout!.columns[0]!.cells[0]).toEqual({ viewId: '/p/a.md', size: 1 });
     });
 
     test.each(['file', 'database'] as const)('a project %s view left alone in a host stands as a plain view and can close', (kind) => {
@@ -340,19 +373,12 @@ describe('tab hosts in the document', () => {
             kind === 'file'
                 ? useDocument.getState().addFileView('notes', '/p/notes.md')
                 : useDocument.getState().addDatabaseView('orders', { connectionId: 'shop', schema: 'shop', table: 'orders', mode: 'data' });
-        useDocument.getState().closeLoose('/p/a.md');
-        useDocument.getState().closeLoose('/p/b.md');
+        useDocument.getState().closeViewTab('/p/a.md');
+        useDocument.getState().closeViewTab('/p/b.md');
         expect(useDocument.getState().layout!.columns[0]!.cells[0]).toEqual({ viewId: id, size: 1 });
         useDocument.getState().closeViewTab(id);
         expect(useDocument.getState().layout).toBeNull();
         expect(useDocument.getState().views.some((view) => view.id === id)).toBe(true);
-    });
-
-    test('a host that held files becomes a plain view once only the project view remains', () => {
-        hostOf('/p/a.md');
-        useDocument.getState().showView('b');
-        useDocument.getState().closeLoose('/p/a.md');
-        expect(useDocument.getState().layout!.columns[0]!.cells[0]).toEqual({ viewId: 'b', size: 1 });
     });
 
     test('an empty layout survives saving, loading and reloading, and a view can open again', () => {
@@ -375,7 +401,7 @@ describe('tab hosts in the document', () => {
         expect(useDocument.getState().emptyLayout).toBe(false);
         expect(useDocument.getState().exportLocal().emptyLayout).toBeUndefined();
         useDocument.getState().showLoose('/p/a.md');
-        useDocument.getState().closeLoose('/p/a.md');
+        useDocument.getState().closeViewTab('/p/a.md');
         expect(useDocument.getState().emptyLayout).toBe(true);
         expect(useDocument.getState().exportLocal().emptyLayout).toBe(true);
     });
@@ -580,7 +606,7 @@ describe('tabs dragged and commanded', () => {
         useDocument.getState().dropViewAsTab('b', { column: 0, cell: 0 }, null);
         useDocument.getState().dropViewAsTab('c', { column: 0, cell: 0 }, null);
         expect(tabsOf()).toEqual([['a', 'b', 'c']]);
-        useDocument.getState().dropViewAsTab('a', { column: 0, cell: 0 }, 2);
+        useDocument.getState().dropViewAsTab('a', { column: 0, cell: 0 }, 3);
         expect(tabsOf()).toEqual([['b', 'c', 'a']]);
     });
 

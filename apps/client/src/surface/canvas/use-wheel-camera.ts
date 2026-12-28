@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { StoreApi } from 'zustand';
 import type { CameraSlice } from '@/canvas-model/camera-slice';
 import type { Point } from '@/canvas-model/math';
-import { createPanBatch, windowFrames, type FrameClock } from '@/surface/canvas/pan-batch';
+import { createFrameBatch, createPanBatch, windowFrames, type FrameClock } from '@/surface/canvas/pan-batch';
 import { createWheelPanSession, PAN_IDLE_MS } from '@/surface/canvas/wheel-pan-session';
 import { createZoomGlide, wheelZoomOf } from '@/surface/canvas/wheel-zoom';
 
@@ -42,49 +42,9 @@ export interface WheelCamera<TEvent extends WheelInput> {
     dispose(): void;
 }
 
-interface PinchBatch {
-    add(factor: number, anchor: Point): void;
-    flush(): void;
-}
-
-/* A trackpad pinch fires faster than the screen draws frames; multiplying the factors into one
-   zoom per frame lands on the same scale with a single store write. */
-function createPinchBatch(apply: (factor: number, anchor: Point) => void, clock: FrameClock): PinchBatch {
-    let pendingFactor = 1;
-    let pendingAnchor: Point | null = null;
-    let frame: number | null = null;
-
-    const flush = (): void => {
-        if (frame !== null) {
-            clock.cancel(frame);
-            frame = null;
-        }
-
-        if (pendingAnchor === null) {
-            return;
-        }
-
-        const factor = pendingFactor;
-        const anchor = pendingAnchor;
-        pendingFactor = 1;
-        pendingAnchor = null;
-        apply(factor, anchor);
-    };
-
-    return {
-        add(factor, anchor) {
-            pendingFactor *= factor;
-            pendingAnchor = anchor;
-
-            if (frame === null) {
-                frame = clock.request(() => {
-                    frame = null;
-                    flush();
-                });
-            }
-        },
-        flush
-    };
+interface PinchStep {
+    factor: number;
+    point: Point;
 }
 
 /*
@@ -97,10 +57,7 @@ export function createWheelCamera<TEvent extends WheelInput>(
     options: () => WheelCameraOptions<TEvent>,
     frames: FrameClock = windowFrames
 ): WheelCamera<TEvent> {
-    let anchor = { x: 0, y: 0 };
     let timer: ReturnType<typeof setTimeout> | null = null;
-    // Only a zoom settles. Without this a pan right after one would snap the camera back.
-    let zoomed = false;
     let panTimer: ReturnType<typeof setTimeout> | null = null;
     const pan = createPanBatch((dx, dy) => store.getState().panBy(dx, dy), frames);
     const session = createWheelPanSession();
@@ -129,18 +86,15 @@ export function createWheelCamera<TEvent extends WheelInput>(
         }
     };
 
-    const pinch = createPinchBatch((factor, point) => {
-        store.getState().zoomAt(factor, point);
-        anchor = point;
-        zoomed = true;
-        stopSettle();
-        timer = setTimeout(() => {
-            if (zoomed) {
-                store.getState().settleZoom(anchor);
-                zoomed = false;
-            }
-        }, ZOOM_SETTLE_MS);
-    }, frames);
+    const pinch = createFrameBatch<PinchStep>(
+        (pending, next) => ({ factor: pending.factor * next.factor, point: next.point }),
+        ({ factor, point }) => {
+            store.getState().zoomAt(factor, point);
+            stopSettle();
+            timer = setTimeout(() => store.getState().settleZoom(point), ZOOM_SETTLE_MS);
+        },
+        frames
+    );
 
     const flush = (): void => {
         pan.flush();
@@ -164,7 +118,7 @@ export function createWheelCamera<TEvent extends WheelInput>(
                     pinch.flush();
                     session.record(e.timeStamp);
                     current.onPan?.(true);
-                    pan.add(-e.deltaX, -e.deltaY);
+                    pan.add({ dx: -e.deltaX, dy: -e.deltaY });
                     stopPanTimer();
                     panTimer = setTimeout(endPan, PAN_IDLE_MS);
                 }
@@ -187,16 +141,15 @@ export function createWheelCamera<TEvent extends WheelInput>(
 
             if (step.kind === 'notch') {
                 pinch.flush();
-                stopSettle();
                 // The glide settles once it arrives, so a settle due from an earlier pinch would only cut it short.
-                zoomed = false;
+                stopSettle();
                 glide.add(step.factor, point);
 
                 return true;
             }
 
             glide.stop();
-            pinch.add(step.factor, point);
+            pinch.add({ factor: step.factor, point });
 
             return true;
         },

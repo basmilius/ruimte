@@ -63,14 +63,7 @@ export function DesignSurface({ designId, chatId, folder, watched, focused, foll
                             {t('design.noFolder')}
                         </EmptyState>
                     ) : (
-                        <DesignStage
-                            designId={designId}
-                            chatId={chatId}
-                            folder={folder}
-                            watched={watched ?? folder}
-                            {...(follow === undefined ? {} : { follow })}
-                            {...(onEscape === undefined ? {} : { onEscape })}
-                        />
+                        <DesignStage designId={designId} chatId={chatId} folder={folder} watched={watched ?? folder} follow={follow} onEscape={onEscape} />
                     )}
                 </ErrorBoundary>
             </div>

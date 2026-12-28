@@ -1,0 +1,6 @@
+// Voice on the watch; `build.sh` copies this beside the libraries it built, which are for arm64 alone.
+ARCHS[sdk=watchsimulator*] = arm64
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) VOICE_RTC
+SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/Watch/watch_rtc.h
+OTHER_LDFLAGS[sdk=watchos*] = $(inherited) $(SRCROOT)/WatchRtc/target/aarch64-apple-watchos/release/libwatch_rtc.a
+OTHER_LDFLAGS[sdk=watchsimulator*] = $(inherited) $(SRCROOT)/WatchRtc/target/aarch64-apple-watchos-sim/release/libwatch_rtc.a

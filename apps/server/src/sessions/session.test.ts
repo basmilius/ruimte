@@ -6,6 +6,7 @@ import { Terminal } from '@xterm/headless';
 import { HIGH_WATER_MARK, OutputGate, type BackpressuredSocket } from '../backpressure.ts';
 import type { SessionEvent } from '../wire.ts';
 import { SCREEN_MAX_BYTES } from './fit-screen.ts';
+import { ScreenSerializer } from './screen-serializer.ts';
 import { Recorder, makeHarness, type Harness } from './test-helpers.ts';
 
 let harness: Harness;
@@ -95,14 +96,7 @@ describe('Session.snapshotFor', () => {
         const { socket, frames } = recordingSocket();
         const gate = new OutputGate({
             socket,
-            screenOf: (sessionId, deliver) => {
-                const session = harness.manager.get(sessionId);
-                if (!session?.isAttached('c1')) {
-                    return false;
-                }
-                session.snapshotFor('c1', deliver);
-                return true;
-            }
+            screenOf: (sessionId, deliver) => harness.manager.screenFor('c1', sessionId, deliver)
         });
         harness.manager.subscribe('c1', ({ event, payload }) => gate.send({ type: 'event', event, payload } as ServerFrame));
         await harness.create('s1');
@@ -207,7 +201,7 @@ describe('Session screens shared between clients', () => {
     test('clients that ask at the same moment share one serialization', async () => {
         await harness.create('s1');
         emitLines('s1', 0, 50);
-        const serialize = spyOn(SerializeAddon.prototype, 'serialize');
+        const serialize = spyOn(ScreenSerializer.prototype, 'serialize');
         try {
             const attached = await Promise.all(['c1', 'c2', 'c3', 'c4', 'c5'].map((clientId) => harness.manager.attach('s1', clientId, 80, 24)));
             expect(serialize).toHaveBeenCalledTimes(1);
@@ -230,7 +224,7 @@ describe('Session screens shared between clients', () => {
         harness.manager.subscribe('c2', second.sink());
         await harness.create('s1');
         const lines = emitLines('s1', 0, 500);
-        const serialize = spyOn(SerializeAddon.prototype, 'serialize');
+        const serialize = spyOn(ScreenSerializer.prototype, 'serialize');
         try {
             const attachingFirst = harness.manager.attach('s1', 'c1', 80, 24);
             const between = emitLines('s1', 500, 1000);
@@ -257,7 +251,7 @@ describe('Session.attach', () => {
         const lines = emitLines('s1', 0, 60);
         await harness.manager.snapshotAll(true);
         harness.manager.detach('s1', 'c1');
-        harness.manager.resize('s1', 100, 30);
+        harness.manager.resize('s1', 100, 30, 'c1');
 
         const { screen, cols, rows } = await harness.manager.attach('s1', 'c2', 72, 20);
 
@@ -327,7 +321,7 @@ describe('Session screens and character widths', () => {
         await harness.create('s1');
         const output = `${WIDE_LINES.join('\r\n')}\r\nprompt \u{1f680}`;
         harness.adapter.forSession('s1').emit(output);
-        harness.manager.resize('s1', 33, 24);
+        harness.manager.resize('s1', 33, 24, 'c1');
         const { screen, cols, rows } = await harness.manager.attach('s1', 'c1', 33, 24);
 
         // What the stream shows a client that was attached all along: the same bytes and the same resize.

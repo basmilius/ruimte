@@ -206,7 +206,7 @@ export const FILES_ACTIONS = {
             path: filePath.describe('The file or folder, relative to the project folder or absolute'),
             to: filePath.describe('Where it goes, relative to the project folder or absolute')
         }),
-        output: z.object({ path: z.string().describe('Where it is now'), to: z.string() })
+        output: z.object({ path: z.string().describe('Where it is now') })
     },
     'file.copyPath': {
         title: 'Copy a path',

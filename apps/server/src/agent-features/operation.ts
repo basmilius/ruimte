@@ -16,6 +16,13 @@ export const operationFeature = defineAgentFeature({
     toolkit: operationToolkit,
     actions: operationActions,
     host: ({ stores, agents }) => ({
-        agents: agentStates({ outbox: stores.outbox, lineage: stores.lineage, chats: agents.chats, sessions: agents.sessions })
+        agents: agentStates({
+            outbox: stores.outbox,
+            lineage: stores.lineage,
+            chats: agents.chats,
+            sessions: agents.sessions,
+            tasks: stores.tasks,
+            now: Date.now
+        })
     })
 });

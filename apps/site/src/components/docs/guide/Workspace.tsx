@@ -1,7 +1,7 @@
 'use client';
 
 import { Hash, StickyNote, Terminal } from 'lucide-react';
-import { TerminalBody } from '../../app/bodies.tsx';
+import { NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
 import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
@@ -52,7 +52,7 @@ function WorkspaceScene() {
                     <CanvasEdge from={NOTE} to={CHAT} look="context" />
                     <CanvasEdge from={TERMINAL} to={CHAT} look="context" />
                     <CanvasNode rect={NOTE} kind="note" title="Brief">
-                        <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">Keep a saved cart for 30 days. Restore it after sign-in.</div>
+                        <NoteText>Keep a saved cart for 30 days. Restore it after sign-in.</NoteText>
                     </CanvasNode>
                     <CanvasNode rect={TERMINAL} kind="terminal" title="tests">
                         <TerminalBody>
@@ -78,7 +78,7 @@ function WorkspaceScene() {
                         </div>
                     </CanvasNode>
                     <PromptDrawer shown={waiting} width={576} inset="px-6">
-                        <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:05">
+                        <PromptStack title="Saved carts" meta="Claude Code · chat · 12:05">
                             <ApprovalCard cwd="~/acme-web" command="git push origin saved-carts" />
                         </PromptStack>
                     </PromptDrawer>

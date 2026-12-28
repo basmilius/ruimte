@@ -19,8 +19,8 @@ export function listedEndpoints<T extends Pick<Endpoint, 'id'>>(endpoints: reado
 }
 
 /* Whether a machine is the one this app runs, the only one whose folders a person here works in directly. */
-export function isThisMachine(endpointId: string, local: boolean = hasLocalMachine()): boolean {
-    return local && endpointId === LOCAL_ENDPOINT_ID;
+export function isThisMachine(endpointId: string): boolean {
+    return hasLocalMachine() && endpointId === LOCAL_ENDPOINT_ID;
 }
 
 /* Whether the machine the client points at is one a person picked, rather than the idle local row of the web client. */

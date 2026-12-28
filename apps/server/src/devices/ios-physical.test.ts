@@ -57,7 +57,7 @@ describe('IosPhysicalBackend', () => {
         const paired = JSON.parse(listOutput) as { result: { devices: unknown[] } };
         paired.result.devices.push(JSON.parse(listOutput.replaceAll('phone-1', 'phone-2')).result.devices[0]);
         const list = async () => ({ exitCode: 0, stdout: JSON.stringify(paired), stderr: '' });
-        const backend = new IosPhysicalBackend(list, undefined, null, undefined, async (udid) => {
+        const backend = new IosPhysicalBackend(list, undefined, null, async (udid) => {
             asked.push(udid);
             return answers.shift()!();
         });

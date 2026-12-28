@@ -1,7 +1,7 @@
 interface CommitDraft {
     key: string;
     message: string;
-    version?: number;
+    version: number;
     source: string;
 }
 
@@ -33,13 +33,11 @@ export class CommitSuggestion {
         return { ...this.draft, generation: ++this.generation, revision: this.revision };
     }
 
-    finish(request: SuggestionRequest, latest?: { message: string; version: number }): 'apply' | 'offer' | 'stale' {
+    finish(request: SuggestionRequest, latest: { message: string; version: number }): 'apply' | 'offer' | 'stale' {
         if (request.generation !== this.generation || request.key !== this.draft?.key || request.source !== this.draft.source) {
             return 'stale';
         }
-        if (latest !== undefined) {
-            this.observe({ ...this.draft, ...latest });
-        }
+        this.observe({ ...this.draft, ...latest });
         return request.revision === this.revision ? 'apply' : 'offer';
     }
 

@@ -12,8 +12,19 @@ export const DirectSignalPayloadSchema = z.object({
 });
 export type DirectSignalPayload = z.infer<typeof DirectSignalPayloadSchema>;
 
-// What the client names the one channel it opens; the daemon refuses any other.
+// What the client names the channel it opens first; the daemon refuses any other but the one below.
 export const DIRECT_CHANNEL_LABEL = 'ruimte';
+
+/*
+ * A second channel for the binary frames of a daemon that named `DIRECT_BULK` in its challenge. Both are ordered and
+ * reliable, but a lost packet holds up only its own channel, so a terminal does not wait for a piece of a file.
+ */
+export const DIRECT_BULK_CHANNEL_LABEL = 'ruimte-bulk';
+
+/* What a daemon names in its challenge beyond the first version of this wire. */
+export const DIRECT_BULK = 'bulk';
+export const DIRECT_RESTART = 'reroute';
+export const DIRECT_ABILITIES = [DIRECT_BULK, DIRECT_RESTART] as const;
 
 /*
  * The first messages on a channel, before a single request is allowed. The channel inherits nothing
@@ -31,7 +42,9 @@ export const DirectChallengeFrameSchema = z.object({
         signature: z.string().min(1).max(512)
     }),
     // What the daemon can deflate frames with. Absent from a daemon from before compression.
-    compression: z.array(z.string().max(64)).max(16).optional()
+    compression: z.array(z.string().max(64)).max(16).optional(),
+    // What else this daemon does on a direct connection (`DIRECT_ABILITIES`); absent from an older one.
+    abilities: z.array(z.string().max(64)).max(16).optional()
 });
 export type DirectChallengeFrame = z.infer<typeof DirectChallengeFrameSchema>;
 
@@ -95,7 +108,7 @@ export function sdpFingerprints(sdp: string): string[] {
  * What ties the handshake to the one DTLS session it runs over: the fingerprints of the offer and of
  * the answer, as each peer applied them. Something in the signaling path that swaps a fingerprint for
  * its own ends up with two DTLS sessions whose peers compute two different bindings, so neither
- * signature below verifies on the other side.
+ * proof of the handshake (`direct-handshake.ts`) verifies on the other side.
  */
 export function channelBinding(offerSdp: string, answerSdp: string): string {
     return JSON.stringify([sdpFingerprints(offerSdp), sdpFingerprints(answerSdp)]);

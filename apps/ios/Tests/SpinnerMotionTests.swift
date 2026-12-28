@@ -3,60 +3,48 @@ import XCTest
 @testable import Ruimte
 
 final class SpinnerMotionTests: XCTestCase {
-    func testTheGeometryRoundsAsTheDesktopsCSSDoes() {
-        let twelve = SpinnerMotion(size: 12)
-        XCTAssertEqual([twelve.dot, twelve.gap, twelve.left, twelve.top], [3, 4, 1, 5])
-        let fourteen = SpinnerMotion(size: 14)
-        XCTAssertEqual([fourteen.dot, fourteen.gap, fourteen.left, fourteen.top], [3, 5, 1, 6])
-        let sixteen = SpinnerMotion(size: 16)
-        XCTAssertEqual([sixteen.dot, sixteen.gap, sixteen.left, sixteen.top], [4, 6, 0, 6])
-        let twenty = SpinnerMotion(size: 20)
-        XCTAssertEqual([twenty.dot, twenty.gap, twenty.left, twenty.top], [4, 8, 0, 8])
+    func testAtRestTheBodiesStandAcrossFromEachOther() {
+        let bodies = SpinnerMotion.bodies(at: 0)
+        assertBody(bodies[0], x: 5.5, y: 12, radius: 4.4 * 0.87, opacity: 0.75)
+        assertBody(bodies[1], x: 18.5, y: 12, radius: 3.3 * 0.87, opacity: 0.75)
     }
 
-    func testAtRestTheDotsStandInTheirThreeSlots() {
-        let motion = SpinnerMotion(size: 12)
-        XCTAssertEqual(motion.center(of: 0, at: nil), CGPoint(x: 2.5, y: 6.5))
-        XCTAssertEqual(motion.center(of: 1, at: nil), CGPoint(x: 6.5, y: 6.5))
-        XCTAssertEqual(motion.center(of: 2, at: nil), CGPoint(x: 10.5, y: 6.5))
+    func testTheNearBodyGrowsAndTheFarOneFades() {
+        // A quarter turn of 1.6 seconds, with the plane 6 of its 90 steps on.
+        let bodies = SpinnerMotion.bodies(at: 0.4)
+        let plane = 24.0 * .pi / 180
+        assertBody(
+            bodies[0], x: 12 - 3.6 * sin(plane), y: 12 + 3.6 * cos(plane), radius: 4.4 * 1.12, opacity: 1)
+        assertBody(
+            bodies[1], x: 12 + 3.6 * sin(plane), y: 12 - 3.6 * cos(plane), radius: 3.3 * 0.62, opacity: 0.5)
     }
 
-    func testTheDotsStartATurnApartInTheSlotsTheyRestIn() {
-        let motion = SpinnerMotion(size: 16)
-        for step in 0..<3 {
-            assertClose(motion.center(of: step, at: 0), motion.center(of: step, at: nil))
-        }
+    func testTheBodiesMoveInStepsOfAFifteenthOfASecond() {
+        XCTAssertEqual(SpinnerMotion.bodies(at: 0.07), SpinnerMotion.bodies(at: 0.13))
+        XCTAssertNotEqual(SpinnerMotion.bodies(at: 0.13), SpinnerMotion.bodies(at: 0.14))
     }
 
-    func testTheFirstDotLeapsOverTheTopWhileTheOthersSlideBack() {
-        let motion = SpinnerMotion(size: 16)
-        XCTAssertEqual(SpinnerMotion.duration, 1.8)
-        let middle = 1.8 * 0.3333 / 2
-        assertClose(motion.center(of: 0, at: middle), CGPoint(x: 8, y: 2))
-        let landed = 1.8 * 0.3333
-        assertClose(motion.center(of: 0, at: landed), motion.center(of: 2, at: nil))
-        assertClose(motion.center(of: 1, at: landed), motion.center(of: 0, at: nil))
-        assertClose(motion.center(of: 2, at: landed), motion.center(of: 1, at: nil))
-    }
-
-    func testOneCycleBringsEveryDotBack() {
-        let motion = SpinnerMotion(size: 14)
-        for step in 0..<3 {
-            assertClose(motion.center(of: step, at: 0.4), motion.center(of: step, at: 0.4 + SpinnerMotion.duration))
+    func testTheTurnAndThePlaneComeBackTogether() {
+        for (body, later) in zip(SpinnerMotion.bodies(at: 0.4), SpinnerMotion.bodies(at: 24.4)) {
+            assertBody(later, x: body.center.x, y: body.center.y, radius: body.radius, opacity: body.opacity)
         }
     }
 
     func testEaseInOutIsCSSs() {
-        XCTAssertEqual(SpinnerMotion.easeInOut(0), 0, accuracy: 1e-6)
-        XCTAssertEqual(SpinnerMotion.easeInOut(0.5), 0.5, accuracy: 1e-6)
-        XCTAssertEqual(SpinnerMotion.easeInOut(1), 1, accuracy: 1e-6)
+        XCTAssertEqual(EclipseMotion.easeInOut(0), 0, accuracy: 1e-6)
+        XCTAssertEqual(EclipseMotion.easeInOut(0.5), 0.5, accuracy: 1e-6)
+        XCTAssertEqual(EclipseMotion.easeInOut(1), 1, accuracy: 1e-6)
         // cubic-bezier(0.42, 0, 0.58, 1) at a quarter, as a browser computes it.
-        XCTAssertEqual(SpinnerMotion.easeInOut(0.25), 0.1291, accuracy: 1e-3)
-        XCTAssertEqual(SpinnerMotion.easeInOut(0.75), 0.8709, accuracy: 1e-3)
+        XCTAssertEqual(EclipseMotion.easeInOut(0.25), 0.1291, accuracy: 1e-3)
+        XCTAssertEqual(EclipseMotion.easeInOut(0.75), 0.8709, accuracy: 1e-3)
     }
 
-    private func assertClose(_ actual: CGPoint, _ expected: CGPoint, line: UInt = #line) {
-        XCTAssertEqual(actual.x, expected.x, accuracy: 0.01, line: line)
-        XCTAssertEqual(actual.y, expected.y, accuracy: 0.01, line: line)
+    private func assertBody(
+        _ body: SpinnerMotion.Body, x: CGFloat, y: CGFloat, radius: CGFloat, opacity: Double, line: UInt = #line
+    ) {
+        XCTAssertEqual(body.center.x, x, accuracy: 0.001, line: line)
+        XCTAssertEqual(body.center.y, y, accuracy: 0.001, line: line)
+        XCTAssertEqual(body.radius, radius, accuracy: 0.001, line: line)
+        XCTAssertEqual(body.opacity, opacity, accuracy: 0.001, line: line)
     }
 }

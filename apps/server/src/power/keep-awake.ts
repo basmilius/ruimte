@@ -1,4 +1,5 @@
 import { chatActivity, type AgentInfo, type ChatInfo, type KeepAwakeMode } from '@ruimte/contracts';
+import { errorText } from '../error-text.ts';
 
 export interface KeepAwakeSetting {
     mode: KeepAwakeMode;
@@ -29,7 +30,7 @@ export interface KeepAwakeBlock {
 }
 
 /* Where the daemon can hold a block: `caffeinate` on macOS and `SetThreadExecutionState` on Windows. */
-export function keepAwakeAvailable(platform: NodeJS.Platform): boolean {
+function keepAwakeAvailable(platform: NodeJS.Platform): boolean {
     return platform === 'darwin' || platform === 'win32';
 }
 
@@ -116,7 +117,7 @@ export class KeepAwake {
         try {
             process = this.options.hold(block);
         } catch (e) {
-            this.options.log(`Keeping this machine awake failed: ${e instanceof Error ? e.message : String(e)}`);
+            this.options.log(`Keeping this machine awake failed: ${errorText(e)}`);
             return null;
         }
         const held = { key, process };

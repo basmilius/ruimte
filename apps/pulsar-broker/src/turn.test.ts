@@ -97,14 +97,19 @@ describe('cloudflareTurn', () => {
         expect(calls).toHaveLength(2);
     });
 
-    test('reads the older single object, and refuses an error or an empty answer without caching it', async () => {
-        const { provider, calls } = setup(() => Response.json({ iceServers: ICE[1] }));
+    test('leaves out a server a peer cannot read', async () => {
+        const { provider } = setup(() => Response.json({ iceServers: [{ urls: ['https://turn.cloudflare.com'] }, ...ICE] }));
+
+        expect((await provider.iceServersFor({ role: 'machine', publicKey: KEY })).servers).toEqual(ICE);
+    });
+
+    test('refuses an error or an answer without a server a peer can read, without caching it', async () => {
         const peer = { role: 'machine' as const, publicKey: KEY };
-        expect((await provider.iceServersFor(peer)).servers).toEqual([ICE[1]!]);
 
         for (const failure of [
             { answer: () => new Response('nope', { status: 401 }), error: /401/ },
-            { answer: () => Response.json({ iceServers: [] }), error: /without ICE servers/ }
+            { answer: () => Response.json({ iceServers: [] }), error: /without ICE servers/ },
+            { answer: () => Response.json({ iceServers: [{ urls: ['https://turn.cloudflare.com'] }] }), error: /without ICE servers/ }
         ]) {
             let answer = failure.answer;
             const recovering = setup(() => answer());
@@ -116,6 +121,5 @@ describe('cloudflareTurn', () => {
             await recovering.provider.iceServersFor(peer);
             expect(recovering.calls).toHaveLength(2);
         }
-        expect(calls).toHaveLength(1);
     });
 });

@@ -50,8 +50,8 @@ export function cliRowsOf(providers: readonly ProviderInfo[], accounts: Provider
         });
 }
 
-export function missingClisOf(providers: readonly ProviderInfo[]): string[] {
-    return providers.filter((provider) => !provider.installed && isCli(provider)).map((provider) => provider.name);
+export function missingClisOf(providers: readonly ProviderInfo[]): ProviderInfo[] {
+    return providers.filter((provider) => !provider.installed && isCli(provider));
 }
 
 export function factsOf(introSeen: boolean, rows: readonly CliRow[], computer: ComputerSetupPhase): OnboardingFacts {

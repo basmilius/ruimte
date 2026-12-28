@@ -10,6 +10,7 @@ import { markDrawnChat } from '../projects/drawn-chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
+import { NO_MACHINE } from '../testing/extensions.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
@@ -60,6 +61,7 @@ serverContract(async (permissions) => {
 
     const store = new ExtensionStore(join(root, `home-${worlds}`));
     const host = new ExtensionHost({
+        ...NO_MACHINE,
         store,
         asks: () => ({ 'chats.send': async () => undefined }),
         startChat: extensionChatStarter({

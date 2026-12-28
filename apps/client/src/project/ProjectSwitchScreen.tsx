@@ -18,7 +18,7 @@ import { useEndpointConnection } from '@/transport/status';
 import { useWindow } from '@/workspace/window';
 
 function titleOf(target: SwitchTarget, machine: string): string {
-    return target.summary?.name ?? target.name ?? (target.folder !== null ? basenameOf(target.folder) || target.folder : machine);
+    return target.summary?.name ?? (target.folder !== null ? basenameOf(target.folder) || target.folder : machine);
 }
 
 function lineOf(state: Exclude<SwitchState, { kind: 'idle' }>, title: string, machine: string): string {
@@ -43,7 +43,7 @@ function SwitchCard({ state }: { state: Exclude<SwitchState, { kind: 'idle' }> }
     const machine = nameOf(entry);
     const title = titleOf(target, machine);
     // A project the cached list does not have has nothing but its machine's name to show, and saying it twice says nothing.
-    const aboutMachine = target.summary === null && target.folder === null && target.name === null;
+    const aboutMachine = target.summary === null && target.folder === null;
     const failed = state.kind === 'failed';
     const actions = failed && (
         <>

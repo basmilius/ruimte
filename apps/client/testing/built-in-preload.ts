@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { BUILT_IN_API, BUILT_IN_FOLDERS, builtInModule } from '../built-ins';
+import { escapeRegExp } from '../src/find/escape-regexp';
 
 /*
  * A built-in's files as the client's build hands them over (`built-ins.ts`), for the unit run. Before every preload
@@ -8,17 +9,13 @@ import { BUILT_IN_API, BUILT_IN_FOLDERS, builtInModule } from '../built-ins';
  */
 const SEPARATOR = '[\\\\/]';
 
-function escaped(text: string): string {
-    return text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-}
-
 // Bun hands a path over with the platform's separator, and Windows has the other one.
 function pattern(path: string): string {
-    return path.replaceAll('\\', '/').split('/').map(escaped).join(SEPARATOR);
+    return path.replaceAll('\\', '/').split('/').map(escapeRegExp).join(SEPARATOR);
 }
 
 const extensions = pattern(fileURLToPath(new URL('../../../extensions/', import.meta.url)));
-const files = new RegExp(`^(?:${pattern(BUILT_IN_API)}|${extensions}(?:${BUILT_IN_FOLDERS.map(escaped).join('|')})${SEPARATOR}.*\\.tsx?)(?:$|\\?)`);
+const files = new RegExp(`^(?:${pattern(BUILT_IN_API)}|${extensions}(?:${BUILT_IN_FOLDERS.map(escapeRegExp).join('|')})${SEPARATOR}.*\\.tsx?)(?:$|\\?)`);
 
 Bun.plugin({
     name: 'ruimte-built-ins',

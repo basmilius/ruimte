@@ -24,6 +24,12 @@ describe('settings in the palette', () => {
         expect(namesSetting('zzzz', settingsEntries(searchSettings('accent')))).toBe(false);
     });
 
+    test('a query without the accents of a label still names the setting', () => {
+        const setting = { ...settingsEntries(searchSettings('accent'))[0]!, label: 'Één venster' };
+        expect(namesSetting('een v', [setting])).toBe(true);
+        expect(namesSetting('venster', [setting])).toBe(false);
+    });
+
     test('projects rank above a setting the query names, which ranks above files', () => {
         const parts = { settings: ['setting'], files: ['file'], rest: ['project'] };
         expect(orderBelowJumps({ named: true, ...parts })).toEqual(['project', 'setting', 'file']);

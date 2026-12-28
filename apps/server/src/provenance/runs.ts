@@ -1,5 +1,5 @@
 import { diffLines, lineMap, type Change } from '@adecore/merge';
-import { PROVENANCE_LIMITS, type ProvenanceRun } from '@ruimte/contracts';
+import { PROVENANCE_LIMITS, type ProvenanceFileChat, type ProvenanceRun } from '@ruimte/contracts';
 import { hashLine } from './line-hash.ts';
 
 /* What the daemon keeps of one file: the lines it had when it last looked, as hashes, and the runs in those lines. */
@@ -57,10 +57,9 @@ function pieces(run: ProvenanceRun, keepLine: (line: number) => number): Provena
     }
     const groups = groupsOf(kept);
     const whole = groups.length === 1 && kept.length === lineCount(run);
-    return groups.map(([first, last]) => {
-        const { before, ...rest } = run;
-        return { ...rest, ...(whole && before !== undefined ? { before } : {}), start: first + 1, end: last + 1 };
-    });
+    const { before: _before, ...cut } = run;
+    // The keys stay in the order of the stored run, since a record is compared as JSON.
+    return groups.map(([first, last]) => ({ ...(whole ? run : cut), start: first + 1, end: last + 1 }));
 }
 
 /*
@@ -230,6 +229,46 @@ export function uncoveredRanges(start: number, end: number, runs: readonly Prove
         }
     }
     return groupsOf(open).map(([first, last]) => [first, last + 1]);
+}
+
+/*
+ * The runs of one file per chat, the chat that wrote last first. A run in pieces counts once, and one a person undid
+ * counts for nobody.
+ */
+export function chatsOfRuns(runs: readonly ProvenanceRun[]): ProvenanceFileChat[] {
+    const chats = new Map<string, { latest: ProvenanceRun; changes: Set<string>; pending: Set<string>; reported: boolean }>();
+
+    for (const run of runs) {
+        if (run.review === 'undone') {
+            continue;
+        }
+
+        const chat = chats.get(run.chatId) ?? { latest: run, changes: new Set<string>(), pending: new Set<string>(), reported: false };
+
+        chats.set(run.chatId, chat);
+        chat.changes.add(run.id);
+        chat.reported ||= run.via === 'tool';
+
+        if (run.review === 'pending') {
+            chat.pending.add(run.id);
+        }
+
+        if (run.at > chat.latest.at) {
+            chat.latest = run;
+        }
+    }
+
+    return [...chats.values()]
+        .sort((left, right) => right.latest.at - left.latest.at)
+        .map(({ latest, changes, pending, reported }) => ({
+            chatId: latest.chatId,
+            turnId: latest.turnId,
+            ...(latest.turn === undefined ? {} : { turn: latest.turn }),
+            ...(latest.provider === undefined ? {} : { provider: latest.provider }),
+            changes: changes.size,
+            pending: pending.size,
+            via: reported ? 'tool' : 'checkpoint'
+        }));
 }
 
 /* What a run keeps of the lines it replaced; more than the bounds is left out, since half of it would put back a broken file. */

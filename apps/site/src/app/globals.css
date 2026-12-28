@@ -1,12 +1,13 @@
-@import "tailwindcss";
-@import "@adecore/ui/theme.css";
+@import 'tailwindcss';
+@import '@adecore/ui/theme.css';
 
 /* The components of @adecore/ui carry their classes in its own folder, outside the one Tailwind scans. */
 @source "../../node_modules/@adecore/ui/src";
 
-/* What the site draws of the app beyond ADE CORE's tokens: the canvas, the terminal, notes and the sidebar's glow,
-   token for token as `apps/client/src/styles.css` has them in the dark theme. The site has no light theme. */
-[data-theme="dark"] {
+/* What the site draws of the app beyond @adecore/ui's tokens, with the app's values in the dark theme. The site has no
+   light theme. The terminal's ground, text and ANSI colors come from @adecore/terminal's `terminal.css`, `--skill` from
+   @adecore/agents-react's `theme.css`, and the rest from `apps/client/src/styles.css`, where the note is `--paper-yellow`. */
+[data-theme='dark'] {
     --canvas-bg: #0d0d10;
     --canvas-dot: #202024;
     --edge-line: color-mix(in srgb, var(--text) 22%, var(--canvas-bg));
@@ -24,9 +25,7 @@
     --note-yellow: #3b3416;
     --skill: #c084fc;
     --wordmark: #b4b4c0;
-    --sidebar-glow-wash: rgb(26 33 68 / 0.35);
-    --sidebar-glow: rgb(121 184 255 / 0.09);
-    --sidebar-glow-orbit: 255 255 255;
+    --app-edge: rgb(255 255 255 / 0.068);
     /* Links in the documentation, readable on the dark ground. */
     --link: #79b8ff;
 }
@@ -44,16 +43,13 @@
     --color-ansi-cyan: var(--ansi-cyan);
     --color-note-yellow: var(--note-yellow);
     --color-skill: var(--skill);
-    --color-link: var(--link);
     --color-white: #ffffff;
     --color-black: #000000;
-    --color-transparent: transparent;
     --font-display: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
     --font-brand: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-mono: ui-monospace, var(--font-jetbrains), "SF Mono", Menlo, monospace;
-    --font-hand: var(--font-kalam), "Comic Sans MS", cursive;
+    --font-mono: ui-monospace, var(--font-jetbrains), 'SF Mono', Menlo, monospace;
+    --font-hand: var(--font-kalam), 'Comic Sans MS', cursive;
     --shadow-node: var(--node-shadow);
-    --shadow-float: var(--float-shadow);
     /* The app's radii at its 15px root. */
     --radius-sm: 4px;
     --radius-md: 6px;
@@ -79,10 +75,19 @@
         font-family: var(--font-sans);
     }
 
-    h1, h2, h3 { text-wrap: balance; }
-    p { text-wrap: pretty; }
+    h1,
+    h2,
+    h3 {
+        text-wrap: balance;
+    }
+    p {
+        text-wrap: pretty;
+    }
 
-    button, a { -webkit-tap-highlight-color: transparent; }
+    button,
+    a {
+        -webkit-tap-highlight-color: transparent;
+    }
 
     ::selection {
         background: rgb(21 93 252 / 0.6);
@@ -108,21 +113,36 @@
     background-size: 24px 24px;
 }
 
-/* The rings at the top of the sidebar, as `.sidebar-glow` in the client's `styles.css` draws them. */
-.sidebar-glow {
+/* The light behind the project's name in the project's color, as `.ade-workspace-glow` of @adecore/ui draws it. */
+.app-glow {
+    --app-glow: #f54900;
     position: absolute;
-    inset-inline: 0;
     top: 0;
+    left: 0;
     z-index: -1;
-    height: 130px;
-    overflow: hidden;
+    width: 542px;
+    height: 383px;
     pointer-events: none;
-    background: radial-gradient(80% 100% at 50% 0%, var(--sidebar-glow-wash), transparent);
-    mask-image: linear-gradient(#000 5%, transparent);
+    background: radial-gradient(circle 340px at 182px 23px, color-mix(in srgb, var(--app-glow) 15%, transparent), transparent);
 }
-.sidebar-glow > span { position: absolute; left: 50%; top: 0; border-radius: 999px; }
-.sidebar-glow-light { background: radial-gradient(closest-side, var(--sidebar-glow), transparent); }
-.sidebar-glow-orbit { border: 1px solid rgb(var(--sidebar-glow-orbit) / var(--sidebar-glow-alpha)); }
+.app-glow::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--app-glow) 70%, var(--text));
+    opacity: 0.24;
+    mask:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='0' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3 0 0 0 -1.4'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E")
+            intersect,
+        radial-gradient(circle 360px at 182px 23px, black, transparent);
+}
+
+/* The title bar, the sidebar and the rails lie on the glow, so what they draw is a layer of it. */
+.app-edge {
+    --border: var(--app-edge);
+    --surface-active: color-mix(in srgb, var(--text) 13%, transparent);
+    --text-muted: color-mix(in srgb, var(--text) 74%, transparent);
+}
 
 @keyframes status-pulse {
     50% {
@@ -188,4 +208,3 @@
         animation: none;
     }
 }
-

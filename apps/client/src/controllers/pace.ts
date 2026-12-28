@@ -58,6 +58,8 @@ export function paced<T>(window: number, apply: (value: T) => void, seams: PaceS
             opened = seams.now();
             // Whatever was waiting is older than what the caller just read.
             waiting = null;
+            cancel?.();
+            cancel = null;
         },
         stop: () => {
             cancel?.();

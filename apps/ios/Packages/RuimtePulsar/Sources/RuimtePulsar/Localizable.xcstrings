@@ -21,12 +21,12 @@
         }
       }
     },
-    "Apple's response does not belong to this sign-in. Try again." : {
+    "This sign-in does not match the one you started. Try again." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het antwoord van Apple hoort niet bij deze inlogpoging. Probeer het opnieuw."
+            "value" : "Deze inlogpoging hoort niet bij de poging die je startte. Probeer het opnieuw."
           }
         }
       }
@@ -111,32 +111,12 @@
         }
       }
     },
-    "The answer from the browser does not belong to this sign-in. Try again." : {
+    "Signing in did not finish. Try again." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Het antwoord van de browser hoort niet bij deze inlogpoging. Probeer het opnieuw."
-          }
-        }
-      }
-    },
-    "The browser came back without a valid sign-in code. Try again." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De browser kwam terug zonder geldige inlogcode. Probeer het opnieuw."
-          }
-        }
-      }
-    },
-    "The browser returned to an unexpected address. Try signing in again." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De browser keerde terug naar een onverwacht adres. Probeer opnieuw in te loggen."
+            "value" : "Het inloggen is niet afgerond. Probeer het opnieuw."
           }
         }
       }

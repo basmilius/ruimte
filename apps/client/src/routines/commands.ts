@@ -1,14 +1,8 @@
 import { defineBehaviors, takeKey } from '@/commands/behavior';
 import { openRoutineForm } from '@/routines/form-state';
-import { currentEndpointId } from '@/state/current-endpoint';
+import { machineHasRoutines } from '@/routines/menu-facts';
 import { useProject } from '@/state/project';
 import { toggleRoutines } from '@/state/routines-stage';
-import { pool } from '@/transport';
-import { machineAnswers } from '@/transport/features';
-
-function machineHasRoutines(): boolean {
-    return machineAnswers(pool.statusOf(currentEndpointId()), 'routine.list');
-}
 
 export const ROUTINE_BEHAVIORS = defineBehaviors({
     routines: {

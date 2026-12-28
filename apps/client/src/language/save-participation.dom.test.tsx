@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { typeInto } from '@adecore/editor/testing';
-import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 const VIEW = { kind: 'file', id: 'greet-view', name: 'greet.ts', path: 'greet.ts' };
 const SERVER_EDIT = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: '// organized\n' };
 

@@ -10,6 +10,7 @@ interface Entry {
     connectedAt: number;
     details: ClientDetails;
     features: readonly string[];
+    logged: boolean;
 }
 
 function accessOf(access: ClientAccess): string {
@@ -29,14 +30,16 @@ export class ConnectedClients extends WatchedSinks<SessionEvent> {
     private readonly entries = new Map<string, Entry>();
     private readonly ownersOnly = new WeakSet<SessionEvent>();
     private readonly now: () => number;
+    private readonly log: Pick<Console, 'log'>;
 
-    constructor(now: () => number) {
+    constructor(now: () => number, log: Pick<Console, 'log'> = console) {
         super();
         this.now = now;
+        this.log = log;
     }
 
     opened(clientId: string, access: ClientAccess): void {
-        this.entries.set(clientId, { access, connectedAt: this.now(), details: {}, features: [] });
+        this.entries.set(clientId, { access, connectedAt: this.now(), details: {}, features: [], logged: false });
         this.changed();
     }
 
@@ -62,6 +65,12 @@ export class ConnectedClients extends WatchedSinks<SessionEvent> {
             device: payload.clientDevice
         };
         entry.features = payload.clientFeatures ?? [];
+
+        if (!entry.logged && entry.access.sessionId !== null) {
+            entry.logged = true;
+            this.log.log(introduction(payload));
+        }
+
         this.changed();
     }
 
@@ -118,6 +127,15 @@ export class ConnectedClients extends WatchedSinks<SessionEvent> {
             sink(event);
         });
     }
+}
+
+/* The line that tells an opened app from a refreshed widget in the log. The words are the client's own, so only plain characters get in. */
+function introduction({ client, clientVersion, clientOs, clientOsVersion, clientDevice, clientInBackground }: EndpointInfoPayload): string {
+    const words = [client, clientVersion, 'on', clientDevice, clientOs, clientOsVersion]
+        .filter((word) => word !== undefined)
+        .map((word) => word.replaceAll(/[^\w.+-]/g, ''));
+
+    return `Client connected: ${words.join(' ')}${clientInBackground === true ? ', from the background' : ''}`;
 }
 
 function withoutAbsent(details: ClientDetails): ClientDetails {

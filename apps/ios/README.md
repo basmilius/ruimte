@@ -8,23 +8,34 @@ A `localhost` address of the project's machine opens through the machine link wh
 
 The app follows the desktop wherever a phone can. These are the deliberate differences and the rules a phone adds.
 
-- Project saves are three-way merges with explicit conflict resolution. An unknown view or node kind survives a save, and so does a view or node of a known kind holding a word of a newer machine, which reads as unknown (`WireSchema`).
+- Project saves are three-way merges with explicit conflict resolution. An edit the machine does not hold yet waits on disk (`UnsavedWork`, off the main actor), across restarts, and goes through the same merge when the project opens again. `edit` answers `saved`, `pending` or `failed`. A chat, terminal or design opens only on `saved`, since opening it starts it. Removing a machine or signing out clears what waits for it. An unknown view or node kind survives a save, and so does a view or node of a known kind holding a word of a newer machine, which reads as unknown (`WireSchema`).
 - Live state is a `LiveResource` (`RuimteTransport`): the events a store listens to, one read on every new link and when an event says the state changed, the watch asked again on every link (`LiveWatch`, shared by its holders), and a clock only for a machine that does not answer the watch. A page that must outlive a push holds it through `LiveHolds`. Chat and terminal attach keep their own reads and take only the events and the link.
 - A visual reply is a `WKWebView` per card, loaded from memory under `ruimte-visual://` with the desktop sandbox host page's policy (`ChatVisualContract.swift`, generated from `packages/csp` by `Scripts/generate-visual.ts`). It runs on an opaque origin without files or storage, and its main frame never navigates away. Tapped links open in Safari.
 - A 3D model draws in SceneKit when ModelIO reads it (STL, USDZ). A binary glTF draws in the desktop's viewer, bundled by `Scripts/generate-model-viewer.ts` and loaded with the model from memory under `ruimte-model://` in a `WKWebView` that reaches no network (`UiModelWebView.swift`). Both stand in a chat and in Files.
 - New chat outside a project asks `project.newChat`, which hands back the agent's unused chat instead of making another.
-- Deleting a chat, terminal or a canvas holding one ends its session and the agents it opened (`chat.kill`, `session.kill`). The confirmation counts them.
+- Deleting a chat, terminal or a canvas holding one ends its session and the agents it opened (`chat.kill`, `session.kill`), only once the deletion is saved. An ending waits on disk with its edit, and one that fails is asked again on the next link. The confirmation counts them.
 - A terminal attaches with `follow: true`, so a phone never resizes the desktop's PTY. An unapproved project command waits above the keys until someone taps Run (`session.runHeld`).
-- A file edit is written against the mtime it was read at (`fs.write` with `expectedMtime`). A file that changed on the machine refuses and keeps the edit. Mention adds `@path` to the chat's draft (`ChatDraftInbox` when the chat is open).
+- A file edit is written against the mtime it was read at (`fs.write` with `expectedMtime`). A file that changed on the machine refuses and keeps the edit. Unsaved text of a file or a note is kept as a draft and stands there again when its page comes back (`TextDraftKeeper`). Mention adds `@path` to the chat's draft (`ChatDraftInbox` when the chat is open).
 - Update on a machine's page asks `endpoint.installUpdate` with `confirm: false` first, shows what a restart would end, and installs only after confirmation. Keep awake with the lid closed shows as unavailable until the sudoers rule is installed on the Mac.
 - A device on a machine's page is a read-only preview: `device.list` again on `device.changed` while the page shows (`device.watch`), every three seconds on a machine from before it, `device.open` with JPEG frames only.
-- The phone is a person to the machine. An unapproved launch shows its command, folder and environment, and only Launch on that sheet sends `approve`. Saving launches writes the whole list against its rev.
+- The phone is a person to the machine. A held start opens its approval card with the command, folder and environment, and Approve and start answers the card (`launch.approve`). A chat's card stands above its composer; a project's cards stand under Needs you on Launches and count on its pill. Both stand in the Inbox too, whether or not this phone has the project open; an older machine tells launch cards only to a client that has it open. On a machine from before the cards, only Launch on the older sheet sends `approve`. Saving launches writes the whole list against its rev.
 - Output is read-only and shows only while the machine names `artifact.list`. A saved page runs in the visual reply's sandbox, images open in Quick Look, and Share reads a file only once a person picks a destination. Without a link the page says the machine is unreachable and shows nothing kept.
 - Force quit asks first, and the machine refuses a pid that now names another process.
+- A tap on a worktree opens a page of its own with its agents, hidden ones included, its size, its tests and its changes; the desktop has all of that in its popover. The merge sheet shows the tests too and says Merge anyway once they failed.
+- Comments on the lines of a diff wait in memory per checkout or commit (`DiffReviews`) for as long as the app runs, and go to a chat's draft as one message, word for word the desktop's (`Tests/Fixtures/ports.json`). A comment says so once its lines changed or left the diff. They need a project, so a diff opened from a chat, from Commit or from History takes none.
 - Git conflicts are resolved in the app, never through markers, with a Swift port of `@adecore/merge` that fingerprints as the daemon does. A merge into a branch checked out nowhere is refused.
 - `Format` in `RuimteShared` ports `@adecore/ui/format`: the iOS region writes the notation, the app language the words.
 - Usage counts in euros in a EUR region (at the machine's ECB rate) and dollars elsewhere, until a person picks a currency.
-- Widgets never connect. They show what the app wrote into the app group (`NeedsYouWidgetRecorder`, `ProjectWidgetRecorder`), refreshed at most every half hour.
+- Widgets never connect. They show what the app wrote into the app group (`NeedsYouWidgetRecorder`, `ProjectWidgetRecorder`), refreshed at most every half hour. On the Lock Screen, Needs you and Usage say how old their data is once it is an hour old (`WidgetAge`). A push changes no widget: it names no project and nothing tells the extension that a wait ended.
+
+## Sharing, Shortcuts and controls
+
+- The share extension (`Extensions/Share`) never connects. It lists the projects and chats the app left in the app group (`ChatTargetRecorder`, titles only) and writes what was shared into a folder there (`ShareStore`), copied from disk to disk because an extension has little memory. The files are unreadable while the phone is locked.
+- The app puts a share in its chat's draft, under what stands there, as soon as it is on screen (`ShareLanding`). The draft saves the id of the share with its content, so a share lands once even if the app ended before it was cleared away. A draft without room for the files, or one that holds a message that may have gone out, leaves the share waiting until the chat's composer can take it.
+- A share goes after seven days, with its machine, and on a sign-out.
+- The intents that open the app stand in `Shared/Intents`, since the controls in the widget extension use them too. They leave a request at `AppDoor`, which the first window on screen takes (`AppDoorWatch`), within a minute. The quick actions on the app's icon use the same door.
+- Send to Chat runs in the background as a reply on a notification does (`ChatSender`): one link, 25 seconds, and an id with the message. What did not go out waits in the chat's draft.
+- No intent approves or answers what an agent asks, and none reaches a terminal.
 
 ## Navigation on an iPhone
 
@@ -34,9 +45,9 @@ Every pushed page carries the same amber button while something waits elsewhere 
 
 Pages share one row system (`PageRows.swift`): a compact row of 44 points, a standard row of 60 with a second line, a margin of 20, and a card only for something a person answers. What floats is Liquid Glass (`pageBottomBar`).
 
-The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished, Coming up and Snoozed. A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
+The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them by the desktop's rules into Needs you, Failed, Silent, Paused, Working, Finished and Snoozed. Failed and Paused come from the chat itself (`NodeStop`), so a chat of a machine from before `failure` stays under Finished. Silent comes from the machine's process alerts (`ProcessAlertStore`), and the runs of routines stand between the rest. Finished holds the ten sessions that stopped last, read or not, the latest first, by the end of the turn the machine records (`finishedAt` on `push.attention`; an older machine gives the moment it raised its mark). A needs-you card answers the oldest thing its chat waits on in place, a request or a card (`WaitingAsk`); `request-not-found` counts as answered. A merge, secret, launch, tunnel or project card is the view the chat shows above its composer (`ProposalAnswerCard`, `SecretAnswerCard`), and both read `ProposalStore`, so an answer in one place clears the other. A launch card without a chat is an entry of its own, which opens the project's Launches.
 
-The Routines tab shows each run as a row under the day it falls on, its state in the color of its glyph alone; a project's Routines pill opens the same page for that project, and the next runs stand under Coming up in the Inbox. `ScheduledPage` lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
+The Routines tab shows each run as a row under the day it falls on, its state in its glyph and in words; a project's Routines pill opens the same page for that project. The Inbox shows a run that waits, works, stands still or failed, and a failed one goes once its page was open on this phone (`RoutineFailures`). `ScheduledPage` lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Routines that need approval stand on top and lead to their page. Approving or declining happens only there, under everything the approval covers, with the digest that was on screen (`RoutineApproval`); a routine that changed meanwhile has to be read again. Making and changing one happen on the machine.
 
 Projects lists each machine's open projects, each with the views that work, wait on you or just finished under it, so an active chat is one tap away; a tap on the project opens it. A project's page has pills for Files, Git, Launches, Routines and Output, and ⋯ for Processes, Usage and Project settings, all pushed. Files and Git show one folder per page, folders first, with a path back to every folder above (`FilesTrail`); a chain of folders with one child each is one row in Git.
 
@@ -46,11 +57,16 @@ A snooze set offline waits on the phone, across restarts, and goes out once the 
 
 ## The iPad
 
-The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Inbox, Machines, Routines and the open projects, each with the views that move in it under it. A view opened there, from the Inbox or from Search stands beside the sidebar and leaves the list as it is; opening a project itself pushes it in the sidebar with all its views, Launches and Output in its menu. Search is a palette in the middle of the window on ⌘K or the sidebar's field, with the iPhone's results. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`). Needs you is a popover under the amber button. A chat's messages and composer stand at most 640 points wide.
+The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Inbox, Machines, Routines and the open projects, each with the views that move in it under it. A view opened there, from the Inbox or from Search stands beside the sidebar and leaves the list as it is; opening a project itself pushes it in the sidebar with all its views, Launches and Output in its menu. Search is a palette in the middle of the window on ⌘K or the sidebar's field, with the iPhone's results. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`), a column beside the content or a sheet over it where the two do not fit (`PadInspectorFrame`). Needs you is a popover under the amber button. A chat's messages and composer stand at most 640 points wide.
+
+A window with room for one column shows the content, and the sidebar in its place (`PadRouter.column`). The menu bar and its shortcuts work on the window in front (`PadCommands`), with the desktop's key where it has one; ⌘K clears a terminal that has the keyboard and opens the palette anywhere else. "Open in new window" gives a view a window of its own.
+
+Every window, on the iPhone too, keeps the machine, project and view it stands on (`ScenePlace`) and comes back there after iOS ended the app. The machine says first whether the project is still open, since opening a closed one would open it there again; a place that is gone leaves the Inbox.
 
 ## Views
 
 - Terminal keys follow the cursor mode the program asked for (`TerminalKeys`).
+- The address of a running launch opens in the app's browser, through the machine's ports when it is on the machine itself (`LaunchAddress`).
 - On a canvas a tap selects a node and a double tap opens it. Dragging the selected node's head moves it, snapping to an edge or center of another node with a guide, and a grip outside a corner resizes it. A glass bar above it opens it, draws a line from one of its ports to the node a drag ends on, starts selecting more to group, and duplicates it. While selecting more, each tap adds a node or takes it out. A long press lifts the node with its menu. A drag that starts anywhere else pans. The move and resize locks are this phone's, in the project's local state.
 - A node draws as a card: the view's icon, its title and its state in a head, and under it what the app holds for its kind (`CanvasNodeCard`). A chat shows the command it waits to run or what runs beside its turn, a terminal the last lines of its screen, read by following every shell the machine lists with `session.attach` while the canvas shows (`CanvasTerminalPreviews`). A chat's last message would need its thread attached, so a card does not show it.
 - Minimap in the canvas's menu turns on a map of every node in the corner, off by default as on the desktop and kept per phone. A tap looks at that spot and a drag of the frame pans.
@@ -71,21 +87,28 @@ Onboarding (`App/Onboarding`) is Welcome, Add a machine and notifications. A mac
 - Provider accounts are only read here. A machine lists its accounts as rows. A CLI's page shows its accounts in the order Automatic picks them, and an account's page shows whether it is signed in, its limits and a link to its usage. Adding, renaming, coloring, turning on or off, signing in and removing accounts stay in Ruimte on the Mac, so the app sends no `accounts.create`, `accounts.save`, `accounts.refresh`, `accounts.reorder` or `session.login`. Picking the account a chat or project uses (Chat with, Allowed accounts) is not managing one and stays.
 - A machine's access sheet starts with Connected now: `client.list`, again on `client.changed` (`client.watch`, renewed after every reconnect), with the desktop's labels, icons and grouping (`MachineClientsSection`). The app tells a machine its version, system and device in `endpoint.info` (`ClientIdentity`).
 - Machine switches under Agents go through `endpoint.setIdentity`, which sends an unchosen name as null. Computer Use only shows its state.
+- A chat draws an agent's work in a Mac app as one card (`ChatComputerCard`), and asks there whether the agent may use the app. While the card is in sight, `ComputerWindow` plays the window as live H.264 (`computer.watch`), decoded once in `ComputerVideo.swift` and drawn by the card and the page over it. On a machine without video, or when decoding fails, it asks `computer.frame` for pictures, about three a second. A compact width shows a close-up around the cursor, a regular width the whole window. Taking over the window stays on the Mac.
 - Delete account follows App Store guideline 5.1.1(v). The person types the account's name from `GET /v1/account` (`DELETE` without one), compared as `confirmsAccountDeletion` in `packages/pulsar` does. An account with an Apple identity gets a fresh Sign in with Apple authorization right before `DELETE /v1/account`, sent as `appleAuthorizationCode` so the address book revokes first. A refusal deletes nothing.
 
 ## AI conversations
 
 History loads in pages of 60 items, the earlier page once the reader is within one and a half screens of the top. The daemon fills a page up to 512 KiB, and a larger item travels alone without truncation.
 
-A reconnect offers the last applied `seq` as `since`. When the machine's log no longer holds those events, or an event is unreadable, the whole thread reloads.
+A reconnect offers the last applied `seq` as `since`. When the machine's log no longer holds those events, an event is unreadable or a `seq` is skipped, the whole thread reloads. Events count only after the attach on this link was answered.
 
 A design view or node shows its chat and the pages of its folder one at a time. A page opens in the sandbox a visual runs in, with the files of its folder inlined. A machine that answers `design.page` builds it and hands it out over `bytes.read`. For an older one the app inlines it as the desktop does (`DesignFiles.standalonePage`, held to the desktop's output by `Tests/Fixtures/designs.json`), until the oldest machine it talks to answers `design.page`. The scripts that frame pages and show the files a script names while it runs are the desktop's own text (`DesignScripts.swift`, generated by `Scripts/generate-design.ts`); the page, which has no window above it, asks the app through `window.ruimteHost`, and only its main frame is answered. Comments, drawing, tweaks and export stay on the desktop.
 
 `@` offers files and `#` the project's views, as `ChatReferables` mirrors the desktop's `referables.ts`. `references` is sent only to a machine with `viewReferences` in `endpoint.info`. `Tests/Fixtures/view-references.json` holds iPhone, desktop and daemon to one payload.
 
-A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, which `packages/contracts/scripts/generate-port-fixtures.ts` writes by calling the TypeScript rule on every case (`PortFixtureTests`): node titles, slugs, a launch's folder and gaps, a group's frame, the lines a link draws, a session's status and which views the sidebar lists. A new port adds its cases there. Signature prefixes come from the generated `SigningPurposes`, and every kind in `wire.json` must be built by the app or listed as the machines' own.
+A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, which `packages/contracts/scripts/generate-port-fixtures.ts` writes by calling the TypeScript rule on every case (`PortFixtureTests`): node titles, slugs, a launch's folder and gaps, the hidden characters of a command, a group's frame, the lines a link draws, a session's status and which views the sidebar lists. A new port adds its cases there. Signature prefixes come from the generated `SigningPurposes`, and every kind in `wire.json` must be built by the app or listed as the machines' own.
 
-A lost send acknowledgement keeps the draft and asks the person to check the conversation before retrying.
+The field is empty as soon as a message is sent, and the draft on disk keeps the message until the machine took it (`leaving` in `ChatDraftRecord`). A refused message comes back above what was typed since. So does one whose acknowledgement got lost, and the person is asked to check the conversation before retrying.
+
+Agents read PNG, JPEG, GIF and WebP. A photo from the library, the camera, a paste or a drop, and a HEIC from Files, is attached as a JPEG of at most 2048 pixels on its long side (`MessagePhoto`). A PNG that fits in the message, a GIF and a JPEG or WebP within that size stay as they are. Any other file from Files goes untouched.
+
+What a person filled in on a request's card is kept per chat and request while the app runs (`ChatPromptDrafts`), until the chat no longer lists that request.
+
+A draft follows the person to their other devices (`DraftSync`, one per machine, by the rules of the desktop's `draft-sync.ts`). The copy on this iPhone stays the source while the link is down: the saved draft holds the version of the machine it was last the same as (`base` in `ChatDraftRecord`), and what differs from it is still to be sent. A change leaves once the typing pauses for a second, and at once when the draft was sent or emptied or the app leaves the screen. A chat typed in while offline is remembered by id and leaves on the next link, also when nobody opens it. A draft from another device replaces the one here only when nothing changed here. Otherwise the person picks in `DraftNotice`. Files stay on the device they were attached on. What a draft says is never logged, counted or reported.
 
 Edit on a queued message changes it where it stands (`chat.editQueued`), on a machine that answers it: the composer holds the message until Save or Cancel, and what it held before waits in the saved draft and comes back after either. A message that went out meanwhile comes back above the draft as Already sent. An older machine takes the message out of the queue into the draft.
 
@@ -103,13 +126,18 @@ From the repository root, with Xcode 27, XcodeGen and Bun installed:
 bun install --frozen-lockfile
 bun run --cwd packages/contracts generate:swift
 xcodebuild -downloadComponent MetalToolchain
+apps/ios/WatchRtc/build.sh   # Voice on the watch; needs Rust, and the app builds without it
 xcodegen generate --spec apps/ios/project.yml
 open apps/ios/Ruimte.xcodeproj
 ```
 
-Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `apps/ios/Signing.xcconfig` (ignored by git, optional for simulator builds and CI) to keep your team across regeneration. The bundle ID is `app.ruimte.mobile`, the extensions `app.ruimte.mobile.notifications` and `app.ruimte.mobile.activity`, with automatic signing. Regenerate from `project.yml` when adding files or dependencies, and commit the generated project and resolved packages without user state or build products.
+Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `apps/ios/Signing.xcconfig` (ignored by git, optional for simulator builds and CI) to keep your team across regeneration. The bundle ID is `app.ruimte.mobile`, the extensions `app.ruimte.mobile.notifications`, `app.ruimte.mobile.activity` and `app.ruimte.mobile.share`, the watch app `app.ruimte.mobile.watchkitapp`, with automatic signing. Regenerate from `project.yml` when adding files or dependencies, and commit the generated project and resolved packages without user state or build products.
 
-Pins: SwiftTerm 1.15.0, Highlightr 2.3.0, Sentry 9.30.2, WebRTC 153.0.0, LiveKit's WebRTC 150.7871.03, and [LucideSwift](https://github.com/ajaxjiang96/lucide-swift) 0.9.5 with upstream icons 1.46.0 (notices in `App/Design/Lucide-LICENSE.txt`). SwiftTerm's shaders need the Metal Toolchain. A ```` ```mermaid ```` fence is laid out by Pele at the version `@adecore/agents-react` pins, copied by `Scripts/generate-mermaid.ts` to `App/Resources/pele.js` with its notice. It runs in one web view in its own content world, and each diagram shows as an image.
+Pins: SwiftTerm 1.99.6, Highlightr 2.3.0, Sentry 9.38.0, WebRTC 159.0.0, LiveKit's WebRTC 150.7871.10, and [LucideSwift](https://github.com/ajaxjiang96/lucide-swift) 0.9.52 with upstream icons 1.96.0 (notices in `App/Design/Lucide-LICENSE.txt`). SwiftTerm's shaders need the Metal Toolchain. Before a command-line device build, review and trust `SwiftTermBuildInfoPlugin` in Xcode for the pinned SwiftTerm revision. It generates build metadata and the terminal capability table.
+
+For simulator builds, use `apps/ios/ci_scripts/simulator-build.sh` in place of `xcodebuild`. It reads `ci_scripts/plugins.json` in a temporary profile, leaving local trust settings alone. Xcode Cloud uses the same list. When updating SwiftTerm, review the plugin and its generator before replacing the fingerprint with the new revision from `Package.resolved`.
+
+A ```` ```mermaid ```` fence is laid out by Pele at the version `@adecore/agents-react` pins, copied by `Scripts/generate-mermaid.ts` to `App/Resources/pele.js` with its notice. It runs in one web view in its own content world, and each diagram shows as an image.
 
 ```sh
 xcodebuild -project apps/ios/Ruimte.xcodeproj -scheme Ruimte -configuration Debug \
@@ -120,6 +148,7 @@ xcrun devicectl device install app --device <udid> \
 swift test --package-path apps/ios/Packages/RuimtePulsar --scratch-path /tmp/ruimte-ios-pulsar-build
 swift test --package-path apps/ios/Packages/RuimteShared --scratch-path /tmp/ruimte-ios-shared-build
 swift test --package-path apps/ios/Packages/RuimteTransport --scratch-path /tmp/ruimte-ios-transport-build
+swift test --package-path apps/ios/Packages/RuimteWatchLink --scratch-path /tmp/ruimte-ios-watch-link-build
 bun run check
 ```
 
@@ -145,7 +174,7 @@ The machine runs Voice (`voice.start`, `voice.stop`, `voice.confirm`, events `vo
 - Voice continues in the background and on a locked screen (the `audio` background mode, `VoiceCoordinator.linkScene`). A call, another app taking the audio, or a dropped link ends Voice; what it started on the machine goes on.
 - The waveform is held to the desktop's math by fixtures (`VoiceWaveformBands`, `VoiceWaveformMeter`). Only the newest 256 samples per side stay in memory (`VoiceSampleWindow`); nothing is kept or logged.
 - The Live Activity (`VoiceLiveActivities`) is local only, without push. Its Mute and Stop are `LiveActivityIntent`s in `Shared/VoiceLive`.
-- Language and voice are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy.
+- Language, voice and reply speed (`speechEagerness`) are the machine's (`voice.preferences`, `voice.setPreferences`). The phone keeps no copy, and hides reply speed when a machine's stored preferences lack it.
 - Every build declares `NSMicrophoneUsageDescription` (in `project.yml`, worded in `InfoPlist.xcstrings`), so the App Store privacy label lists audio shared with OpenAI. `MicrophoneDeclarationTests` holds it.
 
 Run `swift test --package-path apps/ios/Packages/RuimteVoice`.
@@ -157,13 +186,13 @@ The system authorization sheet, with no browser callback and no web fallback. Th
 ## How the connection is built
 
 - `RuimtePulsar` owns the device key, Keychain store, PKCE, address-book API and session rotation. Every scene shares one `SessionVault` and ed25519 key. Keychain items use `AfterFirstUnlockThisDeviceOnly` without synchronization. Access tokens stay in memory.
-- `RuimteShared` holds what the app and the widget extension both draw: the colors, `Format`, the usage rows and sections, and the widget and Live Activity stores that carry data through the app group. It builds on `RuimtePulsar`, never the other way, and the Notification Service extension links only `RuimtePulsar`.
+- `RuimteShared` holds what the app and the widget extension both draw: the colors, `Format`, the usage rows and sections, and the widget, Live Activity and share stores that carry data through the app group. It builds on `RuimtePulsar`, never the other way, and the Notification Service extension links only `RuimtePulsar`.
 - `RuimteTransport` shares each broker socket by URL and public key. It sends the ICE request immediately after the proof on the same socket, waits for both replies before gathering, and refreshes expired credentials. One held connection per machine serves all scenes. The last release leaves a 30-second grace period; background closes links and foreground reconnects those still held. Liveness reads libwebrtc transport packets, not ping replies.
 - ICE prefers a direct route, with TURN as fallback. Relay-only exists only in Connection diagnostics, on its own link (`diagnostic:<machine id>`).
 - An attempt tries the machine's local door (`LanDoor.swift`, `Signaling.swift`) at every `lan` address from `endpoint.info` and `endpoint.changed`. The app sends a fresh nonce and says nothing about itself until the machine signed it with the pinned key (`pulsar-lan-door-v1`). On cellular the broker starts alongside the doors. On other networks it joins when no door is ready within 1000 ms, or at once when every door failed (also with Local Network permission refused). A door attempt gets STUN and no TURN. A door win that fails before its channel opens skips the local network for five minutes.
 - A machine first admits the device with an account statement. After the pinned handshake the app keeps that pairing, bound to the machine ID and both public keys. A revoked pairing stays a refusal; the app never regains access through another statement. The statement goes into the offer as the address book answered it, and its v2 fields stay out of the signed signal bytes.
-- `stasel/WebRTC` is pinned to `153.0.0`, commit `4266157cd08f92115de885ab12d87196a8db87e1`, in `RuimteTransport`. The machine link carries no audio or video and declares no microphone, camera or background audio.
-- `RuimteVoice` uses LiveKit's WebRTC (`livekit/webrtc-xcframework`, MIT, `150.7871.03`, commit `a41df9e9bcc7ab1d62131fda75c123ea391e5188`), the only build that hands an app the samples of both sides with Apple's voice processing on. Its `LK` prefix lets both frameworks ship side by side.
+- `stasel/WebRTC` is pinned to `159.0.0`, commit `bd2581ba9b7303ce058fc29bf8b387736991a930`, in `RuimteTransport`. The machine link carries no audio or video and declares no microphone, camera or background audio.
+- `RuimteVoice` uses LiveKit's WebRTC (`livekit/webrtc-xcframework`, MIT, `150.7871.10`, commit `0aeab84526aa1ab982ecf67378a3b4ef967b8fbe`), the only build that hands an app the samples of both sides with Apple's voice processing on. Its `LK` prefix lets both frameworks ship side by side.
 - `packages/contracts/scripts/generate-swift.ts` generates the daemon API, schemas, constants, fixtures and closed vocabularies as Swift enums. `AgentKind`, `RuntimeMode`, `AgentStatus` and icon names are open on the wire (`x-open-enum`).
 - A chat item, union member, list element or status word of a newer machine never empties a page: the app shows "Update Ruimte to see this." in its place (a request among them is answered only on the machine), leaves out a listed chat, project or task it cannot read, and reads a newer word as `unknown`, following the stamps `x-open-union`, `x-lossy-items` and `x-open-values`. It also leaves out a sub-agent, workflow or visual of `chat.attach` and a request of a session's agent it cannot read, as the desktop does; `packages/contracts/src/tolerance.ts` stamps those lists for both.
 - `MachineClient` times out reads only, since a mutation ends when the link closes.
@@ -185,9 +214,42 @@ A push sounds as the desktop's packs do: the nine generated packs ship in the ap
 
 Notifications are opt-in. The phone picks the kinds (needs you, turn finished, process misbehaves) and per project All, Needs you only or Off (`NotificationPreferences`), and hands them to every machine with `push.subscribe`. Quiet hours (days, a start and an end on this phone's clock) ride along as `quietHours` while they are on; a machine that answers `push.preferences` without them needs an update, and the page says so. The daemon decides what to send (`apps/server/README.md#push-notifications`); the address book relays (`apps/pulsar-worker/APNS.md`).
 
-Alert content uses ephemeral X25519, HKDF-SHA256 and AES-256-GCM, with routing fields as additional authenticated data and the whole envelope signed with ed25519. The notification extension verifies the pinned machine key, device handle and validity window, then claims the message ID under a shared lock before it shows plaintext. A background approval action is claimed once and checked against fresh machine state; an expired or answered request opens its conversation without sending a decision. Responses that arrive before the account is restored wait in a queue.
+Alert content uses ephemeral X25519, HKDF-SHA256 and AES-256-GCM, with routing fields as additional authenticated data and the whole envelope signed with ed25519. The notification extension verifies the pinned machine key, device handle and validity window, then claims the message ID under a shared lock before it shows plaintext. A background answer is claimed once, and an approval is checked against fresh machine state. The notification counts as seen only once the answer landed. One that did not land, or a request that expired or was already answered, posts a local notification that says so and opens the chat (`NotificationAnswerDelivery`).
 
-A Live Activity is one overview per machine, counting working agents and those that need you, and ends when neither remains. Review on a row opens the terminal or chat and grants no permission. Machine names, phases, counts and timing are plaintext on purpose; alerts and read receipts stay encrypted. iPad Live Activities are out of scope.
+A finished turn of a chat takes a reply, sent with `chat.send` under a `requestId` made from the push, so a machine that knows the field takes a repeat once. A reply that did not go out waits in the chat's draft. In both approval categories Deny comes before Allow and is not marked destructive. An Apple Watch leaves out Open in Ruimte, and Double Tap there runs the first action that is not destructive, so the gesture denies and never allows. Responses that arrive before the account is restored wait in a queue.
+
+A Live Activity is one overview per machine, counting working agents and those that need you, and ends when neither remains. It then says that the work is finished, or how many agents failed in that round (`failedCount`). Review on a row opens the terminal or chat and grants no permission. Machine names, phases, counts and timing are plaintext on purpose; alerts and read receipts stay encrypted. iPad Live Activities are out of scope.
+
+## The Apple Watch app
+
+`RuimteWatch` (`Watch`) is a companion that works only through the iPhone, since watchOS gives an app no WebRTC, and no sockets outside a call. It is embedded in the iPhone app. `Packages/RuimteWatchLink` holds what both sides share: `RuimteWatchLink` the messages, `RuimteWatchModel` the state of the watch and the hold of one second. Neither knows a machine or the wire. `App/WatchRelay` is the iPhone's end.
+
+The iPhone leaves the state of the Inbox as the application context while the app is on screen, and an empty one after a sign-out. A command goes with `sendMessageData`, which starts the iPhone app in the background. The relay links for that command alone, since a machine sends no push to a client with an open link. A read of every machine leaves the state after each one that answers, so a machine out of reach holds up no other.
+
+The watch reads when the wrist comes up and when a notification arrives while its app is open (`WatchNotifications`). It never polls, since every read is a link that holds back pushes.
+
+Rules of the relay (`WatchDesk`):
+
+- It knows six commands: `now`, `approve`, `answer`, `send`, `chat` and `show`. Nothing is passed through, and `show` only leads to a place on the iPhone. "Always allow" does not exist.
+- It reads the request again before a decision and refuses one that changed, was answered or is older than 20 seconds. The watch echoes the `revision` it showed.
+- Every write has an id. `WatchLedger` keeps its outcome for an hour, also over a restart, so a repeat does nothing twice.
+- Only a command or change the watch holds whole can be allowed. Anything else can be denied, or shown on the iPhone.
+- It answers chats alone. A terminal only says that it needs you, and a card (merge, secret, launch, tunnel or project) only what it asks, in the line the widget and the push use (`WaitingAsk.line`). Both are answered elsewhere.
+- `chat` reads the last question and the last answer of one chat when its page opens, and marks the chat as seen. `WatchProse` keeps the prose and leaves out code, tables and pictures. The watch never stores it.
+
+An answer without an outcome is never sent again: the watch reads first and asks what became of it. An answer given out of reach is not queued. Double Tap opens and sends, and never allows.
+
+To measure, run a Debug build on both devices, give an answer, and open the stopwatch on the watch's page without requests, or the Timings row at the end of the list. On the iPhone they stand under Watch timings in Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome, for the watch and the iPhone. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
+
+### Voice on the watch
+
+The watch shows a Voice button once a machine says that it holds a key and keeps a session going without a link (`WatchMachine.voice`, `voice.keyStatus`).
+
+- watchOS opens a socket to an app only during a call, so a conversation is a CallKit call with the system's call screen (`VoiceCall`). The audio goes straight from the watch to OpenAI (`VoicePeer`).
+- The iPhone only starts and stops the session on the machine (`WatchVoiceRelay`), with `outlivesLink`, so it may lock meanwhile. Right after a call it is out of reach for a while: the watch waits for it, and also leaves the stop with the system, which delivers it later. A session whose stop never arrives ends after the machine's 30 minutes.
+- `WatchRtc` is the WebRTC peer, in Rust on [str0m](https://github.com/algesten/str0m), since no WebRTC framework is built for watchOS. `WatchRtc/build.sh` builds it for a device and the simulator and leaves `target/Voice.xcconfig`, which `Configuration/Watch.xcconfig` reads and which sets `VOICE_RTC`. A checkout that never ran it builds the watch app without Voice. Xcode Cloud and CI run it, so a shipping app always has it.
+- A change to its dependencies changes `App/Resources/watch-rtc-licenses.txt`, the notices of every crate it links.
+- In a Debug build `Documents/voice-call.txt` on the watch keeps counts, states and times of the last calls, never audio or words.
 
 ## Xcode Cloud and TestFlight
 
@@ -205,9 +267,9 @@ The privacy manifest covers local preferences, the shared notification store and
 
 A shipping build (Release on a device) always reports crashes, errors and the metrics below, and nothing else (`App/Telemetry`). Debug, the simulator, tests and previews send nothing. A report goes out for:
 
-- a native crash, a main-thread hang of two seconds or more, or a watchdog termination
+- a native crash, a main-thread hang of two seconds or more while the app is not in the background, or a watchdog termination
 - a link that drops while open and is not back within 30 seconds
-- a read without an answer in time
+- a read without an answer in time, once the app was active for that long, since a suspended app reads no answer
 - a machine refused at the protocol check
 - a chat in sight that shows it waits on a person for five seconds without the card to answer it, once per chat a run, with counts and yes or no only; the same once more for a chat it opened whose row says it waits on the person, with whether that chat is followed, how its attach went, its status word and its pending count
 

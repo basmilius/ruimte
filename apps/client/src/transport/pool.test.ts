@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { endpoint, FakeLink } from '../../testing/fake-link';
 import type { Endpoint } from '../state/endpoints';
 import type { TransportStatus } from '../transport-api/transport';
+import type { SocketAddress } from './link-transport';
 import { TransportPool } from './pool';
-import type { SocketAddress } from './websocket-transport';
 
 class FakeTransport extends FakeLink {
     url: SocketAddress;
@@ -12,14 +12,6 @@ class FakeTransport extends FakeLink {
 
     constructor(url: SocketAddress) {
         super();
-        this.url = url;
-    }
-
-    override switchTo(url: SocketAddress): void {
-        this.url = url;
-    }
-
-    override retarget(url: SocketAddress): void {
         this.url = url;
     }
 
@@ -134,33 +126,6 @@ describe('TransportPool', () => {
         expect(opened[0]?.reconnects).toBe(1);
     });
 
-    test('the id a transport is opened with follows the entry when it is rekeyed', () => {
-        let currentId: (() => string) | null = null;
-        const pool = new TransportPool({
-            open: (target: Endpoint, idOf: () => string) => {
-                currentId = idOf;
-                return new FakeTransport(`${target.wsBaseUrl}/ws`);
-            }
-        });
-        pool.hold(endpoint('10.0.0.4:4210'));
-        expect(currentId!()).toBe('10.0.0.4:4210');
-        pool.rekey('10.0.0.4:4210', 'daemon-a', 'ws://10.0.0.4:4210/ws');
-        expect(currentId!()).toBe('daemon-a');
-    });
-
-    test('a row that learns its daemon id keeps the socket that just answered', () => {
-        const { pool, opened } = setup();
-        pool.hold(endpoint('127.0.0.1:4310'));
-        const underNewId = () => Promise.resolve('ws://daemon-b/ws');
-        pool.rekey('127.0.0.1:4310', 'daemon-b', underNewId);
-        expect(pool.peek('daemon-b')).toBe(opened[0]!);
-        expect(pool.peek('127.0.0.1:4310')).toBeNull();
-        expect(opened[0]?.disposed).toBe(false);
-        expect(pool.ids()).toEqual(['daemon-b']);
-        // A reconnect has to look the row up under the id it moved to, not the one it left.
-        expect(opened[0]?.url).toBe(underNewId);
-    });
-
     test('dropping an endpoint closes its socket and forgets it', () => {
         const { pool, opened } = setup();
         pool.hold(endpoint('a'));
@@ -182,25 +147,6 @@ describe('TransportPool', () => {
         expect(opened).toHaveLength(2);
         expect(opened[1]?.disposed).toBe(false);
         expect(pool.peek('a')).toBe(opened[1]!);
-    });
-
-    test('a rekey onto a waiting socket ends it, and its countdown and status go with it', async () => {
-        const { pool, opened } = setup(1_000);
-        pool.hold(endpoint('daemon-b'))();
-        pool.hold(endpoint('10.0.0.4:4210'));
-        const heard: TransportStatus[] = [];
-        pool.subscribeStatus('daemon-b', (status) => heard.push(status));
-
-        pool.rekey('10.0.0.4:4210', 'daemon-b', 'ws://10.0.0.4:4210/ws');
-        heard.length = 0;
-        opened[0]!.setStatus('closed');
-        jest.advanceTimersByTime(1_000);
-        await idle();
-
-        expect(opened[0]?.disposed).toBe(true);
-        expect(opened[1]?.disposed).toBe(false);
-        expect(pool.peek('daemon-b')).toBe(opened[1]!);
-        expect(heard).toEqual([]);
     });
 
     test('a machine hears only its own status, and the pool hears every one', () => {

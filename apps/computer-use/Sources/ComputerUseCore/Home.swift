@@ -2,7 +2,7 @@ import Foundation
 
 /// The `$RUIMTE_HOME` the helper serves, and where its files sit inside it.
 public struct Home: Sendable, Equatable {
-    public static let developmentBundleIdentifier = "app.ruimte.computer-use.dev"
+    private static let developmentBundleIdentifier = "app.ruimte.computer-use.dev"
 
     public let path: String
 
@@ -25,6 +25,11 @@ public struct Home: Sendable, Equatable {
     /// Written by the daemon, so the pill speaks the language of the interface.
     public var overlayConfigPath: String {
         directory + "/overlay.json"
+    }
+
+    /// Where the windows on the agents' screen stood before.
+    public var movedWindowsPath: String {
+        directory + "/moved-windows.json"
     }
 
     public var screenshotDirectory: String {

@@ -55,7 +55,7 @@ A client on another computer reaches a daemon over a direct WebRTC channel, sign
 | `apps/client`, `apps/server`, `apps/desktop` | The UI, the daemon and the Electron shell |
 | `apps/ios` | The native iPhone and iPad client (Swift) |
 | `apps/station`, `apps/bench`, `apps/site` | The web client, the bench build and ruimte.app with its documentation |
-| `apps/pulsar-broker`, `apps/pulsar-worker`, `apps/maps-worker` | Signaling, the address book of accounts and machines, and the map tile proxy |
+| `apps/pulsar-broker`, `apps/pulsar-worker` | Signaling and the address book of accounts and machines |
 | `apps/computer-use`, `apps/speech-bridge`, `apps/ios-device-bridge` | Native helpers in Swift and Rust |
 | `packages/` | Wire contracts, actions, voice and the `ruimte` npm launcher |
 | `extensions/` | Extensions developed in this repository |

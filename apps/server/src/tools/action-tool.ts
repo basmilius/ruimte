@@ -16,7 +16,7 @@ export function jsonLines(value: unknown): string[] {
 }
 
 export function linesOf(details: unknown): string[] {
-    return Array.isArray(details) && details.every((line) => typeof line === 'string') ? (details as string[]) : [];
+    return Array.isArray(details) && details.every((line) => typeof line === 'string') ? details : [];
 }
 
 /*
@@ -64,11 +64,19 @@ export async function canvasIdFor(call: Pick<AgentCall, 'host'>, place: IndexedP
     throw new ToolRefusal('view-required', offCanvas, canvasLines(await call.host.projects.read(place.projectId)));
 }
 
-/* The canvas of a node a person pointed the caller at with `#`, which then needs no view: the reference says where it stands. */
-export function pointedCanvas(call: Pick<AgentCall, 'host' | 'caller'>, ids: readonly string[], kind?: string): string | null {
-    const references = call.host.context?.referenced?.(call.caller) ?? [];
+/*
+ * The canvas of the nodes a call names. One a person pointed the caller at with `#` needs no view, since
+ * the reference says where it stands.
+ */
+export async function canvasIdOfNodes(call: AgentCall, view: string | undefined, ids: readonly string[], kind?: string): Promise<string> {
+    if (view !== undefined) {
+        return view;
+    }
 
-    return references.find((reference) => ids.includes(reference.id) && (kind === undefined || reference.kind === kind))?.canvas?.id ?? null;
+    const references = call.host.context?.referenced(call.caller) ?? [];
+    const pointed = references.find((reference) => ids.includes(reference.id) && (kind === undefined || reference.kind === kind));
+
+    return pointed?.canvas?.id ?? canvasIdFor(call, placeOf(call), undefined);
 }
 
 interface ActionToolSpec<Input extends z.ZodObject> extends ToolSpec<Input> {
@@ -76,17 +84,13 @@ interface ActionToolSpec<Input extends z.ZodObject> extends ToolSpec<Input> {
     action: ActionName;
 }
 
-/* `revision` is added to a tool whose action writes the project file, so no write goes without it. */
-interface ActionTool<Input extends z.ZodObject = z.ZodObject> extends Tool<Input> {
-    readonly action: ActionName;
-}
-
 /*
  * A tool that runs an action of `@ruimte/actions`, so a person, Voice and an agent meet the same
- * checks. The tool only says how its fields fill the action's input and what it prints.
+ * checks. The tool only says how its fields fill the action's input and what it prints. `revision` is
+ * added to a tool whose action writes the project file, so no write goes without it.
  */
-export function defineActionTool<Input extends z.ZodObject>(toolkit: string, spec: ActionToolSpec<Input>): ActionTool<Input> {
+export function defineActionTool<Input extends z.ZodObject>(toolkit: string, spec: ActionToolSpec<Input>): Tool<Input> {
     const input = PROJECT_WRITES.has(spec.action) ? (spec.input.extend({ revision: REVISION_INPUT }) as unknown as Input) : spec.input;
 
-    return { ...defineTool(toolkit, { ...spec, input }), action: spec.action };
+    return defineTool(toolkit, { ...spec, input });
 }

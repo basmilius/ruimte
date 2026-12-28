@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open, realpath, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
-import { isMachineStatePath, type MachineHomePolicy } from '../disk/machine-home.ts';
+import { holdsMachineHome, isMachineStatePath, type MachineHomePolicy } from '../disk/machine-home.ts';
 import { realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { MAX_FILE_BYTES } from './grep-lines.ts';
 
@@ -21,6 +21,11 @@ export interface SearchRoot {
 export async function searchRoot(cwd: string, policy: MachineHomePolicy): Promise<SearchRoot> {
     const lexical = resolve(cwd);
     return { cwd: lexical, realCwd: await realOrSelf(lexical), policy };
+}
+
+/* Whether the folder searched holds the machine's home or lies in it. Elsewhere no name under it can be the machine's by its spelling alone. */
+export function meetsMachineHome({ cwd, realCwd, policy }: SearchRoot): boolean {
+    return [cwd, realCwd].some((folder) => holdsMachineHome(policy, folder) || policy.homes.some((home) => isWithin(home, folder)));
 }
 
 /* Whether a listed name may be named at all, judged before anything under it is read. */

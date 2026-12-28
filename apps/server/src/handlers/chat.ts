@@ -10,6 +10,7 @@ import type {
     ChatForkResult,
     ChatHandoffPayload,
     ChatHandoffResult,
+    ChatInfo,
     ChatMoveInfoPayload,
     ChatMoveInfoResult,
     ChatMovePayload,
@@ -44,6 +45,8 @@ export interface ChatDeps {
     forks: ChatForkHandlers;
     moves: ChatMoveHandlers;
     machineOf: MachineOfNode;
+    /* The chats of hidden agents that are only on disk, which the core does not list. */
+    storedHidden(): Promise<ChatInfo[]>;
     /* Whether another machine's task still has this chat to start, which only the daemon may do: a window would start it in the wrong folder. */
     starting(chatId: string): boolean;
 }
@@ -64,7 +67,10 @@ export function chatArea(deps: ChatDeps): Area {
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKill, stopNode, forks, moves, machineOf, starting }: ChatDeps): void {
+function registerRequests(
+    dispatcher: Dispatcher,
+    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting }: ChatDeps
+): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
     const {
@@ -94,6 +100,14 @@ function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKi
         };
     registerAgentHandlers(dispatcher, {
         ...shared,
+        'chat.list': async (payload, clientId) => {
+            const stored = await storedHidden();
+            const answer = await shared['chat.list'](payload, clientId);
+            // One may have loaded while its record was read.
+            const listed = new Set(answer.chats.map((info) => info.chatId));
+
+            return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
+        },
         'chat.create': unlessBound(unlessStarting(shared['chat.create'], () => true)),
         'chat.attach': unlessBound(unlessStarting(shared['chat.attach'], (payload) => payload.create !== undefined)),
         'chat.toolOutput': unlessBound(shared['chat.toolOutput']),

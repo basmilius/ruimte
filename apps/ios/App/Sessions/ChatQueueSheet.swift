@@ -1,8 +1,8 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The messages written while a turn ran, a row each with Edit on it. Send now and Remove are a swipe away, and both
-/// stand in the row's menu too.
+/// The messages written while a turn ran, a row each with Edit on it. Sending one now and Remove are a swipe away, and
+/// both stand in the row's menu too.
 struct ChatQueueSheet: View {
     @Bindable var model: ChatModel
     let edited: () -> Void
@@ -19,7 +19,8 @@ struct ChatQueueSheet: View {
                 }
                 ForEach(model.queue, id: \.id) { message in row(message) }
                 if !model.queue.isEmpty {
-                    PageNote(text: String(localized: "Swipe left to remove a message, right to send it now."))
+                    PageNote(
+                        text: String(localized: "Swipe left to remove a message, right to send it without waiting."))
                 }
             }
             .overlay {
@@ -37,6 +38,11 @@ struct ChatQueueSheet: View {
 
     private var locked: Bool {
         !model.connected || model.queueBusy || model.sending || model.composition.importing
+    }
+
+    /// Sending a queued message ends the turn in its way, which joining the turn from the composer does not.
+    private var sendTitle: String {
+        model.working ? String(localized: "Stop and send") : String(localized: "Send now")
     }
 
     private func row(_ message: ChatInfoQueueItem) -> some View {
@@ -59,15 +65,15 @@ struct ChatQueueSheet: View {
             Button {
                 Task { await model.queueAction(message, sendNow: true) }
             } label: {
-                Label(String(localized: "Send now"), lucideIcon: "fast-forward")
+                Label(sendTitle, lucideIcon: "fast-forward")
             }
             .tint(MobileStyle.swipeQuiet)
         }
         .contextMenu {
-            Button(String(localized: "Send now"), lucideIcon: "fast-forward") {
+            Button(sendTitle, lucideIcon: "fast-forward") {
                 Task { await model.queueAction(message, sendNow: true) }
             }
-            .accessibilityHint("Stops the current turn and sends this message.")
+            .accessibilityHint(model.working ? "Stops the current turn and sends this message." : "")
             Button(String(localized: "Edit"), lucideIcon: "pencil") { edit(message) }
                 .disabled(model.editingQueued == message.id)
             Button(String(localized: "Remove from queue"), lucideIcon: "x", role: .destructive) {

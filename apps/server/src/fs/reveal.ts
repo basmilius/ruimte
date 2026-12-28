@@ -22,7 +22,7 @@ export function revealCommand(path: string, isDirectory: boolean, platform: Node
     }
 }
 
-export async function revealInFileManager(path: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+export async function revealInFileManager(path: string): Promise<void> {
     let isDirectory: boolean;
     try {
         isDirectory = (await stat(path)).isDirectory();
@@ -30,7 +30,7 @@ export async function revealInFileManager(path: string, platform: NodeJS.Platfor
         throw new RevealError('path-not-found', `${path} does not exist`);
     }
     try {
-        const proc = Bun.spawn(revealCommand(path, isDirectory, platform), { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
+        const proc = Bun.spawn(revealCommand(path, isDirectory), { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' });
         proc.unref();
     } catch (e) {
         throw new RevealError('reveal-failed', e instanceof Error ? e.message : 'The file manager could not be started');

@@ -16,10 +16,12 @@ enum MergeStrategy: String {
 }
 
 /// A card in a chat where its agent asks the person something only a person decides.
-enum ChatProposal: Equatable, Identifiable {
+enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
     case project(ProjectProposal)
     case tunnel(TunnelProposal, TunnelChange)
     case merge(MergeProposal, MergeStrategy)
+    case launch(LaunchApproval)
+    case computer(ComputerApproval)
 
     init?(tunnel proposal: TunnelProposal) {
         guard let change = TunnelChange(rawValue: proposal.action) else { return nil }
@@ -36,6 +38,8 @@ enum ChatProposal: Equatable, Identifiable {
         case .project(let proposal): "project:\(proposal.proposalId)"
         case .tunnel(let proposal, _): "tunnel:\(proposal.proposalId)"
         case .merge(let proposal, _): "merge:\(proposal.proposalId)"
+        case .launch(let approval): "launch:\(approval.requestId)"
+        case .computer(let approval): "computer:\(approval.requestId)"
         }
     }
 
@@ -44,6 +48,19 @@ enum ChatProposal: Equatable, Identifiable {
         case .project(let proposal): proposal.createdAt
         case .tunnel(let proposal, _): proposal.createdAt
         case .merge(let proposal, _): proposal.createdAt
+        case .launch(let approval): approval.createdAt
+        case .computer(let approval): approval.createdAt
+        }
+    }
+
+    /// The chat that asks, or the terminal whose agent wants an app; nil for a launch of the project.
+    var chatID: String? {
+        switch self {
+        case .project(let proposal): proposal.chatId
+        case .tunnel(let proposal, _): proposal.chatId
+        case .merge(let proposal, _): proposal.chatId
+        case .launch(let approval): approval.chatId
+        case .computer(let approval): approval.nodeId
         }
     }
 
@@ -61,6 +78,11 @@ enum ChatProposal: Equatable, Identifiable {
             }
         case .tunnel(let proposal, let change):
             return Self.tunnelHeading(proposal, change: change)
+        case .launch(let approval):
+            return approval.heading
+        case .computer(let approval):
+            let app = approval.app.name
+            return String(localized: "Let an agent use \(app)?")
         }
     }
 
@@ -82,6 +104,21 @@ enum ChatProposal: Equatable, Identifiable {
         case .project: "folder-plus"
         case .tunnel: "globe"
         case .merge: "git-merge"
+        case .launch: "rocket"
+        case .computer: "mouse-pointer-2"
+        }
+    }
+
+    func label(_ answer: ChatProposalAnswer, sending: Bool) -> String {
+        switch (self, answer) {
+        case (.launch, .confirm) where sending: String(localized: "Approving…")
+        case (.launch(let approval), .confirm): approval.confirmLabel
+        case (.launch, .decline): String(localized: "Not now")
+        case (.computer, .confirm): String(localized: "Allow this time")
+        case (.computer, .decline): String(localized: "Deny")
+        case (_, .always): String(localized: "Always allow")
+        case (_, .confirm): sending ? String(localized: "Confirming…") : String(localized: "Confirm")
+        case (_, .decline): sending ? String(localized: "Declining…") : String(localized: "Decline")
         }
     }
 
@@ -89,7 +126,12 @@ enum ChatProposal: Equatable, Identifiable {
         switch (self, answer) {
         case (.project(let proposal), .decline):
             (.chatProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
-        case (.project, .confirm):
+        case (.computer(let approval), _):
+            (
+                .computerAnswer,
+                .object(["requestId": .string(approval.requestId), "choice": .string(answer.computerChoice)])
+            )
+        case (.project, .confirm), (_, .always):
             nil
         case (.tunnel(let proposal, _), .decline):
             (.tunnelProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
@@ -99,6 +141,10 @@ enum ChatProposal: Equatable, Identifiable {
             (.gitMergeProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
         case (.merge(let proposal, _), .confirm):
             (.gitMergeProposalConfirm, .object(["proposalId": .string(proposal.proposalId)]))
+        case (.launch(let approval), .decline):
+            (.launchDecline, approval.answerPayload)
+        case (.launch(let approval), .confirm):
+            (.launchApprove, approval.answerPayload)
         }
     }
 
@@ -123,64 +169,104 @@ enum ChatProposal: Equatable, Identifiable {
         case .merge(let proposal, _):
             return ChatProposalActions(
                 declines: true, confirms: !proposal.stale && answers(.gitMergeProposalConfirm), note: nil)
+        case .launch(let approval):
+            return ChatProposalActions(
+                declines: true, confirms: !approval.changed && answers(.launchApprove), note: nil)
+        case .computer:
+            return ChatProposalActions(declines: true, confirms: true, always: true, note: nil)
         }
     }
 }
 
 enum ChatProposalAnswer {
     case confirm, decline
+    /// A yes that also holds for every later time, which only a card for an app offers.
+    case always
+
+    fileprivate var computerChoice: String {
+        switch self {
+        case .confirm: "once"
+        case .always: "always"
+        case .decline: "deny"
+        }
+    }
 }
 
 struct ChatProposalActions: Equatable {
     let declines: Bool
     let confirms: Bool
+    var always = false
     /// Where the rest of the answer is given.
     let note: String?
 }
 
-/// The cards of one chat and the person's answers to them. A card asked again comes under a new id, so what was kept
-/// for the old one goes with it.
+protocol ChatAnswerCard {
+    var id: String { get }
+}
+
+/// The cards of one machine and the person's answers to them. A card asked again comes under a new id, so what was kept
+/// for the old one goes with it. It keeps nothing of what an answer carries, which may be a secret.
 @MainActor @Observable
-final class ChatProposalAnswers {
-    private var live: [ChatProposal] = []
+final class ChatCardAnswers<Card: ChatAnswerCard, Answer> {
+    private var live: [Card] = []
     private var answered: Set<String> = []
-    private(set) var sending: (id: String, answer: ChatProposalAnswer)?
+    /// The answer on its way for each card.
+    private(set) var sending: [String: Answer] = [:]
     private(set) var errors: [String: String] = [:]
 
-    var cards: [ChatProposal] { live.filter { !answered.contains($0.id) } }
+    var cards: [Card] { live.filter { !answered.contains($0.id) } }
 
-    func update(_ cards: [ChatProposal]) {
+    func update(_ cards: [Card]) {
         live = cards
         let ids = Set(cards.map(\.id))
         answered.formIntersection(ids)
         errors = errors.filter { ids.contains($0.key) }
     }
 
-    func answer(_ card: ChatProposal, _ answer: ChatProposalAnswer, client: any MachineRequesting) async {
-        guard sending == nil, let (request, payload) = card.request(answer) else { return }
+    /// What the machine answered once it accepted; nil otherwise, with the reason in `errors`.
+    func send(
+        _ card: Card, _ answer: Answer, _ request: WireRequest, _ payload: JSONValue, client: any MachineRequesting,
+        reason: (any Error) -> String = { $0.localizedDescription }
+    ) async -> JSONValue? {
         let id = card.id
-        sending = (id, answer)
+        guard sending[id] == nil else { return nil }
+        sending[id] = answer
         errors[id] = nil
-        defer { sending = nil }
+        defer { sending[id] = nil }
         let failure: String
         do {
             let result = try await client.request(request, payload: payload)
             if result["accepted"]?.boolValue == true {
                 // Hidden only while the machine still lists it, so a card that comes back shows again.
                 if isLive(id) { answered.insert(id) }
-                return
+                return result
             }
             failure = String(localized: "Already answered or expired")
-        } catch let error as MachineClientError where answer == .confirm && error.code == .forbidden {
-            // An older machine takes a confirm from Ruimte on the machine alone.
-            failure = String(localized: "Update Ruimte on the machine to confirm here, or confirm it there.")
         } catch {
-            failure = error.localizedDescription
+            failure = reason(error)
         }
         if isLive(id) { errors[id] = failure }
+        return nil
     }
 
     private func isLive(_ id: String) -> Bool { live.contains { $0.id == id } }
+}
+
+typealias ChatProposalAnswers = ChatCardAnswers<ChatProposal, ChatProposalAnswer>
+
+extension ChatProposalAnswers {
+    @discardableResult
+    func answer(
+        _ card: ChatProposal, _ answer: ChatProposalAnswer, client: any MachineRequesting
+    ) async -> JSONValue? {
+        guard let (request, payload) = card.request(answer) else { return nil }
+        return await send(card, answer, request, payload, client: client) { error in
+            // An older machine takes a confirm from Ruimte on the machine alone.
+            answer == .confirm && error.machineCode == .forbidden
+                ? String(localized: "Update Ruimte on the machine to confirm here, or confirm it there.")
+                : error.localizedDescription
+        }
+    }
 }
 
 /// The cards an agent raised in this chat, above its composer.
@@ -189,24 +275,112 @@ struct ChatProposalDock: View {
     let chatID: String
     let client: any MachineRequesting
     let connected: Bool
-    @State private var answers = ChatProposalAnswers()
+    @State private var followUp = LaunchFollowUp()
 
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(answers.cards) { card in
-                ChatProposalCard(
-                    card: card,
-                    actions: card.actions { (client as? MachineFeatures)?.answers($0) == true },
-                    sending: answers.sending?.id == card.id ? answers.sending?.answer : nil,
-                    locked: answers.sending != nil,
-                    error: answers.errors[card.id], connected: connected
-                ) { answer in
-                    Task { await answers.answer(card, answer, client: client) }
-                }
+            ForEach(store.cards(for: chatID)) { card in
+                ProposalAnswerCard(
+                    store: store, card: card, client: client, connected: connected, followUp: followUp
+                )
+                .chatDockCard(vertical: 12)
             }
         }
-        .onChange(of: store.cards(for: chatID), initial: true) { _, cards in answers.update(cards) }
+        .modifier(LaunchFollowUpModifier(followUp: followUp))
         .task(id: store.unread) { await store.readAgainIfFailed() }
+    }
+}
+
+/// Follows the start after a yes on a launch's card, which may fail or ask about a port that is taken. The page holds
+/// it, since the card goes with the yes.
+@MainActor @Observable
+final class LaunchFollowUp {
+    fileprivate var launches: ProjectLaunches?
+    private var starting = 0
+
+    /// Whether a start is under way or still has something to ask or say, which keeps its page up.
+    var isActive: Bool { starting > 0 || launches?.ask != nil || launches?.problem != nil }
+
+    func answer(
+        _ card: ChatProposal, _ answer: ChatProposalAnswer, store: ProposalStore, client: any MachineRequesting
+    ) async {
+        guard case .launch(let approval) = card, answer == .confirm else {
+            await store.proposalAnswers.answer(card, answer, client: client)
+            return
+        }
+        starting += 1
+        defer { starting -= 1 }
+        let reply = await store.proposalAnswers.answer(card, answer, client: client)
+        guard let result = try? reply?.decoded(as: LaunchApproveResult.self) else { return }
+        let launches = ProjectLaunches(client: client, projectID: approval.projectId, folder: "")
+        self.launches = launches
+        await launches.approved(approval, result: result)
+    }
+}
+
+/// Shows on the page what a start still asks or why it failed.
+struct LaunchFollowUpModifier: ViewModifier {
+    let followUp: LaunchFollowUp
+
+    func body(content: Content) -> some View {
+        content.background {
+            if let launches = followUp.launches { ChatLaunchFollowUp(store: launches) }
+        }
+    }
+}
+
+/// A card with its answers, above a chat's composer and in the Inbox alike.
+struct ProposalAnswerCard: View {
+    let store: ProposalStore
+    let card: ChatProposal
+    let client: any MachineRequesting
+    let connected: Bool
+    let followUp: LaunchFollowUp
+    /// Above the composer, where room is short. On a page the card shows everything and its buttons span it.
+    var docked = true
+
+    var body: some View {
+        ChatProposalCard(
+            card: card, actions: card.actions { client.machineAnswers($0) },
+            sending: store.proposalAnswers.sending[card.id], error: store.proposalAnswers.errors[card.id],
+            connected: connected, docked: docked
+        ) { answer in
+            Task { await followUp.answer(card, answer, store: store, client: client) }
+        }
+    }
+}
+
+/// A group's commands may be longer than the room above the composer, so they scroll and the buttons stay in reach.
+private struct ChatLaunchDetails: View {
+    private static let maxHeight: CGFloat = 260
+    let card: LaunchApproval
+    @State private var height = Self.maxHeight
+
+    var body: some View {
+        ScrollView {
+            LaunchCardDetails(card: card)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    height = $0
+                }
+        }
+        .frame(height: min(height, Self.maxHeight))
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicatorsFlash(onAppear: true)
+    }
+}
+
+private struct ChatLaunchFollowUp: View {
+    @Bindable var store: ProjectLaunches
+
+    var body: some View {
+        Color.clear
+            .modifier(LaunchAskModifier(store: store))
+            .alert(store.problem ?? "", isPresented: $store.problem.isPresent()) {
+                Button("OK") {}
+            }
     }
 }
 
@@ -214,10 +388,12 @@ private struct ChatProposalCard: View {
     let card: ChatProposal
     let actions: ChatProposalActions
     let sending: ChatProposalAnswer?
-    let locked: Bool
     let error: String?
     let connected: Bool
+    let docked: Bool
     let answer: (ChatProposalAnswer) -> Void
+
+    private var disabled: Bool { sending != nil || !connected }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -232,42 +408,75 @@ private struct ChatProposalCard: View {
             if let note = actions.note {
                 Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
             }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(MobileStyle.statusError)
-                    .accessibilityLabel("Could not send. \(error)")
-            }
-            if !connected {
-                Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
-                    .foregroundStyle(MobileStyle.muted)
-            }
-            if actions.declines || actions.confirms {
+            MobileRequestProblem(error: error, connected: connected, font: .footnote)
+            if actions.always {
+                ViewThatFits(in: .horizontal) {
+                    HStack { appButtons(spread: true) }
+                    // The yes a person gives most stands first where the three do not fit beside each other.
+                    VStack(alignment: .trailing, spacing: 8) { appButtons(spread: false) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .disabled(disabled)
+            } else if actions.declines || actions.confirms {
                 HStack {
-                    Spacer(minLength: 0)
+                    if docked { Spacer(minLength: 0) }
                     if actions.declines {
-                        Button(
-                            sending == .decline ? String(localized: "Declining…") : String(localized: "Decline")
-                        ) { answer(.decline) }
-                        .buttonStyle(.mobileCapsuleSmall)
-                        .disabled(locked || !connected)
+                        Button(card.label(.decline, sending: sending == .decline)) { answer(.decline) }
+                            .buttonStyle(MobileCapsuleButtonStyle(size: docked ? .small : .regular))
                     }
+                    if !docked { Spacer(minLength: 0) }
                     if actions.confirms {
-                        Button(
-                            sending == .confirm ? String(localized: "Confirming…") : String(localized: "Confirm")
-                        ) { answer(.confirm) }
-                        .buttonStyle(.mobileCapsuleSmallProminent)
-                        .disabled(locked || !connected)
+                        Button(card.label(.confirm, sending: sending == .confirm)) { answer(.confirm) }
+                            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: docked ? .small : .regular))
                     }
                 }
+                .disabled(disabled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatDockCard(vertical: 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.proposal")
     }
 
+    @ViewBuilder private func appButtons(spread: Bool) -> some View {
+        let size: MobileCapsuleButtonStyle.Size = docked ? .small : .regular
+        let once = Button(card.label(.confirm, sending: false)) { answer(.confirm) }
+            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: size))
+        if spread { Spacer(minLength: 0) } else { once }
+        if spread {
+            Button(card.label(.decline, sending: false)) { answer(.decline) }
+                .buttonStyle(MobileCapsuleButtonStyle(size: size))
+        }
+        Button(card.label(.always, sending: false)) { answer(.always) }
+            .buttonStyle(MobileCapsuleButtonStyle(size: size))
+        if spread {
+            once
+        } else {
+            Button(card.label(.decline, sending: false)) { answer(.decline) }
+                .buttonStyle(MobileCapsuleButtonStyle(size: size))
+        }
+    }
+
     @ViewBuilder private var details: some View {
         switch card {
+        case .computer(let approval):
+            let app = approval.app.name
+            VStack(alignment: .leading, spacing: 6) {
+                Text(Self.asks(approval)).font(.footnote).foregroundStyle(MobileStyle.text)
+                Text(
+                    "\"Allow this time\" lasts until the agent's turn ends. \"Always allow\" lets every agent on this machine use \(app)."
+                )
+                .font(.caption).foregroundStyle(MobileStyle.muted)
+                if Self.ruimteBundleIDs.contains(approval.app.bundleId) {
+                    Label {
+                        Text("In Ruimte an agent can do anything you can, at your own risk.")
+                    } icon: {
+                        Image(lucide: "triangle-alert", size: 12)
+                    }
+                    .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         case .project(let proposal):
             VStack(alignment: .leading, spacing: 4) {
                 Text(proposal.name).font(.subheadline).foregroundStyle(MobileStyle.text)
@@ -279,6 +488,8 @@ private struct ChatProposalCard: View {
                     Text(proposal.reason).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
             }
+        case .launch(let approval):
+            if docked { ChatLaunchDetails(card: approval) } else { LaunchCardDetails(card: approval) }
         case .tunnel(let proposal, let change):
             VStack(alignment: .leading, spacing: 4) {
                 if let origin = Self.originLine(proposal, change: change) {
@@ -298,7 +509,7 @@ private struct ChatProposalCard: View {
                     .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
                 }
                 if proposal.stale {
-                    Text("\(proposal.hostname) changed since the agent asked. Decline this and ask again.")
+                    Text("\(proposal.hostname) changed after the agent asked. Decline this and let it ask again.")
                         .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
                 }
             }
@@ -323,11 +534,11 @@ private struct ChatProposalCard: View {
                     }
                 }
                 if proposal.stale {
-                    Text("A hook changed since the agent asked. Decline this and ask again.")
+                    Text("A hook changed after the agent asked. Decline this and let it ask again.")
                         .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
                 } else {
                     Label {
-                        Text("Hooks run as you, with access to everything you can reach on this machine.")
+                        Text("Hooks can do anything on this machine that you can.")
                     } icon: {
                         Image(lucide: "triangle-alert", size: 12)
                     }
@@ -335,6 +546,18 @@ private struct ChatProposalCard: View {
                 }
             }
         }
+    }
+
+    /// As RUIMTE_BUNDLE_IDS in the contracts.
+    private static let ruimteBundleIDs: Set<String> = ["app.ruimte.desktop", "app.ruimte.desktop.dev"]
+
+    private static func asks(_ approval: ComputerApproval) -> String {
+        let app = approval.app.name
+        let node = approval.nodeTitle ?? String(localized: "An agent")
+        guard let project = approval.projectName else {
+            return String(localized: "\(node) wants to see and operate \(app) on this machine.")
+        }
+        return String(localized: "\(node) in \(project) wants to see and operate \(app) on this machine.")
     }
 
     private static func originLine(_ proposal: TunnelProposal, change: TunnelChange) -> String? {

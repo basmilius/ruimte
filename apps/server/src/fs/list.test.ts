@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FS_LIST_MAX_ENTRIES } from '@ruimte/contracts';
-import { ListError, listDirectory, listFailure } from './list.ts';
+import { listDirectory, listFailure } from './list.ts';
 
 let root: string;
 let outside: string;
@@ -104,7 +104,7 @@ describe('listDirectory', () => {
     });
 
     test('answers with a code for what is not a folder', async () => {
-        await expect(listDirectory(join(root, 'nowhere'))).rejects.toThrow(ListError);
+        await expect(listDirectory(join(root, 'nowhere'))).rejects.toMatchObject({ code: 'not-found' });
         await expect(listDirectory(join(root, 'item2.txt'))).rejects.toThrow('not a folder');
     });
 

@@ -8,11 +8,11 @@ const CATALOG_REFERENCE = 'catalog:';
 // The root manifest inside the daemon image; it keeps a catalog of its own because the image never sees the root's.
 const DOCKER_MANIFEST = 'apps/server/docker/workspace-package.json';
 const REGISTRY = 'https://registry.npmjs.org';
-// The registry's CDN can answer 404 for a new tarball for several minutes after the publish.
+// npm validates a publish for up to about five minutes before it serves the tarball.
 const REGISTRY_TRIES = 60;
 const REGISTRY_PAUSE_MS = 10_000;
 
-export interface Manifest {
+interface Manifest {
     name: string;
     version?: string;
     workspaces?: string[] | { packages: string[]; catalog?: Record<string, string> };
@@ -34,7 +34,7 @@ interface Dependency {
     path: string;
 }
 
-export interface PackageStatus {
+interface PackageStatus {
     workspace: string;
     name: string;
     version: string;
@@ -50,7 +50,7 @@ export interface Registry {
 export type RunCommand = (cwd: string, args: string[]) => Promise<void>;
 export type LinkPackage = (path: string, target: string) => void;
 
-export function adecorePath(root: string): string {
+function adecorePath(root: string): string {
     return resolve(root, process.env.ADECORE_PATH ?? '../adecore');
 }
 
@@ -70,7 +70,7 @@ function dependenciesOf(manifest: Manifest, peers = false): Record<string, strin
     return { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.optionalDependencies, ...(peers ? manifest.peerDependencies : {}) };
 }
 
-export function catalogOf(manifest: Manifest): Record<string, string> {
+function catalogOf(manifest: Manifest): Record<string, string> {
     const workspaces = manifest.workspaces;
 
     return Array.isArray(workspaces) ? {} : (workspaces?.catalog ?? {});
@@ -81,8 +81,7 @@ function consumersIn(root: string): Dependency[] {
     const catalog = catalogOf(packages[0].manifest);
 
     return packages.flatMap((consumer) =>
-        Object.entries(dependenciesOf(consumer.manifest))
-            .filter(([name]) => name.startsWith('@adecore/'))
+        adecoreEntries(dependenciesOf(consumer.manifest))
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([name, version]) => ({
                 consumer,
@@ -91,6 +90,11 @@ function consumersIn(root: string): Dependency[] {
                 path: join(consumer.folder, 'node_modules', name)
             }))
     );
+}
+
+/* Forward slashes on every platform, so a message reads the same on Windows. */
+function slashedRelative(root: string, path: string): string {
+    return relative(root, path).split(sep).join('/');
 }
 
 function isInside(root: string, path: string): boolean {
@@ -180,7 +184,7 @@ export function packageStatus(root: string, adecore: string): PackageStatus[] {
         const manifest = target !== null && isInstalled(root, target) ? readPackage(target).manifest : null;
         const npm = manifest?.name === dep.name && (!EXACT_VERSION.test(dep.version) || manifest.version === dep.version);
         const mode = target === null ? 'missing' : isInside(local, target) ? 'local' : npm ? 'npm' : 'other';
-        return { workspace: relative(root, dep.consumer.folder).split(sep).join('/') || '.', name: dep.name, version: dep.version, target, mode };
+        return { workspace: slashedRelative(root, dep.consumer.folder) || '.', name: dep.name, version: dep.version, target, mode };
     });
 }
 
@@ -267,8 +271,7 @@ export function catalogProblems(root: string): string[] {
         .map(([name, version]) => `package.json: the catalog entry ${name} is "${version}", not an exact version`);
 
     for (const pkg of packages) {
-        // Forward slashes on every platform, so a problem reads the same on Windows.
-        const file = `${relative(root, pkg.folder).split(sep).join('/') || '.'}/package.json`;
+        const file = `${slashedRelative(root, pkg.folder) || '.'}/package.json`;
 
         for (const section of DEPENDENCY_SECTIONS) {
             for (const [name, version] of adecoreEntries(pkg.manifest[section])) {
@@ -360,21 +363,44 @@ export async function awaitRelease(names: string[], version: string, registry: R
     }
 }
 
-const npmRegistry: Registry = {
-    async has(name, version) {
-        const short = name.slice('@adecore/'.length);
+export type RegistryRequest = (url: string, init: RequestInit) => Promise<Response>;
 
-        try {
-            const response = await fetch(`${REGISTRY}/${name}/-/${short}-${version}.tgz`, { method: 'HEAD' });
+// What Bun sends, since the CDN may keep an answer per kind.
+const INDEX_ACCEPT = 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*';
 
-            return response.status === 200;
-        } catch {
-            // A network hiccup counts as not there yet; the tries bound the wait.
-            return false;
-        }
-    },
-    pause: () => Bun.sleep(REGISTRY_PAUSE_MS)
-};
+export function npmRegistry(request: RegistryRequest = fetch): Registry {
+    const answers = async (url: string): Promise<boolean> => (await request(url, { method: 'HEAD' })).status === 200;
+
+    const indexLists = async (name: string, version: string, query = ''): Promise<boolean> => {
+        const index = await request(`${REGISTRY}/${name.replace('/', '%2f')}${query}`, { headers: { accept: INDEX_ACCEPT } });
+        const { versions } = (await index.json()) as { versions?: Record<string, unknown> };
+
+        return versions !== undefined && version in versions;
+    };
+
+    return {
+        async has(name, version) {
+            const short = name.slice('@adecore/'.length);
+
+            try {
+                // The CDN keeps an answer for five minutes, a 404 included, so every ask has an address of its own.
+                const fresh = `?ask=${crypto.randomUUID()}`;
+                const tarball = `${REGISTRY}/${name}/-/${short}-${version}.tgz`;
+
+                if (!(await answers(`${tarball}${fresh}`)) || !(await indexLists(name, version, fresh))) {
+                    return false;
+                }
+
+                // What `bun install` reads comes only now that npm itself has both, or these asks would be what caches the old answer.
+                return (await indexLists(name, version)) && (await answers(tarball));
+            } catch {
+                // A network hiccup counts as not there yet; the tries bound the wait.
+                return false;
+            }
+        },
+        pause: () => Bun.sleep(REGISTRY_PAUSE_MS)
+    };
+}
 
 export function lockedOffVersion(lock: string, version: string): string[] {
     const locked = new Set(
@@ -388,7 +414,13 @@ export function lockedPackages(lock: string): string[] {
     return [...new Set([...lock.matchAll(/"(@adecore\/[\w.-]+)@[^"]+"/g)].map((match) => match[1]!))].sort();
 }
 
-export async function bumpPackages(root: string, adecore: string, version: string, run: RunCommand = runBun, registry: Registry = npmRegistry): Promise<void> {
+export async function bumpPackages(
+    root: string,
+    adecore: string,
+    version: string,
+    run: RunCommand = runBun,
+    registry: Registry = npmRegistry()
+): Promise<void> {
     if (!EXACT_VERSION.test(version)) {
         throw new Error(`${version} is not an exact version such as 0.24.0.`);
     }
@@ -407,16 +439,14 @@ export async function bumpPackages(root: string, adecore: string, version: strin
     const lockfile = join(root, 'bun.lock');
     const manifests = [join(root, 'package.json'), join(root, DOCKER_MANIFEST)].filter((file) => existsSync(file));
     const before = new Map([lockfile, ...manifests].map((file) => [file, readFileSync(file, 'utf8')]));
-    const bumped = manifests.map((file) => ({ file, ...bumpCatalog(before.get(file)!, version, relative(root, file).split(sep).join('/')) }));
+    const bumped = manifests.map((file) => ({ file, ...bumpCatalog(before.get(file)!, version, slashedRelative(root, file)) }));
     if (bumped[0].names.length === 0) {
         throw new Error('The catalog in package.json holds no ADE CORE package.');
     }
     // The image installs from its own manifest, so it has to end on the same catalog as the root.
     const drift = bumped.slice(1).filter((entry) => !Bun.deepEquals(catalogOf(JSON.parse(entry.text)), catalogOf(JSON.parse(bumped[0].text))));
     if (drift.length > 0) {
-        throw new Error(
-            `${relative(root, drift[0].file).split(sep).join('/')} does not list the same ADE CORE packages as the root catalog. No file was changed.`
-        );
+        throw new Error(`${slashedRelative(root, drift[0].file)} does not list the same ADE CORE packages as the root catalog. No file was changed.`);
     }
     // Before any write: a release still propagating would otherwise leave a half-installed node_modules. A package
     // the catalog does not name (editor-core under editor) is released with the rest and installed all the same.

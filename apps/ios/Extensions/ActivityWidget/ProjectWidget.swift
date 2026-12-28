@@ -138,7 +138,8 @@ private struct ProjectWidgetContent: View {
 
     private func row(_ view: ProjectWidgetView) -> some View {
         HStack(spacing: 8) {
-            LucideIcon(Self.icon(view.icon), size: 14).foregroundStyle(color(RuimteColors.muted))
+            LucideIcon(LucideNames.icon(named: view.icon) ?? .circleQuestionMark, size: 14)
+                .foregroundStyle(color(RuimteColors.muted))
             Text(view.title).font(.subheadline).lineLimit(1)
             Spacer(minLength: 6)
             switch view.state {
@@ -159,12 +160,4 @@ private struct ProjectWidgetContent: View {
     }
 
     private func color(_ token: RuimteColorToken) -> Color { token.color(in: scheme) }
-
-    private static let names: [String: LucideIconName] = Dictionary(
-        LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
-
-    /// The view's mark by its Lucide name, as the app resolves it.
-    private static func icon(_ name: String) -> LucideIconName {
-        names[name.replacingOccurrences(of: "-", with: "").lowercased()] ?? .circleQuestionMark
-    }
 }

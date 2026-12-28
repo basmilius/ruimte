@@ -16,3 +16,28 @@ export function heedBodyless(response: Response): Response {
 
     return response;
 }
+
+interface RequestSource {
+    createRequest(options: unknown, onResponse: (response: EventEmitter) => void): unknown;
+}
+
+/*
+ * electron-updater settles on the status of a response it will not read (a 404, a redirect) without listening on that
+ * response, so a connection that fails after it (`net::ERR_NETWORK_CHANGED`) throws in the main process the same way.
+ * A response it does read has a listener of its own, which still reports the error. The executor is not in its types.
+ */
+export function heedUpdater<Updater extends object>(updater: Updater): Updater {
+    const executor = (updater as { httpExecutor?: RequestSource | null }).httpExecutor;
+
+    if (executor) {
+        const createRequest = executor.createRequest.bind(executor);
+
+        executor.createRequest = (options, onResponse) =>
+            createRequest(options, (response) => {
+                response.on('error', () => undefined);
+                onResponse(response);
+            });
+    }
+
+    return updater;
+}

@@ -96,6 +96,14 @@ struct GitWorktreeRemoval: Identifiable, Equatable {
 }
 
 enum GitWorktreeText {
+    /// The ignored files of the project that did not arrive in a new worktree, by name; nil when all did.
+    static func missed(_ result: WorktreeAddResult) -> String? {
+        guard let files = result.uncopied, !files.isEmpty else { return nil }
+        return String(
+            localized: "Could not copy \(join(files.map(\.path))) to the worktree.",
+            comment: "%@ is one or more file names")
+    }
+
     static func join(_ parts: [String]) -> String {
         guard parts.count > 1 else { return parts.first ?? "" }
         let rest = parts.dropLast().joined(separator: ", ")
@@ -142,6 +150,36 @@ enum GitWorktreeText {
         return parts.joined(separator: ", ")
     }
 
+    /// What a worktree holds, for a machine that does not measure it.
+    static func changes(_ worktree: GitWorktree) -> String {
+        let held = workSentence(worktree)
+        return held.isEmpty ? String(localized: "No changes") : held
+    }
+
+    /// "from main, 2 commits behind main"; nil for one whose branch the machine does not know.
+    static func place(_ worktree: GitWorktree) -> String? {
+        var parts: [String] = []
+        if let from = worktree.fromBranch {
+            parts.append(String(localized: "from \(from)", comment: "%@ is a git branch"))
+        }
+        if let behind = worktree.work?.behind, behind > 0 {
+            parts.append(
+                String(localized: "\(behind) commits behind \(worktree.target)", comment: "%@ is a git branch"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    /// What stopped halfway in a worktree and waits on a person.
+    static func waiting(_ operation: String) -> String {
+        switch operation {
+        case "merge": String(localized: "A merge waits on you")
+        case "rebase": String(localized: "A rebase waits on you")
+        case "cherry-pick": String(localized: "A cherry-pick waits on you")
+        case "revert": String(localized: "A revert waits on you")
+        default: halted(operation)
+        }
+    }
+
     /// "2 commits and 3 uncommitted files" over a worktree, or "nothing yet".
     static func mergeContents(_ worktree: GitWorktree) -> String {
         var parts: [String] = []
@@ -151,8 +189,18 @@ enum GitWorktreeText {
         return parts.isEmpty ? String(localized: "nothing yet") : join(parts)
     }
 
-    /// Written into the repository rather than onto a screen, so it reads the same as the desktop's.
-    static func defaultSubject(_ branch: String) -> String { "\(branch): work of the agent" }
+    /// Written into the repository rather than onto a screen, so it reads the same as the desktop's. `name` is the
+    /// agent's title, or the branch without one.
+    static func defaultSubject(_ name: String) -> String { "\(name): work of the agent" }
+
+    static func mergeButton(stops: Bool, testsFailed: Bool) -> String {
+        switch (stops, testsFailed) {
+        case (false, false): String(localized: "Merge", comment: "Git merge strategy")
+        case (true, false): String(localized: "Stop and merge")
+        case (false, true): String(localized: "Merge anyway")
+        case (true, true): String(localized: "Stop and merge anyway")
+        }
+    }
 
     static func removal(_ worktree: GitWorktree) -> GitWorktreeRemoval {
         let title = String(localized: "Remove worktree \(worktree.branch)?")
@@ -174,10 +222,10 @@ enum GitWorktreeText {
             worktree.isMissing
             ? String(
                 localized:
-                    "Its folder is already gone, and the branch holds \(held). Those commits are lost with the branch.")
+                    "The folder is already gone. You lose the branch and \(held).")
             : String(
                 localized:
-                    "It holds \(held). They are lost, and so is the branch. Files git ignores in it, such as .env or a local database, go too."
+                    "You lose the branch and \(held). Files git ignores go too, such as .env or a local database."
             )
         return GitWorktreeRemoval(
             worktree: worktree, title: title, detail: [detail, lock].compactMap { $0 }.joined(separator: " "),
@@ -246,7 +294,17 @@ enum GitWorktreeText {
     let repo: String
     private(set) var worktrees: [GitWorktree] = []
     private(set) var loaded = false
-    var problem: String?
+    /// Why the list could not be read, until a read works again.
+    private var listProblem: String?
+    private var actionProblem: String?
+    /// Why the last action failed, else why the list could not be read.
+    var problem: String? {
+        get { actionProblem ?? listProblem }
+        set {
+            actionProblem = newValue
+            listProblem = nil
+        }
+    }
     var note: String?
     var busy = false
     var progress: String?
@@ -257,8 +315,10 @@ enum GitWorktreeText {
     var removal: GitWorktreeRemoval?
     var confirmAbort: String?
 
-    init(repo: String) {
+    /// `worktrees` is what the page before already knew, which shows until the first read.
+    init(repo: String, worktrees: [GitWorktree] = []) {
         self.repo = repo
+        self.worktrees = worktrees
     }
 
     /// The merge sheet, asked with the work counted now and not with the numbers on the row.
@@ -284,10 +344,11 @@ enum GitWorktreeText {
                 .gitWorktreeList, payload: .object(["repo": .string(repo), "inspect": .bool(true)])
             ).decoded(as: WorktreeListResult.self)
             worktrees = answer.worktrees
+            listProblem = nil
         } catch is CancellationError {
             return
         } catch {
-            problem = error.localizedDescription
+            listProblem = error.localizedDescription
         }
         loaded = true
     }
@@ -312,6 +373,9 @@ enum GitWorktreeText {
                 !result.created
                 ? String(localized: "\(name) already had a worktree.")
                 : String(localized: "Made a worktree for \(name).")
+            if let missed = GitWorktreeText.missed(result) {
+                note = [note, missed].compactMap { $0 }.joined(separator: "\n")
+            }
         } catch {
             problem = error.localizedDescription
         }
@@ -324,12 +388,7 @@ enum GitWorktreeText {
         outcome = nil
         let actionId = UUID().uuidString
         mergeAction = actionId
-        let cancel = client.subscribe(.gitProgress) { [weak self] payload in
-            guard let event = try? payload.decoded(as: GitProgressEvent.self), event.actionId == actionId else {
-                return
-            }
-            self?.progress = event.line.isEmpty ? nil : event.line
-        }
+        let cancel = client.gitProgress(actionId: actionId) { [weak self] in self?.progress = $0 }
         defer {
             cancel()
             busy = false

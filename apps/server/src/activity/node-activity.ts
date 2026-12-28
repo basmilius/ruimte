@@ -6,10 +6,10 @@ import type { SessionEvent, SessionSink } from '../wire.ts';
 const MAX_ENTRIES = 5000;
 
 interface NodeActivityStoreOptions {
-    path?: string;
+    path: string;
     now?: () => number;
     /* The project index's; a node in no project here has no activity. */
-    locate?: (nodeId: string) => { projectId: string } | null;
+    locate: (nodeId: string) => { projectId: string } | null;
 }
 
 function keyOf(projectId: string, nodeId: string): string {
@@ -46,10 +46,10 @@ export class NodeActivityStore {
     private readonly now: () => number;
     private readonly locate: (nodeId: string) => { projectId: string } | null;
 
-    constructor(options: NodeActivityStoreOptions = {}) {
+    constructor(options: NodeActivityStoreOptions) {
         this.file = new JsonFileStore(options.path, NodeActivityListSchema, 'node activity starts empty');
         this.now = options.now ?? Date.now;
-        this.locate = options.locate ?? (() => null);
+        this.locate = options.locate;
 
         for (const entry of this.file.read()?.activity ?? []) {
             this.entries.set(keyOf(entry.projectId, entry.nodeId), entry);
@@ -77,7 +77,7 @@ export class NodeActivityStore {
         return true;
     }
 
-    noteStatus(nodeId: string, status: AgentStatus): void {
+    private noteStatus(nodeId: string, status: AgentStatus): void {
         const previous = this.statuses.get(nodeId);
         this.statuses.set(nodeId, status);
         const place = this.locate(nodeId);

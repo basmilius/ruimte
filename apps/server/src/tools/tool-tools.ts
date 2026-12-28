@@ -1,12 +1,13 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
+import { orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineToolkit } from './tool.ts';
 
 const NEEDS_TOOL = 'tool_run needs id, the id tool_list prints';
 
 const NO_TOOLS =
-    'note\tNo extension on this machine offers a tool. One appears once an installed extension with agents.tools in its manifest calls defineAgentTool in its server part';
+    'No extension on this machine offers a tool. One appears once an installed extension with agents.tools in its manifest calls defineAgentTool in its server part';
 
 const toolList = defineActionTool('tool', {
     name: 'tool_list',
@@ -17,11 +18,10 @@ const toolList = defineActionTool('tool', {
     async run(_input, call) {
         const { tools } = await runAction(call, 'tool.list', {});
 
-        if (tools.length === 0) {
-            return [NO_TOOLS];
-        }
-
-        return tools.map((tool) => `tool\t${tool.id}\t${tool.description}\t${tool.parameters}`);
+        return orNote(
+            tools.map((tool) => `tool\t${tool.id}\t${tool.description}\t${tool.parameters}`),
+            NO_TOOLS
+        );
     }
 });
 
@@ -30,7 +30,7 @@ const toolRun = defineActionTool('tool', {
     action: 'tool.run',
     description: 'Runs a tool an extension offers.',
     input: z.object({
-        id: z.string({ error: NEEDS_TOOL }).min(1, NEEDS_TOOL).optional().describe('The tool, from tool_list'),
+        id: requiredField(NEEDS_TOOL).optional().describe('The tool, from tool_list'),
         input: z.string({ error: 'input is JSON that fits the schema tool_list prints, as text' }).optional().describe('JSON')
     }),
     async run(input, call) {

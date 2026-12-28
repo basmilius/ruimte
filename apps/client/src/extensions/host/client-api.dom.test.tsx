@@ -1,45 +1,46 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import type { ExtensionManifest, ProjectSummary } from '@ruimte/contracts';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { ThemeScope } from '@adecore/ui';
+import { BYTES_CHUNK_MAX, EXTENSION_FILE_MAX_BYTES, type ExtensionManifest } from '@ruimte/contracts';
+import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from '@ruimte/desktop-bridge';
 import { act, createElement, type ComponentType } from 'react';
+import { base64Of } from '@/base64';
 import { folderWatches } from '@/controllers/fs-watch';
+import { databaseConnections } from '@/database/connections';
+import type { OpenedFile } from '@/desktop/bridge';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
+import { HostDialogs } from '@/extensions/host/host-dialogs';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { nodeInfoOf } from '@/extensions/slots';
+import { provideRender } from '@/render-port/render-port';
+import { exportDocument } from '@/render/export';
+import { RenderStage } from '@/render/stage';
 import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
-import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { useTextDrafts } from '@/state/text-drafts';
+import { useTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
-import { TransportError } from '@/transport';
+import { machineTransport, TransportError } from '@/transport';
+import type { ClipboardContent } from '../../../../../packages/extension/client';
+import { Caught } from '../../../testing/caught';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
+import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { fakeClipboard } from '../../../testing/fake-clipboard';
+import { remoteEndpoint } from '../../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
+import { projectSummary } from '../../../testing/project-fixtures';
+import { fetchableBlobs, loadsOf, outsideAct, pngOf, TurnClock } from '../../../testing/render-stage';
 
-const PROJECT: ProjectSummary = {
-    projectId: 'project-a',
-    name: 'A',
-    color: '#000',
-    folder: '/work/a',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const PROJECT = projectSummary('project-a', 'A', '/work/a');
 
-const SECOND: Endpoint = {
-    id: 'second-machine',
-    label: 'Second',
-    httpBaseUrl: 'http://127.0.0.1:2',
-    wsBaseUrl: 'ws://127.0.0.1:2',
-    reachability: 'lan',
-    daemonId: null,
-    daemonPublicKey: null
-};
+const SECOND = remoteEndpoint('second-machine', 'Second');
 
 let mounted: Mounted | null = null;
 let disconnect: (() => void) | null = null;
@@ -61,11 +62,30 @@ function twoMachines(first: FakeMachine, second: FakeMachine): () => void {
 
 function loaded(permissions: Record<string, string> = {}): { extension: LoadedExtension; api: ReturnType<typeof clientApiFor> } {
     const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [] };
 
-    registerExtension(extension);
+    return { extension, api: clientApiFor(extension, registerExtension(extension)) };
+}
 
-    return { extension, api: clientApiFor(extension) };
+/* Defines `Card` as the extension's sidebar card and draws it. */
+async function drawCard(api: ReturnType<typeof clientApiFor>, Card: ComponentType): Promise<Mounted> {
+    api.defineSidebarCard({ id: 'card', title: 'Card', component: async () => ({ default: Card }) });
+
+    const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/card');
+
+    mounted = mount();
+    await mounted.render(createElement(card?.component as ComponentType));
+
+    return mounted;
+}
+
+/* Draws `count <what is stored>`, and stores 2 on a click. */
+function drawCount(api: ReturnType<typeof clientApiFor>, scope: 'project' | 'machine' = 'machine'): Promise<Mounted> {
+    return drawCard(api, function Count() {
+        const [count, setCount] = api.useStorage('count', 0, scope);
+
+        return <button onClick={() => setCount(2)}>count {count}</button>;
+    });
 }
 
 afterEach(async () => {
@@ -74,8 +94,10 @@ afterEach(async () => {
     disconnect?.();
     disconnect = null;
     forgetExtension('acme.probe');
+    removeDesktop();
     useHostDialog.getState().request?.answer(null);
     useProject.setState({ current: null });
+    useTheme.setState(useTheme.getInitialState(), true);
 });
 
 describe('the client API', () => {
@@ -194,13 +216,9 @@ describe('the client API', () => {
             );
         }
 
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
+        const { host } = await drawCard(api, Count);
 
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'unavailable 0');
+        await until(() => host.textContent === 'unavailable 0');
 
         expect(await api.launches.list()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(await api.agents.run({ prompt: 'Hi' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
@@ -234,6 +252,26 @@ describe('the client API', () => {
         expect(await api.chats.send('chat-1', 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
         expect(machine.requests('extension.log').map(({ text }) => text)).toEqual(['[client] error: chats.send: permission-denied: No']);
         await expect(api.chats.send('chat-1', '')).rejects.toThrow(TypeError);
+    });
+
+    test('tells a list of database connections that could not be read from a project that has none', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'database.read': 'Counts rows' });
+
+        machine.answer('database.connections', () => {
+            throw new TransportError('internal', 'The file is damaged');
+        });
+        disconnect = connectFakeMachine(machine);
+
+        expect(await api.database.connections()).toEqual({ ok: true, value: [] });
+
+        databaseConnections.attach({ endpointId: currentEndpointId(), projectId: PROJECT.projectId, transport: machineTransport(currentEndpointId()) });
+
+        try {
+            expect(await api.database.connections()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        } finally {
+            databaseConnections.attach(null);
+        }
     });
 
     test('stops the run behind a stream that a loop broke off, and only that once', async () => {
@@ -345,15 +383,7 @@ describe('the client API', () => {
 
     test('lets a callback of a load that was taken down read, change and stream nothing', async () => {
         const machine = new FakeMachine();
-        const manifest: ExtensionManifest = {
-            id: 'acme.probe',
-            name: 'Probe',
-            version: '0.1.0',
-            api: 1,
-            permissions: { 'files.read': 'Reads', 'agents.run': 'Answers' }
-        };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded({ 'files.read': 'Reads', 'agents.run': 'Answers' });
         let answerRead = (): void => undefined;
 
         machine.answer('fs.read', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Secret', mtime: 1 } as never))));
@@ -382,15 +412,7 @@ describe('the client API', () => {
 
     test('changes nothing after an await, and runs no handle, of a load that was taken down', async () => {
         const machine = new FakeMachine();
-        const manifest: ExtensionManifest = {
-            id: 'acme.probe',
-            name: 'Probe',
-            version: '0.1.0',
-            api: 1,
-            permissions: { 'files.read': 'Reads', 'files.write': 'Writes', 'canvas.write': 'Tidies up' }
-        };
-        const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
-        const api = clientApiFor(extension, registerExtension(extension));
+        const { api } = loaded({ 'files.read': 'Reads', 'files.write': 'Writes', 'canvas.write': 'Tidies up' });
         const node = { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 200, h: 120 } as CanvasNode;
         let answerRead = (): void => undefined;
         let runs = 0;
@@ -424,9 +446,9 @@ describe('the client API', () => {
     test('asks a person in their own words before it removes nodes, and answers refused when they keep them', async () => {
         const { api } = loaded({ 'canvas.write': 'Tidies up' });
 
-        focusedCanvas().setState({ viewId: 'view-1' });
+        focusedCanvas().setState({ viewId: 'view-1', nodes: { one: { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 320, h: 200 } as CanvasNode } });
 
-        const removing = api.canvas.remove([{ id: 'one' }]);
+        const removing = api.canvas.remove([{ id: 'one' }, { id: 'elsewhere' }]);
 
         await until(() => useHostDialog.getState().request !== null);
 
@@ -436,6 +458,106 @@ describe('the client API', () => {
         useHostDialog.getState().request?.answer(null);
 
         expect(await removing).toMatchObject({ ok: false, error: { code: 'refused' } });
+    });
+
+    test('answers not-found for nodes that are not on the canvas in front, asks nothing and leaves the selection', async () => {
+        const { api } = loaded({ 'canvas.write': 'Tidies up' });
+
+        focusedCanvas().setState({
+            viewId: 'view-1',
+            nodes: { one: { id: 'one', kind: 'note', title: 'One', x: 0, y: 0, w: 320, h: 200 } as CanvasNode },
+            selection: ['one']
+        });
+
+        expect(await api.canvas.remove([{ id: 'elsewhere' }])).toMatchObject({ ok: false, error: { code: 'not-found' } });
+        expect(useHostDialog.getState().request).toBeNull();
+        expect(focusedCanvas().getState().selection).toEqual(['one']);
+    });
+
+    test('says when it drew no line, and is content with one that is there already', () => {
+        const { api } = loaded({ 'canvas.write': 'Links' });
+        const at = (id: string, collapsed?: boolean) => ({ id, kind: 'note', title: id, x: 0, y: 0, w: 320, h: 200, collapsed }) as CanvasNode;
+
+        const canvas = defaultCanvases.of('view-link');
+
+        canvas.setState({ viewId: 'view-link', nodes: { one: at('one'), two: at('two'), folded: at('folded', true) }, edges: [] });
+
+        try {
+            expect(api.canvas.link({ id: 'one' }, { id: 'gone' })).toMatchObject({ ok: false, error: { code: 'not-found' } });
+            expect(api.canvas.link({ id: 'one' }, { id: 'folded' })).toMatchObject({ ok: false, error: { code: 'refused' } });
+            expect(api.canvas.link({ id: 'one' }, { id: 'two' })).toEqual({ ok: true, value: undefined });
+            expect(api.canvas.link({ id: 'one' }, { id: 'two' })).toEqual({ ok: true, value: undefined });
+            expect(canvas.getState().edges).toHaveLength(1);
+        } finally {
+            defaultCanvases.release('view-link');
+        }
+    });
+
+    test('answers the item a person picked when two share a label, and starts the next question at its first item', async () => {
+        const { api } = loaded();
+        const choose = async (row: number): Promise<void> => {
+            await clickOn(document.querySelector('[role="combobox"]'));
+            await until(() => document.querySelectorAll('[role="option"]').length === 2);
+            await clickOn(document.querySelectorAll('[role="option"]')[row] ?? null);
+        };
+        const ok = async (): Promise<void> => clickOn([...document.querySelectorAll('button')].find((button) => button.textContent === 'OK') ?? null);
+        const files = [{ path: 'a/index.ts' }, { path: 'b/index.ts' }];
+
+        mounted = mount();
+        await mounted.render(<HostDialogs />);
+
+        const file = api.host.pick({ title: 'Which file?', items: files, label: () => 'index.ts' });
+
+        await until(() => document.querySelector('[role="combobox"]') !== null);
+        await choose(1);
+        await ok();
+
+        expect(await file).toBe(files[1] as { path: string });
+
+        const next = api.host.pick({ title: 'Which one now?', items: files, label: () => 'index.ts' });
+
+        await until(() => document.body.textContent?.includes('Which one now?') ?? false);
+        await ok();
+
+        expect(await next).toBe(files[0] as { path: string });
+    });
+
+    test('holds nothing of a listener the extension stopped itself', () => {
+        const { extension, api } = loaded();
+        const stops = [api.onEvent('view.changed', () => undefined), api.storage.watch('count', () => undefined)];
+
+        expect(extension.disposers).toHaveLength(2);
+
+        stops.forEach((stop) => stop());
+
+        expect(extension.disposers).toHaveLength(0);
+    });
+
+    test('clears a key on this computer that is set to undefined, and reads text that is no JSON as nothing', async () => {
+        const { api } = loaded();
+
+        function Choice() {
+            const [choice, setChoice] = api.useStorage<string | undefined>('choice', undefined);
+
+            return <button onClick={() => setChoice(choice === undefined ? 'kept' : undefined)}>{choice ?? 'none'}</button>;
+        }
+
+        localStorage.setItem('ruimte.extension.acme.probe.choice', 'undefined');
+        api.defineSidebarCard({ id: 'choice', title: 'Choice', component: async () => ({ default: Choice }) });
+
+        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/choice');
+
+        mounted = mount();
+        await mounted.render(createElement(card?.component as ComponentType));
+        await until(() => mounted?.host.textContent === 'none');
+        await clickOn(mounted.host.querySelector('button'));
+
+        expect(mounted.host.textContent).toBe('kept');
+
+        await clickOn(mounted.host.querySelector('button'));
+
+        expect(mounted.host.textContent).toBe('none');
+        expect(localStorage.getItem('ruimte.extension.acme.probe.choice')).toBeNull();
     });
 
     test('moves what an older version of a node stored up before it draws, and saves it with the version it is now', async () => {
@@ -590,24 +712,14 @@ describe('the client API', () => {
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'project');
+        const { host } = await drawCount(api, 'project');
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 5');
+        await until(() => host.textContent === 'count 5');
         await act(async () => useProject.setState({ current: { ...PROJECT, projectId: 'project-b' } }));
         await until(() => machine.requests('extension.storageGet').length === 2);
         await act(async () => undefined);
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
     });
 
     test("reads a machine's storage again once the connection opens, after a first read that failed", async () => {
@@ -618,23 +730,12 @@ describe('the client API', () => {
         disconnect = connectFakeMachine(machine);
         machine.drop();
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
 
         await act(async () => machine.reopen());
-        await until(() => mounted?.host.textContent === 'count 7');
+        await until(() => host.textContent === 'count 7');
     });
 
     test("shows what another client or server/ wrote to a machine's storage, and writes over it no older value", async () => {
@@ -644,30 +745,63 @@ describe('the client API', () => {
         machine.answer('extension.storageGet', () => ({ value: 1 }));
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 1');
+        await until(() => host.textContent === 'count 1');
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'count', value: 5 }));
 
-        expect(mounted.host.textContent).toBe('count 5');
+        expect(host.textContent).toBe('count 5');
 
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'count' }));
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
 
         await act(async () => machine.emit('extension.storageChanged', { id: 'acme.other', key: 'count', value: 9 }));
 
-        expect(mounted.host.textContent).toBe('count 0');
+        expect(host.textContent).toBe('count 0');
+    });
+
+    test("keeps what was typed while the machine tells of an earlier write, and shows another client's write once its own are answered", async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+        const replies: (() => void)[] = [];
+        const tell = (value: string) => act(async () => machine.emit('extension.storageChanged', { id: 'acme.probe', key: 'text', value }));
+        const reply = () => act(async () => replies.shift()?.());
+
+        machine.answer('extension.storageGet', () => ({}));
+        machine.answer('extension.storageSet', () => new Promise((resolve) => replies.push(() => resolve({}))));
+        disconnect = connectFakeMachine(machine);
+
+        function Field() {
+            const [text, setText] = api.useStorage('text', '', 'machine');
+
+            return <button onClick={() => setText(`${text}x`)}>text {text}</button>;
+        }
+
+        const { host } = await drawCard(api, Field);
+
+        await until(() => host.textContent === 'text ');
+        await clickOn(host.querySelector('button'));
+        await clickOn(host.querySelector('button'));
+        await tell('x');
+
+        expect(host.textContent).toBe('text xx');
+
+        await reply();
+        await clickOn(host.querySelector('button'));
+
+        expect(machine.requests('extension.storageSet').map(({ value }) => value)).toEqual(['x', 'xx', 'xxx']);
+
+        await tell('xx');
+        await reply();
+        await tell('xxx');
+        await tell('from elsewhere');
+
+        expect(host.textContent).toBe('text xxx');
+
+        await reply();
+
+        expect(host.textContent).toBe('text from elsewhere');
     });
 
     test('goes back to what the machine holds when it refuses a write, and says so', async () => {
@@ -680,21 +814,11 @@ describe('the client API', () => {
         });
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count, setCount] = api.useStorage('count', 0, 'machine');
+        const { host } = await drawCount(api);
 
-            return <button onClick={() => setCount(2)}>count {count}</button>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'count 1');
-        await clickOn(mounted.host.querySelector('button'));
-        await until(() => mounted?.host.textContent === 'count 1');
+        await until(() => host.textContent === 'count 1');
+        await clickOn(host.querySelector('button'));
+        await until(() => host.textContent === 'count 1');
 
         expect(useToasts.getState().toasts.map((toast) => [toast.title, toast.description])).toContainEqual([
             'Probe could not save its data',
@@ -711,18 +835,7 @@ describe('the client API', () => {
         });
         disconnect = connectFakeMachine(machine);
 
-        function Count() {
-            const [count] = api.useStorage('count', 0, 'machine');
-
-            return <p>count {count}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
+        await drawCount(api);
         await until(() => useToasts.getState().toasts.some((toast) => toast.description === 'storage count: The reply did not fit'));
     });
 
@@ -774,5 +887,1182 @@ describe('the client API', () => {
         await until(() => mounted?.host.textContent === 'FOO-1Save');
 
         expect(machine.requests('extension.call').map(({ method }) => method)).toEqual(['tickets', 'saveKey', 'tickets']);
+    });
+});
+
+/* The shell's save stream as a page sees it: what was written, piece by piece, and how it ended. */
+function fakeSaveStream(answer: string | null = '/Users/someone/Desktop/report.pdf') {
+    const stream = {
+        begun: [] as { name: string; mime: string }[],
+        pieces: [] as Uint8Array[],
+        ended: false,
+        aborted: false,
+        failAt: null as number | null,
+        // Runs as a piece lands, before the write answers.
+        onWrite: (): void => undefined,
+        bridge: {
+            begin: async (name: string, mime: string) => {
+                stream.begun.push({ name, mime });
+
+                return answer;
+            },
+            write: async (_id: string, bytes: Uint8Array) => {
+                if (stream.failAt === stream.pieces.length) {
+                    throw new Error('The disk is full');
+                }
+
+                stream.pieces.push(bytes);
+                stream.onWrite();
+            },
+            end: async () => {
+                stream.ended = true;
+
+                return answer ?? '';
+            },
+            abort: async () => {
+                stream.aborted = true;
+            }
+        }
+    };
+
+    return stream;
+}
+
+describe('the toast of busy work', () => {
+    const FILE = { name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' };
+    const shown = () => useToasts.getState().toasts.map(({ kind, title, action }) => ({ kind, title, action: action?.label ?? null }));
+    const settled = (): Promise<void> => new Promise((resolve) => queueMicrotask(resolve));
+
+    beforeEach(() => {
+        useToasts.setState({ toasts: [] });
+    });
+
+    /* A save whose shell shows the file, and what it was asked to show. */
+    function savingShell(platform: string, found = true): { asked: string[] } {
+        const asked: string[] = [];
+
+        installDesktop({
+            platform,
+            saveFileStream: {
+                ...fakeSaveStream().bridge,
+                reveal: async (path) => {
+                    asked.push(path);
+
+                    return found;
+                }
+            }
+        });
+
+        return { asked };
+    }
+
+    async function saveAnnounced(api: ReturnType<typeof clientApiFor>): Promise<void> {
+        await api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+            expect(shown()).toEqual([{ kind: 'progress', title: 'Exporting…', action: null }]);
+            await api.host.saveFile({ ...FILE, announce: toast });
+        });
+    }
+
+    test.each([
+        ['darwin', 'Show in Finder'],
+        ['win32', 'Show in Explorer'],
+        ['linux', 'Show in Files']
+    ])('ends as one toast that shows the saved file, on %s', async (platform, label) => {
+        const { asked } = savingShell(platform);
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: label }]);
+
+        useToasts.getState().toasts[0]?.action?.run();
+        useToasts.getState().toasts[0]?.action?.run();
+
+        expect(asked).toEqual(['/Users/someone/Desktop/report.pdf', '/Users/someone/Desktop/report.pdf']);
+    });
+
+    test('says so when the file is gone by the time the person asks for it', async () => {
+        savingShell('darwin', false);
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+        useToasts.getState().toasts[0]?.action?.run();
+        await until(() => shown().length === 2);
+
+        expect(shown()[1]).toEqual({ kind: 'error', title: 'Could not show the file', action: null });
+    });
+
+    test('has no button on a shell from before it could show one', async () => {
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: fakeSaveStream().bridge });
+        await saveAnnounced(api);
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: null }]);
+    });
+
+    test('says how it ended also when the person closed the progress', async () => {
+        const { api } = loaded();
+
+        await api.host.busy({ title: 'Exporting…', toast: true }, (_signal, toast) => {
+            useToasts.getState().dismiss(useToasts.getState().toasts[0]!.id);
+            expect(shown()).toEqual([]);
+            toast?.fail('The export failed');
+        });
+
+        expect(shown()).toEqual([{ kind: 'error', title: 'The export failed', action: null }]);
+    });
+
+    test('brings back no outcome the person closed when the work ends', async () => {
+        const { api } = loaded();
+
+        await api.host.busy({ title: 'Exporting…', toast: true }, (_signal, toast) => {
+            toast?.done('Exported');
+            useToasts.getState().dismiss(useToasts.getState().toasts[0]!.id);
+        });
+
+        expect(shown()).toEqual([]);
+    });
+
+    test('goes with an extension that is turned off meanwhile, which then says nothing more', async () => {
+        const { api } = loaded();
+        const work = Promise.withResolvers<void>();
+
+        const busy = api.host.busy({ title: 'Exporting…', toast: true }, async (_signal, toast) => {
+            await work.promise;
+            toast?.done('Exported');
+        });
+        await settled();
+        expect(shown()).toHaveLength(1);
+
+        forgetExtension('acme.probe');
+        expect(shown()).toEqual([]);
+
+        work.resolve();
+        await busy;
+        expect(shown()).toEqual([]);
+    });
+
+    test('says nothing of a save whose extension went while the shell gave the file its name', async () => {
+        const { api } = loaded();
+        const stream = fakeSaveStream();
+
+        installDesktop({
+            saveFileStream: {
+                ...stream.bridge,
+                end: async () => {
+                    forgetExtension('acme.probe');
+
+                    return stream.bridge.end();
+                }
+            }
+        });
+
+        await saveAnnounced(api);
+
+        expect(stream.ended).toBe(true);
+        expect(stream.aborted).toBe(false);
+        expect(shown()).toEqual([]);
+    });
+
+    test('keeps a save that was announced, with its button, after the extension went', async () => {
+        const { asked } = savingShell('darwin');
+        const { api } = loaded();
+
+        await saveAnnounced(api);
+        forgetExtension('acme.probe');
+
+        expect(shown()).toEqual([{ kind: 'success', title: 'Saved report.pdf', action: 'Show in Finder' }]);
+
+        useToasts.getState().toasts[0]?.action?.run();
+        expect(asked).toEqual(['/Users/someone/Desktop/report.pdf']);
+    });
+
+    test('throws for a toast that another load was given, before any dialog', async () => {
+        const stream = fakeSaveStream();
+        const { api: earlier } = loaded();
+        let toast: Parameters<typeof earlier.host.saveFile>[0]['announce'];
+
+        installDesktop({ saveFileStream: stream.bridge });
+        await earlier.host.busy({ title: 'Exporting…', toast: true }, (_signal, given) => {
+            toast = given;
+        });
+        expect(toast).toBeDefined();
+
+        const { api } = loaded();
+
+        expect(() => api.host.saveFile({ ...FILE, announce: toast })).toThrow(TypeError);
+        expect(stream.begun).toEqual([]);
+    });
+});
+
+describe('saving and picking a file on this computer', () => {
+    const MIB = 1024 * 1024;
+
+    test('saves every byte where the person pointed the dialog, in pieces the shell takes, and answers the path', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+        const bytes = new Uint8Array(2 * MIB + 5).map((_, index) => index % 251);
+
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'report.pdf', bytes, mime: 'application/pdf' })).toEqual({
+            ok: true,
+            value: '/Users/someone/Desktop/report.pdf'
+        });
+        expect(stream.begun).toEqual([{ name: 'report.pdf', mime: 'application/pdf' }]);
+        expect(stream.pieces.map((piece) => piece.length)).toEqual([MIB, MIB, 5]);
+        expect(stream.pieces.every((piece) => piece.byteOffset === 0 && piece.buffer.byteLength === piece.length)).toBe(true);
+        expect(new Uint8Array(Buffer.concat(stream.pieces))).toEqual(bytes);
+        expect(stream.ended).toBe(true);
+        expect(stream.aborted).toBe(false);
+    });
+
+    test('saves what the extension handed it, also when it changes its array during the save', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+        const bytes = new Uint8Array(MIB + 1).fill(7);
+
+        stream.onWrite = () => bytes.fill(9);
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'a.bin', bytes, mime: 'application/octet-stream' })).toMatchObject({ ok: true });
+        expect(Buffer.concat(stream.pieces).every((byte) => byte === 7)).toBe(true);
+    });
+
+    test('saves an empty file as one that is there with nothing in it', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'empty.txt', bytes: new Uint8Array(), mime: 'text/plain' })).toMatchObject({ ok: true });
+        expect(stream.pieces).toEqual([]);
+        expect(stream.ended).toBe(true);
+    });
+
+    test('answers null and writes nothing when the person cancels the dialog', async () => {
+        const stream = fakeSaveStream(null);
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' })).toEqual({ ok: true, value: null });
+        expect(stream.pieces).toEqual([]);
+        expect(stream.ended).toBe(false);
+    });
+
+    test('breaks off before the file takes its name when a piece fails, and answers the failure', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+
+        stream.failAt = 1;
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array(3 * MIB), mime: 'application/pdf' })).toEqual({
+            ok: false,
+            error: { code: 'failed', message: 'The disk is full' }
+        });
+        expect(stream.aborted).toBe(true);
+        expect(stream.ended).toBe(false);
+    });
+
+    test('breaks off a save whose extension went meanwhile, and answers it nothing', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+
+        stream.onWrite = () => forgetExtension('acme.probe');
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'report.pdf', bytes: new Uint8Array(2 * MIB), mime: 'application/pdf' })).toMatchObject({
+            ok: false,
+            error: { code: 'unavailable' }
+        });
+        expect(stream.pieces).toHaveLength(1);
+        expect(stream.aborted).toBe(true);
+        expect(stream.ended).toBe(false);
+    });
+
+    test('answers limit past 32 MiB, before any dialog', async () => {
+        const stream = fakeSaveStream();
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: stream.bridge });
+
+        expect(await api.host.saveFile({ name: 'huge.bin', bytes: new Uint8Array(32 * MIB + 1), mime: 'application/octet-stream' })).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'huge.bin is larger than 32 MiB' }
+        });
+        expect(stream.begun).toEqual([]);
+    });
+
+    test('throws for a name that is a path, and for bytes that are no Uint8Array', () => {
+        const { api } = loaded();
+
+        installDesktop({ saveFileStream: fakeSaveStream().bridge });
+
+        expect(() => api.host.saveFile({ name: '../report.pdf', bytes: new Uint8Array(), mime: 'application/pdf' })).toThrow(TypeError);
+        expect(() => api.host.saveFile({ name: 'report.pdf', bytes: [1] as unknown as Uint8Array, mime: 'application/pdf' })).toThrow(TypeError);
+        expect(() => api.host.pickFile({ extensions: ['.md'] })).toThrow(TypeError);
+    });
+
+    test('answers unavailable in a browser and on a shell from before the dialogs, with no download and no file input', async () => {
+        const { api } = loaded();
+        const file = { name: 'report.pdf', bytes: new Uint8Array([1]), mime: 'application/pdf' };
+
+        expect(await api.host.saveFile(file)).toEqual({ ok: false, error: { code: 'unavailable', message: 'Saving a file needs the desktop app' } });
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'unavailable', message: 'Picking a file needs the desktop app' } });
+
+        installDesktop();
+
+        expect(await api.host.saveFile(file)).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await api.host.pickFile()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(document.querySelector('input[type="file"], a[download]')).toBeNull();
+    });
+
+    test('reads the file the person picked, of the extensions asked for, and answers null when they cancel', async () => {
+        const { api } = loaded();
+        const asked: unknown[] = [];
+        const bytes = new Uint8Array([0, 255, 128]);
+        let answer: OpenedFile | null = {
+            kind: 'file',
+            name: 'notes.md',
+            path: '/Users/someone/notes.md',
+            bytes
+        };
+
+        installDesktop({
+            openFile: async (request) => {
+                asked.push(request);
+
+                return answer;
+            }
+        });
+
+        expect(await api.host.pickFile({ extensions: ['md', 'markdown'] })).toEqual({
+            ok: true,
+            value: { name: 'notes.md', path: '/Users/someone/notes.md', bytes }
+        });
+        expect(asked).toEqual([{ extensions: ['md', 'markdown'] }]);
+
+        answer = null;
+
+        expect(await api.host.pickFile()).toEqual({ ok: true, value: null });
+        expect(asked.at(-1)).toEqual({ extensions: [] });
+    });
+
+    test('answers limit for a file past 32 MiB and refused for what is no regular file or cannot be read', async () => {
+        const { api } = loaded();
+        let answer: OpenedFile = {
+            kind: 'too-large',
+            name: 'movie.mov',
+            limit: 32 * MIB
+        };
+
+        installDesktop({ openFile: async () => answer });
+
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'limit', message: 'movie.mov is larger than 32 MiB' } });
+
+        answer = { kind: 'not-a-file', name: 'notes.fifo' };
+
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'notes.fifo is not a regular file' } });
+
+        answer = { kind: 'unreadable', name: 'locked.md' };
+
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'locked.md could not be read' } });
+    });
+
+    test('answers nothing to an extension that went while the dialog was up', async () => {
+        const { api } = loaded();
+
+        installDesktop({
+            openFile: async () => {
+                forgetExtension('acme.probe');
+
+                return { kind: 'file', name: 'notes.md', path: '/Users/someone/notes.md', bytes: new Uint8Array([1]) };
+            }
+        });
+
+        expect(await api.host.pickFile()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    });
+});
+
+describe('bytes of a project file', () => {
+    // No UTF-8, and past one piece, so a read in pieces and a write in pieces both show.
+    const FILE = Uint8Array.from({ length: BYTES_CHUNK_MAX + 5 }, (_, i) => (i * 7 + 0x80) % 256);
+
+    /* A machine that serves `bytes` in the pieces asked for, as `version` until `changeAfter` pieces went out. */
+    function servesFile(machine: FakeMachine, bytes: Uint8Array, changeAfter = Infinity): void {
+        let served = 0;
+
+        machine.answer('fs.readBytes', ({ offset, length, version }) => {
+            const current = served < changeAfter ? 'v1' : 'v2';
+
+            served += 1;
+
+            if (version !== undefined && version !== current) {
+                throw new TransportError('conflict', 'The file changed while it was read');
+            }
+
+            return { mime: 'application/pdf', size: bytes.byteLength, version: current, offset, data: base64Of(bytes.subarray(offset, offset + length)) };
+        });
+    }
+
+    /* A machine that takes uploads and keeps the bytes each commit would have written. */
+    function takesUploads(machine: FakeMachine): Uint8Array[] {
+        const written: Uint8Array[] = [];
+        const pending = new Map<string, Uint8Array>();
+        let uploads = 0;
+
+        machine.answer('fs.writeBytesStart', ({ size }) => {
+            const uploadId = `upload-${++uploads}`;
+
+            pending.set(uploadId, new Uint8Array(size));
+
+            return { uploadId };
+        });
+        machine.answer('fs.writePiece', ({ uploadId, offset, data }) => {
+            pending.get(uploadId)!.set(
+                Uint8Array.from(atob(data), (char) => char.charCodeAt(0)),
+                offset
+            );
+
+            return {};
+        });
+        machine.answer('fs.writeCommit', ({ uploadId }) => {
+            const bytes = pending.get(uploadId)!;
+
+            written.push(bytes);
+
+            return { size: bytes.byteLength, mtime: 1 };
+        });
+
+        return written;
+    }
+
+    test('reads a file in pieces held to the version of the first, inside the project folder', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads exports' });
+
+        servesFile(machine, FILE);
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        const read = await api.files.readBytes('export/report.pdf');
+
+        expect(read.ok).toBe(true);
+        expect(read.ok ? read.value : null).toEqual(FILE);
+        expect(machine.requests('fs.readBytes').map(({ path, within, offset, version }) => ({ path, within, offset, version }))).toEqual([
+            { path: '/work/a/export/report.pdf', within: '/work/a', offset: 0, version: undefined },
+            { path: '/work/a/export/report.pdf', within: '/work/a', offset: BYTES_CHUNK_MAX, version: 'v1' }
+        ]);
+    });
+
+    test('answers conflict for a file that changed between two pieces, and limit for one past what a read holds', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads exports' });
+
+        servesFile(machine, FILE, 1);
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.readBytes('moving.pdf')).toMatchObject({ ok: false, error: { code: 'conflict' } });
+
+        machine.answer('fs.readBytes', () => {
+            throw new TransportError('too-large', 'Too large');
+        });
+
+        expect(await api.files.readBytes('huge.pdf')).toMatchObject({ ok: false, error: { code: 'limit' } });
+    });
+
+    test('writes bytes in pieces as a new file, and replaces only when asked', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.write': 'Writes exports' });
+        const written = takesUploads(machine);
+        const bytes = FILE.slice();
+
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        const first = api.files.writeBytes('export/report.pdf', bytes);
+
+        // What the extension does with its array once it handed it over is not what lands.
+        bytes.fill(0);
+
+        expect(await first).toEqual({ ok: true, value: undefined });
+        expect(await api.files.writeBytes('export/report.pdf', new Uint8Array(), { replace: true })).toEqual({ ok: true, value: undefined });
+        expect(written).toEqual([FILE, new Uint8Array()]);
+        expect(machine.requests('fs.writeBytesStart')).toEqual([
+            { path: '/work/a/export/report.pdf', within: '/work/a', size: FILE.byteLength },
+            { path: '/work/a/export/report.pdf', within: '/work/a', size: 0, replace: true }
+        ]);
+    });
+
+    test('writes a batch two at a time, so no upload of the window pushes out another on the machine', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.write': 'Writes exports' });
+        const written: number[] = [];
+        let uploads = 0;
+        let open = 0;
+        let most = 0;
+
+        machine.answer('fs.writeBytesStart', async () => {
+            open += 1;
+            most = Math.max(most, open);
+            // Every write that may start does so before any commits, as when the machine is slow to answer.
+            await Promise.resolve();
+            await Promise.resolve();
+
+            return { uploadId: `upload-${++uploads}` };
+        });
+        machine.answer('fs.writePiece', () => ({}));
+        machine.answer('fs.writeCommit', () => {
+            open -= 1;
+            written.push(open);
+
+            return { size: 1, mtime: 1 };
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        const results = await Promise.all(Array.from({ length: 6 }, (_, i) => api.files.writeBytes(`export/page-${i}.pdf`, Uint8Array.from([i]))));
+
+        expect(results.every((result) => result.ok)).toBe(true);
+        expect(written).toHaveLength(6);
+        expect(most).toBe(2);
+    });
+
+    test('answers limit past 32 MiB before it asks the machine, exists for a file that is there, and throws on what is no bytes', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.write': 'Writes exports' });
+
+        machine.answer('fs.writeBytesStart', () => {
+            throw new TransportError('exists', 'Already there');
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.writeBytes('big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).toMatchObject({ ok: false, error: { code: 'limit' } });
+        expect(machine.requests('fs.writeBytesStart')).toEqual([]);
+        expect(await api.files.writeBytes('taken.bin', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'exists' } });
+        expect(() => api.files.writeBytes('text.bin', 'text' as never)).toThrow(TypeError);
+        expect(await api.files.writeBytes('../out.bin', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+    });
+
+    test('asks a machine from before the byte requests nothing, and answers unavailable', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads', 'files.write': 'Writes' });
+
+        disconnect = connectFakeMachine(machine);
+        machine.answersOnly(['extension.call', 'fs.read', 'fs.list', 'fs.write', 'fs.create', 'fs.writePiece', 'fs.writeCommit', 'fs.writeAbort']);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.readBytes('a.pdf')).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await api.files.writeBytes('a.pdf', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(machine.sent.filter((request) => request.type.startsWith('fs.'))).toEqual([]);
+    });
+
+    test('needs files.read to read bytes and files.write to write them', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({});
+
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.readBytes('a.pdf')).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+        expect(await api.files.writeBytes('a.pdf', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
+        expect(machine.sent.filter((request) => request.type.startsWith('fs.') || request.type.startsWith('bytes.'))).toEqual([]);
+    });
+
+    test('ends an upload on the machine it began on once the window moves, and commits nothing', async () => {
+        const first = new FakeMachine();
+        const second = new FakeMachine();
+        const { api } = loaded({ 'files.write': 'Writes exports' });
+        let letStart = (): void => undefined;
+
+        first.answer('fs.writeBytesStart', () => new Promise((resolve) => (letStart = () => resolve({ uploadId: 'upload-1' }))));
+        disconnect = twoMachines(first, second);
+        useProject.setState({ current: PROJECT });
+
+        const written = api.files.writeBytes('export/report.pdf', FILE);
+
+        await until(() => first.requests('fs.writeBytesStart').length === 1);
+        useEndpoints.getState().setActive(SECOND.id);
+        letStart();
+
+        expect(await written).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        await until(() => first.requests('fs.writeAbort').length === 1);
+        expect(first.requests('fs.writeAbort')).toEqual([{ uploadId: 'upload-1' }]);
+        expect(first.requests('fs.writeCommit')).toEqual([]);
+        expect(second.sent.filter((request) => request.type.startsWith('fs.'))).toEqual([]);
+    });
+
+    test('reads nothing more once the extension goes during a read', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads exports' });
+        let answer = (): void => undefined;
+
+        machine.answer(
+            'fs.readBytes',
+            ({ offset, length }) =>
+                new Promise((resolve) => {
+                    answer = () =>
+                        resolve({
+                            mime: 'application/pdf',
+                            size: FILE.byteLength,
+                            version: 'v1',
+                            offset,
+                            data: base64Of(FILE.subarray(offset, offset + length))
+                        });
+                })
+        );
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        const read = api.files.readBytes('report.pdf');
+
+        await until(() => machine.requests('fs.readBytes').length === 1);
+        forgetExtension('acme.probe');
+        answer();
+
+        expect(await read).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(machine.requests('fs.readBytes')).toHaveLength(1);
+    });
+});
+
+describe('a render to PDF', () => {
+    const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
+    const encoder = new TextEncoder();
+    let stage: Mounted | null = null;
+
+    afterEach(async () => {
+        await stage?.unmount();
+        stage = null;
+        useTextDrafts.setState({ rows: {} });
+        provideRender(exportDocument);
+    });
+
+    /* A machine that serves these files of the project whole, and a window with the stage out of view, as a workspace has it. */
+    async function projectWith(files: Record<string, string | Uint8Array>): Promise<FakeMachine> {
+        const machine = new FakeMachine();
+
+        machine.answer('fs.readBytes', ({ path, offset, length }) => {
+            const served = files[path];
+
+            if (served === undefined) {
+                throw new TransportError('not-found', `${path} is not there`);
+            }
+
+            const bytes = typeof served === 'string' ? encoder.encode(served) : served;
+            const mime = typeof served === 'string' ? 'text/markdown' : 'image/png';
+
+            return { mime, size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset, offset + length)) };
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        stage = mount();
+        await stage.render(createElement(RenderStage));
+        provideRender((request) => exportDocument({ ...request, clock: new TurnClock() }));
+
+        return machine;
+    }
+
+    /* The shell's print, which keeps each document it was handed and answers `answer`. */
+    function printer(answer: RenderDocumentResult = { ok: true, bytes: PDF }): RenderDocumentRequest[] {
+        const printed: RenderDocumentRequest[] = [];
+
+        installDesktop({
+            renderDocument: async (request) => {
+                printed.push(request);
+
+                return answer;
+            }
+        });
+
+        return printed;
+    }
+
+    const settled = outsideAct;
+
+    test('prints a saved markdown file within the project on the page asked for, titled by its name', async () => {
+        const machine = await projectWith({ '/work/a/notes/plan.md': '---\ntitle: Quarterly notes\n---\n# Plan\n\nAll quiet.\n' });
+        const printed = printer();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        expect(await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'pdf', theme: 'dark', page: { orientation: 'landscape' } }))).toEqual({
+            ok: true,
+            value: PDF
+        });
+        expect(printed.map((request) => (request.format === 'pdf' ? { format: request.format, page: request.page } : request))).toEqual([
+            { format: 'pdf', page: { size: 'A4', landscape: true, margins: 'default' } }
+        ]);
+        expect(printed[0]?.html).toContain('<title>plan.md</title>');
+        expect(printed[0]?.html).toContain('data-theme="dark"');
+        expect(printed[0]?.html).toContain('Quarterly notes');
+        expect(printed[0]?.html).toContain('All quiet.');
+        expect(machine.requests('fs.readBytes').map(({ path, within }) => ({ path, within }))).toEqual([{ path: '/work/a/notes/plan.md', within: '/work/a' }]);
+        expect(document.querySelectorAll('[data-render-stage]')).toHaveLength(0);
+    });
+
+    test('renders a component of its own with FileDocument in ThemeScope, waiting on the file, in the side of the scope', async () => {
+        const machine = await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        const printed = printer();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        function Report() {
+            return createElement(
+                ThemeScope,
+                { theme: 'dark' },
+                createElement('h1', null, 'Weekly'),
+                createElement(api.FileDocument, { path: 'notes/plan.md' })
+            );
+        }
+
+        expect(await settled(() => api.host.render({ component: async () => ({ default: Report }) }, { format: 'pdf', theme: 'light' }))).toEqual({
+            ok: true,
+            value: PDF
+        });
+        expect(printed).toHaveLength(1);
+        expect(printed[0]?.html).toContain('Weekly');
+        expect(printed[0]?.html).toContain('All quiet.');
+        expect(printed[0]?.html).toMatch(/data-theme="dark"[^>]*>(?:(?!data-theme)[\s\S])*All quiet\./);
+        expect(machine.requests('fs.readBytes').map((request) => request.within)).toEqual(['/work/a']);
+    });
+
+    test('answers permission-denied for a FileDocument without files.read, and outside-project for a file outside the project', async () => {
+        await projectWith({});
+
+        const printed = printer();
+        const denied = loaded();
+        const Bare = () => createElement(denied.api.FileDocument, { path: 'notes/plan.md' });
+
+        expect(await settled(() => denied.api.host.render({ component: async () => ({ default: Bare }) }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'permission-denied', message: 'Probe did not ask for the permission files.read in its manifest' }
+        });
+
+        forgetExtension('acme.probe');
+
+        const reading = loaded({ 'files.read': 'Reads notes' });
+        const Outside = () => createElement(reading.api.FileDocument, { path: '../elsewhere.md' });
+
+        expect(await settled(() => reading.api.host.render({ component: async () => ({ default: Outside }) }, { format: 'pdf' }))).toMatchObject({
+            ok: false,
+            error: { code: 'outside-project' }
+        });
+        expect(printed).toEqual([]);
+    });
+
+    test('draws a file in a surface with its own reader, and throws there without files.read', async () => {
+        const machine = await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'notes/plan.md' }));
+        await until(() => mounted?.host.textContent?.includes('All quiet.') === true);
+        expect(machine.requests('fs.readBytes').map((request) => request.within)).toEqual(['/work/a']);
+        await mounted.unmount();
+
+        forgetExtension('acme.probe');
+
+        const denied = loaded();
+        const caught: string[] = [];
+
+        mounted = mount();
+        await mounted.render(createElement(Caught, { caught }, createElement(denied.api.FileDocument, { path: 'notes/plan.md' })));
+        await until(() => caught.length > 0);
+        expect(caught).toEqual(['Probe did not ask for the permission files.read in its manifest']);
+    });
+
+    test('draws the pictures of a file in a surface from inside the project alone, and a placeholder for the rest', async () => {
+        const machine = await projectWith({
+            '/work/a/notes/plan.md': '# Plan\n\n![shown](./pic.png)\n\n![far](/elders/x.png)\n\n![up](../pic.png)\n\n![web](https://example.com/x.png)\n',
+            '/work/a/notes/pic.png': new Uint8Array([137, 80, 78, 71])
+        });
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'notes/plan.md' }));
+        await until(() => mounted?.host.querySelector('img[alt="shown"][src^="blob:"]') !== null);
+        await until(() => mounted?.host.textContent?.includes('Image not included: web') === true);
+
+        expect(mounted.host.textContent).toContain('Image not included: far');
+        expect(mounted.host.textContent).toContain('Image not included: up');
+        expect(machine.requests('fs.readBytes').map(({ path, within }) => [path, within])).toEqual([
+            ['/work/a/notes/plan.md', '/work/a'],
+            ['/work/a/notes/pic.png', '/work/a']
+        ]);
+        expect(JSON.stringify(machine.sent)).not.toContain('elders');
+        expect(JSON.stringify(machine.sent)).not.toContain('../pic.png');
+    });
+
+    test('answers the theme of the scope it stands in, and of the window without one', async () => {
+        const { api } = loaded({});
+        const Side = () => createElement('i', null, api.useTheme().side);
+        const other = useTheme.getState().resolved === 'dark' ? 'light' : 'dark';
+
+        mounted = mount();
+        await mounted.render(createElement('div', null, createElement(Side), createElement(ThemeScope, { theme: other }, createElement(Side))));
+
+        expect([...mounted.host.querySelectorAll('i')].map((side) => side.textContent)).toEqual([useTheme.getState().resolved, other]);
+    });
+
+    test('draws the picture of a file that lies in the project folder itself', async () => {
+        await projectWith({ '/work/a/readme.md': '![shown](img/pic.png)\n', '/work/a/img/pic.png': new Uint8Array([137, 80, 78, 71]) });
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        mounted = mount();
+        await mounted.render(createElement(api.FileDocument, { path: 'readme.md' }));
+        await until(() => mounted?.host.querySelector('img[alt="shown"][src^="blob:"]') !== null);
+    });
+
+    test('in a browser, without the desktop app, makes an HTML document and answers unavailable for a PDF, a PNG and a print', async () => {
+        await projectWith({ '/work/a/notes/plan.md': '# Plan\n\nAll quiet.\n' });
+        removeDesktop();
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+        const html = await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'html' }));
+
+        expect(html.ok ? new TextDecoder().decode(html.value) : html.error.message).toContain('All quiet.');
+        expect(await api.host.render({ file: 'notes/plan.md' }, { format: 'pdf' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Rendering to PDF needs the desktop app' }
+        });
+        expect(await api.host.render({ file: 'notes/plan.md' }, { format: 'png' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Rendering to PNG needs the desktop app' }
+        });
+        expect(await api.host.print({ file: 'notes/plan.md' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Printing needs the desktop app' }
+        });
+    });
+
+    test('tells the person a file with changes not saved yet is printed as it is saved', async () => {
+        await projectWith({ '/work/a/plan.md': '# Plan\n' });
+        printer();
+        useTextDrafts.setState({
+            rows: {
+                [endpointKey(LOCAL_ENDPOINT_ID, '/work/a/plan.md')]: { disk: '# Plan\n', mtime: 1, text: '# Plan, changed\n', saving: false, problem: null }
+            }
+        });
+
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        expect(await settled(() => api.host.render({ file: 'plan.md' }, { format: 'pdf' }))).toMatchObject({ ok: true });
+        expect(useToasts.getState().toasts.map((toast) => toast.title)).toContain('Probe exports the saved version of plan.md, without your unsaved changes');
+    });
+
+    test('fails with outside-project for a picture outside the project, and prints nothing', async () => {
+        await projectWith({ '/work/a/notes.md': '# Notes\n\n![Secret](../other/secret.png)\n' });
+
+        const printed = printer();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        expect(await settled(() => api.host.render({ file: 'notes.md' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'outside-project', message: '/work/a/../other/secret.png is outside the project folder' }
+        });
+        expect(printed).toEqual([]);
+    });
+
+    test('fails a component that throws, and passes on why the shell did not print', async () => {
+        await projectWith({});
+
+        const { api } = loaded();
+
+        printer({ ok: false, code: 'limit', message: 'The document is larger than 32 MiB' });
+
+        function Throws(): never {
+            throw new Error('No data');
+        }
+
+        expect(await settled(() => api.host.render({ component: async () => ({ default: Throws }) }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'failed', message: 'No data' }
+        });
+        expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The document is larger than 32 MiB' }
+        });
+    });
+
+    /* The shell's print dialog, which keeps each document it was handed and answers as the person does. */
+    function dialog(answer: PrintDocumentResult = { ok: true }): PrintDocumentRequest[] {
+        const printed: PrintDocumentRequest[] = [];
+
+        installDesktop({
+            printDocument: async (request) => {
+                printed.push(request);
+
+                return answer;
+            }
+        });
+
+        return printed;
+    }
+
+    test('makes the HTML document of a markdown file in a browser, carrying all it shows and naming no address of its own', async () => {
+        const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/HwADAgH/kXq5dwAAAABJRU5ErkJggg=='), (char) =>
+            char.charCodeAt(0)
+        );
+        const machine = await projectWith({
+            '/work/a/notes/plan.md':
+                '---\ntitle: Quarterly notes\n---\n# Plan\n\n![Chart](img/chart.png)\n\nAll quiet, see [the report](https://example.com/report).\n',
+            '/work/a/notes/img/chart.png': png
+        });
+
+        removeDesktop();
+
+        const restore = fetchableBlobs();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+        const made = await settled(() => api.host.render({ file: 'notes/plan.md' }, { format: 'html', theme: 'dark', page: { size: 'Letter' } })).finally(
+            restore
+        );
+
+        expect(made).toMatchObject({ ok: true });
+
+        const html = new TextDecoder().decode(made.ok ? made.value : new Uint8Array());
+
+        expect(html).toStartWith('<!doctype html>');
+        expect(html).toContain('<title>plan.md</title>');
+        expect(html).toContain('data-theme="dark"');
+        expect(html).toContain('Quarterly notes');
+        expect(html).toContain(
+            `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;`
+        );
+        expect(html).toContain('src="data:image/png;base64,');
+        expect(html).toContain('href="https://example.com/report"');
+        expect(loadsOf(html)).toEqual([]);
+
+        for (const address of [location.origin, 'blob:', '/work/a', 'localhost', 'app://']) {
+            expect(html).not.toContain(address);
+        }
+
+        expect(machine.requests('fs.readBytes').map(({ path, within }) => ({ path, within }))).toEqual([
+            { path: '/work/a/notes/plan.md', within: '/work/a' },
+            { path: '/work/a/notes/img/chart.png', within: '/work/a' }
+        ]);
+        expect(document.querySelectorAll('[data-render-stage]')).toHaveLength(0);
+    });
+
+    test('prints through the system dialog once, and answers refused for a dialog the person closed', async () => {
+        await projectWith({});
+
+        const { api } = loaded();
+        const printed = dialog();
+
+        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }, { theme: 'dark', page: { size: 'Letter', orientation: 'landscape' } }))).toEqual(
+            {
+                ok: true,
+                value: undefined
+            }
+        );
+        expect(printed).toHaveLength(1);
+        expect(printed[0]?.page).toEqual({ size: 'Letter', landscape: true, margins: 'default' });
+        expect(printed[0]?.html).toStartWith('<!doctype html>');
+        expect(printed[0]?.html).toContain('data-theme="dark"');
+        expect(printed[0]?.html).toContain('Report');
+
+        const canceled = dialog({ ok: false, code: 'refused', message: 'the print was canceled' });
+
+        act(() => useTheme.setState({ resolved: 'dark' }));
+        expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({
+            ok: false,
+            error: { code: 'refused', message: 'the print was canceled' }
+        });
+        expect(canceled).toHaveLength(1);
+        // Light on paper, also from a dark window.
+        expect(canceled[0]?.html).toContain('data-theme="light"');
+        expect(printed).toHaveLength(1);
+    });
+
+    test('prints nothing without the dialog, as in a browser or a desktop app from before it, and asks files.read for a file first', async () => {
+        await projectWith({ '/work/a/plan.md': '# Plan\n' });
+
+        const printed = printer();
+        const { api } = loaded();
+
+        expect(await api.host.print({ html: '<p>Hi</p>' })).toEqual({ ok: false, error: { code: 'unavailable', message: 'Printing needs the desktop app' } });
+        expect(await api.host.print({ file: 'plan.md' })).toEqual({
+            ok: false,
+            error: { code: 'permission-denied', message: 'Probe did not ask for the permission files.read in its manifest' }
+        });
+        expect(printed).toEqual([]);
+        expect(() => api.host.print({ html: '<p>Hi</p>' }, { page: { size: 'A5' } } as never)).toThrow(TypeError);
+    });
+
+    test('answers limit for a PDF past 32 MiB, as the test host does', async () => {
+        await projectWith({});
+        printer({ ok: true, bytes: new Uint8Array(32 * 1024 * 1024 + 1) });
+
+        const { api } = loaded();
+
+        expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The document is larger than 32 MiB' }
+        });
+    });
+
+    test('answers unavailable on a desktop app from before it printed, and for an extension that went', async () => {
+        await projectWith({});
+
+        const { api } = loaded();
+
+        installDesktop({});
+
+        expect(await api.host.render({ html: '<p>Hi</p>' }, { format: 'pdf' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Rendering to PDF needs the desktop app' }
+        });
+
+        const printed = printer();
+
+        forgetExtension('acme.probe');
+
+        expect(await api.host.render({ html: '<p>Hi</p>' }, { format: 'pdf' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'Probe was turned off or replaced' }
+        });
+        expect(printed).toEqual([]);
+    });
+});
+
+describe('copying to the clipboard', () => {
+    let clipboard: ReturnType<typeof fakeClipboard> | null = null;
+
+    afterEach(() => {
+        clipboard?.restore();
+        clipboard = null;
+    });
+
+    test('copies text as it always did: no answer, and no rich write', async () => {
+        clipboard = fakeClipboard();
+        const { api } = loaded();
+
+        expect(api.host.copy('Hello')).toBeUndefined();
+        await Promise.resolve();
+
+        expect(clipboard.texts).toEqual(['Hello']);
+        expect(clipboard.writes).toEqual([]);
+    });
+
+    test('puts text, cleaned html and a png on the clipboard in one write of one entry', async () => {
+        clipboard = fakeClipboard({ supports: () => true });
+        const { api } = loaded();
+        const png = pngOf(2, 1);
+
+        const answer = api.host.copy({
+            text: 'Report',
+            html: '<h1 onclick="steal()">Report</h1><script>steal()</script><img src="https://tracker.example/p.gif">',
+            png
+        });
+
+        // What the extension changes in its array after the call is not what is pasted.
+        png[30] = 0xff;
+
+        expect(await answer).toEqual({ ok: true, value: undefined });
+        expect(clipboard.writes).toHaveLength(1);
+        expect(clipboard.writes[0]).toHaveLength(1);
+
+        const entry = clipboard.writes[0][0];
+
+        expect(Object.keys(entry).sort()).toEqual(['image/png', 'text/html', 'text/plain']);
+        expect(await entry['text/plain'].text()).toBe('Report');
+        expect(await entry['text/html'].text()).toBe('<h1>Report</h1><img>');
+        expect(entry['image/png'].type).toBe('image/png');
+        expect([...new Uint8Array(await entry['image/png'].arrayBuffer())]).toEqual([...pngOf(2, 1)]);
+        expect(clipboard.texts).toEqual([]);
+    });
+
+    test('takes the text of the cleaned html along where the extension gave none', async () => {
+        clipboard = fakeClipboard();
+        const { api } = loaded();
+
+        expect(await api.host.copy({ html: '<style>p { color: red; }</style><p>Total <b>42</b></p><script>leak()</script>' })).toMatchObject({
+            ok: true
+        });
+
+        const entry = clipboard.writes[0][0];
+
+        expect(await entry['text/plain'].text()).toBe('Total 42');
+        expect(await entry['text/html'].text()).not.toContain('script');
+    });
+
+    test('answers refused when the browser or the system will not let it write', async () => {
+        clipboard = fakeClipboard({ refuse: new DOMException('Document is not focused.', 'NotAllowedError') });
+        const { api } = loaded();
+
+        expect(await api.host.copy({ text: 'Hi', png: pngOf(1, 1) })).toEqual({
+            ok: false,
+            error: { code: 'refused', message: 'The clipboard refused the copy: Document is not focused.' }
+        });
+    });
+
+    test('answers unavailable where the window cannot hold a format, and writes nothing then', async () => {
+        clipboard = fakeClipboard({ supports: (type) => type !== 'image/png' });
+        const { api } = loaded();
+
+        expect(await api.host.copy({ text: 'Hi', png: pngOf(1, 1) })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'This window cannot copy png' }
+        });
+        expect(clipboard.writes).toEqual([]);
+    });
+
+    test('answers unavailable without ClipboardItem or a clipboard, and for a format this Ruimte does not know', async () => {
+        const { api } = loaded();
+
+        clipboard = fakeClipboard({ noItem: true });
+        expect(await api.host.copy({ text: 'Hi', html: '<b>Hi</b>' })).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'This window cannot copy text, html' }
+        });
+        clipboard.restore();
+
+        clipboard = fakeClipboard();
+        expect(await api.host.copy({ text: 'Hi', svg: '<svg/>' } as ClipboardContent)).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'This Ruimte cannot copy svg' }
+        });
+        expect(clipboard.writes).toEqual([]);
+        clipboard.restore();
+
+        clipboard = fakeClipboard({ refuse: new DOMException('Type image/png not supported on write.', 'NotSupportedError') });
+        expect(await api.host.copy({ png: pngOf(1, 1) })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    });
+
+    test('answers limit for a picture past 32 megapixels before anything is decoded or written', async () => {
+        clipboard = fakeClipboard();
+        const { api } = loaded();
+
+        expect(await api.host.copy({ png: pngOf(8000, 4001) })).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The png to copy is 8000 by 4001, more than 32000000 pixels' }
+        });
+        expect(clipboard.writes).toEqual([]);
+    });
+
+    test('throws for content of the wrong shape, and for bytes that are no PNG', () => {
+        clipboard = fakeClipboard();
+        const { api } = loaded();
+
+        expect(() => api.host.copy({})).toThrow(TypeError);
+        expect(() => api.host.copy({ text: 42 } as unknown as ClipboardContent)).toThrow(TypeError);
+        expect(() => api.host.copy({ png: new Uint8Array([1, 2, 3]) })).toThrow(TypeError);
+        expect(clipboard.writes).toEqual([]);
+    });
+
+    test('writes nothing once its extension was turned off', async () => {
+        clipboard = fakeClipboard();
+        const { api } = loaded();
+
+        forgetExtension('acme.probe');
+
+        expect(await api.host.copy({ text: 'Late' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        api.host.copy('Late');
+        expect(clipboard.writes).toEqual([]);
+        expect(clipboard.texts).toEqual([]);
     });
 });

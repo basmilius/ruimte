@@ -118,11 +118,37 @@ enum ChatWorkflowLayout {
     /// anything. A saved workflow called by name has no script here.
     static func description(_ input: JSONValue) -> String? {
         guard let script = input["script"]?.stringValue, let meta = metaLiteral(script),
-            let match = meta.firstMatch(of: #/\bdescription\s*:\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1/#)
+            let match = meta.firstMatch(
+                of: #/\bdescription\s*:\s*(['"`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/#.matchingSemantics(.unicodeScalar))
         else { return nil }
-        let found = String(match.2).replacing(#/\\(.)/#) { String($0.output.1) }
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let found = JSText.trimmed(unescaped(String(match.2)))
         return found.isEmpty ? nil : found
+    }
+
+    // A backslash at the end of a line joins it to the next one.
+    private static let escapedCharacters = [
+        "n": "\n", "r": "\r", "t": "\t", "b": "\u{8}", "f": "\u{C}", "v": "\u{B}", "0": "\0", "\n": "", "\r\n": "",
+    ]
+
+    /// The text a string literal stands for. It is put together in UTF-16, since a script may write an emoji as the
+    /// two halves of a surrogate pair.
+    private static func unescaped(_ text: String) -> String {
+        let escapes = text.matches(
+            of: #/\\(?:u\{0*((?:10|[0-9a-fA-F])?[0-9a-fA-F]{1,4})\}|u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2})|(\r\n|[\s\S]))/#
+                .matchingSemantics(.unicodeScalar))
+        var units: [UInt16] = []
+        var index = text.startIndex
+        for escape in escapes {
+            units += text[index..<escape.range.lowerBound].utf16
+            if let code = (escape.output.1 ?? escape.output.2 ?? escape.output.3).flatMap({ UInt32($0, radix: 16) }) {
+                units += Unicode.Scalar(code).map { Array(String($0).utf16) } ?? [UInt16(truncatingIfNeeded: code)]
+            } else if let character = escape.output.4.map(String.init) {
+                units += (escapedCharacters[character] ?? character).utf16
+            }
+            index = escape.range.upperBound
+        }
+        units += text[index...].utf16
+        return String(decoding: units, as: UTF16.self)
     }
 
     // The CLI's previews start with a markdown heading as often as not, which says nothing on one line.
@@ -133,18 +159,26 @@ enum ChatWorkflowLayout {
             .first { !$0.isEmpty }
     }
 
-    /// The literal from its opening brace to the one that closes it, skipping braces inside strings.
+    /// The literal from its opening brace to the one that closes it, skipping braces inside strings and without the
+    /// comments in it.
     private static func metaLiteral(_ script: String) -> String? {
         guard let start = script.firstMatch(of: #/export\s+const\s+meta\s*=\s*\{/#) else { return nil }
-        let characters = Array(script[script.index(before: start.range.upperBound)...])
+        let characters = Array(script[script.index(before: start.range.upperBound)...].unicodeScalars)
+        var literal = String.UnicodeScalarView()
         var depth = 0
-        var quote: Character?
+        var quote: Unicode.Scalar?
         var i = 0
         while i < characters.count {
             let character = characters[i]
+            if quote == nil, let end = commentEnd(characters, from: i) {
+                i = end
+                continue
+            }
+            literal.append(character)
             if let open = quote {
                 if character == "\\" {
                     i += 1
+                    if i < characters.count { literal.append(characters[i]) }
                 } else if character == open {
                     quote = nil
                 }
@@ -155,12 +189,26 @@ enum ChatWorkflowLayout {
             } else if character == "}" {
                 depth -= 1
                 if depth == 0 {
-                    return String(characters[...i])
+                    return String(literal)
                 }
             }
             i += 1
         }
         return nil
+    }
+
+    /// Where the comment that starts here ends; nil when none does, also for a block comment that never closes.
+    private static func commentEnd(_ characters: [Unicode.Scalar], from start: Int) -> Int? {
+        guard characters[start] == "/", start + 1 < characters.count else { return nil }
+        let body = start + 2
+        if characters[start + 1] == "/" {
+            let lineEnds: Set<Unicode.Scalar> = ["\n", "\r", "\u{2028}", "\u{2029}"]
+            return characters[body...].firstIndex(where: lineEnds.contains) ?? characters.count
+        }
+        guard characters[start + 1] == "*" else { return nil }
+        return characters.indices.dropFirst(body).first {
+            characters[$0] == "*" && $0 + 1 < characters.count && characters[$0 + 1] == "/"
+        }.map { $0 + 2 }
     }
 }
 
@@ -293,7 +341,8 @@ struct ChatWorkflowRow: View {
 
     static func stateWord(_ item: ChatToolItem) -> String {
         if item.state == .running { return String(localized: "Workflow running") }
-        return ChatToolPresentation.failed(item) ? String(localized: "Workflow failed") : String(localized: "Workflow done")
+        return ChatToolPresentation.failed(item)
+            ? String(localized: "Workflow failed") : String(localized: "Workflow done")
     }
 
     /// "3 agents · 1 working · 2 done": the total, then each state that has an agent, in the color of its state.

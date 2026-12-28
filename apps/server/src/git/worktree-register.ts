@@ -1,9 +1,9 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Serializer } from '@adecore/utils/async';
-import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { z } from 'zod';
+import { readRecords } from './record-file.ts';
 
 const RecordSchema = z.object({
     branch: z.string().min(1),
@@ -17,11 +17,6 @@ const RecordSchema = z.object({
 });
 
 export type WorktreeRecord = z.infer<typeof RecordSchema>;
-
-const FileSchema = z.object({
-    version: z.literal(1),
-    worktrees: z.record(z.string(), z.unknown())
-});
 
 const FILE_NAME = 'worktrees.json';
 
@@ -44,32 +39,7 @@ export class WorktreeRegister {
 
     /* Every record that still parses; one a newer or broken write left behind is skipped, not fatal. */
     async read(): Promise<Map<string, WorktreeRecord>> {
-        let raw: string;
-        try {
-            raw = await readFile(this.file, 'utf8');
-        } catch (e) {
-            if (isNotFound(e)) {
-                return new Map();
-            }
-            throw e;
-        }
-        const records = new Map<string, WorktreeRecord>();
-        let parsed: ReturnType<typeof FileSchema.safeParse>;
-        try {
-            parsed = FileSchema.safeParse(JSON.parse(raw));
-        } catch {
-            return records;
-        }
-        if (!parsed.success) {
-            return records;
-        }
-        for (const [path, entry] of Object.entries(parsed.data.worktrees)) {
-            const record = RecordSchema.safeParse(entry);
-            if (record.success) {
-                records.set(path, record.data);
-            }
-        }
-        return records;
+        return await readRecords(this.file, 'worktrees', RecordSchema);
     }
 
     async put(path: string, record: WorktreeRecord): Promise<void> {

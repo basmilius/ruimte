@@ -122,13 +122,10 @@ export class PrepareTerminal {
         check();
         const outcome = await ticket.session.shellPrompt.prepare({ revision: ticket.revision, cwd: ticket.place.cwd }, ticket.command, check);
         if (outcome === 'unconfirmed') {
-            throw new CodedError(
-                'terminal-prepare-unconfirmed',
-                'Preparation was not confirmed. The command may have been inserted. Check the terminal before preparing again.'
-            );
+            throw new CodedError('terminal-prepare-unconfirmed', 'The command may already be in the terminal. Check it before you try again.');
         }
         if (outcome === 'refused') {
-            throw new CodedError('terminal-editor-refused', 'The shell editor refused the command. Nothing was inserted. Open the preview again.');
+            throw new CodedError('terminal-editor-refused', 'The terminal did not take the command. Nothing was pasted. Open the preview again.');
         }
         return { sessionId: ticket.session.id };
     }
@@ -166,9 +163,6 @@ export class PrepareTerminal {
 }
 
 export async function shellSyntax(language: ShellLanguage, command: string): Promise<boolean> {
-    if (shellCommandLine(command) === null) {
-        return false;
-    }
     try {
         const args = language === 'bash' ? ['--noprofile', '--norc', '-n'] : language === 'zsh' ? ['-d', '-f', '-n'] : ['-n'];
         const child = Bun.spawn([`/bin/${language}`, ...args], {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { NODE_ACCENT_NAMES } from '@ruimte/contracts';
+import { contrastOf } from '@/state/accent-contrast';
 import { notePaperClass } from '../canvas-model/accents';
 
 const STYLES = await Bun.file(new URL('../styles.css', import.meta.url)).text();
@@ -21,19 +22,6 @@ const KEPT = {
     dark: { yellow: '#3b3416', green: '#173a25', blue: '#182f4b', pink: '#43212c', neutral: '#26262d' }
 } as const;
 
-function luminance(hex: string): number {
-    const [red, green, blue] = [1, 3, 5].map((start) => {
-        const channel = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
-        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
-}
-
-function contrast(first: string, second: string): number {
-    const [light, dark] = [luminance(first), luminance(second)].sort((x, y) => y - x);
-    return (light! + 0.05) / (dark! + 0.05);
-}
-
 /* The light block comes first in styles.css and the dark one after it. */
 function papers(side: 'light' | 'dark'): Record<string, string> {
     const found = [...STYLES.matchAll(/--paper-([a-z]+): (#[0-9a-f]{6});/g)].map(([, name, value]) => [name!, value!] as const);
@@ -51,10 +39,10 @@ describe('the paper of a note', () => {
 
         test(`keeps the words readable on every sheet on the ${side} side, the header no worse than on the old sheets`, () => {
             const sheets = papers(side);
-            const oldest = Math.min(...Object.values(KEPT[side]).map((sheet) => contrast(TEXT[side].muted, sheet)));
+            const oldest = Math.min(...Object.values(KEPT[side]).map((sheet) => contrastOf(TEXT[side].muted, sheet)));
             for (const sheet of Object.values(sheets)) {
-                expect(contrast(TEXT[side].text, sheet)).toBeGreaterThanOrEqual(4.5);
-                expect(contrast(TEXT[side].muted, sheet)).toBeGreaterThanOrEqual(oldest);
+                expect(contrastOf(TEXT[side].text, sheet)).toBeGreaterThanOrEqual(4.5);
+                expect(contrastOf(TEXT[side].muted, sheet)).toBeGreaterThanOrEqual(oldest);
             }
         });
     }

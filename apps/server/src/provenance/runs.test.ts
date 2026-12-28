@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { ProvenanceRun } from '@ruimte/contracts';
+import { ProvenanceRunSchema, type ProvenanceRun } from '@ruimte/contracts';
 import { hashLines } from './line-hash.ts';
-import { boundedBefore, dropCommitted, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type WriteSignature } from './runs.ts';
+import { boundedBefore, chatsOfRuns, dropCommitted, locatedHunks, mapRuns, uncoveredRanges, writtenHunks, type WriteSignature } from './runs.ts';
 
 function run(start: number, end: number, extra: Partial<ProvenanceRun> = {}): ProvenanceRun {
     return { id: `run-${start}`, chatId: 'chat-a', turnId: 'turn-1', at: 1, promptExcerpt: '', start, end, review: 'pending', via: 'tool', ...extra };
@@ -46,6 +46,30 @@ describe('mapRuns', () => {
     });
 });
 
+describe('chatsOfRuns', () => {
+    test('counts a run in two pieces once, names the turn that wrote last and puts the latest chat first', () => {
+        const chats = chatsOfRuns([
+            run(1, 2, { id: 'cut', at: 5 }),
+            run(4, 5, { id: 'cut', at: 5 }),
+            run(8, 9, { id: 'kept', at: 7, turnId: 'turn-2', turn: 2, review: 'kept' }),
+            run(12, 12, { chatId: 'chat-b', at: 9, provider: 'codex' })
+        ]);
+
+        expect(chats).toEqual([
+            { chatId: 'chat-b', turnId: 'turn-1', provider: 'codex', changes: 1, pending: 1, via: 'tool' },
+            { chatId: 'chat-a', turnId: 'turn-2', turn: 2, changes: 2, pending: 1, via: 'tool' }
+        ]);
+    });
+
+    test('is a guess only while no write of the chat was reported, and a change a person undid counts for nobody', () => {
+        const guess = run(1, 1, { via: 'checkpoint' });
+
+        expect(chatsOfRuns([guess])[0]?.via).toBe('checkpoint');
+        expect(chatsOfRuns([guess, run(3, 3)])[0]?.via).toBe('tool');
+        expect(chatsOfRuns([run(1, 1, { review: 'undone' })])).toEqual([]);
+    });
+});
+
 describe('dropCommitted', () => {
     test('lines the head holds unchanged are given up, the others stay', () => {
         const current = hashes('a b c d');
@@ -57,6 +81,11 @@ describe('dropCommitted', () => {
         const current = hashes('a b c d');
         const head = hashes('a b');
         expect(dropCommitted([run(1, 4)], current, head).map((entry) => [entry.start, entry.end])).toEqual([[3, 4]]);
+    });
+
+    test('a run the commit left alone reads the same as before, so its record is not written again', () => {
+        const stored = ProvenanceRunSchema.parse(run(3, 3, { before: ['c'] }));
+        expect(JSON.stringify(dropCommitted([stored], hashes('a b X d'), hashes('a b c d')))).toBe(JSON.stringify([stored]));
     });
 
     test('a file git does not hold keeps every run', () => {

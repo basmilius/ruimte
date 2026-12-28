@@ -4,8 +4,13 @@ import {
     allowAppPermission,
     allowGuestPermission,
     appSubframeNavigation,
+    browserUserAgent,
     hardenGuestPreferences,
     isSystemSettingsPane,
+    RENDER_PARTITION,
+    renderJobToken,
+    renderJobUrl,
+    renderRequestAllowed,
     type GuestWebPreferences
 } from './web-guards';
 
@@ -67,7 +72,8 @@ describe('appSubframeNavigation', () => {
 });
 
 describe('allowAppPermission', () => {
-    const main = (permission: string, mediaTypes: string[] = []) => allowAppPermission({ permission, appMainFrame: true, mediaTypes });
+    const main = (permission: string, mediaTypes: string[] = [], armedCapture = false) =>
+        allowAppPermission({ permission, appMainFrame: true, mediaTypes, armedCapture });
 
     test('the main frame of an app window gets what the page uses', () => {
         for (const permission of ['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']) {
@@ -87,7 +93,23 @@ describe('allowAppPermission', () => {
 
     test('a subframe or a page outside the app windows gets nothing', () => {
         for (const permission of ['notifications', 'clipboard-sanitized-write', 'fullscreen', 'media']) {
-            expect(allowAppPermission({ permission, appMainFrame: false, mediaTypes: ['audio'] })).toBe(false);
+            expect(allowAppPermission({ permission, appMainFrame: false, mediaTypes: ['audio'], armedCapture: true })).toBe(false);
+        }
+    });
+
+    test('a window that armed a capture gets display-capture, and only that', () => {
+        expect(main('display-capture', [], true)).toBe(true);
+        expect(main('display-capture', ['video'], true)).toBe(true);
+        expect(allowAppPermission({ permission: 'display-capture', appMainFrame: false, mediaTypes: [], armedCapture: true })).toBe(false);
+    });
+
+    test('an armed capture never opens the camera or anything else', () => {
+        expect(main('media', ['video'], true)).toBe(false);
+        expect(main('media', ['audio', 'video'], true)).toBe(false);
+        expect(main('media', [], true)).toBe(false);
+
+        for (const permission of ['geolocation', 'openExternal', 'hid', 'usb', 'serial', 'midi', 'pointerLock', 'fileSystem', 'unknown']) {
+            expect(main(permission, [], true)).toBe(false);
         }
     });
 });
@@ -117,6 +139,19 @@ describe('allowGuestPermission', () => {
     });
 });
 
+describe('browserUserAgent', () => {
+    const system = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)';
+    const plain = `${system} Chrome/156.0.8078.159 Safari/537.36`;
+
+    test.each(['Ruimte/0.36.0', 'Ruimte Dev/0.36.0', '@ruimte/desktop/0.36.0'])('drops the app %p and Electron, and nothing else', (name) => {
+        expect(browserUserAgent(`${system} ${name} Chrome/156.0.8078.159 Electron/45.8.2 Safari/537.36`)).toBe(plain);
+    });
+
+    test('leaves one without those tokens as it is', () => {
+        expect(browserUserAgent(plain)).toBe(plain);
+    });
+});
+
 describe('isSystemSettingsPane', () => {
     test('opens the Accessibility and Screen Recording panes', () => {
         expect(isSystemSettingsPane('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')).toBe(true);
@@ -139,6 +174,8 @@ describe('isSystemSettingsPane', () => {
 });
 
 describe('hardenGuestPreferences', () => {
+    const ownsNone = (): boolean => false;
+
     test('strips a preload and Node from a browser node or a preview', () => {
         for (const partition of ['persist:ruimte', 'preview']) {
             const preferences: GuestWebPreferences = {
@@ -149,7 +186,7 @@ describe('hardenGuestPreferences', () => {
                 contextIsolation: false,
                 sandbox: false
             };
-            expect(hardenGuestPreferences(preferences)).toBe(true);
+            expect(hardenGuestPreferences(preferences, ownsNone)).toBe(true);
             expect(preferences).toEqual({
                 partition,
                 nodeIntegration: false,
@@ -164,24 +201,24 @@ describe('hardenGuestPreferences', () => {
     test('a page never takes the window out of fullscreen itself', () => {
         for (const partition of ['persist:ruimte', 'preview']) {
             const asked: GuestWebPreferences = { partition, disableHtmlFullscreenWindowResize: false };
-            expect(hardenGuestPreferences(asked)).toBe(true);
+            expect(hardenGuestPreferences(asked, ownsNone)).toBe(true);
             expect(asked.disableHtmlFullscreenWindowResize).toBe(true);
 
             const missing: GuestWebPreferences = { partition };
-            expect(hardenGuestPreferences(missing)).toBe(true);
+            expect(hardenGuestPreferences(missing, ownsNone)).toBe(true);
             expect(missing.disableHtmlFullscreenWindowResize).toBe(true);
         }
 
         const refused: GuestWebPreferences = { partition: 'persist:other', disableHtmlFullscreenWindowResize: false };
-        expect(hardenGuestPreferences(refused)).toBe(false);
+        expect(hardenGuestPreferences(refused, ownsNone)).toBe(false);
         expect(refused).toEqual({ partition: 'persist:other', disableHtmlFullscreenWindowResize: false });
     });
 
     test("refuses any other session, the app window's own among them", () => {
-        expect(hardenGuestPreferences({})).toBe(false);
-        expect(hardenGuestPreferences({ partition: '' })).toBe(false);
-        expect(hardenGuestPreferences({ partition: 'persist:other' })).toBe(false);
-        expect(hardenGuestPreferences({ partition: 'ruimte' })).toBe(false);
+        expect(hardenGuestPreferences({}, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: '' }, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: 'persist:other' }, ownsNone)).toBe(false);
+        expect(hardenGuestPreferences({ partition: 'ruimte' }, ownsNone)).toBe(false);
     });
 
     test("takes a machine's partition only when the window made it, whatever the element named", () => {
@@ -189,6 +226,52 @@ describe('hardenGuestPreferences', () => {
 
         expect(hardenGuestPreferences({ partition: mine }, (partition) => partition === mine)).toBe(true);
         expect(hardenGuestPreferences({ partition: 'ruimte-machine-other' }, (partition) => partition === mine)).toBe(false);
-        expect(hardenGuestPreferences({ partition: mine })).toBe(false);
+    });
+});
+
+const JOB_TOKEN = '0123456789abcdef0123456789abcdef0123456789abcdef';
+
+describe('the render window', () => {
+    test('loads its job document on the app scheme and the data URLs inside it', () => {
+        expect(renderRequestAllowed(renderJobUrl(JOB_TOKEN))).toBe(true);
+        expect(renderRequestAllowed(`app://${JOB_TOKEN}.render/__render/`)).toBe(true);
+        expect(renderJobToken(renderJobUrl(JOB_TOKEN))).toBe(JOB_TOKEN);
+        expect(renderRequestAllowed('data:image/png;base64,iVBORw0KGgo=')).toBe(true);
+        expect(renderRequestAllowed('DATA:font/woff2;base64,d09GMg==')).toBe(true);
+    });
+
+    test('loads nothing of the client, another host, the network or the file system', () => {
+        for (const url of [
+            'app://ruimte/',
+            'app://ruimte/assets/app.js',
+            'app://ruimte/__visual/',
+            'app://ruimte/__extensions/x/index.js',
+            `app://ruimte/__render/${JOB_TOKEN}`,
+            `app://${JOB_TOKEN}.elsewhere/__render/`,
+            `app://${JOB_TOKEN}.render/__render/x`,
+            `app://${JOB_TOKEN}.render/__render/?q=1`,
+            `app://${JOB_TOKEN.toUpperCase()}x.render/__render/`,
+            `http://${JOB_TOKEN}.render/__render/`,
+            'http://127.0.0.1:4211/fs/file?path=/etc/hosts',
+            'https://example.com/image.png',
+            'file:///etc/hosts',
+            'blob:app://ruimte/0b4c',
+            'javascript:alert(1)',
+            'not a url'
+        ]) {
+            expect(renderRequestAllowed(url)).toBe(false);
+        }
+    });
+
+    test('gives every job a host of its own, so a zoom Chromium keeps per host never reaches the next job', () => {
+        const other = 'fedcba9876543210fedcba9876543210fedcba9876543210';
+        expect(new URL(renderJobUrl(JOB_TOKEN)).host).not.toBe(new URL(renderJobUrl(other)).host);
+        expect(renderJobToken(renderJobUrl(other))).toBe(other);
+    });
+
+    test('has an in-memory partition of its own that no webview may name', () => {
+        expect(RENDER_PARTITION.startsWith('persist:')).toBe(false);
+        expect(RENDER_PARTITION.startsWith('ruimte-machine-')).toBe(false);
+        expect(hardenGuestPreferences({ partition: RENDER_PARTITION }, () => true)).toBe(false);
     });
 });

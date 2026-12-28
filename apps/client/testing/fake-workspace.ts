@@ -1,23 +1,15 @@
-import type { ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
+import type { ProjectDocument, ProjectLocal, ProjectSummary, ProjectView } from '@ruimte/contracts';
 import { dropClientLocal } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
+import { textDrafts } from '@/state/text-drafts';
 import { dropMachine, enterWorkspace, showStart } from '@/workspace/connections';
 import { connectFakeMachine, type FakeMachine } from './fake-machine';
+import { projectSummary } from './project-fixtures';
 import { closedAfterTest } from './test-scope';
 
-const FAKE_PROJECT: ProjectSummary = {
-    projectId: 'project-atlas',
-    name: 'Atlas',
-    color: '#000',
-    folder: '/work/atlas',
-    lastOpenedAt: 0,
-    closedAt: null,
-    available: true,
-    icon: { kind: 'initial', value: 'A' },
-    nameSource: 'chosen'
-};
+const FAKE_PROJECT = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 
 // The web client has no machine of its own to open a project on, so the project is on a machine of the list.
 const ENDPOINT: Endpoint = {
@@ -26,7 +18,7 @@ const ENDPOINT: Endpoint = {
     httpBaseUrl: 'http://127.0.0.1:1',
     wsBaseUrl: 'ws://127.0.0.1:1',
     reachability: 'lan',
-    daemonId: null,
+    daemonId: 'fake-machine',
     daemonPublicKey: null
 };
 
@@ -58,7 +50,7 @@ export async function openFakeWorkspace(
     }
     const disconnect = connectFakeMachine(machine, endpointId);
     // Files share a page, and closing an earlier fixture stores its view there, which would win over `local`.
-    dropClientLocal(localStorage, endpointId, FAKE_PROJECT.projectId);
+    dropClientLocal(localStorage, endpointId, project.projectId);
     // Closed after the test if the test did not, so a test that failed before it got the fixture leaves no window open.
     const close = closedAfterTest(() => {
         showStart();
@@ -67,10 +59,26 @@ export async function openFakeWorkspace(
         useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
         useProjectList.getState().forgetProjects(endpointId);
         forgetCachedList(endpointId);
+        textDrafts.forget(endpointId);
         if (endpointId === ENDPOINT.id) {
             useEndpoints.getState().remove(ENDPOINT.id);
         }
     });
     await enterWorkspace(endpointId, { projectId: FAKE_PROJECT.projectId });
     return { close };
+}
+
+/* The Chats project in the window with one chat in it, on a machine that also opens `project` with that chat moved into it. */
+export async function openChatsWorkspace(machine: FakeMachine, chat: ProjectView, project: ProjectSummary): Promise<FakeWorkspace> {
+    const chats: ProjectSummary = { ...FAKE_PROJECT, projectId: 'project-chats', name: 'Chats', scratch: true };
+    const workspace = await openFakeWorkspace(machine, { views: [chat] }, { activeViewId: chat.id, views: {} }, chats);
+
+    machine.answer('project.open', ({ projectId }) => {
+        const summary = projectId === project.projectId ? project : chats;
+        const document: ProjectDocument = { version: 3, rev: 1, name: summary.name, color: summary.color, views: [chat], shared: [] };
+
+        return { summary, document, local: { activeViewId: summary === chats ? chat.id : null, views: {} } };
+    });
+
+    return workspace;
 }

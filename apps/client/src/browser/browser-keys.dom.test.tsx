@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
 import type { ProjectCanvasView } from '@ruimte/contracts';
 import { act } from 'react';
 import { browserRegistry } from '@/clients/browser/registry';
 import { focusedCanvas } from '@/state/canvas';
-import { mount, until, type Mounted } from '../../testing/dom';
+import { MOD, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -17,7 +16,6 @@ const VIEW: ProjectCanvasView = {
     edges: [],
     layouts: []
 };
-const MOD = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
 
 let workspace: FakeWorkspace;
 let page: Mounted;

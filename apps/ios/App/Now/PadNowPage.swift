@@ -8,33 +8,18 @@ struct PadNowPage: View {
     let now: NowModel
     let scheduled: ScheduledModel
     let open: (ProjectViewTarget) -> Void
+    let openRoutine: (ScheduledRoute) -> Void
     let openProject: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
 
     @State private var width: CGFloat = 0
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let board = now.board
-            if runtime.machines.isEmpty {
-                PageList {
-                    NoMachinesView(
-                        description: Text("Connect a machine to see what your agents are doing."), add: addMachine)
-                }
-            } else if !now.loaded && board.isEmpty {
-                PageList {
-                    MobileLoadingRow(String(localized: "Connecting to your machines"))
-                        .frame(maxWidth: .infinity, minHeight: 160)
-                }
-            } else {
-                PageList {
-                    InboxSections(
-                        runtime: runtime, now: now, board: board, routines: scheduled.board(now: timeline.date),
-                        date: timeline.date, open: open, openProject: openProject)
-                }
-                .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
-            }
-        }
+        InboxPage(
+            runtime: runtime, now: now, scheduled: scheduled, open: open, openRoutine: openRoutine,
+            openProject: openProject, addMachine: addMachine
+        )
+        .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
         .onGeometryChange(for: CGFloat.self) {
             $0.size.width
         } action: {
@@ -42,7 +27,5 @@ struct PadNowPage: View {
         }
         .navigationTitle(String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(NowWatch(now: now))
-        .onAppear { AppUsage.screen(.screenNow) }
     }
 }

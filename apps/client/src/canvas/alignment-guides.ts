@@ -161,7 +161,7 @@ export function stationaryGaps(stationary: readonly Rect[]): StationaryGaps {
  * What moves counts as one block. A gap that reads the same as another on its axis lights up with
  * it: the block's opposite gap, or a gap between two stationary neighbors, which is then drawn too.
  */
-export function gapGuides(moving: readonly Rect[], stationary: readonly Rect[], cached?: StationaryGaps): GapGuide[] {
+export function gapGuides(moving: readonly Rect[], stationary: readonly Rect[], between: StationaryGaps): GapGuide[] {
     const block = unionOf(moving);
     if (!block) {
         return [];
@@ -179,16 +179,13 @@ export function gapGuides(moving: readonly Rect[], stationary: readonly Rect[], 
         return [];
     }
 
-    const between = cached ?? stationaryGaps(stationary);
     const result: GapGuide[] = [];
-    const matchedX = new Set<number>();
-    const matchedY = new Set<number>();
+    const matched = new Set<readonly IndexedGap[]>();
 
     for (let i = 0; i < own.length; i++) {
         const gap = own[i]!;
         const size = measure(gap);
-        const byAxis = gap.axis === 'x' ? between.x : between.y;
-        const hitsBetween = byAxis.has(size);
+        const hitsBetween = between[gap.axis].get(size);
         let hitsOwn = false;
 
         for (let j = 0; j < own.length; j++) {
@@ -199,43 +196,13 @@ export function gapGuides(moving: readonly Rect[], stationary: readonly Rect[], 
         }
 
         if (hitsBetween) {
-            if (gap.axis === 'x') {
-                matchedX.add(size);
-            } else {
-                matchedY.add(size);
-            }
+            matched.add(hitsBetween);
         }
 
-        result.push({ ...gap, equal: hitsOwn || hitsBetween });
+        result.push({ ...gap, equal: hitsOwn || hitsBetween !== undefined });
     }
 
-    if (matchedX.size === 0 && matchedY.size === 0) {
-        return result;
-    }
-
-    const matched: IndexedGap[] = [];
-
-    for (const size of matchedX) {
-        const list = between.x.get(size);
-
-        if (list) {
-            matched.push(...list);
-        }
-    }
-
-    for (const size of matchedY) {
-        const list = between.y.get(size);
-
-        if (list) {
-            matched.push(...list);
-        }
-    }
-
-    if (matched.length > 1) {
-        matched.sort((first, second) => first.index - second.index);
-    }
-
-    for (const { axis, start, end, position } of matched) {
+    for (const { axis, start, end, position } of [...matched].flat().sort((first, second) => first.index - second.index)) {
         result.push({ axis, start, end, position, equal: true });
     }
 

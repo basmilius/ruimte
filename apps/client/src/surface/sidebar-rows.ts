@@ -1,3 +1,4 @@
+import type { StatusWord } from '@adecore/agents-react/chat';
 import type {
     AgentKind,
     AgentStatus,
@@ -13,9 +14,17 @@ import i18next from 'i18next';
 import type { NodeSort, NodeSortThen } from '@/canvas-model/node-sort';
 import type { AgentWork } from '@/state/agent-work';
 import type { ChildWait } from '@/state/delegation';
+import type { NodeStop } from '@/state/node-stop';
 import { compareWaits, type WaitDetails } from '@/state/waiting';
 import { sortNodes } from './sidebar-node-sort';
-import type { SidebarTarget } from './sidebar-target';
+import type { RoutineRunRef, SidebarTarget } from './sidebar-target';
+
+export interface SidebarRun extends RoutineRunRef {
+    /* Whether an agent runs it, whose questions are answered on its row; a command or a launch has no chat. */
+    answers: boolean;
+    /* Why it failed, in the machine's words. */
+    error: string | null;
+}
 
 export interface SidebarNode {
     id: string;
@@ -24,9 +33,13 @@ export interface SidebarNode {
     kind: CanvasNodeKind;
     /* The CLI behind a chat or an agent terminal, whose mark the row wears instead of the kind's. */
     provider: AgentKind | null;
+    /* The machine it runs on, which for a node made to run elsewhere is not that of its project. */
+    endpointId?: string;
+    /* The run of a routine this row is, whose chat stands in no view. */
+    run?: SidebarRun;
     status: AgentStatus | null;
     wait?: WaitDetails;
-    /* What its agent works on, which `running` alone does not say of a terminal. Unknown for another project's rows. */
+    /* What its agent works on, which `running` alone does not say of a terminal. */
     work?: AgentWork | null;
     /* A child agent it delegated to that waits on a person or on a limit. */
     childWait?: ChildWait | null;
@@ -34,8 +47,12 @@ export interface SidebarNode {
     draft: boolean;
     /* The machine warns about the processes of this node. */
     alert?: boolean;
+    /* Since when its machine heard nothing from an agent in the middle of a turn. */
+    silentSince?: number | null;
     /* Its turn ended while nobody was looking, and nobody has looked since. */
     finished?: boolean;
+    /* What its last turn stopped on, which outranks `finished` and stays until the next turn. */
+    stop?: NodeStop | null;
     /* The task another agent opened it with. */
     task?: Task | null;
     /* When a person's snooze runs out, while it holds: the node waits outside "Needs you" until then. */
@@ -76,6 +93,19 @@ export interface SidebarView {
     drawnBy?: string;
     /* An extension's view, which opens though its kind is `unknown`. */
     extension?: boolean;
+    /* The sub-agents of a chat, listed under it; absent while it has none or a person keeps them out of the list. */
+    subagents?: SidebarSubagent[];
+    /* Folded by hand, since a chat lists its sub-agents from the moment it has any. */
+    subagentsFolded?: boolean;
+}
+
+export interface SidebarSubagent {
+    toolUseId: string;
+    /* Empty when its chat never named it. */
+    title: string;
+    word: StatusWord;
+    /* What it waits on, or an agent it started itself, which has no row. */
+    wait: ChildWait | null;
 }
 
 export interface SidebarViewRow {
@@ -115,7 +145,15 @@ export function viewNameOf(row: SidebarNodeRow): string | null {
     return row.ownView === true ? null : row.viewName;
 }
 
-export type SidebarRow = SidebarViewRow | SidebarNodeRow;
+export interface SidebarSubagentRow {
+    target?: SidebarTarget;
+    type: 'subagent';
+    rowId: string;
+    subagent: SidebarSubagent;
+    viewId: string;
+}
+
+export type SidebarRow = SidebarViewRow | SidebarNodeRow | SidebarSubagentRow;
 
 /* One project's share of "Needs you", under a heading with its name. */
 interface SidebarWaitingGroup {
@@ -146,6 +184,8 @@ export interface SidebarProject {
     openViewIds: readonly string[];
     /* The chats an extension draws in a project of another window, which the machine sends apart from `views`. */
     drawn?: SidebarView[];
+    /* The runs of its routines that go on or failed unseen. They stand in no view, so only "Needs you" and the attention queue show them. */
+    runs?: SidebarNode[];
 }
 
 /* How the nodes under an open canvas are listed; absent keeps the canvas order. */
@@ -154,19 +194,18 @@ interface SidebarNodeOrder {
     then: NodeSortThen;
 
     /* The position of each node row while the pointer is in the sidebar, which holds them there. */
-    held?: ReadonlyMap<string, number>;
+    held?: NodePositions;
 }
 
-export function nodePositions(sections: readonly SidebarSection[]): ReadonlyMap<string, number> {
-    const positions = new Map<string, number>();
+/* By the id of the section and then of the node, since two machines can list one project with the same node ids. */
+export type NodePositions = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
-    for (const row of sections.filter((section) => section.kind === 'views').flatMap((section) => section.rows)) {
-        if (row.type === 'node') {
-            positions.set(row.node.id, positions.size);
-        }
-    }
-
-    return positions;
+export function nodePositions(sections: readonly SidebarSection[]): NodePositions {
+    return new Map(
+        sections
+            .filter((section) => section.kind === 'views')
+            .map((section) => [section.id, new Map(section.rows.filter((row) => row.type === 'node').map((row, index) => [row.node.id, index]))])
+    );
 }
 
 interface SidebarInput {
@@ -210,6 +249,7 @@ export function withChats(own: SidebarNode, chats: SidebarNode[]): SidebarNode {
     const awake = waiting.filter((chat) => !chat.snoozedUntil);
     const status = heaviestStatus(chats);
     const work = heaviestWork(chats);
+    const stopped = chats.find((chat) => chat.stop?.state === 'failed') ?? chats.find((chat) => chat.stop);
 
     return {
         ...own,
@@ -219,7 +259,9 @@ export function withChats(own: SidebarNode, chats: SidebarNode[]): SidebarNode {
         childWait: chats.find((chat) => chat.childWait)?.childWait ?? null,
         draft: chats.some((chat) => chat.draft),
         alert: chats.some((chat) => chat.alert),
+        silentSince: chats.find((chat) => typeof chat.silentSince === 'number')?.silentSince ?? null,
         finished: work === null && status !== 'needs-you' && chats.some((chat) => chat.finished),
+        stop: stopped?.stop ?? null,
         snoozedUntil: awake.length === 0 ? (waiting[0]?.snoozedUntil ?? null) : null,
         chats
     };
@@ -230,17 +272,45 @@ export function snoozeTargetOf(node: SidebarNode): string {
     return node.chats?.find(waitsOnYou)?.id ?? node.chats?.find((chat) => chat.status === 'needs-you')?.id ?? node.id;
 }
 
+/* An agent or a routine run of a project, each on its own: every chat of a design, and what the list of views leaves out. */
+export interface ProjectAgent {
+    node: SidebarNode;
+    /* Null for a routine run, which stands in no view. */
+    view: SidebarView | null;
+    ownView: boolean;
+}
+
+export function agentsIn(project: SidebarProject): ProjectAgent[] {
+    const agents: ProjectAgent[] = [...project.views, ...(project.drawn ?? [])].flatMap((view) =>
+        [...view.nodes, ...(view.self ? [view.self] : [])].flatMap((holder) =>
+            (holder.chats ?? [holder]).map((node) => ({ node, view, ownView: holder === view.self && node.title === view.name }))
+        )
+    );
+    const listed = idsOf(agents);
+
+    return [...agents, ...(project.runs ?? []).filter((node) => !listed.has(node.id)).map((node) => ({ node, view: null, ownView: false }))];
+}
+
+export function idsOf(agents: readonly ProjectAgent[]): ReadonlySet<string> {
+    return new Set(agents.map(({ node }) => node.id));
+}
+
+/* Whether a node waits on a person, put aside or not. `listed` are the ids of every agent of its project. */
+export function waitsForPerson(node: SidebarNode, listed: ReadonlySet<string>): boolean {
+    return node.status === 'needs-you' || waitsThroughChild(node, listed);
+}
+
 function waitsOnYou(node: SidebarNode): boolean {
     return node.status === 'needs-you' && !node.snoozedUntil;
 }
 
 /* A sub-agent in no view (a hidden agent) has no row of its own, so its parent waits under "Needs you" in its place, as the count holds it. */
 function waitsThroughChild(node: SidebarNode, listed: ReadonlySet<string>): boolean {
-    return node.childWait?.kind === 'needs-you' && !listed.has(node.childWait.task.childId) && !node.snoozedUntil;
+    return node.childWait?.kind === 'needs-you' && !listed.has(node.childWait.task.childId);
 }
 
 /* A parent that waits through its sub-agent is dated by when the sub-agent began to wait. */
-function waitOf(node: SidebarNode): Pick<WaitDetails, 'kind' | 'since'> | undefined {
+export function waitOf(node: SidebarNode): Pick<WaitDetails, 'kind' | 'since'> | undefined {
     if (node.status !== 'needs-you' && node.childWait?.kind === 'needs-you') {
         return { kind: 'waiting', since: node.childWait.since };
     }
@@ -249,30 +319,23 @@ function waitOf(node: SidebarNode): Pick<WaitDetails, 'kind' | 'since'> | undefi
 }
 
 /* What waits for you first, then the views in project order, with the nodes of an open canvas under it. */
-export function buildSidebar({ project, expandedIds, order }: SidebarInput): SidebarSection[] {
+export function buildSidebar({ project, expandedIds, order }: SidebarInput, listId = 'views'): SidebarSection[] {
     const sections: SidebarSection[] = [];
-    const waiting: SidebarRow[] = [];
-    const held = (view: SidebarView): SidebarNode[] => [...view.nodes, ...(view.self ? [view.self] : [])];
-    const listed = new Set(project.views.flatMap(held).flatMap((node) => [node.id, ...(node.chats ?? []).map((chat) => chat.id)]));
+    const agents = agentsIn(project);
+    const listed = idsOf(agents);
+    const waiting = agents
+        .filter(({ node, view }) => (!view?.hidden || view.drawnBy !== undefined) && !node.snoozedUntil && waitsForPerson(node, listed))
+        .map(({ node, view, ownView }): SidebarNodeRow => ({
+            type: 'node',
+            rowId: `needs:${node.id}`,
+            node,
+            viewId: view?.id ?? '',
+            viewName: view?.name ?? null,
+            ...(ownView ? { ownView } : {})
+        }));
 
-    for (const view of [...project.views, ...(project.drawn ?? [])].filter((candidate) => !candidate.hidden || candidate.drawnBy !== undefined)) {
-        for (const holder of held(view)) {
-            for (const node of holder.chats ?? [holder]) {
-                if (waitsOnYou(node) || waitsThroughChild(node, listed)) {
-                    waiting.push({
-                        type: 'node',
-                        rowId: `needs:${node.id}`,
-                        node,
-                        viewId: view.id,
-                        viewName: view.name,
-                        ...(holder === view.self && node.title === view.name ? { ownView: true } : {})
-                    });
-                }
-            }
-        }
-    }
     if (waiting.length > 0) {
-        waiting.sort((before, next) => (before.type === 'node' && next.type === 'node' ? compareWaits(waitOf(before.node), waitOf(next.node)) : 0));
+        waiting.sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));
         sections.push(needsYou([{ key: 'current', label: null, rows: waiting }]));
     }
 
@@ -282,8 +345,9 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
         if (view.hidden) {
             continue;
         }
-        const expandable = view.kind === 'canvas' && view.nodes.length > 0;
-        const expanded = expandable && expandedIds.has(view.id);
+        const subagents = view.subagents ?? [];
+        const expandable = subagents.length > 0 || (view.kind === 'canvas' && view.nodes.length > 0);
+        const expanded = expandable && (view.kind === 'canvas' ? expandedIds.has(view.id) : view.subagentsFolded !== true);
         rows.push({
             type: 'view',
             rowId: `view:${view.id}`,
@@ -295,16 +359,19 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
             expanded,
             status: view.self ? view.self.status : heaviestStatus(view.nodes),
             draft: view.self?.draft ?? false,
-            headingBelow: view.kind === 'separator' && project.views[index + 1]?.kind === 'subheader'
+            headingBelow: view.kind === 'separator' && project.views.slice(index + 1).find((next) => !next.hidden)?.kind === 'subheader'
         });
         if (!expanded) {
             continue;
         }
-        for (const node of order ? sortNodes(view.nodes, order.sort, order.then, order.held) : view.nodes) {
+        for (const node of order ? sortNodes(view.nodes, order.sort, order.then, order.held?.get(listId)) : view.nodes) {
             rows.push({ type: 'node', rowId: `node:${view.id}:${node.id}`, node, viewId: view.id, viewName: null });
         }
+        for (const subagent of subagents) {
+            rows.push({ type: 'subagent', rowId: `subagent:${view.id}:${subagent.toolUseId}`, subagent, viewId: view.id });
+        }
     }
-    sections.push({ id: 'views', kind: 'views', label: null, rows, viewCount: project.views.length });
+    sections.push({ id: listId, kind: 'views', label: null, rows, viewCount: project.views.length });
     return sections;
 }
 
@@ -327,9 +394,9 @@ export function rowAfterArrow(order: string[], current: string | null, delta: -1
     }
     const at = current === null ? -1 : order.indexOf(current);
     if (at === -1) {
-        return delta === 1 ? order[0]! : order[order.length - 1]!;
+        return delta === 1 ? order[0] : order[order.length - 1];
     }
-    return order[Math.min(order.length - 1, Math.max(0, at + delta))] ?? null;
+    return order[Math.min(order.length - 1, Math.max(0, at + delta))];
 }
 
 export interface SidebarGroup {
@@ -365,7 +432,8 @@ function qualify(group: SidebarGroup, row: SidebarRow): SidebarRow {
             endpointId: group.endpointId,
             projectId: group.summary.projectId,
             viewId: row.type === 'view' ? row.view.id : row.viewId,
-            ...(row.type === 'node' ? { nodeId: row.node.id } : {})
+            ...(row.type === 'node' ? { nodeId: row.node.id, ...(row.node.run ? { run: row.node.run } : {}) } : {}),
+            ...(row.type === 'subagent' ? { subagent: { toolUseId: row.subagent.toolUseId, description: row.subagent.title } } : {})
         }
     };
 }
@@ -404,7 +472,7 @@ function needsYouSection(groups: readonly SidebarGroup[], onScreen?: readonly Si
         return null;
     }
     const machines = new Set(waiting.map(({ group }) => group.endpointId)).size;
-    const alone = waiting.length === 1 && waiting[0]!.group.active;
+    const alone = waiting.length === 1 && waiting[0].group.active;
     return needsYou(
         waiting.map(({ key, label, rows, group }) => ({
             key,
@@ -417,8 +485,9 @@ function needsYouSection(groups: readonly SidebarGroup[], onScreen?: readonly Si
 export function buildCombinedSidebar(groups: readonly SidebarGroup[], order?: SidebarNodeOrder): SidebarSection[] {
     const sections: SidebarSection[] = [];
     for (const group of groups) {
-        const views = buildSidebar({ project: group.project, expandedIds: group.expandedIds, order }).find((section) => section.kind === 'views')!;
-        sections.push({ ...views, id: group.key, group, rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
+        const own = buildSidebar({ project: group.project, expandedIds: group.expandedIds, order }, group.key);
+        const views = own.find((section) => section.kind === 'views')!;
+        sections.push({ ...views, group, rows: group.collapsed ? [] : views.rows.map((row) => qualify(group, row)) });
     }
     const waiting = needsYouSection(groups);
     return waiting ? [waiting, ...sections] : sections;

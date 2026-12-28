@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 import { lstat, mkdir, readdir, readFile, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { sha256, tarGz } from '../disk/test-archives.ts';
+import type { FileDownload } from '../disk/download.ts';
+import { sha256 } from '../disk/hash.ts';
+import { tarGz } from '../disk/test-archives.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { LanguageInstaller, type CheckoutRevision } from './installer.ts';
-import { NativePolicy, nativeProgramFile, nativeStubsOf, type Download, type NativeRelease } from './native.ts';
+import { NativePolicy, nativeProgramFile, nativeProgramOf, nativeStubsOf, type NativeKind, type NativeRelease } from './native.ts';
 import { PackageStore } from './package-store.ts';
 import { KIND_PROFILES, type CatalogKind } from './profiles.ts';
 import type { LanguageProcessSpec, RunCommand } from './runtime.ts';
@@ -18,23 +20,47 @@ beforeEach(async () => {
     root = await newHome();
 });
 
-const runtime = { command: '/ruimte', args: [], env: { BUN_BE_BUN: '1' } };
+const runtime = { command: '/ruimte', env: { BUN_BE_BUN: '1' } };
 
 async function currentFolder(kind: CatalogKind): Promise<string> {
     const { current } = JSON.parse(await readFile(join(root, kind, 'current.json'), 'utf8')) as { current: string };
-    return current === 'legacy' ? join(root, kind) : join(root, kind, 'versions', current);
+    return join(root, kind, 'versions', current);
 }
 
-/* Plays `bun install`: leaves every entry script of the kind where the packages would be. */
-function installing(kind: CatalogKind, calls: { cwd: string; args: string[]; env: Record<string, string> }[] = []): RunCommand {
+type InstallCall = Pick<LanguageProcessSpec, 'cwd' | 'args' | 'env'>;
+
+/* These kinds pin the same package, so one set holds the programs of all. */
+const SHARED = ['css', 'html', 'json'] as const;
+
+async function writeEntries(folder: string, kinds: readonly CatalogKind[], content = ''): Promise<void> {
+    for (const component of kinds.flatMap((kind) => KIND_PROFILES[kind].components)) {
+        const entry = join(folder, 'node_modules', component.entry);
+        await mkdir(dirname(entry), { recursive: true });
+        await writeFile(entry, content);
+    }
+}
+
+/* Plays `bun install`: leaves every entry script of the kinds where the packages would be. */
+function installing(kinds: readonly CatalogKind[], calls: InstallCall[] = []): RunCommand {
     return async (spec, onLine) => {
         calls.push({ cwd: spec.cwd, args: spec.args, env: spec.env });
         onLine('bun install v1');
-        for (const component of KIND_PROFILES[kind].components) {
-            const entry = join(spec.cwd, 'node_modules', component.entry);
-            await mkdir(dirname(entry), { recursive: true });
-            await writeFile(entry, '');
+        await writeEntries(spec.cwd, kinds);
+        return 0;
+    };
+}
+
+/* Plays cargo, which leaves the executable where a build does, and the executable's own `--version`. */
+function building(kind: NativeKind, version: string, calls: LanguageProcessSpec[] = []): RunCommand {
+    return async (spec, onLine) => {
+        calls.push(spec);
+        if (spec.args.includes('--version')) {
+            onLine(`${nativeProgramOf(kind)} ${version}`);
+            return 0;
         }
+        onLine(`Compiling ${nativeProgramOf(kind)}`);
+        await mkdir(join(spec.cwd, 'target', 'release'), { recursive: true });
+        await writeFile(join(spec.cwd, 'target', 'release', nativeProgramFile(kind, process.platform)), '');
         return 0;
     };
 }
@@ -42,20 +68,6 @@ function installing(kind: CatalogKind, calls: { cwd: string; args: string[]; env
 async function setOf(folder: string): Promise<string> {
     const { packages } = JSON.parse(await readFile(join(folder, 'installed.json'), 'utf8')) as { packages: string };
     return packages;
-}
-
-/* Plays `bun install` for a set that serves several kinds: leaves the entries of all of them. */
-function installingAll(kinds: CatalogKind[], calls: string[] = []): RunCommand {
-    return async (spec, onLine) => {
-        calls.push(spec.cwd);
-        onLine('bun install v1');
-        for (const component of kinds.flatMap((kind) => KIND_PROFILES[kind].components)) {
-            const entry = join(spec.cwd, 'node_modules', component.entry);
-            await mkdir(dirname(entry), { recursive: true });
-            await writeFile(entry, '');
-        }
-        return 0;
-    };
 }
 
 function logTexts(installer: LanguageInstaller, kind: CatalogKind): string[] {
@@ -67,8 +79,8 @@ function logTexts(installer: LanguageInstaller, kind: CatalogKind): string[] {
 
 describe('language installer', () => {
     it.skipIf(process.platform !== 'win32')('on Windows an install holds its own packages, without a shared set', async () => {
-        const calls: { cwd: string; args: string[]; env: Record<string, string> }[] = [];
-        const installer = new LanguageInstaller({ root, runtime, run: installing('yaml', calls), now: () => 0, onChange: () => undefined });
+        const calls: InstallCall[] = [];
+        const installer = new LanguageInstaller({ root, runtime, run: installing(['yaml'], calls), now: () => 0, onChange: () => undefined });
         await installer.install('yaml');
         expect(await installer.state('yaml')).toBe('installed');
         const folder = await currentFolder('yaml');
@@ -77,9 +89,9 @@ describe('language installer', () => {
     });
 
     it.skipIf(process.platform === 'win32')('installs the pinned packages with the daemon as bun, scripts off, and then counts as installed', async () => {
-        const calls: { cwd: string; args: string[]; env: Record<string, string> }[] = [];
+        const calls: InstallCall[] = [];
         const changes: string[] = [];
-        const installer = new LanguageInstaller({ root, runtime, run: installing('yaml', calls), now: () => 0, onChange: (kind) => changes.push(kind) });
+        const installer = new LanguageInstaller({ root, runtime, run: installing(['yaml'], calls), now: () => 0, onChange: (kind) => changes.push(kind) });
         expect(await installer.state('yaml')).toBe('missing');
         await installer.install('yaml');
         expect(await installer.state('yaml')).toBe('installed');
@@ -103,8 +115,8 @@ describe('language installer', () => {
     });
 
     it('shares the install that is running and does nothing for one that is done', async () => {
-        const calls: unknown[] = [];
-        const installer = new LanguageInstaller({ root, runtime, run: installing('yaml', calls as never), onChange: () => undefined });
+        const calls: InstallCall[] = [];
+        const installer = new LanguageInstaller({ root, runtime, run: installing(['yaml'], calls), onChange: () => undefined });
         const first = installer.install('yaml');
         expect(await installer.state('yaml')).toBe('installing');
         const second = installer.install('yaml');
@@ -137,7 +149,6 @@ describe('language installer', () => {
             root,
             runtime,
             run: async () => 0,
-            native: new NativePolicy({ checkouts: {}, releases: {} }),
             onChange: () => undefined
         });
         await installer.install('yaml');
@@ -147,7 +158,7 @@ describe('language installer', () => {
 
     it('runs a native server once after the install and counts the kind as installed when it reports the pinned version', async () => {
         const calls: { command: string; args: string[] }[] = [];
-        const install = installing('typescript');
+        const install = installing(['typescript']);
         const installer = new LanguageInstaller({
             root,
             runtime,
@@ -179,7 +190,7 @@ describe('language installer', () => {
             [0, 'Version 6.0.3'],
             [1, 'Version 7.0.2']
         ] as const) {
-            const install = installing('typescript');
+            const install = installing(['typescript']);
             const installer = new LanguageInstaller({
                 root,
                 runtime,
@@ -198,34 +209,8 @@ describe('language installer', () => {
         }
     });
 
-    it('keeps an install of other versions in use, from before installs had a folder each, and offers the pinned one', async () => {
-        const entry = join(root, 'yaml', 'node_modules', KIND_PROFILES.yaml.components[0]!.entry);
-        await mkdir(dirname(entry), { recursive: true });
-        await writeFile(entry, '');
-        await writeFile(join(root, 'yaml', 'installed.json'), JSON.stringify({ versions: { 'yaml-language-server': '1.0.0' } }));
-        const switched: string[] = [];
-        const installer = new LanguageInstaller({
-            root,
-            runtime,
-            run: installing('yaml'),
-            onChange: () => undefined,
-            onSwitched: (kind) => switched.push(kind)
-        });
-        expect(await installer.state('yaml')).toBe('installed');
-        expect(installer.versionOf('yaml')).toBe('1.0.0');
-        expect(installer.updateOf('yaml')).toEqual({ version: '1.24.0' });
-        expect(installer.installDirectoryOf('yaml')).toBe(join(root, 'yaml'));
-        await installer.install('yaml');
-        expect(switched).toEqual(['yaml']);
-        expect(installer.versionOf('yaml')).toBe('1.24.0');
-        expect(installer.updateOf('yaml')).toBeNull();
-        expect(installer.previousOf('yaml')).toBe('1.0.0');
-        // The step back stays whole until the next update.
-        expect(await readFile(entry, 'utf8')).toBe('');
-    });
-
     it('offers nothing over a kind that is not installed, nor a step back', async () => {
-        const installer = new LanguageInstaller({ root, runtime, run: installing('yaml'), onChange: () => undefined });
+        const installer = new LanguageInstaller({ root, runtime, run: installing(['yaml']), onChange: () => undefined });
         expect(await installer.state('yaml')).toBe('missing');
         expect(installer.updateOf('yaml')).toBeNull();
         expect(installer.previousOf('yaml')).toBeNull();
@@ -259,23 +244,8 @@ describe('native install', () => {
     const devPolicy = () => new NativePolicy({ checkouts: { 'php-native': checkout() } });
     const notInGit: CheckoutRevision = async () => null;
 
-    /* Plays cargo, which leaves the executable where a build does, and the executable's own `--version`. */
-    function building(calls: LanguageProcessSpec[] = [], version = 'php-language-server 0.1.0'): RunCommand {
-        return async (spec, onLine) => {
-            calls.push(spec);
-            if (spec.args.includes('--version')) {
-                onLine(version);
-                return 0;
-            }
-            onLine('Compiling php-language-server');
-            await mkdir(join(spec.cwd, 'target', 'release'), { recursive: true });
-            await writeFile(join(spec.cwd, 'target', 'release', nativeProgramFile('php-native', process.platform)), '');
-            return 0;
-        };
-    }
-
     const downloads =
-        (requested: string[] = []): Download =>
+        (requested: string[] = []): FileDownload =>
         async (url, destination) => {
             requested.push(url);
             if (url !== STUBS_URL) {
@@ -290,7 +260,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(calls),
+            run: building('php-native', '0.1.0', calls),
             native: devPolicy(),
             download: downloads(requested),
             checkoutRevision: notInGit,
@@ -320,7 +290,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(calls),
+            run: building('php-native', '0.1.0', calls),
             native: devPolicy(),
             download: downloads(),
             checkoutRevision: notInGit,
@@ -335,7 +305,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(),
+            run: building('php-native', '0.1.0'),
             native: devPolicy(),
             download: downloads(),
             checkoutRevision: notInGit,
@@ -364,7 +334,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(calls),
+            run: building('php-native', '0.1.0', calls),
             native: devPolicy(),
             download: downloads(),
             checkoutRevision: async () => revision,
@@ -382,29 +352,6 @@ describe('native install', () => {
         expect(installer.updateOf('php-native')).toBeNull();
         expect(installer.previousOf('php-native')).toBeNull();
         expect(JSON.parse(await readFile(join(root, 'php-native', 'versions', 'dev', 'installed.json'), 'utf8'))).toMatchObject({ revision: 'bbb+1234' });
-    });
-
-    it('keeps no earlier build of a checkout to go back to, since every build runs the same program', async () => {
-        await mkdir(join(root, 'php-native'), { recursive: true });
-        await writeFile(
-            join(root, 'php-native', 'installed.json'),
-            JSON.stringify({ versions: { 'php-language-server': '0.0.9' }, source: 'dev', stubs: COMMIT })
-        );
-        const installer = new LanguageInstaller({
-            root,
-            runtime,
-            run: building(),
-            native: devPolicy(),
-            download: downloads(),
-            checkoutRevision: notInGit,
-            onChange: () => undefined
-        });
-        expect(installer.updateOf('php-native')).toBeNull();
-        await installer.state('php-native');
-        await installer.install('php-native');
-        expect(installer.versionOf('php-native')).toBe('0.1.0');
-        expect(installer.previousOf('php-native')).toBeNull();
-        expect((await readdir(join(root, 'php-native'))).sort()).toEqual(['current.json', 'storage', 'versions']);
     });
 
     it('says why when cargo is missing or the build fails', async () => {
@@ -438,7 +385,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building([], 'php-language-server 9.9.9'),
+            run: building('php-native', '9.9.9'),
             native: devPolicy(),
             download: downloads(),
             checkoutRevision: notInGit,
@@ -453,7 +400,7 @@ describe('native install', () => {
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(),
+            run: building('php-native', '0.1.0'),
             native: devPolicy(),
             download: async () => Promise.reject(new Error('offline')),
             checkoutRevision: notInGit,
@@ -465,7 +412,7 @@ describe('native install', () => {
     });
 
     describe('from a release', () => {
-        const download: Download = async (url, destination) => {
+        const download: FileDownload = async (url, destination) => {
             await writeFile(destination, url === STUBS_URL ? STUBS : BINARY);
         };
         const versions: RunCommand = async (_spec, onLine) => {
@@ -550,7 +497,7 @@ describe('native install', () => {
     describe('updates of a release', () => {
         const OTHER = 'c'.repeat(40);
         const downloading =
-            (fetched: string[] = []): Download =>
+            (fetched: string[] = []): FileDownload =>
             async (url, destination) => {
                 fetched.push(url);
                 const commit = url.startsWith('https://codeload.github.com/') ? url.slice(url.lastIndexOf('/') + 1) : null;
@@ -631,27 +578,6 @@ describe('native install', () => {
             expect(newer.previousOf('php-native')).toBe('1.2.3');
             expect(switched).toEqual(['php-native', 'php-native', 'php-native']);
         });
-
-        it('takes over a release installed before installs had a folder each, and removes it once it is two versions back', async () => {
-            const legacy = join(root, 'php-native', 'bin', nativeProgramFile('php-native', process.platform));
-            await mkdir(dirname(legacy), { recursive: true });
-            await writeFile(legacy, '');
-            const stubs = nativeStubsOf(join(root, 'php-native'), COMMIT);
-            await mkdir(stubs, { recursive: true });
-            await writeFile(join(stubs, '.complete'), '');
-            await writeFile(
-                join(root, 'php-native', 'installed.json'),
-                JSON.stringify({ versions: { 'php-language-server': '1.2.2' }, source: 'release', stubs: COMMIT })
-            );
-            const newer = installerFor(releaseOf('1.2.4'));
-            expect(await newer.state('php-native')).toBe('installed');
-            expect(newer.versionOf('php-native')).toBe('1.2.2');
-            expect(newer.launchOf('php-native')).toEqual({ executable: legacy, stubsCommit: COMMIT });
-            await newer.install('php-native');
-            expect(newer.previousOf('php-native')).toBe('1.2.2');
-            await installerFor(releaseOf('1.2.5')).install('php-native');
-            expect((await readdir(join(root, 'php-native'))).sort()).toEqual(['current.json', 'storage', 'versions']);
-        });
     });
 
     it('has nothing to install in a build with neither a checkout nor a release', async () => {
@@ -674,27 +600,13 @@ describe('native install', () => {
 describe('the SQL server install', () => {
     const checkout = () => ({ folder: join(root, 'sql'), version: '0.1.3' });
 
-    /* Plays cargo in the SQL checkout and the program's own `--version`. */
-    function building(calls: LanguageProcessSpec[] = []): RunCommand {
-        return async (spec, onLine) => {
-            calls.push(spec);
-            if (spec.args.includes('--version')) {
-                onLine('sql-language-server 0.1.3');
-                return 0;
-            }
-            await mkdir(join(spec.cwd, 'target', 'release'), { recursive: true });
-            await writeFile(join(spec.cwd, 'target', 'release', nativeProgramFile('sql-native', process.platform)), '');
-            return 0;
-        };
-    }
-
     it('builds the checkout and counts as installed without any stubs, which it never downloads', async () => {
         const calls: LanguageProcessSpec[] = [];
         const requested: string[] = [];
         const installer = new LanguageInstaller({
             root,
             runtime,
-            run: building(calls),
+            run: building('sql-native', '0.1.3', calls),
             native: new NativePolicy({ checkouts: { 'sql-native': checkout() } }),
             download: async (url) => {
                 requested.push(url);
@@ -754,7 +666,6 @@ describe('the SQL server install', () => {
         expect(await installer.state('rust')).toBe('installed');
         expect(installer.failureOf('rust')).toBeNull();
         expect(installer.versionOf('rust')).toBe('1.85.0 (4d91de4e 2025-02-17)');
-        expect(installer.pinnedVersionOf('rust')).toBe('');
         expect(installer.launchOf('rust')).toEqual({ executable });
         expect(switched).toEqual(['rust']);
         expect(calls).toEqual([proxy, proxy, executable]);
@@ -821,14 +732,12 @@ describe('the SQL server install', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('shared package sets', () => {
-    const SHARED: CatalogKind[] = ['css', 'html', 'json'];
-
-    function sharing(calls: string[] = []): LanguageInstaller {
-        return new LanguageInstaller({ root, runtime, run: installingAll(SHARED, calls), onChange: () => undefined });
+    function sharing(calls: InstallCall[] = []): LanguageInstaller {
+        return new LanguageInstaller({ root, runtime, run: installing(SHARED, calls), onChange: () => undefined });
     }
 
     it('installs css, html and json from one set and runs bun install once', async () => {
-        const calls: string[] = [];
+        const calls: InstallCall[] = [];
         const installer = sharing(calls);
 
         for (const kind of SHARED) {
@@ -888,7 +797,7 @@ describe.skipIf(process.platform === 'win32')('shared package sets', () => {
     });
 
     it('reads a kind with a dangling link as missing, and Install repairs it', async () => {
-        const calls: string[] = [];
+        const calls: InstallCall[] = [];
         const installer = sharing(calls);
 
         await installer.install('css');
@@ -936,23 +845,15 @@ describe.skipIf(process.platform === 'win32')('shared package sets', () => {
 
 describe.skipIf(process.platform === 'win32')('adopting installs that hold their own packages', () => {
     /* An install from before package sets: a real node_modules, its manifest, lockfile and marker, selected as current. */
-    async function standalone(kind: CatalogKind, id: string, content = ''): Promise<string> {
+    async function standalone(kind: NpmKind, id: string, content?: string): Promise<string> {
         const folder = join(root, kind, 'versions', id);
-        const dependencies = pinnedVersionsOf(kind as NpmKind);
+        const dependencies = pinnedVersionsOf(kind);
 
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, 'package.json'), JSON.stringify({ name: `ruimte-language-server-${kind}`, private: true, dependencies }));
         await writeFile(join(folder, 'bun.lock'), `{ "workspaces": { "": { "name": "ruimte-language-server-${kind}" } } }`);
-        await writeFile(join(folder, 'installed.json'), JSON.stringify({ versions: dependencies, version: versionOf(kind as NpmKind) }));
-
-        // These kinds pin the same package, so a real install of any of them holds the programs of all.
-        for (const component of ['css', 'html', 'json'].flatMap((name) => KIND_PROFILES[name as CatalogKind].components)) {
-            const entry = join(folder, 'node_modules', component.entry);
-
-            await mkdir(dirname(entry), { recursive: true });
-            await writeFile(entry, content);
-        }
-
+        await writeFile(join(folder, 'installed.json'), JSON.stringify({ versions: dependencies, version: versionOf(kind) }));
+        await writeEntries(folder, SHARED, content);
         await writeFile(join(root, kind, 'current.json'), JSON.stringify({ current: id }));
 
         return folder;
@@ -983,7 +884,7 @@ describe.skipIf(process.platform === 'win32')('adopting installs that hold their
         expect(JSON.parse(await readFile(join(set, 'package.json'), 'utf8')).name).toBe('ruimte-language-packages');
         expect(await readFile(join(set, 'bun.lock'), 'utf8')).toContain('ruimte-language-packages');
         expect(await readFile(join(set, 'bun.lock'), 'utf8')).not.toContain('server-css');
-        expect(JSON.parse(await readFile(join(set, 'set.json'), 'utf8'))).toMatchObject({ format: 1, files: expect.any(Number) });
+        expect(JSON.parse(await readFile(join(set, 'set.json'), 'utf8'))).toMatchObject({ format: 1, dependencies: pinnedVersionsOf('css') });
         expect(await readdir(join(root, 'packages', '.journal'))).toEqual([]);
         expect(logTexts(installer, 'css').at(-1)).toMatch(/^Shared the packages of 1 installs in \d+ ms$/);
     });
@@ -1012,7 +913,7 @@ describe.skipIf(process.platform === 'win32')('adopting installs that hold their
         await symlink(join('..', '..', '..', 'packages', setId, 'node_modules'), join(folder, 'node_modules'));
         await writeFile(join(root, 'php', 'current.json'), JSON.stringify({ current: 'old' }));
 
-        const installer = new LanguageInstaller({ root, runtime, run: installing('yaml'), onChange: () => undefined });
+        const installer = new LanguageInstaller({ root, runtime, run: installing(['yaml']), onChange: () => undefined });
 
         await installer.load();
         await installer.install('yaml');

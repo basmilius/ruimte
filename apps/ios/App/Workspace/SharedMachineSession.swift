@@ -12,12 +12,11 @@ final class SharedMachineSession {
     private(set) var failedAttempts = 0
     private(set) var problem: String?
     private(set) var route: LinkRoute?
-    /// When the link this phone had last went down; nil while it never had one this launch.
-    private(set) var lastConnectedAt: Date?
     private var lease: MachineLease?
     /// The pick of account each new link tells the machine, and again whenever the pick changes.
     @ObservationIgnored private lazy var preferences = LiveResource(
-        client: rpc, read: { [weak self] in
+        client: rpc,
+        read: { [weak self] in
             guard let self else { return }
             ChatPreferences.shared.send(to: rpc, machineID: machine.id)
         })
@@ -39,9 +38,12 @@ final class SharedMachineSession {
     }
     private weak var runtime: AppRuntime?
     @ObservationIgnored lazy var attention = AttentionStore(client: rpc)
+    @ObservationIgnored lazy var alerts = ProcessAlertStore(client: rpc)
     @ObservationIgnored lazy var tasks = TaskStore(client: rpc)
     @ObservationIgnored lazy var plans = PlanStore(client: rpc)
     @ObservationIgnored lazy var proposals = ProposalStore(client: rpc)
+    @ObservationIgnored lazy var computer = ComputerStore(client: rpc)
+    @ObservationIgnored lazy var drafts = DraftSync(client: rpc, machineID: machine.id)
     @ObservationIgnored lazy var icons = MachineIconState(client: rpc, fallback: machine.icon)
     @ObservationIgnored lazy var skills = RuimteSkillStore(client: rpc)
     @ObservationIgnored lazy var designAgents = DesignAgentFolders(client: rpc)
@@ -92,7 +94,6 @@ final class SharedMachineSession {
                 guard let self else { return }
                 linkEpoch += 1
                 if error != nil || !connected { failedAttempts += 1 }
-                if connected { lastConnectedAt = .now }
                 connected = false
                 route = nil
                 problem = error?.localizedDescription
@@ -119,10 +120,13 @@ final class SharedMachineSession {
             await self.runtime?.notifications.retainUnread(machineID: self.machine.id, nodeIDs: nodeIDs)
         }
         attention.start()
+        alerts.start()
         snoozes.start()
         tasks.start()
         plans.start()
         proposals.start()
+        computer.start()
+        drafts.start()
         icons.start()
         skills.start()
         endpoint.start()
@@ -159,10 +163,13 @@ final class SharedMachineSession {
     private func stopServices() {
         clearChats()
         attention.stop()
+        alerts.stop()
         snoozes.stop()
         tasks.stop()
         plans.stop()
         proposals.stop()
+        computer.stop()
+        drafts.stop()
         icons.stop()
         skills.stop()
         endpoint.stop()
@@ -207,13 +214,11 @@ final class SharedMachineSession {
         return model.connected && !model.loading && model.info != nil && model.error == nil
     }
 
-    func forgetChat(_ id: String) { removeChat(id) }
-
     private func discardIdleChats(except retainedID: String? = nil) {
         for (id, entry) in chats where entry.viewers == 0 && id != retainedID { removeChat(id) }
     }
 
-    private func removeChat(_ id: String) {
+    func removeChat(_ id: String) {
         guard let entry = chats.removeValue(forKey: id) else { return }
         entry.expiry?.cancel()
         entry.model.stop()

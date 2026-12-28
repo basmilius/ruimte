@@ -2,38 +2,11 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { createStore, type StoreApi } from 'zustand';
 import { createCameraSlice, type CameraSlice } from '@/canvas-model/camera-slice';
 import type { Point } from '@/canvas-model/math';
-import type { FrameClock } from '@/surface/canvas/pan-batch';
 import { createWheelCamera, type WheelCamera, type WheelInput } from '@/surface/canvas/use-wheel-camera';
 import { NOTCH_FACTOR, wheelZoomOf } from '@/surface/canvas/wheel-zoom';
+import { createManualFrames, type ManualFrames } from '../../../testing/manual-frames';
 
 const WHEEL: WheelInput = { deltaX: 0, deltaY: 0, deltaMode: 0, ctrlKey: false, metaKey: false, timeStamp: 0 };
-
-function createManualFrames(): { clock: FrameClock; tick: () => void; pending: () => number } {
-    const waiting = new Map<number, () => void>();
-    let next = 1;
-
-    return {
-        clock: {
-            request(callback) {
-                waiting.set(next, callback);
-
-                return next++;
-            },
-            cancel(handle) {
-                waiting.delete(handle);
-            }
-        },
-        tick() {
-            const callbacks = [...waiting.values()];
-            waiting.clear();
-
-            for (const callback of callbacks) {
-                callback();
-            }
-        },
-        pending: () => waiting.size
-    };
-}
 
 function makeCameraStore(): { store: StoreApi<CameraSlice>; zoomCalls: Array<{ factor: number; anchor: Point }> } {
     const zoomCalls: Array<{ factor: number; anchor: Point }> = [];
@@ -52,7 +25,7 @@ function makeCameraStore(): { store: StoreApi<CameraSlice>; zoomCalls: Array<{ f
     return { store, zoomCalls };
 }
 
-let frames: ReturnType<typeof createManualFrames>;
+let frames: ManualFrames;
 let store: StoreApi<CameraSlice>;
 let zoomCalls: Array<{ factor: number; anchor: Point }>;
 let camera: WheelCamera<WheelInput>;

@@ -11,7 +11,7 @@ import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
 import { machineResourceOf, revealablePath, useEndpointIdOf, type FileSource } from '@/surface/panels/file-source';
 import { useMachineUrl } from '@/transport/machine-url';
 
-type Zoom = 'fit' | 'full';
+export type Zoom = 'fit' | 'full';
 
 /* How large the image is drawn. Without `onZoom` the pair is disabled, keeping its place while another view of the file is up. */
 export function ImageZoomButtons({ zoom, onZoom }: { zoom: Zoom; onZoom?: (zoom: Zoom) => void }) {
@@ -31,10 +31,12 @@ export function ImageFile({ source, name, read, toolbarExtra }: { source: FileSo
     const { t } = useTranslation('panels');
     const [zoom, setZoom] = useState<Zoom>('fit');
     const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-    const [failed, setFailed] = useState(false);
+    // The URL that failed, not a flag: a changed file comes under a new one and gets another try.
+    const [failedUrl, setFailedUrl] = useState<string | null>(null);
     const endpointId = useEndpointIdOf(source);
     const drawable = drawsImageMime(read.mime);
     const bytes = useMachineUrl(drawable ? machineResourceOf(source, read) : null, endpointId);
+    const failed = bytes.url !== null && bytes.url === failedUrl;
     const path = revealablePath(source);
 
     return (
@@ -63,7 +65,7 @@ export function ImageFile({ source, name, read, toolbarExtra }: { source: FileSo
                                 alt={name}
                                 className={zoom === 'fit' ? 'h-auto max-w-full' : 'max-w-none'}
                                 onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-                                onError={() => setFailed(true)}
+                                onError={() => setFailedUrl(bytes.url)}
                             />
                         )
                     )}

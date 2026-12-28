@@ -3,6 +3,7 @@ import { emptyCanvasView, ProjectViewSchema, type ExtensionManifest, type Projec
 import { clientApiFor } from '@/extensions/host/client-api';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, menuItemNamed } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -26,7 +27,7 @@ let page: Mounted | null = null;
 
 beforeAll(() => {
     const manifest: ExtensionManifest = { id: 'acme.views', name: 'Views', version: '0.1.0', api: 1, permissions: { 'agents.start': 'Draws a chat' } };
-    const extension = { manifest, base: '/', disposers: [], settings: null };
+    const extension = { manifest, base: '/', disposers: [] };
     const api = clientApiFor(extension);
 
     registerExtension(extension);
@@ -51,14 +52,6 @@ async function openWith(views: ProjectView[]): Promise<void> {
 
 function sidebarRow(name: string): HTMLElement | null {
     return [...document.querySelectorAll<HTMLElement>('[data-sidebar-row]')].find((row) => row.textContent?.trim() === name) ?? null;
-}
-
-function button(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === name) ?? null;
-}
-
-function menuRow(name: string): HTMLElement | null {
-    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((row) => row.textContent?.trim() === name) ?? null;
 }
 
 describe('views of an extension', () => {
@@ -86,9 +79,9 @@ describe('views of an extension', () => {
 
     test('are offered under New view, which adds one and opens it', async () => {
         await openWith([]);
-        await clickOn(button('New view'));
-        await until(() => menuRow('Board view') !== null);
-        await clickOn(menuRow('Board view'));
+        await clickOn(buttonWithText('New view'));
+        await until(() => menuItemNamed('Board view') !== null);
+        await clickOn(menuItemNamed('Board view'));
         await until(() => sidebarRow('Board view') !== null && (document.body.textContent?.includes('Board with null') ?? false));
     });
 

@@ -41,10 +41,6 @@ export type ApiHttpMcpServer = Extract<ApiMcpServer, { url: string }>;
 const CONFIG_FILE = 'api-mcp.json';
 const MAX_CONFIG_BYTES = 128 * 1024;
 
-function openFailure(error: unknown): Error | null {
-    return isNotFound(error) ? null : new Error('The Api MCP configuration could not be opened.');
-}
-
 function checkConfigFile(info: { isFile(): boolean; size: number }): void {
     if (!info.isFile() || info.size > MAX_CONFIG_BYTES) {
         throw new Error('Api MCP configuration must be a regular JSON file of at most 128 KiB.');
@@ -70,7 +66,7 @@ function unsupportedType(raw: unknown): string | null {
 }
 
 function warnSkipped(name: string, type: string): void {
-    console.warn(`Skipped MCP server ${name} in api-mcp.json: type ${type} is not supported, use stdio or http.`);
+    console.warn(`Skipped MCP server ${name} in api-mcp.json: type ${type} is not supported, use http.`);
 }
 
 function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: string, type: string) => void): Record<string, ApiMcpServer> {
@@ -81,7 +77,7 @@ function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: s
     const parsed = ApiMcpConfigSchema.safeParse(JSON.parse(bytes.subarray(0, bytesRead).toString('utf8')));
 
     if (!parsed.success) {
-        throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
+        throw new Error('Invalid api-mcp.json. Use mcpServers with named HTTP server configurations.');
     }
 
     const servers: Record<string, ApiMcpServer> = {};
@@ -101,7 +97,7 @@ function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: s
         const server = ApiMcpServerSchema.safeParse(raw);
 
         if (!server.success) {
-            throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
+            throw new Error('Invalid api-mcp.json. Use mcpServers with named HTTP server configurations.');
         }
 
         servers[name] = server.data;
@@ -116,11 +112,10 @@ export function readApiMcpConfigSync(home: string, onSkipped: (name: string, typ
     try {
         fd = openSync(join(home, CONFIG_FILE), 'r');
     } catch (error) {
-        const failure = openFailure(error);
-        if (failure === null) {
+        if (isNotFound(error)) {
             return {};
         }
-        throw failure;
+        throw new Error('The Api MCP configuration could not be opened.', { cause: error });
     }
     try {
         checkConfigFile(fstatSync(fd));
@@ -137,9 +132,25 @@ export function readApiMcpConfigSync(home: string, onSkipped: (name: string, typ
  * keep. Ruimte's own server wins over one of the same name.
  */
 export function cliMcpServers(servers: Record<string, ApiMcpServer>): ChatMcpServer[] {
-    return Object.entries(servers).flatMap(([name, server]) =>
-        name === MCP_SERVER || !('url' in server) || server.allowedTools !== undefined ? [] : [{ name, url: server.url, headers: server.headers }]
-    );
+    return Object.entries(servers).flatMap(([name, server]) => {
+        if (name === MCP_SERVER) {
+            return [];
+        }
+
+        if (!('url' in server)) {
+            warnSkipped(name, 'stdio');
+
+            return [];
+        }
+
+        if (server.allowedTools !== undefined) {
+            console.warn(`Skipped MCP server ${name} in api-mcp.json: allowedTools is not supported.`);
+
+            return [];
+        }
+
+        return [{ name, url: server.url, headers: server.headers }];
+    });
 }
 
 export function expandMcpEnvironment(values: Record<string, string>, env: Record<string, string>): Record<string, string> {
@@ -183,7 +194,7 @@ export interface ApiMcpConnection {
     close(): Promise<void>;
 }
 
-export interface ApiMcpLimits {
+interface ApiMcpLimits {
     callTimeoutMs: number;
     responseBytes: number;
 }
@@ -210,9 +221,6 @@ export async function connectApiMcp(
 ): Promise<ApiMcpConnection> {
     const client = new Client({ name: 'ruimte-api-foundation', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' }, listMaxPages: 5 });
     const url = new URL(server.url);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) {
-        throw new Error('MCP URLs must use HTTP or HTTPS without embedded credentials.');
-    }
     const transport = new StreamableHTTPClientTransport(url, {
         requestInit: { headers: expandMcpEnvironment(server.headers, env) },
         fetch: async (input, init) => {

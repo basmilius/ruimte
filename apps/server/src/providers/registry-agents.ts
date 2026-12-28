@@ -9,7 +9,7 @@ import { writeAtomic } from '@adecore/utils/fs';
 import type { AgentKind, RegistryAgent, RegistryCatalog } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
-import { extractEntries, extractZipFile, readArchive } from '../disk/archive.ts';
+import { extractArchive } from '../disk/archive.ts';
 import { downloadFile, type FileDownload } from '../disk/download.ts';
 import { sha256Of } from '../disk/hash.ts';
 import { errorText } from '../error-text.ts';
@@ -118,8 +118,6 @@ function packingOf(url: string): 'zip' | 'tar.gz' | 'tar' | 'bare' {
     return /\.(tar\.bz2|tbz2?|tar\.xz|txz|tar)$/.test(name) ? 'tar' : 'bare';
 }
 
-type Failure = { error: string };
-
 /*
  * The agents of the ACP registry a person installed on this machine. Only a person's Install puts one in place, at the
  * version the registry names: a download is held to the registry's checksum where it gives one before a byte of it is
@@ -137,7 +135,7 @@ export class RegistryAgents {
     private readonly platform: NodeJS.Platform;
     private readonly agents = new Map<string, InstalledAgent>();
     private readonly installing = new SingleFlight<RegistryEntry>();
-    private readonly failures = new Map<string, Failure>();
+    private readonly failures = new Map<string, string>();
 
     constructor(options: RegistryAgentsOptions) {
         this.home = options.home;
@@ -189,13 +187,6 @@ export class RegistryAgents {
         };
     }
 
-    /* Where one agent stands, by the catalog as it was last read. */
-    status(id: string): RegistryAgent | null {
-        const agent = this.agents.get(id);
-        const entry = this.registry.known(id) ?? (agent === undefined ? null : this.entryOfInstalled(agent));
-        return entry === null ? null : this.statusOf(entry);
-    }
-
     /* Puts the version the registry names in place, which is also how an installed agent is updated; a second press while one runs shares its outcome. */
     install(id: string): Promise<RegistryAgent> {
         return this.installing.run(id, () => this.installNow(id)).then((entry) => this.statusOf(entry));
@@ -245,7 +236,7 @@ export class RegistryAgents {
             this.offer(agent);
         } catch (e) {
             await bestEffort('rm', rm(target, { recursive: true, force: true }));
-            this.failures.set(id, { error: errorText(e) });
+            this.failures.set(id, errorText(e));
         }
         return entry;
     }
@@ -300,10 +291,8 @@ export class RegistryAgents {
             const unpacked = join(partial, 'agent');
             await mkdir(unpacked, { recursive: true });
             const packing = packingOf(distribution.url);
-            if (packing === 'zip') {
-                await extractZipFile(archive, unpacked);
-            } else if (packing === 'tar.gz') {
-                await extractEntries(readArchive(await readFile(archive), 'tar.gz'), unpacked);
+            if (packing === 'zip' || packing === 'tar.gz') {
+                await extractArchive(archive, packing, unpacked);
             } else if (packing === 'tar') {
                 // Node reads no bzip2 or xz; the system's tar does, and refuses a path that climbs out.
                 // Names rather than paths: Git for Windows' tar reads `C:` as a remote host.
@@ -387,7 +376,7 @@ export class RegistryAgents {
             checksum: entry.distribution.type === 'binary' && entry.distribution.sha256 !== null,
             installed,
             state,
-            ...(state === 'failed' ? { error: failure!.error } : {})
+            ...(state === 'failed' ? { error: failure! } : {})
         };
     }
 

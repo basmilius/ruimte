@@ -30,7 +30,7 @@ export interface ServerInfo {
     /* Whether an agent on this machine may remove a view it did not make. The daemon enforces it, so
        this is only what the Machines pane stands at. */
     agentsDeleteAnyView: boolean;
-    /* Whether an agent on this machine may reach its other open projects. The daemon enforces it. */
+    /* Whether an agent on this machine may reach its other open projects and read the other chats of its own. The daemon enforces it. */
     reachOpenProjects: boolean;
     streamingAllowed: boolean;
     /* Whether a chat that stopped on a limit may be taken up again on a clock. */
@@ -38,6 +38,8 @@ export interface ServerInfo {
     visualReplies: boolean;
     /* Whether a chat a person drives shows the next prompt its CLI predicts. */
     promptSuggestions: boolean;
+    /* Whether every Claude account remembers the same about a project; undefined from a machine without the switch. */
+    shareClaudeMemory: boolean | undefined;
     /* The model that writes the machine's short texts; null is Automatic, undefined a machine that predates the setting. */
     textModel?: TextModelChoice | null;
     // The words below come from the machine as it reads them, so one of a newer machine shows as set there.
@@ -83,6 +85,8 @@ export interface ServerInfo {
     startFolder: string;
     /* Whether the machine resolves `references` on `chat.send`; without it a `#` reaches only chats. */
     viewReferences: boolean;
+    /* Whether it also resolves a `#` to an artifact in Output. */
+    outputReferences: boolean;
 }
 
 /* One object for a machine that has not said hello yet, so a selector gets a stable snapshot. Its settings are the daemon's own defaults. */
@@ -100,6 +104,7 @@ const UNKNOWN: ServerInfo = {
     resumeAtReset: false,
     visualReplies: true,
     promptSuggestions: false,
+    shareClaudeMemory: undefined,
     keepAwake: 'off',
     keepAwakeOnBattery: false,
     keepAwakeDisplay: false,
@@ -123,88 +128,18 @@ const UNKNOWN: ServerInfo = {
     usageStats: undefined,
     devicesOpenLocalServers: undefined,
     startFolder: '',
-    viewReferences: false
+    viewReferences: false,
+    outputReferences: false
 };
 
 interface ServersStore {
     byEndpoint: Record<string, ServerInfo>;
     setInfo(endpointId: string, info: Pick<ServerInfo, 'platform' | 'home' | 'version' | 'model'>): void;
-    setEndpoint(
-        endpointId: string,
-        info: Pick<
-            ServerInfo,
-            | 'label'
-            | 'nameSource'
-            | 'icon'
-            | 'agentsDeleteAnyView'
-            | 'reachOpenProjects'
-            | 'streamingAllowed'
-            | 'resumeAtReset'
-            | 'visualReplies'
-            | 'promptSuggestions'
-            | 'textModel'
-            | 'keepAwake'
-            | 'keepAwakeOnBattery'
-            | 'keepAwakeDisplay'
-            | 'keepAwakeAvailable'
-            | 'keepAwakeLidClosed'
-            | 'keepAwakeLidAvailable'
-            | 'keepAwakeLidRule'
-            | 'update'
-            | 'broker'
-            | 'brokerFixed'
-            | 'lanDoor'
-            | 'lanDoorFixed'
-            | 'agentIntegrations'
-            | 'reachability'
-            | 'publicKey'
-            | 'accountId'
-            | 'worktreeRoot'
-            | 'terminalShell'
-            | 'gitBashMissing'
-            | 'nodeSizes'
-            | 'usageStats'
-            | 'devicesOpenLocalServers'
-            | 'startFolder'
-            | 'viewReferences'
-        >
-    ): void;
+    setEndpoint(endpointId: string, info: Omit<ServerInfo, 'platform' | 'home' | 'version' | 'model'>): void;
     /* What a person allowed in the CLIs' settings, after this client changed it. */
     setAgentIntegrations(endpointId: string, summary: FromMachine<AgentIntegrationsSummary>): void;
     /* The account the machine is on now, after this client put it on one or took it off. */
     setAccount(endpointId: string, accountId: string | null): void;
-    /* What someone set on this machine, from `endpoint.changed` or from setting it here. A switch left out stays where it stands. */
-    setIdentity(
-        endpointId: string,
-        info: Pick<ServerInfo, 'label' | 'nameSource' | 'icon' | 'agentsDeleteAnyView'> &
-            Partial<
-                Pick<
-                    ServerInfo,
-                    | 'reachOpenProjects'
-                    | 'streamingAllowed'
-                    | 'resumeAtReset'
-                    | 'visualReplies'
-                    | 'promptSuggestions'
-                    | 'textModel'
-                    | 'keepAwake'
-                    | 'keepAwakeOnBattery'
-                    | 'keepAwakeDisplay'
-                    | 'keepAwakeLidClosed'
-                    | 'keepAwakeLidRule'
-                    | 'broker'
-                    | 'brokerFixed'
-                    | 'lanDoor'
-                    | 'lanDoorFixed'
-                    | 'agentIntegrations'
-                    | 'worktreeRoot'
-                    | 'terminalShell'
-                    | 'nodeSizes'
-                    | 'usageStats'
-                    | 'devicesOpenLocalServers'
-                    | 'startFolder'
-                >
-            >
-    ): void;
     /* The update of the desktop app on the machine moved on, from `endpoint.updateChanged`. */
     setUpdate(endpointId: string, update: FromMachine<MachineUpdate>): void;
     forget(endpointId: string): void;
@@ -226,7 +161,6 @@ export const useServers = create<ServersStore>((set, get) => {
         setAccount(endpointId, accountId) {
             merge(endpointId, { accountId });
         },
-        setIdentity: merge,
         setUpdate(endpointId, update) {
             merge(endpointId, { update });
         },

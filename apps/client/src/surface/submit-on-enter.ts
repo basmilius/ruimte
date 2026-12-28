@@ -7,7 +7,8 @@ export function submitOnEnter(submit: () => void): (event: KeyboardEvent) => voi
             event.stopPropagation();
         }
 
-        if (event.key === 'Enter') {
+        // While an input method composes, Enter only accepts its candidate.
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             submit();
         }
     };

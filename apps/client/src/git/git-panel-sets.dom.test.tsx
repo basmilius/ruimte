@@ -4,9 +4,10 @@ import { act } from 'react';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { menuItem } from '../../testing/dom-helpers';
+import { chip, menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { gitStatus } from '../../testing/project-fixtures';
 
 const FOLDER = '/work/atlas';
 const API = `${FOLDER}/api`;
@@ -28,27 +29,11 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 
 function status(branch: string): GitStatus {
-    return {
-        repo: true,
-        root: null,
+    return gitStatus({
         branch,
-        detached: false,
         upstream: null,
-        ahead: 0,
-        behind: 0,
-        base: 'main',
-        mergeBase: null,
-        files: [{ path: 'README.md', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false }],
-        truncated: false,
-        live: true
-    };
-}
-
-function chip(startsWith: string): HTMLElement | null {
-    return (
-        [...document.body.querySelectorAll<HTMLElement>('button[aria-haspopup="menu"]')].find((candidate) => candidate.textContent?.startsWith(startsWith)) ??
-        null
-    );
+        files: [{ path: 'README.md', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false }]
+    });
 }
 
 /* What the rows of the tree say after their names, which the tree takes in through slots. */

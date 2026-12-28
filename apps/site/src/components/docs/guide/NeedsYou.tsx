@@ -1,15 +1,14 @@
 'use client';
 
-import { ArrowUp, Circle, CircleCheck, Hash, MessageCircleQuestionMark, Terminal } from 'lucide-react';
+import { Hash, Terminal } from 'lucide-react';
 import { CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, PromptDrawer, PromptStack, WorkingRow } from '../../app/chat.tsx';
+import { AssistantText, PromptDrawer, PromptStack, QuestionCard, WorkingRow } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, type SidebarRow, TopRow } from '../../app/chrome.tsx';
-import { Button } from '../../app/primitives.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
 const STEPS = [1800, 2000, 400, 4200] as const;
-const CHOICES = ['Keep for 30 days', 'Clear on sign-out'] as const;
+const CHOICES = [{ label: 'Keep for 30 days' }, { label: 'Clear on sign-out' }] as const;
 
 /*
  * The Needs you section of `sidebar/Sidebar.tsx`: a node row per waiting agent (`NodeRow` in `SidebarListRows.tsx`),
@@ -65,8 +64,8 @@ function NeedsYouScene() {
                     </CanvasNode>
                     {/* `canvas/PromptStack.tsx`: the canvas's prompts above the dock, at most `max-w-xl` wide. */}
                     <PromptDrawer shown={!answered} width={576} inset="px-6">
-                        <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:04">
-                            <QuestionCard picked={step >= 1} pressed={step === 2} />
+                        <PromptStack title="Saved carts" meta="Claude Code · chat · 12:04">
+                            <QuestionCard question="How long should a saved cart stay?" choices={CHOICES} picked={step >= 1} pressed={step === 2} />
                         </PromptStack>
                     </PromptDrawer>
                     <div className="absolute inset-x-0 bottom-4 flex justify-center">
@@ -74,44 +73,6 @@ function NeedsYouScene() {
                     </div>
                 </div>
             </AppWindow>
-        </div>
-    );
-}
-
-/* `PromptCard.tsx` with `QuestionBody.tsx` and `QuestionActions`: the heading, a row per choice, the free answer, then Answer. */
-function QuestionCard({ picked, pressed }: { readonly picked: boolean; readonly pressed: boolean }) {
-    return (
-        <div className="flex flex-col gap-2 p-3">
-            <div className="flex items-start gap-2">
-                <MessageCircleQuestionMark size={16} strokeWidth={1.75} className="mt-[3px] shrink-0 text-status-needs-you" />
-                <h3 className="text-[14px] leading-[21px] font-semibold text-text">How long should a saved cart stay?</h3>
-            </div>
-            <div className="flex flex-col gap-2">
-                {CHOICES.map((choice, i) => {
-                    const selected = picked && i === 0;
-                    const Mark = selected ? CircleCheck : Circle;
-
-                    return (
-                        <div
-                            key={choice}
-                            className={`flex min-h-9 items-start gap-2 rounded-lg border px-3 py-2 ${selected ? 'border-accent bg-accent-soft' : 'border-border bg-surface-hover'}`}
-                        >
-                            <Mark size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-text-muted" />
-                            <span className="text-[14px] text-text">{choice}</span>
-                        </div>
-                    );
-                })}
-                <div className="flex min-h-9 items-start gap-2 rounded-lg border border-border bg-surface-hover px-3 py-2 text-[14px]">
-                    <Circle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />
-                    <span className="text-text-muted">Something else…</span>
-                </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-                <span className="grow" />
-                <Button variant="inverse" className={pressed ? 'scale-[0.96]' : ''}>
-                    Answer <ArrowUp size={16} strokeWidth={1.75} />
-                </Button>
-            </div>
         </div>
     );
 }

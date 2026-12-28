@@ -7,7 +7,7 @@ import { FS_READ_MAX_TEXT_BYTES } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { readFile as readForViewer } from './read.ts';
 import { codeOf, projectBoundary } from './test-boundary.ts';
-import { openForSave, realRoots, worktreeListsOnce, writeTextFile, type WriteBoundary } from './write.ts';
+import { narrowTo, openForSave, realRoots, worktreeListsOnce, writeTextFile, type WriteBoundary } from './write.ts';
 
 let root: string;
 let project: string;
@@ -246,6 +246,41 @@ describe('fs.write', () => {
         }
     });
 
+    test('a disk that fills up halfway leaves the file and its mtime as they were, so the next save goes through', async () => {
+        const original = 'the first text\n'.repeat(40);
+        const { path, mtime } = await put(join(project, 'full.txt'), original);
+        const realOpen = filesystem.open;
+        const opens = spyOn(filesystem, 'open').mockImplementation(async (...args: Parameters<typeof realOpen>) => {
+            const handle = await realOpen(...args);
+            const realWrite = handle.write.bind(handle) as (bytes: Uint8Array, offset: number, length: number, position: number) => Promise<unknown>;
+            let writes = 0;
+
+            // The disk takes the first half of the new text, refuses the rest and has room again for the old text.
+            handle.write = (async (bytes: Uint8Array, offset: number, length: number, position: number) => {
+                writes += 1;
+
+                if (writes === 2) {
+                    throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+                }
+
+                return await realWrite(bytes, offset, writes === 1 ? Math.floor(length / 2) : length, position);
+            }) as typeof handle.write;
+
+            return handle;
+        });
+
+        try {
+            expect(await codeOf(writeTextFile(path, 'x'.repeat(5000), mtime, boundary()))).toBe('ENOSPC');
+        } finally {
+            opens.mockRestore();
+        }
+
+        expect(await readFile(path, 'utf8')).toBe(original);
+        expect(Math.round((await stat(path)).mtimeMs)).toBe(mtime);
+        await writeTextFile(path, 'second try\n', mtime, boundary());
+        expect(await readFile(path, 'utf8')).toBe('second try\n');
+    });
+
     test('answers the read codes for what is not there, not a file or not absolute', async () => {
         expect(await codeOf(writeTextFile(join(project, 'missing.txt'), 'x\n', 0, boundary()))).toBe('not-found');
         expect(await codeOf(writeTextFile(join(project, 'src'), 'x\n', 0, boundary()))).toBe('not-a-file');
@@ -266,6 +301,20 @@ describe('fs.write', () => {
         expect(await readFile(personal.path, 'utf8')).toBe('{}\n');
     });
 
+    test('refuses the state of a repository at any level, however the path reaches it', async () => {
+        await mkdir(join(project, '.git'));
+        await mkdir(join(project, 'vendor', 'lib', '.git'), { recursive: true });
+        const own = await put(join(project, '.git', 'config'), '[core]\n');
+        const inner = await put(join(project, 'vendor', 'lib', '.git', 'config'), '[core]\n');
+        await symlink(join(project, '.git'), join(project, 'state'));
+
+        expect(await codeOf(writeTextFile(own.path, 'fsmonitor = x\n', own.mtime, boundary()))).toBe('git-state');
+        expect(await codeOf(writeTextFile(inner.path, 'fsmonitor = x\n', inner.mtime, boundary()))).toBe('git-state');
+        expect(await codeOf(writeTextFile(join(project, 'state', 'config'), 'fsmonitor = x\n', own.mtime, boundary()))).toBe('git-state');
+        expect(await readFile(own.path, 'utf8')).toBe('[core]\n');
+        expect(await readFile(inner.path, 'utf8')).toBe('[core]\n');
+    });
+
     test('writes a console a person keeps in the private state like any other file', async () => {
         await mkdir(join(project, '.ruimte', 'private', 'consoles'), { recursive: true });
         const console = await put(join(project, '.ruimte', 'private', 'consoles', 'shop 1.sql'), 'SELECT 1;\n');
@@ -278,5 +327,44 @@ describe('fs.write', () => {
         const { path, mtime } = await put(join(project, 'a.txt'), 'one\n');
 
         expect(await codeOf(writeTextFile(path, 'two\n', mtime, { ...boundary(), folders: [] }))).toBe('outside-project');
+    });
+});
+
+describe('narrowTo', () => {
+    test('lists no worktrees for a folder of an open project, however often it is asked', async () => {
+        let listings = 0;
+        const counted: WriteBoundary = {
+            ...boundary(),
+            worktreesOf: async () => {
+                listings += 1;
+
+                return [];
+            }
+        };
+
+        for (let piece = 0; piece < 4; piece += 1) {
+            expect((await narrowTo(counted, project)).folders).toEqual([await filesystem.realpath(project)]);
+        }
+
+        expect(await narrowTo(counted, join(project, 'src'))).toMatchObject({ folders: [await filesystem.realpath(join(project, 'src'))] });
+        expect(listings).toBe(0);
+    });
+
+    test('lists the worktrees for a folder outside every open project, and refuses one git does not name', async () => {
+        const worktree = join(worktreesRoot, 'feature');
+        await mkdir(worktree);
+        let listings = 0;
+        const counted: WriteBoundary = {
+            ...boundary(),
+            worktreesOf: async () => {
+                listings += 1;
+
+                return [worktree];
+            }
+        };
+
+        expect((await narrowTo(counted, worktree)).folders).toEqual([await filesystem.realpath(worktree)]);
+        expect(await codeOf(narrowTo(counted, outside))).toBe('outside-project');
+        expect(listings).toBe(2);
     });
 });

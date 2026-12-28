@@ -1,12 +1,32 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Converted to euros at the ECB rate of %@." : {
+    "At most 10 MiB in total per message." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Omgerekend naar euro's tegen de ECB-koers van %@."
+            "value" : "Hoogstens 10 MiB in totaal per bericht."
+          }
+        }
+      }
+    },
+    "Choose up to 8 files per message." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies maximaal 8 bestanden per bericht."
+          }
+        }
+      }
+    },
+    "Messages can contain at most 120,000 characters." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Berichten mogen hoogstens 120.000 tekens bevatten."
           }
         }
       }

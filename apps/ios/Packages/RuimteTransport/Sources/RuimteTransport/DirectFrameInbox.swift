@@ -34,7 +34,7 @@ actor DirectFrameDecoder {
         guard !closed else { return .partial }
         if isBinary, binary.accepts(data) {
             guard policy.authenticated else { return .failure(.unexpectedBinary) }
-            switch binary.push(data, maxBytes: WireConstants.bytesReplyMaxBytes) {
+            switch binary.push(data, maxBytes: max(WireConstants.bytesReplyMaxBytes, WireConstants.liveFrameMaxBytes)) {
             case .partial: return .partial
             case .invalid: return .failure(.unreadable)
             case .frame(let frame): return .binary(frame)
@@ -83,10 +83,6 @@ actor DirectFrameDecoder {
 
     func close() {
         closed = true
-        reset()
-    }
-
-    func reset() {
         text = FrameAssembler()
         binary = .binary
         deflated = .deflated

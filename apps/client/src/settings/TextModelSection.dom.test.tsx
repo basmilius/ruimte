@@ -5,10 +5,12 @@ import { usePickedMachineState } from '@/machines/picked-machine';
 import { useEndpoints } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
+import { pool } from '@/transport';
 import { dropMachine, machineFor } from '@/workspace/connections';
 import { startServerInfo } from '@/workspace/server-info';
-import { startEndpointWatch } from '@/workspace/watch';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { menuItem } from '../../testing/dom-helpers';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -36,7 +38,7 @@ function info(id: string): EndpointInfo {
 function mode(label: string): HTMLElement | null {
     const group = document.querySelector('[role="radiogroup"][aria-label="Text model"]');
 
-    return ([...(group?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])] as HTMLElement[]).find((radio) => radio.textContent === label) ?? null;
+    return [...(group?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])].find((radio) => radio.textContent === label) ?? null;
 }
 
 function pickerChip(name: string): HTMLButtonElement | null {
@@ -81,17 +83,9 @@ async function start(initial: TextModelChoice | null | 'older' = null): Promise<
 
         return info(REMOTE);
     });
-    stops = [startServerInfo(), startEndpointWatch()];
+    stops = [startServerInfo()];
     workspace = await openFakeWorkspace(here, { views: [] }, { activeViewId: null, views: {} });
-    useEndpoints.getState().add({
-        id: REMOTE,
-        label: 'Build Mac',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: null,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add(remoteEndpoint(REMOTE, 'Build Mac'));
     stops.push(connectFakeMachine(there, REMOTE));
     // Another surface already has this machine's connection and machine-scoped stores.
     machineFor(REMOTE);
@@ -137,7 +131,7 @@ describe('Settings > Agents > Text model', () => {
         expect(options).toContain('Large on B');
         expect(options).not.toContain('NanoGPT');
 
-        await clickOn([...document.querySelectorAll('[role="option"]')].find((row) => row.textContent?.includes('Large on B'))!);
+        await clickOn(menuItem('Large on B', 'option'));
         await until(() => choice?.model === 'large-b');
         expect(there.requests('endpoint.setIdentity').map((payload) => payload.textModel)).toEqual([
             { provider: 'codex', model: null },
@@ -148,6 +142,18 @@ describe('Settings > Agents > Text model', () => {
         await until(() => choice === null);
         expect(there.requests('endpoint.setIdentity').at(-1)?.textModel).toBeNull();
         expect(mode('Automatic')?.getAttribute('aria-checked')).toBe('true');
+    });
+
+    test('a picked machine this window has no link to is connected and takes a choice', async () => {
+        await start();
+        await act(async () => useUi.getState().setSettings({ open: false }));
+        await act(async () => pool.drop(REMOTE));
+        await act(async () => useUi.getState().setSettings({ open: true, section: 'agents' }));
+        await until(() => mode('Choose')?.hasAttribute('disabled') === false);
+
+        expect(document.body.textContent).not.toContain('Not answering');
+        await clickOn(mode('Choose'));
+        await until(() => choice?.provider === 'codex');
     });
 
     test('a choice made on another client shows without a write from this one', async () => {
@@ -171,7 +177,7 @@ describe('Settings > Agents > Text model', () => {
 
     test('a choice whose CLI is gone says so instead of showing another CLI', async () => {
         await start({ provider: 'grok', model: null });
-        await until(() => document.body.textContent?.includes('is not available on this machine') === true);
+        await until(() => document.body.textContent?.includes('is not on this machine') === true);
 
         expect(pickerChip('Codex')).toBeNull();
         expect(mode('Choose')?.getAttribute('aria-checked')).toBe('true');

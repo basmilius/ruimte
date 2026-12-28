@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (its own icon, the title and where it
+/// A request an agent waits on, as a card of Now: who asks (its own icon, the title and where it
 /// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
 /// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
@@ -22,7 +22,7 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        MobileCard(filled: true) {
+        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
             if let open {
                 Button(action: open) { header(disclosure: true) }
                     .buttonStyle(.plain)
@@ -32,10 +32,13 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
             }
             content
         }
+        .mobileCard(filled: true)
         .overlay {
             if highlighted {
                 RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
                     .strokeBorder(MobileStyle.statusNeedsYou.opacity(0.7), lineWidth: 1)
+                    // The margin `mobileCard` puts around the panel.
+                    .padding(.horizontal, MobileSpacing.cardPadding)
             }
         }
         .accessibilityElement(children: .contain)
@@ -75,17 +78,6 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     }
 }
 
-extension MobileRequestCard where Accessory == EmptyView {
-    init(
-        symbol: String? = nil, title: String, subtitle: String? = nil, account: MobileAccountTag? = nil,
-        time: String? = nil, openHint: String? = nil, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content
-    ) {
-        self.init(
-            symbol: symbol, title: title, subtitle: subtitle, account: account, time: time, openHint: openHint,
-            open: open, accessory: { EmptyView() }, content: content)
-    }
-}
-
 /// An account as a row names it: its provider's mark in its color and its name.
 struct MobileAccountTag: Hashable {
     let kind: String
@@ -96,46 +88,108 @@ struct MobileAccountTag: Hashable {
 /// What the agent wants, in its own words: the first line under a request's header.
 struct MobileRequestHeadline: View {
     let text: String
+    var maxLines: Int? = 4
 
     var body: some View {
-        Text(verbatim: text).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(4)
+        Text(verbatim: text).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(maxLines)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// The command or change a request names. A diff colors its added and removed lines.
+/// Why an answer did not go out, and that the machine cannot take one now.
+struct MobileRequestProblem: View {
+    let error: String?
+    let connected: Bool
+    /// The font of the error, which follows the text of the card it stands on.
+    let font: Font
+
+    var body: some View {
+        if let error {
+            Text(error).font(font).foregroundStyle(MobileStyle.statusError)
+                .accessibilityLabel("Could not send. \(error)")
+        }
+        if !connected {
+            Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
+                .foregroundStyle(MobileStyle.muted)
+        }
+    }
+}
+
+/// The command or change a request names, wrapped in full so nothing a person allows runs out of sight. Past
+/// `collapsedLines` it folds behind a button. A diff colors its added and removed lines.
 struct MobileRequestCode: View {
+    static let collapsedLines = 8
+
     let text: String
     var diff = false
-    var truncated = false
-    var maxLines: Int?
+    /// What the machine left out of the text, which leads to the chat.
+    var missing: String?
+    var open: () -> Void = {}
+    @State private var expanded = false
+    @State private var shownHeight: CGFloat = 0
+    @State private var fullHeight: CGFloat = 0
+
+    private var folds: Bool { expanded || fullHeight > shownHeight + 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Text(verbatim: line.isEmpty ? " " : line).foregroundStyle(color(line)).lineLimit(1)
-                    .truncationMode(.tail)
+            code
+                .lineLimit(expanded ? nil : Self.collapsedLines)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    shownHeight = $0
+                }
+                .background(alignment: .top) {
+                    code
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            fullHeight = $0
+                        }
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+            if folds {
+                link(expanded ? String(localized: "Show less") : String(localized: "Show all")) { expanded.toggle() }
             }
-            if truncated {
-                Text(verbatim: "…").foregroundStyle(MobileStyle.muted).accessibilityLabel("The rest is in the chat")
-            }
+            if let missing { link(missing, action: open) }
         }
-        .font(.system(.caption, design: .monospaced))
         .padding(.horizontal, MobileSpacing.medium)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
     }
 
-    private var lines: [String] {
-        let all = text.components(separatedBy: "\n")
-        return maxLines.map { Array(all.prefix($0)) } ?? all
+    private var code: some View {
+        Text(diff ? colored : AttributedString(text)).font(.system(.caption, design: .monospaced))
+            .foregroundStyle(MobileStyle.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func link(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(MobileStyle.accent)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var colored: AttributedString {
+        var result = AttributedString()
+        for (index, line) in text.components(separatedBy: "\n").enumerated() {
+            var part = AttributedString(index == 0 ? line : "\n" + line)
+            part.foregroundColor = color(line)
+            result += part
+        }
+        return result
     }
 
     private func color(_ line: String) -> Color {
-        if !diff {
-            return MobileStyle.text
-        }
         if line.hasPrefix("+") {
             return MobileStyle.positive
         }
@@ -146,27 +200,51 @@ struct MobileRequestCode: View {
     }
 }
 
-/// Deny, Reply where the agent takes a reason, and Allow, which leads and shows the send while it runs.
-/// Allow first and prominent, then Deny and Reply, and Open on the far side for what the card leaves out.
+/// Deny first, then Reply where the agent takes a reason and Open for what the card leaves out, and Allow prominent on
+/// the far side, in the order of the chat's own card. Stacked where they do not fit beside each other.
 struct MobilePermissionActions: View {
     var sending = false
     let deny: () -> Void
     var reply: (() -> Void)?
     let allow: () -> Void
     var open: (() -> Void)?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: MobileSpacing.small) {
-            MobileSendButton(title: String(localized: "Allow"), sending: sending, action: allow)
-            Button("Deny", action: deny).buttonStyle(.mobileCapsule)
-            if let reply {
-                Button("Reply…", action: reply).buttonStyle(.mobileCapsule)
-            }
-            Spacer(minLength: 0)
-            if let open {
-                Button("Open", action: open).buttonStyle(.mobileCapsule)
+        if dynamicTypeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MobileSpacing.small) {
+                    quiet
+                    Spacer(minLength: 0)
+                    prominent
+                }
+                stacked
             }
         }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: MobileSpacing.small) {
+            quiet
+            prominent
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var quiet: some View {
+        Button("Deny", action: deny).buttonStyle(.mobileCapsule)
+        if let reply {
+            Button("Reply…", action: reply).buttonStyle(.mobileCapsule)
+        }
+        if let open {
+            Button("Open", action: open).buttonStyle(.mobileCapsule)
+        }
+    }
+
+    private var prominent: some View {
+        MobileSendButton(title: String(localized: "Allow"), sending: sending, action: allow)
     }
 }
 

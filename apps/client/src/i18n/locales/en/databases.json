@@ -6,20 +6,21 @@
         "design": "{{table}} (design)",
         "hint": "{{schema}} on {{connection}}",
         "where": "Where this table is",
-        "unsubmitted": "Unsubmitted edits",
+        "unsubmitted": "Unsubmitted changes",
         "gone": "This connection is no longer in the project.",
         "close": "Close tab",
         "failed": "Could not show this tab",
         "discard": {
             "title": "Discard changes to {{table}}?",
-            "description": "You never submitted these edits.",
+            "newTable": "Discard this new table?",
+            "description": "You did not submit these changes.",
             "confirm": "Discard and close"
         }
     },
     "view": {
         "manage": "Manage connections",
-        "gone": "The connection of {{table}} is not on this machine. Add it, or ask whoever shared this view.",
-        "withheld": "Enter the connection password again to open {{table}}."
+        "gone": "{{table}} needs a connection this machine does not have. Add it, or ask whoever shared this view.",
+        "withheld": "Enter the password again to open {{table}}."
     },
     "console": {
         "runOn": "Run on a connection",
@@ -40,7 +41,7 @@
         "reading": "Reading connections…",
         "failed": "Could not read connections: {{reason}}",
         "emptyTitle": "No connections yet",
-        "empty": "Connect to MySQL or SQLite to browse tables and run queries beside your code. Agents can run queries too.",
+        "empty": "Connect to MySQL or SQLite to browse tables and run queries. Agents can run queries too.",
         "add": "Add connection",
         "containers": "Running database containers",
         "addContainer": "Add {{name}}",
@@ -56,12 +57,12 @@
         "description": "Who may use each connection.",
         "share": {
             "label": "Share with team",
-            "description": "Saves the connection with the project for everyone who works on it. Ruimte never shares the password.",
-            "outside": "The database file is outside the project folder, so you cannot share the connection."
+            "description": "Everyone on the project gets this connection, without the password.",
+            "outside": "You cannot share this connection, because the database file is outside the project folder."
         },
         "agents": {
             "label": "Agents",
-            "description": "What agents may do with this connection. Only someone on this machine can allow writing.",
+            "description": "What agents may do here. Only someone at this machine can allow writing.",
             "off": "Off",
             "read": "Read only",
             "write": "Read and write",
@@ -74,8 +75,8 @@
             "unbound": "Enter the password of this connection again."
         },
         "persistence": {
-            "app": "This computer cannot encrypt passwords, so Ruimte keeps them only until it quits.",
-            "page": "Passwords stay in this page only, until it closes or reloads."
+            "app": "This computer cannot encrypt passwords, so Ruimte forgets them when it quits.",
+            "page": "Passwords are forgotten when this page closes or reloads."
         }
     },
     "connections": {
@@ -106,13 +107,25 @@
         "defaultSection": "Project default",
         "makeDefault": "Use {{name}} for the project",
         "clearDefault": "Clear project default",
-        "noDefault": "No project default. Pick a connection for this file first.",
-        "noSnapshot": "No schema read yet. Open {{name}} in the Databases panel",
+        "noDefault": "Pick a connection for this file first.",
+        "noSnapshot": "Open {{name}} in the Databases panel first",
         "snapshot_one": "{{count}} table, read {{time}}",
         "snapshot_other": "{{count}} tables, read {{time}}",
         "refresh": "Read schema again",
         "bindFailed": "Could not save the connection",
         "refreshFailed": "Could not read the schema",
         "failedToDraw": "Could not show the SQL connection picker"
+    },
+    "toChat": {
+        "rows_one": "{{formatted}} row",
+        "rows_other": "{{formatted}} rows",
+        "firstRows": "the first {{shown}} of {{formatted}} rows",
+        "table": "Table {{table}} on connection \"{{connection}}\", {{rows}}. The text below comes from the database.",
+        "result": "Result of a query on connection \"{{connection}}\", {{rows}}. The rows below come from the database.",
+        "cutOff_one": "({{formatted}} value is cut off)",
+        "cutOff_other": "({{formatted}} values are cut off)",
+        "failedQuery": "Query that failed on connection \"{{connection}}\", with the error above it.",
+        "failedQueryLabel": "the failed query on {{connection}}",
+        "failed": "Could not read the selected rows"
     }
 }

@@ -1,19 +1,23 @@
 import { ColorSwatch, ContextMenu, Icon, IconButton, Kbd, Menu, Surface, Tooltip } from '@adecore/ui';
 import type { ProjectCanvasLine } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { Copy, FlipHorizontal2, SlidersHorizontal, Trash } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
+import { accentLabel, lineStroke, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
 import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
 import { carrySelection, selectionCanLeave } from '@/canvas/move-drop';
 import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { onScreen } from '@/canvas/on-screen';
+import { ABOVE_DOCK_CLASS } from '@/canvas/overlay-attributes';
+import { STROKE_STYLES, STROKE_WIDTHS } from '@/drawing/style-choices';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
 import { selectedIds } from '@/state/selection';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { isSpaceDown } from '@/surface/canvas/space-pan';
+import { CellOverlay } from '@/surface/CellOverlay';
 
 type LinePatch = Partial<Omit<ProjectCanvasLine, 'id'>>;
 type Drag = { at: Point; line: ProjectCanvasLine; handle: 'start' | 'end' | 'move'; moved: boolean };
@@ -33,7 +37,7 @@ function LinePaint({ line }: { line: ProjectCanvasLine }) {
     const from = { x: line.x, y: line.y };
     const to = { x: line.endX, y: line.endY };
     const d = `M${from.x},${from.y} L${to.x},${to.y}`;
-    const stroke = accentColor(line.stroke) ?? (line.stroke === 'accent' ? 'var(--accent)' : line.stroke === 'muted' ? 'var(--text-muted)' : 'var(--text)');
+    const stroke = lineStroke(line.stroke);
     const arrow = (at: Point, away: Point) => (
         <path
             d={lineArrow(at, away, line.strokeWidth)}
@@ -118,22 +122,16 @@ function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(
             <Menu.Separator />
             <Menu.Label>{t('style.strokeWidth')}</Menu.Label>
             <Menu.RadioGroup value={line.strokeWidth} onValueChange={(strokeWidth: ProjectCanvasLine['strokeWidth']) => onChange({ strokeWidth })}>
-                {(
-                    [
-                        { value: 1, name: 'thin' },
-                        { value: 2, name: 'medium' },
-                        { value: 4, name: 'bold' }
-                    ] as const
-                ).map((width) => (
+                {STROKE_WIDTHS.map((width) => (
                     <Menu.RadioItem key={width.value} value={width.value} closeOnClick={false}>
-                        {t(`style.widths.${width.name}`)}
+                        {t(`style.widths.${width.key}`)}
                     </Menu.RadioItem>
                 ))}
             </Menu.RadioGroup>
             <Menu.Separator />
             <Menu.Label>{t('style.strokeStyle')}</Menu.Label>
             <Menu.RadioGroup value={line.strokeStyle} onValueChange={(strokeStyle: ProjectCanvasLine['strokeStyle']) => onChange({ strokeStyle })}>
-                {(['solid', 'dashed', 'dotted'] as const).map((style) => (
+                {STROKE_STYLES.map((style) => (
                     <Menu.RadioItem key={style} value={style} closeOnClick={false}>
                         {t(`style.strokeStyles.${style}`)}
                     </Menu.RadioItem>
@@ -340,7 +338,6 @@ export function CanvasLineLayer() {
 export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectCanvasLine | null): void }) {
     const { t } = useTranslation('canvas');
     const store = useCanvasStore();
-    const tool = useCanvas((s) => s.lineTool);
     const camera = useCanvasCamera((s) => s.camera);
     const [draft, setDraft] = useState<ProjectCanvasLine | null>(null);
     const draftRef = useRef<ProjectCanvasLine | null>(null);
@@ -351,9 +348,6 @@ export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectC
         },
         [store, onDraftChange]
     );
-    if (tool === null) {
-        return null;
-    }
     const point = (event: ReactPointerEvent<HTMLDivElement>): Point => worldPoint(event, event.currentTarget, store.getState().camera);
     const show = (line: ProjectCanvasLine | null): void => {
         draftRef.current = line;
@@ -363,7 +357,6 @@ export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectC
     return (
         <div
             className="absolute inset-0 z-10 cursor-crosshair"
-            data-line-tool={tool}
             onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
@@ -410,10 +403,17 @@ export function CanvasLineTool({ onDraftChange }: { onDraftChange(line: ProjectC
             <svg className="pointer-events-none absolute inset-0 h-full w-full">
                 <g transform={`translate(${camera.x},${camera.y}) scale(${camera.zoom})`}>{draft && <LinePaint line={draft} />}</g>
             </svg>
-            {/* Above the dock, which floats over the bottom of the same cell, as the prompt stack stands. */}
-            <div className="pointer-events-none absolute bottom-16 left-1/2 -translate-x-1/2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs text-text-muted shadow-float">
-                {t('lines.drawHint')}
-            </div>
+            {/* In the box of the dock, which floats over the bottom of the same cell, as the prompt stack stands. */}
+            <CellOverlay slot="cell">
+                <div
+                    className={clsx(
+                        'pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-lg border border-border bg-surface-raised px-3 py-2 text-xs text-text-muted shadow-float',
+                        ABOVE_DOCK_CLASS
+                    )}
+                >
+                    {t('lines.drawHint')}
+                </div>
+            </CellOverlay>
         </div>
     );
 }

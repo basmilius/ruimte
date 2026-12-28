@@ -78,7 +78,7 @@ export async function writePaired(intentPath: string, files: readonly PairedFile
     await io.write(intentPath, JSON.stringify({ version: 1, files }), 0o600, { durable: true });
     if ((await moved(files, (current, file) => current === file.before)) !== null) {
         await io.remove(intentPath);
-        throw new PairedWriteRaced('The files changed on disk while they were saved; nothing was written');
+        throw new PairedWriteRaced('The files changed while you saved. Nothing was saved');
     }
     await apply(intentPath, files, io);
 }

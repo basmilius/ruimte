@@ -76,9 +76,7 @@ export class DeviceClient {
         try {
             return await task;
         } finally {
-            if (this.refreshInFlight === task) {
-                this.refreshInFlight = null;
-            }
+            this.refreshInFlight = null;
 
             if (this.changedDuringRead) {
                 this.changedDuringRead = false;
@@ -129,8 +127,9 @@ export class DeviceClient {
     }
 
     /*
-     * A phone's battery, read now and once a minute while anything on screen shows it, and never
-     * while nothing does. Every watcher of one device shares one timer.
+     * A phone's battery, read now and on every `device.changed` while anything on screen shows it, or once a
+     * minute on a machine without `device.watch`, and never while nothing does. Every watcher of one device
+     * shares one watch.
      */
     watchPower(device: DeviceTarget): () => void {
         const key = keyOf(device);
@@ -253,15 +252,9 @@ export class DeviceClient {
             return this.attach(current);
         }
         const mounted: MountedDevice = { refs: 1, device, attached: false, stream, streamId: null };
+        // Kept when the machine refuses it: the surface still detaches once it goes, and that must not count for another one that opened the device since.
         this.mounted.set(key, mounted);
-        try {
-            return await this.attach(mounted);
-        } catch (error) {
-            if (!isConnectionError(error)) {
-                this.mounted.delete(key);
-            }
-            throw error;
-        }
+        return this.attach(mounted);
     }
 
     async detach(device: DeviceTarget): Promise<void> {
@@ -335,6 +328,14 @@ export class DeviceClient {
             ...eventStreamFields(mounted.stream, this.transport),
             formats: DRAWABLE_FORMATS
         });
+        const key = keyOf(mounted.device);
+        if (this.mounted.get(key) !== mounted) {
+            // It left while the open was on the wire, when the detach had nothing to detach yet. A surface mounted since keeps the device.
+            if (!this.mounted.has(key)) {
+                fireAndForget('device.detach', this.transport.request('device.detach', targetOf(mounted.device)));
+            }
+            return opened.streamId;
+        }
         mounted.attached = true;
         mounted.streamId = opened.streamId;
         mounted.device = opened;

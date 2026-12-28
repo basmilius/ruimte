@@ -43,11 +43,16 @@ final class NowNewChatModel {
             projectID = nil
             catalog = nil
             projectWorkspace = nil
+            problem = nil
         }
     }
     /// The project the chat starts in; nil is the machine's Chats.
     var projectID: String? {
-        didSet { if projectID != oldValue { projectWorkspace = nil } }
+        didSet {
+            guard projectID != oldValue else { return }
+            projectWorkspace = nil
+            problem = nil
+        }
     }
     private var projectWorkspace: MobileWorkspace?
     var projectDocument: JSONValue? { projectWorkspace?.ready == true ? projectWorkspace?.document : nil }
@@ -88,7 +93,9 @@ final class NowNewChatModel {
         let machineID = session.machine.id
         guard let projectID else {
             guard let place = await catalog.start(provider: provider) else {
+                // The sheet shows the catalog's problem too, and that one would outlive a change of project.
                 problem = catalog.problem
+                catalog.problem = nil
                 return nil
             }
             guard self.machineID == machineID, self.catalog === catalog else { return nil }
@@ -113,9 +120,10 @@ final class NowNewChatModel {
         }
         guard self.machineID == machineID, self.projectID == projectID, self.catalog === catalog else { return nil }
         let view = NewChat.projectView(id: id, provider: provider, account: account)
-        await workspace.edit { $0.setting("views", .array($0.list("views") + [view])) }
-        if let failure = workspace.problem {
-            problem = failure
+        do {
+            try await workspace.addNow(id) { $0.setting("views", .array($0.list("views") + [view])) }
+        } catch {
+            problem = error.localizedDescription
             return nil
         }
         AppUsage.count(.chatStarted)
@@ -406,7 +414,8 @@ struct NewChatAgentPage: View {
                 localized: "\(Int(((reset ? 0 : window.used) * 100).rounded()))% this week",
                 comment: "How much of its weekly limit an account used")
         }
-        return [provider, limits?.plan?.capitalized, week].compactMap { $0 }.joined(separator: " · ")
+        let spent = catalog.isAtLimit(entry) ? String(localized: "At its usage limit") : nil
+        return [provider, limits?.plan?.capitalized, week, spent].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(

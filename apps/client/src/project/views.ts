@@ -139,6 +139,21 @@ export function revealForkWhenItLands(viewId: string, chatId: string): void {
     offCanvas = revealWhenItLands(viewId, chatId, offDocument);
 }
 
+/* Goes to a design the machine writes, a view or a node on a canvas, once it is in the document. */
+export function revealDesignWhenItLands(designId: string): void {
+    if (designOfChat(useDocument.getState().views, designId) !== null) {
+        revealNode(designId);
+        return;
+    }
+    const off = useDocument.subscribe((state) => {
+        if (designOfChat(state.views, designId) !== null) {
+            // Before the reveal, which is a change this listener would otherwise hear again.
+            off();
+            revealNode(designId);
+        }
+    });
+}
+
 /* A heading over the rows under it. It lands with a name it can be read by, and the sidebar puts the
    caret in it at once, since a heading is nothing but what it says. */
 export async function newSubheaderView(): Promise<void> {
@@ -174,7 +189,7 @@ export async function askAgentAboutDiagram(viewId: string): Promise<string | nul
     return chat;
 }
 
-function canvasForFile(): string | null {
+export function canvasForNode(): string | null {
     const { views, activeViewId, lastCanvasViewId } = useDocument.getState();
     const active = views.find((view) => view.id === activeViewId);
     if (active && isCanvasView(active)) {
@@ -189,7 +204,7 @@ function canvasForFile(): string | null {
  * the camera travels to it.
  */
 export async function showFileOnCanvas(path: string, at?: Point): Promise<string | null> {
-    const canvasViewId = canvasForFile();
+    const canvasViewId = canvasForNode();
     if (canvasViewId === null) {
         return null;
     }
@@ -318,10 +333,6 @@ export function stepView(delta: -1 | 1): void {
     if (target !== null) {
         showView(target.id);
     }
-}
-
-export function canOpenAsView(kind: string): boolean {
-    return kind === 'chat' || kind === 'terminal' || kind === 'browser' || kind === 'device' || kind === 'artifact' || kind === 'design';
 }
 
 /*

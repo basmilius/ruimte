@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import {
     HOST_LIMITS,
+    type HostBranchChange,
     type HostChange,
     type HostChangeSummary,
     type HostCheck,
@@ -21,7 +22,21 @@ import {
     type HostProvider,
     type ParsedRef
 } from '../../provider.ts';
-import { changeOf, changesOfBranch, GITHUB, issueOf, jobIdOf, parseJson, searchChanges, searchIssues, threadPageOf, type SearchPage } from './github-json.ts';
+import {
+    branchChangeOf,
+    changeOf,
+    changesOfBranch,
+    GITHUB,
+    issueOf,
+    jobIdOf,
+    parseJson,
+    repositoryField,
+    searchChanges,
+    searchIssues,
+    threadPageOf,
+    type BranchChange,
+    type SearchPage
+} from './github-json.ts';
 
 const DEFAULT_PAGE = 20;
 // The search API answers no further than its first thousand results.
@@ -53,6 +68,30 @@ const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!, $en
     }
   }
 }`;
+
+// How many branches one query names, so its answer stays small beside the time a call may take.
+const BRANCHES_PER_QUERY = 50;
+
+/* One query with a part per name: the variables it takes, and what it asks of the repository for each. */
+function repositoryQuery(type: 'String' | 'Int', count: number, part: (index: number) => string): string {
+    const indexes = Array.from({ length: count }, (_, index) => index);
+    const variables = indexes.map((index) => `$v${index}: ${type}!`).join(', ');
+
+    return `query($owner: String!, $name: String!, ${variables}) { repository(owner: $owner, name: $name) { ${indexes.map(part).join(' ')} } }`;
+}
+
+function branchPart(index: number): string {
+    return `p${index}: pullRequests(headRefName: $v${index}, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { number state headRefOid headRepositoryOwner { login } } }`;
+}
+
+// The counts GitHub keeps itself cost no node per check.
+function changePart(index: number): string {
+    return `p${index}: pullRequest(number: $v${index}) {
+      number title state isDraft url reviewDecision
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts { checkRunCountsByState { state count } statusContextCountsByState { state count } } } } } }
+      reviewThreads(first: 100) { nodes { isResolved } }
+    }`;
+}
 
 // Actions writes a timestamp before every line and colors some of them, which only costs an agent's context.
 const LOG_STAMP = /^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
@@ -209,12 +248,58 @@ export class GitHubProvider implements HostProvider {
                 'all',
                 '--json',
                 'number,state,headRefOid,headRepositoryOwner',
+                // `--head` takes no owner, so pull requests from forks with a branch of this name fill the list too.
                 '--limit',
-                '10'
+                '100'
             ],
             repo.path
         );
-        const found = changesOfBranch(parseJson(output), ownerAndName(repo.locator).owner);
+
+        return this.pick(repo, branch, changesOfBranch(parseJson(output), ownerAndName(repo.locator).owner));
+    }
+
+    async changesOfBranches(repo: HostCheckout, branches: readonly string[]): Promise<ReadonlyMap<string, HostBranchChange>> {
+        const { owner } = ownerAndName(repo.locator);
+        const changes = new Map<string, HostBranchChange>();
+
+        for (let start = 0; start < branches.length; start += BRANCHES_PER_QUERY) {
+            const asked = branches.slice(start, start + BRANCHES_PER_QUERY);
+            const listed = await this.repository(
+                repo,
+                repositoryQuery('String', asked.length, branchPart),
+                asked.flatMap((branch, index) => ['-f', `v${index}=${branch}`])
+            );
+            const picked = await Promise.all(
+                asked.map(async (branch, index) => ({
+                    branch,
+                    number: await this.pick(repo, branch, changesOfBranch(repositoryField(listed, `p${index}`).nodes, owner))
+                }))
+            );
+            const known = picked.filter((entry): entry is { branch: string; number: number } => entry.number !== null);
+
+            if (known.length === 0) {
+                continue;
+            }
+
+            const read = await this.repository(
+                repo,
+                repositoryQuery('Int', known.length, changePart),
+                known.flatMap(({ number }, index) => ['-F', `v${index}=${number}`])
+            );
+
+            known.forEach(({ branch }, index) => changes.set(branch, branchChangeOf(repositoryField(read, `p${index}`), repo.locator)));
+        }
+
+        return changes;
+    }
+
+    private async repository(repo: HostCheckout, query: string, variables: readonly string[]): Promise<unknown> {
+        const { owner, name } = ownerAndName(repo.locator);
+
+        return parseJson(await this.gh(['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`, ...variables], repo.path));
+    }
+
+    private async pick(repo: HostCheckout, branch: string, found: readonly BranchChange[]): Promise<number | null> {
         const open = found.filter((change) => change.open);
 
         if (open.length === 1) {
@@ -243,7 +328,7 @@ export class GitHubProvider implements HostProvider {
             );
         }
 
-        const raw = await this.gh(['api', `repos/${repo.locator}/actions/jobs/${job}/logs`], repo.path, { keepTail: LOG_READ_CHARS });
+        const raw = await this.jobLog(repo, job);
         // A log that filled what was kept starts with a line cut in half, and had more before it.
         const read = raw.length >= LOG_READ_CHARS;
         const lines = stripVTControlCharacters(read ? raw.slice(raw.indexOf('\n') + 1) : raw)
@@ -265,6 +350,22 @@ export class GitHubProvider implements HostProvider {
         }
 
         return { log, cut };
+    }
+
+    /* A newer gh refuses to print a colored log unless told to, and an older one does not know the flag and prints it as it is. */
+    private async jobLog(repo: HostCheckout, job: string): Promise<string> {
+        const args = ['api', `repos/${repo.locator}/actions/jobs/${job}/logs`];
+        const options = { keepTail: LOG_READ_CHARS };
+
+        try {
+            return await this.gh([...args, '--allow-escape-sequences'], repo.path, options);
+        } catch (e) {
+            if (e instanceof HostError && e.message.startsWith('unknown flag: --allow-escape-sequences')) {
+                return await this.gh(args, repo.path, options);
+            }
+
+            throw e;
+        }
     }
 
     private async search<Item>(

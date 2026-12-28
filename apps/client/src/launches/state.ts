@@ -1,10 +1,11 @@
 import type { LaunchBusy, LaunchesDocument, LaunchHeld, LaunchStatus, LaunchSuggestion } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
-import { EMPTY_DOCUMENT, launchViews, type LaunchView } from '@/launches/model';
+import { EMPTY_DOCUMENT, launchViews, worktreeRunKey, worktreeRunViews, type LaunchView } from '@/launches/model';
+import { launchServing } from '@/launches/page-launch';
 import { useEndpointId } from '@/state/current-endpoint';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { dropEndpoint, endpointKey, isOfEndpoint } from '@/state/keys';
+import { dropEndpoint, endpointKey } from '@/state/keys';
 import { hasLocalMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useTransport } from '@/workspace/context';
@@ -19,6 +20,8 @@ export interface LaunchOwner {
 /* A start that came back with a question for the person who asked. */
 type LaunchAsk =
     | { kind: 'held'; owner: LaunchOwner; launchId: string; restart: boolean; held: LaunchHeld[]; replace: boolean }
+    /* A card the machine raised that no prompt stack in this window shows; `held` is what the start said, until the card itself arrives. */
+    | { kind: 'card'; owner: LaunchOwner; launchId: string; requestId: string; held: LaunchHeld[] }
     | { kind: 'busy'; owner: LaunchOwner; launchId: string; restart: boolean; busy: LaunchBusy; approve: boolean };
 
 /* The dialog the chip or the menu asked for: the editor on a launch (null is a new one), or the import. */
@@ -26,17 +29,23 @@ type LaunchDialog = { kind: 'edit'; launchId: string | null } | { kind: 'import'
 
 type Statuses = Record<string, LaunchStatus>;
 
-interface LaunchesState {
+export interface LaunchesState {
     /* By `endpointKey(endpointId, projectId)`. */
     documents: Record<string, LaunchesDocument>;
     /* By the same key, then by launch id: what ran since the machine started. */
     statuses: Record<string, Statuses>;
+    /* By the same key, then by `worktreeRunKey`: what ran in a worktree. Empty for a machine that knows one run per launch. */
+    worktreeRuns: Record<string, Statuses>;
+    /* By the same key: the run in a worktree the panel shows in place of the chosen launch, by `worktreeRunKey`. */
+    shownRuns: Record<string, string | null>;
     ask: LaunchAsk | null;
     dialog: LaunchDialog | null;
     setDocument(endpointId: string, projectId: string, document: LaunchesDocument): void;
     setStatus(endpointId: string, status: LaunchStatus): void;
+    setWorktreeStatus(endpointId: string, status: LaunchStatus): void;
     /* Everything one machine says runs, in place of what was known before. */
-    setList(endpointId: string, statuses: readonly LaunchStatus[]): void;
+    setList(endpointId: string, statuses: readonly LaunchStatus[], worktreeRuns?: readonly LaunchStatus[]): void;
+    showRun(key: string, run: string | null): void;
     setAsk(ask: LaunchAsk | null): void;
     setDialog(dialog: LaunchDialog | null): void;
     forget(endpointId: string): void;
@@ -45,6 +54,8 @@ interface LaunchesState {
 export const useLaunches = create<LaunchesState>((set, get) => ({
     documents: {},
     statuses: {},
+    worktreeRuns: {},
+    shownRuns: {},
     ask: null,
     dialog: null,
     setDocument(endpointId, projectId, document) {
@@ -54,13 +65,25 @@ export const useLaunches = create<LaunchesState>((set, get) => ({
         const key = endpointKey(endpointId, status.projectId);
         set({ statuses: { ...get().statuses, [key]: { ...get().statuses[key], [status.launchId]: status } } });
     },
-    setList(endpointId, statuses) {
+    setWorktreeStatus(endpointId, status) {
+        const key = endpointKey(endpointId, status.projectId);
+        const run = worktreeRunKey(status.launchId, status.worktree ?? '');
+        set({ worktreeRuns: { ...get().worktreeRuns, [key]: { ...get().worktreeRuns[key], [run]: status } } });
+    },
+    setList(endpointId, statuses, worktreeRuns = []) {
         const next = dropEndpoint(get().statuses, endpointId);
         for (const status of statuses) {
             const key = endpointKey(endpointId, status.projectId);
             next[key] = { ...next[key], [status.launchId]: status };
         }
-        set({ statuses: next });
+        set({ statuses: next, worktreeRuns: dropEndpoint(get().worktreeRuns, endpointId) });
+
+        for (const status of worktreeRuns) {
+            get().setWorktreeStatus(endpointId, status);
+        }
+    },
+    showRun(key, run) {
+        set({ shownRuns: { ...get().shownRuns, [key]: run } });
     },
     setAsk(ask) {
         set({ ask });
@@ -69,8 +92,11 @@ export const useLaunches = create<LaunchesState>((set, get) => ({
         set({ dialog });
     },
     forget(endpointId) {
-        const documents = Object.fromEntries(Object.entries(get().documents).filter(([key]) => !isOfEndpoint(key, endpointId)));
-        set({ documents, statuses: dropEndpoint(get().statuses, endpointId) });
+        set({
+            documents: dropEndpoint(get().documents, endpointId),
+            statuses: dropEndpoint(get().statuses, endpointId),
+            worktreeRuns: dropEndpoint(get().worktreeRuns, endpointId)
+        });
     }
 }));
 
@@ -85,6 +111,8 @@ export interface ProjectLaunches {
     document: LaunchesDocument | null;
     statuses: Statuses;
     views: Map<string, LaunchView>;
+    /* Every run in a worktree, by `worktreeRunKey`. */
+    worktreeViews: Map<string, LaunchView>;
 }
 
 export function useProjectLaunches(): ProjectLaunches {
@@ -94,8 +122,29 @@ export function useProjectLaunches(): ProjectLaunches {
     const key = projectId === null ? null : endpointKey(endpointId, projectId);
     const document = useLaunches((s) => (key === null ? null : (s.documents[key] ?? null)));
     const statuses = useLaunches((s) => (key === null ? NO_STATUSES : (s.statuses[key] ?? NO_STATUSES)));
+    const worktreeRuns = useLaunches((s) => (key === null ? NO_STATUSES : (s.worktreeRuns[key] ?? NO_STATUSES)));
     const views = launchViews(document ?? EMPTY_DOCUMENT, statuses);
-    return { key, projectId, folder, document, statuses, views };
+    const worktreeViews = worktreeRunViews(document ?? EMPTY_DOCUMENT, worktreeRuns);
+    return { key, projectId, folder, document, statuses, views, worktreeViews };
+}
+
+/* The launch of the project on screen that serves the site of `url`, null for a page that reached its server. */
+export function useLaunchServing(url: string | null): LaunchView | null {
+    const { document, views } = useProjectLaunches();
+
+    return url === null || document === null ? null : launchServing(views, document.launches, url);
+}
+
+/* A start keeps the menu of launches open to show how it goes; a question it raises closes the menu, which would stand over it. */
+export function useLaunchMenuOpen(): { open: boolean; onOpenChange: (open: boolean) => void } {
+    const asks = useLaunches((state) => state.ask !== null);
+    const [open, setOpen] = useState(false);
+
+    if (asks && open) {
+        setOpen(false);
+    }
+
+    return { open, onOpenChange: setOpen };
 }
 
 /* A project on another machine answers on that machine's localhost, which a page here cannot reach. */

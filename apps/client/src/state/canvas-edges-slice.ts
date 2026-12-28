@@ -1,12 +1,13 @@
 import { isAgentKind } from '@ruimte/contracts';
 import type { CanvasState } from '@/state/canvas';
+import { withoutStep } from '@/state/canvas-history';
 import { center, mirroredSides, nextId, remember, type CanvasGet, type CanvasSet, type Edge, type EdgeSides } from '@/state/canvas-model';
 import { canLink } from '@/state/edge-lines';
 
 export function createCanvasEdgesSlice(
     set: CanvasSet,
     get: CanvasGet
-): Pick<CanvasState, 'addEdge' | 'startLink' | 'removeEdge' | 'setEdgeLabel' | 'setLinkDraft'> {
+): Pick<CanvasState, 'addEdge' | 'startLink' | 'removeEdges' | 'setEdgeLabel' | 'setLinkDraft'> {
     return {
         addEdge(from, to, sides) {
             const s = get();
@@ -45,11 +46,15 @@ export function createCanvasEdgesSlice(
             }
             set({ linkDraft: { from, to: center(node), aiming: true }, selection: [from] });
         },
-        removeEdge(id) {
-            set((s) => ({ edges: s.edges.filter((edge) => edge.id !== id), selection: s.selection.filter((selected) => selected !== id), ...remember(s) }));
+        removeEdges(ids) {
+            set((s) => ({
+                edges: s.edges.filter((edge) => !ids.includes(edge.id)),
+                selection: s.selection.filter((selected) => !ids.includes(selected)),
+                ...remember(s)
+            }));
         },
         setEdgeLabel(id, label) {
-            set((s) => ({ edges: s.edges.map((edge) => (edge.id === id ? { ...edge, label: label.trim() || undefined } : edge)) }));
+            set((s) => withoutStep(s, { edges: s.edges.map((edge) => (edge.id === id ? { ...edge, label: label.trim() || undefined } : edge)) }));
         },
         setLinkDraft(draft) {
             set({ linkDraft: draft });

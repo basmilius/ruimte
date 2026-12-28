@@ -8,3 +8,9 @@ test('keeps exact text, except the fence newline, and never strips a dangerous c
     }
     expect(TerminalPrepareSourceSchema.safeParse({ chatId: 'chat', itemId: 'item', language: 'shell', code: 'echo ok' }).success).toBe(false);
 });
+
+test('refuses a command that waits for more lines', () => {
+    for (const code of ['echo ok &&', 'cat <<EOF', 'echo ok \\']) {
+        expect(shellCommandLine(code)).toBeNull();
+    }
+});

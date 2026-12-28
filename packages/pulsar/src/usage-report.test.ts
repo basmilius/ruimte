@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    USAGE_MAX_COUNT,
     USAGE_REPORT_COUNTERS,
     USAGE_REPORT_MAX_COUNTERS,
     UsageReportBatchSchema,
@@ -27,6 +28,11 @@ function day(overrides: Partial<UsageReportDay> = {}): UsageReportDay {
     };
 }
 
+function issuesOf(days: UsageReportDay[]): string[] {
+    const parsed = UsageReportBatchSchema.safeParse({ days });
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join('.'));
+}
+
 describe('the usage report', () => {
     test('takes counters and timings from the allow-list, and refuses a name outside it, at counts and at timings', () => {
         expect(UsageReportBatchSchema.safeParse({ days: [day()] }).success).toBe(true);
@@ -36,8 +42,31 @@ describe('the usage report', () => {
         expect(UsageReportBatchSchema.safeParse({ days: [{ ...day(), extra: true }] }).success).toBe(false);
     });
 
-    test('refuses a zero, which a machine leaves out', () => {
-        expect(UsageReportBatchSchema.safeParse({ days: [day({ counts: { 'chats.claude': 0 } })] }).success).toBe(false);
+    test('refuses a count that is zero, negative, fractional or above the cap, and a start that took no time', () => {
+        for (const count of [0, -1, 1.5, USAGE_MAX_COUNT + 1]) {
+            expect(issuesOf([day({ counts: { 'chats.claude': count } })])).toEqual(['days.0.counts.chats.claude']);
+        }
+
+        expect(issuesOf([day({ startupMs: 0 })])).toEqual(['days.0.startupMs']);
+    });
+
+    test('holds one to seven distinct days', () => {
+        const days = Array.from({ length: 8 }, (_, i) => day({ date: `2026-10-1${i}` }));
+        expect(issuesOf(days.slice(0, 7))).toEqual([]);
+        expect(issuesOf(days)).toEqual(['days']);
+        expect(issuesOf([])).toEqual(['days']);
+        expect(issuesOf([day(), day()])).toEqual(['days']);
+        expect(UsageReportBatchSchema.safeParse({ days: [day()], installId: 'x' }).success).toBe(false);
+    });
+
+    test('refuses a date, version, week or platform of another shape', () => {
+        expect(issuesOf([day({ date: '2026-02-30' })])).toEqual(['days.0.date']);
+        expect(issuesOf([day({ date: '2026-13-01' })])).toEqual(['days.0.date']);
+        expect(issuesOf([day({ version: 'main' })])).toEqual(['days.0.version']);
+        expect(issuesOf([day({ cohortWeek: '2026-W54' })])).toEqual(['days.0.cohortWeek']);
+        expect(issuesOf([day({ cohortWeek: '2026-W43' })])).toEqual(['days.0.cohortWeek']);
+        expect(issuesOf([day({ platform: 'plan9' as never })])).toEqual(['days.0.platform']);
+        expect(issuesOf([day({ version: '0.0.0-test' })])).toEqual([]);
     });
 
     test('names every counter once, in a dimension where it has a dot', () => {

@@ -105,6 +105,8 @@ struct MachineFilesPage: View {
                 trail?.pop(to: steps[index])
             }
             RemotePageStatus(state: state) { Task { await load() } }
+                .padding(.horizontal, PageMetrics.margin)
+                .pageListLoose()
             if let note {
                 PageNote(text: note)
             }
@@ -134,7 +136,11 @@ struct MachineFilesPage: View {
             GitDiffPage(client: client, target: target, project: project)
                 .toolbar { NeedsYouToolbarItem() }
         }
-        .modifier(FileDeleteConfirmation(client: client, path: $deleting) { Task { await load() } })
+        .modifier(
+            FileDeleteConfirmation(client: client, path: $deleting, projectID: project?.workspace.projectID) {
+                Task { await load() }
+            }
+        )
         .modifier(
             FileNamingPrompt(client: client, naming: $naming, projectID: project?.workspace.projectID) {
                 Task { await load() }
@@ -200,7 +206,10 @@ struct MachineFilesPage: View {
         let root = listing?.path ?? path
         PageSection(
             found.paths.isEmpty
-                ? String(localized: "No matching files") : String(localized: "\(found.paths.count) files"))
+                ? String(localized: "No matching files")
+                : found.truncated
+                    ? String(localized: "The first \(found.paths.count) files")
+                    : String(localized: "\(found.paths.count) files"))
         ForEach(found.paths, id: \.self) { relative in
             let absolute = root + "/" + relative
             Button {
@@ -214,21 +223,19 @@ struct MachineFilesPage: View {
             }
             .buttonStyle(.plain)
         }
-        if project != nil {
-            Button {
-                finding = true
-            } label: {
-                Label(String(localized: "Find in files"), lucideIcon: "search")
-            }
-            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-            .padding(.horizontal, MobileSpacing.large)
-            .padding(.top, MobileSpacing.medium)
-            .pageListLoose()
-            PageNote(
-                text: root == project?.folder
-                    ? String(localized: "The machine searches the names of every file in the project.")
-                    : String(localized: "The machine searches the names of every file in \(title)."))
+        Button {
+            finding = true
+        } label: {
+            Label(String(localized: "Find in files"), lucideIcon: "search")
         }
+        .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.top, MobileSpacing.medium)
+        .pageListLoose()
+        PageNote(
+            text: root == project?.folder
+                ? String(localized: "The machine searches the names of every file in the project.")
+                : String(localized: "The machine searches the names of every file in \(title)."))
     }
 
     @ViewBuilder private func folderRows(_ fileMarks: GitFileMarks) -> some View {
@@ -256,7 +263,7 @@ struct MachineFilesPage: View {
                 text: search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"))
         }
         if listing?.truncated == true {
-            PageNote(text: String(localized: "This folder has more entries than the machine can list at once."))
+            PageNote(text: String(localized: "This folder has too many items to show them all."))
         }
     }
 
@@ -276,7 +283,7 @@ struct MachineFilesPage: View {
         }
         Button(String(localized: "Rename…"), lucideIcon: "square-pen") { naming = .rename(entryPath) }
         Divider()
-        let folder = directory ? entryPath : (entryPath as NSString).deletingLastPathComponent
+        let folder = directory ? entryPath : MachinePath(inferring: entryPath).parent(entryPath)
         Button(String(localized: "New file…"), lucideIcon: "file-plus") { naming = .newFile(in: folder) }
         Button(String(localized: "New folder…"), lucideIcon: "folder-plus") { naming = .newFolder(in: folder) }
         Divider()
@@ -297,11 +304,9 @@ struct MachineFilesPage: View {
 
     /// The diff of a changed file against what its repository last committed; nil for a file git sees no change in.
     private func changeTarget(_ path: String) -> GitDiffTarget? {
-        guard let checkout = marks?.checkouts.first(where: { path.hasPrefix(($0.status?.root ?? $0.path) + "/") }),
-            cache.marks(marks?.checkouts ?? []).mark(path: path, directory: false) != nil
-        else { return nil }
-        let root = checkout.status?.root ?? checkout.path
-        return GitDiffTarget(cwd: root, path: String(path.dropFirst(root.count + 1)), staged: false, commit: nil)
+        let checkouts = marks?.checkouts ?? []
+        guard cache.marks(checkouts).mark(path: path, directory: false) != nil else { return nil }
+        return GitDiffTarget(file: path, in: checkouts)
     }
 
     /// The machine's search by name under this folder, once a person stops typing; a machine that refuses leaves
@@ -314,11 +319,14 @@ struct MachineFilesPage: View {
         }
         do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         let cwd = listing?.path ?? path
+        let limit = 50
         let answer = try? await client.request(
-            .fsSearch, payload: .object(["cwd": .string(cwd), "query": .string(query), "limit": .number(50)])
+            .fsSearch,
+            payload: .object(["cwd": .string(cwd), "query": .string(query), "limit": .number(Double(limit))])
         ).decoded(as: FsSearchResult.self)
         guard !Task.isCancelled else { return }
-        found = answer.map { FilesFound(paths: $0.files, truncated: $0.truncated) }
+        // The machine's `truncated` is about the files it walked, so only a full page says it stopped at the limit.
+        found = answer.map { FilesFound(paths: $0.files, truncated: $0.truncated || $0.files.count == limit) }
     }
 
     private func load() async {
@@ -330,6 +338,17 @@ struct MachineFilesPage: View {
             try stillTheLatest()
             listing = result
         }
+    }
+}
+
+extension GitDiffTarget {
+    /// The change of a file in the innermost checkout that holds it, since a repository and its submodules both do.
+    init?(file path: String, in checkouts: [GitCheckout]) {
+        let root = checkouts.map { $0.status?.root ?? $0.path }
+            .filter { FilesMention.relative(folder: $0, path: path) != nil }
+            .max { $0.count < $1.count }
+        guard let root, let relative = FilesMention.relative(folder: root, path: path) else { return nil }
+        self.init(cwd: root, path: relative, staged: false, commit: nil)
     }
 }
 
@@ -346,9 +365,14 @@ struct FileContentPage: View {
     @State private var state = RemotePageState()
     @State private var file: FsReadResult?
     @State private var edit = FileEditModel()
+    @State private var drafts = TextDraftKeeper()
+    /// The edit on screen came back from an earlier visit, so its file may have moved on since.
+    @State private var restoredEdit = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var changes = FileChangeMarksModel()
     @State private var deleting: String?
     @State private var note: String?
+    @State private var photos = FilePhotosModel()
     @State private var diff: GitDiffTarget?
     @Environment(\.dismiss) private var dismiss
     @State private var shown = FileShown()
@@ -427,7 +451,7 @@ struct FileContentPage: View {
             .toolbar {
                 if edit.editing {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { edit.cancel() }.disabled(edit.saving)
+                        Button("Cancel") { discardEdit() }.disabled(edit.saving)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -438,8 +462,8 @@ struct FileContentPage: View {
                             Label(String(localized: "File actions"), lucideIcon: "ellipsis")
                         }
                     }
-                } else if let project {
-                    ToolbarItem(placement: .topBarTrailing) { fileMenu(project) }
+                } else if project != nil || canShare {
+                    ToolbarItem(placement: .topBarTrailing) { fileMenu }
                 }
             }
             .modifier(
@@ -451,12 +475,17 @@ struct FileContentPage: View {
             .navigationDestination(item: $diff) { target in
                 GitDiffPage(client: client, target: target, project: project)
             }
-            .modifier(FileDeleteConfirmation(client: client, path: $deleting) { dismiss() })
+            .modifier(
+                FileDeleteConfirmation(client: client, path: $deleting, projectID: project?.workspace.projectID) {
+                    dismiss()
+                }
+            )
             .task(id: file.map(versionKey)) {
                 guard project != nil, file != nil else { return }
                 await changes.load(client: client, path: path)
             }
             .task(id: path) {
+                await restoreEdit()
                 let style = MachinePath(inferring: path)
                 let parent = style.parent(path)
                 await RemotePageLifecycle.run(
@@ -465,7 +494,14 @@ struct FileContentPage: View {
                     watch: { fsWatch(path: parent) }, load: load)
             }
             // Only a pause, and not on the way into full screen: the page comes back without reading the file again.
-            .onDisappear { if !fullScreen { player?.pause() } }
+            .onDisappear {
+                drafts.keep(draft)
+                if !fullScreen { player?.pause() }
+            }
+            .onChange(of: edit.text) { _, _ in drafts.changed(draft) }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { drafts.keep(draft) }
+            }
             .onChange(of: file) { _, _ in
                 if let initialLine { reader.scrollTo(initialLine, anchor: .center) }
             }
@@ -531,7 +567,7 @@ struct FileContentPage: View {
                             Button(String(localized: "Review changes")) { diff = target }
                         }
                         Button(String(localized: "Reload")) {
-                            edit.cancel()
+                            discardEdit()
                             Task { await load() }
                         }
                         Button(String(localized: "Overwrite")) {
@@ -565,21 +601,53 @@ struct FileContentPage: View {
         file?.isText == true && !(isHTML && !showSource && initialLine == nil)
     }
 
-    private func fileMenu(_ project: FilesProject) -> some View {
+    /// Whether the whole file can come to the phone: text the page already holds, or bytes the machine hands over.
+    private var canShare: Bool {
+        guard let file else { return false }
+        return file.isText || (FileKinds.machineServes(mime: file.mime) && FileKinds.fitsInMemory(size: file.size))
+    }
+
+    /// Save to Photos and Share, which has Save to Files.
+    @ViewBuilder private var phoneItems: some View {
+        if canShare, let value = file {
+            if FileKinds.photosTakes(mime: value.mime) {
+                Button(String(localized: "Save to Photos"), lucideIcon: "image-down") {
+                    Task { await saveToPhotos(mime: value.mime) }
+                }
+                .disabled(photos.saving)
+            }
+            FileShareLink(name: name, mime: value.mime) { [client, path] in
+                if value.isText { return Data(value.text.utf8) }
+                return try await client.readResource(.object(["kind": .string("file"), "path": .string(path)])).data
+            }
+        }
+    }
+
+    private func saveToPhotos(mime: String) async {
+        note = String(localized: "Saving to Photos")
+        guard let outcome = await photos.save(client: client, path: path, mime: mime) else { return }
+        note = outcome.note
+        AnswerFeedback.play(outcome.saved ? .success : .error)
+    }
+
+    private var fileMenu: some View {
         Menu {
-            if canEdit, let value = file {
+            if project != nil, canEdit, let value = file {
                 Button(String(localized: "Edit"), lucideIcon: "square-pen") {
                     edit.begin(text: value.text, mtime: value.mtime ?? 0)
                 }
             }
-            if !isView {
-                Button(String(localized: "Open as view"), lucideIcon: "app-window") {
-                    Task { await project.openAsView(path) }
+            if let project {
+                if !isView {
+                    Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                        Task { await project.openAsView(path) }
+                    }
+                }
+                FileMentionMenu(project: project, path: path, onMentioned: { note = $0 }) {
+                    Label(String(localized: "Mention in chat"), lucideIcon: "at-sign")
                 }
             }
-            FileMentionMenu(project: project, path: path, onMentioned: { note = $0 }) {
-                Label(String(localized: "Mention in chat"), lucideIcon: "at-sign")
-            }
+            phoneItems
             if let target = changes.diff {
                 Button(String(localized: "Show changes"), lucideIcon: "file-diff") { diff = target }
             }
@@ -588,11 +656,13 @@ struct FileContentPage: View {
                     UIPasteboard.general.string = file?.text
                 }
             }
-            GitCopyItems(
-                absolute: path, relative: FilesMention.relative(folder: project.folder, path: path) ?? name,
-                project: project)
-            Divider()
-            Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = path }
+            if let project {
+                GitCopyItems(
+                    absolute: path, relative: FilesMention.relative(folder: project.folder, path: path) ?? name,
+                    project: project)
+                Divider()
+                Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = path }
+            }
         } label: {
             Label(String(localized: "File actions"), lucideIcon: "ellipsis")
         }
@@ -658,8 +728,30 @@ struct FileContentPage: View {
         }
     }
 
+    /// The edit as it waits on disk while it is not saved; nil without one.
+    private var draft: TextDraft? {
+        edit.editing && edit.changed
+            ? TextDraft(text: edit.text, original: edit.original, mtime: edit.mtime) : nil
+    }
+
+    private func discardEdit() {
+        edit.cancel()
+        drafts.keep(nil)
+    }
+
+    /// Opens the edit this file was left with, over the version it was read at.
+    private func restoreEdit() async {
+        guard let project else { return }
+        let place = UnsavedWork.Place(machineID: project.workspace.session.machine.id, area: .file, key: path)
+        guard let kept = await drafts.restore(place), !edit.editing else { return }
+        edit.begin(text: kept.original, mtime: kept.mtime ?? 0)
+        edit.text = kept.text
+        restoredEdit = true
+    }
+
     private func save(overwrite: Bool = false) async {
         if await edit.save(client: client, path: path, overwrite: overwrite) {
+            drafts.keep(draft)
             note = String(localized: "Saved.")
             await load()
         }
@@ -672,7 +764,7 @@ struct FileContentPage: View {
 
     private func unsupportedReason(_ value: FsReadResult) -> String {
         if !FileKinds.machineServes(mime: value.mime) {
-            return String(localized: "The machine only sends images, video, sound and PDFs to this app.")
+            return String(localized: "This app shows only images, video, sound and PDFs.")
         }
         if !FileKinds.fitsInMemory(size: value.size) {
             return String(localized: "This app opens files up to \(mobileByteCount(WireConstants.bytesReadMaxBytes)).")
@@ -755,6 +847,10 @@ struct FileContentPage: View {
             let result = try await readFile()
             try stillTheLatest()
             file = result
+            if restoredEdit {
+                restoredEdit = false
+                if edit.editing, result.mtime != edit.mtime { edit.stale = true }
+            }
         }
     }
 
@@ -848,28 +944,30 @@ private struct FileBar<Bar: View>: ViewModifier {
     func body(content: Content) -> some View {
         if show {
             content
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if let note {
-                        if web {
-                            // Without the fade, the page itself stands behind the note, so it gets the glass the
-                            // tools stand in.
-                            Text(note).font(.caption).multilineTextAlignment(.center)
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .glassEffect(.regular, in: .capsule)
-                                .modifier(OptionalColorScheme(scheme: tone))
-                                .padding(.horizontal, PageMetrics.margin)
-                                .padding(.bottom, MobileSpacing.xSmall)
-                        } else {
-                            Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-                                .frame(maxWidth: .infinity)
-                                .padding(.horizontal, PageMetrics.margin)
-                                .padding(.bottom, MobileSpacing.xSmall)
-                        }
-                    }
-                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { noteRow }
                 .pageBottomBar(fade: !web, tone: tone) { bar }
         } else {
             content
+                .safeAreaInset(edge: .bottom, spacing: 0) { noteRow }
+        }
+    }
+
+    @ViewBuilder private var noteRow: some View {
+        if let note {
+            if web {
+                // Without the fade, the page itself stands behind the note, so it gets the glass the tools stand in.
+                Text(note).font(.caption).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .glassEffect(.regular, in: .capsule)
+                    .modifier(OptionalColorScheme(scheme: tone))
+                    .padding(.horizontal, PageMetrics.margin)
+                    .padding(.bottom, MobileSpacing.xSmall)
+            } else {
+                Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, PageMetrics.margin)
+                    .padding(.bottom, MobileSpacing.xSmall)
+            }
         }
     }
 }

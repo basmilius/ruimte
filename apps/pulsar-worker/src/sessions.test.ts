@@ -1,16 +1,16 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { generateKeyPairSync, sign } from 'node:crypto';
 import { sessionRefreshMessage, type SessionRefreshPayload, type SessionResult } from '@ruimte/pulsar';
 import type { Env } from './env.ts';
 import { refreshSession } from './login.ts';
-import { ACCESS_LIFETIME_MS, ROTATION_GRACE_MS, SESSION_LIFETIME_MS, authenticate, createSession, rotateSession } from './sessions.ts';
+import { ACCESS_LIFETIME_MS, SESSION_LIFETIME_MS, authenticate, createSession, rotateSession } from './sessions.ts';
+import { newPair, signWith, type Pair } from './test/accounts.ts';
 import { fakeRateLimits } from './test/rate-limits.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const NOW = 1_900_000_000_000;
 const account = { id: 'account', provider: 'github' as const, login: 'someone', displayName: null };
-const deviceKey = generateKeyPairSync('ed25519');
-const sessionKey = deviceKey.publicKey.export({ format: 'jwk' }).x!;
+const deviceKey = newPair();
+const sessionKey = deviceKey.publicKey;
 let db: D1Database;
 // The system time a test set last, which a refresh is signed at unless it says otherwise.
 let clock = NOW;
@@ -20,12 +20,8 @@ function moveClockTo(time: number): void {
     setSystemTime(new Date(time));
 }
 
-function signedWith(key: typeof deviceKey, refreshToken: string, issuedAt = clock): SessionRefreshPayload {
-    return {
-        refreshToken,
-        issuedAt,
-        signature: sign(null, Buffer.from(sessionRefreshMessage(refreshToken, issuedAt)), key.privateKey).toString('base64url')
-    };
+function signedWith(key: Pair, refreshToken: string, issuedAt = clock): SessionRefreshPayload {
+    return { refreshToken, issuedAt, signature: signWith(key, sessionRefreshMessage(refreshToken, issuedAt)) };
 }
 
 function signed(refreshToken: string, issuedAt = clock): SessionRefreshPayload {
@@ -79,19 +75,10 @@ describe('a refresh whose answer got lost', () => {
         expect(rotated(second)).toEqual(rotated(first));
     });
 
-    test('past the grace the spent token is reuse, and ends the session', async () => {
-        const session = await createSession(db, account, 'phone', sessionKey);
-        const lost = rotated(await rotateSession(db, signed(session.refreshToken)));
-
-        moveClockTo(NOW + ROTATION_GRACE_MS + 1);
-        expect(await rotateSession(db, signed(session.refreshToken))).toBeNull();
-        expect(await rotateSession(db, signed(lost.refreshToken))).toBeNull();
-    });
-
     test('a retry signed with another key gets nothing and ends nothing', async () => {
         const session = await createSession(db, account, 'phone', sessionKey);
         const lost = rotated(await rotateSession(db, signed(session.refreshToken)));
-        expect(await rotateSession(db, signedWith(generateKeyPairSync('ed25519'), session.refreshToken))).toBe('bad-signature');
+        expect(await rotateSession(db, signedWith(newPair(), session.refreshToken))).toBe('bad-signature');
         expect(await authenticate(bearer(lost.accessToken), db)).not.toBeNull();
     });
 });

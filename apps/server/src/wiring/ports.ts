@@ -13,8 +13,8 @@ export function wirePorts(clock: Clock, allowed: () => boolean, deniedPorts: () 
         deniedPorts,
         connect: connectLoopback,
         timers: {
-            after: (ms, fire) => {
-                const timer = clock.setTimeout(fire, ms);
+            set: (run, ms) => {
+                const timer = clock.setTimeout(run, ms);
 
                 return () => clock.clearTimeout(timer);
             }

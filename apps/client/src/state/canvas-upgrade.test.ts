@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
+import { dragNodes } from '../../testing/canvas-store';
 import { carriedByGroups, createCanvasStore } from './canvas';
 
 /*
@@ -49,12 +50,6 @@ function membership(store: ReturnType<typeof createCanvasStore>): Record<string,
     return { outer: held(store, 'outer'), inner: held(store, 'inner'), shut: held(store, 'shut') };
 }
 
-function drag(store: ReturnType<typeof createCanvasStore>, ids: string[], dx: number, dy: number): void {
-    store.getState().select(ids);
-    store.getState().moveSelected(dx, dy, true);
-    store.getState().settleMove();
-}
-
 const AS_SHOWN = { outer: ['inner', 'x', 'y'], inner: ['x'], shut: ['s'] };
 
 describe('a canvas an older Ruimte wrote', () => {
@@ -69,7 +64,7 @@ describe('a canvas an older Ruimte wrote', () => {
     test('the first drag writes every group out without changing what is in which', () => {
         const store = loaded();
 
-        drag(store, ['free'], 400, 0);
+        dragNodes(store, ['free'], 400, 0);
 
         const nodes = store.getState().nodes;
 
@@ -96,15 +91,15 @@ describe('a canvas an older Ruimte wrote', () => {
 
     test('a nested group dragged out of the frame takes its members along and leaves nothing of them behind', () => {
         const store = loaded();
-        drag(store, ['free'], 400, 0);
+        dragNodes(store, ['free'], 400, 0);
 
-        drag(store, ['inner'], 0, 2000);
+        dragNodes(store, ['inner'], 0, 2000);
 
         expect(held(store, 'outer')).toEqual(['y']);
         expect(held(store, 'inner')).toEqual(['x']);
 
         const left = store.getState().nodes.x!.y;
-        drag(store, ['outer'], 0, -400);
+        dragNodes(store, ['outer'], 0, -400);
 
         expect(store.getState().nodes.x!.y).toBe(left);
     });
@@ -117,7 +112,7 @@ describe('a canvas an older Ruimte wrote', () => {
 
         expect(membership(store)).toEqual(AS_SHOWN);
 
-        drag(store, ['free'], 400, 0);
+        dragNodes(store, ['free'], 400, 0);
         store.getState().addNode('group', { x: 4000, y: 3000 });
 
         expect(membership(store)).toEqual(AS_SHOWN);
@@ -125,8 +120,8 @@ describe('a canvas an older Ruimte wrote', () => {
 
     test('a group emptied on this version is saved as holding nothing, whatever stands in its frame when it is read again', () => {
         const store = loaded();
-        drag(store, ['free'], 400, 0);
-        drag(store, ['x'], 0, 2000);
+        dragNodes(store, ['free'], 400, 0);
+        dragNodes(store, ['x'], 0, 2000);
 
         const saved = store.getState().exportContent();
         const reread = loaded({
@@ -147,7 +142,7 @@ describe('a canvas an older Ruimte wrote', () => {
         expect(held(store, 'outer')).toEqual(AS_SHOWN.outer);
 
         store.getState().toggleCollapse('outer');
-        drag(store, ['inner'], 0, 2000);
+        dragNodes(store, ['inner'], 0, 2000);
 
         expect(held(store, 'outer')).toEqual(['y']);
         expect(held(store, 'inner')).toEqual(['x']);

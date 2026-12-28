@@ -2,11 +2,9 @@ import { onboardingDialog } from '@/onboarding/dialog';
 import { hasLocalMachine } from '@/state/local-machine';
 import { useSettings } from '@/state/settings';
 
-/* The list of tasks, from About, the menu or the palette. Only a client with a machine of its own has one. */
-export function openOnboarding(local: boolean = hasLocalMachine()): void {
-    if (local) {
-        onboardingDialog.set('hub');
-    }
+/* The list of tasks, which only a client with a machine of its own offers. */
+export function openOnboarding(): void {
+    onboardingDialog.set('hub');
 }
 
 /* Putting it off, closing it and finishing it all count as having met it. */

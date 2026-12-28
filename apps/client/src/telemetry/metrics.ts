@@ -21,8 +21,7 @@ type LinkOutcome = 'ok' | 'failed';
  * Why the transport opens a new link: the open one dropped, an attempt failed, the machine refused it at the protocol
  * check or did not answer it, its address would not resolve, or something asked for a new one (a switch of route).
  */
-const RECONNECT_REASONS = ['dropped', 'failed', 'refused', 'timeout', 'address', 'switch', 'other'] as const;
-export type ReconnectReason = (typeof RECONNECT_REASONS)[number];
+export type ReconnectReason = 'dropped' | 'failed' | 'refused' | 'timeout' | 'address' | 'switch' | 'other';
 
 /*
  * The path of a link as it opened, or tried to: this machine's own socket, the local network or the broker for a
@@ -63,5 +62,5 @@ export function linkMetrics(record: (metric: PageMetric) => void, socket: () => 
 }
 
 export function workspaceLoadMetric(ms: number): PageMetric {
-    return { kind: 'distribution', name: 'workspace.load', value: Math.max(0, ms), attributes: {} };
+    return { kind: 'distribution', name: 'workspace.load', value: ms, attributes: {} };
 }

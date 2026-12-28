@@ -7,6 +7,10 @@ describe('boundLines', () => {
         expect(boundLines('a\nb', 10)).toBe('a\nb');
         expect(boundLines('aaaa\nbbbb\ncccc', 10)).toBe('aaaa\nbbbb\n[the rest is left out]');
     });
+
+    test('says so as well when it cut the one line there is', () => {
+        expect(boundLines('x'.repeat(12), 10)).toBe(`${'x'.repeat(10)}\n[the rest is left out]`);
+    });
 });
 
 describe('explainPrompt', () => {

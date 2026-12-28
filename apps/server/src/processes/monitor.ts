@@ -12,8 +12,10 @@ import type {
     ProcessesSampleEvent,
     ProcessesSignalPayload,
     ProcessesSubscribePayload,
-    ProcessesSubscribeResult
+    ProcessesSubscribeResult,
+    VolumeAlert
 } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
 import type { SessionSink } from '../wire.ts';
@@ -30,6 +32,7 @@ import {
 } from './sampler.ts';
 import { StuckJudge, type ObservedGroup, type ObservedProcess, type Observation, type StuckThresholds } from './stuck.ts';
 import { diskOf, groupsFor, indexTree, machineDisk, ruimteTotals, type TreeEntry, type TreeIndex } from './tree.ts';
+import { readVolume, VolumeWatch, type VolumeReading } from './volumes.ts';
 
 const FINE_INTERVAL_MS = 2000;
 export const COARSE_INTERVAL_MS = 5 * 60_000;
@@ -48,8 +51,11 @@ interface ProcessMonitorOptions {
     chats(): { id: string; pid: number; provider: AgentKind; status: AgentStatus; updatedAt: number; quietNoted: boolean }[];
     /* What this daemon's sessions carry as `RUIMTE_CONTEXT_URL`, so a stray of another daemon on the machine is not ours. */
     contextUrl(): string | null;
-    projectOf?(nodeId: string): string | null;
+    projectOf(nodeId: string): string | null;
     reportsEnd(kind: AgentKind): boolean;
+    /* The machine's home and the open projects, whose volumes are watched for room. */
+    folders(): Promise<string[]>;
+    readVolume?(folder: string): Promise<VolumeReading | null>;
     daemonPid?: number;
     uid?: number;
     thresholds?: StuckThresholds;
@@ -75,6 +81,7 @@ export class ProcessMonitor {
     private readonly daemonPid: number;
     private readonly uid: number;
     private readonly judge: StuckJudge;
+    private readonly volumes: VolumeWatch;
     private readonly sinks = new ClientSinks((clientId) => this.unfollow(clientId));
     private readonly followers = new Map<string, ProcessesSubscribePayload>();
     private readonly fine: ProcessPoint[] = [];
@@ -98,10 +105,7 @@ export class ProcessMonitor {
         this.daemonPid = options.daemonPid ?? process.pid;
         this.uid = options.uid ?? process.getuid?.() ?? -1;
         this.judge = new StuckJudge(options.thresholds);
-    }
-
-    get supported(): boolean {
-        return this.sampler !== null;
+        this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.announce() });
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -160,7 +164,11 @@ export class ProcessMonitor {
         return this.published;
     }
 
-    /* Every change of the warnings, as the whole list. */
+    volumeAlerts(): VolumeAlert[] {
+        return this.volumes.alerts();
+    }
+
+    /* Every change of the process warnings, as the whole list. */
     observeAlerts(listener: (alerts: ProcessAlert[]) => void): () => void {
         this.alertListeners.add(listener);
         return () => {
@@ -170,6 +178,7 @@ export class ProcessMonitor {
 
     dismiss(id: string): void {
         this.judge.dismiss(id);
+        this.volumes.dismiss(id);
         if (this.published.some((alert) => alert.id === id)) {
             this.publish(this.published.filter((alert) => alert.id !== id));
         }
@@ -258,6 +267,7 @@ export class ProcessMonitor {
 
         this.publish(this.judge.observe(this.observationOf(raw, latest, durationMs, sessions, chats, strays)));
         this.sendSamples(latest, finePoint, coarsePoint, reset);
+        void bestEffort('Reading the room on the volumes', this.volumes.check(raw.at));
     }
 
     private readTable(): RawSample | null {
@@ -288,7 +298,7 @@ export class ProcessMonitor {
         const disk = machineDisk(rates);
         return {
             cores: raw.machine.cores,
-            cpu: machineRate(this.live, raw).cpu,
+            cpu: machineRate(this.live, raw),
             memoryUsed: raw.machine.memoryUsed,
             memoryTotal: raw.machine.memoryTotal,
             diskRead: disk.read,
@@ -365,6 +375,7 @@ export class ProcessMonitor {
         return {
             at: raw.at,
             durationMs,
+            awakeMs: raw.awakeMs,
             daemonPid: this.daemonPid,
             groups: latest.index.groups.flatMap((group): ObservedGroup[] => {
                 if ((group.kind !== 'terminal' && group.kind !== 'chat') || group.nodeId === null) {
@@ -415,6 +426,7 @@ export class ProcessMonitor {
             ppid: process.ppid,
             name: process.name,
             ownFamily: latest.index.ownFamily.get(entry.identity) ?? null,
+            args: this.commandLines.get(entry.identity)?.args ?? null,
             readable: process.readable,
             cpu: rate?.cpu ?? null,
             memory: rate?.memory ?? null,
@@ -429,7 +441,7 @@ export class ProcessMonitor {
         const cores = after.machine.cores;
         return {
             at: after.at,
-            cpu: machineRate(before, after).cpu,
+            cpu: machineRate(before, after),
             cpuRuimte: ruimte.cpu === null ? null : ruimte.cpu / cores,
             memory: after.machine.memoryUsed,
             memoryRuimte: ruimte.memory,
@@ -447,7 +459,7 @@ export class ProcessMonitor {
         reset: boolean
     ): ProcessesSampleEvent {
         const groups = groupsFor(latest.index, latest.rates, scope, sort, OTHER_LIMIT).map((group) => {
-            const projectId = group.nodeId === null ? null : (this.options.projectOf?.(group.nodeId) ?? null);
+            const projectId = group.nodeId === null ? null : this.options.projectOf(group.nodeId);
             return projectId === null ? group : { ...group, projectId };
         });
         return { at: latest.at, scope, machine: latest.machine, groups, fine, coarse, reset };
@@ -464,10 +476,14 @@ export class ProcessMonitor {
             // A probe that hangs is a bug in Ruimte itself, so it belongs in the log as well as on screen.
             console.warn(`Process ${alert.pid} (${alert.name}) started by the daemon has run for ${Math.round((alert.value ?? 0) / 1000)} s`);
         }
-        this.sinks.emit({ event: 'processes.alerts', payload: { alerts } });
+        this.announce();
         for (const listener of this.alertListeners) {
             listener(alerts);
         }
+    }
+
+    private announce(): void {
+        this.sinks.emit({ event: 'processes.alerts', payload: { alerts: this.published, volumes: this.volumes.alerts() } });
     }
 
     private schedule(): void {

@@ -1,4 +1,3 @@
-import { CodedError } from '@adecore/agents';
 import type { Area } from '../area.ts';
 import { type Dispatcher } from '../dispatcher.ts';
 import type { VoiceKeyStore } from '../voice/key-store.ts';
@@ -36,16 +35,11 @@ export function voiceArea(deps: VoiceDeps): Area {
 }
 
 function registerRequests(dispatcher: Dispatcher, { keys, preferences, sessions }: VoiceDeps): void {
-    dispatcher.register('voice.keyStatus', async () => ({ present: await keys.has() }));
+    dispatcher.register('voice.keyStatus', async () => ({ present: await keys.has(), outlivesLink: true }));
     dispatcher.register(
         'voice.setKey',
         async ({ key }) => {
-            try {
-                await keys.write(key);
-            } catch (e) {
-                // The store says what is wrong with the key without quoting it; a failed write says nothing more.
-                throw new CodedError('invalid-key', e instanceof Error ? e.message : 'The key could not be saved');
-            }
+            await keys.write(key);
             return { present: true };
         },
         { owner: true }
@@ -58,7 +52,7 @@ function registerRequests(dispatcher: Dispatcher, { keys, preferences, sessions 
         },
         { owner: true }
     );
-    dispatcher.register('voice.preferences', () => ({ preferences: preferences.get() }));
+    dispatcher.register('voice.preferences', () => ({ preferences: preferences.get(), supportsSpeechEagerness: true }));
     dispatcher.register('voice.setPreferences', (payload) => ({ preferences: preferences.set(payload) }));
     dispatcher.register('voice.start', (payload, client) => sessions.start(client, payload), { count: ['voice.sessions'] });
     dispatcher.register('voice.stop', (payload, client) => sessions.stop(client, payload));

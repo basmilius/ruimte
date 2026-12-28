@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatProvider } from '@adecore/agents/providers';
 import { splitBlocks, splitLines } from '@adecore/merge';
+import { ProviderRegistry } from '../providers/registry.ts';
 import { oneShotRun } from './one-shot.ts';
 import { buildResolvePrompt, parseResolution } from './resolve-ai.ts';
 
@@ -65,6 +66,12 @@ describe('oneShotRun', () => {
 
         expect(oneShotRun(codex, 'the prompt', 'small')).toEqual({ args: ['exec', '--model', 'small', '-'], stdin: 'the prompt' });
     });
+
+    test.each(['codex', 'grok', 'copilot', 'antigravity'] as const)('starts %s the same for a run that names tools of Claude Code', (kind) => {
+        const other = new ProviderRegistry().get(kind);
+
+        expect(oneShotRun(other, 'the prompt', 'small', { claudeTools: ['Read'] })).toEqual(oneShotRun(other, 'the prompt', 'small'));
+    });
 });
 
 describe('parseResolution', () => {
@@ -76,6 +83,14 @@ describe('parseResolution', () => {
     test('drops an entry that is not a stretch of lines', () => {
         const output = '{"blocks": [{"index": 1, "lines": "merged"}, {"index": 2, "lines": ["fine"]}]}';
         expect(parseResolution(output)).toEqual([{ index: 2, lines: ['fine'] }]);
+    });
+
+    test('keeps one answer for a conflict the model answered twice', () => {
+        const output = '{"blocks": [{"index": 1, "lines": ["first"]}, {"index": 1, "lines": ["second"]}, {"index": 3, "lines": []}]}';
+        expect(parseResolution(output)).toEqual([
+            { index: 1, lines: ['first'] },
+            { index: 3, lines: [] }
+        ]);
     });
 
     test('answers nothing for output that holds no object', () => {

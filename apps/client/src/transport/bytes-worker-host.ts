@@ -2,10 +2,8 @@ import { messageOf } from '@adecore/ui';
 import { BytesReadPayloadSchema } from '@ruimte/contracts';
 import { endpointById } from '@/state/endpoints';
 import { transportFor } from '@/transport';
-import { readPiece, type BytesPiece } from '../transport-api/piece';
-import { BYTES_WORKER_SCRIPT } from './bytes-stream';
-
-type PieceAnswer = { ok: true; result: BytesPiece } | { ok: false; message: string };
+import { readPiece } from '../transport-api/piece';
+import { BYTES_WORKER_SCRIPT, type PieceAnswer } from './bytes-stream';
 
 let started = false;
 
@@ -39,7 +37,7 @@ function answer(event: MessageEvent<unknown>): void {
  * before any video can ask, since a message nobody listens for is dropped.
  */
 export function startBytesWorker(): void {
-    if (started || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    if (started || !('serviceWorker' in navigator)) {
         return;
     }
     started = true;

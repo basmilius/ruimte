@@ -2,22 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { PEER_ARTIFACT_PIECE_BYTES, type ArtifactProvenance } from '@ruimte/contracts';
 import { checkedReply } from '../peer/giver/peer-reply.ts';
 import { ArtifactImporter } from './artifact-import.ts';
-import { ArtifactStore } from './artifact-store.ts';
 import { Artifacts } from './artifacts.ts';
-import { MemoryArtifactFs } from './memory-artifact-fs.ts';
+import { memoryArtifactStore, MemoryArtifactFs, stagingLeft } from './memory-artifact-fs.ts';
 
 const ORIGINAL: ArtifactProvenance = { maker: 'agent', machineId: 'machine-b', chatId: 'chat-b', turnId: 'turn-b' };
 
-async function storeOn(fs: MemoryArtifactFs, prefix: string): Promise<ArtifactStore> {
-    let next = 0;
-    const store = new ArtifactStore({ root: '/home/artifacts', fs, now: () => 2_000, newId: () => `${prefix}${String(++next).padStart(8, '0')}` });
-    await store.load();
-    return store;
-}
-
 /* Machine B with one artifact in its linked project, and machine A that copies from it over a fake link. */
 async function setup(options: { tamper?: (bytes: Uint8Array) => Uint8Array; unreachable?: boolean } = {}) {
-    const remote = await storeOn(new MemoryArtifactFs(), 'b');
+    const remote = await memoryArtifactStore({ now: 2_000, prefix: 'b' });
     const save = async (bytes: Uint8Array, requestId: string) => {
         const stagingId = await remote.openStaging();
         await remote.stageAppend(stagingId, 0, bytes);
@@ -38,10 +30,11 @@ async function setup(options: { tamper?: (bytes: Uint8Array) => Uint8Array; unre
         projects: { known: async () => [], projectOf: () => null },
         chats: { findAttachment: async () => null, hasStored: async () => true },
         machineHome: { refuse: async () => undefined },
-        provenanceOf: async () => ORIGINAL
+        provenanceOf: async () => ORIGINAL,
+        pinned: () => new Set()
     });
     const fs = new MemoryArtifactFs();
-    const local = await storeOn(fs, 'a');
+    const local = await memoryArtifactStore({ fs, now: 2_000, prefix: 'a' });
     const requests: Array<{ type: string; length?: number }> = [];
     const link = {
         // The way an open link reads every answer of the other machine.
@@ -73,10 +66,6 @@ async function setup(options: { tamper?: (bytes: Uint8Array) => Uint8Array; unre
         }
     });
     return { save, local, fs, importer, requests };
-}
-
-function stagingLeft(fs: MemoryArtifactFs): string[] {
-    return [...fs.files.keys()].filter((path) => path.includes('/.staging/'));
 }
 
 describe('ArtifactImporter', () => {
@@ -129,6 +118,15 @@ describe('ArtifactImporter', () => {
         ).rejects.toMatchObject({ code: 'hash-mismatch' });
         expect(local.list()).toEqual([]);
         expect(stagingLeft(fs)).toEqual([]);
+    });
+
+    test('a failure of the disk here is told as that and never blamed on the other machine', async () => {
+        const { save, fs, importer } = await setup();
+        const saved = await save(new TextEncoder().encode('one'), 'r1');
+        fs.fail = (step) => (step === 'append' ? Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' }) : null);
+        await expect(
+            importer.importFrom({ machineId: 'machine-b', artifactId: saved.artifactId, versionId: saved.versionId, projectId: 'local-project' })
+        ).rejects.toMatchObject({ code: 'EIO' });
     });
 
     test('a machine that does not answer, a project without a link and a version that is gone each say so', async () => {

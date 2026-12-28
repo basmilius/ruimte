@@ -31,7 +31,10 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 /* The contract runs in two processes: its suspend test waits out every turn of the host, and together they ran
    into the five seconds of a busy macOS runner. */
-const CONTRACT_RUNS: readonly (readonly string[])[] = [['test/client.dom.test.ts', 'test/server.test.ts'], ['test/suspend.dom.test.ts']];
+const CONTRACT_RUNS: readonly (readonly string[])[] = [
+    ['test/bytes.dom.test.ts', 'test/client.dom.test.ts', 'test/server.test.ts'],
+    ['test/suspend.dom.test.ts']
+];
 
 describe('ruimte extension test', () => {
     test('runs every test file of extensions/poc/contract in one of its runs', () => {
@@ -45,6 +48,7 @@ describe('ruimte extension test', () => {
         ['poc/server', []],
         ['poc/agents', []],
         ['poc/workspace', []],
+        ['poc/export-pdf', []],
         ...CONTRACT_RUNS.map((files): [string, readonly string[]] => ['poc/contract', files])
     ])('runs the tests of extensions/%s %p against the test host', async (name, files) => {
         const { code, output } = await extensionTest(join(EXTENSIONS, name), files);

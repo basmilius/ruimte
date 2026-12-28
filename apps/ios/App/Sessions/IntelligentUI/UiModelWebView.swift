@@ -5,7 +5,7 @@ import WebKit
 /// Serves the model viewer's page, its script and one model's bytes from memory under a scheme of the app's own. The
 /// page's policy lets it reach only those and the pictures a model carries inside itself, so a model names nothing the
 /// page would fetch.
-@MainActor final class UiModelPageScheme: NSObject, WKURLSchemeHandler {
+@MainActor final class UiModelPageScheme: MemoryURLScheme {
     static let scheme = "ruimte-model"
     private static let host = "viewer"
     private static let policy =
@@ -27,11 +27,9 @@ import WebKit
         try? Data(contentsOf: $0)
     }
     private let model: Data
-    private let mime: String
 
-    init(model: Data, mime: String) {
+    init(model: Data) {
         self.model = model
-        self.mime = mime
     }
 
     static func pageURL(dark: Bool) -> URL {
@@ -42,13 +40,13 @@ import WebKit
         url?.scheme == scheme && url?.host() == host && url?.path() == "/"
     }
 
-    func answer(_ url: URL?) -> (response: HTTPURLResponse, data: Data)? {
+    override func answer(_ url: URL?) -> (response: HTTPURLResponse, data: Data)? {
         guard let url, url.scheme == Self.scheme, url.host() == Self.host else { return nil }
         let found: (type: String, data: Data?) =
             switch url.path() {
             case "/": ("text/html; charset=utf-8", Self.page)
             case "/viewer.js": ("text/javascript; charset=utf-8", Self.script)
-            case "/model": (mime, model)
+            case "/model": (UiModelWebView.mime, model)
             default: ("", nil)
             }
         guard let data = found.data,
@@ -61,18 +59,6 @@ import WebKit
         else { return nil }
         return (response, data)
     }
-
-    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-        guard let answer = answer(task.request.url) else {
-            task.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        task.didReceive(answer.response)
-        task.didReceive(answer.data)
-        task.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 }
 
 enum UiModelReport: Equatable {
@@ -167,7 +153,7 @@ struct UiModelWebView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.setURLSchemeHandler(
-            UiModelPageScheme(model: model, mime: mime), forURLScheme: UiModelPageScheme.scheme)
+            UiModelPageScheme(model: model), forURLScheme: UiModelPageScheme.scheme)
         configuration.userContentController.add(coordinator, name: Coordinator.handler)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false

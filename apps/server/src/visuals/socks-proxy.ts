@@ -181,7 +181,7 @@ interface SocksProxy {
  * Listens on a free loopback port. `refused` hears every request turned down for where it leads, so
  * the page can be told why a resource did not load.
  */
-export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (request: SocksRequest) => void = () => undefined): Promise<SocksProxy> {
+export function startSocksProxy(deps: SocksDeps, refused: (request: SocksRequest) => void): Promise<SocksProxy> {
     const open = new Set<Socket>();
     const track = (socket: Socket): void => {
         open.add(socket);
@@ -191,9 +191,8 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
     const serve = (client: Socket): void => {
         track(client);
         let buffered = new Uint8Array(0);
-        let stage: 'greeting' | 'request' | 'waiting' = 'greeting';
+        let greeted = false;
         const fail = (reply: number | null): void => {
-            stage = 'waiting';
             client.removeListener('data', receive);
             if (reply === null) {
                 client.destroy();
@@ -210,7 +209,7 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                 fail(null);
                 return;
             }
-            if (stage === 'greeting') {
+            if (!greeted) {
                 const greeting = parseGreeting(buffered);
                 if (greeting.status === 'more') {
                     return;
@@ -220,17 +219,13 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                     return;
                 }
                 if (!greeting.value.noAuthentication) {
-                    stage = 'waiting';
                     client.removeListener('data', receive);
                     client.end(greetingReply(false));
                     return;
                 }
                 client.write(greetingReply(true));
                 buffered = buffered.subarray(greeting.length);
-                stage = 'request';
-            }
-            if (stage !== 'request' || buffered.length === 0) {
-                return;
+                greeted = true;
             }
             const request = parseRequest(buffered);
             if (request.status === 'more') {
@@ -240,7 +235,6 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
                 fail(request.reply);
                 return;
             }
-            stage = 'waiting';
             client.removeListener('data', receive);
             client.pause();
             const rest = buffered.subarray(request.length);
@@ -270,7 +264,6 @@ export function startSocksProxy(deps: SocksDeps = SYSTEM_SOCKS_DEPS, refused: (r
         }
         track(upstream);
         upstream.on('error', () => client.destroy());
-        client.on('error', () => upstream.destroy());
         upstream.once('close', () => client.destroy());
         client.once('close', () => upstream.destroy());
         client.write(socksReply(SOCKS_REPLY.succeeded));

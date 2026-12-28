@@ -130,11 +130,12 @@ describe('dragging a tab out of a window', () => {
     });
 
     test('a click on the torn off window ends a drag whose press got lost', () => {
-        const { drag, click, ticking } = setup();
+        const { drag, torn, click, ticking } = setup();
         drag.start(fakeWindow('source'), 'local:a', { x: 0, y: 0 }, false);
         click();
         expect(ticking()).toBe(false);
-        expect(drag.dragging()).toBe(false);
+        drag.end();
+        expect(torn.focused).toBe(1);
     });
 
     test('a window that closed with the tab in its strip gives it back to a window of its own', () => {
@@ -159,7 +160,7 @@ describe('dragging a tab out of a window', () => {
         source.close();
         move({ x: 600, y: 400 });
         expect(ticking()).toBe(false);
-        expect(drag.dragging()).toBe(false);
+        drag.end();
         expect(torn.focused).toBe(1);
     });
 

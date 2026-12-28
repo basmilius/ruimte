@@ -315,6 +315,19 @@ final class ChatTimelineCollection: UICollectionView {
         adjustingOffset = false
     }
 
+    /// A picture that loads above the reader grows its row upwards, so what they read under it stays where it is.
+    func holdEnd(of cell: UICollectionViewCell, while resize: () -> Void) {
+        guard !viewport.followsLatest, !scrollingToTarget, let index = indexPath(for: cell) else { return resize() }
+        let end = cell.frame.maxY - contentOffset.y
+        resize()
+        layoutIfNeeded()
+        guard let frame = layoutAttributesForItem(at: index)?.frame else { return }
+        adjustingOffset = true
+        contentOffset = CGPoint(x: contentOffset.x, y: frame.maxY - end)
+        adjustingOffset = false
+        if !userIsScrolling { readingAnchor = captureReadingAnchor?() }
+    }
+
     func targetOffset(_ proposed: CGPoint) -> CGPoint {
         guard !userIsScrolling, !scrollingToTarget, !viewport.followsLatest, let itemTop,
             let offset = readingAnchor?.offset(inset: adjustedContentInset.top, itemTop: itemTop)
@@ -481,6 +494,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                     workspace: self.workspace
                 )
                 .environment(\.chatUiModels, self.uiModels)
+                .environment(
+                    \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
+                )
                 .id(id)
                 .environment(
                     \.chatWillExpand,
@@ -1088,6 +1104,7 @@ private final class ChatComposerFade: UIView {
 final class ChatHostingCell: UICollectionViewListCell {
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private var resizePending = false
+    private var growsUpwards = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1107,6 +1124,12 @@ final class ChatHostingCell: UICollectionViewListCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
+    /// Called right before a picture takes the place of its smaller stand-in, `top` points under the top of the row.
+    func pictureWillDraw(top: CGFloat) {
+        guard let list = superview as? ChatTimelineCollection else { return }
+        growsUpwards = frame.minY + top < list.contentOffset.y + list.adjustedContentInset.top
+    }
+
     func host<Content: View>(in parent: UIViewController, @ViewBuilder content: () -> Content) {
         if hosting.parent !== parent {
             hosting.willMove(toParent: nil)
@@ -1114,6 +1137,7 @@ final class ChatHostingCell: UICollectionViewListCell {
             parent.addChild(hosting)
             hosting.didMove(toParent: parent)
         }
+        growsUpwards = false
         hosting.rootView = AnyView(
             content()
                 .fixedSize(horizontal: false, vertical: true)
@@ -1145,9 +1169,14 @@ final class ChatHostingCell: UICollectionViewListCell {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.resizePending = false
-            UIView.performWithoutAnimation {
+            let resize = {
                 self.contentView.invalidateIntrinsicContentSize()
                 self.invalidateIntrinsicContentSize()
+            }
+            let list = self.growsUpwards ? self.superview as? ChatTimelineCollection : nil
+            self.growsUpwards = false
+            UIView.performWithoutAnimation {
+                if let list { list.holdEnd(of: self, while: resize) } else { resize() }
             }
         }
     }
@@ -1155,6 +1184,18 @@ final class ChatHostingCell: UICollectionViewListCell {
 
 extension EnvironmentValues {
     @Entry var chatWillExpand = ChatWillExpandAction()
+    @Entry var chatPictureWillDraw = ChatPictureWillDrawAction()
+}
+
+struct ChatPictureWillDrawAction: Equatable {
+    private let action: (CGFloat) -> Void
+
+    init(action: @escaping (CGFloat) -> Void = { _ in }) { self.action = action }
+
+    func callAsFunction(top: CGFloat) { action(top) }
+
+    /// Every action does the same for the row it stands in, so a new one draws no picture again.
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
 }
 
 struct ChatWillExpandAction: Equatable {
@@ -1313,6 +1354,10 @@ struct ChatEntryView: View {
                 if let card = entry.output {
                     ChatOutputCardView(card: card, presentation: presentation, client: client)
                 }
+            case .todos:
+                if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
+            case .computer:
+                ChatComputerCard(entry: entry, presentation: presentation, client: client, chatID: chatID)
             case .tools:
                 DisclosureGroup(
                     isExpanded: Binding(
@@ -1356,7 +1401,7 @@ struct ChatEntryView: View {
                 context: ChatContentContext(
                     client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
                     connected: presentation.connected, scopeID: uiModels?.scopeID,
-                    referenced: presentation.referenced))
+                    referenced: presentation.referenced, output: presentation.projectOutput))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }
         .frame(maxWidth: entry.visual?.wide == true ? .infinity : MobileMetrics.chatColumn, alignment: .leading)
@@ -1391,11 +1436,10 @@ struct ChatObservedRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    /// The thread the row stands in, when that thread can fork or lead to another chat.
-    var presentation: ChatPresentation?
+    let presentation: ChatPresentation
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
+            if let bookmark = bookmarkable ? presentation.bookmarks[record.id] : nil {
                 ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(
                     maxWidth: .infinity)
             }
@@ -1419,7 +1463,7 @@ struct ChatObservedRow: View {
     }
 
     /// Whether this row can carry a bookmark: a message of the chat's own thread.
-    private var bookmarkable: Bool { presentation?.forkable == true && ChatBookmarks.markable(record.item) }
+    private var bookmarkable: Bool { presentation.forkable && ChatBookmarks.markable(record.item) }
 
     /// Whether "Fork from here" belongs on this row: what the person asked or the answer of a turn.
     private var forkable: Bool {
@@ -1434,7 +1478,7 @@ private struct ChatTimelineRow: View {
     let record: ChatItemState
     let client: any MachineRequesting
     let chatID: String
-    let presentation: ChatPresentation?
+    let presentation: ChatPresentation
     @Environment(\.chatUiModels) private var uiModels
     @Environment(\.chatContent) private var context
     var body: some View {
@@ -1495,13 +1539,10 @@ private struct ChatTimelineRow: View {
                     ChatWorkflowRow(item: tool, workflow: workflow, presentation: presentation)
                 } else {
                     ChatToolRow(
-                        item: tool, awaitingApproval: presentation?.awaitingApproval.contains(tool.toolUseId) == true)
+                        item: tool, awaitingApproval: presentation.awaitingApproval.contains(tool.toolUseId))
                 }
-            case .subagent(let agent):
-                DisclosureGroup(agent.description) {
-                    Text(SubagentStatusWord(agent.status).title).font(.caption)
-                    MarkdownMessage(text: agent.result ?? agent.summary ?? agent.prompt ?? "")
-                }
+            // The timeline draws a sub-agent as an entry of its own and a turn not at all.
+            case .subagent, .turn: EmptyView()
             case .approval(let approval):
                 ChatApprovalHistoryLine(approval: approval)
             case .question(let asked):
@@ -1523,22 +1564,6 @@ private struct ChatTimelineRow: View {
                     ChatRuimteSaid(text: note.text)
                 } else {
                     ChatNoteRow(item: note, presentation: presentation)
-                }
-            case .turn(let turn):
-                Label(
-                    turn.label
-                        ?? String(
-                            localized: "Turn \(turn.state.rawValue)",
-                            comment: "%@ is the state of the turn as the machine names it"),
-                    lucideIcon: "circle-dashed", iconSize: 14
-                ).font(.caption).foregroundStyle(MobileStyle.muted)
-                if let files = turn.checkpointDiff?.files, !files.isEmpty {
-                    DisclosureGroup("\(files.count) changed files") {
-                        ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                            Text(file.path).font(.caption.bold())
-                            CodeMessage(text: file.diff)
-                        }
-                    }
                 }
             case .compaction(let compaction):
                 ChatCompactionRule(

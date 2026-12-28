@@ -64,13 +64,6 @@ export interface ProcessRate {
     /* Bytes per second. */
     diskRead: number | null;
     diskWrite: number | null;
-    /* The process was not in the reading before; a new process is a sign of life. */
-    spawned: boolean;
-}
-
-interface MachineRate {
-    /* Percent of all cores. */
-    cpu: number | null;
 }
 
 /* More sleep than this between two readings and the history starts over; less is clock jitter. */
@@ -110,7 +103,7 @@ export function processRates(before: RawSample | null, after: RawSample): Map<st
         const identity = identityOf(process.pid, process.startTime);
         const seen = previous.get(identity);
         if (!process.readable) {
-            rates.set(identity, { cpu: null, memory: null, diskRead: null, diskWrite: null, spawned: false });
+            rates.set(identity, { cpu: null, memory: null, diskRead: null, diskWrite: null });
             continue;
         }
         const bornInside = before !== null && seen === undefined && process.startTime >= before.at * 1000;
@@ -120,20 +113,20 @@ export function processRates(before: RawSample | null, after: RawSample): Map<st
             cpu: measurable && process.cpuNs !== null && base.cpuNs !== null ? (Math.max(0, process.cpuNs - base.cpuNs) / 1e6 / elapsedMs) * 100 : null,
             memory: process.memory,
             diskRead: measurable ? perSecond(process.diskRead, base.diskRead, elapsedMs) : null,
-            diskWrite: measurable ? perSecond(process.diskWrite, base.diskWrite, elapsedMs) : null,
-            spawned: before !== null && seen === undefined
+            diskWrite: measurable ? perSecond(process.diskWrite, base.diskWrite, elapsedMs) : null
         });
     }
     return rates;
 }
 
-export function machineRate(before: RawSample | null, after: RawSample): MachineRate {
+/* The CPU of the machine, as percent of all cores. */
+export function machineRate(before: RawSample | null, after: RawSample): number | null {
     const then = before?.machine;
     const now = after.machine;
     if (!then || then.cpuBusy === null || then.cpuTotal === null || now.cpuBusy === null || now.cpuTotal === null || now.cpuTotal <= then.cpuTotal) {
-        return { cpu: null };
+        return null;
     }
-    return { cpu: (Math.max(0, now.cpuBusy - then.cpuBusy) / (now.cpuTotal - then.cpuTotal)) * 100 };
+    return (Math.max(0, now.cpuBusy - then.cpuBusy) / (now.cpuTotal - then.cpuTotal)) * 100;
 }
 
 /*
@@ -191,7 +184,7 @@ export function diskSpace(home: string): Pick<MachineCounters, 'diskFree' | 'dis
 }
 
 /* The sampler of this platform, or null where there is none; the panel explains that instead. */
-export async function createSampler(platform: string = process.platform, home: string = process.env.HOME ?? '/'): Promise<ProcessSampler | null> {
+export async function createSampler(platform: string, home: string): Promise<ProcessSampler | null> {
     try {
         if (platform === 'darwin') {
             const { DarwinSampler } = await import('./darwin.ts');

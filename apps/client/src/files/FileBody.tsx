@@ -3,12 +3,18 @@ import { FileWarning } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExtensionFileViewer } from '@/extensions/ExtensionFileViewer';
+import { useFileViewer } from '@/extensions/use-file-viewer';
+import { EDIT_MAX_BYTES } from '@/files/CodeFile';
 import { FileActionsContext } from '@/files/file-actions';
 import type { FileSurfaceKind } from '@/files/FileActionItems';
 import { FileTextMenu, FileToolbar } from '@/files/FileToolbar';
-import { renderFile } from '@/files/renderers';
+import { LargeFile } from '@/files/LargeFile';
+import { drawsAsCode, renderFile } from '@/files/renderers';
 import { useFileRead } from '@/files/use-file-read';
 import { useMountCount } from '@/measure/mounts';
+import { useEndpointId } from '@/state/current-endpoint';
+import { useMachineAnswers } from '@/transport/features';
+import { TEXT_MAX_BYTES } from '@/transport/large-text';
 
 /* The two states no renderer draws still carry the bar, so a file that will not read can be
    revealed, copied or put somewhere else, which is exactly what a path that went missing needs. */
@@ -29,7 +35,10 @@ function WithoutRenderer({ children }: { children: ReactNode }) {
 export function FileBody({ path, name, on, tabKey, nodeId }: { path: string; name: string; on: FileSurfaceKind; tabKey?: string; nodeId?: string }) {
     useMountCount('file');
     const { t } = useTranslation('panels');
-    const { state, retry } = useFileRead(path);
+    const inParts = useMachineAnswers(useEndpointId(), 'fs.lineIndex');
+    // A table, a page or an extension's viewer needs the whole text; lines that nobody edits do not.
+    const needsWhole = useFileViewer(path) !== undefined || !drawsAsCode(name);
+    const { state, retry } = useFileRead(path, inParts && !needsWhole ? EDIT_MAX_BYTES : TEXT_MAX_BYTES);
     const actions = { path, name, on, tabKey, nodeId, refresh: retry };
 
     const body = (): ReactNode => {
@@ -57,9 +66,13 @@ export function FileBody({ path, name, on, tabKey, nodeId }: { path: string; nam
                 </WithoutRenderer>
             );
         }
+        const { read } = state;
+        if (inParts && read.kind === 'too-large' && read.mtime !== undefined) {
+            return <LargeFile key={path} path={path} name={name} size={read.size} mtime={read.mtime} />;
+        }
         return (
-            <ExtensionFileViewer path={path} name={name} text={state.read.kind === 'text' ? state.read.text : null}>
-                {renderFile({ path, name, read: state.read })}
+            <ExtensionFileViewer path={path} name={name} text={read.kind === 'text' ? read.text : null}>
+                {renderFile({ path, name, read })}
             </ExtensionFileViewer>
         );
     };

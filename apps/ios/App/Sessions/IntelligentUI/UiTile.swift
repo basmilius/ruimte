@@ -54,6 +54,17 @@ extension View {
                 flat: flat,
                 padding: EdgeInsets(top: vertical, leading: horizontal, bottom: vertical, trailing: horizontal)))
     }
+
+    /// A tile a person picks, ringed in the accent once `picked`. The row inside brings its own padding.
+    func uiPickTile(picked: Bool) -> some View {
+        uiTile(horizontal: 0, vertical: 0)
+            .overlay {
+                if picked {
+                    RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.accent, lineWidth: 2)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
+    }
 }
 
 /// The tones of a tag, as `Pill` has them: the color over a ground of itself.

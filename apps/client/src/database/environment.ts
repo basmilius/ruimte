@@ -2,8 +2,7 @@ import type { DatabaseFiles, DatabaseStorage } from '@adecore/database';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
-
-type DatabaseStorageArea = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+import { storedText, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 
 /* A connection id is only unique within its project, so what the views remember is kept per project. */
 export function databaseStorageKey(endpointId: string, projectId: string, key: string): string {
@@ -11,25 +10,15 @@ export function databaseStorageKey(endpointId: string, projectId: string, key: s
 }
 
 /* Where the views keep what a person set. Storage that refuses keeps it for this session only, the way the panels do. */
-export function databaseStorage(area: DatabaseStorageArea | null, endpointId: string, projectId: string): DatabaseStorage {
-    const keyOf = (key: string): string => databaseStorageKey(endpointId, projectId, key);
+export function databaseStorage(area: KeyValueStorage | null, endpointId: string, projectId: string): DatabaseStorage {
+    const stored = (key: string): StoredValue<string> => storedText(databaseStorageKey(endpointId, projectId, key));
     return {
-        get: (key) => {
-            try {
-                return area?.getItem(keyOf(key)) ?? null;
-            } catch {
-                return null;
-            }
-        },
+        get: (key) => stored(key).read(area),
         set: (key, value) => {
-            try {
-                if (value === null) {
-                    area?.removeItem(keyOf(key));
-                } else {
-                    area?.setItem(keyOf(key), value);
-                }
-            } catch {
-                // Full or refused: the view starts the same next time.
+            if (value === null) {
+                stored(key).remove(area);
+            } else {
+                stored(key).write(value, area);
             }
         }
     };

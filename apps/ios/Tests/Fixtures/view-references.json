@@ -11,7 +11,18 @@
         { "id": "research", "kind": "note", "title": "Research", "body": "The cache is per machine.", "x": 0, "y": 400, "w": 300, "h": 200 },
         { "id": "sketch-node", "kind": "drawing", "title": "Sketch", "viewId": "sketch", "x": 400, "y": 400, "w": 400, "h": 300 },
         { "id": "frame", "kind": "group", "title": "Frame", "x": 0, "y": 800, "w": 400, "h": 300 },
-        { "id": "far", "kind": "terminal", "title": "Remote shell", "machine": "machine-b", "x": 500, "y": 800, "w": 400, "h": 300 }
+        { "id": "far", "kind": "terminal", "title": "Remote shell", "machine": "machine-b", "x": 500, "y": 800, "w": 400, "h": 300 },
+        {
+          "id": "poster",
+          "kind": "design",
+          "title": "Poster",
+          "path": "poster",
+          "x": 1000,
+          "y": 0,
+          "w": 400,
+          "h": 300,
+          "chats": [{ "id": "poster-later", "name": "Darker", "node": { "provider": "claude" } }]
+        }
       ],
       "texts": [{ "id": "label", "text": "Next steps\nand more", "x": 0, "y": 1200, "size": 16 }],
       "edges": [],
@@ -34,6 +45,14 @@
     { "id": "reviewer", "name": "Release notes", "kind": "chat", "group": "canvas", "detail": "Planning" },
     { "id": "research", "name": "Research", "kind": "note", "group": "canvas" },
     { "id": "sketch", "name": "Sketch", "kind": "drawing", "group": "canvas" },
+    { "id": "poster", "name": "Poster", "kind": "design", "group": "canvas" },
+    {
+      "id": "poster-later",
+      "name": "Darker",
+      "kind": "chat",
+      "group": "canvas",
+      "trail": [{ "id": "poster", "name": "Poster", "kind": "design" }]
+    },
     { "id": "label", "name": "Next steps", "kind": "text", "group": "canvas" },
     { "id": "main", "name": "Planning", "kind": "canvas", "group": "views" },
     { "id": "standalone", "name": "Release notes", "kind": "chat", "group": "views" },

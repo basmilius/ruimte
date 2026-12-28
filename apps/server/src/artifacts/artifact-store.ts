@@ -19,8 +19,9 @@ import {
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import type { FileDigest } from '../disk/hash.ts';
+import { SNIFF_HEAD_BYTES } from '../disk/sniff.ts';
 import { isDiskFull, NODE_ARTIFACT_FS, type ArtifactFs } from './artifact-fs.ts';
-import { ArtifactError, checkFileName, checkKey, kindOf, mimeOf, SNIFF_HEAD_BYTES } from './artifact-names.ts';
+import { ArtifactError, checkFileName, checkKey, kindOf, mimeOf } from './artifact-names.ts';
 
 const REGISTER_FILE = 'register.json';
 const STAGING_FOLDER = '.staging';
@@ -82,6 +83,10 @@ interface ArtifactFilter {
     chatId?: string;
 }
 
+function isVersionFolder(name: string): boolean {
+    return /^ver-[a-z0-9]{8,32}$/.test(name);
+}
+
 function randomId(): string {
     return randomBytes(10).toString('hex');
 }
@@ -114,7 +119,7 @@ export function versionTooLarge(): ArtifactError {
 /* What a failure during a save says; a full disk is its own refusal, and a message never names a file. */
 function saveFailure(e: unknown): unknown {
     if (isDiskFull(e)) {
-        return new ArtifactError('disk-full', 'The disk is full; the version was not saved and older versions are untouched');
+        return new ArtifactError('disk-full', 'The disk is full, so this version is not saved. Older versions are still there');
     }
     return e;
 }
@@ -154,8 +159,15 @@ export class ArtifactStore {
             }
             const entry = await this.readEntry(name);
             if (entry === null) {
-                // An artifact whose first version never landed: nothing of it was ever visible.
-                await this.fs.remove(join(this.root, name));
+                const folder = join(this.root, name);
+
+                if ((await this.fs.list(folder)).some(isVersionFolder)) {
+                    console.warn(`An artifact does not read, so Output leaves it out and its files stay in ${folder}`);
+                } else {
+                    // An artifact whose first version never landed: nothing of it was ever visible.
+                    await this.fs.remove(folder);
+                }
+
                 continue;
             }
             this.entries.set(name, entry);
@@ -226,10 +238,6 @@ export class ArtifactStore {
         return stagingId;
     }
 
-    stagedFile(stagingId: string, index: number): string {
-        return join(this.stagedFiles(stagingId), String(index));
-    }
-
     async stagedSizes(stagingId: string): Promise<Map<number, number>> {
         const sizes = new Map<number, number>();
         for (const name of await this.fs.list(this.stagedFiles(stagingId))) {
@@ -251,7 +259,7 @@ export class ArtifactStore {
     async ensureRoom(bytes: number): Promise<void> {
         const volume = await this.fs.volume(this.root);
         if (volume !== null && volume.free < bytes + DISK_MARGIN_BYTES) {
-            throw new ArtifactError('disk-full', 'The disk is too full to save this; older versions are untouched');
+            throw new ArtifactError('disk-full', 'The disk is too full to save this. Older versions are still there');
         }
     }
 
@@ -361,10 +369,7 @@ export class ArtifactStore {
             if (removed === 0) {
                 return { removed, freedBytes };
             }
-            await this.writeRegister();
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
             for (const artifactId of changed) {
                 this.emit({ artifactId, projectId: this.entries.get(artifactId)!.artifact.projectId });
             }
@@ -400,10 +405,7 @@ export class ArtifactStore {
                     entry.versions = entry.versions.filter((candidate) => candidate !== version);
                 }
             }
-            await this.writeRegister();
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
             this.emit({ artifactId, projectId: entry.artifact.projectId, ...(whole ? { removed: true } : {}) });
             return { removed: going.length, freedBytes };
         });
@@ -436,11 +438,7 @@ export class ArtifactStore {
                 freedBytes += totalOf(entry.versions);
             }
 
-            await this.writeRegister();
-
-            for (const staged of trash) {
-                await bestEffort('discardStaging', this.discardStaging(staged));
-            }
+            await this.finishRemoval(trash);
 
             for (const { artifactId, entry } of going) {
                 this.emit({ artifactId, projectId: entry.artifact.projectId, removed: true });
@@ -457,12 +455,6 @@ export class ArtifactStore {
 
     volume(): Promise<{ free: number; size: number } | null> {
         return this.fs.volume(this.root);
-    }
-
-    /* At most `length` bytes from the start of a file of a version; null for one the register does not hold. */
-    async readStart(artifactId: string, versionId: string, index: number, length: number): Promise<Uint8Array | null> {
-        const found = this.file(artifactId, versionId, index);
-        return found ? this.fs.readHead(found.path, length) : null;
     }
 
     /* At most `length` bytes of a file of a version from `offset` on; null for one the register does not hold. */
@@ -565,7 +557,7 @@ export class ArtifactStore {
             if (digest !== copy) {
                 await this.fs.syncFile(path);
             }
-            const head = await this.fs.readHead(path, SNIFF_HEAD_BYTES);
+            const head = await this.fs.readRange(path, 0, SNIFF_HEAD_BYTES);
             files.push({ name, mime: mimeOf(name, head, digest.size), size: digest.size, sha256: digest.sha256 });
         }
         return files;
@@ -605,7 +597,7 @@ export class ArtifactStore {
         return { ...entry.artifact, latest: publicVersion(entry.versions.at(-1)!), versionCount: entry.versions.length, totalBytes: totalOf(entry.versions) };
     }
 
-    /* An artifact as its folder holds it, its versions whole only; null for one without any. */
+    /* An artifact as its folder holds it, its versions whole only; null for one without any and for one that does not read. */
     private async readEntry(artifactId: string): Promise<Entry | null> {
         const folder = join(this.root, artifactId);
         const artifact = parsed(ArtifactSchema, await this.fs.readText(join(folder, ARTIFACT_FILE)));
@@ -614,7 +606,7 @@ export class ArtifactStore {
         }
         const versions: Manifest[] = [];
         for (const name of await this.fs.list(folder)) {
-            if (!/^ver-[a-z0-9]{8,32}$/.test(name)) {
+            if (!isVersionFolder(name)) {
                 continue;
             }
             const manifest = parsed(ManifestSchema, await this.fs.readText(join(folder, name, MANIFEST_FILE)));
@@ -659,6 +651,19 @@ export class ArtifactStore {
         await this.fs.mkdir(join(this.root, STAGING_FOLDER));
         await this.fs.rename(folder, join(this.root, STAGING_FOLDER, staged));
         return staged;
+    }
+
+    /* The register before the bytes, so a stop in between leaves nothing listed whose files are gone. */
+    private async finishRemoval(trash: readonly string[]): Promise<void> {
+        await this.writeRegister();
+
+        for (const staged of trash) {
+            await bestEffort('discardStaging', this.discardStaging(staged));
+        }
+    }
+
+    private stagedFile(stagingId: string, index: number): string {
+        return join(this.stagedFiles(stagingId), String(index));
     }
 
     private stagedFiles(stagingId: string): string {

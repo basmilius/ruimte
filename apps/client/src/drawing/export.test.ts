@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import type { DrawingElement } from '@ruimte/contracts';
-import { CLIPBOARD_TYPE, drawingSvg, readDrawingElements } from './export';
+import { CLIPBOARD_TYPE, exportFileName, paintDrawingPng, paintDrawingSvg, readDrawingElements } from './export';
 
 describe('the clipboard', () => {
     test('elements of this app come back, anything else does not', () => {
@@ -11,9 +11,29 @@ describe('the clipboard', () => {
     });
 });
 
+describe('the name of an export', () => {
+    const zone = process.env.TZ;
+
+    afterEach(() => {
+        setSystemTime();
+
+        if (zone === undefined) {
+            delete process.env.TZ;
+        } else {
+            process.env.TZ = zone;
+        }
+    });
+
+    test('carries the day it is where the person is', () => {
+        process.env.TZ = 'Europe/Amsterdam';
+        setSystemTime(new Date('2026-12-24T23:30:00Z'));
+
+        expect(exportFileName('drawing', 'png')).toBe('drawing-2026-12-25.png');
+    });
+});
+
 describe('the SVG of a drawing', () => {
     const scope = globalThis as Record<string, unknown>;
-    const store = { getState: () => ({ exportBackground: false }) } as unknown as Parameters<typeof drawingSvg>[0];
 
     /* A page whose every token resolves to its own name, so the SVG says which token it read. */
     beforeEach(() => {
@@ -41,7 +61,28 @@ describe('the SVG of a drawing', () => {
             text: 'buy milk',
             size: 20
         };
-        expect(drawingSvg(store, [note])).toContain('stroke="var(--draw-edge-yellow)"');
+        expect(paintDrawingSvg({ elements: [note], background: false })).toContain('stroke="var(--draw-edge-yellow)"');
+    });
+
+    test('names the interface font the person picked, in which its lines are measured', () => {
+        scope.getComputedStyle = () => ({ color: '', getPropertyValue: (name: string) => (name === '--font-sans' ? '"Inter Variable", sans-serif' : '') });
+
+        const text: DrawingElement = {
+            kind: 'text',
+            id: 't',
+            x: 0,
+            y: 0,
+            w: 80,
+            h: 24,
+            stroke: 'ink',
+            strokeWidth: 1,
+            seed: 1,
+            text: 'Hi',
+            size: 20,
+            font: 'sans'
+        };
+
+        expect(paintDrawingSvg({ elements: [text], background: false })).toContain('font-family="&quot;Inter Variable&quot;, sans-serif"');
     });
 
     test('rotates a translated element around its own center', () => {
@@ -58,6 +99,89 @@ describe('the SVG of a drawing', () => {
             roughness: 0,
             seed: 1
         };
-        expect(drawingSvg(store, [element])).toContain('transform="translate(120 80) rotate(90 50 20)"');
+        expect(paintDrawingSvg({ elements: [element], background: false })).toContain('transform="translate(120 80) rotate(90 50 20)"');
+    });
+});
+
+describe('a picture of a drawing named in full', () => {
+    const scope = globalThis as Record<string, unknown>;
+    const rect: DrawingElement = { kind: 'rect', id: 'r', x: 0, y: 0, w: 100, h: 40, stroke: 'ink', strokeWidth: 2, roughness: 0, seed: 1 };
+    const sizes: { width: number; height: number }[] = [];
+
+    /* A page that says under which theme a token was read: the theme of the element a probe was put in, else `window`. */
+    beforeEach(() => {
+        sizes.length = 0;
+        const body = { theme: 'window', append: (probe: { holder?: unknown }) => (probe.holder = body) };
+        const probe = (): object => ({ style: { color: '' }, remove: () => {}, getContext: () => null });
+        scope.document = { createElement: probe, body, documentElement: body };
+        scope.getComputedStyle = (element: { style?: { color: string }; holder?: { theme: string }; theme?: string }) => ({
+            color: `${element.holder?.theme ?? ''}:${element.style?.color ?? ''}`,
+            getPropertyValue: () => ''
+        });
+    });
+
+    afterEach(() => {
+        delete scope.document;
+        delete scope.getComputedStyle;
+    });
+
+    test('reads every color under the element it is handed, the ground too, whatever the window wears', () => {
+        const dark = { theme: 'dark', append: (probe: { holder?: unknown }) => (probe.holder = dark) } as unknown as Element;
+        const svg = paintDrawingSvg({ elements: [rect], background: true, scope: dark });
+
+        expect(svg).toContain('dark:var(--canvas-bg)');
+        expect(svg).not.toContain('window:');
+        expect(paintDrawingSvg({ elements: [rect], background: true })).toContain('window:var(--canvas-bg)');
+    });
+
+    test('leaves the ground out unless asked', () => {
+        expect(paintDrawingSvg({ elements: [rect], background: false })).not.toContain('var(--canvas-bg)');
+    });
+
+    test('sizes a PNG by the scale it is handed, before it makes a canvas', async () => {
+        const fits = (width: number, height: number) => {
+            sizes.push({ width, height });
+        };
+
+        await paintDrawingPng({ elements: [rect], background: true, scale: 1, fits });
+        await paintDrawingPng({ elements: [rect], background: true, scale: 2, fits });
+
+        const [one, two] = sizes;
+        expect(two).toEqual({ width: one!.width * 2, height: one!.height * 2 });
+        expect(one!.width).toBeGreaterThan(100);
+    });
+
+    test('makes a PNG as large as a turned element is painted', async () => {
+        const fits = (width: number, height: number) => {
+            sizes.push({ width, height });
+        };
+
+        await paintDrawingPng({ elements: [rect], background: true, scale: 1, fits });
+        await paintDrawingPng({ elements: [{ ...rect, angle: Math.PI / 2 }], background: true, scale: 1, fits });
+
+        const [flat, turned] = sizes;
+        expect(turned).toEqual({ width: flat!.height, height: flat!.width });
+    });
+
+    test('makes no canvas for a PNG its check refuses', async () => {
+        let made = 0;
+        const page = scope.document as { createElement: () => object };
+        const create = page.createElement;
+        page.createElement = () => {
+            made += 1;
+            return create();
+        };
+
+        await expect(
+            paintDrawingPng({
+                elements: [rect],
+                background: false,
+                scale: 4,
+                fits: () => {
+                    throw new Error('too large');
+                }
+            })
+        ).rejects.toThrow('too large');
+        expect(made).toBe(0);
     });
 });

@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { PEER_ARTIFACT_PIECE_BYTES, decodePeerPieceReply, type PeerLink, type ServerFrame } from '@ruimte/contracts';
-import { ArtifactStore } from '../../artifacts/artifact-store.ts';
 import { Artifacts } from '../../artifacts/artifacts.ts';
-import { MemoryArtifactFs } from '../../artifacts/memory-artifact-fs.ts';
+import { memoryArtifactStore } from '../../artifacts/memory-artifact-fs.ts';
 import { Dispatcher } from '../../dispatcher.ts';
 import type { ClientConnection } from '../../wire.ts';
 import { peerArtifactsArea } from './area-artifacts.ts';
@@ -30,14 +29,7 @@ class PeerSocket implements ClientConnection {
 type Reply = { ok: true; result: Record<string, unknown> } | { ok: false; error: { code: string } };
 
 async function setup(linked: readonly string[]) {
-    let next = 0;
-    const store = new ArtifactStore({
-        root: '/home/artifacts',
-        fs: new MemoryArtifactFs(),
-        now: () => 1_000,
-        newId: () => `id${String(++next).padStart(8, '0')}`
-    });
-    await store.load();
+    const store = await memoryArtifactStore();
     const save = async (projectId: string, name: string, bytes: Uint8Array): Promise<{ artifactId: string; versionId: string }> => {
         const stagingId = await store.openStaging();
         await store.stageAppend(stagingId, 0, bytes);
@@ -57,7 +49,8 @@ async function setup(linked: readonly string[]) {
         projects: { known: async () => [], projectOf: () => null },
         chats: { findAttachment: async () => null, hasStored: async () => false },
         machineHome: { refuse: async () => undefined },
-        provenanceOf: async () => ({ maker: 'agent', machineId: 'machine-b' })
+        provenanceOf: async () => ({ maker: 'agent', machineId: 'machine-b' }),
+        pinned: () => new Set()
     });
     const links = linked.map((projectId): Omit<PeerLink, 'projectName'> => ({
         machineId: 'machine-a',

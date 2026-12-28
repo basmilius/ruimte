@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { ExtensionPack } from '@ruimte/contracts';
+import { NO_MACHINE, writeProject } from '../testing/extensions.ts';
 import { clientFilesOf } from './client-files.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { packExtension } from './pack.ts';
@@ -13,14 +14,7 @@ const root = mkdtempSync(join(tmpdir(), 'ruimte-client-files-'));
 const theme = { name: 'Palette', side: 'dark', thumbnail: 'palette.svg', css: 'palette.css', tokens: { '--background': '#000000' } };
 
 function project(name: string, files: Record<string, string>): string {
-    const folder = join(root, name);
-
-    for (const [path, content] of Object.entries(files)) {
-        mkdirSync(join(folder, path, '..'), { recursive: true });
-        writeFileSync(join(folder, path), content);
-    }
-
-    return folder;
+    return writeProject(join(root, name), files);
 }
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -39,7 +33,7 @@ describe('the files a client with no shell loads', () => {
         const { path } = await packExtension(folder);
         const bytes = readFileSync(path);
         const pack = JSON.parse(gunzipSync(bytes).toString('utf8')) as ExtensionPack;
-        const host = new ExtensionHost({ store: new ExtensionStore(join(root, 'home')) });
+        const host = new ExtensionHost({ ...NO_MACHINE, store: new ExtensionStore(join(root, 'home')) });
 
         try {
             await host.install(bytes.toString('base64'));

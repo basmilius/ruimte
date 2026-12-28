@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { isApplePlatform } from '@adecore/ui';
-import type { ProjectView } from '@ruimte/contracts';
+import { deviceReferenceOf, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { mount, pressKey, until, type Mounted } from '../../testing/dom';
-import { answerDevices, FAKE_SIMULATOR, referenceOf, type FakeDevices } from '../../testing/fake-devices';
+import { useToasts } from '@/state/toasts';
+import { MOD, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { answerDevices, FAKE_SIMULATOR, type FakeDevices } from '../../testing/fake-devices';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
-const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: referenceOf(FAKE_SIMULATOR) };
-const COMMAND = isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
+const PHONE: ProjectView = { kind: 'device', id: 'phone', name: FAKE_SIMULATOR.name, device: deviceReferenceOf(FAKE_SIMULATOR) };
 
 let machine: FakeMachine;
 let devices: FakeDevices;
@@ -58,7 +57,7 @@ describe("a person's keyboard on a device", () => {
         await key('keyup', 'KeyA', 'a');
         await key('keydown', 'Enter', 'Enter');
         await key('keyup', 'Enter', 'Enter');
-        await key('keydown', 'KeyV', 'v', COMMAND);
+        await key('keydown', 'KeyV', 'v', MOD);
         await until(() => machine.requests('device.clipboard').length === 1);
 
         expect(keyInputs()).toEqual([
@@ -72,8 +71,21 @@ describe("a person's keyboard on a device", () => {
         ]);
     });
 
+    test('a paste the device refuses is a toast, and leaves the screen in reach', async () => {
+        machine.answer('device.clipboard', () => {
+            throw new Error('No clipboard on this device');
+        });
+        await key('keydown', 'KeyV', 'v', MOD);
+        await until(() => useToasts.getState().toasts.length > 0);
+
+        expect(useToasts.getState().toasts).toMatchObject([
+            { kind: 'error', title: 'Could not reach the clipboard', description: 'No clipboard on this device' }
+        ]);
+        expect(screen()!.parentElement!.querySelector('[role="alert"]')).toBeNull();
+    });
+
     test("leaves Ruimte's own shortcuts working with the focus on the screen", async () => {
-        await key('keydown', 'KeyK', 'k', COMMAND);
+        await key('keydown', 'KeyK', 'k', MOD);
         await until(() => document.querySelector('[role="dialog"]') !== null);
 
         expect(keyInputs()).toEqual([]);

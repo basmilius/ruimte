@@ -3,7 +3,7 @@ import ApplicationServices
 import ComputerUseCore
 
 extension Agent {
-    /// One element whole, where a state cuts its text: the viewfinder goes around the element.
+    /// One element whole, where a state cuts its text.
     func read(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
         guard let index = request.element else {
             throw AgentError("read needs element N")
@@ -13,8 +13,7 @@ extension Agent {
         guard let info = ElementInfo.read(element) else {
             throw AgentError("element \(index) is gone; run `cu state` again")
         }
-        let window = actionWindowFrame(app, request)
-        begin(app, request, near: info.frame?.center, window: window)
+        begin(app, request, window: actionWindow(app, request))
         defer {
             overlay.finishAction()
         }
@@ -46,8 +45,7 @@ extension Agent {
             watched = try snapshot(for: app).element(index)
         }
         let watchedWindow = snapshots[app.processIdentifier]?.window
-        let window = actionWindowFrame(app, request)
-        begin(app, request, near: window?.center, window: window)
+        begin(app, request, window: actionWindow(app, request))
         defer {
             overlay.finishAction()
         }
@@ -64,7 +62,7 @@ extension Agent {
                 read: {
                     try checkSession(request)
                     try checkRead(app, window: watchedWindow)
-                    return VisibleText.clean(AX.describe(AX.attribute(watched, kAXValueAttribute)))
+                    return AX.describe(AX.attribute(watched, kAXValueAttribute))
                 },
                 matches: { condition.holds(nil, value: $0) }
             )
@@ -72,7 +70,9 @@ extension Agent {
         } else {
             while true {
                 try checkSession(request)
-                let elements = walkKeyWindow(app, expected: watchedWindow, maxElements: Self.searchLimit)?.elements
+                // A poll of an app that hangs would hold up every agent, and tells nothing.
+                let answers = await AX.answers(app.processIdentifier)
+                let elements = !answers ? nil : walkKeyWindow(app, expected: watchedWindow, maxElements: Self.searchLimit)?.elements
                 if condition.holds(elements, value: nil) {
                     met = true
                     break

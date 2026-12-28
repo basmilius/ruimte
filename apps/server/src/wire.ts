@@ -36,6 +36,8 @@ export interface ClientConnection {
     send(frame: ServerFrame): void;
     // A channel that carries binary frames; a reply that asked for one goes out this way.
     sendBinary?(frame: Uint8Array): void;
+    /* Whether a binary reply waits behind every other frame, so many of them hold nothing up. */
+    readonly repliesYield?: boolean;
     /* Bytes the channel holds that are not on the wire yet, for bulk data that must wait rather than fill it. Without it a client takes any frame. */
     bufferedAmount?(): number;
     onDrain?(listener: () => void): () => void;
@@ -49,6 +51,8 @@ export function sendEvent<E extends EventType>(client: ClientConnection, event: 
 export interface ClientChannel {
     // Answers like Bun's `ServerWebSocket.send`: 0 when the frame was dropped, -1 when it was queued under backpressure, else the byte count.
     send(data: string | Uint8Array): number;
+    /* Sends a binary frame that waits while the channel has anything else to send, and that `bufferedAmount` leaves out. */
+    sendYielding?(data: Uint8Array): void;
     // Bytes written but not yet on the wire; the output gate pauses a client above its high-water mark.
     bufferedAmount(): number;
     close(code: number, reason: string): void;

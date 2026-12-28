@@ -1,15 +1,15 @@
 'use client';
 
-import { ListRow, PanelHeader, Switch } from '@adecore/ui';
+import { ListRow, Switch } from '@adecore/ui';
 import { Gauge, Hash, ListChecks, StickyNote, Ticket, X, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
+import { NoteText } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
-import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
+import { AppWindow, PanelBar, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Button, IconButton } from '../../app/primitives.tsx';
 import { EASE, useTimeline } from '../../film/playback.ts';
 import { Scaled, Stage } from '../../film/Stage.tsx';
-import { NoteText } from './parts.tsx';
 
 const STEPS = [1400, 1800, 1600, 1600, 2800] as const;
 const NOTE = { x: 28, y: 28, w: 236, h: 132 };
@@ -58,7 +58,7 @@ export function TicketsPanel() {
             label="A Ruimte window with the Tickets panel open beside the canvas. It lists two open tickets, ACME-412 and ACME-418, each with its title."
             panel={
                 <aside className="flex shrink-0 flex-col overflow-hidden" style={{ width: PANEL_WIDTH }}>
-                    <PanelHeader title="Tickets" />
+                    <PanelBar title="Tickets" />
                     <div className="flex flex-col gap-px p-2 text-2xs">
                         {TICKETS.map(([key, title]) => (
                             <span key={key} className="flex h-8 items-center gap-2 rounded-md px-2">
@@ -79,7 +79,7 @@ function PanelWindow({ icon, badge, label, panel }: { readonly icon: LucideIcon;
             <AppWindow
                 sidebar={<Sidebar waiting={[]} rows={[{ id: 'signup', name: 'Signup', icon: Hash, selected: true }]} />}
                 toolbar={<TopRow view={{ icon: Hash, name: 'Signup' }} />}
-                rail={<Rail extension={{ icon, open: true, ...(badge === undefined ? {} : { badge }) }} />}
+                rail={<Rail extension={{ icon, open: true, badge }} />}
                 sidePanel={panel}
             >
                 <div className="canvas-dots absolute inset-0">
@@ -159,7 +159,7 @@ function ReviewPanel({ open, title = 'Review' }: { readonly open: boolean; reado
             transition={{ duration: 0.45, ease: EASE }}
         >
             <div className="flex h-full flex-col" style={{ width: PANEL_WIDTH }}>
-                <PanelHeader title={title} />
+                <PanelBar title={title} />
                 <div className="flex flex-col gap-px p-2 text-2xs">
                     {CHECKS.map((check, index) => (
                         <ListRow key={check} variant="inset" className="gap-2 text-text-muted">

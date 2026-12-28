@@ -4,7 +4,6 @@ import type { AgentHost } from '../agent-calls/host.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import type { ServerConfig } from '../config.ts';
 import { chatFolders, shotFolders } from '../disk/agent-folders.ts';
-import { errorText } from '../error-text.ts';
 import type { Tool } from '../mcp/catalog.ts';
 import { externalCallerOf, handleExternalMcpRequest } from '../mcp/external-route.ts';
 import { deniedRuimtePorts } from '../ports/reserved-ports.ts';
@@ -26,6 +25,7 @@ import { tunnelsFolder, tunnelStore } from '../tunnels/tunnel-store.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import { approvalPorts } from './approvals.ts';
 import type { ArtifactsBundle } from './artifacts.ts';
+import { cardPorts } from './card-ports.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { ProcessesBundle } from './processes.ts';
 import type { ProjectsBundle } from './projects.ts';
@@ -115,7 +115,6 @@ export async function wireTunnels(input: TunnelsInput): Promise<TunnelsBundle> {
                 ]
             }),
         fetchMetadata: (clientId) => fetchClientMetadata(clientId, realMetadataPorts()),
-        now: Date.now,
         port: () => listener.port
     });
 
@@ -164,10 +163,8 @@ export async function wireTunnels(input: TunnelsInput): Promise<TunnelsBundle> {
     });
     const cards = new TunnelProposals({
         tunnels: service,
-        chats: { hold: (chatId, key) => void agents.chats.holdForPerson(chatId, key), release: (chatId, key) => agents.chats.releaseHold(chatId, key) },
-        publish: (list) => sinks.emit({ event: 'tunnel.proposals', payload: { proposals: list } }),
-        answered: (chatId, wake) =>
-            void agents.outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
+        ...cardPorts(() => agents),
+        publish: (list) => sinks.emit({ event: 'tunnel.proposals', payload: { proposals: list } })
     });
 
     proposals = cards;

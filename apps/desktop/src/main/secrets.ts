@@ -71,7 +71,7 @@ export function installSecrets(ipc: DesktopIpc, machineVoiceKey: MachineVoiceKey
         return mintLiveSession(
             (input, init) => net.fetch(input, init).then(heedBodyless),
             apiKey,
-            { language: requested.language, voice: requested.voice, tools: liveTools(requested), sdp },
+            { language: requested.language, voice: requested.voice, speechEagerness: requested.speechEagerness, tools: liveTools(requested), sdp },
             'desktop'
         );
     });

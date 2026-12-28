@@ -10,6 +10,7 @@ import { useWindow } from '@/workspace/window';
 import { mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { everything, installDesktop, removeDesktop, typeInto } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { machineInfo } from '../../testing/machine-row';
 
 let page: Mounted;
 let features: string[] = [];
@@ -18,16 +19,7 @@ let stopInfo: (() => void) | null = null;
 let machine: FakeMachine;
 
 function infoOf(startFolder: string | undefined, platform = 'win32'): EndpointInfo {
-    return {
-        id: 'machine-1',
-        label: 'Studio',
-        platform,
-        version: '1.0.0',
-        reachability: 'loopback',
-        authenticated: false,
-        features,
-        ...(startFolder === undefined ? {} : { startFolder })
-    };
+    return machineInfo({ platform, features, ...(startFolder === undefined ? {} : { startFolder }) });
 }
 
 function field(): HTMLInputElement | null {

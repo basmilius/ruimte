@@ -1,0 +1,261 @@
+import { isExtensionErrorCode } from '@ruimte/contracts';
+import { RenderError, type RenderClock } from '@/render-port/render-port';
+import type { Failure } from './sources';
+
+/*
+ * When what the stage draws has settled: its fonts are there, nothing in it says it is still busy, every image is decoded,
+ * and then two frames pass without a change. The loop is pure over a clock and a page it is handed, so a test drives both.
+ */
+
+/* What the page holds now: why it failed, or what it still waits on, and what to decode once nothing does. */
+export interface ReadyInspection {
+    failure: Failure | null;
+    pending: string[];
+    decode: (() => Promise<void>)[];
+}
+
+export interface ReadyPage {
+    inspect(): ReadyInspection;
+    /* Calls back on every change of the page, also an image that loaded; answers how to stop. */
+    watch(changed: () => void): () => void;
+    fonts(): Promise<unknown>;
+}
+
+export const RENDER_DEADLINE_MS = 30_000;
+/* How often the page is looked at again while nothing tells of a change, such as an image that is still loading. */
+const POLL_MS = 50;
+/* What a frame waits at most, since a window that is covered or hidden gets no animation frames. */
+const FRAME_FALLBACK_MS = 100;
+const QUIET_FRAMES = 2;
+
+class Expired extends Error {}
+
+export async function waitUntilReady(page: ReadyPage, clock: RenderClock, deadlineMs: number = RENDER_DEADLINE_MS): Promise<void> {
+    let changes = 0;
+    let wake: (() => void) | null = null;
+    const expired = Promise.withResolvers<never>();
+    // Nobody may wait on it when the deadline passes between two awaits.
+    expired.promise.catch(() => undefined);
+
+    const deadline = clock.setTimeout(() => expired.reject(new Expired()), deadlineMs);
+    const stop = page.watch(() => {
+        changes += 1;
+        wake?.();
+    });
+    const within = <Value>(work: Promise<Value>): Promise<Value> => Promise.race([work, expired.promise]);
+    const after = (ms: number): Promise<void> =>
+        new Promise<void>((resolve) => {
+            const timer = clock.setTimeout(done, ms);
+
+            function done(): void {
+                clock.clearTimeout(timer);
+                wake = null;
+                resolve();
+            }
+
+            wake = done;
+        });
+    const frame = (): Promise<void> =>
+        new Promise<void>((resolve) => {
+            let handle: unknown = null;
+            const timer = clock.setTimeout(done, FRAME_FALLBACK_MS);
+
+            function done(): void {
+                clock.clearTimeout(timer);
+
+                if (handle !== null) {
+                    clock.cancelFrame?.(handle);
+                }
+
+                resolve();
+            }
+
+            handle = clock.requestFrame?.(done) ?? null;
+        });
+
+    try {
+        for (;;) {
+            const inspection = page.inspect();
+
+            if (inspection.failure !== null) {
+                throw new RenderError(inspection.failure.code, inspection.failure.message);
+            }
+
+            if (inspection.pending.length > 0) {
+                await within(after(POLL_MS));
+                continue;
+            }
+
+            // Once everything is there, since what came in late may be the first to use a face, and a snapshot leaves out
+            // one that has not loaded.
+            await within(page.fonts());
+
+            const before = changes;
+
+            await within(
+                Promise.all(inspection.decode.map((decode) => decode())).catch(() => {
+                    throw new RenderError('failed', 'An image could not be shown');
+                })
+            );
+
+            for (let count = 0; count < QUIET_FRAMES; count += 1) {
+                await within(frame());
+            }
+
+            if (changes === before) {
+                const settled = page.inspect();
+
+                if (settled.failure === null && settled.pending.length === 0) {
+                    return;
+                }
+            }
+        }
+    } catch (e) {
+        if (e instanceof Expired) {
+            const open = page.inspect().pending;
+
+            throw new RenderError(
+                'timeout',
+                `What was rendered did not settle within ${Math.round(deadlineMs / 1000)} s: ${open.length > 0 ? `still waiting on ${open.join(', ')}` : 'it kept changing'}`
+            );
+        }
+
+        throw e;
+    } finally {
+        stop();
+        clock.clearTimeout(deadline);
+        wake = null;
+    }
+}
+
+/* The clock of the page itself. */
+export function pageClock(): RenderClock {
+    return {
+        setTimeout: (run, ms) => window.setTimeout(run, ms),
+        clearTimeout: (handle) => window.clearTimeout(handle as number),
+        requestFrame: (run) => window.requestAnimationFrame(run),
+        cancelFrame: (handle) => window.cancelAnimationFrame(handle as number)
+    };
+}
+
+/*
+ * What marks a piece of the stage as still coming, or as failed. `data-render-pending` is Ruimte's own for content of an
+ * extension or the stage, its value saying what it waits on; `data-render-error` holds why it failed, with its code in
+ * `data-render-error-code`.
+ */
+export const RENDER_PENDING = 'data-render-pending';
+export const RENDER_ERROR = 'data-render-error';
+export const RENDER_ERROR_CODE = 'data-render-error-code';
+/*
+ * What a diagram of ADE CORE says of itself on its outer element: `pending` until its source and font are laid out,
+ * `ready` once its picture loaded and `failed` when it could not be laid out, or its picture did not load, and shows its
+ * source instead.
+ */
+const DIAGRAM_STATE = 'data-diagram-state';
+
+/* Marks what a member of a scene draws, and the event that tells its boundary to draw the frame instead (`member.tsx`). */
+export const RENDER_MEMBER = 'data-render-member';
+export const MEMBER_FAILED = 'render-member-failed';
+
+/*
+ * Hands a failure found in the page to the member of a scene it stands in, and whether there is one. The member counts as
+ * pending until its boundary took it down, so the stage never settles on what failed.
+ */
+function failMember(element: Element): boolean {
+    const member = element.closest(`[${RENDER_MEMBER}]`);
+
+    if (member === null) {
+        return false;
+    }
+
+    // Only once: writing the mark is a change of the page, which has it looked at again before React draws the frame.
+    if (!member.hasAttribute(RENDER_PENDING)) {
+        member.setAttribute(RENDER_PENDING, 'the frame of a node');
+        member.dispatchEvent(new CustomEvent(MEMBER_FAILED));
+    }
+
+    return true;
+}
+
+function describe(element: Element): string {
+    const pending = element.getAttribute(RENDER_PENDING);
+
+    if (pending !== null && pending !== '') {
+        return pending;
+    }
+
+    return element.closest(`[${DIAGRAM_STATE}]`) !== null ? 'a diagram' : `a busy ${element.tagName.toLowerCase()}`;
+}
+
+function failureOf(element: Element): Failure {
+    const code = element.getAttribute(RENDER_ERROR_CODE);
+
+    return {
+        code: code !== null && isExtensionErrorCode(code) ? code : 'failed',
+        message: element.getAttribute(RENDER_ERROR) || 'Part of what was rendered failed'
+    };
+}
+
+/* What the container holds now, as the loop reads it. */
+function inspectContainer(container: HTMLElement): ReadyInspection {
+    const failed = container.querySelector(`[${RENDER_ERROR}]`);
+
+    if (failed !== null) {
+        return { failure: failureOf(failed), pending: [], decode: [] };
+    }
+
+    const diagrams = [...container.querySelectorAll(`[${DIAGRAM_STATE}="failed"]`)];
+
+    if (diagrams.some((diagram) => !failMember(diagram))) {
+        return { failure: { code: 'failed', message: 'A diagram could not be drawn' }, pending: [], decode: [] };
+    }
+
+    const images = [...container.querySelectorAll('img')];
+    const sourceless = images.find((image) => !image.hasAttribute(RENDER_PENDING) && image.getAttribute('src') === null && !failMember(image));
+
+    if (sourceless !== undefined) {
+        return { failure: { code: 'failed', message: `An image has no source${sourceless.alt ? `: ${sourceless.alt}` : ''}` }, pending: [], decode: [] };
+    }
+
+    const pending = [
+        ...[...container.querySelectorAll(`[${RENDER_PENDING}], [aria-busy="true"], [${DIAGRAM_STATE}="pending"]`)].map(describe),
+        // A code block holds its place invisibly until its highlighter is there.
+        ...[...container.querySelectorAll('.chat-code pre[aria-hidden="true"]')].map(() => 'a code block'),
+        ...images.filter((image) => !image.complete).map((image) => `the image ${image.alt || image.getAttribute('src')?.slice(0, 64)}`)
+    ];
+
+    return {
+        failure: null,
+        pending: [...new Set(pending)],
+        decode: images.map((image) => async () => {
+            try {
+                await image.decode();
+            } catch (e) {
+                if (!failMember(image)) {
+                    throw e;
+                }
+            }
+        })
+    };
+}
+
+/* The container as a page the loop waits on: what changes in it, an image that loads or fails in it, and the fonts of the document. */
+export function containerPage(container: HTMLElement): ReadyPage {
+    return {
+        inspect: () => inspectContainer(container),
+        watch(changed) {
+            const observer = new MutationObserver(changed);
+
+            observer.observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+            container.addEventListener('load', changed, true);
+            container.addEventListener('error', changed, true);
+
+            return () => {
+                observer.disconnect();
+                container.removeEventListener('load', changed, true);
+                container.removeEventListener('error', changed, true);
+            };
+        },
+        fonts: () => container.ownerDocument.fonts.ready
+    };
+}

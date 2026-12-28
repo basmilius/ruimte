@@ -19,7 +19,18 @@ describe('a theme stays inside its pack', () => {
         ["background: -webkit-image-set('https:example.com/a.png' 1x)"],
         ['background: image-set("ht\ttps://example.com/a.png" 1x)'],
         ['background: \\75rl(https://example.com/a.png)'],
-        ['@import "x.css";']
+        ['@import "x.css";'],
+        ['.a::after { content: "/*"; } body { background: url(https://example.com/a.png); } .b::after { content: "*/"; }'],
+        [".a::after { content: '\"'; } body { background: url(https://example.com/a.png); } .b::after { content: '\"'; }"],
+        ['/* " */ body { background: url(https://example.com/a.png); } /* " */'],
+        ['.a { x: url(a"b) "; } body { background: url(https://example.com/a.png); } "'],
+        ['.a { x: url(a/*b); } body { background: url(https://example.com/a.png); } /* */'],
+        ['.a::after { content: "a\n; } body { background: url(https://example.com/a.png); } "'],
+        ['body { background: url(https://example.com/a.png'],
+        ['body { background: url("https://example.com/a.png'],
+        ["body { background: image-set('https://example.com/a.png"],
+        ['body { background: image-set("\u0001https://example.com/a.png" 1x)'],
+        ['/* a comment that never ends']
     ])('refuses %s', (css) => {
         expect(extensionThemeCssProblem(css)).not.toBeNull();
     });
@@ -27,6 +38,9 @@ describe('a theme stays inside its pack', () => {
     test('keeps what reads from the pack, and words that only look like an address', () => {
         expect(extensionThemeCssProblem('body { background: url(assets/grain.png); font-family: "Inter"; }')).toBeNull();
         expect(extensionThemeCssProblem('.crumb::after { content: "/"; } .note::before { content: "Note: "; }')).toBeNull();
+        expect(
+            extensionThemeCssProblem("/* It's https://example.com's idea */ .a::after { content: '/*'; } .b { background: url( 'grain.png' ), url(a.png); }")
+        ).toBeNull();
     });
 
     test('checks token values as it checks the stylesheet', () => {

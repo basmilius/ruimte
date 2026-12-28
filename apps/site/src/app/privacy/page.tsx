@@ -24,6 +24,11 @@ export default function Privacy() {
                 <ul className="flex list-disc flex-col gap-2 pl-5">
                     <li>The place in Ruimte&apos;s code where the error happened, and the first line of its message.</li>
                     <li>The Ruimte version, the operating system and its version, and the processor type.</li>
+                    <li>When the graphics process of the desktop app crashes, the model of your graphics card and the version of its driver.</li>
+                    <li>
+                        When the machine stops responding, how much memory it uses, how many terminals, chats and repositories it has open, and how long ago
+                        your computer woke from sleep.
+                    </li>
                     <li>
                         For a connection problem, whether it was this computer or another one, how they were connected, and the type of request. Never what the
                         request carried.
@@ -48,6 +53,14 @@ export default function Privacy() {
                 <p>
                     There are no breadcrumbs of what you clicked, no session recordings and no performance tracing. Of the logs only the warnings of the machine
                     go along, scrubbed the same way as a report.
+                </p>
+            </Section>
+
+            <Section title="Connecting to another machine">
+                <p>
+                    To connect two devices directly, each one has to know the address it has on the internet. After version 0.34.0-beta.5, Ruimte asks a server
+                    of Cloudflare for it. That server sees the IP address of the device that asks and nothing of your work. Earlier versions ask Ruimte&apos;s
+                    own server.
                 </p>
             </Section>
 

@@ -14,7 +14,7 @@ import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 
 /* The name a new canvas starts with: the group's when the pick is one group, else a canvas's own. */
-export function newCanvasNameOf(pick: MovePick): string {
+function newCanvasNameOf(pick: MovePick): string {
     const only = pick.ids.length === 1 ? pick.store.getState().nodes[pick.ids[0]!] : undefined;
 
     return only?.kind === 'group' && only.title.trim() !== '' ? only.title.trim() : i18next.t('shell:menu.kinds.canvas');
@@ -77,10 +77,6 @@ export interface MoveQuestion {
 /* The question `MoveToDialog` shows, or null while it is closed. */
 export const moveToDialog = createDialogState<MoveQuestion>();
 
-function ask(question: MoveQuestion): void {
-    moveToDialog.open(question);
-}
-
 /* A new canvas always asks for its name, with what the move would take along in the same dialog. */
 export function askMoveToNewCanvas(pick: MovePick): void {
     if (pick.ids.length === 0) {
@@ -88,7 +84,7 @@ export function askMoveToNewCanvas(pick: MovePick): void {
     }
 
     const name = newCanvasNameOf(pick);
-    ask({ pick, target: null, targetName: name, at: null, consequences: moveConsequencesOf(pick, { newViewName: name }), pending: null });
+    moveToDialog.set({ pick, target: null, targetName: name, at: null, consequences: moveConsequencesOf(pick, { newViewName: name }), pending: null });
 }
 
 /*
@@ -139,7 +135,7 @@ function settle(asked: Asked, outcome: MoveSelectionOutcome, toastRefusal: boole
     }
 
     if (outcome.status === 'confirm') {
-        ask({ ...asked, consequences: moveConsequencesOf(asked.pick, asked.target), pending: outcome });
+        moveToDialog.set({ ...asked, consequences: moveConsequencesOf(asked.pick, asked.target), pending: outcome });
 
         return;
     }
@@ -150,9 +146,6 @@ function settle(asked: Asked, outcome: MoveSelectionOutcome, toastRefusal: boole
 
     useToasts.getState().show({ kind: 'error', title: i18next.t('canvas:move.failed', { view: asked.targetName }), description: outcome.message });
 }
-
-const MOVE_TOAST = 'moved-items-';
-let toastCounter = 0;
 
 /*
  * Shows the target with what moved selected, once its editor holds it, and in view once it has a size.
@@ -216,8 +209,6 @@ function openCanvas(viewId: string, ids: readonly string[]): void {
  * takes on either canvas, so the toast goes once the key took the move back and nothing is undone twice.
  */
 function offerMoveUndo(viewId: string, name: string, movedIds: readonly string[], undo: () => Promise<void>): void {
-    toastCounter += 1;
-    const id = `${MOVE_TOAST}${toastCounter}`;
     // The move this toast speaks of, as the document remembers it: the newest one to that canvas.
     const moveId = useDocument.getState().crossMoves.findLast((move) => !move.undone && move.moved.targetViewId === viewId)?.id;
 
@@ -227,8 +218,7 @@ function offerMoveUndo(viewId: string, name: string, movedIds: readonly string[]
         }
     });
 
-    useToasts.getState().show({
-        id,
+    const id = useToasts.getState().show({
         kind: 'success',
         title: i18next.t('canvas:move.moved', { count: movedIds.length, view: name }),
         lifetime: UNDO_MS,

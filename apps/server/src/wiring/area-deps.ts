@@ -7,7 +7,8 @@ import { continueOn } from '../chat/continue-on.ts';
 import { ExternalChatSessions, ownSessionSources } from '../chat/external.ts';
 import { chatForkDeps, forkChat, readForkInfo, readHandoff } from '../chat/fork.ts';
 import { ChatImageFiles } from '../chat/image-files.ts';
-import { chatsLocatedIn, chatsOfViews, ProjectChatSearch } from '../chat/project-search.ts';
+import { chatsLocatedIn, chatsOfViews, chatThreadsOf, ProjectChatSearch } from '../chat/project-search.ts';
+import { storedHiddenChats } from '../chat/stored-hidden-chats.ts';
 import { readServedFile } from '../fs/read.ts';
 import { worktreeListsOnce, type WriteBoundary } from '../fs/write.ts';
 import type { ArchiveDeps } from '../handlers/archive.ts';
@@ -17,6 +18,7 @@ import type { ChatImageDeps } from '../handlers/chat-image.ts';
 import type { ChatSearchDeps } from '../handlers/chat-search.ts';
 import type { ChatDeps } from '../handlers/chat.ts';
 import type { DesignDeps } from '../handlers/design.ts';
+import type { DraftDeps } from '../handlers/draft.ts';
 import type { FsDeps } from '../handlers/fs.ts';
 import type { GitDeps } from '../handlers/git.ts';
 import type { ProjectDeps } from '../handlers/project.ts';
@@ -25,12 +27,14 @@ import { projectTerminalPrepareHost, type TerminalPrepareDeps } from '../handler
 import type { RemoteDeps } from '../peer/giver/area.ts';
 import type { PeerLinksDeps } from '../peer/worker/area-links.ts';
 import { workEndedByInstall } from '../power/machine-update.ts';
+import { keepAgentDesign } from '../projects/keep-design.ts';
 import { trustedStatementKeys } from '../pulsar/statement.ts';
 import { PrepareTerminal, shellSyntax } from '../sessions/prepare-terminal.ts';
 import { realTimers } from '../timers.ts';
 import { VERSION } from '../version.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
+import { projectSearch } from './project-search.ts';
 import type { DaemonRuntime } from './runtime.ts';
 
 /* What the list of areas is made of: every bundle but the clients, which exist only once the areas do, and what the daemon read before them. */
@@ -107,6 +111,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
         host: agentHost,
         titleFor: (id) => store.index.titleFor(id),
         lineage: stores.lineage,
+        hiddenAgents: store.hiddenAgents,
         worktrees: git.worktrees,
         checkpoints: agents.checkpoints
     });
@@ -134,6 +139,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
         },
         moves: chatMover,
         machineOf: (nodeId) => store.machineOfNode(nodeId),
+        storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents }),
         starting: (chatId) => stores.lineage.peerOf(chatId) !== null && stores.outbox.owes('start-agent', chatId)
     };
 }
@@ -157,7 +163,8 @@ export function chatImageDeps({ projects, agents, machine }: AreaInput): ChatIma
     };
 }
 
-export function chatSearchDeps({ projects, agents, providers, sessionFs }: AreaInput): ChatSearchDeps {
+export function chatSearchDeps(input: AreaInput): ChatSearchDeps {
+    const { projects, agents, providers, sessionFs } = input;
     const store = projects.store;
     const { chats } = agents;
     const holds = async (clientId: string, projectId: string): Promise<boolean> => {
@@ -166,12 +173,12 @@ export function chatSearchDeps({ projects, agents, providers, sessionFs }: AreaI
     };
 
     return {
+        project: projectSearch(input, holds),
         search: new ProjectChatSearch({
             holds,
             // The same rule holdsProject applies: a chat id written into this project's file may be another project's chat.
             chatsOf: (projectId) => chatsLocatedIn(chatsOfViews(store.index.viewsOf(projectId) ?? []), projectId, (chatId) => store.index.locate(chatId)),
-            loadedItems: (chatId) => chats.get(chatId)?.thread.list() ?? null,
-            readStored: async (chatId) => (await chats.readChat(chatId))?.items ?? null
+            ...chatThreadsOf(chats)
         }),
         external: new ExternalChatSessions({
             holds,
@@ -194,6 +201,17 @@ export function chatSearchDeps({ projects, agents, providers, sessionFs }: AreaI
             },
             fs: sessionFs
         })
+    };
+}
+
+/* What the person's other devices call the one behind a client: its name in `auth.json`, or the machine's own for its desktop app. */
+export function deviceNames({ machine }: AreaInput): DraftDeps['deviceOf'] {
+    return async (access) => {
+        if (access === undefined || access.sessionId === null) {
+            return machine.identity.label;
+        }
+
+        return (await machine.auth.list(null)).find((session) => session.id === access.sessionId)?.label;
     };
 }
 
@@ -315,24 +333,30 @@ export function designDeps({ projects }: AreaInput): DesignDeps {
                 return null;
             }
             const { views, shared } = await store.place(projectId);
-            return { folder, views, shared, agents: store.hiddenAgents.designFolders(projectId) };
+            return { folder, views, shared, agents: store.hiddenAgents.designFolders(projectId), scratch: folder === store.scratchFolder };
         },
+        keep: (projectId, agentId, name) => keepAgentDesign(store, projectId, agentId, name),
         pages: projects.designPages
     };
 }
 
-export function gitDeps({ machine, providers, projects, git, agents }: AreaInput): GitDeps {
+export function gitDeps({ machine, providers, projects, git, agents, language }: AreaInput): GitDeps {
     const store = projects.store;
 
     return {
         worktrees: git.worktrees,
         sets: git.sets,
+        tests: git.tests,
         merges: git.merges,
+        origins: language.origins,
         statuses: git.statuses,
         providers: providers.providers,
         machineHome: machine.machineHome,
         bundles: git.bundles,
         checkpoints: git.checkpoints,
+        ignoredCopies: git.ignoredCopies,
+        ports: git.ports,
+        workingAgents: async (checkouts) => (await git.workingIn(checkouts)).map((nodeId) => ({ nodeId, title: store.index.titleFor(nodeId) ?? '' })),
         folderOf: async (projectId) => (await store.known()).find((project) => project.projectId === projectId)?.folder ?? null,
         untrusted: (path) => agents.untrusted.inFolder(path),
         untrustFolder: (path, branch) => store.peers.untrustFolder(path, branch),

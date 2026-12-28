@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { EventMap, EventType, LiveFrameHeader, RequestMap, RequestType } from '@ruimte/contracts';
+import type { EventMap, EventType, LiveFrameEvent, LiveFrameHeader, RequestMap, RequestType } from '@ruimte/contracts';
 import { endpoint } from '../../testing/fake-link';
 import type { Endpoint } from '../state/endpoints';
 import { TransportError, type ConnectionState, type TransportStatus } from '../transport-api/transport';
@@ -45,7 +45,7 @@ class FakeTransport implements PooledTransport {
         }
     }
 
-    onLiveFrame(event: 'device.frame' | 'browser.frame', handler: (header: never, bytes: Uint8Array) => void): () => void {
+    onLiveFrame(event: LiveFrameEvent, handler: (header: never, bytes: Uint8Array) => void): () => void {
         if (event !== 'browser.frame') {
             return () => undefined;
         }
@@ -79,10 +79,6 @@ class FakeTransport implements PooledTransport {
             this.statusHandlers.delete(handler);
         };
     }
-
-    switchTo(): void {}
-
-    retarget(): void {}
 
     reconnect(): void {}
 

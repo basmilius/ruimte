@@ -9,6 +9,7 @@ import { CellViewContext } from '@/state/workspace-stores';
 import { setGapModifierDown } from '@/surface/canvas/gap-modifier';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { pointerEvent } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -43,10 +44,6 @@ function TrackedCanvas() {
 
 function store() {
     return defaultCanvases.peek('main')!;
-}
-
-function pointer(type: string, x: number, y: number): PointerEvent {
-    return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
 }
 
 function surface(): HTMLElement {
@@ -109,11 +106,11 @@ describe('the canvas root during a gesture', () => {
         const beforeDrag = canvasRenders;
 
         await act(async () => {
-            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
-            surface().dispatchEvent(pointer('pointermove', 856, 20));
-            surface().dispatchEvent(pointer('pointermove', 872, 36));
-            surface().dispatchEvent(pointer('pointermove', 888, 52));
-            surface().dispatchEvent(pointer('pointerup', 888, 52));
+            headerOf('c').dispatchEvent(pointerEvent('pointerdown', 840, 20));
+            surface().dispatchEvent(pointerEvent('pointermove', 856, 20));
+            surface().dispatchEvent(pointerEvent('pointermove', 872, 36));
+            surface().dispatchEvent(pointerEvent('pointermove', 888, 52));
+            surface().dispatchEvent(pointerEvent('pointerup', 888, 52));
         });
 
         expect(canvasRenders).toBe(beforeDrag);
@@ -243,8 +240,8 @@ describe('the ground', () => {
 describe('alignment guides during a drag', () => {
     test('follow a node another writer adds, moves and removes while the drag runs', async () => {
         await act(async () => {
-            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
-            surface().dispatchEvent(pointer('pointermove', 888, 52));
+            headerOf('c').dispatchEvent(pointerEvent('pointerdown', 840, 20));
+            surface().dispatchEvent(pointerEvent('pointermove', 888, 52));
         });
 
         const dragged = store().getState().nodes.c!;
@@ -286,14 +283,14 @@ describe('alignment guides during a drag', () => {
 
     test('show on the first frame that aligns and go when the drag ends', async () => {
         await act(async () => {
-            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
-            surface().dispatchEvent(pointer('pointermove', 856, 20));
+            headerOf('c').dispatchEvent(pointerEvent('pointerdown', 840, 20));
+            surface().dispatchEvent(pointerEvent('pointermove', 856, 20));
         });
 
         expect(guideLines()).toBeGreaterThan(0);
 
         await act(async () => {
-            surface().dispatchEvent(pointer('pointerup', 856, 20));
+            surface().dispatchEvent(pointerEvent('pointerup', 856, 20));
         });
 
         expect(mounted.host.querySelector('[data-alignment-guides]')).toBeNull();
@@ -316,8 +313,8 @@ describe('gap handles', () => {
         const before = store().getState().nodes.c!.x;
 
         await act(async () => {
-            handle!.dispatchEvent(pointer('pointerdown', 360, 120));
-            surface().dispatchEvent(pointer('pointermove', 408, 120));
+            handle!.dispatchEvent(pointerEvent('pointerdown', 360, 120));
+            surface().dispatchEvent(pointerEvent('pointermove', 408, 120));
         });
         await act(async () => {
             setGapModifierDown(false);
@@ -328,7 +325,7 @@ describe('gap handles', () => {
         expect(store().getState().nodes.c!.x).toBeGreaterThan(before);
 
         await act(async () => {
-            surface().dispatchEvent(pointer('pointerup', 408, 120));
+            surface().dispatchEvent(pointerEvent('pointerup', 408, 120));
         });
 
         expect(mounted.host.querySelector('[data-gap-handles]')).toBeNull();

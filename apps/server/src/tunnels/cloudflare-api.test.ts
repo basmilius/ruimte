@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CLOUDFLARE_API, CloudflareApi, CloudflareError, type CloudflareFetch } from './cloudflare-api.ts';
+import { CloudflareApi, CloudflareError, type CloudflareFetch } from './cloudflare-api.ts';
 
 const TOKEN = 'cf-api-token-0123456789-secret';
 
@@ -22,7 +22,7 @@ describe('a call', () => {
 
         await new CloudflareApi(TOKEN, send).verifyToken();
 
-        expect(seen[0]!.url).toBe(`${CLOUDFLARE_API}/user/tokens/verify`);
+        expect(seen[0]!.url).toBe('https://api.cloudflare.com/client/v4/user/tokens/verify');
         expect(new Headers(seen[0]!.init.headers).get('authorization')).toBe(`Bearer ${TOKEN}`);
         expect(seen[0]!.init.redirect).toBe('error');
     });
@@ -65,6 +65,25 @@ describe('a call', () => {
 
         expect(zones.map((zone) => zone.name)).toEqual(['z1.nl', 'z2.nl', 'z3.nl']);
         expect(pages).toEqual(['1', '2', '3']);
+    });
+
+    test('fails as unreachable when an answer that says it went well breaks off or is no envelope', async () => {
+        const cutOff = (): Response =>
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(new TextEncoder().encode('{"success":'));
+                        controller.error(new Error('aborted'));
+                    }
+                })
+            );
+
+        for (const answer of [cutOff, () => new Response('<html>Sign in</html>'), () => Response.json({ error: 'offline' })]) {
+            const api = new CloudflareApi(TOKEN, async () => answer());
+
+            await expect(api.zones()).rejects.toMatchObject({ code: 'unreachable' });
+            await expect(api.deleteRecord('zone', 'record', 'a.z.nl')).rejects.toMatchObject({ code: 'unreachable' });
+        }
     });
 
     test('says what it was doing and why Cloudflare would not, for each kind of refusal', async () => {

@@ -1,21 +1,21 @@
-import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs, spawnChatProcess, suggestChatTitle } from '@adecore/agents/chat';
 import { systemClock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
 import { errorText } from '../error-text.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { runGh } from '../git/github.ts';
+import { repositoryRoot } from '../git/run.ts';
 import { Worktrees } from '../git/worktrees.ts';
 import { runCommand } from '../language/runtime.ts';
 import { toolchainCandidates } from '../language/toolchain.ts';
+import { tcpProbe } from '../launches/runner.ts';
 import { readMachineModel } from '../machine-model.ts';
 import { macClosedLidSystem } from '../power/closed-lid-system.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
-import { repositoryOf } from '../provenance/file-versions.ts';
 import { RUIMTE_ACCOUNTS_HOST } from '../providers/accounts-host.ts';
 import { refreshAgentModels } from '../providers/model-refresh.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
+import { readSourceAddress } from '../pulsar/ipv6-routes.ts';
 import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
 import { childLauncher, renderCommand } from '../visuals/renderer.ts';
@@ -39,10 +39,11 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         git: {
             worktrees: ({ home, agents, now, checkoutRoot, foreign }) => new Worktrees(home, agents, now, checkoutRoot, foreign),
             checkpoints: (home, machineHome) => new Checkpoints(home, machineHome),
-            repositoryOf,
+            repositoryOf: repositoryRoot,
+            portAnswers: (port) => tcpProbe('localhost', port),
             gh: runGh
         },
-        projectStore: ({ home, links, overlays, now }) => new ProjectStore(home, links, overlays, SYSTEM_WATCH, PROJECT_WRITE_IO, now),
+        projectStore: ({ home, links, overlays }) => new ProjectStore(home, links, overlays),
         nameChat: suggestChatTitle,
         usage: { probe: null },
         language: { run: runCommand, findProgram: toolchainCandidates },
@@ -51,6 +52,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         voiceLive: openAiLive(),
         power: { hold: blockHolder, closedLid: macClosedLidSystem },
         machine: { model: readMachineModel, sessionFs: nodeSessionFs },
+        network: { sourceAddress: readSourceAddress },
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

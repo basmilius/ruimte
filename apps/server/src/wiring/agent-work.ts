@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import type { OutboxWorker } from '@adecore/agents/coordination';
 import { NodeActivityStore } from '../activity/node-activity.ts';
+import { DraftStore } from '../chat/draft-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { errorText } from '../error-text.ts';
 import { BundleStore } from '../git/bundles.ts';
 import { AfterSettleStore } from '../launches/after-settle.ts';
+import { BeforeStartStore } from '../launches/before-start.ts';
 import type { EndChildrenWiring } from '../outbox/end-children.ts';
 import type { OutboxWork } from '../outbox/outbox.ts';
 import type { SummaryWiring } from '../outbox/summary.ts';
@@ -18,7 +20,7 @@ import type { TaskWiring } from '../tasks/wiring.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { ClientsBundle } from './clients.ts';
 import type { GitBundle } from './git.ts';
-import { wireOutbox } from './outbox.ts';
+import { wireOutbox, type UnlessClosed } from './outbox.ts';
 import type { ProvidersBundle } from './providers.ts';
 import type { RemoteBundle } from './remote.ts';
 import type { DaemonSeams } from './seams.ts';
@@ -29,9 +31,12 @@ export interface AgentWorkBundle {
     tasks: TaskWiring;
     endChildren: EndChildrenWiring;
     summaries: SummaryWiring;
+    unlessClosed: UnlessClosed;
     snoozes: SnoozeStore;
+    drafts: DraftStore;
     activity: NodeActivityStore;
     afterSettleStore: AfterSettleStore;
+    beforeStartStore: BeforeStartStore;
     /* The reconnect of the links to other machines, owed through the outbox. */
     reconnect: ConnectPeer;
     /* The tasks this machine gives agents on other machines. */
@@ -76,7 +81,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         outbox,
         owedTargets: (machineId) => outbox.targetsOwedTo(machineId),
         enqueue: (projectId, target, work, notBefore) => outboxLink.enqueue(projectId, target, work, notBefore),
-        wake: (target) => outboxLink.wake(target),
+        wake: (target) => worker.wake(target),
         giveUp: (machineId, refusal) => remoteTasks.giveUp(machineId, refusal),
         connections: remote.connections,
         now: () => clock.now(),
@@ -128,7 +133,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         untrustFolder: (path, branch) => projects.peers.untrustFolder(path, branch),
         outbox,
         enqueue: (projectId, target, work) => outboxLink.enqueue(projectId, target, work),
-        wake: (target) => outboxLink.wake(target),
+        wake: (target) => worker.wake(target),
         now: () => clock.now(),
         log: (line) => console.error(line)
     });
@@ -171,9 +176,16 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         }
     });
     const snoozes = new SnoozeStore({ path: join(home, 'snoozes.json') });
+    const drafts = new DraftStore({
+        path: join(home, 'chat-drafts.json'),
+        clock,
+        projectOf: (chatId) => projects.index.locate(chatId)?.projectId ?? null
+    });
     const activity = new NodeActivityStore({ path: join(home, 'node-activity.json'), locate: (nodeId) => projects.index.locate(nodeId) });
     const afterSettleStore = new AfterSettleStore({ path: join(home, 'launch-after-settle.json') });
+    const beforeStartStore = new BeforeStartStore({ path: join(home, 'launch-before-start.json') });
     lifecycle.on('placed', (projectId, ids) => snoozes.places(projectId, ids));
+    lifecycle.on('placed', (projectId, ids) => drafts.places(projectId, ids));
     lifecycle.on('placed', (projectId, ids) => activity.places(projectId, ids));
     lifecycle.on('placed', (projectId, ids) => afterSettleStore.places(projectId, ids));
     projects.index.onPlaces = (projectId, ids) => {
@@ -184,9 +196,12 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         tasks: wiring.tasks,
         endChildren: wiring.endChildren,
         summaries: wiring.summaries,
+        unlessClosed: wiring.unlessClosed,
         snoozes,
+        drafts,
         activity,
         afterSettleStore,
+        beforeStartStore,
         reconnect,
         remoteTasks,
         peerTasks

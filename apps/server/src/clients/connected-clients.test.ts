@@ -6,17 +6,43 @@ const ACCOUNT = { reachability: 'lan', sessionId: 'session-1' } as const;
 
 function clients() {
     const clock = { now: 1_000 };
-    const connected = new ConnectedClients(() => clock.now);
+    const logged: string[] = [];
+    const connected = new ConnectedClients(() => clock.now, { log: (line: string) => logged.push(line) });
     const heard: Record<string, SessionEvent[]> = {};
     const listen = (clientId: string): void => {
         heard[clientId] = [];
         connected.subscribe(clientId, (event) => heard[clientId]!.push(event));
     };
 
-    return { clock, connected, heard, listen };
+    return { clock, connected, heard, listen, logged };
 }
 
 describe('ConnectedClients', () => {
+    test('logs once what kind of app connected from elsewhere, without its label', () => {
+        const { connected, logged } = clients();
+        const phone = { client: 'ios', clientVersion: '0.34.0-beta.3', clientOs: 'ios', clientOsVersion: '27.1', clientDevice: 'phone' };
+        connected.opened('phone', ACCOUNT);
+        connected.announce('phone', phone);
+        connected.announce('phone', phone);
+        connected.opened('widget', ACCOUNT);
+        connected.announce('widget', { ...phone, clientInBackground: true });
+        connected.opened('here', { reachability: 'loopback', sessionId: null });
+        connected.announce('here', { client: 'desktop' });
+
+        expect(logged).toEqual([
+            'Client connected: ios 0.34.0-beta.3 on phone ios 27.1',
+            'Client connected: ios 0.34.0-beta.3 on phone ios 27.1, from the background'
+        ]);
+    });
+
+    test('a client writes no line of its own into the log', () => {
+        const { connected, logged } = clients();
+        connected.opened('client-1', ACCOUNT);
+        connected.announce('client-1', { client: 'ios\nDirect connection', clientOs: '\u001b[31mred' });
+
+        expect(logged).toEqual(['Client connected: iosDirectconnection on 31mred']);
+    });
+
     test('shows what a client told of itself, with the label of its session', () => {
         const { clock, connected } = clients();
         connected.opened('client-1', ACCOUNT);

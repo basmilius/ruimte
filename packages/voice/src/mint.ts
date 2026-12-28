@@ -1,5 +1,5 @@
 import type { VoiceToolDefinition } from '@ruimte/actions';
-import { VOICE_LANGUAGES, VOICE_SDP_MAX_CHARS, type LiveVoice, type VoiceLanguage } from '@ruimte/contracts';
+import { VOICE_LANGUAGES, VOICE_SDP_MAX_CHARS, type LiveVoice, type SpeechEagerness, type VoiceLanguage } from '@ruimte/contracts';
 import { livePrompts, type LiveRunner } from './prompts.ts';
 
 export const OPENAI_API_URL = 'https://api.openai.com';
@@ -13,6 +13,8 @@ export interface LiveSessionAnswer {
 export interface LiveSessionRequest {
     language: VoiceLanguage;
     voice: LiveVoice;
+    /* OpenAI takes it only at creation, and reads an absent one as medium. */
+    speechEagerness?: SpeechEagerness;
     tools: readonly VoiceToolDefinition[];
     sdp: string;
 }
@@ -44,10 +46,11 @@ export function liveSessionBody(request: LiveSessionRequest, runner: LiveRunner)
 
     return {
         session: {
-            model: 'gpt-live-1.1',
+            model: 'gpt-live-1.2',
             // Language and pronunciation come first, the way OpenAI's own Live prompts start.
             instructions: `${languageInstruction(request.language)}\n${prompts.instructions}`,
             audio: { output: { voice: request.voice } },
+            speech_eagerness: request.speechEagerness,
             delegation: {
                 type: 'responses',
                 responses: {
@@ -66,7 +69,7 @@ export function liveSessionBody(request: LiveSessionRequest, runner: LiveRunner)
     };
 }
 
-export function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer {
+function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer {
     if (typeof value !== 'object' || value === null) {
         return false;
     }
@@ -79,7 +82,7 @@ export function isLiveSessionAnswer(value: unknown): value is LiveSessionAnswer 
 // An id OpenAI gives a session goes into a path, so only the characters an id is made of.
 const SESSION_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
-export function isLiveSessionId(value: string): boolean {
+function isLiveSessionId(value: string): boolean {
     return SESSION_ID.test(value);
 }
 

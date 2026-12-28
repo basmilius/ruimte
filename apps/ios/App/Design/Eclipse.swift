@@ -53,8 +53,6 @@ struct Eclipse: View {
     /// The global y of the eclipse; nil while what it centers on is not on screen.
     let anchor: CGFloat?
     var interaction: EclipseInteraction?
-    /// The page a fading sky runs out into.
-    var ground: Color = MobileStyle.canvas
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +68,7 @@ struct Eclipse: View {
                 let palette = colorScheme == .dark ? EclipsePalette.dark : EclipsePalette.light
                 ZStack {
                     Canvas { context, _ in
-                        layout.drawSky(in: &context, palette: palette, ground: ground)
+                        layout.drawSky(in: &context, palette: palette)
                     }
                     TimelineView(
                         .animation(
@@ -179,7 +177,7 @@ private struct EclipseLayout {
         }
     }
 
-    func drawSky(in context: inout GraphicsContext, palette: EclipsePalette, ground: Color) {
+    func drawSky(in context: inout GraphicsContext, palette: EclipsePalette) {
         let bounds = CGRect(origin: .zero, size: size)
         switch scene.sky {
         case .full:
@@ -194,7 +192,8 @@ private struct EclipseLayout {
                 radii: CGSize(width: box.width * 0.7, height: box.height * 0.9),
                 stops: [
                     .init(color: palette.fadeCore, location: 0), .init(color: palette.fadeDeep, location: 0.6),
-                    .init(color: ground, location: 1),
+                    // The page's own ground, which the sky runs out into.
+                    .init(color: MobileStyle.canvas, location: 1),
                 ])
         }
     }
@@ -280,12 +279,32 @@ enum EclipseMotion {
     static func swing(_ time: Double, duration: Double, delay: Double) -> Double {
         let elapsed = (time - delay).truncatingRemainder(dividingBy: duration)
         let progress = (elapsed < 0 ? elapsed + duration : elapsed) / duration
-        let ease = SpinnerMotion.easeInOut
-        return progress < 0.5 ? ease(progress * 2) : 1 - ease(progress * 2 - 1)
+        return progress < 0.5 ? easeInOut(progress * 2) : 1 - easeInOut(progress * 2 - 1)
     }
 
     /// Degrees turned at `time` by a linear spin of `period` seconds a turn, the other way for a negative period.
     static func turn(_ time: Double, period: Double) -> Double {
         360 * time.truncatingRemainder(dividingBy: abs(period)) / period
+    }
+
+    /// CSS `ease-in-out`, `cubic-bezier(0.42, 0, 0.58, 1)`.
+    static func easeInOut(_ progress: Double) -> Double {
+        let clamped = min(1, max(0, progress))
+        let bezier = { (along: Double, first: Double, second: Double) -> Double in
+            let rest = 1 - along
+            return 3 * rest * rest * along * first + 3 * rest * along * along * second + along * along * along
+        }
+        var low = 0.0
+        var high = 1.0
+        var along = clamped
+        for _ in 0..<40 {
+            let x = bezier(along, 0.42, 0.58)
+            if abs(x - clamped) < 1e-7 {
+                break
+            }
+            if x < clamped { low = along } else { high = along }
+            along = (low + high) / 2
+        }
+        return bezier(along, 0, 1)
     }
 }

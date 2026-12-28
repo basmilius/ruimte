@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { appendFile, chmod, cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitActionPayload, GitActionPhase } from '@ruimte/contracts';
-import { GitActions, isDirty } from './actions.ts';
+import { GitActions } from './actions.ts';
 import { readLog } from './log.ts';
 import { listRefs } from './refs.ts';
-import { forgetBase, readStatus } from './status.ts';
+import { forgetBase, readStatusAt } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
 
 let template: RepoTemplate;
@@ -94,14 +94,13 @@ describe('branches', () => {
         await act({ kind: 'create-branch', name: 'other' });
         await act({ kind: 'checkout', ref: 'main' });
         await write('one.txt', 'changed\n');
-        expect(await isDirty(repo)).toBe(true);
 
         await act({ kind: 'checkout', ref: 'other', stash: true });
         expect((await listRefs(repo)).current).toBe('other');
-        expect(await isDirty(repo)).toBe(false);
+        expect((await readStatusAt(repo)).files).toEqual([]);
 
         await act({ kind: 'stash-pop' });
-        expect(await isDirty(repo)).toBe(true);
+        expect((await readStatusAt(repo)).files).toMatchObject([{ path: 'one.txt' }]);
     });
 
     test('a remote branch is checked out as a local one that follows it', async () => {
@@ -113,7 +112,7 @@ describe('branches', () => {
 
         await act({ kind: 'checkout', ref: 'origin/published' });
         expect((await listRefs(repo)).current).toBe('published');
-        expect((await readStatus(repo)).upstream).toBe('origin/published');
+        expect((await readStatusAt(repo)).upstream).toBe('origin/published');
     });
 
     test('a ref or a name with a leading dash never reaches git as an option', async () => {
@@ -148,7 +147,54 @@ describe('branches', () => {
         await write('one.txt', 'changed\n');
         await act({ kind: 'stash' });
         await act({ kind: 'stash-pop', ref: 'stash@{0}' });
-        expect(await isDirty(repo)).toBe(true);
+        expect((await readStatusAt(repo)).files).toMatchObject([{ path: 'one.txt' }]);
+    });
+});
+
+describe('a branch that shares its name with a tag', () => {
+    /* One commit ahead of the tag, so a checkout or a merge of the wrong one shows. */
+    async function branchBesideTag(): Promise<string> {
+        await run(['tag', 'v2']);
+        await run(['checkout', '--quiet', '-b', 'v2']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+        await run(['checkout', '--quiet', 'main']);
+
+        return (await listRefs(repo)).refs.find((ref) => ref.fullName === 'refs/heads/v2')!.name;
+    }
+
+    test('is checked out as the branch, under each name it goes by', async () => {
+        const listed = await branchBesideTag();
+
+        for (const ref of [listed, 'v2', 'refs/heads/v2']) {
+            await act({ kind: 'checkout', ref: 'main' });
+            const result = await act({ kind: 'checkout', ref });
+
+            expect(result.summary).toBe('Now on v2.');
+            expect(await readStatusAt(repo)).toMatchObject({ branch: 'v2', detached: false });
+        }
+    });
+
+    test('is deleted by the name the list gives it, and the tag stays', async () => {
+        const listed = await branchBesideTag();
+
+        await act({ kind: 'delete-branch', ref: listed, force: true });
+        expect(await run(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/tags'])).toBe('refs/heads/main\nrefs/tags/v2\n');
+    });
+
+    test('is published under its own name', async () => {
+        await branchBesideTag();
+        await act({ kind: 'checkout', ref: 'v2' });
+
+        expect((await act({ kind: 'publish' })).summary).toBe('Published v2 to origin.');
+        expect(await run(['rev-parse', 'refs/heads/v2'], remote)).toBe(await run(['rev-parse', 'HEAD']));
+    });
+
+    test('a tag alone is still checked out as what it is', async () => {
+        await run(['tag', 'v3']);
+        await act({ kind: 'checkout', ref: 'v3' });
+
+        expect((await readStatusAt(repo)).detached).toBe(true);
     });
 });
 
@@ -172,7 +218,27 @@ describe('committing', () => {
         expect(result.summary).toContain('feat: two');
         const log = await readLog(repo, 5);
         expect(log.commits[0]?.subject).toBe('feat: two');
-        expect((await readStatus(repo)).files).toHaveLength(0);
+        expect((await readStatusAt(repo)).files).toHaveLength(0);
+    });
+
+    test('a commit that stages everything is refused while a file still conflicts', async () => {
+        await act({ kind: 'create-branch', name: 'other' });
+        await write('one.txt', 'theirs\n');
+        await act({ kind: 'commit', subject: 'theirs', stageAll: true });
+        await act({ kind: 'checkout', ref: 'main' });
+        await write('one.txt', 'ours\n');
+        await act({ kind: 'commit', subject: 'ours', stageAll: true });
+        expect((await act({ kind: 'merge', ref: 'other' })).conflicts).toEqual(['one.txt']);
+        const before = await run(['rev-parse', 'HEAD']);
+
+        await expect(act({ kind: 'commit', subject: 'merged', stageAll: true })).rejects.toThrow('one.txt still conflicts. Resolve it before you commit.');
+        expect(await run(['rev-parse', 'HEAD'])).toBe(before);
+        expect((await readStatusAt(repo)).files).toMatchObject([{ path: 'one.txt', state: 'conflicted' }]);
+
+        await write('one.txt', 'both\n');
+        await run(['add', 'one.txt']);
+        await act({ kind: 'commit', subject: 'merged', stageAll: true });
+        expect((await readStatusAt(repo)).operation).toBeUndefined();
     });
 
     test('an amend with nothing staged rewords the last commit in place', async () => {
@@ -214,10 +280,119 @@ describe('the remote', () => {
         await run(['push', '--quiet'], other);
 
         await act({ kind: 'fetch' });
-        expect((await readStatus(repo)).behind).toBe(1);
+        expect((await readStatusAt(repo)).behind).toBe(1);
         await act({ kind: 'pull' });
-        expect((await readStatus(repo)).behind).toBe(0);
+        expect((await readStatusAt(repo)).behind).toBe(0);
         expect((await readLog(repo, 5)).commits[0]?.subject).toBe('from elsewhere');
+    });
+
+    test('a renamed branch is pushed under its new name, which it tracks from then on', async () => {
+        await act({ kind: 'create-branch', name: 'old' });
+        await act({ kind: 'publish' });
+        await act({ kind: 'rename-branch', name: 'new' });
+        await write('two.txt', 'two\n');
+
+        const result = await act({ kind: 'commit-push', subject: 'add two', stageAll: true });
+        expect(result.summary).toContain('Published new to origin.');
+        expect(await readStatusAt(repo)).toMatchObject({ upstream: 'origin/new', ahead: 0 });
+
+        await write('three.txt', 'three\n');
+        await act({ kind: 'commit', subject: 'add three', stageAll: true });
+        expect((await act({ kind: 'push' })).summary).toBe('Pushed new.');
+        expect(await run(['rev-parse', 'new'], remote)).toBe(await run(['rev-parse', 'HEAD']));
+    });
+
+    test('a branch goes to an upstream of another name for a person who set push.default to upstream', async () => {
+        await act({ kind: 'publish' });
+        await run(['push', '--quiet', 'origin', 'main:refs/heads/team/feature']);
+        await run(['config', 'push.default', 'upstream']);
+        await run(['fetch', '--quiet']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/team/feature']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' });
+        expect(await run(['rev-parse', 'team/feature'], remote)).toBe(await run(['rev-parse', 'HEAD']));
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\nteam/feature\n');
+        expect(await readStatusAt(repo)).toMatchObject({ upstream: 'origin/team/feature', ahead: 0 });
+    });
+
+    test.each(['simple', 'current'])('a branch cut from the base never lands on it, with push.default %s', async (pushDefault) => {
+        await act({ kind: 'publish' });
+        const base = await run(['rev-parse', 'main'], remote);
+        await run(['config', 'push.default', pushDefault]);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/main']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' });
+        expect(await run(['rev-parse', 'main'], remote)).toBe(base);
+        expect(await run(['rev-parse', 'feature'], remote)).toBe(await run(['rev-parse', 'HEAD']));
+    });
+
+    test.each(['nothing', 'upstream', 'tracking'])('a branch that tracks a local one is not published with push.default %s', async (pushDefault) => {
+        await act({ kind: 'publish' });
+        await run(['checkout', '--quiet', '-b', 'feature', '--track', 'main']);
+        await run(['config', 'push.default', pushDefault]);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' }).catch(() => null);
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\n');
+        expect(await readStatusAt(repo)).toMatchObject({ upstream: 'main' });
+    });
+
+    test('nothing is pushed for a person who set push.default to nothing', async () => {
+        await act({ kind: 'publish' });
+        await run(['config', 'push.default', 'nothing']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/main']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await expect(act({ kind: 'push' })).rejects.toThrow('push.default');
+        expect(await run(['for-each-ref', '--format=%(refname:short)'], remote)).toBe('main\n');
+    });
+
+    test('a branch pushed to a fork keeps following the base it was cut from', async () => {
+        await act({ kind: 'publish' });
+        await run(['init', '--quiet', '--bare', join(root, 'fork.git')]);
+        await run(['remote', 'add', 'fork', join(root, 'fork.git')]);
+        await run(['config', 'remote.pushDefault', 'fork']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/main']);
+
+        await act({ kind: 'push' });
+        expect(await run(['rev-parse', 'feature'], join(root, 'fork.git'))).toBe(await run(['rev-parse', 'HEAD']));
+        expect((await readStatusAt(repo)).upstream).toBe('origin/main');
+    });
+
+    test('a remote with a push refspec of its own gets what that refspec says', async () => {
+        await act({ kind: 'publish' });
+        await run(['config', 'remote.origin.push', 'HEAD:refs/for/main']);
+        await run(['checkout', '--quiet', '-b', 'feature', 'origin/main']);
+        await write('two.txt', 'two\n');
+        await act({ kind: 'commit', subject: 'add two', stageAll: true });
+
+        await act({ kind: 'push' });
+        expect(await run(['for-each-ref', '--format=%(refname)'], remote)).toBe('refs/for/main\nrefs/heads/main\n');
+    });
+
+    test('a publish goes to the only remote whatever its name, or to the one the configuration names', async () => {
+        await run(['remote', 'rename', 'origin', 'work']);
+        expect((await act({ kind: 'publish' })).summary).toBe('Published main to work.');
+        expect((await readStatusAt(repo)).upstream).toBe('work/main');
+
+        await run(['init', '--quiet', '--bare', join(root, 'fork.git')]);
+        await run(['remote', 'add', 'fork', join(root, 'fork.git')]);
+        await act({ kind: 'create-branch', name: 'feature' });
+        await expect(act({ kind: 'publish' })).rejects.toThrow(/several remotes and none is set/);
+
+        await run(['config', 'remote.pushDefault', 'fork']);
+        expect((await act({ kind: 'publish' })).summary).toBe('Published feature to fork.');
+    });
+
+    test('a publish without any remote says so', async () => {
+        await run(['remote', 'remove', 'origin']);
+        await expect(act({ kind: 'publish' })).rejects.toThrow('This repository has no remote to publish to.');
     });
 
     test('a commit and push does both and streams a phase for each', async () => {
@@ -244,9 +419,19 @@ describe('the remote', () => {
         // Without a strategy the pull only fast-forwards, and says the two sides went their own way.
         await expect(act({ kind: 'pull' })).rejects.toThrow(/moved on/);
 
+        // The remote's commits are in by now, so the two sides do stand apart when this one is canceled.
+        const actions = new GitActions();
+        const phases: string[] = [];
+        const canceled = actions.run({ cwd: repo, actionId: 'pull-1', kind: 'pull' }, (phase) => {
+            phases.push(phase);
+            actions.cancel('pull-1');
+        });
+        await expect(canceled).rejects.toMatchObject({ code: 'git-failed', message: 'The action was canceled.' });
+        expect(phases.at(-1)).toBe('failed');
+
         const merged = await act({ kind: 'pull', strategy: 'merge' });
         expect(merged.conflicts).toEqual(['one.txt']);
-        expect((await readStatus(repo)).operation).toBe('merge');
+        expect((await readStatusAt(repo)).operation).toBe('merge');
     });
 
     test('a push a pre-push hook refused says the hook did it, with what the hook wrote', async () => {

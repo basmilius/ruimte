@@ -57,13 +57,17 @@ export const PushPreferencesResultSchema = z.object({
 export const PushAttentionEntrySchema = z.object({
     nodeId: z.string().min(1).max(256),
     issuedAt: z.number().int().nonnegative(),
-    readThrough: z.number().int().nonnegative()
+    readThrough: z.number().int().nonnegative(),
+    // When the node's last turn ended, which later alerts leave alone. Absent before a turn ended and from an older machine.
+    finishedAt: z.number().int().nonnegative().optional()
 });
 export type PushAttentionEntry = z.infer<typeof PushAttentionEntrySchema>;
 export const PushAttentionResultSchema = z.object({
     entries: z.array(PushAttentionEntrySchema).max(1000),
     // When the machine started keeping entries a client may mark nodes from; what was issued before stays unmarked.
-    marksFrom: z.number().int().nonnegative().optional()
+    marksFrom: z.number().int().nonnegative().optional(),
+    // The entries cover every turn that ended, so a client marks nothing from statuses it saw itself. Absent from a machine that keeps alerts only.
+    turns: z.boolean().optional()
 });
 export const PushReadPayloadSchema = PushAttentionEntrySchema.pick({ nodeId: true, issuedAt: true });
 // Whether a person is at this client right now; a machine holds its pushes while one is.

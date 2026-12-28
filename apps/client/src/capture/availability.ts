@@ -1,0 +1,63 @@
+import { useSyncExternalStore } from 'react';
+import { captureServices, subscribeCaptureServices } from '@/capture/ports';
+import type { CaptureKind } from '@/capture/types';
+import { desktop } from '@/desktop/bridge';
+
+/*
+ * Whether this window can take a screenshot or a recording, each on its own: a shell that only captures
+ * pages still takes a screenshot of a page. Station and a browser tab have no shell, so neither, and a
+ * streamed page (`BrowserStream`) only draws where there is no shell.
+ */
+
+function shellCapturesWindow(): boolean {
+    return typeof desktop()?.captureWindow === 'function';
+}
+
+function shellCapturesPages(): boolean {
+    return typeof desktop()?.capturePage === 'function';
+}
+
+export function canTakeScreenshots(): boolean {
+    return captureServices() !== null && (shellCapturesWindow() || shellCapturesPages());
+}
+
+export function canRecord(): boolean {
+    const bridge = desktop();
+
+    return (
+        captureServices() !== null &&
+        bridge !== null &&
+        typeof bridge.armCapture === 'function' &&
+        typeof bridge.endCapture === 'function' &&
+        bridge.captureFiles !== undefined
+    );
+}
+
+export function canCapture(kind: CaptureKind): boolean {
+    return kind === 'video' ? canRecord() : canTakeScreenshots();
+}
+
+export interface CaptureAbility {
+    screenshot: boolean;
+    video: boolean;
+}
+
+const NONE: CaptureAbility = { screenshot: false, video: false };
+let known: CaptureAbility = NONE;
+
+/* One object per answer, so `useSyncExternalStore` sees no change until there is one. */
+function ability(): CaptureAbility {
+    const screenshot = canTakeScreenshots();
+    const video = canRecord();
+
+    if (screenshot !== known.screenshot || video !== known.video) {
+        known = { screenshot, video };
+    }
+
+    return known;
+}
+
+/* The shell does not change under a window, but the services arrive with the wiring. */
+export function useCaptureAbility(): CaptureAbility {
+    return useSyncExternalStore(subscribeCaptureServices, ability, ability);
+}

@@ -11,19 +11,30 @@ import {
 } from '@adecore/agents-react/prompts';
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
-import type { ChatAttachResult, ComputerApproval, FromMachine, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
+import type {
+    ChatAttachResult,
+    ComputerApproval,
+    FromMachine,
+    LaunchApproval,
+    MergeProposal,
+    ProjectProposal,
+    SecretRequest,
+    TunnelProposal
+} from '@ruimte/contracts';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
-import { canvasPrompts, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { useAskingNode } from '@/attention/asking-node';
+import { canvasPrompts, idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
 import { useHeldChat } from '@/attention/held-chat';
 import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
 import { useEndpointId } from '@/state/current-endpoint';
-import { endpointKey, endpointOfNode } from '@/state/keys';
+import { endpointKey } from '@/state/keys';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
 import { useSessions } from '@/state/sessions';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
@@ -41,10 +52,7 @@ const NO_SECRETS: readonly SecretRequest[] = [];
 const NO_PROPOSALS: readonly ProjectProposal[] = [];
 const NO_TUNNEL_PROPOSALS: readonly TunnelProposal[] = [];
 const NO_MERGE_PROPOSALS: readonly MergeProposal[] = [];
-
-function idOf(prompt: CanvasPrompt): string {
-    return prompt.id;
-}
+const NO_LAUNCH_APPROVALS: readonly LaunchApproval[] = [];
 
 function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeIndex: number, preferredKind?: WaitDetails['kind']): CanvasPrompt | null {
     if (!waiting.some((prompt) => prompt.id === activeId)) {
@@ -55,8 +63,7 @@ function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeI
         }
     }
 
-    const id = stackFront(waiting.map(idOf), activeId, activeIndex);
-    return waiting.find((prompt) => prompt.id === id) ?? null;
+    return stackFront(waiting, activeId, activeIndex);
 }
 
 /* The workspace's actions only reach the machine it runs on, so a chat on another machine is answered on that machine's own link. */
@@ -140,11 +147,12 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
     const heldChat = useHeldChat(held ? key : null);
     // The machine's cards are only answered through the workspace's own actions.
     const computer = useComputer((state) => (local ? (state.approvals[endpointId] ?? NO_APPROVALS) : NO_APPROVALS));
-    const secrets = useSecrets((state) => state.requests[endpointId] ?? NO_SECRETS);
+    const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
     // Review opens the dialog of this window, so only the machine it works on is reviewed here.
     const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
+    const launchApprovals = useLaunchApprovals((state) => state.proposals[endpointId] ?? NO_LAUNCH_APPROVALS);
     const [read, setRead] = useState<{ chat: ChatState | null; failed: boolean } | null>(null);
     const [revision, setRevision] = useState(0);
 
@@ -199,6 +207,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
             proposals,
             tunnelProposals,
             mergeProposals,
+            launchApprovals,
             waitingSince: new Map(since === undefined ? [] : [[key, since]])
         }).prompts;
     }, [
@@ -212,6 +221,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
         proposals,
         tunnelProposals,
         mergeProposals,
+        launchApprovals,
         endpointId,
         key,
         node.id,
@@ -252,7 +262,7 @@ export function WaitingPrompt({
     const providers = useProviders((row) => row.providers);
     const session = usePromptSession({
         prompts: prompts ?? [],
-        idOf,
+        idOf: idOfPrompt,
         pick: (waiting, activeId, activeIndex) => pick(waiting, activeId, activeIndex, preferredKind),
         disabled
     });
@@ -374,25 +384,6 @@ export function WaitingPrompt({
             </ErrorBoundary>
         </div>
     );
-}
-
-/*
- * The node whose prompts a row shows. A row that waits through a hidden sub-agent asks nothing itself,
- * so its card shows what that sub-agent asks, on the machine the sub-agent runs on.
- */
-function useAskingNode(endpointId: string, node: SidebarNode): { endpointId: string; node: SidebarNode } {
-    const wait = node.status === 'needs-you' || node.childWait?.kind !== 'needs-you' ? null : node.childWait;
-    const childEndpointId = wait === null ? endpointId : endpointOfNode(wait.task, endpointId);
-    const terminal = useSessions((state) => wait !== null && state.byKey[endpointKey(childEndpointId, wait.task.childId)] !== undefined);
-
-    if (wait === null) {
-        return { endpointId, node };
-    }
-
-    return {
-        endpointId: childEndpointId,
-        node: { id: wait.task.childId, title: node.title, kind: terminal ? 'terminal' : 'chat', provider: null, status: 'needs-you', draft: false }
-    };
 }
 
 /*

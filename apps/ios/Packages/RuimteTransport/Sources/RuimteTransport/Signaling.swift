@@ -51,7 +51,9 @@ public enum SignalingRoute: Equatable, Sendable {
         case broker
     }
 
-    public static let brokerDelayMilliseconds: Double = 1_000
+    /// Away from the machine's network every attempt waits this out. A door slower than this costs nothing: the route
+    /// only carries the signals, and ICE finds the local path whichever one that was.
+    public static let brokerDelayMilliseconds: Double = 300
     private let doorOpeners: [Opener]
     private var brokerOpener: Opener?
     private let scheduler: any TransportScheduling
@@ -236,7 +238,7 @@ public enum SignalingRoute: Equatable, Sendable {
             else {
                 throw TransportFailure.invalid(
                     String(
-                        localized: "A connection request claims to come from the machine but cannot be verified.",
+                        localized: "Could not verify that this connection comes from the machine.",
                         bundle: .module))
             }
             events?.signal(envelope)

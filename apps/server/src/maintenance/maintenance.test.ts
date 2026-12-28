@@ -1,42 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { Timers } from '../timers.ts';
+import { ManualTimers } from '../computer/computer-test-helpers.ts';
+import { turnOver } from '../testing/settle.ts';
 import { Maintenance, type MaintenanceOptions, type Reclaimed, type Sweeper } from './maintenance.ts';
 
-/* Lets every promise the last step settled run on, without a timer. */
-function settled(): Promise<void> {
-    return new Promise((resolve) => setImmediate(resolve));
-}
-
-function manualTimers() {
-    const pending: Array<{ run: () => void; ms: number }> = [];
-
-    const timers: Timers = {
-        set: (run, ms) => {
-            const entry = { run, ms };
-            pending.push(entry);
-
-            return () => {
-                const index = pending.indexOf(entry);
-
-                if (index >= 0) {
-                    pending.splice(index, 1);
-                }
-            };
-        }
-    };
-
-    const fire = (): void => {
-        const next = pending.shift();
-
-        if (next === undefined) {
-            throw new Error('No pass is scheduled');
-        }
-
-        next.run();
-    };
-
-    return { timers, pending, fire };
-}
+const HOUR_MS = 60 * 60 * 1000;
 
 /* A sweeper whose passes end only when the test lets them. */
 function heldSweeper(name = 'screenshots') {
@@ -56,14 +23,14 @@ function heldSweeper(name = 'screenshots') {
 
     const release = async (reclaimed: Reclaimed = { files: 0, bytes: 0 }): Promise<void> => {
         releases.shift()?.(reclaimed);
-        await settled();
+        await turnOver();
     };
 
     return { sweeper, calls, signals, release };
 }
 
 function maintenance(overrides: Partial<MaintenanceOptions> & Pick<MaintenanceOptions, 'sweepers'>) {
-    const clock = manualTimers();
+    const timers = new ManualTimers();
     const logs: string[] = [];
     const state = { idle: true, now: 1_000 };
 
@@ -71,53 +38,70 @@ function maintenance(overrides: Partial<MaintenanceOptions> & Pick<MaintenanceOp
         idle: () => state.idle,
         now: () => state.now,
         log: (line) => logs.push(line),
-        timers: clock.timers,
+        timers,
         ...overrides
     });
 
-    return { instance, clock, logs, state };
+    return { instance, timers, logs, state };
 }
 
 describe('Maintenance', () => {
     test('sweeps at the start and again each hour after the pass before ended, never two at once', async () => {
         const held = heldSweeper();
-        const { instance, clock, state, logs } = maintenance({ sweepers: [held.sweeper] });
+        const { instance, timers, state, logs } = maintenance({ sweepers: [held.sweeper] });
         instance.start();
         instance.start();
 
         expect(held.calls).toEqual([1_000]);
-        expect(clock.pending).toHaveLength(0);
+        expect(timers.waiting).toBe(0);
 
         await held.release({ files: 2, bytes: 300 });
 
-        expect(clock.pending.map((entry) => entry.ms)).toEqual([60 * 60 * 1000]);
+        expect(timers.waiting).toBe(1);
+        expect(timers.waitingFor(HOUR_MS)).toBe(1);
         expect(logs).toEqual(['Maintenance took away 2 expired screenshots (300 bytes)']);
 
         state.now = 5_000;
-        clock.fire();
+        timers.advance(HOUR_MS);
 
         expect(held.calls).toEqual([1_000, 5_000]);
-        expect(clock.pending).toHaveLength(0);
+        expect(timers.waiting).toBe(0);
 
         await held.release();
 
-        expect(clock.pending).toHaveLength(1);
+        expect(timers.waiting).toBe(1);
     });
 
     test('skips a pass while the machine is busy and tries again at the next', async () => {
         const held = heldSweeper();
-        const { instance, clock, state } = maintenance({ sweepers: [held.sweeper] });
+        const { instance, timers, state } = maintenance({ sweepers: [held.sweeper] });
         state.idle = false;
         instance.start();
-        await settled();
+        await turnOver();
 
         expect(held.calls).toEqual([]);
-        expect(clock.pending).toHaveLength(1);
+        expect(timers.waiting).toBe(1);
 
         state.idle = true;
-        clock.fire();
+        timers.advance(HOUR_MS);
 
         expect(held.calls).toHaveLength(1);
+    });
+
+    test('a machine that cannot say whether it is idle skips the pass, logs why and tries again at the next', async () => {
+        const held = heldSweeper();
+
+        const idle = (): boolean => {
+            throw new Error('no list');
+        };
+
+        const { instance, timers, logs } = maintenance({ sweepers: [held.sweeper], idle });
+        instance.start();
+        await turnOver();
+
+        expect(held.calls).toEqual([]);
+        expect(logs).toEqual(['Asking whether the machine is idle failed: no list']);
+        expect(timers.waiting).toBe(1);
     });
 
     test('a sweeper that fails is logged and the next one still runs', async () => {
@@ -125,7 +109,7 @@ describe('Maintenance', () => {
         const failing: Sweeper = { name: 'screenshots', sweep: async () => Promise.reject(new Error('disk gone')) };
         const { instance, logs } = maintenance({ sweepers: [failing, after.sweeper] });
         instance.start();
-        await settled();
+        await turnOver();
 
         expect(logs).toEqual(['Sweeping screenshots failed: disk gone']);
         expect(after.calls).toHaveLength(1);
@@ -134,7 +118,7 @@ describe('Maintenance', () => {
     test('stop aborts the running pass, waits for it and schedules nothing more', async () => {
         const first = heldSweeper();
         const second = heldSweeper('device captures');
-        const { instance, clock } = maintenance({ sweepers: [first.sweeper, second.sweeper] });
+        const { instance, timers } = maintenance({ sweepers: [first.sweeper, second.sweeper] });
         instance.start();
         let stopped = false;
 
@@ -144,7 +128,7 @@ describe('Maintenance', () => {
 
         expect(first.signals[0]?.aborted).toBe(true);
 
-        await settled();
+        await turnOver();
 
         expect(stopped).toBe(false);
 
@@ -152,7 +136,7 @@ describe('Maintenance', () => {
         await stopping;
 
         expect(second.calls).toEqual([]);
-        expect(clock.pending).toHaveLength(0);
+        expect(timers.waiting).toBe(0);
 
         instance.start();
 

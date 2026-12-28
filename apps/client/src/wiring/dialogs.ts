@@ -16,7 +16,7 @@ import { USAGE_DIALOGS } from '@/usage/dialog';
 const TOAST_LAYER: DialogContribution = { id: 'toasts', surface: 'toasts', component: ToastLayer };
 const EDIT_MENU: DialogContribution = { id: 'edit-menu', surface: 'dialog', component: EditMenu };
 
-/* The dialogs of the window, which open over the start screen too, in the order they mount: main's, the toasts among them. */
+/* The dialogs of the window, which open over the start screen too, in the order they mount, a later one above an earlier one. */
 export function installWindowDialogs(): void {
     windowDialogs.add(
         ...PALETTE_DIALOGS,

@@ -15,7 +15,7 @@ const WORDING: AssistWording = {
 };
 
 interface ShortTextHost extends AssistProviders {
-    accounts: AssistProviders['accounts'] & Partial<Pick<ProviderAccountsService, 'launched'>>;
+    accounts: AssistProviders['accounts'] & Pick<ProviderAccountsService, 'launched'>;
     /* The machine's pick; null is Automatic. */
     choice(): TextModelChoice | null;
     /* Where a CLI runs for a folder, so a checkout that is not to be trusted never lends it its configuration. */
@@ -114,8 +114,8 @@ export class ShortTextModels {
 
         return {
             provider,
-            run: async (cwd, prompt, timeoutMs, onSpawn) => {
-                const run = oneShotRun(provider, prompt, model);
+            run: async (cwd, prompt, timeoutMs, onSpawn, needs) => {
+                const run = oneShotRun(provider, prompt, model, needs);
 
                 if (run === null) {
                     throw new GitError('git-failed', `${provider.name} cannot write short texts.`);
@@ -125,7 +125,7 @@ export class ShortTextModels {
                     env: { ...env, ...run.env },
                     stdin: run.stdin,
                     onSpawn: (kill) => {
-                        accounts.launched?.(provider.kind, account);
+                        accounts.launched(provider.kind, account);
                         onSpawn?.(kill);
                     }
                 });

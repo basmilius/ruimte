@@ -61,7 +61,7 @@ async function versionLines(call: ToolCall, refresh: boolean, json: boolean): Pr
                 'cli',
                 version.provider,
                 version.version === null ? '-' : field(version.version),
-                version.method,
+                version.script === true ? 'script' : version.method,
                 version.package === null ? '-' : field(version.package),
                 version.latest === null ? '-' : field(version.latest),
                 version.updatable ? 'yes' : 'no',

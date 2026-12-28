@@ -9,14 +9,10 @@ enum FileKinds {
         "r", "rb", "rs", "scala", "scss", "sql", "svelte", "swift", "ts", "tsx", "vue", "zig",
     ]
 
-    /// The Lucide mark of a row in a folder listing. A listing carries no mime, so the extension decides; the system's
-    /// type table knows the media formats, and the code table goes first because it claims `ts` as a video stream.
-    static func icon(name: String, kind: String) -> String {
-        switch kind {
-        case "directory": return "folder"
-        case "symlink": return "file-symlink"
-        default: break
-        }
+    /// The Lucide mark of a file or folder known by its name alone. The system's type table knows the media formats,
+    /// and the code table goes first because the system claims `ts` as a video stream.
+    static func icon(name: String, directory: Bool = false) -> String {
+        if directory { return "folder" }
         let ext = (name as NSString).pathExtension.lowercased()
         if codeExtensions.contains(ext) { return "file-code" }
         switch ext {
@@ -63,6 +59,11 @@ enum FileKinds {
 
     static func isModel(mime: String) -> Bool {
         ["model/stl", "model/vnd.usdz+zip", UiModelWebView.mime].contains(mime)
+    }
+
+    /// The files the photo library holds; it refuses a drawing in SVG.
+    static func photosTakes(mime: String) -> Bool {
+        mime.hasPrefix("video/") || (mime.hasPrefix("image/") && mime != "image/svg+xml")
     }
 
     static func fitsInMemory(size: Double?) -> Bool {

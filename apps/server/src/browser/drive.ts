@@ -1,5 +1,5 @@
 import { CodedError } from '@adecore/agents';
-import type { BrowserControlEvent, BrowserControlTarget, BrowserDriveAction, BrowserInfo, BrowserPageState } from '@ruimte/contracts';
+import type { BrowserControlEvent, BrowserControlTarget, BrowserDriveAction, BrowserInfo, BrowserPageState, PageErrors } from '@ruimte/contracts';
 import { writeShot } from '../shots.ts';
 import type { BrowserControlChannel } from './control-channel.ts';
 import type { BrowserControl, BrowserControlRecipient } from './control.ts';
@@ -14,6 +14,8 @@ export interface DriveOutcome {
     image?: Uint8Array;
     /* What a text ask read off the page. */
     text?: string;
+    /* What the page put on its console, beside its text. */
+    pageErrors?: PageErrors;
     /* Why it did not happen, in the browser's own words. */
     error?: string;
 }
@@ -22,6 +24,8 @@ export interface DriveOutcome {
 export interface PageReading {
     url: string;
     text: string | null;
+    /* Null when whoever draws the page keeps none, as a client from before them. */
+    pageErrors: PageErrors | null;
 }
 
 export interface ShotOutcome {
@@ -40,26 +44,25 @@ function pageState(info: BrowserInfo): BrowserPageState {
         loading: info.loading,
         canGoBack: info.canGoBack,
         canGoForward: info.canGoForward,
-        error: info.error
+        error: info.error,
+        ...(info.pageErrors === undefined ? {} : { pageErrors: info.pageErrors })
     };
 }
 
 /*
- * The one door a tool drives a page through, whichever of the two kinds of page a node turns out to
- * be: one this machine runs itself (a station or a phone attached to it) or one a client holds in a
- * <webview> of its own. A machine that runs the page answers straight away; otherwise the clients
- * holding it are asked. Nobody holding it is not a failure, it is a null, and the tool says so.
+ * Agent commands use the verified recipient of an approved project target. The legacy routes exist
+ * only when this driver has no control service.
  */
 export class BrowserDriver {
     private readonly home: string;
-    private readonly manager: Pick<BrowserManager, 'drive' | 'capture' | 'text'>;
+    private readonly manager: Pick<BrowserManager, 'drive' | 'capture' | 'text' | 'pageErrors'>;
     private readonly pages: Pick<BrowserPages, 'drive' | 'state'>;
     private readonly control?: BrowserControl;
     private readonly channel?: BrowserControlChannel;
 
     constructor(
         home: string,
-        manager: Pick<BrowserManager, 'drive' | 'capture' | 'text'>,
+        manager: Pick<BrowserManager, 'drive' | 'capture' | 'text' | 'pageErrors'>,
         pages: Pick<BrowserPages, 'drive' | 'state'>,
         control?: BrowserControl,
         channel?: BrowserControlChannel
@@ -119,20 +122,20 @@ export class BrowserDriver {
         return this.pages.drive(browserId, action);
     }
 
-    /* What the page says wherever it is open, and the address it is at now; null when nobody has it open. */
+    /* What the page says and what went wrong in it wherever it is open, and the address it is at now; null when nobody has it open. */
     async read(browserId: string): Promise<PageReading | null> {
         if (this.control) {
             return null;
         }
         const own = await this.manager.drive(browserId, { kind: 'state' });
         if (own !== null) {
-            return { url: own.url, text: await this.manager.text(browserId) };
+            return { url: own.url, text: await this.manager.text(browserId), pageErrors: this.manager.pageErrors(browserId) };
         }
         const outcome = await this.pages.drive(browserId, { kind: 'text' });
         if (outcome === null) {
             return null;
         }
-        return { url: outcome.state?.url ?? '', text: outcome.text?.trim() ?? null };
+        return { url: outcome.state?.url ?? '', text: outcome.text?.trim() ?? null, pageErrors: outcome.pageErrors ?? null };
     }
 
     /* The path of a png of that page, written under the machine's own folder; null when nobody has the page open. */

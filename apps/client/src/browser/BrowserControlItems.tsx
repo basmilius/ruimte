@@ -60,7 +60,7 @@ export function BrowserControlItems({ id, kind, endpointId, isCurrent }: Target 
         }
         const generation = row?.generation ?? null;
         if (enabled && page) {
-            controlDialog.open({
+            controlDialog.set({
                 control,
                 kind: 'enable',
                 stamp: control.connectionStamp(),
@@ -106,7 +106,7 @@ export function BrowserControlOverviewItem() {
     const { t } = useTranslation('browser');
     const { control, available } = useBrowserControl();
     return available ? (
-        <Menu.Item onClick={() => controlDialog.open({ control, kind: 'overview' })}>
+        <Menu.Item onClick={() => controlDialog.set({ control, kind: 'overview' })}>
             <Icon icon={Shield} size={14} /> {t('control.overview')}
         </Menu.Item>
     ) : null;

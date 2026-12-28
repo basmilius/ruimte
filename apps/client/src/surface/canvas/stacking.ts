@@ -10,7 +10,7 @@ export interface StackedNode extends Rect, Pick<GroupFrame, 'collapsed' | 'membe
  * The groups of `order` in it, each after every group that holds it: its frame would otherwise lie
  * over the bar of the group inside it and take the presses meant for that bar.
  */
-function groupsInOrder(nodes: Record<string, StackedNode>, order: string[]): string[] {
+export function groupsInOrder(nodes: Record<string, StackedNode>, order: readonly string[]): string[] {
     const groupIds = order.filter((id) => nodes[id]?.kind === 'group');
 
     if (groupIds.length < 2) {
@@ -68,7 +68,7 @@ export function stackingOrder(nodes: Record<string, StackedNode>, order: string[
 
     for (const ids of [groups, rest]) {
         for (const id of ids) {
-            // A stored id is an own property, as it was with Object.fromEntries.
+            // Assigning `__proto__` would set the prototype instead of storing the id.
             if (id === '__proto__') {
                 Object.defineProperty(stacking, id, { value: next, enumerable: true, configurable: true, writable: true });
             } else {
@@ -82,8 +82,8 @@ export function stackingOrder(nodes: Record<string, StackedNode>, order: string[
     return stacking;
 }
 
-/* The corner of a node frame (`rounded-xl` in `canvas/NodeFrame.tsx`). */
-const NODE_RADIUS_PX = 12;
+/* The corner of a node frame (`rounded-xl` in `canvas/NodeFrame.tsx`), in world units since the frame scales with the zoom. */
+export const NODE_RADIUS_PX = 12;
 
 /* The ring a selected node draws just outside its frame (`.node-selected` in `styles.css`), which
    the hole leaves room for; without it the page cuts the ring in half. */
@@ -92,7 +92,7 @@ const RING_PX = 2;
 /*
  * What stands on top of each browser node, in world units and shaped like the node that casts it. A
  * page is parked in a layer over the whole canvas and cannot be drawn under anything the canvas
- * draws, so the page cuts a hole for every node over it instead (`browser/page-clip.ts`).
+ * draws, so the page cuts a hole for every node over it instead (`canvas-model/page-clip.ts`).
  */
 export function nodesOverBrowsers(
     nodes: Record<string, StackedNode>,

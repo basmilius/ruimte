@@ -13,7 +13,7 @@ function answering(status: number, body: unknown, calls: { url: string; init: Li
 }
 
 function requestFor(preferences: LiveSessionPreferences, sdp = 'offer'): LiveSessionRequest {
-    return { language: preferences.language, voice: preferences.voice, tools: liveTools(preferences), sdp };
+    return { ...preferences, tools: liveTools(preferences), sdp };
 }
 
 async function mint(preferences: LiveSessionPreferences, runner: 'desktop' | 'phone' = 'desktop'): Promise<{ answer: unknown; request: LiveFetchInit }> {
@@ -41,6 +41,13 @@ describe('mintLiveSession', () => {
         expect(calls[0]!.url).toBe('https://api.openai.com/v1/live/sessions');
         expect(calls[0]!.init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' });
         expect(calls[0]!.init.body).not.toContain(KEY);
+    });
+
+    test('includes speech_eagerness only when the caller provides it', async () => {
+        const sessionOf = async (preferences: LiveSessionPreferences): Promise<object> => JSON.parse((await mint(preferences)).request.body).session;
+
+        expect(await sessionOf({ language: 'nl', voice: 'cedar', speechEagerness: 'low' })).toHaveProperty('speech_eagerness', 'low');
+        expect(await sessionOf({ language: 'nl', voice: 'cedar' })).not.toHaveProperty('speech_eagerness');
     });
 
     test('passes the abort signal on and says so when the start was stopped', async () => {

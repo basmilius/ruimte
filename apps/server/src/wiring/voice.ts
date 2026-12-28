@@ -22,7 +22,7 @@ interface VoiceInput {
     machine: { id: string; label: string };
     agentHost: AgentHost;
     actions: ServerActions;
-    chats: Pick<ChatCore, 'observe' | 'get'>;
+    chats: Pick<ChatCore, 'observe' | 'get' | 'list'>;
     live: OpenAiLive;
 }
 
@@ -67,7 +67,8 @@ export function wireVoice(input: VoiceInput): VoiceBundle {
             thread: (chatId) => {
                 const chat = chats.get(chatId);
                 return chat === undefined ? null : { items: chat.thread.list(), info: chat.info };
-            }
+            },
+            waiting: () => chats.list().flatMap(({ chatId, requests, hidden }) => (requests === undefined || hidden === true ? [] : [{ chatId, requests }]))
         },
         index: projects.index,
         projects,

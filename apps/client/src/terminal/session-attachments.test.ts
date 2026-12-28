@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
+import type { RequestMap, RequestType } from '@ruimte/contracts';
 import { makeHarness, type Harness } from '../../../server/src/sessions/test-helpers';
+import { EventLink } from '../../testing/event-link';
 import { SessionClient } from '../clients/terminal/session-client';
 import type { SessionSink } from '../state/sessions';
-import { TransportError, type Transport, type TransportStatus } from '../transport-api/transport';
+import { TransportError, type TransportStatus } from '../transport-api/transport';
 
 function gate() {
     const entered = Promise.withResolvers<void>();
@@ -21,25 +22,19 @@ function gate() {
 type Gate = ReturnType<typeof gate>;
 
 // Only request delivery is controlled; snapshots, output buffering and attachment ownership are the daemon's.
-class SessionWire implements Transport {
-    status: TransportStatus = 'open';
+class SessionWire extends EventLink {
     readonly calls: RequestType[] = [];
     readonly before = new Map<RequestType, Gate>();
     readonly after = new Map<RequestType, Gate>();
     readonly failures = new Map<RequestType, Error>();
-    private readonly handlers = new Map<string, Set<(payload: never) => void>>();
-    private readonly statuses = new Set<(status: TransportStatus) => void>();
     readonly clientId = 'preview-person';
 
     private readonly harness: Harness;
 
     constructor(harness: Harness) {
+        super();
         this.harness = harness;
-        harness.manager.subscribe(this.clientId, ({ event, payload }) => {
-            for (const handler of this.handlers.get(event) ?? []) {
-                handler(payload as never);
-            }
-        });
+        harness.manager.subscribe(this.clientId, ({ event, payload }) => this.emit(event, payload));
     }
 
     async request<Type extends RequestType>(type: Type, payload: RequestMap[Type]['payload']): Promise<RequestMap[Type]['result']> {
@@ -94,30 +89,12 @@ class SessionWire implements Transport {
         }
     }
 
-    on<Event extends EventType>(event: Event, handler: (payload: EventMap[Event]) => void): () => void {
-        const handlers = this.handlers.get(event) ?? new Set();
-        this.handlers.set(event, handlers);
-        handlers.add(handler as (payload: never) => void);
-        return () => {
-            handlers.delete(handler as (payload: never) => void);
-        };
-    }
-
-    subscribeStatus(handler: (status: TransportStatus) => void): () => void {
-        this.statuses.add(handler);
-        return () => {
-            this.statuses.delete(handler);
-        };
-    }
-
-    setStatus(status: TransportStatus): void {
+    override setStatus(status: TransportStatus): void {
         if (status !== 'open') {
             this.harness.manager.detachAll(this.clientId);
         }
-        this.status = status;
-        for (const handler of this.statuses) {
-            handler(status);
-        }
+
+        super.setStatus(status);
     }
 }
 

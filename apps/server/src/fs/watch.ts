@@ -12,6 +12,11 @@ const SETTLE_MS = 250;
 // FSEvents can miss writes immediately after `fs.watch`; delay readiness until its stream is running.
 const STREAM_START_MS = 200;
 
+interface FolderWatchSeams extends WatchSeams {
+    /* How long the stream that reports the changes in a folder has run, for a seam that shares its streams. */
+    streamAge?(path: string): number;
+}
+
 interface Watch {
     root: string;
     recursive: boolean;
@@ -35,10 +40,10 @@ export class FolderWatcher {
         state.watcher.close();
     });
     private readonly platform: NodeJS.Platform;
-    private readonly seams: WatchSeams;
+    private readonly seams: FolderWatchSeams;
     private readonly streamStartMs: number;
 
-    constructor(platform: NodeJS.Platform = process.platform, seams: WatchSeams = SYSTEM_WATCH, streamStartMs: number = STREAM_START_MS) {
+    constructor(platform: NodeJS.Platform = process.platform, seams: FolderWatchSeams = SYSTEM_WATCH, streamStartMs: number = STREAM_START_MS) {
         this.platform = platform;
         this.seams = seams;
         this.streamStartMs = streamStartMs;
@@ -84,27 +89,35 @@ export class FolderWatcher {
             // A folder that cannot be watched still lists; the tree just goes stale until a refresh.
             return Promise.resolve();
         }
-        const starting = this.platform === 'darwin' && this.streamStartMs > 0;
-        const ready = starting
-            ? new Promise<void>((resolve) => {
-                  this.seams.schedule(resolve, this.streamStartMs);
-              })
-            : Promise.resolve();
         const state: Watch = {
             root,
             recursive,
             watcher,
-            ready,
+            ready: Promise.resolve(),
             touched: new Set(),
             changedPaths: new Set(),
             settle: settled(this.seams, SETTLE_MS, () => this.flush(clientId, state))
         };
-        watcher.on('error', () => undefined);
+        watcher.on('error', () => {
+            if (this.watches.get(clientId, root) !== state) {
+                return;
+            }
+
+            // A lost stream could have missed any path. The client hears so once, and its next request opens a new watch.
+            state.touched.add(root);
+            state.changedPaths = null;
+            this.flush(clientId, state);
+            this.watches.remove(clientId, root);
+        });
         this.watches.put(clientId, root, state);
-        state.ready = ready.then(() => state.replacement?.ready);
+
         if (recursive) {
             this.coverDescendants(clientId, state);
         }
+
+        // After the watches it covers are closed, since closing one can start the stream over.
+        state.ready = this.streamRunning(root).then(() => state.replacement?.ready);
+
         return state.ready;
     }
 
@@ -116,10 +129,19 @@ export class FolderWatcher {
         this.watches.detachAll(clientId);
     }
 
-    private coverDescendants(clientId: string, state: Watch): void {
-        if (this.watches.get(clientId, state.root) !== state) {
-            return;
+    private streamRunning(root: string): Promise<void> {
+        const waitMs = this.platform === 'darwin' ? this.streamStartMs - (this.seams.streamAge?.(root) ?? 0) : 0;
+
+        if (waitMs <= 0) {
+            return Promise.resolve();
         }
+
+        return new Promise((resolve) => {
+            this.seams.schedule(resolve, waitMs);
+        });
+    }
+
+    private coverDescendants(clientId: string, state: Watch): void {
         for (const [key, existing] of this.watches.all(clientId)) {
             if (existing !== state && isWithin(state.root, existing.root)) {
                 // Pending readers follow the new stream, and queued changes survive closing the old handle.

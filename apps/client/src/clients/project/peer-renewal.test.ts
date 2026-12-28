@@ -88,12 +88,6 @@ describe('the right of this machine to work in another one', () => {
         expect(usePeerLapse.getState().lapsed).toEqual({});
     });
 
-    test('waits for a machine this window has no connection to', async () => {
-        const away = new PeerRenewal({ selfId: () => 'machine-a', transportOf: () => null, link: async (id) => void linked.push(id) });
-        await away.ensure('machine-b');
-        expect(linked).toEqual([]);
-    });
-
     test('leaves a machine alone whose link failed at the place a person made it, so one failure costs one attempt', async () => {
         let failedJustNow = true;
         const careful = new PeerRenewal({

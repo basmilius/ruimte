@@ -3,7 +3,7 @@ import { Checkbox, Field, MiddleTruncate, Segmented, Select, Table } from '@adec
 import { EXTERNAL_TIERS } from '@ruimte/contracts';
 import { useTranslation } from 'react-i18next';
 import { useProjectList } from '@/state/project-list';
-import type { GrantDraft } from '@/tunnels/grant-draft';
+import { EXPIRIES, type GrantDraft } from '@/tunnels/grant-draft';
 
 /* The dialogs are narrower than the smallest breakpoint, so the folder stays and truncates in the middle instead. */
 const PROJECT_COLUMNS = [{ width: 'auto' }, { width: 'minmax(0,1fr)' }, { width: 'minmax(0,1fr)' }] as const;
@@ -91,7 +91,7 @@ export function GrantFields({ endpointId, draft, onChange }: { endpointId: strin
                     label={t('tunnels.grant.expiry')}
                     variant="outlined"
                     value={draft.expiry}
-                    items={(['never', '30', '90', '365'] as const).map((expiry) => ({ value: expiry, label: t(`tunnels.grant.expiryOption.${expiry}`) }))}
+                    items={EXPIRIES.map((expiry) => ({ value: expiry, label: t(`tunnels.grant.expiryOption.${expiry}`) }))}
                     onValueChange={(expiry) => set({ expiry })}
                 />
             </Field>

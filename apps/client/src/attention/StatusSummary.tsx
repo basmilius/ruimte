@@ -1,15 +1,16 @@
 import { useChats } from '@adecore/agents-react/state';
 import { Button, Icon, IconButton, Separator, Tooltip } from '@adecore/ui';
-import { CircleCheck, ListChecks } from 'lucide-react';
+import { CircleCheck, CircleX, ListChecks } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openAttentionQueue } from '@/attention/queue';
 import { WaitLabel } from '@/attention/WaitLabel';
 import { revealNode } from '@/project/views';
-import { groupAttention, useAttention } from '@/state/attention';
+import { groupAttention, isUnseen, useAttention } from '@/state/attention';
 import { useCanvasStore } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { shownChatOfNode } from '@/state/design-chat';
+import { endpointOfNode } from '@/state/keys';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
@@ -88,7 +89,7 @@ function WaitingLines({ nodes, ids }: { nodes: readonly ProjectNodeRef[]; ids: r
 
 /*
  * What the project still wants from a person: how many nodes are waiting on you, how many agents are
- * working, and how many finished while you were not looking. Every one of them is counted in
+ * working, and how many failed or finished while you were not looking. Every one of them is counted in
  * `state/attention.ts`, which is also what the dock badge and the shell's quit guard read.
  */
 export function StatusSummary() {
@@ -100,6 +101,7 @@ export function StatusSummary() {
     const snoozes = useSnoozes((s) => s.byKey);
     const tasks = useTasks((s) => s.byEndpoint);
     const since = useWaitingSince((state) => state.byKey);
+    const cardWaits = useCardWaits();
     const nodes = useProjectNodes();
 
     const groups = groupAttention(nodes, sessions, chats, endpointId, unseen, snoozes, tasks);
@@ -109,9 +111,14 @@ export function StatusSummary() {
         sessions,
         chats,
         since,
-        endpointId
+        endpointId,
+        cardWaits
     ).map((node) => node.id);
-    if (groups.needsYou.length === 0 && groups.working.length === 0 && groups.finished.length === 0) {
+    // The queue keeps a failed turn until the next one; the dock counts it until somebody looked, as it does a finished one.
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const failed = groups.failed.filter((id) => isUnseen(unseen, endpointOfNode(byId.get(id) ?? {}, endpointId), id));
+
+    if ([groups.needsYou, groups.failed, groups.paused, groups.working, groups.finished].every((ids) => ids.length === 0)) {
         return null;
     }
 
@@ -127,6 +134,11 @@ export function StatusSummary() {
                         ids={waitingIds}
                     >
                         <StatusDot status="needs-you" plain />
+                    </Walker>
+                )}
+                {failed.length > 0 && (
+                    <Walker label={t('status.nextFailed')} count={failed.length} ids={failed}>
+                        <Icon icon={CircleX} size={12} className="text-status-error" />
                     </Walker>
                 )}
                 {groups.working.length > 0 && (

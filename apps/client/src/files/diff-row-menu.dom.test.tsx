@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { conflictsDialog } from '@/worktrees/dialogs';
+import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { emptyCanvas } from '../../testing/project-fixtures';
 
 /*
  * The tree of a commit draws its rows in a shadow root, and happy-dom hands React no event from inside
@@ -13,7 +15,7 @@ import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-worksp
  */
 
 const CWD = '/work/atlas';
-const CANVAS = { kind: 'canvas', id: 'canvas', name: 'Canvas', nodes: [], edges: [], texts: [], groups: [] };
+const CANVAS = emptyCanvas('canvas', 'Canvas');
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -25,9 +27,7 @@ function entry(path: string): HTMLElement | null {
 
 async function rightClick(element: HTMLElement | null): Promise<void> {
     expect(element).not.toBeNull();
-    await act(async () => {
-        element!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40, button: 2 }));
-    });
+    await openContextMenu(element!);
     await until(() => menuItem('Open changes') !== null);
 }
 
@@ -42,7 +42,7 @@ beforeEach(async () => {
             { path: 'src/b.ts', kind: 'text' as const }
         ]
     }));
-    workspace = await openFakeWorkspace(machine, { views: [CANVAS] } as never, { activeViewId: CANVAS.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [CANVAS] }, { activeViewId: CANVAS.id, views: {} });
     page = mount();
     await page.renderApp();
     await act(async () => conflictsDialog.set({ cwd: CWD }));

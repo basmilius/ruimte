@@ -19,7 +19,7 @@ struct PadSidebar: View {
     var body: some View {
         NavigationStack {
             ProjectsPage(
-                runtime: runtime, projects: projects, embedded: true, now: now, gitLines: gitLines, shown: shown,
+                runtime: runtime, projects: projects, now: now, gitLines: gitLines, shown: shown,
                 showRecent: { router.detail = .recentlyClosed }
             ) {
                 Section {
@@ -77,6 +77,14 @@ struct PadSidebar: View {
             } message: { _ in
                 Text("Its terminals and chats stop on the machine, unless another window has it open.")
             }
+            .alert(
+                String(localized: "Could not close the project"), isPresented: $router.closeProblem.isPresent(),
+                presenting: router.closeProblem
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { problem in
+                Text(problem)
+            }
             .navigationDestination(isPresented: browsing) {
                 if let project = router.project {
                     WorkspacePage(navigation: project, navigator: router).id(project.id)
@@ -92,6 +100,8 @@ struct PadSidebar: View {
         _ title: String, icon: String, detail: PadDetail, id: String, @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         Button {
+            // With one column the list of machines is a page of its own, so its row leads there and not to a machine.
+            if router.compact, detail == .machines { router.machineID = nil }
             router.detail = detail
         } label: {
             HStack(spacing: 12) {
@@ -124,14 +134,8 @@ struct PadSidebar: View {
     }
 
     private func close(_ row: UnifiedProjectRow) {
-        if let open = router.project?.workspace, open.session.machine.id == row.id.machineID,
-            open.projectID == row.id.projectID
-        {
-            router.closeProject()
-        }
         Task {
-            _ = try? await runtime.session(for: row.machine).rpc.request(
-                .projectClose, payload: .object(["projectId": .string(row.id.projectID)]))
+            await router.close(row, runtime: runtime)
             await projects.refresh()
         }
     }
@@ -169,7 +173,7 @@ struct PadProjectMenu: View {
     }
 
     private func open(_ workspace: MobileWorkspace, sheet: ProjectSheet) {
-        router.openProject(workspace).pendingSheet = sheet
+        router.openForSheet(workspace).pendingSheet = sheet
     }
 
     private func inspect(_ workspace: MobileWorkspace, _ panel: PadInspector) {
@@ -181,14 +185,16 @@ struct PadProjectMenu: View {
 /// Hides the sidebar from its own bar, and shows it again from the content's bar while it is hidden. Which one it is
 /// follows from where it stands, so it never asks for the state the sidebar already has.
 struct SidebarToggle: View {
-    @Bindable var router: PadRouter
+    let router: PadRouter
     /// In the sidebar's own bar it hides the sidebar; in the content's bar it shows it.
     let hides: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .smooth) { router.sidebar = hides ? .detailOnly : .all }
+            withAnimation(reduceMotion ? nil : .smooth) {
+                if hides { router.hideSidebar() } else { router.showSidebar() }
+            }
         } label: {
             Image(lucide: "panel-left").accessibilityLabel(hides ? "Hide sidebar" : "Show sidebar")
         }

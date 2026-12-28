@@ -3,21 +3,21 @@ import 'reflect-metadata';
 import { settledHealth } from '@ruimte/service/health';
 import { portTaken, startMachine } from './cli/start.ts';
 import { forgetInheritedSession, parseServerArgs } from './config.ts';
+import { holdHome } from './disk/home-lock.ts';
 import { errorText } from './error-text.ts';
 import { stampConsole } from './telemetry/log-time.ts';
 import { reportFatal, startTelemetry, telemetrySettings } from './telemetry/reporter.ts';
 import { startWatchdog } from './telemetry/watchdog.ts';
 
-/*
- * Without a listener Bun prints an uncaught error with a code frame of the bundle; this prints the
- * error the way every other daemon line does. A throw at the top level of this module lands here as well.
- */
 function fail(error: unknown): never {
     console.error(errorText(error));
     process.exit(1);
 }
 
-/* `fail` for what nothing caught: a release build reports it first, which never takes longer than two seconds. */
+/*
+ * For what nothing caught, a throw at the top level of this module too: without a listener Bun prints it
+ * with a code frame of the bundle. A release build reports it first, which never takes longer than two seconds.
+ */
 function crash(error: unknown): void {
     console.error(errorText(error));
     void reportFatal(error).finally(() => process.exit(1));
@@ -142,6 +142,12 @@ try {
         portTaken,
         // A machine that is still wiring itself holds the port too; it is waited for, so it is never called another program.
         askRunningMachine: (port) => settledHealth(port),
+        holdHome: () => {
+            const hold = holdHome(config.home, config.port);
+
+            return 'holder' in hold ? hold.holder : null;
+        },
+        wait: (ms) => Bun.sleep(ms),
         start: async () => {
             // A terminal shows the greeting as it is; a log file needs the time of every line.
             if (!process.stdout.isTTY) {

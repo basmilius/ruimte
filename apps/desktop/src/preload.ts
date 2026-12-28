@@ -9,15 +9,8 @@ import {
     subscribeBrowserControl
 } from '@ruimte/desktop-bridge/browser-control';
 import type { EventArgs, EventChannel, InvokeArgs, InvokeChannel, InvokeResult, SendArgs, SendChannel } from '@ruimte/desktop-bridge/ipc';
-import { modeFromArgv } from './machine-argument';
-
-// A plain require: the bundler's ESM interop copies enumerable keys, and electron's are getters.
-const { contextBridge, ipcRenderer, webUtils } = require('electron') as typeof import('electron');
-
-/* Where the main process puts the system's region and languages on the command line of this renderer. */
-const LOCALE_ARGUMENT = '--ruimte-system-locale=';
-const LANGUAGES_ARGUMENT = '--ruimte-system-languages=';
-const DAEMON_URL_ARGUMENT = '--ruimte-daemon-url=';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, modeFromArgv } from './machine-argument';
 
 function argument(prefix: string): string | undefined {
     return process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length) || undefined;
@@ -101,6 +94,7 @@ const bridge = {
     onBrowserRouteBlocked: on('browser:route-blocked'),
     // The main process advertises this version only after installing the matching handlers.
     ...(process.isMainFrame && process.argv.includes(BROWSER_CONTROL_ARGUMENT) ? browserControlBridge : {}),
+    browserDriven: (webContentsId) => send('browser:driven', webContentsId),
     openMachinePorts: (request) => invoke('machine-ports:open', request),
     closeMachinePorts: (id) => send('machine-ports:close', id),
     machinePortsSend: (message) => send('machine-ports:send', message),
@@ -119,8 +113,30 @@ const bridge = {
     pathForFile: (file) => webUtils.getPathForFile(file) || null,
     openGuestDevTools: (webContentsId) => send('devtools:guest', webContentsId),
     capturePage: (webContentsId) => invoke('browser:capture', webContentsId),
+    captureWindow: (rect) => invoke('capture:window', rect),
+    armCapture: (target) => invoke('capture:arm', target),
+    endCapture: (grantId) => send('capture:end', grantId),
+    onCapturePointer: on('capture:pointer'),
+    /* Straight into the folder a person set; writing, ending and aborting are the save streams' own channels. */
+    captureFiles: {
+        begin: (suggestedName, mime) => invoke('save-stream:begin-capture', suggestedName, mime),
+        write: (id, bytes) => invoke('save-stream:write', id, bytes),
+        end: (id) => invoke('save-stream:end', id),
+        abort: (id) => invoke('save-stream:abort', id),
+        reveal: (path) => invoke('save-stream:reveal', path),
+        folder: () => invoke('capture:folder'),
+        chooseFolder: () => invoke('capture:choose-folder'),
+        resetFolder: () => invoke('capture:reset-folder')
+    },
+    showCaptureControls: (state) => send('capture-controls:show', state),
+    onCaptureControlsStop: on('capture-controls:stop'),
+    setCaptureHold: (hold) => send('capture:hold', hold),
+    onCaptureHoldAnswer: on('capture:hold-answer'),
     onBrowserContextMenu: on('browser:context-menu'),
     browserContextAction: (action) => send('browser:context-action', action),
+    onBrowserSignIn: on('browser:sign-in'),
+    answerBrowserSignIn: (answer) => send('browser:sign-in-answer', answer),
+    acceptBrowserCertificate: (webContentsId) => invoke('browser:accept-certificate', webContentsId),
     onEditMenu: on('page:edit-menu'),
     editAction: (action) => send('page:edit-action', action),
     onGuestFocus: on('guest:focus'),
@@ -151,25 +167,24 @@ const bridge = {
     onAuxWindowClosed: on('window:aux-closed'),
     postToWindow: (to, message) => invoke('window:post', to, message),
     onWindowMessage: on('window:message'),
-    setKeepAwake: (keep) => send('power:keep-awake', keep),
-    requestKeepAwake: (request) => send('power:keep-awake-request', request),
     idleState: (thresholdSeconds) => invoke('power:idle-state', thresholdSeconds),
     setAgentActivity: (activity) => send('agents:activity', activity),
     saveFile: (suggestedName, bytes, mime) => invoke('dialog:save-file', suggestedName, bytes, mime),
+    renderDocument: (request) => invoke('render:document', request),
+    renderFormats: ['pdf', 'png'],
+    printDocument: (request) => invoke('render:print', request),
     saveFileStream: {
         begin: (suggestedName, mime) => invoke('save-stream:begin', suggestedName, mime),
         write: (id, bytes) => invoke('save-stream:write', id, bytes),
         end: (id) => invoke('save-stream:end', id),
-        abort: (id) => invoke('save-stream:abort', id)
+        abort: (id) => invoke('save-stream:abort', id),
+        reveal: (path) => invoke('save-stream:reveal', path)
     },
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
-    /* Only where the shell knows how to reach the file manager's clipboard (`file-clipboard.ts`), so elsewhere the client offers no copy. */
-    copyFiles:
-        process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32'
-            ? (paths: string[]) => invoke('clipboard:copy-files', paths)
-            : undefined,
+    openFile: (request) => invoke('dialog:open-file', request),
+    copyFiles: (paths) => invoke('clipboard:copy-files', paths),
     updateState: () => invoke('update:state'),
     onUpdateState: on('update:state'),
     configureUpdates: (autoDownload) => invoke('update:configure', autoDownload),
@@ -208,6 +223,7 @@ const bridge = {
     machine: {
         mode: machineMode,
         stopPreview: () => invoke('machine:stop-preview'),
+        settleCaptures: () => invoke('machine:settle-captures'),
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),

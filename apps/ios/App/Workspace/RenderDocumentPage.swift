@@ -7,7 +7,6 @@ struct RenderDocumentPage: View {
     let client: any MachineRequesting
     let projectID: String
     let viewID: String
-    let kind: String
     /// The diagram's project, for asking an agent to change it; nil where there is no project to start a chat in.
     var agent: DiagramAgentTarget?
     var openChat: (String) -> Void = { _ in }
@@ -18,7 +17,7 @@ struct RenderDocumentPage: View {
     @State private var agentModel: DiagramAgentModel?
     @State private var asking = false
     @State private var copied = false
-    private var isEmptyDiagram: Bool { kind == "diagram" && work.value?.list("elements").isEmpty == true }
+    private var isEmptyDiagram: Bool { work.value?.list("elements").isEmpty == true }
     var body: some View {
         Group {
             if let scene = work.value {
@@ -44,12 +43,10 @@ struct RenderDocumentPage: View {
                 }
             } else if let problem = work.problem {
                 ContentUnavailableView(
-                    kind == "drawing"
-                        ? String(localized: "Could not load drawing") : String(localized: "Could not load diagram"),
-                    lucideIcon: "triangle-alert", description: Text(problem))
+                    String(localized: "Could not load diagram"), lucideIcon: "triangle-alert",
+                    description: Text(problem))
             } else {
-                MobileLoadingRow(
-                    kind == "drawing" ? String(localized: "Loading drawing") : String(localized: "Loading diagram"))
+                MobileLoadingRow(String(localized: "Loading diagram"))
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -58,7 +55,7 @@ struct RenderDocumentPage: View {
             }
         }
         .toolbar {
-            ToolbarItem(id: "\(kind).actions", placement: .topBarTrailing) {
+            ToolbarItem(id: "diagram.actions", placement: .topBarTrailing) {
                 Menu {
                     Button(String(localized: "Reload"), lucideIcon: "refresh-cw") { generation += 1 }
                     if work.value != nil {
@@ -84,7 +81,7 @@ struct RenderDocumentPage: View {
                     client: client,
                     events: [
                         .apply(
-                            kind == "drawing" ? .drawingChanged : .diagramChanged,
+                            .diagramChanged,
                             raw: { event in
                                 if event.text("projectId") == projectID && event.text("viewId") == viewID {
                                     generation += 1
@@ -97,8 +94,7 @@ struct RenderDocumentPage: View {
         }
         .task(id: generation) {
             await work.load {
-                try await DocumentSceneLoader.load(
-                    client: client, projectID: projectID, viewID: viewID, kind: kind)
+                try await DocumentSceneLoader.load(client: client, projectID: projectID, viewID: viewID)
             }
         }
         .onDisappear {
@@ -359,18 +355,7 @@ class SceneSurface: UIView {
         }
     }
     private func color(_ value: JSONValue) -> UIColor {
-        let tone: UIColor
-        switch value.text("tone") {
-        case "muted": tone = .secondaryLabel
-        case "accent", "purple": tone = .systemPurple
-        case "red": tone = .systemRed
-        case "orange": tone = .systemOrange
-        case "yellow": tone = .systemYellow
-        case "green": tone = .systemGreen
-        case "blue": tone = .systemBlue
-        case "pink": tone = .systemPink
-        default: tone = .label
-        }
+        let tone = DrawingPalette.color(value.text("tone"))
         switch value.text("palette") {
         case "paper": return tone.withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.22 : 0.12)
         case "edge": return tone.withAlphaComponent(0.45)
@@ -524,7 +509,7 @@ enum SVGPathParser {
         }
         let factor =
             (large == sweep ? -1.0 : 1.0)
-            * sqrt(max(0, (rx * rx * ry * ry - denominator) / max(denominator, .leastNonzeroMagnitude)))
+            * sqrt(max(0, (rx * rx * ry * ry - denominator) / denominator))
         let cxPrime = factor * rx * y / ry
         let cyPrime = -factor * ry * x / rx
         let cx = cosPhi * cxPrime - sinPhi * cyPrime + (a.x + b.x) / 2

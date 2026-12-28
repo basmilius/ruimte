@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { settle } from '@adecore/editor-react/testing';
 import type { DiagnosticsReport } from '@adecore/lsp';
 import { TransportError } from '@/transport-api/transport';
@@ -11,7 +11,13 @@ const origin = { line: 0, character: 0 };
 
 function service(texts: Record<string, string> = { [uri]: 'let a = 1;' }) {
     const transport = new FakeLanguageTransport();
-    const language = new WireLanguageService({ transport, projectId: 'p1', folder, textOf: (candidate) => texts[candidate] });
+    const language = new WireLanguageService({
+        transport,
+        projectId: 'p1',
+        folder,
+        textOf: (candidate) => texts[candidate],
+        applyEdit: async () => ({ applied: true })
+    });
     return { transport, language, texts };
 }
 
@@ -99,6 +105,23 @@ describe('documents', () => {
         expect(transport.documents.get('src/a.ts')?.text).toBe('three');
     });
 
+    test('keeps opening again for as long as the view moves, so the daemon ends with its text', async () => {
+        const { transport, language, texts } = await opened();
+        transport.documents.get('src/a.ts')!.version = 7;
+        const change = language.changeDocument(uri, [{ text: 'let a = 1;' }]);
+
+        for (let i = 0; i < 5; i++) {
+            transport.holdNextReply();
+            await settle();
+            texts[uri] += 'x';
+            transport.release();
+        }
+
+        await change;
+
+        expect(transport.documents.get('src/a.ts')).toEqual({ text: 'let a = 1;xxxxx', version: language.versionOf(uri)!, languageId: 'typescript' });
+    });
+
     test('opens every document again when the link comes back', async () => {
         const { transport } = await opened();
         transport.documents.clear();
@@ -106,6 +129,28 @@ describe('documents', () => {
         transport.setStatus('open');
         await settle();
         expect(transport.documents.get('src/a.ts')).toMatchObject({ text: 'let a = 1;', version: 1 });
+    });
+
+    test('logs why the daemon did not take a document again, but not that the link is down', async () => {
+        const { transport } = await opened();
+        const debug = spyOn(console, 'debug').mockImplementation(() => undefined);
+
+        try {
+            for (const [code, logged] of [
+                ['disconnected', 0],
+                ['project-not-found', 1]
+            ] as const) {
+                transport.answers.set('language.document.open', () => {
+                    throw new TransportError(code, code);
+                });
+                transport.setStatus('closed');
+                transport.setStatus('open');
+                await settle();
+                expect(debug).toHaveBeenCalledTimes(logged);
+            }
+        } finally {
+            debug.mockRestore();
+        }
     });
 
     test('closes on the daemon and forgets the document', async () => {
@@ -440,21 +485,11 @@ describe('commands', () => {
         ]);
         language.dispose();
     });
-
-    test('refuses an edit while no host is attached', async () => {
-        const { transport } = service();
-        transport.answers.set('language.edit.answer', () => ({}));
-        transport.emit('language.edit', { projectId: 'p1', editId: 'edit-1', edit: {} });
-        await settle();
-        expect(transport.callsOf('language.edit.answer')[0].payload).toMatchObject({ applied: false });
-    });
 });
 
 describe('uris', () => {
-    test('turns a stored path into the URI the servers use and back', () => {
+    test('turns the URI of a location into a stored path, and one that is no file into nothing', () => {
         const { language } = service();
-        expect(language.uriOfPath('src/a.ts')).toBe(uri);
-        expect(language.uriOfPath('/elsewhere/x.ts')).toBe('file:///elsewhere/x.ts');
         expect(language.pathOfLocation(uri)).toBe('src/a.ts');
         expect(language.pathOfLocation('https://example.com/a.ts')).toBeNull();
     });

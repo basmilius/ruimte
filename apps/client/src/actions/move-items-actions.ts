@@ -1,6 +1,7 @@
 import { ActionRefusal, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
     contentRect,
+    movedIdsOf,
     withItemsOnView,
     type EdgeKindCounts,
     type ItemsMoveEffects,
@@ -9,12 +10,14 @@ import {
     type ProjectDocument
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
+import { shallow } from 'zustand/shallow';
 import { unknownCanvas } from '@/actions/action-reach';
+import { plural } from '@/actions/words';
 import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/project/project-client';
 import { liveCanvas } from '@/state/canvas';
 import { nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
-import { CROSS_MOVE_REFUSED, canvasIn, weighItemsMove, type CrossMove, type MovedItems } from '@/state/moved-items';
+import { CROSS_MOVE_REFUSED, canvasIn, sameIds, weighItemsMove, type CrossMove, type MovedItems } from '@/state/moved-items';
 
 /* The project client as a move of items needs it: every edit on the file first, then this change alone, whole or not at all. */
 export interface WholeSaving {
@@ -26,7 +29,7 @@ export interface WholeSaving {
 type MoveInput = ActionInput<'canvas.moveToView'>;
 
 /* A move weighed on the views as they stand: where from, where to, what goes and what a person is told first. */
-export interface WeighedMove {
+interface WeighedMove {
     source: ProjectCanvasView;
     targetName: string;
     target: ItemsMoveTarget;
@@ -40,23 +43,15 @@ export interface WeighedMove {
     shared: { source: boolean; target: boolean };
 }
 
-function plural(count: number, one: string, many: string): string {
-    return `${count} ${count === 1 ? one : many}`;
-}
-
 /* What each kind of cut line takes from an agent, since that differs. */
 function edgeConsequences(counts: EdgeKindCounts): string[] {
     return [
-        ...(counts.context > 0
-            ? [`${plural(counts.context, 'context line', 'context lines')} to what stays will be removed: an agent no longer reads the other end.`]
-            : []),
+        ...(counts.context > 0 ? [`${plural(counts.context, 'context line')} to what stays will be removed: an agent no longer reads the other end.`] : []),
         ...(counts.target > 0
-            ? [`${plural(counts.target, 'target line', 'target lines')} to what stays will be removed: an agent no longer operates that page or device.`]
+            ? [`${plural(counts.target, 'target line')} to what stays will be removed: an agent no longer operates that page or device.`]
             : []),
-        ...(counts.origin > 0
-            ? [`${plural(counts.origin, 'origin line', 'origin lines')} to what stays will be removed: only the drawing goes, the tasks run on.`]
-            : []),
-        ...(counts.other > 0 ? [`${plural(counts.other, 'other line', 'other lines')} to what stays will be removed.`] : [])
+        ...(counts.origin > 0 ? [`${plural(counts.origin, 'origin line')} to what stays will be removed: only the drawing goes, the tasks run on.`] : []),
+        ...(counts.other > 0 ? [`${plural(counts.other, 'other line')} to what stays will be removed.`] : [])
     ];
 }
 
@@ -139,16 +134,16 @@ function weighMove(document: StoreApi<DocumentState>, input: MoveInput, newId: s
     });
 
     const at = input.at ?? null;
-    const count = move.nodeIds.length + move.textIds.length + move.lineIds.length;
-    const only = count === 1 && move.nodeIds.length === 1 ? movedNodes[0] : undefined;
-    const what = only !== undefined ? `“${only.title}”` : plural(count, 'item', 'items');
+    const movedIds = movedIdsOf(move);
+    const only = movedIds.length === 1 && move.nodeIds.length === 1 ? movedNodes[0] : undefined;
+    const what = only !== undefined ? `“${only.title}”` : plural(movedIds.length, 'item');
     const where = 'newCanvas' in target ? `a new canvas “${targetName}”` : `“${targetName}”`;
 
     return {
         source,
         targetName,
         target,
-        movedIds: [...move.nodeIds, ...move.textIds, ...move.lineIds],
+        movedIds,
         droppedEdges: effects.cutLines,
         title: `Move ${what} to ${where}?`,
         consequences: consequencesOf(effects),
@@ -172,7 +167,7 @@ function holdsMove(document: ProjectDocument, from: string, to: string, moved: M
     const onTarget = ids(there);
     const onSource = ids(here);
 
-    return [...moved.nodeIds, ...moved.textIds, ...moved.lineIds].every((id) => onTarget.has(id) && !onSource.has(id));
+    return movedIdsOf(moved).every((id) => onTarget.has(id) && !onSource.has(id));
 }
 
 function blockRefusal(block: WholeSaveBlock): ActionRefusal {
@@ -229,10 +224,6 @@ async function saveMove(document: StoreApi<DocumentState>, saving: WholeSaving, 
     if (outcome.status !== 'saved') {
         throw outcomeRefusal(outcome, doing);
     }
-}
-
-function sameList(left: readonly string[], right: readonly string[]): boolean {
-    return left.length === right.length && left.every((entry, i) => entry === right[i]);
 }
 
 /* The moves between canvases as the undo and redo keys reach them, and what every action that makes one runs. */
@@ -448,7 +439,7 @@ export function itemsMover(document: StoreApi<DocumentState>, steps: CrossMoveSt
         await steps.ready();
         const weighed = weighMove(document, input, newId);
 
-        if (!sameList(told, weighed.consequences)) {
+        if (!shallow(told, weighed.consequences)) {
             throw new ActionRefusal('consequences-changed', 'The project changed while you decided, so what this move changes is different now.');
         }
 
@@ -488,7 +479,7 @@ async function undoMove(
         throw new ActionRefusal('stale-undo', `${back.reason} The move stays as it is.`);
     }
 
-    const ids = [...moved.nodeIds, ...moved.textIds, ...moved.lineIds];
+    const ids = movedIdsOf(moved);
 
     const outcome = await saving.saveWhole({
         landed: (file) => holdsMove(file, moved.targetViewId, moved.sourceViewId, moved),
@@ -503,12 +494,6 @@ async function undoMove(
     if (outcome.status !== 'saved') {
         throw outcomeRefusal(outcome, 'the undo');
     }
-}
-
-function sameIds(left: readonly string[], right: readonly string[]): boolean {
-    const held = new Set(right);
-
-    return left.length === right.length && left.every((id) => held.has(id));
 }
 
 /*
@@ -534,7 +519,7 @@ async function redoMove(document: StoreApi<DocumentState>, saving: WholeSaving, 
     }
 
     const target: ItemsMoveTarget = stands ? { viewId: moved.targetViewId } : { newCanvas: { id: moved.targetViewId, name: targetName } };
-    const ids = [...moved.nodeIds, ...moved.textIds, ...moved.lineIds];
+    const ids = movedIdsOf(moved);
     const weighed = withItemsOnView(views, moved.sourceViewId, ids, target, moved.offset);
 
     if (weighed === null) {
@@ -543,7 +528,7 @@ async function redoMove(document: StoreApi<DocumentState>, saving: WholeSaving, 
 
     const cut = (edges: readonly { id: string }[]): string[] => edges.map((edge) => edge.id);
 
-    if (!sameIds([...weighed.nodeIds, ...weighed.textIds, ...weighed.lineIds], ids) || !sameIds(cut(weighed.droppedEdges), cut(moved.droppedEdges))) {
+    if (!sameIds(movedIdsOf(weighed), ids) || !sameIds(cut(weighed.droppedEdges), cut(moved.droppedEdges))) {
         throw stale('What the move takes along or cuts changed since.');
     }
 

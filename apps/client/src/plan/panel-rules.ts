@@ -8,7 +8,7 @@ export interface PlanPanelState {
     open: boolean;
 }
 
-export interface PlanClock {
+interface PlanClock {
     setTimeout(run: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
 }
@@ -71,8 +71,12 @@ export class PlanPanelRules {
         this.io.set({ anchor: null, open: false });
     }
 
+    dispose(): void {
+        this.cancel();
+    }
+
     /* Puts open back in line with the anchor and the chats in sight; also after the anchor was restored from a file. */
-    settle(): void {
+    private settle(): void {
         const { anchor, open } = this.io.get();
         if (anchor === null || anchor.dismissed) {
             this.cancel();
@@ -102,10 +106,6 @@ export class PlanPanelRules {
                 this.io.set({ anchor: current.anchor, open: false });
             }
         }, PLAN_CLOSE_DELAY_MS);
-    }
-
-    dispose(): void {
-        this.cancel();
     }
 
     private anchorOn(chatId: string, planId: string): void {

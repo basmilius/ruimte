@@ -69,7 +69,8 @@ public struct MachineMediaInfo: Sendable, Equatable {
         let info = try pin(current)
         onInfo(info)
         guard offset <= info.size else {
-            throw MachineClientError.invalid(String(localized: "The player asked past the end of the file.", bundle: .module))
+            throw MachineClientError.invalid(
+                String(localized: "The player asked past the end of the file.", bundle: .module))
         }
         let last = offset + min(info.size - offset, wanted) - 1
         guard offset <= last else { return }
@@ -79,7 +80,9 @@ public struct MachineMediaInfo: Sendable, Equatable {
         while true {
             let base = index * chunkBytes
             let end = min(current.data.count, last + 1 - base)
-            guard position - base < end else { throw MachineClientError.invalid(String(localized: "The machine sent an empty piece.", bundle: .module)) }
+            guard position - base < end else {
+                throw MachineClientError.invalid(String(localized: "The machine sent an empty piece.", bundle: .module))
+            }
             let start = current.data.startIndex
             deliver(Data(current.data[(start + position - base)..<(start + end)]))
             position = base + end
@@ -92,7 +95,8 @@ public struct MachineMediaInfo: Sendable, Equatable {
             try Task.checkCancellation()
             current = try await value(of: index)
             guard current.version == info.version, current.size == info.size else {
-                throw MachineClientError.invalid(String(localized: "The file changed while it played.", bundle: .module))
+                throw MachineClientError.invalid(
+                    String(localized: "The file changed while it played.", bundle: .module))
             }
         }
     }
@@ -176,7 +180,10 @@ public struct MachineMediaInfo: Sendable, Equatable {
             return BytesPiece(mime: info.mime, size: info.size, version: info.version, offset: offset, data: data)
         }
         guard !cancelled else { throw CancellationError() }
-        guard let task = fetch(index) else { throw MachineClientError.invalid(String(localized: "Part of the file went missing. Try again.", bundle: .module)) }
+        guard let task = fetch(index) else {
+            throw MachineClientError.invalid(
+                String(localized: "Part of the file went missing. Try again.", bundle: .module))
+        }
         return try await task.value
     }
 
@@ -192,8 +199,10 @@ public struct MachineMediaInfo: Sendable, Equatable {
                         "resource": .object(["kind": .string("file"), "path": .string(path)]),
                         "offset": .number(Double(offset)), "length": .number(Double(length)),
                     ]))
-                guard piece.offset == offset, piece.data.count <= chunkBytes else {
-                    throw MachineClientError.invalid(String(localized: "The machine sent an invalid piece of the file.", bundle: .module))
+                // A file cut short between the machine's look at its size and its read comes back with fewer bytes.
+                guard piece.offset == offset, piece.data.count == min(length, piece.size - offset) else {
+                    throw MachineClientError.invalid(
+                        String(localized: "The machine sent an invalid piece of the file.", bundle: .module))
                 }
                 return piece
             } catch {
@@ -294,7 +303,8 @@ final class MediaSpool {
     }
 
     nonisolated public func resourceLoader(
-        _ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
+        _ resourceLoader: AVAssetResourceLoader,
+        shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
     ) -> Bool {
         let request = LoadingRequest(value: loadingRequest)
         Task { @MainActor in self.start(request) }

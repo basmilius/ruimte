@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { everyMs, MAX_SENDS_PER_HOUR, SendLimit } from './policy.ts';
+import { everyMs, SendLimit } from './policy.ts';
 
 describe('SendLimit', () => {
     test('lets a chat be sent to again once the oldest send is an hour old, and counts each chat apart', () => {
         let now = 0;
         const limit = new SendLimit(() => now);
 
-        for (let send = 0; send < MAX_SENDS_PER_HOUR; send++) {
+        for (let send = 0; send < 20; send++) {
             expect(limit.take('acme.builds', 'chat-1')).toBeNull();
             now += 1000;
         }

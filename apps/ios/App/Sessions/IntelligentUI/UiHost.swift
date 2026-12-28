@@ -4,8 +4,8 @@ import RuimteIntelligentUI
 import RuimtePulsar
 import SwiftUI
 
-/// What the screen around a block lends it. Left out, a link stays a chip that opens nothing, a source opens in an
-/// in-app browser and every block reads as disconnected, so its choices stay closed and nothing is read live.
+/// What the screen around a block lends it. Left out, a link stays a chip that opens nothing and every block reads as
+/// disconnected, so its choices stay closed and nothing is read live.
 struct UiHost {
     /// The project a link must lie in before it opens; `UiLinkDestination.parse` checks it against the daemon's reading.
     var projectID: String?
@@ -14,8 +14,6 @@ struct UiHost {
     var readsDiffs = false
     /// Opens a file, diff, commit or node the daemon resolved again at the tap.
     var open: (@MainActor (UiLinkDestination) -> Void)?
-    /// Opens a Source or a link in prose, always HTTP(S) and always after a tap.
-    var openURL: (@MainActor (URL) -> Void)?
 }
 
 extension EnvironmentValues {
@@ -23,13 +21,12 @@ extension EnvironmentValues {
 }
 
 /// Keeps the model of a block alive while its row scrolls out and back, so local input, a pending choice and its
-/// live readings survive cell reuse. The least recently used of `limit` goes first, as the desktop keeps 64.
+/// live readings survive cell reuse. It keeps the 64 used last, as the desktop does.
 @MainActor final class UiBlockModelCache {
     private let make: @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel
-    private var models: UiRecentlyUsed<UiBlockModel>
+    private var models = UiRecentlyUsed<UiBlockModel>(limit: 64)
 
-    init(limit: Int = 64, make: @escaping @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel) {
-        models = UiRecentlyUsed(limit: limit)
+    init(make: @escaping @MainActor (_ itemID: String, _ block: JSONValue) -> UiBlockModel) {
         self.make = make
     }
 
@@ -99,7 +96,8 @@ struct UiRecentlyUsed<Value> {
     var live: Bool {
         streaming
             || UiLiveStatus.of(
-                block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading
+                block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
+                lastReadAt: model.lastReadAt
             )
             .map { $0.state != .refused } == true
     }

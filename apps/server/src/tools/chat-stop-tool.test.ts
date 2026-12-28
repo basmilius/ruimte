@@ -1,22 +1,8 @@
 import { expect, test } from 'bun:test';
-import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
-import type { AgentHost } from '../agent-calls/host.ts';
-import { catalog } from '../mcp/catalog-test-helpers.ts';
-import { visibleExternalTools } from '../mcp/external-catalog.ts';
-import { callExternalTool } from '../mcp/external-route.ts';
+import { callTool } from '../mcp/catalog-test-helpers.ts';
 import { chatStopTool } from './chat-stop-tool.ts';
-
-const host = {
-    reach: {
-        enabled: () => false,
-        open: async () => [
-            { projectId: 'p1', name: 'repo', folder: '/nowhere/repo' },
-            { projectId: 'p2', name: 'other', folder: '/nowhere/other' }
-        ],
-        recent: async () => []
-    }
-} as unknown as AgentHost;
+import { TWO_PROJECTS_HOST as host } from './tool-test-helpers.ts';
 
 const reader: ExternalCaller = {
     kind: 'external',
@@ -36,14 +22,8 @@ async function stop(input: Record<string, unknown>, running: ReadonlySet<string>
             stop: (chatId) => stopped.push(chatId)
         })
     ];
-    const result = await callExternalTool(visibleExternalTools(reader, host, catalog(), extraTools), reader, 'chat_stop', input, {
-        host,
-        actions: serverActions,
-        tools: catalog(),
-        extraTools
-    });
 
-    return { text: result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n'), refused: result.isError === true, stopped };
+    return { ...(await callTool(reader, host, 'chat_stop', input, extraTools)), stopped };
 }
 
 test('a credential of any tier stops the turn of a chat in a project it reaches', async () => {

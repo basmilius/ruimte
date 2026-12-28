@@ -1,5 +1,5 @@
-import { ActionRefusal, type ActionHandlers } from '@ruimte/actions';
-import { refusing, type Requester } from '@/actions/refusal';
+import type { ActionHandlers } from '@ruimte/actions';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { windowWorkspace } from '@/workspace/window';
 
 /* What the database actions reach outside the document; a test hands in a fake. */
@@ -15,10 +15,7 @@ export function databaseActions(overrides: Partial<DatabaseMachine> = {}): Actio
     const machine: DatabaseMachine = { ...LIVE_MACHINE, ...overrides };
     return {
         'database.request': async ({ request }) => {
-            const transport = machine.transport();
-            if (transport === null) {
-                throw new ActionRefusal('offline', 'The machine of this project is not connected.');
-            }
+            const transport = connectedTo(machine.transport());
             return { output: { response: await refusing(transport.request('database.request', request)) } };
         }
     };

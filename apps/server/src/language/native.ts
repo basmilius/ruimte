@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { fileExists } from '@adecore/utils/fs';
 import type { LanguageServerKind } from '@ruimte/contracts';
-import { extractEntries, isSingleFileFormat, readArchive, readSingleFile, type ArchiveFormat, type SingleFileFormat } from '../disk/archive.ts';
+import { extractArchive, extractSingleFile, isSingleFileFormat, type ArchiveFormat, type SingleFileFormat } from '../disk/archive.ts';
 import type { FileDownload } from '../disk/download.ts';
 import { sha256 } from '../disk/hash.ts';
 import luaRelease from './lua-native-release.json' with { type: 'json' };
@@ -16,10 +17,8 @@ import { cargoBin } from './toolchain.ts';
 /* A kind whose server is a program of its own, downloaded or built once, and not an npm package. */
 export type NativeKind = 'php-native' | 'sql-native' | 'markdown' | 'toml' | 'lua';
 
-const NATIVE_KINDS: readonly NativeKind[] = ['php-native', 'sql-native', 'markdown', 'toml', 'lua'];
-
 export function isNativeKind(kind: LanguageServerKind): kind is NativeKind {
-    return (NATIVE_KINDS as readonly string[]).includes(kind);
+    return Object.hasOwn(NATIVE_SPECS, kind);
 }
 
 type ReleaseFormat = ArchiveFormat | SingleFileFormat;
@@ -72,11 +71,11 @@ export function pinnedRelease(descriptor: ReleaseDescriptor): NativeRelease | un
     };
 }
 
-export const NATIVE_RELEASES: Partial<Record<NativeKind, NativeRelease>> = Object.fromEntries(
+const NATIVE_RELEASES: Partial<Record<NativeKind, NativeRelease>> = Object.fromEntries(
     (
         [
             ['php-native', pinnedRelease(phpRelease)],
-            ['sql-native', pinnedRelease(sqlRelease as ReleaseDescriptor)],
+            ['sql-native', pinnedRelease(sqlRelease)],
             ['markdown', pinnedRelease(markdownRelease)],
             ['toml', pinnedRelease(tomlRelease)],
             ['lua', pinnedRelease(luaRelease)]
@@ -120,7 +119,7 @@ function workspaceVersion(folder: string): string | undefined {
 }
 
 /* The PHP server's version and the stubs it pins, read from its own sources, or null when the folder is not that checkout. */
-export function readNativeCheckout(folder: string): NativeCheckout | null {
+function readNativeCheckout(folder: string): NativeCheckout | null {
     try {
         const version = workspaceVersion(folder);
         if (version === undefined) {
@@ -134,7 +133,7 @@ export function readNativeCheckout(folder: string): NativeCheckout | null {
 }
 
 /* The SQL server's version, read from its own sources, or null when the folder is not that checkout: its `native-source.json` names the program. */
-export function readSqlCheckout(folder: string): NativeCheckout | null {
+function readSqlCheckout(folder: string): NativeCheckout | null {
     try {
         const version = workspaceVersion(folder);
         if (version === undefined) {
@@ -312,16 +311,11 @@ export function nativeStubsOf(installDirectory: string, commit: string): string 
 }
 
 export function stubsComplete(directory: string): Promise<boolean> {
-    return access(join(directory, '.complete')).then(
-        () => true,
-        () => false
-    );
+    return fileExists(join(directory, '.complete'));
 }
 
-export type Download = FileDownload;
-
 /* Downloads the archive into a temporary folder, hands its path to `handle` and removes the folder after, whatever `handle` does. */
-async function withDownload<T>(url: string, name: string, get: Download, handle: (file: string) => Promise<T>): Promise<T> {
+async function withDownload<T>(url: string, name: string, get: FileDownload, handle: (file: string) => Promise<T>): Promise<T> {
     const folder = await mkdtemp(join(tmpdir(), 'ruimte-download-'));
     try {
         const file = join(folder, name);
@@ -333,7 +327,7 @@ async function withDownload<T>(url: string, name: string, get: Download, handle:
 }
 
 /* Downloads a release build, checks it against its pinned checksum before reading a byte of it, and unpacks it into `<directory>/bin`. */
-export async function installRelease(asset: NativeAsset, directory: string, get: Download, log: (line: string) => void): Promise<void> {
+export async function installRelease(asset: NativeAsset, directory: string, get: FileDownload, log: (line: string) => void): Promise<void> {
     await withDownload(asset.url, `release.${asset.format}`, get, async (file) => {
         log(`Downloaded ${asset.url}`);
         const actual = sha256(await readFile(file));
@@ -341,11 +335,13 @@ export async function installRelease(asset: NativeAsset, directory: string, get:
             throw new Error('The download is damaged. Try again.');
         }
         log('Checksum matches');
-        const bytes = await readFile(file);
-        const entries = isSingleFileFormat(asset.format) ? readSingleFile(bytes, asset.format, asset.executable) : readArchive(bytes, asset.format);
         const target = join(directory, 'bin');
         await rm(target, { recursive: true, force: true });
-        const written = await extractEntries(entries, target);
+        if (isSingleFileFormat(asset.format)) {
+            await extractSingleFile(file, asset.format, join(target, asset.executable));
+            return;
+        }
+        const written = await extractArchive(file, asset.format, target);
         if (!written.includes(asset.executable)) {
             throw new Error(`The release holds no ${asset.executable}`);
         }
@@ -357,7 +353,7 @@ export async function installRelease(asset: NativeAsset, directory: string, get:
  * a pinned commit, which names their bytes the way a checksum would. The folder counts only once it
  * is whole, with the same marker the server itself writes, so an interrupted download starts over.
  */
-export async function fetchStubs(directory: string, commit: string, get: Download, log: (line: string) => void): Promise<void> {
+export async function fetchStubs(directory: string, commit: string, get: FileDownload, log: (line: string) => void): Promise<void> {
     const target = nativeStubsOf(directory, commit);
     if (await stubsComplete(target)) {
         return;
@@ -367,8 +363,7 @@ export async function fetchStubs(directory: string, commit: string, get: Downloa
     await mkdir(partial, { recursive: true });
     await withDownload(`${STUBS_ARCHIVE}${commit}`, 'stubs.tar.gz', get, async (file) => {
         log(`Downloaded the standard library stubs of ${commit.slice(0, 7)}`);
-        const entries = readArchive(await readFile(file), 'tar.gz');
-        const written = await extractEntries(entries, partial, { strip: 1, keep: (path) => path.endsWith('.php') || path === 'LICENSE' });
+        const written = await extractArchive(file, 'tar.gz', partial, { strip: 1, keep: (path) => path.endsWith('.php') || path === 'LICENSE' });
         if (written.length === 0) {
             throw new Error('The stubs archive holds no PHP files');
         }

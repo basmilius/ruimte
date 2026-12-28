@@ -17,6 +17,9 @@ interface ChatPromptHost {
     send(chatId: string, text: string, delivery: ChatDelivery | undefined): Promise<{ queued: boolean; turnId: string }>;
     /* The daemon's own `chat.clear`, stopping a turn in the way: whoever calls it asked the person first. */
     clear(chatId: string): Promise<void>;
+    /* Both throw once nothing waits under the id, so an answer that came too late is told as one. */
+    answer(chatId: string, requestId: string, answers: Record<string, string>): void;
+    approve(chatId: string, requestId: string, decision: 'allow' | 'deny', message: string | undefined): void;
 }
 
 /* The agent a terminal runs as its hooks last told it; null for a plain shell, undefined for no session of that id. */
@@ -30,7 +33,7 @@ declare module '../agent-calls/host.ts' {
         chatThreads?: ChatThreadHost;
         /* What a terminal agent does, which Voice reads where a window would read its status. */
         terminals?: TerminalAgentHost;
-        /* Prompting or clearing a chat, which only Voice does through an action; an agent sends through `notify`. */
+        /* Prompting, clearing or answering a chat, which only Voice does through an action; an agent sends through `notify`. */
         chatPrompts?: ChatPromptHost;
     }
 }
@@ -46,7 +49,9 @@ function chatAccess(chats: ChatCore, sessions: SessionManager): Pick<AgentHost, 
         chatPrompts: {
             running: (chatId) => chats.get(chatId) !== undefined,
             send: (chatId, text, delivery) => chats.send(chatId, text, delivery === undefined ? {} : { delivery }),
-            clear: (chatId) => chats.clear(chatId, true)
+            clear: (chatId) => chats.clear(chatId, true),
+            answer: (chatId, requestId, answers) => chats.answer(chatId, requestId, answers),
+            approve: (chatId, requestId, decision, message) => chats.approve(chatId, requestId, decision, message)
         },
         terminals: {
             agentOf: (sessionId) => {

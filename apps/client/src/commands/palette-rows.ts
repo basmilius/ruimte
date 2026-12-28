@@ -1,5 +1,5 @@
 import i18next from 'i18next';
-import { behaviorOf, type Command, type PaletteOptions } from '@/commands/behavior';
+import { behaviorOf, runBehavior, type Command, type PaletteOptions } from '@/commands/behavior';
 import { CommandMoment } from '@/commands/moment';
 import { PALETTE_ORDER, type PaletteSlot } from '@/commands/palette-order';
 import { commandIds, commandKey, commandSpec, isCommandId } from '@/commands/registry';
@@ -42,13 +42,8 @@ function tableRow(id: string, moment: CommandMoment): Command | null {
     if (offer === false) {
         return null;
     }
-    const run = behavior.afterClose
-        ? () => {
-              requestAnimationFrame(() => behavior.run());
-          }
-        : () => behavior.run();
 
-    return rowOf(id, run, offer === true ? {} : offer);
+    return rowOf(id, () => runBehavior(id), offer === true ? {} : offer);
 }
 
 /* Every row the palette offers besides the jumps, each only while it can act, in the order of `PALETTE_ORDER`. */

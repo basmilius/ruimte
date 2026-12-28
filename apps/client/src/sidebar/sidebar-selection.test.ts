@@ -1,31 +1,11 @@
 import { expect, test } from 'bun:test';
 import type { ProjectSummary } from '@ruimte/contracts';
-import type { Endpoint } from '@/state/endpoints';
+import { endpoint } from '../../testing/fake-link';
+import { projectSummary } from '../../testing/project-fixtures';
 import { sidebarSelection } from './sidebar-selection';
 
-function endpoint(id: string): Endpoint {
-    return {
-        id,
-        label: id,
-        httpBaseUrl: '',
-        wsBaseUrl: '',
-        daemonId: id,
-        daemonPublicKey: null,
-        reachability: 'lan'
-    };
-}
 function summary(projectId: string, available = true, closedAt: number | null = null): ProjectSummary {
-    return {
-        projectId,
-        name: projectId,
-        available,
-        closedAt,
-        lastOpenedAt: 0,
-        folder: '/repo',
-        color: '#123456',
-        nameSource: 'chosen',
-        icon: { kind: 'initial', value: 'P' }
-    };
+    return { ...projectSummary(projectId, projectId, '/repo'), available, closedAt };
 }
 
 test('open projects of every known machine take part, and closed, unavailable or unknown-machine ones do not', () => {

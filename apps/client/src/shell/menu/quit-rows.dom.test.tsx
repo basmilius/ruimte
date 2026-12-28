@@ -45,7 +45,7 @@ function installShell(options: { support?: BackgroundServiceState['support']; se
 async function openFile(): Promise<void> {
     const page = mount();
 
-    await page.render(<StationMenu variant="symbol" />);
+    await page.render(<StationMenu />);
     await clickOn(page.host.querySelector('button[aria-label="Menu"]'));
     await openSubmenu('File');
 }

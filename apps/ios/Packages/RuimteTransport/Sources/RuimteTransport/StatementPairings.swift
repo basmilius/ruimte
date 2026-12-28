@@ -22,7 +22,7 @@ public struct PairingIdentity: Hashable, Sendable {
 @MainActor public struct UserDefaultsPairingStore: StatementPairingStore {
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults) {
         self.defaults = defaults
     }
 
@@ -54,8 +54,8 @@ public struct PairingIdentity: Hashable, Sendable {
     private let store: any StatementPairingStore
     private var generations: [String: Int] = [:]
 
-    public init(store: any StatementPairingStore? = nil) {
-        self.store = store ?? UserDefaultsPairingStore()
+    public init(store: any StatementPairingStore) {
+        self.store = store
     }
 
     public func forget(machineID: String) {

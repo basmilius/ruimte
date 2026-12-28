@@ -13,9 +13,9 @@ export interface VisitClock {
 }
 
 /* A canvas that can take a visitor. It answers whether it showed one, so a canvas that is busy or out of sight passes. */
-export type VisitHost = () => boolean;
+type VisitHost = () => boolean;
 
-export function visitDelay(random: () => number): number {
+function visitDelay(random: () => number): number {
     return Math.round(VISIT_GAP_MS.min + random() * (VISIT_GAP_MS.max - VISIT_GAP_MS.min));
 }
 
@@ -60,10 +60,6 @@ export function createVisitor(clock: VisitClock) {
                     timer = null;
                 }
             };
-        },
-        /* Whether a visit is on the clock, for a test. */
-        scheduled(): boolean {
-            return timer !== null;
         }
     };
 }

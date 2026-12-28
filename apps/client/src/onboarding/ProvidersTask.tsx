@@ -1,33 +1,33 @@
 import { accountStatusLine, ACCOUNT_TONE_CLASSES, CliMark } from '@adecore/agents-react/providers';
 import { useProviderAccountsStore, useProviders } from '@adecore/agents-react/state';
-import { Button, Icon, Pill } from '@adecore/ui';
+import { Button, FormError, Icon, messageOf, Pill } from '@adecore/ui';
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
-import { LogIn, RefreshCw, Sparkles } from 'lucide-react';
+import type { AgentKind, ProviderInfo } from '@ruimte/contracts';
+import { Download, LogIn, RefreshCw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { loginDialog } from '@/chat/dialog-state';
+import { InstallCliDialog } from '@/onboarding/InstallCliDialog';
 import { RowTile, TaskNote, TaskPane } from '@/onboarding/TaskPane';
-import { joinNames, type CliRow } from '@/onboarding/tasks';
+import type { CliRow } from '@/onboarding/tasks';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { transportFor } from '@/transport';
+import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { setMachineProviders } from '@/transport/machine-providers';
+import { detectedProviders } from '@/transport/provider-detection';
 
 interface ProvidersTaskProps {
     machine: string;
     rows: readonly CliRow[];
-    missing: readonly string[];
+    missing: readonly ProviderInfo[];
     done: boolean;
     next: { label: string; go(): void };
 }
 
 async function checkAgain(): Promise<void> {
-    const link = transportFor(LOCAL_ENDPOINT_ID);
-    if (!link) {
-        return;
-    }
+    const link = machineTransport(LOCAL_ENDPOINT_ID);
     const [{ providers }, accounts] = await Promise.all([
-        link.request('provider.list', {}),
+        detectedProviders(link),
         // The accounts are secondary: a refresh that fails keeps the providers.
         orNull('accounts.refresh', link.request('accounts.refresh', {}))
     ]);
@@ -41,13 +41,16 @@ export function ProvidersTask({ machine, rows, missing, done, next }: ProvidersT
     const { t } = useTranslation('onboarding');
     const loaded = useProviders((s) => s.loaded);
     const [checking, setChecking] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [installing, setInstalling] = useState<AgentKind | null>(null);
 
     const recheck = async (): Promise<void> => {
         setChecking(true);
+        setFailure(null);
         try {
             await checkAgain();
-        } catch {
-            // What the list said stays on screen; the next press asks again.
+        } catch (e) {
+            setFailure(messageOf(e));
         } finally {
             setChecking(false);
         }
@@ -79,20 +82,31 @@ export function ProvidersTask({ machine, rows, missing, done, next }: ProvidersT
                 {rows.map((row) => (
                     <CliLoginRow key={row.provider.kind} row={row} />
                 ))}
-                {missing.length > 0 && (
+                {missing.map((provider) => (
                     <SettingsRow
+                        key={provider.kind}
                         muted
                         leading={
                             <RowTile>
-                                <Icon icon={Sparkles} size={16} className="text-text-faint" />
+                                <CliMark kind={provider.kind} size={16} />
                             </RowTile>
                         }
-                        label={joinNames(missing)}
-                        description={<span className="text-text-faint">{t('providers.missing', { count: missing.length })}</span>}
-                        control={<Pill shape="tag">{t('agent-providers:list.missing')}</Pill>}
+                        label={provider.name}
+                        description={t('agent-providers:list.missing')}
+                        control={
+                            <Button
+                                variant="secondary"
+                                aria-label={t('providers.installNamed', { name: provider.name })}
+                                onClick={() => setInstalling(provider.kind)}
+                            >
+                                <Icon icon={Download} size={14} /> {t('providers.install')}
+                            </Button>
+                        }
                     />
-                )}
+                ))}
             </SettingsSection>
+            {failure !== null && <FormError>{failure}</FormError>}
+            <InstallCliDialog kind={installing} checking={checking} failure={failure} onCheck={() => void recheck()} onClose={() => setInstalling(null)} />
         </TaskPane>
     );
 }

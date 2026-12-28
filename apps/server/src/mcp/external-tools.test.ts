@@ -1,15 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_EXTERNAL_CEILING, type ExternalGrant, type ExternalTier, type ProjectDesignView, type RuntimeMode } from '@ruimte/contracts';
-import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ContextRefusal } from '../context/context-store.ts';
 import type { StartAgentEntry } from '../outbox/outbox.ts';
 import { agentChatOpening, startAgentWork } from '../outbox/start-agent.ts';
-import { agentHostFixture, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
-import { catalog } from './catalog-test-helpers.ts';
+import { agentHostFixture, madeId, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
+import { callTool, catalog } from './catalog-test-helpers.ts';
 import { visibleExternalTools } from './external-catalog.ts';
-import { callExternalTool } from './external-route.ts';
 import { APPROVAL_TOOLS, TIER_TOOLS } from './external-tiers.ts';
 
 let fx: CanvasFixture;
@@ -61,16 +59,8 @@ function machine(): AgentHost {
     };
 }
 
-async function call(who: ExternalCaller, name: string, input: Record<string, unknown>): Promise<{ refused: boolean; text: string }> {
-    const through = machine();
-    const result = await callExternalTool(visibleExternalTools(who, through, catalog()), who, name, input, {
-        host: through,
-        actions: serverActions,
-        tools: catalog()
-    });
-    const text = result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
-
-    return { refused: result.isError === true, text };
+function call(who: ExternalCaller, name: string, input: Record<string, unknown>): Promise<{ refused: boolean; text: string }> {
+    return callTool(who, machine(), name, input);
 }
 
 describe('the tiers', () => {
@@ -113,6 +103,26 @@ describe('the tiers', () => {
 
         expect(refused).toBe(true);
         expect(text).toContain('refused unknown-tool');
+    });
+
+    test('the external route refuses browser tools even for an approved live page', async () => {
+        const id = await madeId(fx.invoke('node_new', { kind: 'browser' }));
+        fx.knobs.approvedBrowser = id;
+        const who = caller('machine', { approvals: true });
+
+        for (const [name, input] of [
+            ['browser_list', {}],
+            ['browser_connect', { id }],
+            ['browser_state', { id }],
+            ['browser_go', { id, url: 'https://example.com' }],
+            ['browser_history', { id, action: 'reload' }],
+            ['browser_shot', { id }]
+        ] as const) {
+            const { refused, text } = await call(who, name, { project: projectId, ...input });
+            expect(refused).toBe(true);
+            expect(text).toContain('refused unknown-tool');
+        }
+        expect(fx.driven).toEqual([]);
     });
 
     test('hides computer use while it is off', () => {
@@ -180,6 +190,15 @@ describe('a client elsewhere reads', () => {
         expect(terminal).toEqual({ refused: false, text: 'the body of the note' });
     });
 
+    test('gets no search of the chats, whatever the switch of the agents says', async () => {
+        const opened = machine();
+        const host = { ...opened, reach: { ...opened.reach!, enabled: () => true } };
+        const { refused, text } = await callTool(caller('machine'), host, 'context_list', { find: 'maps' });
+
+        expect(refused).toBe(true);
+        expect(text).toContain('refused unknown-tool');
+    });
+
     test('still names the canvas for any other node', async () => {
         const { refused, text } = await call(caller('read'), 'context_read', { project: projectId, id: 'note-1' });
 
@@ -229,15 +248,6 @@ describe('agents a client elsewhere starts', () => {
         expect(refused).toBe(false);
         expect(fx.started.at(-1)).toMatchObject({ openedBy: who.id, node: 'chat', runtimeMode: 'supervised' });
         expect(fx.lineage.depthOf(who.id)).toBe(0);
-    });
-
-    test('refuses a mode above the ceiling on the credential, and carries the ceiling on what it starts', async () => {
-        const who = caller('work', { ceiling: 'supervised' });
-        const wider = await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go', mode: 'full-access' });
-        const within = await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go' });
-
-        expect(wider.text).toContain('refused mode-above-parent');
-        expect(fx.lineage.ceilingOf(within.text.split('\t')[0]!)).toBe('supervised');
     });
 });
 
@@ -334,6 +344,7 @@ describe('the ceiling of a credential on what it starts', () => {
 
         expect(chatOpeningOf(0, 'full-access')?.runtimeMode).toBe('supervised');
         expect(chatOpeningOf(0, 'auto')?.runtimeMode).toBe('supervised');
+        expect(fx.lineage.ceilingOf(fx.started[0]!.nodeId)).toBe('supervised');
     });
 
     test('a narrower mode under a full-access credential starts narrow with the ceiling still full-access', async () => {

@@ -37,6 +37,24 @@ export function useTimeline(durations: readonly number[]): number {
     return still ? last : step;
 }
 
+/** A counter from `start` that goes up by one every `ms`, only while the scene plays and `running` holds. */
+export function useTicks(start: number, ms: number, running = true): number {
+    const { playing } = usePlayback();
+    const [ticks, setTicks] = useState(start);
+
+    useEffect(() => {
+        if (!playing || !running) {
+            return;
+        }
+
+        const timer = window.setInterval(() => setTicks((current) => current + 1), ms);
+
+        return () => window.clearInterval(timer);
+    }, [playing, running, ms]);
+
+    return ticks;
+}
+
 export interface FilmPosition {
     readonly chapter: number;
     readonly step: number;

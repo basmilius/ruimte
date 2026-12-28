@@ -1,4 +1,4 @@
-import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
+import { ChatItemSchema, EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 
 /* What a person's Ruimte promises an extension. It moves only when an extension built for the old one stops working. */
@@ -33,46 +33,67 @@ export const ExtensionManifestSchema = z.object({
 export type ExtensionManifest = z.infer<typeof ExtensionManifestSchema>;
 
 /* The picture of a theme, a file in its pack. */
-export const EXTENSION_THEME_THUMBNAIL = /^[^/.][^:]*\.(png|jpe?g|webp|svg)$/i;
+const EXTENSION_THEME_THUMBNAIL = /^[^/.][^:]*\.(png|jpe?g|webp|svg)$/i;
 export const MAX_THEME_THUMBNAIL_BYTES = 256 * 1024;
 
-// A URL parser drops tabs and line breaks anywhere and reads `https:host` as `https://host`.
+// A URL parser drops control characters ahead of an address, and tabs and line breaks anywhere in it.
+function asParsed(target: string): string {
+    // oxlint-disable-next-line no-control-regex -- a control character is what this drops.
+    return target.replaceAll(/[\t\n\r]/g, '').replace(/^[\0-\x20]+/, '');
+}
+
+// A URL parser reads `https:host` as `https://host`.
 function remote(target: string): boolean {
-    return /^\s*(\/\/|[a-z][a-z0-9+.-]*:\/\/|(https?|wss?|ftp):)/i.test(target.replaceAll(/[\t\n\r]/g, ''));
+    return /^\s*(\/\/|[a-z][a-z0-9+.-]*:\/\/|(https?|wss?|ftp):)/i.test(asParsed(target));
 }
 
 function outsideThePack(target: string): boolean {
-    const url = target.replaceAll(/[\t\n\r]/g, '');
+    const url = asParsed(target);
 
     return /^\s*([a-z][a-z0-9+.-]*:|\/|\.\.)/i.test(url) || url.includes('/../');
 }
 
 /*
+ * The comments, strings and addresses of a stylesheet, in the order a browser reads them, so a `/*` in a string
+ * opens no comment and a quote in a comment opens no string. In order: how a comment ends, then for a string the
+ * `url(` ahead of it, its text and its closing quote, once for each kind of quote, then a bare address and its `)`.
+ */
+const CSS_TOKEN = /\/\*[\s\S]*?(\*\/|$)|(url\([ \t\n\r\f]*)?(?:"([^"\n\r\f]*)("?)|'([^'\n\r\f]*)('?))|url\(([^)]*)(\)?)/gi;
+
+/*
  * A theme's stylesheet and token values read only from its own pack, so a theme never phones home. A
  * quoted string may name no other host, since `image-set()` and `src()` load one, and an escape is
- * refused whole, since `\75rl(` is `url(` to the browser.
+ * refused whole, since `\75rl(` is `url(` to the browser. A comment, string or `url(` left open is refused
+ * as well: a browser closes it at the end of the file and loads what it names.
  */
 export function extensionThemeCssProblem(css: string): string | null {
     if (css.includes('\\')) {
         return 'escapes are not allowed';
     }
 
-    const text = css.replaceAll(/\/\*[\s\S]*?\*\//g, ' ');
-
-    if (/@import/i.test(text)) {
+    if (/@import/i.test(css.replaceAll(CSS_TOKEN, (token) => (token.startsWith('/*') ? ' ' : token)))) {
         return '@import is not allowed';
     }
 
-    for (const match of text.matchAll(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi)) {
-        const target = match[2] ?? '';
+    for (const [token, commentEnd, urlOpening, double, doubleEnd, single, singleEnd, bare, bareEnd] of css.matchAll(CSS_TOKEN)) {
+        if ((commentEnd ?? doubleEnd ?? singleEnd ?? bareEnd) === '') {
+            return `${token.slice(0, 80)} is not closed`;
+        }
 
-        if (outsideThePack(target)) {
+        // A browser drops such an address, and may read what follows it otherwise than this does.
+        if (bare !== undefined && /["'(]|\/\*/.test(bare)) {
+            return `${token.slice(0, 80)} is not an address`;
+        }
+
+        const target = bare ?? double ?? single;
+
+        if (target === undefined) {
+            continue;
+        }
+
+        if ((bare !== undefined || urlOpening !== undefined) && outsideThePack(target)) {
             return `url(${target}) points outside the pack`;
         }
-    }
-
-    for (const match of text.matchAll(/"([^"]*)"|'([^']*)'/g)) {
-        const target = match[1] ?? match[2] ?? '';
 
         if (remote(target)) {
             return `${target} points to another host`;
@@ -261,6 +282,21 @@ export const ExtensionChatReadPayloadSchema = z.object({ chatId: z.string().min(
 
 export const ExtensionChatReadResultSchema = z.object({ text: z.string() });
 
+/* The most items of a thread a tail of `extension.chatDocument` asks, more than any chat node on a canvas shows. */
+export const EXTENSION_CHAT_DOCUMENT_MAX_TAIL = 2000;
+
+/*
+ * A chat for an export, which the client draws as the thread draws it: its plans as markdown task lists, and the items
+ * of its own thread, a subagent's work left out, with only what a row of the thread shows of each (no tool output).
+ * `tail` asks the last items alone and no plans, what a chat node on a canvas shows.
+ */
+export const ExtensionChatDocumentPayloadSchema = z.object({
+    chatId: z.string().min(1),
+    tail: z.number().int().min(1).max(EXTENSION_CHAT_DOCUMENT_MAX_TAIL).optional()
+});
+
+export const ExtensionChatDocumentResultSchema = z.object({ plans: z.array(z.string()), items: z.array(ChatItemSchema) });
+
 export const ExtensionAgentRunPayloadSchema = z.object({
     prompt: z.string().min(1),
     projectId: z.string().min(1),
@@ -272,6 +308,7 @@ export const ExtensionAgentRunResultSchema = z.object({ text: z.string() });
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
+    'extension.chatDocument': { payload: ExtensionChatDocumentPayloadSchema, result: ExtensionChatDocumentResultSchema },
     'extension.agentRun': { payload: ExtensionAgentRunPayloadSchema, result: ExtensionAgentRunResultSchema },
     'extension.list': { payload: EmptySchema, result: ExtensionListResultSchema },
     'extension.install': { payload: ExtensionInstallPayloadSchema, result: ExtensionInfoSchema },

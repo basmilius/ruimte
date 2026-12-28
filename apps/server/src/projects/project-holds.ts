@@ -41,6 +41,10 @@ export class ProjectHolds {
         return [...(this.byClient.get(clientId) ?? [])];
     }
 
+    projects(): string[] {
+        return [...new Set([...this.byClient.values()].flatMap((held) => [...held]))];
+    }
+
     has(clientId: string, projectId: string): boolean {
         return this.byClient.get(clientId)?.has(projectId) === true;
     }

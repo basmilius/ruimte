@@ -14,6 +14,7 @@ import {
 } from '@ruimte/telemetry';
 import { fileDedupeStore } from '@ruimte/telemetry/file-store';
 import { COMPILED, DEBUG_ID, VERSION } from '../version.ts';
+import { BLOCKED_EXTRAS } from './blocked-event.ts';
 import { registerDebugId } from './debug-id.ts';
 
 type Sentry = typeof import('@sentry/bun');
@@ -47,11 +48,11 @@ let sentry: Sentry | null = null;
 let projects: ProjectSource | null = null;
 let projectRedactions: readonly string[] = [];
 let stopping = false;
-let timers: ReturnType<typeof setInterval>[] = [];
+let gaugeTimer: ReturnType<typeof setInterval> | null = null;
 let meter: QuarterMeter | null = null;
+let launcherTag: string | null = null;
 const secrets = new Set<string>();
 const MAX_MOMENTS = 30;
-const LAG_TICK_MS = 1000;
 const GAUGE_MS = 60_000;
 
 /*
@@ -79,7 +80,7 @@ export function telemetrySettings(launcher: Launcher, ruimteHome: string): Telem
     };
 }
 
-/* Machine state: no client's file request reaches it (`fs/machine-home.ts`). */
+/* Machine state: no client's file request reaches it (`disk/machine-home.ts`). */
 export function dedupeStorePath(ruimteHome: string): string {
     return join(ruimteHome, 'telemetry', 'sent.json');
 }
@@ -91,8 +92,8 @@ function daemonScrubber(current: TelemetrySettings, redactions: () => Iterable<s
         hostname: current.hostname,
         redactions,
         tags: ['launcher', 'platform', 'arch', 'helper', 'language_server', 'hang'],
-        // What the hang watchdog adds: the request and tool types the main thread began last, never a payload.
-        extras: [...DEFAULT_EXTRAS, 'activity'],
+        // The hang watchdog adds counts and the types of the last requests and tools, never a payload.
+        extras: [...DEFAULT_EXTRAS, ...BLOCKED_EXTRAS],
         breadcrumbs: Object.keys(DAEMON_MOMENTS)
     });
 }
@@ -101,7 +102,7 @@ function daemonScrubber(current: TelemetrySettings, redactions: () => Iterable<s
  * The breadcrumbs a report of the daemon may carry, by category: fixed words for its start and for clients by kind,
  * never a request, a path or a name, so an error says what the daemon had just been through.
  */
-export const DAEMON_MOMENTS = {
+const DAEMON_MOMENTS = {
     'daemon.boot': ['wired', 'serving', 'stopping'],
     'daemon.client': ['local opened', 'local closed', 'account opened', 'account closed', 'machine opened', 'machine closed']
 } as const satisfies Record<string, readonly string[]>;
@@ -128,7 +129,15 @@ export function daemonBeforeSendLog(current: TelemetrySettings, redactions: () =
 type LogScrub = ReturnType<typeof createScrubber>['scrubLog'];
 
 // What a metric of the daemon may carry: its own attributes and what names the build. Never the host or a user.
-const METRIC_ATTRIBUTES: ReadonlySet<string> = new Set(['area', 'kind', 'sentry.release', 'sentry.environment', 'sentry.sdk.name', 'sentry.sdk.version']);
+const METRIC_ATTRIBUTES: ReadonlySet<string> = new Set([
+    'area',
+    'kind',
+    'launcher',
+    'sentry.release',
+    'sentry.environment',
+    'sentry.sdk.name',
+    'sentry.sdk.version'
+]);
 
 export function keptMetricAttributes(attributes: Record<string, unknown> | undefined): Record<string, unknown> {
     return Object.fromEntries(Object.entries(attributes ?? {}).filter(([key]) => METRIC_ATTRIBUTES.has(key)));
@@ -141,11 +150,12 @@ export function keptMetricAttributes(attributes: Record<string, unknown> | undef
  * digit, an underscore or a dot in it, such as an id, a variable or a host, becomes `<id>`.
  */
 export function fixedWords(message: string): string {
-    const head = message.split(':', 1)[0] ?? '';
+    const head = message.split(':', 1)[0];
 
+    // A dot counts only with more of the token after it, so the end of a sentence costs no word.
     return blankQuoted(head)
         .replace(/\s*\([^)]*\)/g, '')
-        .replace(/(?<![\w<])(?=[\w.-]*[\d_.])[\w.-]*\w(?![\w>])/g, '<id>')
+        .replace(/(?<![\w<])(?=[\w.-]*(?:[\d_]|\.[.-]*\w))[\w.-]*\w(?![\w>])/g, '<id>')
         .trim();
 }
 
@@ -258,24 +268,27 @@ export function recordRequestDuration(type: string, ms: number): void {
         name: 'daemon.request.duration',
         value: Math.max(0, ms),
         unit: 'millisecond',
-        attributes: { area: type.split('.')[0] ?? 'other' }
+        attributes: { area: type.split('.')[0] }
+    });
+}
+
+/* The worst lag of one heartbeat. The caller leaves out a heartbeat with a sleep in it, which would count as lag. */
+export function recordLoopLag(ms: number): void {
+    meter?.record({
+        kind: 'distribution',
+        name: 'daemon.loop.lag',
+        value: Math.max(0, ms),
+        unit: 'millisecond',
+        ...(launcherTag === null ? {} : { attributes: { launcher: launcherTag } })
     });
 }
 
 /*
- * The event loop's lag, as how late a one-second tick fires, and once a minute the memory and the clients by kind,
- * gathered in a quarter-hour window (`startQuarterMeter`) with the request durations. Both timers are unref'd, so
- * they never keep a stopping daemon alive.
+ * Once a minute the memory and the clients by kind, gathered in a quarter-hour window (`startQuarterMeter`) with the
+ * request durations and the event loop's lag. The timer is unref'd, so it never keeps a stopping daemon alive.
  */
 function startMeters(active: Sentry): void {
     const window = startQuarterMeter(active.metrics);
-    let last = performance.now();
-
-    const tick = setInterval(() => {
-        const now = performance.now();
-        window.record({ kind: 'distribution', name: 'daemon.loop.lag', value: Math.max(0, now - last - LAG_TICK_MS), unit: 'millisecond' });
-        last = now;
-    }, LAG_TICK_MS);
 
     // A kind of client nobody is connected as goes out once as zero, after its last connection, and then not again.
     const recordedClients: Record<ClientKind, number> = { local: 0, account: 0, machine: 0 };
@@ -293,9 +306,8 @@ function startMeters(active: Sentry): void {
         }
     }, GAUGE_MS);
 
-    tick.unref();
     gauges.unref();
-    timers = [tick, gauges];
+    gaugeTimer = gauges;
     meter = window;
 }
 
@@ -312,6 +324,7 @@ export async function startTelemetry(current: TelemetrySettings): Promise<void> 
     );
 
     sentry = loaded;
+    launcherTag = current.tags.launcher ?? null;
     startMeters(loaded);
 }
 
@@ -441,11 +454,11 @@ export function helperStderrOf(lines: readonly string[]): string[] {
  * `beforeExit`, which a daemon that stops on a signal never reaches.
  */
 export async function stopTelemetry(): Promise<void> {
-    for (const timer of timers) {
-        clearInterval(timer);
+    if (gaugeTimer !== null) {
+        clearInterval(gaugeTimer);
+        gaugeTimer = null;
     }
 
-    timers = [];
     // What the quarter gathered so far goes along with the last flush.
     meter?.stop();
     meter = null;
@@ -455,11 +468,6 @@ export async function stopTelemetry(): Promise<void> {
 
 export class StderrTail {
     private readonly lines: string[] = [];
-    private readonly size: number;
-
-    constructor(size = STDERR_LINES) {
-        this.size = size;
-    }
 
     push(text: string): void {
         for (const line of text.split(/\r?\n/)) {
@@ -467,7 +475,7 @@ export class StderrTail {
                 continue;
             }
             this.lines.push(line);
-            if (this.lines.length > this.size) {
+            if (this.lines.length > STDERR_LINES) {
                 this.lines.shift();
             }
         }

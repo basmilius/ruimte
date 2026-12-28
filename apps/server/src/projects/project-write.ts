@@ -127,7 +127,7 @@ async function apply(path: string, pending: PendingWrite, io: ProjectWriteIO): P
     await io.remove(pendingWritePathOf(path));
 }
 
-export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PROJECT_WRITE_IO): Promise<PendingWrite['after'] | null> {
+export async function recoverProjectWrite(path: string, io: ProjectWriteIO): Promise<PendingWrite['after'] | null> {
     const text = await textAt(pendingWritePathOf(path));
     if (text === null) {
         return null;
@@ -141,9 +141,9 @@ export async function recoverProjectWrite(path: string, io: ProjectWriteIO = PRO
 export async function writeProjectFiles(
     path: string,
     after: PendingWrite['after'],
-    moved: readonly string[] = [],
-    shared: readonly string[] = [],
-    io: ProjectWriteIO = PROJECT_WRITE_IO
+    moved: readonly string[],
+    shared: readonly string[],
+    io: ProjectWriteIO
 ): Promise<void> {
     await recoverProjectWrite(path, io);
     const before = { text: await textAt(path), private: await textAt(privatePathOf(path)) };
@@ -157,7 +157,7 @@ export async function writeProjectFiles(
                 continue;
             }
             if (await bytesAt(to)) {
-                throw new Error(`The file of ${viewId} already exists on both sides of the project; keep both files and resolve them before sharing`);
+                throw new Error(`The project already has a file of ${viewId} in the folder it moves to. Keep one of the two, then try again`);
             }
             moves.push({ ...move, bytes: source.toString('base64') });
         }
@@ -177,7 +177,7 @@ export async function writeProjectFiles(
         }
         // A pull or a checkout between reading the files and writing the intent.
         await io.remove(pendingWritePathOf(path));
-        throw new ProjectWriteRaced('The project files changed on disk while they were saved; nothing was written');
+        throw new ProjectWriteRaced('The project changed while you saved. Nothing was saved');
     }
     await apply(path, pending, io);
 }

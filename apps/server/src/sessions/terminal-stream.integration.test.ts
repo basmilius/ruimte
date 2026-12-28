@@ -14,6 +14,7 @@ import { Dispatcher } from '../dispatcher.ts';
 import { sessionArea } from '../handlers/session.ts';
 import { sessionDepsWith } from '../handlers/test-helpers.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
+import { untilChecked } from '../until-test-helpers.ts';
 import type { ClientAccess } from '../wire.ts';
 import { SessionManager } from './manager.ts';
 import { OPEN_BOUNDS } from './open-bounds-test-helpers.ts';
@@ -101,7 +102,7 @@ class WireClient {
     private nextId = 1;
     private readonly pending = new Map<string, Pending>();
     private readonly sessions = new Map<string, Segment[]>();
-    private waiters: Array<{ check: () => boolean; resolve: () => void }> = [];
+    private readonly waits = untilChecked();
     private closeWaiters: Array<() => void> = [];
 
     events(): LinkEvents {
@@ -144,7 +145,7 @@ class WireClient {
 
     /* Resolves once `check` holds, looked at again on every frame this client reads. */
     until(check: () => boolean): Promise<void> {
-        return check() ? Promise.resolve() : new Promise((resolve) => this.waiters.push({ check, resolve }));
+        return this.waits.until(check);
     }
 
     close(): Promise<void> {
@@ -190,19 +191,7 @@ class WireClient {
             }
             segment.output.push(output.data);
         }
-        this.recheck();
-    }
-
-    private recheck(): void {
-        const waiting = this.waiters;
-        this.waiters = [];
-        for (const waiter of waiting) {
-            if (waiter.check()) {
-                waiter.resolve();
-            } else {
-                this.waiters.push(waiter);
-            }
-        }
+        this.waits.recheck();
     }
 
     private handleClosed(): void {
@@ -214,7 +203,7 @@ class WireClient {
         for (const resolve of this.closeWaiters.splice(0)) {
             resolve();
         }
-        this.recheck();
+        this.waits.recheck();
     }
 }
 
@@ -431,14 +420,7 @@ beforeAll(async () => {
     sessionArea(sessionDepsWith(manager)).handlers?.(dispatcher);
     const openConnection = connectionOpener(
         connectionHostOf(dispatcher, [{ name: 'sessions', sources: [manager], holders: [manager] }], {
-            screenOf: (clientId, sessionId, deliver) => {
-                const session = manager.get(sessionId);
-                if (!session?.isAttached(clientId)) {
-                    return false;
-                }
-                session.snapshotFor(clientId, deliver);
-                return true;
-            }
+            screenOf: (clientId, sessionId, deliver) => manager.screenFor(clientId, sessionId, deliver)
         })
     );
     const connections = new Map<ServerWebSocket<ClientAccess & { name: string }>, { channel: SocketChannel; connection: OpenConnection }>();
@@ -455,7 +437,7 @@ beforeAll(async () => {
             return status;
         }
     });
-    // The socket options and handlers `daemon.ts` gives its own server; access is settled before an upgrade there, so it is a given here.
+    // The socket options and handlers `wiring/http.ts` gives the daemon's own server; access is settled before an upgrade there, so it is a given here.
     server = Bun.serve<ClientAccess & { name: string }>({
         hostname: '127.0.0.1',
         port: 0,

@@ -174,15 +174,7 @@ function AgentRows({ target, onPick }: { target: AgentTarget; onPick: PickAgent 
     );
 }
 
-export function ChatAgentSubmenu({ label, icon, onPick }: { label: string; icon: ReactNode; onPick(provider: ProviderInfo, account?: string): void }) {
-    return (
-        <Submenu label={label} icon={icon}>
-            <AgentRows target="chat" onPick={(_target, provider, account) => onPick(provider, account)} />
-        </Submenu>
-    );
-}
-
-/* The same rows behind a button of their own, for a bar that offers only a new chat. */
+/* The chat rows behind a button of their own, for a bar that offers only a new chat. */
 export function ChatAgentMenu({
     label,
     icon,

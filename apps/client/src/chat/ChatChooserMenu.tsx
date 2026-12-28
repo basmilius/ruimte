@@ -5,9 +5,10 @@ import { separatesGroups } from '@ruimte/contracts';
 import { Plus } from 'lucide-react';
 import { Fragment, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useChatChooser, useChooserSections, type ChooserChat } from '@/language/chat-chooser';
-import { linkedChatsOfNode, sendToChat, startLinkedChatOrTell, type SelectionOffer } from '@/language/selection-to-chat';
+import { agentsToOffer, useAgentChats, useChatChooser, useChooserSections, type ChooserChat } from '@/chat-offer/chat-chooser';
+import { linkedChatsOfNode, sendOffer, startLinkedChatOrTell, type SelectionOffer } from '@/chat-offer/selection-to-chat';
 import { availableAgents } from '@/state/agent-availability';
+import { useProject } from '@/state/project';
 import { useDetectProviders } from '@/transport/provider-detection';
 
 function ChatRows({
@@ -43,6 +44,9 @@ function ChooserMenu({ offer, x, y }: { offer: SelectionOffer; x: number; y: num
     const picked = useRef(false);
     const linkedIds = 'nodeId' in offer.source ? linkedChatsOfNode(offer.source.nodeId) : [];
     const sections = useChooserSections(linkedIds);
+    const projectFolder = useProject((state) => state.current?.folder ?? null);
+    const folder = 'folder' in offer.source && offer.source.folder !== projectFolder ? offer.source.folder : null;
+    const opened = agentsToOffer(useAgentChats(), folder);
     const agents = availableAgents(providers, 'chat');
     useDetectProviders();
     const providerName = (kind: ChooserChat['provider']): string | null =>
@@ -50,6 +54,7 @@ function ChooserMenu({ offer, x, y }: { offer: SelectionOffer; x: number; y: num
     const groups = [
         { id: 'linked', title: t('selection.linked'), chats: sections.linked },
         { id: 'here', title: t('selection.here'), chats: sections.here },
+        { id: 'opened', title: t('selection.opened'), chats: opened },
         { id: 'others', title: t('selection.others'), chats: sections.others }
     ].filter((group) => group.chats.length > 0);
 
@@ -83,7 +88,7 @@ function ChooserMenu({ offer, x, y }: { offer: SelectionOffer; x: number; y: num
                             providerName={providerName}
                             onPick={(chatId) => {
                                 picked.current = true;
-                                sendToChat(chatId, offer.block);
+                                sendOffer(chatId, offer);
                             }}
                         />
                     </ContextMenu.Group>

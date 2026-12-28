@@ -4,7 +4,7 @@ The interface is written in English and Dutch. English is the source: a string g
 
 ## Layout
 
-One file per namespace per language: `locales/<language>/<namespace>.json`. A namespace is the folder a component lives in (`NAMESPACES` in `namespaces.ts`), with `shell` split into `settings`, `panels` and `usage`. A window loads every namespace of its language and English before the first render. The production build bundles each language lazily.
+One file per namespace per language: `locales/<language>/<namespace>.json`. A namespace belongs to one surface of the interface (`NAMESPACES` in `namespaces.ts`). The features of the side panels (files, git, language) share `panels`. A window loads every namespace of its language and English before the first render. The production build bundles each language lazily.
 
 The chat, prompt cards, providers pane and usage page take their words from `@adecore/agents-react` (`agent-chat`, `agent-prompts`, `agent-providers`, `agent-usage`), and `@adecore/ui` components from `ui`. The same rules apply there, but those words change in their own repository.
 

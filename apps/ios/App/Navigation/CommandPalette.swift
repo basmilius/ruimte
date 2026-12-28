@@ -71,7 +71,7 @@ struct PaletteCommand: Identifiable, Equatable {
         /// The machine's page, which is where a folder is opened as a project.
         case openFolder(machineID: String)
         case recentlyClosed, addMachine, settings
-        case appearance(String)
+        case appearance(AppAppearance)
     }
 
     let title: String
@@ -105,7 +105,7 @@ enum PaletteCommands {
 
     /// Every command: per machine, per open project, and the app's own. A machine is named only once there are
     /// several.
-    static func all(projects: [UnifiedProjectRow], machines: [Machine], appearance: String) -> [PaletteCommand] {
+    static func all(projects: [UnifiedProjectRow], machines: [Machine], appearance: AppAppearance) -> [PaletteCommand] {
         let several = machines.count > 1
         var commands: [PaletteCommand] = []
         for machine in machines {
@@ -145,10 +145,10 @@ enum PaletteCommands {
                 title: String(localized: "Recent"), icon: "clock-arrow-left", action: .recentlyClosed))
         commands.append(PaletteCommand(title: String(localized: "Add machine"), icon: "plus", action: .addMachine))
         commands.append(PaletteCommand(title: String(localized: "Settings"), icon: "settings", action: .settings))
-        let looks = [
-            ("light", String(localized: "Use the light appearance"), "sun"),
-            ("dark", String(localized: "Use the dark appearance"), "moon"),
-            ("system", String(localized: "Follow the system appearance"), "sun-moon"),
+        let looks: [(AppAppearance, String, String)] = [
+            (.light, String(localized: "Use the light appearance"), "sun"),
+            (.dark, String(localized: "Use the dark appearance"), "moon"),
+            (.system, String(localized: "Follow the system appearance"), "sun-moon"),
         ]
         for (value, title, icon) in looks where value != appearance {
             commands.append(PaletteCommand(title: title, icon: icon, action: .appearance(value)))
@@ -175,20 +175,14 @@ struct PaletteFile: Identifiable, Equatable {
     var absolutePath: String { folder.hasSuffix("/") ? folder + path : folder + "/" + path }
 }
 
-struct PaletteFileFailure: Identifiable {
-    let project: UnifiedProjectRow.ID
-    let name: String
-    let message: String
-    var id: String { "\(project.machineID):\(project.projectID)" }
-}
-
 @MainActor @Observable
 final class PaletteFiles {
     static let perProject = 5
     static let shortest = 2
     private(set) var query = ""
     private(set) var results: [PaletteFile] = []
-    private(set) var failures: [PaletteFileFailure] = []
+    /// The names of the projects a machine could not search.
+    private(set) var failures: [String] = []
     private(set) var searching = false
     @ObservationIgnored private var generation = 0
 
@@ -211,7 +205,7 @@ final class PaletteFiles {
             let machineClient = client(row.machine)
             let folder = row.summary.folder
             let name = row.summary.name
-            return Task { () -> ([PaletteFile], PaletteFileFailure?) in
+            return Task { () -> ([PaletteFile], failed: String?) in
                 do {
                     let answer = try await machineClient.request(
                         .fsSearch,
@@ -226,12 +220,12 @@ final class PaletteFiles {
                         }, nil
                     )
                 } catch {
-                    return ([], PaletteFileFailure(project: row.id, name: name, message: error.localizedDescription))
+                    return ([], name)
                 }
             }
         }
         var found: [PaletteFile] = []
-        var failed: [PaletteFileFailure] = []
+        var failed: [String] = []
         for task in tasks {
             let (files, failure) = await task.value
             found += files

@@ -88,7 +88,9 @@ export type BytesReadHeader = z.infer<typeof BytesReadHeaderSchema>;
 /* What a binary reply carries as JSON. Only its bytes are ever compressed, so base64 in JSON has no `encoding`. */
 export const BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
     // How the bytes after the head are compressed; never set unless the request named it in `acceptEncoding`.
-    encoding: BytesEncodingSchema.optional()
+    encoding: BytesEncodingSchema.optional(),
+    // Set on a channel where pieces wait behind every other frame, so a client may have more of them on their way without a terminal waiting.
+    yields: z.literal(true).optional()
 });
 export type BytesReplyHeader = z.infer<typeof BytesReplyHeaderSchema>;
 

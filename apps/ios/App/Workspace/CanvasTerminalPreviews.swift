@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import RuimtePulsar
 import RuimteTransport
 @preconcurrency import SwiftTerm
@@ -7,18 +6,18 @@ import RuimteTransport
 /// The last lines of each terminal on a canvas, as the desktop's node shows its screen: every shell the machine knows
 /// is followed (`session.attach` with `follow`, so nothing resizes) into a terminal kept off screen, whose text the
 /// cards draw.
-@MainActor @Observable
-final class CanvasTerminalPreviews {
+@MainActor final class CanvasTerminalPreviews {
     /// The screen of each followed terminal as lines of text, without the empty rows under the last one. Not observed,
     /// so output four times a second reaches the cards through `changed` instead of the whole canvas page.
-    @ObservationIgnored private(set) var lines: [String: [String]] = [:]
+    private(set) var lines: [String: [String]] = [:]
     /// Called with every screen and the terminals whose screen moved or went.
-    @ObservationIgnored var changed: (@MainActor (_ screens: [String: [String]], _ ids: Set<String>) -> Void)?
-    @ObservationIgnored private let client: any MachineRequesting
-    @ObservationIgnored private var followed: [String: Followed] = [:]
-    @ObservationIgnored private var pending = Set<String>()
-    @ObservationIgnored private var publishing: Task<Void, Never>?
-    @ObservationIgnored private lazy var live = LiveResource(
+    var changed: (@MainActor (_ screens: [String: [String]], _ ids: Set<String>) -> Void)?
+    private let client: any MachineRequesting
+    private var followed: [String: Followed] = [:]
+    private var pending = Set<String>()
+    private var cancelPublish: (() -> Void)?
+    private let scheduler: any TransportScheduling
+    private lazy var live = LiveResource(
         client: client,
         events: [
             .apply(.sessionOutput, as: SessionOutputEvent.self) { [weak self] event in
@@ -51,7 +50,10 @@ final class CanvasTerminalPreviews {
         func send(source: Terminal, data: ArraySlice<UInt8>) {}
     }
 
-    init(client: any MachineRequesting) { self.client = client }
+    init(client: any MachineRequesting, scheduler: any TransportScheduling = TaskTransportScheduler()) {
+        self.client = client
+        self.scheduler = scheduler
+    }
     isolated deinit { stopAll() }
 
     /// Follows these sessions and lets go of the rest.
@@ -80,7 +82,9 @@ final class CanvasTerminalPreviews {
 
     func stopAll() {
         follow([])
-        publishing?.cancel()
+        cancelPublish?()
+        cancelPublish = nil
+        pending.removeAll()
     }
 
     private func attachAll() async {
@@ -114,11 +118,10 @@ final class CanvasTerminalPreviews {
     /// Output comes in bursts; the cards read the screen at most four times a second.
     private func publish(_ id: String) {
         pending.insert(id)
-        guard publishing == nil else { return }
-        publishing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard let self, !Task.isCancelled else { return }
-            publishing = nil
+        guard cancelPublish == nil else { return }
+        cancelPublish = scheduler.after(milliseconds: 250) { [weak self] in
+            guard let self else { return }
+            cancelPublish = nil
             let ids = pending
             pending.removeAll()
             var moved = Set<String>()

@@ -7,19 +7,14 @@ export interface WakePool {
 }
 
 /*
- * The machines worth a new attempt right away: closed, or waiting out a backoff. One that is already
+ * Tries every closed machine again right away, also one waiting out a backoff. One that is already
  * trying keeps its attempt, and one that is open is left alone; a link that died quietly is noticed by
  * its own liveness check.
  */
-export function reconnectStale(pool: WakePool): string[] {
-    const stale = pool.ids().filter((endpointId) => {
-        const connection = pool.statusOf(endpointId);
-        return connection.status === 'closed' || (connection.status === 'connecting' && connection.retryAt !== null);
-    });
-    for (const endpointId of stale) {
+function reconnectStale(pool: WakePool): void {
+    for (const endpointId of pool.ids().filter((id) => pool.statusOf(id).status === 'closed')) {
         pool.reconnect(endpointId);
     }
-    return stale;
 }
 
 /*

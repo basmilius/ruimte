@@ -64,19 +64,32 @@ describe('browser tools', () => {
 
     test('linked, referenced and arranged context shares the page mandate', async () => {
         const id = await savedPage();
+        const consoleMessage = 'Private browser console warning';
         await fx.pointAt('chat-1', [id]);
         const host = fx.host();
         const context = new ContextStore({
             sources: (caller) => fx.store.index.sourcesFor(caller),
             referenced: (caller) => fx.pointed[caller] ?? [],
+            opened: () => null,
             drawingElements: async () => null,
             diagramDocument: async () => null,
             extensionNode: async () => null,
+            artifactReport: async () => null,
+            routineReport: async () => null,
             terminalText: async () => null,
             chat: () => null,
+            devices: async () => [],
+            chatPlans: async () => [],
+            subagentItems: async () => [],
+            canvasOf: () => null,
+            now: () => 0,
             browserPage: async (caller, browserId, projectId) => {
                 const outcome = await host.browsers!.drive(caller, projectId, browserId, { kind: 'text' });
-                return { url: outcome.state?.url ?? '', text: outcome.text ?? null };
+                return {
+                    url: outcome.state?.url ?? '',
+                    text: outcome.text ?? null,
+                    pageErrors: { since: 1, errors: 0, warnings: 1, entries: [{ level: 'warning', text: consoleMessage, count: 1, at: 2 }] }
+                };
             }
         });
         const reads = [
@@ -89,6 +102,7 @@ describe('browser tools', () => {
             expect(answer.status).toBe(422);
             expect(answer.lines.join(' ')).not.toContain(url);
             expect(answer.lines.join(' ')).not.toContain(marker);
+            expect(answer.lines.join(' ')).not.toContain(consoleMessage);
         }
         expect(fx.driven).toEqual([]);
         fx.knobs.approvedBrowser = id;
@@ -96,6 +110,7 @@ describe('browser tools', () => {
             const answer = await read();
             expect(answer).toMatchObject({ status: 200 });
             expect(answer.lines.join(' ')).toContain('https://example.com/two');
+            expect(answer.lines.join(' ')).toContain(consoleMessage);
         }
         expect(fx.driven).toEqual(Array.from({ length: 3 }, () => ({ browserId: id, action: { kind: 'text' as const } })));
     });
@@ -136,6 +151,20 @@ describe('browser tools', () => {
         );
         expect((await fx.nodeOnDisk(id))?.url).toBeUndefined();
         expect((await fx.invoke('browser_go', { id, url: 'ftp://example.com' })).lines[0]).toStartWith('refused\tbad-url\t');
+    });
+
+    test('console counts are visible with approval and stay hidden after revocation', async () => {
+        const id = await savedPage();
+        fx.knobs.approvedBrowser = id;
+        fx.knobs.pageErrors = { since: 1, errors: 0, warnings: 0 };
+        expect((await fx.invoke('browser_state', { id })).lines.at(-1)).toBe('console\terrors 0\twarnings 0');
+        fx.knobs.pageErrors = { since: 1, errors: 3, warnings: 1 };
+        expect((await fx.invoke('browser_state', { id })).lines.at(-1)).toBe(`console\terrors 3\twarnings 1\tcontext_read ${id} lists them`);
+        fx.knobs.approvedBrowser = null;
+        const denied = await fx.invoke('browser_state', { id });
+        expect(denied.lines[0]).toStartWith('refused\tbrowser-control-required\t');
+        expect(denied.lines.join(' ')).not.toContain('console');
+        expect(fx.driven).toHaveLength(2);
     });
 
     test('a standalone browser view opens empty and has the same control mandate', async () => {

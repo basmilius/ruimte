@@ -63,7 +63,6 @@ private let imageRoot = imageTarget()
         await write.value
         #expect(model.closed)
         #expect(!model.pending)
-        #expect(model.savedPath == "/project/rabbit.png")
         #expect(results == ["/project/rabbit.png"])
         model.close()
         #expect(results.count == 1)

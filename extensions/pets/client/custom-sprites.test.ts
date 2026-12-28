@@ -1,5 +1,6 @@
 import '../../../apps/client/testing/pets-load';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { memoryStorage } from '../../../apps/client/testing/memory-storage';
 import {
     forgetUnusedImages,
     imageFacts,
@@ -84,13 +85,7 @@ const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 
 // The unit run has no storage of its own, and a sprite the storage refuses is not kept.
 beforeEach(() => {
-    const items = new Map<string, string>();
-    const storage = {
-        getItem: (key: string) => items.get(key) ?? null,
-        setItem: (key: string, value: string) => void items.set(key, value),
-        removeItem: (key: string) => void items.delete(key)
-    };
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: memoryStorage() });
 });
 
 afterEach(() => {
@@ -136,7 +131,7 @@ describe('what the bytes of an image say', () => {
     });
 });
 
-const FILE = { name: 'cat.png', type: 'image/png', size: 900 };
+const FILE = { type: 'image/png', size: 900 };
 const STAND: PetStrip = { image: STRIP, frameSize: 16, frames: 4 };
 const WORK: PetStrip = { image: png(32, 16), frameSize: 16, frames: 2 };
 

@@ -1,13 +1,9 @@
-export interface FileInfo {
-    path: string;
-    name: string;
-    extension: string;
-}
+import { basenameOf } from '@/paths/file-path';
+import { extensionOf } from '@/surface/panels/file-kind';
+import type { FileInfo } from '../../../../packages/extension/client';
 
-// A path from a Windows machine separates with backslashes, so the name starts after either separator.
 export function fileInfoOf(path: string): FileInfo {
-    const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-    const dot = name.lastIndexOf('.');
+    const name = basenameOf(path);
 
-    return { path, name, extension: dot <= 0 ? '' : name.slice(dot + 1).toLowerCase() };
+    return { path, name, extension: extensionOf(name) };
 }

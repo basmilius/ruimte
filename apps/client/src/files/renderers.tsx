@@ -44,6 +44,11 @@ const TEXT_RENDERERS: readonly [match: (name: string) => boolean, render: (props
     [isDelimitedName, (props) => <TableFile {...props} />]
 ];
 
+/* Whether a text file is drawn as its lines, and not as what its name says it holds. */
+export function drawsAsCode(name: string): boolean {
+    return !TEXT_RENDERERS.some(([match]) => match(name));
+}
+
 /* A binary file by its type, wherever its bytes come from; null for a type no renderer here draws. */
 export function renderBinary(source: FileSource, name: string, read: FsReadBinary): React.JSX.Element | null {
     if (isImageMime(read.mime)) {

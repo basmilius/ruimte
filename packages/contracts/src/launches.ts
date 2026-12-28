@@ -83,6 +83,15 @@ export const LaunchAfterSettleSchema = z.object({
     approved: z.boolean()
 });
 
+/*
+ * The task a person on this machine chose to run in a new worktree before the first chat in it starts,
+ * approved the way `LaunchAfterSettleSchema` is.
+ */
+export const LaunchBeforeStartSchema = z.object({
+    launchId: z.string().min(1),
+    approved: z.boolean()
+});
+
 export const LaunchesDocumentSchema = z.object({
     rev: z.number().int().nonnegative(),
     // In the order of the menu.
@@ -90,7 +99,11 @@ export const LaunchesDocumentSchema = z.object({
     // The launches a person on this machine approved as they stand now; a group is approved when all it starts is.
     approved: z.array(z.string()),
     // Absent while nothing is chosen, and from a daemon before it.
-    afterSettle: LaunchAfterSettleSchema.optional()
+    afterSettle: LaunchAfterSettleSchema.optional(),
+    // The same.
+    beforeStart: LaunchBeforeStartSchema.optional(),
+    // The launches a person approved for the project's worktrees as they stand now, where an agent may start them. Absent while there is none.
+    worktrees: z.array(z.string()).optional()
 });
 export type LaunchesDocument = z.infer<typeof LaunchesDocumentSchema>;
 
@@ -141,6 +154,18 @@ export const LaunchesAfterSettlePayloadSchema = z.object({
     launchId: z.string().min(1).nullable()
 });
 
+/* A person's choice of the task to run in a new worktree before a chat starts there; null runs nothing. */
+export const LaunchBeforeStartPayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    launchId: z.string().min(1).nullable()
+});
+
+/* A person's yes to a launch, or to every launch of a group, in the project's worktrees as it stands now. */
+export const LaunchApproveWorktreesPayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    launchId: z.string().min(1)
+});
+
 export const LaunchStartPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     launchId: z.string().min(1),
@@ -157,7 +182,11 @@ export const LaunchHeldSchema = z.object({
     // Absolute, where it would run.
     cwd: z.string(),
     // The variables it would run with, which the approval covers as well; absent when it sets none.
-    env: LaunchConfigEnvSchema.optional()
+    env: LaunchConfigEnvSchema.optional(),
+    // The launch's name; absent from a daemon before the approval cards.
+    name: z.string().optional(),
+    // The port the worktree gives the run, over `env` where that sets the same variable. Only shown: the approval does not cover it.
+    worktreePort: z.object({ port: z.number().int(), variable: z.string() }).optional()
 });
 export type LaunchHeld = z.infer<typeof LaunchHeldSchema>;
 
@@ -172,15 +201,62 @@ export const LaunchStartResultSchema = z.object({
     // `held`: nothing started, `held` says what needs approval. `busy`: nothing started, another launch has the port.
     outcome: z.enum(['started', 'held', 'busy']),
     held: z.array(LaunchHeldSchema).optional(),
-    busy: LaunchBusySchema.optional()
+    busy: LaunchBusySchema.optional(),
+    // With `held`: the card that asks a person to approve it (`launch.approvals`). Absent from a daemon before the cards, and when no card could be raised.
+    requestId: z.string().optional()
 });
 export type LaunchStartResult = z.infer<typeof LaunchStartResultSchema>;
+
+/*
+ * A start held for a person's approval, as the card in the canvas prompt stack shows it. A chat's card stands under that
+ * chat and its answer wakes it; every other card (a person's start, the project opening, an agent with no chat of its
+ * own) belongs to the project and shows on its canvases. One card per launch of a project: another held start of it joins this one.
+ */
+export const LaunchApprovalSchema = z.object({
+    requestId: z.string().min(1).max(64),
+    projectId: ProjectIdSchema,
+    // The launch that was started; a group's own id for a group.
+    launchId: z.string(),
+    name: z.string(),
+    // The AI chat that asked, by the id of its node or view; absent for a card of the project.
+    chatId: z.string().min(1).optional(),
+    // Every launch the approval covers, a group's unapproved members each.
+    held: z.array(LaunchHeldSchema),
+    // A yes starts it again where it runs, as the start that was held asked.
+    restart: z.boolean(),
+    // What it runs changed since the card was raised, so a yes approves nothing; the card can only be declined.
+    changed: z.boolean(),
+    // The worktree it would run in; a yes then approves it for every worktree of the project and not for the project folder.
+    worktree: z.string().optional(),
+    createdAt: z.number(),
+    // When the card goes if nobody answers.
+    expiresAt: z.number()
+});
+export type LaunchApproval = z.infer<typeof LaunchApprovalSchema>;
+
+// Every card of the machine, also of a project this client does not have open, the whole list each time, so a client that missed one catches up.
+export const LaunchApprovalsSchema = z.object({ approvals: z.array(LaunchApprovalSchema).max(100) });
+
+export const LaunchApprovalAnswerPayloadSchema = z.object({ requestId: LaunchApprovalSchema.shape.requestId });
+
+export const LaunchApproveResultSchema = z.object({
+    // False when the card was gone already: another client was first, the chat stopped or it expired.
+    accepted: z.boolean(),
+    // What the start after the yes came to, as a person's own start answers it.
+    start: LaunchStartResultSchema.optional(),
+    // Why that start failed; the approval stands.
+    failed: z.string().optional()
+});
+
+export const LaunchDeclineResultSchema = z.object({ accepted: z.boolean() });
 
 export const LaunchStopPayloadSchema = z.object({
     projectId: ProjectIdSchema,
     launchId: z.string().min(1),
     // SIGKILL at once, which only a person's Force stop asks for.
-    force: z.boolean().optional()
+    force: z.boolean().optional(),
+    // Stops only what runs in this worktree. Without it, what runs in the project folder, or in the worktrees when nothing runs there.
+    worktree: z.string().optional()
 });
 
 export const LaunchStateSchema = z.enum(['starting', 'running', 'stopping', 'exited']);
@@ -204,13 +280,16 @@ export const LaunchStatusSchema = z.object({
     url: z.string().nullable(),
     // Stopped by a person or an agent rather than on its own.
     stopped: z.boolean(),
-    // Absolute: the worktree it runs in, when the daemon ran it there after a chat in it settled.
+    // Absolute: the worktree it runs in, when an agent there started it or the daemon did, before a chat in it started or after one settled.
     worktree: z.string().optional()
 });
 export type LaunchStatus = z.infer<typeof LaunchStatusSchema>;
 
 export const LaunchListResultSchema = z.object({
-    launches: z.array(LaunchStatusSchema)
+    // One per launch: its run in the project folder, else its latest one in a worktree.
+    launches: z.array(LaunchStatusSchema),
+    // Every run in a worktree, since a launch runs in several side by side; absent from a daemon before that.
+    worktrees: z.array(LaunchStatusSchema).optional()
 });
 
 // A file changed: a save by another client, a hand edit, a pull, or an approval on this machine.
@@ -257,18 +336,28 @@ export function readLaunchEntries(entries: readonly unknown[]): LaunchFileEntry[
 
 export const LAUNCHES_REQUEST_SCHEMAS = {
     'launches.read': { payload: LaunchesTargetPayloadSchema, result: LaunchesDocumentSchema },
-    // A person's save; it approves on this machine every launch it adds or changes.
+    // A person's save; it approves on this machine every launch it adds or changes, except the ids in `imported`.
     'launches.save': { payload: LaunchesSavePayloadSchema, result: LaunchesSaveResultSchema },
     'launches.detect': { payload: LaunchesDetectPayloadSchema, result: LaunchesDetectResultSchema },
     // A person's choice, which approves the task for the project's worktrees as it stands now.
     'launches.afterSettle': { payload: LaunchesAfterSettlePayloadSchema, result: EmptySchema },
+    'launch.beforeStart': { payload: LaunchBeforeStartPayloadSchema, result: EmptySchema },
+    'launch.approveWorktrees': { payload: LaunchApproveWorktreesPayloadSchema, result: EmptySchema },
     'launch.start': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.restart': { payload: LaunchStartPayloadSchema, result: LaunchStartResultSchema },
     'launch.stop': { payload: LaunchStopPayloadSchema, result: EmptySchema },
-    'launch.list': { payload: EmptySchema, result: LaunchListResultSchema }
+    'launch.list': { payload: EmptySchema, result: LaunchListResultSchema },
+    'launch.approvals': { payload: EmptySchema, result: LaunchApprovalsSchema },
+    // A person's yes on a card: approves what the card shows, unless it changed since, and starts it as the held start asked.
+    'launch.approve': { payload: LaunchApprovalAnswerPayloadSchema, result: LaunchApproveResultSchema },
+    // A person's Not now: the card goes and nothing starts; the next held start raises a new one.
+    'launch.decline': { payload: LaunchApprovalAnswerPayloadSchema, result: LaunchDeclineResultSchema }
 } as const;
 
 export const LAUNCHES_EVENT_SCHEMAS = {
     'launch.status': LaunchStatusSchema,
-    'launches.changed': LaunchesChangedEventSchema
+    // Every run in a worktree. `launch.status` has one as well while the launch does not run in the project folder, for a client that knows one run per launch.
+    'launch.worktreeStatus': LaunchStatusSchema,
+    'launches.changed': LaunchesChangedEventSchema,
+    'launch.approvals': LaunchApprovalsSchema
 } as const;

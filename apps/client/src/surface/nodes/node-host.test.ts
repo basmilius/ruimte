@@ -23,13 +23,13 @@ beforeEach(() => {
     focusedCanvas().getState().setViewport({ w: 800, h: 600 });
 });
 
-test('a later chat of a design node takes a new folder into its node list of chats', () => {
-    updateHost('later-1', { cwd: '/repo/wt' });
+test('a later chat of a design node keeps what it carries in its node list of chats', () => {
+    updateHost('later-1', { resume: 'session-1' });
 
     expect(focusedCanvas().getState().nodes['design-1']?.chats).toEqual([
-        { id: 'later-1', name: 'Second pass', node: { provider: 'claude', cwd: '/repo/wt' } }
+        { id: 'later-1', name: 'Second pass', node: { provider: 'claude', resume: 'session-1' } }
     ]);
-    expect(readNodeHost('later-1')).toMatchObject({ id: 'later-1', kind: 'chat', cwd: '/repo/wt' });
+    expect(readNodeHost('later-1')).toMatchObject({ id: 'later-1', kind: 'chat', resume: 'session-1' });
 });
 
 test('a later chat of a design node takes the name its session gives it until a person names it', () => {

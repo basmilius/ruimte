@@ -8,17 +8,16 @@ export const windowFrames: FrameClock = {
     cancel: (handle) => window.cancelAnimationFrame(handle)
 };
 
-interface PanBatch {
-    add(dx: number, dy: number): void;
-    /* Applies what is waiting now, so a zoom that follows starts from the camera the pan left. */
+interface FrameBatch<T> {
+    add(value: T): void;
+    /* Applies what is waiting now, so what follows starts from the camera this leaves. */
     flush(): void;
 }
 
-/* A trackpad sends more wheel events than the screen draws frames, and every pan re-renders the
-   canvas; one move per frame shows the same. */
-export function createPanBatch(apply: (dx: number, dy: number) => void, clock: FrameClock = windowFrames): PanBatch {
-    let pendingX = 0;
-    let pendingY = 0;
+/* A trackpad sends more wheel events than the screen draws frames, and every change of the camera re-renders
+   the canvas; one change per frame, with the events of that frame merged, shows the same. */
+export function createFrameBatch<T extends object>(merge: (pending: T, next: T) => T, apply: (value: T) => void, clock: FrameClock): FrameBatch<T> {
+    let pending: T | null = null;
     let frame: number | null = null;
 
     const flush = (): void => {
@@ -26,27 +25,39 @@ export function createPanBatch(apply: (dx: number, dy: number) => void, clock: F
             clock.cancel(frame);
             frame = null;
         }
-        if (pendingX === 0 && pendingY === 0) {
-            return;
+
+        if (pending !== null) {
+            const value = pending;
+            pending = null;
+            apply(value);
         }
-        const dx = pendingX;
-        const dy = pendingY;
-        pendingX = 0;
-        pendingY = 0;
-        apply(dx, dy);
     };
 
     return {
-        add(dx, dy) {
-            pendingX += dx;
-            pendingY += dy;
-            if (frame === null) {
-                frame = clock.request(() => {
-                    frame = null;
-                    flush();
-                });
-            }
+        add(value) {
+            pending = pending === null ? value : merge(pending, value);
+            frame ??= clock.request(() => {
+                frame = null;
+                flush();
+            });
         },
         flush
     };
+}
+
+interface PanMove {
+    dx: number;
+    dy: number;
+}
+
+export function createPanBatch(apply: (dx: number, dy: number) => void, clock: FrameClock): FrameBatch<PanMove> {
+    return createFrameBatch<PanMove>(
+        (pending, next) => ({ dx: pending.dx + next.dx, dy: pending.dy + next.dy }),
+        ({ dx, dy }) => {
+            if (dx !== 0 || dy !== 0) {
+                apply(dx, dy);
+            }
+        },
+        clock
+    );
 }

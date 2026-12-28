@@ -4,7 +4,7 @@ import { ANSWER_WAKES_NOTE, type AgentHost } from '../agent-calls/host.ts';
 import { AGENT_TOOLKITS } from '../agent-features/list.ts';
 import { TIER_TOOLS } from '../mcp/external-tiers.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import type { TunnelAgentHost } from '../tunnels/agent-host.ts';
+import { tunnelAgentHost } from '../tunnels/agent-host.ts';
 import { TunnelProposals } from '../tunnels/tunnel-proposals.ts';
 import { TunnelService } from '../tunnels/tunnel-service.ts';
 import { tunnelStore } from '../tunnels/tunnel-store.ts';
@@ -51,8 +51,7 @@ beforeEach(async () => {
         discover: async () => [],
         changed: () => proposals.refresh(),
         random: (bytes) => String((counter += 1)).padStart(bytes * 2, '0'),
-        log: () => undefined,
-        stopWaitMs: 50
+        log: () => undefined
     });
     proposals = new TunnelProposals({
         tunnels: service,
@@ -70,15 +69,7 @@ beforeEach(async () => {
             }
         }
     });
-    const tunnels: TunnelAgentHost = {
-        state: () => service.state(),
-        rowsAsMeant: () => service.rowsAsMeant(),
-        zoneOf: (hostname) => service.zoneOf(hostname),
-        propose: (ask) => proposals.ask(ask),
-        of: (chatId) => proposals.of(chatId)
-    };
-
-    host = { projects: { locate: () => null }, tunnels } as unknown as AgentHost;
+    host = { projects: { locate: () => null }, tunnels: tunnelAgentHost(() => ({ service, proposals })) } as unknown as AgentHost;
 });
 
 async function readyTunnel(): Promise<void> {
@@ -296,6 +287,29 @@ describe('tunnel_propose', () => {
 
         expect(proposals.list()).toEqual([]);
         expect(await call('tunnel_list')).toContain(`proposal\t${id}\tadd\tvite.bmnw.nl\texpired`);
+        expect(woken).toEqual([]);
+    });
+
+    test('a card whose time or chat was over during a confirm that failed goes, and lets the chat go', async () => {
+        await addRow('app', 5173);
+
+        for (const end of [() => expire.at(-1)!(), () => proposals.forget(CHAT)]) {
+            await call('tunnel_propose', { action: 'edit', hostname: 'app.bmnw.nl', port: 3000 });
+            cloudflare.failing.set('PUT /accounts/acc-1/cfd_tunnel', 500);
+
+            const confirming = proposals.confirm(cardId());
+
+            end();
+            await expect(confirming).rejects.toThrow();
+            await service.idle();
+
+            expect(proposals.list()).toEqual([]);
+            expect(holds.at(-1)?.held).toBe(false);
+            expect(published.at(-1)).toEqual([]);
+            cloudflare.failing.clear();
+            proposals.forget(CHAT);
+        }
+
         expect(woken).toEqual([]);
     });
 

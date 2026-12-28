@@ -8,10 +8,10 @@
     "./file-store": "./src/file-store.ts"
   },
   "scripts": {
-    "typecheck": "bun check --no-script"
+    "typecheck": "bun check --no-script --incremental"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "typescript": "^7.1.2"
   }
 }

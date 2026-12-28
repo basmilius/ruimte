@@ -31,8 +31,8 @@ export function protocolMismatch(daemon: number | null | undefined, client: numb
 }
 
 /*
- * Whether the daemon takes a socket that offered this value. A client from before versions offers
- * none and is let in: it could not read the refusal, and the client that can read one always sends it.
+ * Whether the daemon takes a socket that offered this value. A script or test that opens the socket
+ * itself offers none and is let in; every client sends its version and reads the refusal.
  */
 export function acceptsOfferedProtocol(offered: string | null, daemon: number = PROTOCOL_VERSION): boolean {
     return offered === null || Number(offered) === daemon;

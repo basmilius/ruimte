@@ -3,21 +3,21 @@ import type { LanguageServerStatus } from '@ruimte/contracts';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { EditorLanguage } from './ruimte-editor-language';
-import { buildHeldDetail, report, serverDetail, sidecarDetails, useStatuses } from './server-status';
+import { buildHeldDetail, report, serverDetail, sidecarDetails } from './server-status';
 import { Dot, LogDialog, ServerActionButtons } from './ServerParts';
+import { useSnapshot } from './snapshot-tracker';
 import type { LanguageStatusTracker } from './status';
 import { actionsOf, alternativeTo, chipServer, kindOf, listedServers, nameOf, packageOf, toneOf } from './status-view';
 import { useServingKinds } from './use-serving-kinds';
 
 /*
  * The language servers behind the open file, as the item at the end of the status bar and the list
- * it opens. A server is installed only by a person's click on Install here; nothing else on the page
- * asks the machine to.
+ * it opens. A server is installed only by a person's click on Install, here or in the settings.
  */
 export function LanguageStatusItem({ language, name }: { language: EditorLanguage; name: string }) {
     const { t } = useTranslation('panels');
     const tracker = language.app.project.status;
-    const statuses = useStatuses(tracker);
+    const statuses = useSnapshot(tracker);
     const serving = useServingKinds(language);
     const [logOf, setLogOf] = useState<string | null>(null);
     const chip = chipServer(statuses, serving);

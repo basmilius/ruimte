@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { MACHINE_PORTS_MAX_STREAMS, MACHINE_PORTS_MESSAGE_BYTES, MACHINE_PORTS_WINDOW_BYTES, type MachinePortsToPage } from '@ruimte/desktop-bridge';
+import { PORT_CLIENT_STREAMS } from '@ruimte/contracts';
+import { MACHINE_PORTS_MESSAGE_BYTES, MACHINE_PORTS_WINDOW_BYTES, type MachinePortsToPage } from '@ruimte/desktop-bridge';
 import { IpcRelay } from './ipc-relay';
 import type { MachinePortStream, MachinePortStreamEvents } from './relay';
 
@@ -61,7 +62,7 @@ describe('IpcRelay', () => {
     test('is full at as many streams as the machine opens for one client', async () => {
         const { relay, events, open } = setup();
 
-        for (let i = 0; i < MACHINE_PORTS_MAX_STREAMS; i += 1) {
+        for (let i = 0; i < PORT_CLIENT_STREAMS; i += 1) {
             await open();
         }
 

@@ -1,7 +1,6 @@
 import { useProviders } from '@adecore/agents-react/state';
 import type { AgentKind, ProviderInfo } from '@ruimte/contracts';
-import { chooserChats } from '@/language/chat-chooser';
-import { useProjectSource } from '@/project/project-source';
+import { useAnyChat } from '@/chat-offer/chat-chooser';
 
 interface ChatIdentity {
     /* False once the chat is gone from the project, which leaves the card without a way to open it. */
@@ -10,8 +9,8 @@ interface ChatIdentity {
 }
 
 export function useChatIdentity(chatId: string): ChatIdentity {
-    const source = useProjectSource();
-    const chat = chooserChats(source.views, source.nodesOf).find((candidate) => candidate.id === chatId);
+    const chat = useAnyChat(chatId);
+
     return { exists: chat !== undefined, title: chat?.title ?? null };
 }
 

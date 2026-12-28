@@ -1,5 +1,4 @@
 import Foundation
-import RuimtePulsar
 import RuimteShared
 
 /// A size the way `Format.bytes` writes one, and a size a machine never reported says so.

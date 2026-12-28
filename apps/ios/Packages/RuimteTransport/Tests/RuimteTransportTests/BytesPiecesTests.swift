@@ -73,6 +73,23 @@ import Testing
         #expect(try BytesPiece(header: header(size: 0, offset: 0), data: Data()).size == 0)
     }
 
+    @Test func aLiveFrameReachesWhoeverListensUntilTheyStop() async throws {
+        // `encodeLiveFrame` of a `computer.video` with the bytes [4, 5, 6] from the contracts.
+        let frame = Data(
+            base64Encoded:
+                "AgAAAHh7ImV2ZW50IjoiY29tcHV0ZXIudmlkZW8iLCJwYXlsb2FkIjp7IndhdGNoSWQiOiJ3Iiwic2VxdWVuY2UiOjAsIndpZHRoIjo2NCwiaGVpZ2h0Ijo0OCwiZm9ybWF0IjoiaDI2NCIsImtleUZyYW1lIjp0cnVlfX0EBQY="
+        )!
+        let client = MachineClient(send: { _ in }, connected: true)
+        var seen: [LiveFrame] = []
+        let stop = client.subscribeLiveFrames { seen.append($0) }
+        await client.receiveBinaryInOrder(frame).value
+        stop()
+        await client.receiveBinaryInOrder(frame).value
+        #expect(seen.map(\.event) == ["computer.video"])
+        #expect(seen.first?.payload["watchId"]?.stringValue == "w")
+        #expect(seen.first?.data == Data([4, 5, 6]))
+    }
+
     @Test func aHeaderLengthPastTheFrameIsRefused() {
         var frame = Data([UInt8(WireConstants.bytesReplyKind)])
         withUnsafeBytes(of: UInt32.max.bigEndian) { frame.append(contentsOf: $0) }

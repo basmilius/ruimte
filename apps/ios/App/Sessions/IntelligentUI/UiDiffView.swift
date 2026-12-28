@@ -56,8 +56,6 @@ struct UiDiffView: View {
         .uiTile(flat: true, horizontal: 8, vertical: 8)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Changes in \(node.string("path") ?? "")"))
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 }

@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatState, ChatStatuses } from '@adecore/agents-react/state';
-import type { AgentInfo as CliInfo, AgentStatus, ChatInfo, ChatItem, ChatSubagentItem, Task } from '@ruimte/contracts';
+import type { AgentInfo as CliInfo, AgentStatus, ChatInfo, ChatItem, Task } from '@ruimte/contracts';
 import { agentInfoOf, subagentsOf, type AgentSources } from '@/extensions/agent-info';
 import type { SessionsByKey } from '@/state/sessions';
-import { chatInfoOf } from '../../testing/chat-info';
+import { chatInfoOf, subagentItem } from '../../testing/chat-info';
+import { taskOf } from '../../testing/task';
 
 function cli(status: AgentStatus, kind = 'claude'): CliInfo {
     return { kind, agentSessionId: 'a1', transcriptPath: null, status, live: true, updatedAt: 0 };
@@ -23,29 +24,6 @@ function writer(info: Partial<ChatInfo>, patch: Partial<AgentSources> = {}) {
     return agentInfoOf({ id: 'writer', kind: 'chat' }, undefined, sources({ chats, ...patch }));
 }
 
-function subagent(id: string, patch: Partial<ChatSubagentItem> = {}): ChatSubagentItem {
-    return {
-        id,
-        kind: 'subagent',
-        turnId: null,
-        createdAt: 1,
-        toolUseId: `spawn-${id}`,
-        description: id,
-        subagentType: null,
-        prompt: null,
-        background: false,
-        status: 'running',
-        startedAt: 1,
-        finishedAt: null,
-        summary: null,
-        result: null,
-        usage: null,
-        lastTool: null,
-        itemsTruncated: false,
-        ...patch
-    };
-}
-
 function thread(items: ChatItem[], before: ChatItem[] = []): Pick<ChatState, 'structure' | 'order' | 'subagentsBefore'> {
     return {
         structure: Object.fromEntries([...before, ...items].map((item) => [item.id, item])),
@@ -55,20 +33,7 @@ function thread(items: ChatItem[], before: ChatItem[] = []): Pick<ChatState, 'st
 }
 
 function task(childId: string, patch: Partial<Task> = {}): Task {
-    return {
-        id: `task-of-${childId}`,
-        projectId: 'atlas',
-        parentId: 'writer',
-        childId,
-        title: childId,
-        prompt: 'Do it',
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending',
-        ...patch
-    };
+    return taskOf(`task-of-${childId}`, { parentId: 'writer', childId, title: childId, ...patch });
 }
 
 describe('the agent an extension reads', () => {
@@ -111,7 +76,10 @@ describe('the agent an extension reads', () => {
 
 describe('the sub-agents of a chat', () => {
     test('are the ones at work, also from before the part of the thread the client holds, oldest first', () => {
-        const row = thread([subagent('a'), subagent('b', { status: 'done', finishedAt: 2 }), subagent('c', { background: true })], [subagent('old')]);
+        const row = thread(
+            [subagentItem('a'), subagentItem('b', { status: 'done', finishedAt: 2 }), subagentItem('c', { background: true })],
+            [subagentItem('old')]
+        );
 
         expect(subagentsOf(row, undefined)).toEqual([
             { status: 'running', node: null },
@@ -122,7 +90,7 @@ describe('the sub-agents of a chat', () => {
     });
 
     test('name the node of a task the chat gave, which is paused while it waits for a limit to lift', () => {
-        const row = thread([subagent('helper', { origin: 'ruimte', childId: 'helper' }), subagent('own')]);
+        const row = thread([subagentItem('helper', { origin: 'ruimte', childId: 'helper' }), subagentItem('own')]);
         const paused = { [task('helper').id]: task('helper', { paused: { kind: 'usage' } }) };
 
         expect(subagentsOf(row, paused)).toEqual([

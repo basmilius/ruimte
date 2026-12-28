@@ -2,11 +2,14 @@
  * A view of a project stands in one window at a time. The grid asks here before it puts a view in a
  * cell, and `view-windows` answers, so the grid imports nothing of the windows.
  */
-export interface ViewHomes {
+interface ViewHomes {
     elsewhere(viewId: string): boolean;
 
     /* A person asked here for a view another window has, so that window comes to the front with it. */
     reach(viewId: string): void;
+
+    /* A person deletes a view here. True when another window does it, since this one goes with the view. */
+    handDeletion?(viewId: string): boolean;
 }
 
 const ALL_HERE: ViewHomes = { elsewhere: () => false, reach: () => undefined };
@@ -24,4 +27,8 @@ export function isElsewhere(viewId: string): boolean {
 
 export function reachElsewhere(viewId: string): void {
     homes.reach(viewId);
+}
+
+export function handDeletionElsewhere(viewId: string): boolean {
+    return homes.handDeletion?.(viewId) ?? false;
 }

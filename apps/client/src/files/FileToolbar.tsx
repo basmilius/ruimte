@@ -1,4 +1,4 @@
-import { cameThroughPortal, ButtonGroup, IconButton, Separator, Menu, TextMenu, ContextMenu } from '@adecore/ui';
+import { ButtonGroup, IconButton, ScrollArea, Separator, Menu, TextMenu, ContextMenu } from '@adecore/ui';
 import { Columns2, MoreHorizontal, Rows2, type LucideIcon } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -11,6 +11,7 @@ import { FileMenuItems } from '@/files/FileMenuItems';
 import { useSettings } from '@/state/settings';
 import { FILE_TOOLBAR } from '@/surface/panels/classes';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 
 /*
  * The bar above every file renderer, one for all of them so a control keeps its place when the file
@@ -153,15 +154,7 @@ export function FileContextMenu({ className, children }: { className?: string; c
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                className={className}
-                onContextMenu={(event) => {
-                    // The overflow menu is a child here as well, and a right-click in it is not one on the file.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger className={className} onContextMenu={ignorePortalContextMenu}>
                 {children}
             </ContextMenu.Trigger>
             <ContextMenu.Popup>{rows}</ContextMenu.Popup>
@@ -176,5 +169,16 @@ export function FileTextMenu({ className, children }: { className?: string; chil
         <TextMenu className={className} items={rows ?? undefined}>
             {children}
         </TextMenu>
+    );
+}
+
+/* A message in place of a file's body. It scrolls, so all of it can be reached in a small node. */
+export function FileMessage({ children }: { children: ReactNode }) {
+    return (
+        <FileTextMenu className="flex min-h-0 grow flex-col">
+            <ScrollArea className="grow" viewportClassName="grid place-items-center">
+                {children}
+            </ScrollArea>
+        </FileTextMenu>
     );
 }

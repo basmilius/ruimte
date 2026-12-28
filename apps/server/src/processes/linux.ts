@@ -63,6 +63,13 @@ export function parseCpuLine(text: string): { busy: number; total: number } | nu
     return { busy: total - idle, total };
 }
 
+/* `systemd --user` adopts the processes of its person that outlive their parent, so a child of it counts as one of pid 1. */
+export function withoutUserManager<T extends Pick<RawProcess, 'pid' | 'ppid' | 'name'>>(processes: readonly T[]): T[] {
+    const managers = new Set(processes.filter((process) => process.name === 'systemd' && process.pid !== 1).map((process) => process.pid));
+
+    return processes.map((process) => (managers.has(process.ppid) ? { ...process, ppid: 1 } : process));
+}
+
 function read(path: string): string | null {
     try {
         return readFileSync(path, 'latin1');
@@ -99,7 +106,7 @@ export class LinuxSampler implements ProcessSampler {
             awakeMs,
             // CLOCK_BOOTTIME keeps counting through a suspend and the monotonic clock does not.
             asleepMs: this.uptimeSeconds() * 1000 - awakeMs,
-            processes,
+            processes: withoutUserManager(processes),
             machine: this.machine()
         };
     }

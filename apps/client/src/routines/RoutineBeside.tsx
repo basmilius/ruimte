@@ -3,23 +3,24 @@ import { formatClock, formatElapsedShort } from '@adecore/ui/format';
 import { nodeColorOf, type RoutineRun } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Archive, History, Package, SquareArrowOutUpRight } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentColor, accentHeaderStyle, accentShades } from '@/canvas-model/accents';
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
 import type { Rect } from '@/canvas-model/math';
+import { HiddenChat } from '@/nodes/HiddenChat';
 import { ArtifactOnCanvas } from '@/output/ArtifactNode';
 import { OutputShownBesideContext } from '@/output/chat-scope';
 import { lookOfRun, type BlockLook } from '@/routines/agenda';
 import { besideLayout, type BesideCard } from '@/routines/beside-layout';
 import { LookIcon } from '@/routines/look';
 import { useRoutineList } from '@/routines/routine-list';
-import { RoutineRunChat } from '@/routines/RoutineRunChat';
 import { useRunsHidden } from '@/routines/runs-hidden';
 import { dayWords, runWords } from '@/routines/words';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { lastFailure, markFailureSeen } from '@/state/routine-failures';
 import { showRoutine } from '@/state/routines-stage';
 import { OPEN_H } from '@/surface/canvas/beside-metrics';
 import { CHROME_H, FRAME, frameStyle, HEADER, HEADER_MIDDLE } from '@/surface/canvas/derived-card-look';
@@ -27,6 +28,7 @@ import { CardLine } from '@/surface/canvas/DerivedCardLook';
 import { DerivedSet, type DerivedCard } from '@/surface/canvas/DerivedSet';
 import { KindIcon } from '@/surface/canvas/KindIcon';
 import { OUTPUT_MIN, RUNS_MIN_W, storedOutputSize, storedRunsWidth, type CardSize } from '@/surface/canvas/output-size';
+import { useMeasuredHeight } from '@/surface/canvas/use-measured-height';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
 
 /* The card is placed by its top-left corner beside the node, so only its right and bottom edges move. */
@@ -149,7 +151,17 @@ export function RoutineBeside({ id, z }: { id: string; z: number }) {
                     onCollapse={() => setPicked(null)}
                 />
             ) : (
-                <RunLine run={card.run} timeZone={timeZone} accent={accent} onOpen={() => setPicked(card.run.runId)} />
+                <RunLine
+                    run={card.run}
+                    timeZone={timeZone}
+                    accent={accent}
+                    onOpen={() => {
+                        setPicked(card.run.runId);
+                        if (lastFailure(entry)?.runId === card.run.runId) {
+                            markFailureSeen(endpointId, entry);
+                        }
+                    }}
+                />
             )
         };
     };
@@ -191,7 +203,7 @@ function RunLine({ run, timeZone, accent, onOpen }: { run: RoutineRun; timeZone:
     return (
         <CardLine icon={<Icon icon={History} size={14} />} accent={accent} onOpen={onOpen}>
             <span className="min-w-0 grow truncate">
-                {dayWords(run.due, timeZone)} <span className="text-text-muted">· {formatClock(run.at, timeZone)}</span>
+                {dayWords(run.at, timeZone)} <span className="text-text-muted">· {formatClock(run.at, timeZone)}</span>
             </span>
             <RunMark run={run} />
             <StateDot run={run} />
@@ -222,24 +234,7 @@ function OpenRun({
 }) {
     const { t } = useTranslation('routines');
     const look = lookOfRun(run);
-    const wordsRef = useRef<HTMLDivElement>(null);
-    const measured = useRef(onMeasure);
-    useLayoutEffect(() => {
-        measured.current = onMeasure;
-    });
-    const report = (content: number): void => measured.current(CHROME_H + content);
-    // Before paint, so a run that opens is drawn at its height and what stands under it moves once.
-    useLayoutEffect(() => {
-        const words = wordsRef.current;
-        if (words === null) {
-            return;
-        }
-        const measure = (): void => measured.current(CHROME_H + words.offsetHeight);
-        const resizes = new ResizeObserver(measure);
-        resizes.observe(words);
-        measure();
-        return () => resizes.disconnect();
-    }, []);
+    const { contentRef, report } = useMeasuredHeight(onMeasure);
     return (
         <div className={clsx(FRAME, 'bg-surface')} style={frameStyle(accent)}>
             <header className={clsx(HEADER, 'group/header')} style={accent === undefined ? undefined : accentHeaderStyle(accent)}>
@@ -259,11 +254,11 @@ function OpenRun({
                      * It keeps 16px at its sides and top; without a composer under it the bottom gets the same.
                      */}
                     <div className="flex shrink-0 flex-col [&_.chat-thread]:pb-4" style={{ height: OPEN_H - CHROME_H }}>
-                        <RoutineRunChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} composer={false} onContentHeight={report} />
+                        <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} composer={false} onContentHeight={report} />
                     </div>
                 </OutputShownBesideContext>
             ) : (
-                <div ref={wordsRef} className="grid grow place-items-center p-4">
+                <div ref={contentRef} className="grid grow place-items-center p-4">
                     <EmptyState>{runWords(run, timeZone)}</EmptyState>
                 </div>
             )}

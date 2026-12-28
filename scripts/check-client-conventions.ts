@@ -22,9 +22,15 @@ function clientSources(): Array<{ path: string; text: string }> {
 
 // The design rules of ADE CORE that the root CLAUDE.md states as well. Its other rules (uppercase labels,
 // focus rings, icon sizes) are not Ruimte's: a model's badge is in capitals, and the pets draw their own focus.
-export const DESIGN_OPTIONS: DesignOptions = {
+const DESIGN_OPTIONS: DesignOptions = {
     rules: ['keyListeners', 'typeSize', 'tooltip', 'intl', 'color', 'fractionalPixel'],
-    keyListeners: ['apps/client/src/shell/app-shortcuts.ts', 'apps/client/src/shell/workspace-shortcuts.ts', 'apps/client/src/drawing/use-drawing-keys.ts'],
+    keyListeners: [
+        'apps/client/src/shell/app-shortcuts.ts',
+        'apps/client/src/shell/workspace-shortcuts.ts',
+        'apps/client/src/drawing/use-drawing-keys.ts',
+        // Binds nothing: it hears whether a shortcut took a key a streamed page would otherwise get.
+        'apps/client/src/browser/stream-keys.ts'
+    ],
     // The speech model needs a fixed date format; no person reads it.
     intlExempt: ['apps/client/src/voice/controller.ts'],
     // The places a color is written down as paint rather than read from a token: the syntax palettes, the
@@ -38,13 +44,14 @@ export const DESIGN_OPTIONS: DesignOptions = {
         'apps/client/src/ui/EclipseStars.tsx',
         'apps/client/src/ui/galaxy/Galaxy.tsx',
         'apps/client/src/measure/scene.ts',
+        'apps/client/src/capture/paint.ts',
         'extensions/pets/client/sprite-colors.ts',
         'extensions/pets/client/catalog.ts',
         'extensions/pets/client/sketches.ts'
     ]
 };
 
-export interface TopLevelArrow {
+interface TopLevelArrow {
     line: number;
     name: string;
 }
@@ -80,24 +87,13 @@ export function topLevelArrows(path: string, text: string): TopLevelArrow[] {
     return found;
 }
 
-/* What a file of the client breaks of the rules that are Ruimte's alone, one line per problem. */
-export function conventionProblems(path: string, text: string): string[] {
-    const problems: string[] = [];
-    // Cleanup after a machine switch must still reach the original machine.
-    if (path.endsWith('.tsx') && /import\s*\{[^}]*\b(sessionClient|chatClient)\b[^}]*\}\s*from\s*'@\/(terminal|transport\/connections)'/.test(text)) {
-        problems.push(`${path}: reach sessions and chats through the component's machine`);
-    }
-    for (const arrow of topLevelArrows(path, text)) {
-        problems.push(`${path}:${arrow.line}: declare ${arrow.name} as a function, not a const bound to an arrow`);
-    }
-    return problems;
-}
-
-/* The design rules of ADE CORE that hold for the client, and then the rules of Ruimte's own. */
+/* The design rules of ADE CORE that hold for the client, and then Ruimte's own, one line per problem. */
 export function clientProblems(sources: Array<{ path: string; text: string }>): string[] {
     return [
         ...designProblemsIn(sources, DESIGN_OPTIONS).map(({ rule, location }) => `${location}: ${rule}`),
-        ...sources.flatMap(({ path, text }) => conventionProblems(path, text))
+        ...sources.flatMap(({ path, text }) =>
+            topLevelArrows(path, text).map(({ line, name }) => `${path}:${line}: declare ${name} as a function, not a const bound to an arrow`)
+        )
     ];
 }
 

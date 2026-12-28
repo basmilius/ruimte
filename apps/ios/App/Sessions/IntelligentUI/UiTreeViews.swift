@@ -77,9 +77,7 @@ struct UiLeafView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(UiToneStyle.word(node.tone))
-        .popover(isPresented: $reason.isPresent()) {
-            Text(reason ?? "").font(.footnote).padding(12).presentationCompactAdaptation(.popover)
-        }
+        .uiReason($reason)
     }
 
     private func row(path: String?) -> some View {

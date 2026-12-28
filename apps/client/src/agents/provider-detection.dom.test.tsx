@@ -3,6 +3,7 @@ import type { ProjectCanvasView, ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { startProviderDetection } from '@/transport/provider-detection';
 import { clickOn, mount, openSubmenu, until, type Mounted } from '../../testing/dom';
+import { menuLabels } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -23,10 +24,6 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 let stopDetection: () => void;
 let grokInstalled: boolean;
-
-function menuLabels(): string[] {
-    return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
-}
 
 function providers(): ProviderInfo[] {
     return [fakeProvider('claude', 'Claude Code'), fakeProvider('grok', 'Grok', grokInstalled ? {} : { installed: false, version: null })];

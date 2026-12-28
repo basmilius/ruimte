@@ -1,20 +1,16 @@
-import type { ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isChatHostView,
     viewChats,
     isHiddenCanvasView,
     isOpenableView,
-    isUnknownNode,
-    isUnknownView,
     type ProjectCanvasView,
     type ProjectContent,
-    type ProjectNode,
     type ProjectSummary,
     type ProjectView,
     nodeChats
 } from '@ruimte/contracts';
-import { agentNodeTitle, agentViewName } from '../projects/browser-label.ts';
+import { agentViewName } from '../projects/browser-label.ts';
 import type { IndexedPlace, ProjectIndex } from '../projects/project-index.ts';
 import type { VoiceOpenProject } from './context.ts';
 
@@ -23,10 +19,6 @@ import type { VoiceOpenProject } from './context.ts';
  * canvases they see. A hidden canvas (another machine's nodes) and a hidden chat view (an inline edit)
  * are no part of it, so no name of the model ever reaches one.
  */
-
-export type VoiceTarget = ActionOutput<'target.resolve'>['found'][number];
-type ViewKind = ActionOutput<'workspace.inspect'>['views'][number]['kind'];
-type NodeKind = NonNullable<ActionOutput<'workspace.inspect'>['canvas']>['nodes'][number]['kind'];
 
 /* A chat or a terminal of the project, a node on a canvas or a view of its own. */
 export interface VoiceAgentPlace {
@@ -37,26 +29,8 @@ export interface VoiceAgentPlace {
     view: string;
 }
 
-const PLACED = { endpointId: null, machine: null };
-
-export function viewKindOf(view: ProjectView): ViewKind {
-    return isUnknownView(view) ? 'unknown' : view.kind;
-}
-
-export function nodeKindOf(node: ProjectNode): NodeKind {
-    return isUnknownNode(node) ? 'unknown' : node.kind;
-}
-
 export function openableViews(content: ProjectContent): ProjectView[] {
     return content.views.filter(isOpenableView);
-}
-
-export function viewTarget(view: ProjectView): VoiceTarget {
-    return { id: view.id, name: agentViewName(view, view.id), kind: viewKindOf(view), viewId: null, view: null, ...PLACED };
-}
-
-export function nodeTarget(node: ProjectNode, view: ProjectView): VoiceTarget {
-    return { id: node.id, name: agentNodeTitle(node), kind: nodeKindOf(node), viewId: view.id, view: view.name ?? view.id, ...PLACED };
 }
 
 /* The canvas of this id when a person sees it; null for none, a hidden one or another kind of view. */

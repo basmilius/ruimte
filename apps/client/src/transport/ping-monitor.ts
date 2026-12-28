@@ -26,10 +26,6 @@ export class PingMonitor {
         this.options = options;
     }
 
-    get running(): boolean {
-        return this.timer !== null;
-    }
-
     /* Measures right away, so the first value is there before the first interval passes. */
     start(): void {
         if (this.timer) {

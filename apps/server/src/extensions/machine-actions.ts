@@ -79,7 +79,7 @@ function routineNamed(output: { routineId: string; title: string }) {
 const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish'>]: Entry<Name, ActionName> } = {
     'launch.list': entry('launch.list', {
         input: () => ({}),
-        output: ({ launches }) => ({ launches: launches.map(({ launchId, ...launch }) => ({ id: launchId, ...launch })) })
+        output: ({ launches }) => ({ launches: launches.map(({ launchId, worktree: _worktree, ...launch }) => ({ id: launchId, ...launch })) })
     }),
     'launch.read': entry('launch.read', {
         input: ({ launch, tail }) => ({ launch, tail: tail ?? null }),

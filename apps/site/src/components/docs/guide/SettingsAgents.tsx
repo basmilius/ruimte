@@ -2,15 +2,20 @@
 
 import { Segmented, Switch } from '@adecore/ui';
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
-import { SettingsFrame } from './SettingsFrame.tsx';
+import { AgentsSettingsFrame } from './SettingsFrame.tsx';
 
 /* The words of `settings.agents.*` in the client. */
 const ROWS = [
-    { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only the views and nodes it created.', on: false },
-    { label: 'Agents may reach all open projects', description: 'Agents in one project can read your other open projects and start agents there.', on: false },
+    { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only views and nodes it made.', on: false },
+    {
+        label: 'Agents may reach all open projects',
+        description:
+            'Agents can read your other open projects and start agents there, and search every chat in their own project. They can also open recent projects. Closing or creating one always needs your OK.',
+        on: false
+    },
     {
         label: 'Continue after a usage limit',
-        description: 'A chat stopped by a usage limit continues once it resets. A turn that failed on an overloaded model tries again later.',
+        description: 'Chats that hit a usage limit continue once it resets. A turn that failed on an overloaded model tries again later.',
         on: true
     }
 ] as const;
@@ -18,16 +23,11 @@ const ROWS = [
 /* The settings dialog of `@adecore/ui/settings` on the Agents section, with ADE CORE's own rows and switches. */
 export function SettingsAgents() {
     return (
-        <SettingsFrame
-            active="Agents"
-            description="What agents and chats start with and what they may do."
-            tabs={['Agents', 'Chats', 'Terminal', 'Computer use', 'MCP']}
-            label="The Settings dialog on Agents. The navigation lists General and Keyboard, then Workspace and AI sections. The pane has the tabs Agents, Chats, Terminal, Computer use and MCP. The Agents tab shows Short texts, with a Text model choice between Automatic and Choose, and What agents may do, with three switches."
-        >
+        <AgentsSettingsFrame label="The Settings dialog on Agents. The navigation lists General and Keyboard, then Workspace and AI sections. The pane has the tabs Agents, Chats, Terminal, Computer use and MCP. The Agents tab shows Short texts, with a Text model choice between Automatic and Choose, and What agents may do, with three switches.">
             <SettingsSection title="Short texts">
                 <SettingsRow
                     label="Text model"
-                    description="Writes new chat titles, commit messages and conflict proposals on this machine. Automatic leaves the choice to Ruimte. Editor AI has its own model."
+                    description="Writes chat titles, commit messages and conflict proposals on this machine. The editor has its own model."
                     control={
                         <Segmented
                             value="automatic"
@@ -41,7 +41,7 @@ export function SettingsAgents() {
                     }
                 />
             </SettingsSection>
-            <SettingsSection title="What agents may do" description="Saved per machine. Applies to every device connected to it.">
+            <SettingsSection title="What agents may do" description="Applies to this machine, on every device you use it from.">
                 {ROWS.map((row) => (
                     <SettingsRow
                         key={row.label}
@@ -51,6 +51,6 @@ export function SettingsAgents() {
                     />
                 ))}
             </SettingsSection>
-        </SettingsFrame>
+        </AgentsSettingsFrame>
     );
 }

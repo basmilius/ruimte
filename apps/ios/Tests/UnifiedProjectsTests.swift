@@ -66,8 +66,7 @@ final class UnifiedProjectsTests: XCTestCase {
         fixture.model.stop()
         fixture.model.stop()
         XCTAssertEqual(client.holds, 0)
-        XCTAssertTrue(client.eventHandlers.values.allSatisfy(\.isEmpty))
-        XCTAssertTrue(client.connectionHandlers.isEmpty)
+        XCTAssertEqual(client.listeners, 0)
         let offline = UnifiedProjects(defaults: fixture.defaults)
         offline.reconcile(machines: [machine], connect: nil)
         XCTAssertEqual(offline.open[0].summary.lastOpenedAt, 42)
@@ -84,7 +83,7 @@ final class UnifiedProjectsTests: XCTestCase {
         await fixture.model.refresh()
         let before = client.requests
         client.response = .object(["projects": .array([fixture.summary(opened: 1), fixture.summary(opened: 2)])])
-        client.emit(.object(["projectId": .string("x")]), as: .projectListChanged)
+        client.emit(.projectListChanged, .object(["projectId": .string("x")]))
         for _ in 0..<20 where fixture.model.open.count < 2 { await Task.yield() }
         XCTAssertEqual(client.requests, before + 1)
         XCTAssertEqual(fixture.model.open.count, 2)
@@ -166,7 +165,7 @@ final class UnifiedProjectsTests: XCTestCase {
         await fixture.model.refresh()
         let closed = project.setting("closedAt", .number(8)).setting("name", .string("Renamed"))
         client.response = .object(["projects": .array([closed])])
-        client.emit(.object(["summary": closed]))
+        client.emit(.projectSummary, .object(["summary": closed]))
         XCTAssertTrue(fixture.model.open.isEmpty)
         XCTAssertEqual(fixture.model.recent.first?.summary.name, "Renamed")
         XCTAssertEqual(client.requests, 1)
@@ -187,7 +186,7 @@ final class UnifiedProjectsTests: XCTestCase {
         let refresh = Task { await fixture.model.refresh() }
         await client.waitForHeldRequest()
         let renamed = project.setting("name", .string("New name"))
-        client.emit(.object(["summary": renamed]))
+        client.emit(.projectSummary, .object(["summary": renamed]))
         client.finishHeld(.object(["projects": .array([project])]))
         await refresh.value
         XCTAssertEqual(client.requests, 2)
@@ -217,6 +216,13 @@ final class UnifiedProjectsTests: XCTestCase {
     }
 }
 
+extension UnifiedProjects {
+    /// The device key and the connections stay the same in these tests, so the context does too.
+    fileprivate func reconcile(machines: [Machine], connect: ((Machine) -> UnifiedProjectConnection)?) {
+        reconcile(machines: machines, contextID: "test", connect: connect)
+    }
+}
+
 @MainActor private final class ProjectListFixture {
     let domain = "app.ruimte.mobile.tests.project-list.\(UUID().uuidString)"
     let defaults: UserDefaults
@@ -239,16 +245,8 @@ final class UnifiedProjectsTests: XCTestCase {
         _ id: String = UUID().uuidString, opened: Double, closed: Double? = nil,
         available: Bool = true, scratch: Bool = false
     ) -> JSONValue {
-        var values: [String: JSONValue] = [
-            "projectId": .string(id), "name": .string("Project"), "color": .string("blue"),
-            "folder": .string("/work/project"),
-            "lastOpenedAt": .number(opened), "closedAt": closed.map(JSONValue.number) ?? .null,
-            "available": .bool(available),
-            "icon": .object(["kind": .string("initial"), "value": .string("P")]),
-            "nameSource": .string("chosen"),
-        ]
-        if scratch { values["scratch"] = .bool(true) }
-        return .object(values)
+        ProjectRowWire.summary(
+            id, name: "Project", opened: opened, closed: closed, available: available, scratch: scratch)
     }
     func cache(_ machine: Machine, _ summaries: [JSONValue]) throws {
         defaults.set(
@@ -256,17 +254,15 @@ final class UnifiedProjectsTests: XCTestCase {
     }
 }
 
-@MainActor private final class ProjectListClient: MachineRequesting {
+@MainActor private final class ProjectListClient: MachineEvents, MachineRequesting {
     var response: JSONValue = .object(["projects": .array([])])
-    var eventHandlers: [WireEvent: [UUID: @MainActor @Sendable (JSONValue) -> Void]] = [:]
-    var connectionHandlers: [UUID: @MainActor @Sendable (Bool) -> Void] = [:]
-    var connected = false
     var current = true
     var holds = 0
     var requests = 0
     var holdResponses = false
     private var held: CheckedContinuation<JSONValue, Error>?
     private var waiting: CheckedContinuation<Void, Never>?
+    init() { super.init(connected: false) }
     var connection: UnifiedProjectConnection {
         UnifiedProjectConnection(
             client: self, retain: { self.holds += 1 }, release: { self.holds -= 1 },
@@ -281,26 +277,6 @@ final class UnifiedProjectsTests: XCTestCase {
             waiting?.resume()
             waiting = nil
         }
-    }
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void)
-        -> () -> Void
-    {
-        let id = UUID()
-        eventHandlers[event, default: [:]][id] = handler
-        return { self.eventHandlers[event]?.removeValue(forKey: id) }
-    }
-    func observeConnection(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> () -> Void {
-        let id = UUID()
-        connectionHandlers[id] = handler
-        handler(connected)
-        return { self.connectionHandlers.removeValue(forKey: id) }
-    }
-    func setConnected(_ value: Bool) {
-        connected = value
-        for handler in connectionHandlers.values { handler(value) }
-    }
-    func emit(_ value: JSONValue, as event: WireEvent = .projectSummary) {
-        for handler in (eventHandlers[event] ?? [:]).values { handler(value) }
     }
     func waitForHeldRequest() async {
         if held != nil { return }

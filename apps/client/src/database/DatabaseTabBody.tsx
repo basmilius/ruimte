@@ -1,13 +1,20 @@
 import { StructureView, TableDesigner, TableView, useDatabaseClient, type Connection } from '@adecore/database';
 import type { TableKind } from '@adecore/database/protocol';
 import { Button, EmptyState, Icon } from '@adecore/ui';
+import { isPathBelow } from '@ruimte/contracts';
 import { ChevronRight, Database, Unplug } from 'lucide-react';
 import { useEffect, useEffectEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { asViewConnections, ensureDatabaseConnections, useDatabaseConnectionList, useDatabaseConnections, useWithheldPasswords } from '@/database/connections';
+import { useFolderWatch } from '@/controllers/fs-watch';
+import { showTable } from '@/database/changes';
+import { asViewConnection, ensureDatabaseConnections, useDatabaseConnectionList, useDatabaseConnections, useWithheldPasswords } from '@/database/connections';
 import { DatabaseTabProvider, RuimteDatabaseProvider } from '@/database/RuimteDatabaseProvider';
+import { followSqliteFile } from '@/database/sqlite-file';
+import { dirnameOf } from '@/paths/file-path';
 import { useFiles, type DatabaseTab } from '@/state/files';
+import { useProject } from '@/state/project';
 import { fireAndForget } from '@/transport-api/transport';
+import { useConnection } from '@/workspace/context';
 
 /* What a database body draws: a table's rows, its structure or the designer, and the filter the rows open with. */
 type DatabaseSurface =
@@ -51,10 +58,7 @@ export function DatabaseBody({
     if (needsPassword && withheld[found.id] !== undefined) {
         return unavailable('withheld');
     }
-    const [connection] = asViewConnections([found]);
-    if (connection === undefined) {
-        return null;
-    }
+    const connection = asViewConnection(found);
     const location = <DatabaseLocation connection={connection} schema={surface.schema} />;
 
     return (
@@ -64,21 +68,31 @@ export function DatabaseBody({
                     <TableKindCheck connection={connection} schema={surface.schema} table={surface.table} onKind={onTableKind} />
                 )}
                 {surface.kind === 'table' && (
-                    <TableView
-                        connection={connection}
-                        schema={surface.schema}
-                        table={surface.table}
-                        toolbarStart={location}
-                        defaultWhere={surface.where}
-                        onDirtyChange={(dirty) => useFiles.getState().setUnsubmitted(stateKey, dirty)}
-                        className="h-full"
-                    />
+                    <>
+                        <OutsideChanges connection={connection} schema={surface.schema} table={surface.table} />
+                        <TableView
+                            connection={connection}
+                            schema={surface.schema}
+                            table={surface.table}
+                            toolbarStart={location}
+                            defaultWhere={surface.where}
+                            onDirtyChange={(dirty) => useFiles.getState().setUnsubmitted(stateKey, dirty)}
+                            className="h-full"
+                        />
+                    </>
                 )}
                 {surface.kind === 'structure' && (
                     <StructureView connection={connection} schema={surface.schema} table={surface.table} toolbarStart={location} className="h-full" />
                 )}
                 {surface.kind === 'designer' && (
-                    <TableDesigner connection={connection} schema={surface.schema} table={surface.table} toolbarStart={location} className="h-full" />
+                    <TableDesigner
+                        connection={connection}
+                        schema={surface.schema}
+                        table={surface.table}
+                        toolbarStart={location}
+                        onDirtyChange={(dirty) => useFiles.getState().setUnsubmitted(stateKey, dirty)}
+                        className="h-full"
+                    />
                 )}
             </DatabaseTabProvider>
         </RuimteDatabaseProvider>
@@ -131,6 +145,23 @@ function TableKindCheck({ connection, schema, table, onKind }: { connection: Con
         );
         return () => controller.abort();
     }, [client, connection, schema, table]);
+
+    return null;
+}
+
+/* Has the table hear what changed it elsewhere. Only a SQLite file in the project is watched, where the files panel watches too. */
+function OutsideChanges({ connection, schema, table }: { connection: Connection; schema: string; table: string }) {
+    const client = useDatabaseClient();
+    const { endpointId, transport } = useConnection();
+    const folder = useProject((state) => state.current?.folder ?? null);
+    const { config } = connection;
+    const path = config.engine === 'sqlite' && folder !== null && isPathBelow(folder, config.path) ? config.path : null;
+
+    useFolderWatch(endpointId, path === null ? null : dirnameOf(path));
+
+    useEffect(() => showTable({ connectionId: connection.id, schema, table }), [connection.id, schema, table]);
+
+    useEffect(() => (path === null ? undefined : followSqliteFile({ client, connection, path, transport })), [client, connection, path, transport]);
 
     return null;
 }

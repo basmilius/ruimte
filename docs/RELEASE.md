@@ -82,7 +82,7 @@ CI's `packaged (macOS)`, the macOS release and the macOS npm build share native 
 
 ## Icon
 
-`assets/AppIcon.icon` is the only source. `bun run --cwd apps/desktop icon` compiles it with `actool` into `apps/desktop/build/icon`: `Assets.car` (what macOS 26 reads, with light, dark, tinted and clear) and `AppIcon.icns` (256px at most for a 26.0 target). Both are committed, because a release runner may have Xcode older than 26. Rerun after changing the document. `electron-builder.yml` points `mac.icon` at the icns, copies the catalog with `mac.extraResources` and sets `CFBundleIconName` in `mac.extendInfo`.
+`assets/AppIcon.icon` is the only source. `bun run --cwd apps/desktop icon` renders `assets/AppIcon.export` with Icon Composer's `ictool`, copies what the client, Station, the bench and the iPhone app show of it (`apps/desktop/scripts/icon-images.ts`), packs the Windows icon and compiles the document with `actool` into `apps/desktop/build/icon`: `Assets.car` (what macOS 26 reads, with light, dark, tinted and clear) and `AppIcon.icns` (256px at most for a 26.0 target). Both are committed, because a release runner may have Xcode older than 26. Rerun after changing the document. `electron-builder.yml` points `mac.icon` at the icns, copies the catalog with `mac.extraResources` and sets `CFBundleIconName` in `mac.extendInfo`.
 
 ## Signing
 

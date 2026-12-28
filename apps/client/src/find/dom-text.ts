@@ -12,13 +12,14 @@ interface DomText {
     starts: number[];
 }
 
-// A new block starts a new line, so the last word of one paragraph never runs into the first of the next.
+// A block starts and ends on a line of its own, so its words never run into the text before or after it.
 const BLOCK_TAGS = new Set([
     'ADDRESS',
     'ARTICLE',
     'BLOCKQUOTE',
     'BR',
     'DD',
+    'DETAILS',
     'DIV',
     'DL',
     'DT',
@@ -36,6 +37,7 @@ const BLOCK_TAGS = new Set([
     'P',
     'PRE',
     'SECTION',
+    'SUMMARY',
     'TABLE',
     'TD',
     'TH',
@@ -50,20 +52,37 @@ function readDomText(root: Element): DomText {
     const nodes: Text[] = [];
     const starts: number[] = [];
     let text = '';
-    const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-        acceptNode: (node) => (node instanceof Element && node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
-    });
-    let node = walker.nextNode();
-    while (node !== null) {
-        if (node instanceof Text) {
-            nodes.push(node);
-            starts.push(text.length);
-            text += node.data;
-        } else if (node instanceof Element && BLOCK_TAGS.has(node.tagName) && text !== '' && !text.endsWith('\n')) {
+
+    const breakLine = (): void => {
+        if (text !== '' && !text.endsWith('\n')) {
             text += '\n';
         }
-        node = walker.nextNode();
-    }
+    };
+
+    const read = (parent: Element): void => {
+        for (const node of parent.childNodes) {
+            if (node instanceof Text) {
+                nodes.push(node);
+                starts.push(text.length);
+                text += node.data;
+            } else if (node instanceof Element && !node.matches(SKIPPED)) {
+                const block = BLOCK_TAGS.has(node.tagName);
+
+                if (block) {
+                    breakLine();
+                }
+
+                read(node);
+
+                if (block) {
+                    breakLine();
+                }
+            }
+        }
+    };
+
+    read(root);
+
     return { text, nodes, starts };
 }
 

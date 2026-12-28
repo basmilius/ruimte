@@ -10,8 +10,6 @@ import { BUILD_FILE } from '@ruimte/service/runtime';
  */
 
 type SelfUpdateVerdict =
-    /* Not under the service, or a build without an id (a checkout, the dev app): never exits on its own. */
-    | 'off'
     | 'current'
     /* No id beside the binary, as in the middle of an update that is replacing the bundle. */
     | 'unreadable'
@@ -19,16 +17,12 @@ type SelfUpdateVerdict =
     | 'update';
 
 interface SelfUpdateFacts {
-    underService: boolean;
     running: string | null;
     onDisk: string | null;
     idle(): boolean;
 }
 
 function selfUpdateVerdict(facts: SelfUpdateFacts): SelfUpdateVerdict {
-    if (!facts.underService || facts.running === null) {
-        return 'off';
-    }
     if (facts.onDisk === null) {
         return 'unreadable';
     }
@@ -66,8 +60,6 @@ export interface SelfUpdaterOptions {
     exit(): void;
     log(line: string): void;
     timers?: SelfUpdateTimers;
-    intervalMs?: number;
-    nudgeDelayMs?: number;
 }
 
 // Reading a few bytes a minute costs nothing, and an update is rarely in a hurry.
@@ -84,7 +76,7 @@ const realTimers: SelfUpdateTimers = {
     after: unrefTimeout
 };
 
-const LOG_LINES: Record<Exclude<SelfUpdateVerdict, 'off' | 'current'>, string> = {
+const LOG_LINES: Record<Exclude<SelfUpdateVerdict, 'current'>, string> = {
     unreadable: 'A build id beside the binary cannot be read; waiting before updating',
     busy: 'A newer build is on disk; updating once no terminal or agent is running',
     update: 'A newer build is on disk and nothing is running; exiting so the service starts it'
@@ -96,19 +88,18 @@ export class SelfUpdater {
     private stopInterval: (() => void) | null = null;
     private cancelNudge: (() => void) | null = null;
     private lastVerdict: SelfUpdateVerdict | null = null;
-    private exiting = false;
 
     constructor(options: SelfUpdaterOptions) {
         this.options = options;
         this.timers = options.timers ?? realTimers;
     }
 
-    /* Only a daemon the service runs checks at all; any other has nobody to start it again. */
+    /* Only a daemon the service runs checks at all; any other has nobody to start it again. A checkout or the dev app has no build id to compare. */
     start(): void {
         if (!this.options.underService || this.options.running === null || this.stopInterval !== null) {
             return;
         }
-        this.stopInterval = this.timers.every(this.options.intervalMs ?? INTERVAL_MS, () => this.check());
+        this.stopInterval = this.timers.every(INTERVAL_MS, () => this.check());
     }
 
     stop(): void {
@@ -123,29 +114,26 @@ export class SelfUpdater {
         if (this.stopInterval === null || this.cancelNudge !== null) {
             return;
         }
-        this.cancelNudge = this.timers.after(this.options.nudgeDelayMs ?? NUDGE_DELAY_MS, () => {
+        this.cancelNudge = this.timers.after(NUDGE_DELAY_MS, () => {
             this.cancelNudge = null;
             this.check();
         });
     }
 
-    check(): SelfUpdateVerdict {
+    private check(): void {
         const verdict = selfUpdateVerdict({
-            underService: this.options.underService,
             running: this.options.running,
             onDisk: this.options.readOnDisk(),
             idle: this.options.idle
         });
         // Logged when it changes, so a machine that stays busy for a day writes one line and not 1440.
-        if (verdict !== this.lastVerdict && verdict !== 'off' && verdict !== 'current') {
+        if (verdict !== this.lastVerdict && verdict !== 'current') {
             this.options.log(LOG_LINES[verdict]);
         }
         this.lastVerdict = verdict;
-        if (verdict === 'update' && !this.exiting) {
-            this.exiting = true;
+        if (verdict === 'update') {
             this.stop();
             this.options.exit();
         }
-        return verdict;
     }
 }

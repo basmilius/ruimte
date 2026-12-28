@@ -13,7 +13,7 @@ export const metadata = { title: 'Needs you' };
 
 - **Node and tab headers.** A terminal or chat that waits reads **Needs you**.
 - **The sidebar.** **Needs you**, above the views, lists what waits, oldest first. To include your other open projects, turn on Settings, General, Needs you across projects.
-- **The dock.** Under a canvas, the dock counts what waits and what works.
+- **The dock.** Under a canvas, the dock counts what waits, what works, and what failed or finished while you were away.
 - **The canvas.** Questions and approvals of the canvas's agents stack above the dock. Step through them, fold them, or click a title to go to its node.
 
 Answer a chat's request right in its card. For a terminal agent, the card has **Go to terminal**, since you answer in the terminal.
@@ -23,8 +23,29 @@ Answer a chat's request right in its card. For a terminal agent, the card has **
 | Shortcut | Action |
 | --- | --- |
 | <Shortcut keys="Mod+Alt+P" /> | Go to the next node that needs you, in any view, oldest first |
-| <Shortcut keys="Mod+Alt+Shift+P" /> | Open the attention queue: what waits, and turns that finished while you were away |
+| <Shortcut keys="Mod+Alt+Shift+P" /> | Open the attention queue |
 | <Shortcut keys="Mod+Shift+P" /> | Move the keyboard to the questions and approvals on the canvas |
+
+## The attention queue
+
+Pick **This project** or **All projects** at the top. All projects lists the agents of every open project on every connected machine, each with its project. A machine that is not connected is named above the list, and its agents are left out until it is back.
+
+The agents stand under these headings:
+
+| Heading | What stands there |
+| --- | --- |
+| Needs you | An agent with a question or an approval |
+| Failed | An agent whose last turn ended on an error. It stays until its next turn |
+| Silent | An agent at work that has given no sign of life for a while |
+| Paused | An agent that stopped on a limit, with the time it goes on when Ruimte knows it |
+| Working | An agent in the middle of a turn |
+| Finished | A turn that ended while you were away |
+
+Answer a question or an approval of a chat right in the queue, whichever project it is in. Anything else opens the project and goes to the agent.
+
+The runs of your [routines](/docs/guide/routines) stand in the same list with a **Routine** tag. A run that waits for you is under **Needs you**, here and in the sidebar. A failed run stays until you look at it in Routines, or until a later run succeeds.
+
+The sidebar and the header of a chat mark a failed or paused chat too. A turn you stop yourself does not count as failed.
 
 ## Snooze an agent
 
@@ -33,6 +54,8 @@ Hover a waiting agent and click the snooze button. Choose **10 minutes**, **1 ho
 ## Notifications
 
 Under Settings, General, Notifications, **Notify me about** lists what Ruimte tells you about. **Questions and approvals** and **Alerts from agents** are on from the start. Turn on the others you want. The bell on a row shows that notification once, so you see and hear what you would get.
+
+You hear about the agents in every open project, also the ones that are not on screen. A click on a notification opens the project and goes to the agent. With several windows open, one of them shows it.
 
 Notifications are silent until you pick a **Sound pack**. Every pack plays the same five sounds in a voice of its own:
 

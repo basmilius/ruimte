@@ -94,7 +94,7 @@ export class ScrcpyServerFile {
             }
         }
         if (sha256(await readFile(path)) !== SCRCPY_SERVER.sha256) {
-            throw new DeviceError('scrcpy-unavailable', 'The Android screen server beside Ruimte is not the build this Ruimte release expects');
+            throw new DeviceError('scrcpy-unavailable', 'The Android screen server is damaged. Install Ruimte again');
         }
         return path;
     }

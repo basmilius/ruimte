@@ -9,15 +9,18 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { focusNodeAction, PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
-import { stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { ABOVE_DOCK_CLASS, CANVAS_FLOOR_ATTRIBUTE } from '@/canvas/overlay-attributes';
 import { useCanvasPrompts } from '@/canvas/use-canvas-prompts';
+import { showLaunchOutput } from '@/launches/actions';
 import { agentName } from '@/processes/format';
 import { designChatInFront } from '@/project/views';
 import { promptHeadline } from '@/prompts/prompt-headline';
+import { isRuimtePrompt } from '@/prompts/ruimte-prompts';
 import { useCanvas, useCanvasStore } from '@/state/canvas';
 import { useNodeStatus } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
-import { endpointOfNode } from '@/state/keys';
+import { endpointOfNode, useEndpointOfNode } from '@/state/keys';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
 import {
     bringPromptToFront,
@@ -39,21 +42,30 @@ const FOLD_ATTRIBUTE = 'data-prompt-fold';
 /* Names the node of a row in the snoozed list, so a request for that node can put the keyboard on it. */
 const SNOOZED_OWNER_ATTRIBUTE = 'data-snoozed-owner';
 
-function idOf(prompt: CanvasPrompt): string {
-    return prompt.id;
-}
-
-/* Whether a prompt is the one a request to bring `nodeId` to the front means. */
+/* Whether a prompt is the one a request to bring `nodeId` (a node, an owner without one, or the prompt itself) to the front means. */
 function asks(prompt: CanvasPrompt, nodeId: string): boolean {
     // A child's card stands under its parent's node, and comes to the front for either.
-    return prompt.sourceNodeId === nodeId || prompt.subject.nodeId === nodeId || prompt.ownerId === nodeId;
+    return prompt.sourceNodeId === nodeId || prompt.subject.nodeId === nodeId || prompt.ownerId === nodeId || prompt.id === nodeId;
+}
+
+/* A card of the project stands for no node: it has no status, no snooze and no node to go to. */
+function isNodeless(prompt: CanvasPrompt): boolean {
+    return prompt.surface === 'project';
+}
+
+/* Where a card of the project leads instead of to a node: the launches panel on the launch it asks about. */
+function showProjectOwner(prompt: CanvasPrompt): void {
+    const { subject } = prompt;
+    const data = subject.kind === 'host' && isRuimtePrompt(subject.prompt) ? subject.prompt.data : null;
+
+    showLaunchOutput(data?.kind === 'launch-approval' ? data.approval.launchId : undefined);
 }
 
 /* The machine a prompt's owner runs on, which is where its snooze is kept. */
 function useOwnerMachine(ownerId: string): string {
     const endpointId = useEndpointId();
     const node = useCanvas((s) => s.nodes[ownerId]);
-    return node ? endpointOfNode(node, endpointId) : endpointId;
+    return useEndpointOfNode(node, endpointId);
 }
 
 /* Where the stack stands on its canvas: bottom center, above the dock while it shows. */
@@ -63,7 +75,7 @@ function StackPlace({ viewId, dockShown, children }: { viewId: string; dockShown
             {...{ [PROMPT_STACK_ATTRIBUTE]: viewId }}
             className={clsx(
                 'pointer-events-none absolute inset-x-0 flex justify-center px-4 transition-[bottom] duration-200',
-                dockShown ? 'bottom-16' : 'bottom-4'
+                dockShown ? ABOVE_DOCK_CLASS : 'bottom-4'
             )}
         >
             {children}
@@ -137,7 +149,8 @@ function SnoozedMenu({
 
 function useAskingStatus(prompt: CanvasPrompt) {
     const node = useCanvas((s) => s.nodes[prompt.sourceNodeId ?? prompt.subject.nodeId]);
-    return useNodeStatus(node ?? { id: prompt.sourceNodeId ?? prompt.subject.nodeId, kind: prompt.surface });
+    const status = useNodeStatus(node ?? { id: prompt.sourceNodeId ?? prompt.subject.nodeId, kind: prompt.surface === 'terminal' ? 'terminal' : 'chat' });
+    return isNodeless(prompt) ? undefined : status;
 }
 
 /* Which node is asking, and the way through the stack. Drawn only in the stack, never in a chat. */
@@ -162,13 +175,17 @@ function SourceRow({
     return (
         <div className="flex min-w-0 items-center gap-2 border-b border-dashed border-border px-3 py-1.5 text-xs text-text-muted">
             {status && <StatusDot status={status} />}
-            <Tooltip label={t('promptStack.goToNode')}>
+            <Tooltip label={t(isNodeless(prompt) ? 'promptStack.goToLaunches' : 'promptStack.goToNode')}>
                 <button type="button" className="min-w-0 truncate font-medium text-text hover:underline" onClick={onGoTo}>
                     {prompt.title}
                 </button>
             </Tooltip>
             <span className="min-w-0 shrink-0 truncate">
-                {[prompt.provider === null ? null : agentName(prompt.provider), prompt.surface, formatClock(promptCreatedAt(prompt.subject))]
+                {[
+                    prompt.provider === null ? null : agentName(prompt.provider),
+                    isNodeless(prompt) ? null : prompt.surface,
+                    formatClock(promptCreatedAt(prompt.subject))
+                ]
                     .filter((part) => part !== null)
                     .join(' · ')}
             </span>
@@ -180,7 +197,7 @@ function SourceRow({
                     <IconButton icon={ChevronRight} size="xs" label={t('promptStack.next')} disabled={index === count - 1} onClick={() => onStep(1)} />
                 </ButtonGroup>
             )}
-            <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />
+            {!isNodeless(prompt) && <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />}
             <IconButton {...{ [FOLD_ATTRIBUTE]: '' }} icon={ChevronDown} size="xs" label={t('promptStack.fold')} aria-expanded onClick={onFold} />
         </div>
     );
@@ -197,7 +214,7 @@ function FoldedBar({ prompt, count, onGoTo, onOpen }: { prompt: CanvasPrompt; co
     return (
         <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-xs text-text-muted">
             {status && <StatusDot status={status} />}
-            <Tooltip label={t('promptStack.goToNode')}>
+            <Tooltip label={t(isNodeless(prompt) ? 'promptStack.goToLaunches' : 'promptStack.goToNode')}>
                 <button type="button" className="max-w-40 shrink-0 truncate font-medium text-text hover:underline" onClick={onGoTo}>
                     {prompt.title}
                 </button>
@@ -211,7 +228,7 @@ function FoldedBar({ prompt, count, onGoTo, onOpen }: { prompt: CanvasPrompt; co
             <button type="button" tabIndex={-1} className="min-w-0 grow truncate text-left" onClick={onOpen}>
                 {promptHeadline(prompt.subject)}
             </button>
-            <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />
+            {!isNodeless(prompt) && <SnoozeButton endpointId={machine} nodeId={prompt.ownerId} />}
             <IconButton {...{ [FOLD_ATTRIBUTE]: '' }} icon={ChevronUp} size="xs" label={t('promptStack.open')} aria-expanded={false} onClick={onOpen} />
         </div>
     );
@@ -234,11 +251,8 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     const providers = useProviders((row) => row.providers);
     const session = usePromptSession({
         prompts,
-        idOf,
-        pick: (waiting, activeId, activeIndex) => {
-            const id = stackFront(waiting.map(idOf), activeId, activeIndex);
-            return waiting.find((prompt) => prompt.id === id) ?? null;
-        },
+        idOf: idOfPrompt,
+        pick: stackFront,
         disabled
     });
     const { active, waiting, index } = session;
@@ -300,7 +314,7 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     if (active === null) {
         return snoozedMenu ? (
             <StackPlace viewId={viewId} dockShown={dockShown}>
-                <div data-canvas-floor="wall" className="pointer-events-auto">
+                <div {...{ [CANVAS_FLOOR_ATTRIBUTE]: 'wall' }} className="pointer-events-auto">
                     {snoozedMenu}
                 </div>
             </StackPlace>
@@ -310,12 +324,20 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
     const chatOrNodeId = active.sourceNodeId ?? active.subject.nodeId;
     // A later chat of a design asks from the design's node, which goes in front on that chat.
     const goTo = (): void => {
+        if (isNodeless(active)) {
+            showProjectOwner(active);
+
+            return;
+        }
+
         focusNodeAction(viewId, designChatInFront(chatOrNodeId));
     };
     const reveal = (): void => {
-        const nodeId = designChatInFront(chatOrNodeId);
-        focusNodeAction(viewId, nodeId);
-        canvasStore.getState().activateNode(nodeId);
+        goTo();
+
+        if (!isNodeless(active)) {
+            canvasStore.getState().activateNode(designChatInFront(chatOrNodeId));
+        }
     };
     const denyReason = active.subject.kind === 'chat' && providers.find((provider) => provider.kind === active.provider)?.capabilities.denyReason === true;
     const edges = Math.min(waiting.length - 1, 2);
@@ -347,7 +369,7 @@ export function PromptStack({ viewId, dockShown }: { viewId: string; dockShown: 
             <div
                 ref={container}
                 // A card at the bottom of the canvas, which what an extension draws over the canvas walks up to (`overlay-attributes.ts`).
-                data-canvas-floor="wall"
+                {...{ [CANVAS_FLOOR_ATTRIBUTE]: 'wall' }}
                 className="pointer-events-auto relative w-full max-w-xl"
                 onPointerDownCapture={session.onPointerDownCapture}
                 onClickCapture={session.onClickCapture}

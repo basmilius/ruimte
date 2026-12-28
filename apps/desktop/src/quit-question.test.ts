@@ -37,7 +37,7 @@ describe('quitQuestion', () => {
             buttons: ['Quit', 'Cancel'],
             defaultId: 0,
             message: 'An agent is still working.',
-            detail: 'They keep running on this machine after Ruimte quits, and you can pick them up from any device.'
+            detail: 'They keep running on this machine. Continue on any device.'
         });
     });
 });
@@ -45,6 +45,6 @@ describe('quitQuestion', () => {
 test('agents on machines this app does not run are said to keep running there', () => {
     const windows = { working: 1, attention: 0 };
     expect(quitQuestion({ survives: true, elsewhere: true, windows, machine: null })?.detail).toBe(
-        'They keep running on their own machines after Ruimte quits, and you can pick them up from any device.'
+        'They keep running on their own machines. Continue on any device.'
     );
 });

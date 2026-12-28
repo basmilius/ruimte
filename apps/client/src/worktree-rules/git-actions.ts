@@ -9,6 +9,14 @@ export function nextActionId(): string {
     return `git-${Date.now()}-${counter}`;
 }
 
+/*
+ * Whether the upstream is certainly the branch's own on the remote, and so where a push goes. A rename and a branch cut
+ * from `origin/main` leave one of another name, and then the machine and git's configuration decide.
+ */
+export function followsOwnBranch(status: GitStatus): boolean {
+    return status.upstream !== null && status.upstream.slice(status.upstream.indexOf('/') + 1) === status.branch;
+}
+
 export interface PushButton {
     label: string;
     kind: GitActionKind;
@@ -41,7 +49,12 @@ export function pushButton(status: GitStatus | null): PushButton {
     if (status.ahead === 0) {
         return { label: push, kind: 'push', disabled: true, reason: i18next.t('panels:git.push.nothing') };
     }
-    return { label: push, kind: 'push', disabled: false, reason: i18next.t('panels:git.push.reason', { count: status.ahead, upstream: status.upstream }) };
+
+    const reason = followsOwnBranch(status)
+        ? i18next.t('panels:git.push.reason', { count: status.ahead, upstream: status.upstream })
+        : i18next.t('panels:git.push.branchReason', { branch: status.branch });
+
+    return { label: push, kind: 'push', disabled: false, reason };
 }
 
 /* What the push menu offers for one repository: what its own button would say and how far ahead it is. */

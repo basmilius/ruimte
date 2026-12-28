@@ -1,5 +1,4 @@
 import { GitChanges } from '@/components/docs/guide/GitChanges.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Git and worktrees' };
 
@@ -24,18 +23,52 @@ Click the branch icon in the rail, or run **Toggle git panel**. It covers the pr
 | Action | What it does |
 | --- | --- |
 | Pull | Fetches and fast-forwards |
-| Push | Pushes the current branch |
+| Push | Pushes the current branch to a remote branch of the same name |
 | Sync | Pulls, then pushes |
 | Fetch | Fetches without changing your branch |
 | Merge branch… | Merges another branch into this one |
 | Rebase onto… | Rebases this branch |
 | Stash changes…, Pop stash | Puts changes aside and back |
 
-With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. **Delete branch** leaves the remote branch alone.
+With several repositories, **Pull all**, **Sync all** and **Fetch all** act on all of them. The branch menu switches, creates, renames and deletes branches. After a rename, the next push creates a remote branch with the new name and the old one stays. **Delete branch** leaves the remote branch alone.
 
 <Note>A pull only fast-forwards. When your branch and the remote both moved, Ruimte asks how to combine them before it changes anything.</Note>
 
+When a chat or a terminal agent is in a turn in a checkout, switching branches, merging and rebasing there ask first. The question names the agent, and you decide whether to go on. A pull and a sync go ahead.
+
 Changes are grouped as code, tests, mocks and generated files. Click a file to see its diff.
+
+### Which chat changed a file
+
+A changed file carries the mark of each chat that wrote in it. Point at the mark for the chat's name and how many of its changes you still have to review. A check means you reviewed them all. A dashed ring means the chat possibly changed the file, for example with a shell command. A file without a mark is your own work, or Ruimte does not know who changed it. Files in a worktree carry no marks.
+
+Right-click a file for more:
+
+- **Stage everything from this chat** stages the files only that chat wrote in. A file that another chat changed too stays out, because staging takes the whole file.
+- **Stage 2 files it possibly changed** stages the files with a dashed ring.
+- **Open** and the name of the chat brings you to it.
+
+With work of two or more chats in the list, **Chats** groups the files by chat and **Folders** puts them back. Under the message you read whose files are staged. If a staged file also holds work of another chat, Ruimte says so, and you can still commit.
+
+### From a commit back to its chat
+
+In the commit log under the message, a commit carries the mark of the chat it came from. Open the commit to read the chat's name, its turn and the prompt of that turn. **Open chat at turn 12** brings you to the message that started it. You can also right-click the commit in the log and open the chat from there.
+
+Ruimte notes the chat when you commit in the Git panel, when a worktree is merged and when an agent commits by itself. If it cannot be sure, the commit says **Possibly from**, and it can name more than one chat. For a merged worktree it also says which chat opened the agent and which branch the work was on.
+
+A chat you deleted keeps its name there. A commit without a mark is a person's, or was made before Ruimte kept track. The commit itself holds nothing about the chat, so other people and other machines do not see it.
+
+## Comment on a diff
+
+In the diff of a file, a commit or a worktree you can write comments on the lines and hand them to an agent as one message.
+
+1. Point at a line or click it, then click **Comment** after it. Select several lines first to comment on all of them.
+2. Say what should change and click **Add comment**. The comment stays under its lines, where you can edit or remove it.
+3. Click **Add to draft**. The comments go to the prompt of the chat that works in the worktree, each with its file, line numbers and code. **Another chat** picks a different one. For the project folder, or a worktree that several chats share, click **Choose a chat** instead. An agent that a chat opened gets the comments in a draft of its own. If that agent was stopped, they go to the chat that opened it.
+
+The chat gets nothing until you press Enter there. Until then your comments wait, also when you close the diff or open another file. They belong to the window, so reloading removes them.
+
+When the file changes in the meantime, a comment moves along with its lines as long as the lines around them still tell where they are. The message keeps the line numbers from when you wrote the comment and says so. The quoted code shows the agent which lines you meant.
 
 ## Compare two branches
 
@@ -81,24 +114,53 @@ A worktree is a second checkout of the repository on its own branch, so two agen
 
 | To | Do |
 | --- | --- |
-| Start a chat in a new worktree | Run **New chat in worktree**, name the branch and pick what to start from |
+| Start a chat in a new worktree | Run **New chat in worktree**, name the branch and pick what to start from. With more than one account for a CLI, pick the account too. |
 | Give a group a worktree | Right-click the group, choose **Bind to worktree** and name the branch. Terminals and chats you add to the group start in it. |
-| Merge a worktree | Choose **Merge worktree…**, pick the target branch and click **Merge** |
-| Remove a worktree | Choose **Remove worktree…** |
+| Merge a worktree | In the Git panel, under **Worktrees**, point at the worktree and click **Merge…** |
+| Merge every worktree | Click **Merge worktrees…** under the list |
+| Remove a worktree | Choose **Remove worktree…** in the menu of its row |
 
-**Merge worktree…** can commit what is still uncommitted first, and remove the worktree and its branch afterwards. A conflict waits for you to resolve.
+**Worktrees** at the top of the Git panel lists every worktree of the project by the title of the chat that works in it, with the lines it added and deleted. What waits for you is on top. Below it come the worktrees whose tests failed, then the finished ones, the ones an agent is working in, and the ones without an agent. Click the name of a group to fold it.
+
+When you picked a task to run [after a worktree chat](/docs/guide/launches#run-a-task-after-a-worktree-chat), each row says how it went, on which commit, and whether files changed since. It also says when the task is running, waits its turn or needs your approval. **Not tested** means it never finished there.
+
+**View** opens everything the worktree changed and shows it in the panel, with whose work it is and how the tests went at the top. **Changes** and **Worktrees** switch between its files and the list. To go back to the project's own files, pick the project in the branch menu.
+
+**Merge…** asks first and says how much the worktree changed and how the tests in it went. If they failed the button reads **Merge anyway**. If they are still running, or files changed since, it says so too. It can commit what is still uncommitted first, and remove the worktree and its branch afterwards. If an agent still works in it, the dialog names the agent and **Stop and merge** stops it first. A conflict waits for you to resolve, and **Add to draft** puts it in the draft of the chat that did the work.
 
 A worktree of a repository with submodules gets the submodules you have checked out, copied from your own checkout without going online. Merging moves the submodule's commit in the target branch, while your own submodule checkout stays where it was until you update it. When both branches moved a submodule, the conflict offers the commit of either side.
 
-An agent can merge the worktree of an agent it started. A merge runs the repository's hooks, so an agent below **Full access** asks first when the merge would run one. A card in its chat names the branch, the checkout it merges into and every hook, with the command of a hook set in git config. **Confirm** runs the merge and the agent hears how it went. **Decline** merges nothing. If a hook changes before you answer, the card can only be declined, and the agent can ask again.
+An agent can merge the worktree of an agent it started. A merge runs the repository's hooks, so an agent below **Full access** asks first when the merge would run one. A card in its chat names the branch, the checkout it merges into and every hook, with the command of a hook set in git config. It also says how much the worktree changed and how the tests in it went, and **View changes** opens the diff. **Merge** runs the merge and the agent hears how it went. After failed tests the button reads **Merge anyway**. **Decline** merges nothing. If a hook changes before you answer, the card can only be declined, and the agent can ask again.
 
 **Remove worktree…** deletes the checkout, and its branch when Ruimte made it. If an agent still works there, Ruimte stops it first. Nothing removes a worktree by itself.
 
+### Ignored files in a new worktree
+
+A new worktree lacks the files git ignores, such as `.env`. **New chat in worktree** lists them, with the `.env` files checked. Pick the ones a worktree needs and click **Start**. From then on every new worktree of the project on this machine gets them, also one an agent opens.
+
+The next time the dialog says which files it copies, and **Change** opens the list again. You can also choose them in **Project settings…** under **Worktrees**.
+
+Ruimte copies the files from your project folder and never overwrites a file in the worktree. If a file could not be copied, the chat waits. Click **Try again** or **Start without it**.
+
 New worktrees go in Ruimte's data folder, or in a folder you choose under Settings, Files and Git, Worktree folder.
 
-To run a task, such as the tests, each time a chat in a worktree finishes, see [Launches](/docs/guide/launches#run-a-task-after-a-worktree-chat).
+To install dependencies in a new worktree before the first chat in it starts, see [Launches](/docs/guide/launches#run-a-task-before-a-worktree-chat). To run a task, such as the tests, each time a chat in a worktree finishes, see [Launches](/docs/guide/launches#run-a-task-after-a-worktree-chat).
+
+### A port for each worktree
+
+Every worktree gets a port of its own, so the app can run there while it also runs in your project folder. **New chat in worktree** shows which one. You can type another. If something already uses that port, the dialog names it and says which port is free.
+
+Launches that run in the worktree get the port in the variable `PORT`. When your app reads another variable, name that one in **Project settings…** under **Worktrees**. You can also turn the ports off there. Your project folder keeps the port it always had.
+
+At the top of the Git panel, inside a worktree, **Open** shows the app on its port in a browser. That works for a project on the machine you sit at.
+
+See [Launches in a worktree](/docs/guide/launches#launches-in-a-worktree) for the launches themselves.
 
 ## Issues and pull requests
+
+When the branch of a repository or a worktree has a pull request on GitHub, the Git panel shows its number, whether it is a draft, open, merged or closed, and how its checks went. Click it for the checks by name and the open review comments, or choose **Open pull request** to go to GitHub in your browser.
+
+Next to a check that failed, **Add to chat** puts the end of its log in the draft of a chat. It does the same for a review comment, with its file and line. You read the draft and send it yourself.
 
 When a repository of the project has its `origin` on GitHub, agents can read its issues, its pull requests and the logs of failing checks. They read through the GitHub CLI (`gh`) on the machine, signed in as you, so they see what you see. Ruimte runs `gh` and never reads its token. If `gh` is not installed or not signed in, the agent says so. Run `gh auth login` on the machine to fix it.
 

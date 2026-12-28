@@ -1,7 +1,4 @@
-/*
- * The shapes crossing IPC between the Electron shell and its page. One place because the preload hands
- * every answer over as `unknown`, so two copies would drift without the compiler noticing.
- */
+/* The shapes crossing IPC between the Electron shell and its page, one definition for both sides. */
 
 export * from './service.ts';
 export * from './update.ts';
@@ -14,9 +11,14 @@ export * from './power.ts';
 export * from './window.ts';
 export * from './window-controls.ts';
 export * from './database.ts';
+export * from './open-file.ts';
 export * from './machine.ts';
 export * from './browser.ts';
 export type { BrowserControlAttachment, BrowserControlFromDesktop, BrowserControlPorts, BrowserControlToDesktop } from './browser-control.ts';
 export * from './machine-ports.ts';
+export * from './closed-port.ts';
 export * from './extensions.ts';
 export * from './bridge.ts';
+export * from './capture-name.ts';
+export * from './render.ts';
+export * from './web-search.ts';

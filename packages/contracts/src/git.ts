@@ -1,8 +1,50 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
-import { WorktreeSchema, WorktreeWorkSchema } from '@adecore/agent-contracts/worktree';
+import { WorktreeSchema as BareWorktreeSchema, WorktreeWorkSchema } from '@adecore/agent-contracts/worktree';
 import { z } from 'zod';
 import { AgentKindSchema } from './agent.ts';
 import { BYTES_CHUNK_MAX } from './bytes.ts';
+
+/*
+ * How the launch a person chose to run after a worktree chat went in one worktree. Without `pending` and `result` it
+ * never ran there; a machine that keeps no results leaves the whole field out.
+ */
+export const WorktreeTestsSchema = z.object({
+    // A run that goes on, waits until the launch is done elsewhere, or waits until a person approves the launch.
+    pending: z.object({ state: z.enum(['running', 'waiting', 'approval']), launchId: z.string(), name: z.string() }).optional(),
+    // The last run that ended by itself; one that was stopped says nothing about the work.
+    result: z
+        .object({
+            launchId: z.string(),
+            name: z.string(),
+            exitCode: z.number().int(),
+            endedAt: z.number(),
+            // The commit that holds what the run ran on, or the one it stood on when it ran on uncommitted files.
+            commit: z.string(),
+            // The files differ from the ones the run ran on, with or without a new commit.
+            changed: z.boolean(),
+            // The commits made since; absent when only uncommitted files differ.
+            commitsSince: z.number().int().positive().optional()
+        })
+        .optional()
+});
+export type WorktreeTests = z.infer<typeof WorktreeTestsSchema>;
+
+/* How much a worktree changed since the branch it was made from, uncommitted and new files included. */
+export const WorktreeSizeSchema = z.object({
+    files: z.number().int().nonnegative(),
+    added: z.number().int().nonnegative(),
+    deleted: z.number().int().nonnegative()
+});
+export type WorktreeSize = z.infer<typeof WorktreeSizeSchema>;
+
+export const WorktreeSchema = BareWorktreeSchema.extend({
+    // Both only with `inspect` on the list, and never for one whose folder is gone.
+    tests: WorktreeTestsSchema.optional(),
+    size: WorktreeSizeSchema.optional(),
+    // The port its launches get. Absent until the machine chose one, and from a machine before the ports.
+    port: z.number().int().optional()
+});
+export type Worktree = z.infer<typeof WorktreeSchema>;
 
 // Made under the app data dir when the branch has no worktree yet.
 export const WorktreeAddPayloadSchema = z.object({
@@ -10,21 +52,31 @@ export const WorktreeAddPayloadSchema = z.object({
     branch: z.string().min(1),
     projectId: z.string().optional(),
     // A new branch starts here: a branch, tag or commit. Without it, at HEAD.
-    base: z.string().min(1).optional()
+    base: z.string().min(1).optional(),
+    // The port a person typed for a new worktree; refused with `port-taken` while something has it. Without it the machine chooses one.
+    port: z.number().int().min(1).max(65_535).optional()
 });
+
+/* An ignored file the project gives every new worktree that did not arrive in one, relative to the project folder. */
+export const UncopiedFileSchema = z.object({ path: z.string(), message: z.string() });
+export type UncopiedFile = z.infer<typeof UncopiedFileSchema>;
 
 export const WorktreeAddResultSchema = z.object({
     worktree: WorktreeSchema,
     // False when the branch already had a worktree and that one was answered.
     created: z.boolean(),
     // The submodules left empty, relative to the worktree: ones the checkout it came from never initialized or could not hand over.
-    skipped: z.array(z.string()).optional()
+    // One that is there but could not be put on the worktree's branch, or given a push address of its own, is named too.
+    skipped: z.array(z.string()).optional(),
+    uncopied: z.array(UncopiedFileSchema).optional()
 });
 
 export const WorktreeListPayloadSchema = z.object({
     repo: z.string().min(1),
-    // Counts the work in every worktree, which costs a few git calls each.
-    inspect: z.boolean().optional()
+    // Counts the work in every worktree answered, which costs a few git calls each.
+    inspect: z.boolean().optional(),
+    // Answers only the worktrees at these paths, as this request answered them before. An older machine ignores it and answers every one.
+    paths: z.array(z.string()).optional()
 });
 
 export const WorktreeListResultSchema = z.object({
@@ -65,7 +117,9 @@ export const WorktreeSetMemberSchema = z.object({
     // The worktree of the repository inside the set.
     path: z.string(),
     missing: z.boolean().optional(),
-    work: WorktreeWorkSchema.optional()
+    work: WorktreeWorkSchema.optional(),
+    tests: WorktreeTestsSchema.optional(),
+    size: WorktreeSizeSchema.optional()
 });
 export type WorktreeSetMember = z.infer<typeof WorktreeSetMemberSchema>;
 
@@ -84,7 +138,6 @@ export type WorktreeSet = z.infer<typeof WorktreeSetSchema>;
 export const WorktreeSetsResultSchema = z.object({
     sets: z.array(WorktreeSetSchema)
 });
-export type WorktreeSetsResult = z.infer<typeof WorktreeSetsResultSchema>;
 
 export const WorktreeSetRemovePayloadSchema = z.object({
     folder: z.string().min(1),
@@ -264,7 +317,9 @@ export const GitCommitSchema = z.object({
     // A daemon from before these leaves them out.
     authorEmail: z.string().optional(),
     // The names in `refs` that are remote-tracking branches, such as `origin/main`.
-    remoteRefs: z.array(z.string()).optional()
+    remoteRefs: z.array(z.string()).optional(),
+    // The message after the subject, empty when there is none. Only a log asked for `withBody` carries it.
+    body: z.string().optional()
 });
 export type GitCommit = z.infer<typeof GitCommitSchema>;
 
@@ -276,6 +331,8 @@ export const GitDiffResultSchema = GitDiffFileSchema.extend({
     truncated: z.boolean().optional(),
     // What the commit scope was read from, so the tab can name it without asking again.
     commit: GitCommitSchema.optional(),
+    // Where a staged rename came from; `diff` then compares against that path.
+    oldPath: z.string().optional(),
     // One file in the worktree or base scope: its whole text on either side of `diff`, so a reader
     // can unfold the lines between hunks. Empty for a side the file does not exist on; both are left
     // out when a side is not text, is too large or no longer matches the patch.
@@ -321,16 +378,19 @@ export const GitIdentityPayloadSchema = z.object({
     paths: z.array(z.string().min(1)).max(50)
 });
 
+// A client refuses a longer list, so this never grows.
+export const GIT_IDENTITY_MAX_COMMITS = 50;
+
 export const GitIdentitySchema = z.object({
     path: z.string(),
     // The commits of HEAD that have no parent.
-    rootCommits: z.array(z.string()).max(50),
+    rootCommits: z.array(z.string()).max(GIT_IDENTITY_MAX_COMMITS),
     // The URL of `origin` without any credentials in it; absent without that remote.
     remoteUrl: z.string().optional(),
     // Absent on a detached HEAD.
     branch: z.string().optional(),
     // HEAD first, then the tip of every local branch.
-    heads: z.array(z.string()).max(50)
+    heads: z.array(z.string()).max(GIT_IDENTITY_MAX_COMMITS)
 });
 export type GitIdentity = z.infer<typeof GitIdentitySchema>;
 
@@ -412,7 +472,9 @@ export const GitLogPayloadSchema = z.object({
     cwd: z.string().min(1),
     limit: z.number().int().positive().max(200).optional(),
     // What a previous answer handed back; opaque to the client, it names where the next page starts.
-    cursor: z.string().optional()
+    cursor: z.string().optional(),
+    // Adds the `body` of each commit, which a list of commits does not draw.
+    withBody: z.boolean().optional()
 });
 
 export const GitLogResultSchema = z.object({
@@ -537,8 +599,6 @@ export type GitCloneResult = z.infer<typeof GitCloneResultSchema>;
 // The largest file the client copies from the ignored files of one checkout into a clone of it on another machine.
 export const IGNORED_COPY_MAX_BYTES = 1024 * 1024;
 
-export const GitIgnoredFilesPayloadSchema = z.object({ cwd: z.string().min(1) });
-
 /*
  * `git.ignoredFiles`: the files git ignores in a checkout, a folder ignored whole (`node_modules/`) left
  * out. Paths are relative to `root`, the checkout's top level, and `prefix` is where `cwd` sits in it.
@@ -560,6 +620,68 @@ export const GitIgnoredFilesResultSchema = z.object({
     truncated: z.boolean()
 });
 export type GitIgnoredFilesResult = z.infer<typeof GitIgnoredFilesResultSchema>;
+
+/* The ignored files a person chose for every new worktree of a project on this machine. */
+export const WorktreeFilesChoiceSchema = z.object({
+    // Relative to the project folder.
+    files: z.array(z.string().min(1).max(4096)).max(2_000),
+    // Whether a worktree for an agent of another machine gets them too.
+    peers: z.boolean()
+});
+export type WorktreeFilesChoice = z.infer<typeof WorktreeFilesChoiceSchema>;
+
+export const WorktreeFilesPayloadSchema = z.object({ projectId: z.string().min(1) });
+
+export const WorktreeFilesResultSchema = z.object({
+    // Null until a person chose; an empty choice is one too.
+    choice: WorktreeFilesChoiceSchema.nullable(),
+    // Relative to the project folder. A link is listed and never copied.
+    files: z.array(z.object({ path: z.string(), size: z.number(), link: z.boolean() })),
+    truncated: z.boolean()
+});
+export type WorktreeFilesResult = z.infer<typeof WorktreeFilesResultSchema>;
+
+export const WorktreeFilesSavePayloadSchema = WorktreeFilesChoiceSchema.extend({ projectId: z.string().min(1) });
+
+// Tries the files of a worktree that missed some again.
+export const WorktreeFilesCopyPayloadSchema = z.object({ projectId: z.string().min(1), path: z.string().min(1) });
+export const WorktreeFilesCopyResultSchema = z.object({ uncopied: z.array(UncopiedFileSchema) });
+
+/* Whether each worktree of a project gets a port of its own on this machine, and the variable its launches read it from. */
+export const WorktreePortSettingsSchema = z.object({
+    on: z.boolean(),
+    variable: z
+        .string()
+        .max(64)
+        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+});
+export type WorktreePortSettings = z.infer<typeof WorktreePortSettingsSchema>;
+
+export const DEFAULT_WORKTREE_PORTS: WorktreePortSettings = { on: true, variable: 'PORT' };
+
+export const WorktreePortPayloadSchema = z.object({
+    projectId: z.string().min(1),
+    // Asks whether a new worktree can have this port.
+    port: z.number().int().min(1).max(65_535).optional()
+});
+
+export const WorktreePortTakenSchema = z.object({
+    // `ruimte`: Ruimte listens on it itself. `other`: a program answers on it now.
+    by: z.enum(['launch', 'worktree', 'ruimte', 'other']),
+    // The launch that names it.
+    name: z.string().optional()
+});
+export type WorktreePortTaken = z.infer<typeof WorktreePortTakenSchema>;
+
+export const WorktreePortResultSchema = WorktreePortSettingsSchema.extend({
+    // The port asked for when it is free, else the next free one.
+    port: z.number().int(),
+    // Who has the port asked for; absent when it is free.
+    taken: WorktreePortTakenSchema.optional()
+});
+export type WorktreePortResult = z.infer<typeof WorktreePortResultSchema>;
+
+export const WorktreePortSavePayloadSchema = WorktreePortSettingsSchema.extend({ projectId: z.string().min(1) });
 
 export const GitCapabilitiesResultSchema = z.object({
     // Always false since pull requests left Ruimte; kept because a client from before validates it.
@@ -708,8 +830,6 @@ export const WorktreeMergeResultSchema = GitActionResultSchema.extend({
     // The checkout the merge ran in, where a conflict waits and `git.worktree-abort` acts.
     cwd: z.string().optional(),
     into: z.string().optional(),
-    // Files that conflict; the merge waits in `cwd` for a person to resolve or abort it.
-    conflicts: z.array(z.string()).optional(),
     removed: z.boolean().optional(),
     branchDeleted: z.boolean().optional(),
     // Why the worktree stayed although removing it was asked for.
@@ -717,7 +837,7 @@ export const WorktreeMergeResultSchema = GitActionResultSchema.extend({
 });
 export type WorktreeMergeResult = z.infer<typeof WorktreeMergeResultSchema>;
 
-export { WorktreeSchema, WorktreeWorkSchema, type Worktree, type WorktreeWork } from '@adecore/agent-contracts/worktree';
+export { WorktreeWorkSchema, type WorktreeWork } from '@adecore/agent-contracts/worktree';
 
 // Its own list, apart from the payload's: a newer machine may name a strategy an older client then leaves the card out for.
 export const MERGE_PROPOSAL_STRATEGIES = ['merge', 'squash', 'rebase'] as const;
@@ -755,7 +875,17 @@ export const MergeProposalSchema = z.object({
     stale: z.boolean(),
     createdAt: z.number(),
     // When the card goes if nobody answers.
-    expiresAt: z.number()
+    expiresAt: z.number(),
+    // What the merge would bring in, read when the agent asked and again when a run there starts or ends. An older machine leaves it out.
+    worktree: z
+        .object({
+            path: z.string().min(1),
+            // The branch or commit `size` is counted from, for the diff that shows the same files.
+            base: z.string().optional(),
+            size: WorktreeSizeSchema.optional(),
+            tests: WorktreeTestsSchema.optional()
+        })
+        .optional()
 });
 export type MergeProposal = z.infer<typeof MergeProposalSchema>;
 
@@ -830,7 +960,8 @@ export type GitFetchBundlePayload = z.infer<typeof GitFetchBundlePayloadSchema>;
 export const GitFetchBundleResultSchema = z.object({
     path: z.string().optional(),
     branch: z.string(),
-    commit: z.string()
+    commit: z.string(),
+    uncopied: z.array(UncopiedFileSchema).optional()
 });
 export type GitFetchBundleResult = z.infer<typeof GitFetchBundleResultSchema>;
 
@@ -910,6 +1041,22 @@ export const GitBlobResultSchema = z.object({
 });
 export type GitBlobResult = z.infer<typeof GitBlobResultSchema>;
 
+/* `git.workingAgents`: who is in a turn in these checkouts, asked before something changes the files there. */
+export const GitWorkingAgentsPayloadSchema = z.object({
+    paths: z.array(z.string().min(1)).max(100)
+});
+
+export const GitWorkingAgentSchema = z.object({
+    nodeId: z.string(),
+    // Empty for one no project names.
+    title: z.string()
+});
+export type GitWorkingAgent = z.infer<typeof GitWorkingAgentSchema>;
+
+export const GitWorkingAgentsResultSchema = z.object({
+    agents: z.array(GitWorkingAgentSchema)
+});
+
 export const GIT_REQUEST_SCHEMAS = {
     'git.worktree-add': { payload: WorktreeAddPayloadSchema, result: WorktreeAddResultSchema },
     'git.worktree-list': { payload: WorktreeListPayloadSchema, result: WorktreeListResultSchema },
@@ -919,6 +1066,7 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.worktreeSets': { payload: WorktreeSetsPayloadSchema, result: WorktreeSetsResultSchema },
     'git.worktreeSetRemove': { payload: WorktreeSetRemovePayloadSchema, result: EmptySchema },
     'git.status': { payload: GitCwdPayloadSchema, result: GitStatusSchema },
+    'git.workingAgents': { payload: GitWorkingAgentsPayloadSchema, result: GitWorkingAgentsResultSchema },
     'git.watch': { payload: GitWatchPayloadSchema, result: GitWatchResultSchema },
     'git.unwatch': { payload: GitCwdPayloadSchema, result: EmptySchema },
     'git.compare': { payload: GitComparePayloadSchema, result: GitCompareResultSchema },
@@ -937,7 +1085,12 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.action': { payload: GitActionPayloadSchema, result: GitActionResultSchema },
     'git.cancel': { payload: GitCancelPayloadSchema, result: EmptySchema },
     'git.clone': { payload: GitClonePayloadSchema, result: GitCloneResultSchema },
-    'git.ignoredFiles': { payload: GitIgnoredFilesPayloadSchema, result: GitIgnoredFilesResultSchema },
+    'git.ignoredFiles': { payload: GitCwdPayloadSchema, result: GitIgnoredFilesResultSchema },
+    'git.worktreeFiles': { payload: WorktreeFilesPayloadSchema, result: WorktreeFilesResultSchema },
+    'git.worktreeFilesSave': { payload: WorktreeFilesSavePayloadSchema, result: EmptySchema },
+    'git.worktreeFilesCopy': { payload: WorktreeFilesCopyPayloadSchema, result: WorktreeFilesCopyResultSchema },
+    'git.worktreePort': { payload: WorktreePortPayloadSchema, result: WorktreePortResultSchema },
+    'git.worktreePortSave': { payload: WorktreePortSavePayloadSchema, result: EmptySchema },
     'git.conflicts': { payload: GitCwdPayloadSchema, result: GitConflictsResultSchema },
     'git.conflict': { payload: GitConflictPayloadSchema, result: GitConflictResultSchema },
     'git.resolve': { payload: GitResolvePayloadSchema, result: GitResolveResultSchema },

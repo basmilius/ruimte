@@ -56,14 +56,12 @@ enum CanvasNodeAction: Equatable {
         // A kind this version does not know is kept as it is, so the menu only offers to take it away.
         guard ProjectKinds.editsOnCanvas(kind) else { return [[.delete]] }
         var first: [CanvasNodeAction] = [.open]
-        if CanvasEditing.opensAsView(kind) { first.append(.openAsView) }
+        if ProjectKinds.runs(kind) { first.append(.openAsView) }
         first += [.rename, .color]
         if CanvasEditing.isAgent(kind) { first.append(.snooze) }
         let links: [CanvasNodeAction] = kind == "group" ? [.linkAsContext] : [.linkAsContext, .groupSelection]
         return [first, links, [.delete]]
     }
-
-    static func actions(for node: JSONValue) -> [CanvasNodeAction] { sections(for: node).flatMap { $0 } }
 
     /// Its words and mark in a node's menu. Taking a node away says what it ends, as the confirmation's button does.
     func label(kind: String) -> (title: String, icon: String) {
@@ -98,7 +96,6 @@ enum CanvasEditing {
 
     /// A node folded to its header takes no new line, from or to it; the ones it has stay.
     static func isFolded(_ node: JSONValue) -> Bool { node["collapsed"]?.boolValue == true }
-    static func opensAsView(_ kind: String) -> Bool { ProjectKinds.runs(kind) }
 
     /// `Math.round` of the desktop, which rounds a half up where Swift rounds it away from zero.
     static func snap(_ value: Double) -> Double { (value / grid + 0.5).rounded(.down) * grid }
@@ -124,7 +121,7 @@ enum CanvasEditing {
     /// 0.29 wrote `memberIds: []` on open groups it read off their frame, so an empty list counts only with
     /// `membersListed`, which 0.29 never writes.
     static func spellsOutMembers(_ group: JSONValue) -> Bool {
-        if group["collapsed"]?.boolValue == true { return true }
+        if isFolded(group) { return true }
         guard group["memberIds"] != nil else { return false }
         return !group.list("memberIds").isEmpty || group["membersListed"]?.boolValue == true
     }
@@ -153,24 +150,79 @@ enum CanvasEditing {
         }
     }
 
-    /// What the collapsed groups put out of sight, through the groups inside them.
+    /// The free texts and drawn lines a group holds, by the same rule as `members`: a text by the point it sits on, a
+    /// line by its center.
+    private static func marks(of group: JSONValue, in canvas: JSONValue) -> [JSONValue] {
+        let texts = canvas.list("texts")
+        let lines = canvas.list("lines")
+        if spellsOutMembers(group) {
+            let ids = Set(group.list("memberIds").compactMap(\.stringValue))
+            return (texts + lines).filter { ids.contains($0.stableID) }
+        }
+        let frame = rect(group)
+        return texts.filter { frame.contains(CGPoint(x: $0.number("x"), y: $0.number("y"))) }
+            + lines.filter {
+                frame.contains(
+                    CGPoint(
+                        x: ($0.number("x") + $0.number("endX")) / 2, y: ($0.number("y") + $0.number("endY")) / 2))
+            }
+    }
+
+    /// The ids of everything a group takes along, through the groups inside it; none for another node.
+    static func carried(by id: String, in canvas: JSONValue) -> Set<String> {
+        var carried = Set<String>()
+        var pending = canvas.list("nodes").filter { $0.stableID == id }
+        while let node = pending.popLast() {
+            guard node.text("kind") == "group" else { continue }
+            for member in members(of: node, in: canvas)
+            where member.stableID != id && carried.insert(member.stableID).inserted {
+                pending.append(member)
+            }
+            carried.formUnion(marks(of: node, in: canvas).map(\.stableID))
+        }
+        return carried
+    }
+
+    /// What the collapsed groups put out of sight: exactly what each would carry.
     static func hiddenIDs(in canvas: JSONValue) -> Set<String> {
-        var hidden = Set<String>()
-        var pending = canvas.list("nodes").filter { $0.text("kind") == "group" && $0["collapsed"]?.boolValue == true }
-        while let group = pending.popLast() {
-            for member in members(of: group, in: canvas) where hidden.insert(member.stableID).inserted {
-                if member.text("kind") == "group" { pending.append(member) }
+        canvas.list("nodes").filter { $0.text("kind") == "group" && isFolded($0) }.reduce(into: []) {
+            $0.formUnion(carried(by: $1.stableID, in: canvas))
+        }
+    }
+
+    /// The canvas with a node at the frame a drag left it at. A move keeps the size and takes along what a group
+    /// carries; a resize leaves that where it stands.
+    static func placing(_ canvas: JSONValue, id: String, at frame: CGRect) -> JSONValue {
+        guard let node = canvas.list("nodes").first(where: { $0.stableID == id }) else { return canvas }
+        let before = rect(node)
+        let carried = before.size == frame.size ? carried(by: id, in: canvas) : []
+        let across = Double(frame.minX - before.minX)
+        let down = Double(frame.minY - before.minY)
+        func shifted(_ item: JSONValue) -> JSONValue {
+            guard carried.contains(item.stableID) else { return item }
+            let steps = [("x", across), ("y", down), ("endX", across), ("endY", down)]
+            return steps.reduce(item) { moved, step in
+                let (key, distance) = step
+                return moved[key] == nil ? moved : moved.setting(key, .number(moved.number(key) + distance))
             }
         }
-        return hidden
+        let nodes = canvas.list("nodes").map { item in
+            guard item.stableID == id else { return shifted(item) }
+            return item.setting("x", .number(frame.minX)).setting("y", .number(frame.minY))
+                .setting("w", .number(frame.width)).setting("h", .number(frame.height))
+        }
+        let placed = canvas.setting("nodes", .array(nodes))
+        return ["texts", "lines"].reduce(placed) { result, key in
+            result[key] == nil ? result : result.setting(key, .array(result.list(key).map(shifted)))
+        }
     }
 
     /// The smallest open group in sight whose frame holds `point`, as a drop on the desktop picks it (`groupUnder`).
     static func groupUnder(_ point: CGPoint, in canvas: JSONValue, excluding excluded: Set<String>) -> JSONValue? {
         canvas.list("nodes")
             .filter { node in
-                node.text("kind") == "group" && node["collapsed"]?.boolValue != true
-                    && !excluded.contains(node.stableID) && rect(node).contains(point)
+                node.text("kind") == "group" && !isFolded(node) && !excluded.contains(node.stableID)
+                    && rect(node).contains(point)
             }
             .min { rect($0).width * rect($0).height < rect($1).width * rect($1).height }
     }
@@ -236,8 +288,7 @@ enum CanvasEditing {
 
     /// Where a dragged node lands once it snaps to an edge or center of another within `tolerance`, and the lines it
     /// then shares with them, as the desktop's `alignmentGuides` draws them.
-    static func aligning(_ frame: CGRect, to others: [CGRect], tolerance: CGFloat) -> (frame: CGRect, guides: [Guide])
-    {
+    static func aligning(_ frame: CGRect, to others: [CGRect], tolerance: CGFloat) -> (frame: CGRect, guides: [Guide]) {
         func stops(_ box: CGRect, vertical: Bool) -> [CGFloat] {
             vertical ? [box.minX, box.midX, box.maxX] : [box.minY, box.midY, box.maxY]
         }
@@ -286,14 +337,16 @@ enum CanvasEditing {
     /// as `nodeColorPatch` in `packages/contracts` writes it.
     static func coloring(_ canvas: JSONValue, id: String, accent: String?) -> JSONValue {
         let value: JSONValue? = accent.flatMap { RuimteColors.nodeAccents[$0] == nil ? nil : .string($0) }
-        return canvas.setting(
-            "nodes",
-            .array(
-                canvas.list("nodes").map { node in
-                    guard node.stableID == id, ProjectKinds.editsOnCanvas(node.text("kind")) else { return node }
-                    let colored = node.setting("accent", value)
-                    return node.text("kind") == "note" ? colored.setting("color", nil) : colored
-                }))
+        return changing(canvas, id: id) { node in
+            guard ProjectKinds.editsOnCanvas(node.text("kind")) else { return node }
+            let colored = node.setting("accent", value)
+            return node.text("kind") == "note" ? colored.setting("color", nil) : colored
+        }
+    }
+
+    /// The canvas with one node changed and the others as they were.
+    static func changing(_ canvas: JSONValue, id: String, _ change: (JSONValue) -> JSONValue) -> JSONValue {
+        canvas.setting("nodes", .array(canvas.list("nodes").map { $0.stableID == id ? change($0) : $0 }))
     }
 
     /// Lets `target` read `source`. A line into an agent is labeled context; between two agents it runs both ways,
@@ -330,11 +383,16 @@ enum CanvasEditing {
 
     static func layoutNames(_ canvas: JSONValue) -> [String] { canvas.list("layouts").map { $0.text("name") } }
 
-    /// Where every node and text stands now, under a name; a layout of the same name gives way to it.
+    /// The height of a node folded to its header, as `COLLAPSED_NODE_PX` of the desktop has it.
+    private static let foldedHeight = 40.0
+
+    /// Where every node and text stands now, under a name; a layout of the same name gives way to it. A folded node
+    /// is kept at the height it opens to.
     static func savingLayout(_ canvas: JSONValue, name: String) -> JSONValue {
         var nodes: [String: JSONValue] = [:]
         for node in canvas.list("nodes") {
-            let box = rect(node)
+            var box = rect(node)
+            if isFolded(node) { box.size.height = node.number("expandedHeight", fallback: box.height) }
             nodes[node.stableID] = .object([
                 "x": .number(box.minX), "y": .number(box.minY), "w": .number(max(1, box.width)),
                 "h": .number(max(1, box.height)),
@@ -358,7 +416,14 @@ enum CanvasEditing {
                 return keys.reduce(item) { result, key in place[key].map { result.setting(key, $0) } ?? result }
             }
         }
-        return canvas.setting("nodes", .array(placed(canvas.list("nodes"), layout["nodes"], ["x", "y", "w", "h"])))
+        let nodes = placed(canvas.list("nodes"), layout["nodes"], ["x", "y", "w"]).map { node in
+            // An older version stored the header of a folded node, which says nothing of the height it opens to.
+            guard let height = layout["nodes"]?[node.stableID]?["h"], (height.numberValue ?? 0) > foldedHeight else {
+                return node
+            }
+            return node.setting(isFolded(node) ? "expandedHeight" : "h", height)
+        }
+        return canvas.setting("nodes", .array(nodes))
             .setting("texts", .array(placed(canvas.list("texts"), layout["texts"], ["x", "y"])))
     }
 

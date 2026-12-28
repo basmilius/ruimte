@@ -38,21 +38,20 @@ describe('the account of a start in a project', () => {
 
     // Which account wins is ADE CORE's chooseAccount; this is what the project and the machine hand it.
     test('passes over a default that is at its usage limit, and takes it again once that window reset', () => {
-        const spent = (resetsAt: number | null) =>
-            ({
-                providers: [
-                    {
-                        kind: 'claude',
-                        account: { id: 'work', label: 'Work' },
-                        plan: null,
-                        checkedAt: 1,
-                        source: 'probe',
-                        windows: [{ id: 'session', kind: 'session', label: 'Session', used: 1, resetsAt, durationMs: null }],
-                        cost: null,
-                        unavailable: null
-                    }
-                ]
-            }) as unknown as UsageLimitsSnapshot;
+        const spent = (resetsAt: number | null): UsageLimitsSnapshot => ({
+            providers: [
+                {
+                    kind: 'claude',
+                    account: { id: 'work', label: 'Work' },
+                    plan: null,
+                    checkedAt: 1,
+                    source: 'probe',
+                    windows: [{ id: 'session', kind: 'session', label: 'Session', used: 1, resetsAt, durationMs: null }],
+                    cost: null,
+                    unavailable: null
+                }
+            ]
+        });
 
         expect(chooser({ claude: { default: 'work' } }, spent(NOW + 60_000))('node', 'claude', undefined)).toEqual({
             account: 'claude',
@@ -104,7 +103,7 @@ describe("a person's accounts for a project", () => {
     test('refuses a choice made on what another client changed since', async () => {
         const project = store({ ...base, accounts: { claude: { off: ['private'] } } });
         await expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['work'], seen: {} })).rejects.toThrow(
-            'changed since'
+            'The accounts of this project changed'
         );
         expect(
             await setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['private', 'work'], seen: { off: ['private'] } })

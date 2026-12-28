@@ -144,9 +144,9 @@ export interface ExtensionHostOptions {
     store: ExtensionStore;
     asks?: () => ExtensionAsks;
     // `check` throws once the extension was turned off, changed or removed since it was granted, so call it after every await before the chat starts.
-    startChat?: (extensionId: string, start: ExtensionChatStart, check: () => void) => Promise<{ nodeId: string }>;
-    runAction?: (extensionId: string, projectId: string, action: ExtensionActionName, input: unknown) => Promise<unknown>;
-    addLanguageServer?: (extensionId: string, server: object) => Promise<void>;
+    startChat: (extensionId: string, start: ExtensionChatStart, check: () => void) => Promise<{ nodeId: string }>;
+    runAction: (extensionId: string, projectId: string, action: ExtensionActionName, input: unknown) => Promise<unknown>;
+    addLanguageServer: (extensionId: string, server: object) => Promise<void>;
     // Stops what runs of them also when the change cannot be saved, and then rejects.
     removeLanguageServers?: (extensionId: string) => Promise<void>;
     // The extensions that own a saved language server, so one that is gone or turned off loses them at the next start.
@@ -248,7 +248,7 @@ export class ExtensionHost {
         }
     }
 
-    statusOf(extension: StoredExtension): ExtensionStatus {
+    private statusOf(extension: StoredExtension): ExtensionStatus {
         if (!extension.enabled) {
             return 'disabled';
         }
@@ -751,7 +751,7 @@ export class ExtensionHost {
         }
 
         const runtime = bunRuntime();
-        const child = spawnProcess(runtime.command, [...runtime.args, runtimePath, entry, dataFolder], {
+        const child = spawnProcess(runtime.command, [runtimePath, entry, dataFolder], {
             cwd: dataFolder,
             env: {
                 ...process.env,
@@ -777,7 +777,7 @@ export class ExtensionHost {
                 rejectReady(reason);
             },
             pending: new Map(),
-            permissions: new Set(Object.keys(extension.manifest.permissions ?? {})),
+            permissions: permissionsOf(extension.manifest),
             subscriptions: new Set(),
             nextCall: 1,
             buffered: '',
@@ -896,10 +896,6 @@ export class ExtensionHost {
     private async startChatWith(id: string, grant: Grant, start: ExtensionChatStart): Promise<{ nodeId: string }> {
         refuse(missingPermission(id, 'agents.start', grant.permissions));
 
-        if (this.options.startChat === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine does not start chats for an extension');
-        }
-
         return this.options.startChat(id, start, grant.check);
     }
 
@@ -910,10 +906,6 @@ export class ExtensionHost {
 
     private async runActionWith(id: string, grant: Grant, projectId: string, action: string, input: unknown): Promise<unknown> {
         refuse(actionRefusal(id, action, grant.permissions));
-
-        if (this.options.runAction === undefined) {
-            throw new ExtensionRefusal('unavailable', 'This machine does not run actions for an extension');
-        }
 
         // `actionRefusal` let through only a name of `EXTENSION_ACTIONS`.
         return this.options.runAction(id, projectId, action as ExtensionActionName, input);
@@ -990,17 +982,11 @@ export class ExtensionHost {
         }
 
         if (method === 'languages.add') {
-            const add = this.options.addLanguageServer;
-
-            if (add === undefined) {
-                throw new ExtensionRefusal('unavailable', 'This machine does not add language servers for an extension');
-            }
-
             // Between the changes of what runs, so a turn off either waits for it and takes it away, or comes first and refuses it.
             return this.lifecycle(id, async () => {
                 grant.check();
 
-                return add(id, args[0] as object);
+                return this.options.addLanguageServer(id, args[0] as object);
             });
         }
 

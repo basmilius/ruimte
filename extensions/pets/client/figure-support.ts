@@ -7,16 +7,13 @@ const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 const KIND_LABELS: Readonly<Record<string, 'kinds.design' | 'kinds.terminal'>> = { design: 'kinds.design', terminal: 'kinds.terminal' };
 
 /* `t` of `useLocale`. */
-export type Words = (key: string, values?: Record<string, string | number>) => string;
+type Words = (key: string, values?: Record<string, string | number>) => string;
 
 function prefersStill(): boolean {
-    return typeof matchMedia === 'function' && matchMedia(REDUCED_MOTION).matches;
+    return matchMedia(REDUCED_MOTION).matches;
 }
 
 function followMotion(onChange: () => void): () => void {
-    if (typeof matchMedia !== 'function') {
-        return () => {};
-    }
     const query = matchMedia(REDUCED_MOTION);
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);

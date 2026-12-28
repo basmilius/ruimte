@@ -1,3 +1,4 @@
+import { messageOf } from '@adecore/ui';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { create } from 'zustand';
 
@@ -12,3 +13,7 @@ export interface ExtensionsState {
 
 /* Kept apart from the loader, so a list that reads it does not load the extension runtime. */
 export const useInstalledExtensions = create<ExtensionsState>(() => ({ installed: [], failures: {} }));
+
+export function extensionFailed(id: string, e: unknown): void {
+    useInstalledExtensions.setState(({ failures }) => ({ failures: { ...failures, [id]: messageOf(e) } }));
+}

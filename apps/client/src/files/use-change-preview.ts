@@ -9,7 +9,7 @@ function noSubscription(): () => void {
     return () => undefined;
 }
 
-export function useChangePreview(editor: Editor | null, base: string | null, path: string) {
+export function useChangePreview(editor: Editor | null, base: string | null) {
     const [holder] = useState(() => createHolder<ReturnType<typeof createChangePreview>>());
 
     useEffect(() => {
@@ -25,7 +25,7 @@ export function useChangePreview(editor: Editor | null, base: string | null, pat
             preview.dispose();
             holder.set(null);
         };
-    }, [editor, base, path, holder]);
+    }, [editor, base, holder]);
 
     const model = useSyncExternalStore(holder.subscribe, holder.get);
     const state = useSyncExternalStore(model?.subscribe ?? noSubscription, model?.getState ?? (() => EMPTY));

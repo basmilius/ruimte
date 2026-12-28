@@ -1,10 +1,10 @@
-import { Icon, IconButton, ScrollArea, SectionLabel, Tile } from '@adecore/ui';
+import { copyText, Icon, IconButton, ScrollArea, SectionLabel, Tile } from '@adecore/ui';
 import type { DevServer } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Cable, Globe, Link2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { DEV_SERVER_PROBE_PORTS, devServerTiles, type DevServerTile } from '@/browser/dev-servers';
+import { DEV_SERVER_PORTS, DEV_SERVER_PROBE_PORTS, devServerTiles, type DevServerTile } from '@/browser/dev-servers';
 import { useDevTunnelRows, publicAddressOf } from '@/browser/dev-tunnel-rows';
 import { openPage } from '@/browser/open-page';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -16,14 +16,24 @@ import { useOptionalConnection } from '@/workspace/context';
 /* How often the machine is asked again, so a server started after this node was opened shows up. */
 const REFRESH_MS = 5_000;
 
+/* A launch of the project that serves a page, drawn by the launches, which this folder cannot reach. */
+export interface SplashLaunch {
+    id: string;
+    /* The port it takes on the machine, which the lists below then leave out; null for an address elsewhere. */
+    port: number | null;
+    running: boolean;
+    tile: ReactNode;
+    actions: ReactNode;
+}
+
 /*
- * What a browser node shows before it has an address: the dev servers running on its machine, and
- * the ports one usually arrives on. Picking one gives the node its address, which is what starts the
- * page; the address bar over it does the same thing.
+ * What a browser node shows before it has an address: the project's launches that serve a page, the
+ * dev servers running on its machine, and the ports one usually arrives on. Picking one gives the
+ * node its address, which is what starts the page; the address bar over it does the same thing.
  *
  * A person on the machine itself can put a running port on a tunnel hostname here, for a browser outside Ruimte.
  */
-export function BrowserSplash({ id, className }: { id: string; className?: string }) {
+export function BrowserSplash({ id, launches = [], className }: { id: string; launches?: readonly SplashLaunch[]; className?: string }) {
     const { t } = useTranslation('browser');
     const transport = useOptionalConnection()?.transport ?? null;
     const endpointId = useEndpointId();
@@ -54,19 +64,20 @@ export function BrowserSplash({ id, className }: { id: string; className?: strin
         };
     }, [transport]);
 
-    const tiles = devServerTiles(running);
+    const taken = new Set(launches.map((launch) => launch.port));
+    const tiles = devServerTiles(running, DEV_SERVER_PORTS, !isOwnMachine).filter((tile) => !taken.has(tile.port));
     const live = tiles.filter((tile) => tile.running);
     const rest = tiles.filter((tile) => !tile.running);
 
-    function tunnelAction(tile: DevServerTile): ReactNode {
-        if (!isOwnMachine || !tile.running) {
+    function tunnelAction(server: { port: number | null; running: boolean }): ReactNode {
+        if (!isOwnMachine || !server.running || server.port === null) {
             return null;
         }
 
-        const address = publicAddressOf(tunnelRows, tile.port);
+        const address = publicAddressOf(tunnelRows, server.port);
 
         return address !== null ? (
-            <IconButton icon={Link2} size="sm" label={t('splash.tunnel.copyPublic', { address })} onClick={() => void navigator.clipboard.writeText(address)} />
+            <IconButton icon={Link2} size="sm" label={t('splash.tunnel.copyPublic', { address })} onClick={() => copyText(address)} />
         ) : (
             <IconButton
                 icon={Cable}
@@ -105,6 +116,24 @@ export function BrowserSplash({ id, className }: { id: string; className?: strin
                     <span className="text-sm font-medium text-text">{t('splash.title')}</span>
                     <span className="text-xs text-text-muted">{t('splash.hint')}</span>
                 </header>
+                {launches.length > 0 && (
+                    <section className="flex flex-col gap-2">
+                        <SectionLabel render={<h2 />} className="px-1">
+                            {t('splash.launches')}
+                        </SectionLabel>
+                        <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2">
+                            {launches.map((launch) => (
+                                <div key={launch.id} className="flex flex-col gap-1">
+                                    {launch.tile}
+                                    <div className="flex items-center gap-1">
+                                        {launch.actions}
+                                        {tunnelAction(launch)}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
+                )}
                 {live.length > 0 && section(t('splash.running'), live)}
                 {section(t('splash.common'), rest)}
             </div>

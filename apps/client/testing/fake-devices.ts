@@ -1,5 +1,5 @@
 import { spyOn } from 'bun:test';
-import type { DeviceInfo, DevicePower, DeviceReference, DeviceSettings } from '@ruimte/contracts';
+import type { DeviceInfo, DevicePower, DeviceSettings } from '@ruimte/contracts';
 import type { FakeMachine } from './fake-machine';
 
 /* A running simulator that announces every tool a person drives from the node. */
@@ -43,6 +43,18 @@ export const FAKE_SIMULATOR: DeviceInfo = {
     }
 };
 
+/* A running simulator that announces what it can do and no tools. */
+export const PLAIN_SIMULATOR: DeviceInfo = {
+    deviceId: 'phone-1',
+    backendId: 'simctl',
+    platform: 'ios',
+    kind: 'simulator',
+    name: 'iPhone 18 Pro',
+    runtime: 'iOS 27.0',
+    state: 'booted',
+    capabilities: { boot: true, shutdown: true, stream: true, input: true, screenshot: true }
+};
+
 export const FAKE_EMULATOR: DeviceInfo = {
     deviceId: 'Pixel_9_API_36',
     backendId: 'android',
@@ -84,10 +96,6 @@ export const FAKE_PHONE: DeviceInfo = {
     name: 'Galaxy S26',
     capabilities: { ...FAKE_EMULATOR.capabilities, boot: false, shutdown: false }
 };
-
-export function referenceOf(device: DeviceInfo): DeviceReference {
-    return { platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime };
-}
 
 export interface FakeDevices {
     /* What the last `device.detail` and `device.action` answer with. */

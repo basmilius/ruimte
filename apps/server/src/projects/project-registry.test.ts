@@ -36,6 +36,20 @@ describe('ProjectRegistry', () => {
         expect(writes).toEqual([{ target: join(home, 'projects.json'), durable: true }]);
     });
 
+    test('a change that could not be written leaves the list as it was', async () => {
+        let full = false;
+        const registry = new ProjectRegistry(home, async () => {
+            if (full) {
+                throw new Error('disk full');
+            }
+        });
+        await registry.update(() => [entry('a'), entry('b')]);
+        full = true;
+        await expect(registry.update((entries) => entries.filter((candidate) => candidate.projectId !== 'a'))).rejects.toThrow('disk full');
+
+        expect((await registry.load()).map((project) => project.projectId)).toEqual(['a', 'b']);
+    });
+
     test('an entry that will not read is left out of the list and written back with the next change', async () => {
         const loose = { projectId: 'loose', folder: null };
         await writeFile(join(home, 'projects.json'), JSON.stringify({ projects: [entry('a'), loose] }));

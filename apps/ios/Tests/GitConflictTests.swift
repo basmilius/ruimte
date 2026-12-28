@@ -217,6 +217,20 @@ final class GitConflictTests: XCTestCase {
         XCTAssertNil(session.agentRun)
     }
 
+    @MainActor func testStoppingTheAgentShowsNoProblem() async {
+        let machine = ConflictMachine()
+        let session = GitConflictSession(cwd: "/repo")
+        await session.load(client: machine)
+        machine.whileAsking = {
+            await session.cancelAgent(client: machine)
+            throw MachineClientError.server(code: "git-failed", message: "Claude Code stopped: no output")
+        }
+        await session.ask(client: machine, paths: ["a.ts"])
+        XCTAssertTrue(machine.sent.contains { $0.type == .gitCancel })
+        XCTAssertNil(session.problem)
+        XCTAssertFalse(session.busy)
+    }
+
     @MainActor func testFinishingNamesTheOperationAndReadsTheCheckoutAgain() async {
         let machine = ConflictMachine()
         machine.files = []
@@ -239,6 +253,8 @@ final class GitConflictTests: XCTestCase {
     var files = ["a.ts"]
     var hash = "h1"
     var refuseResolve = false
+    /// Runs while the agent's answer is unanswered; what it throws is the machine's refusal.
+    var whileAsking: (() async throws -> Void)?
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         sent.append((type, payload))
@@ -262,6 +278,7 @@ final class GitConflictTests: XCTestCase {
             files = []
             return .object(["remaining": .number(0)])
         case .gitResolveAi:
+            try await whileAsking?()
             let block = MergeBlock(kind: .conflict, base: ["b"], ours: ["ours"], theirs: ["theirs"])
             return .object([
                 "blocks": .array([

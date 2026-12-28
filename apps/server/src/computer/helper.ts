@@ -7,7 +7,9 @@ import { computerUseAppPath } from '@ruimte/service/runtime';
 import type { z } from 'zod';
 import { readLocalSecret } from '../auth/local-secret.ts';
 import { errorText } from '../error-text.ts';
-import { HelperReplySchema, type HelperRequest } from './helper-protocol.ts';
+import { realTimers, type Timers } from '../timers.ts';
+import { FilmDecoder, type FilmMessage } from './film-protocol.ts';
+import { FilmKeyResultSchema, HelperReplySchema, type HelperRequest } from './helper-protocol.ts';
 import { timeHelperCall } from './timings.ts';
 
 /* The helper's code for a request that does not carry the secret of the home it serves. */
@@ -29,13 +31,9 @@ function unreachable(error: unknown): HelperFailure {
     return new HelperFailure('helper-unreachable', errorText(error));
 }
 
-/* A helper from before the codes said these in words only, and one may still run for another Ruimte on this Mac. */
+/* A helper from before `home-refused` says it in words only, and one may still run for another Ruimte on this Mac. */
 function legacyHelperCode(message: string): string | null {
-    if (message.startsWith('refused:')) {
-        return HOME_REFUSED;
-    }
-
-    return /^stopped by the (user|person)\b/.test(message) ? 'stopped' : null;
+    return message.startsWith('refused:') ? HOME_REFUSED : null;
 }
 
 const UNKNOWN_SHAPE = 'The computer use helper answered in a shape this machine does not know';
@@ -46,7 +44,24 @@ export class HelperUnreachable extends Error {}
 export interface HelperTransport {
     /* One request over one connection, answered with the helper's reply as it came. */
     send(request: HelperRequest, canSend?: () => void): Promise<unknown>;
+    /* One request whose connection stays open while the helper writes; resolves once it is made. The result closes it. */
+    stream(request: HelperRequest, reader: HelperReader): Promise<() => void>;
 }
+
+export interface HelperReader {
+    data(chunk: Uint8Array): void;
+    /* The connection is gone, whoever closed it. Heard once. */
+    closed(): void;
+}
+
+export interface FilmReader {
+    message(message: FilmMessage): void;
+    /* The helper stopped filming without being asked. Heard once, and only after `film` resolved. */
+    ended(): void;
+}
+
+/* How long the helper may take to say that it films. */
+const FILM_START_MS = 5_000;
 
 /* An action waits up to 5 s for a window and 3 s for the UI to settle, so past this the helper is stuck, not slow. */
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -77,7 +92,7 @@ export function locateHelperApp(options: { platform: string; compiled: boolean; 
     return existsSync(path) ? path : null;
 }
 
-/* What one typed or pressed key may take: the helper's slowest is a Return behind the person's work, at about 65 ms. */
+/* What one typed or pressed key may take: the helper's slowest is a key combo at about 85 ms, and a typed Return takes about 65 ms. */
 const KEY_MS = 100;
 
 function keysOf(request: HelperRequest): number {
@@ -85,23 +100,38 @@ function keysOf(request: HelperRequest): number {
 }
 
 /* How long a request may go without an answer: a `wait` gets the time it waits for on top, a `type` or `key` the time its keys take. */
-export function answerWithinMs(request: HelperRequest, baseMs: number = REQUEST_TIMEOUT_MS): number {
+export function answerWithinMs(request: HelperRequest): number {
     if (request.command === 'sequence-step' || request.command === 'sequence-state') {
         return Math.max(1, Math.ceil((request.timeout ?? 0) * 1000));
     }
 
-    return baseMs + (request.timeout ?? 0) * 1000 + keysOf(request) * KEY_MS;
+    return REQUEST_TIMEOUT_MS + (request.timeout ?? 0) * 1000 + keysOf(request) * KEY_MS;
+}
+
+function notListening(error: NodeJS.ErrnoException): boolean {
+    return error.code === 'ENOENT' || error.code === 'ECONNREFUSED';
 }
 
 /* One request per connection: write the JSON, half-close, read until the helper closes. */
-function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT_MS): HelperTransport {
+function socketTransport(socketPath: string): HelperTransport {
     return {
+        stream: (request, reader) =>
+            new Promise<() => void>((settle, fail) => {
+                const socket = connect(socketPath);
+                socket.on('connect', () => {
+                    socket.end(JSON.stringify(request));
+                    settle(() => socket.destroy());
+                });
+                socket.on('data', (chunk: Buffer) => reader.data(chunk));
+                socket.on('error', (error: NodeJS.ErrnoException) => fail(notListening(error) ? new HelperUnreachable(error.message) : error));
+                socket.on('close', () => reader.closed());
+            }),
         send: (request, canSend) =>
             new Promise<unknown>((settle, fail) => {
                 const socket = connect(socketPath);
                 const chunks: Buffer[] = [];
                 let connected = false;
-                const limitMs = answerWithinMs(request, timeoutMs);
+                const limitMs = answerWithinMs(request);
                 socket.setTimeout(limitMs, () => socket.destroy(new Error(`the computer use helper did not answer within ${limitMs / 1000} s`)));
                 socket.on('connect', () => {
                     // A grant can be revoked while connect is pending. Never send even one byte then.
@@ -119,7 +149,7 @@ function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT
                 });
                 socket.on('data', (chunk: Buffer) => chunks.push(chunk));
                 socket.on('error', (error: NodeJS.ErrnoException) => {
-                    if (!connected && (error.code === 'ENOENT' || error.code === 'ECONNREFUSED')) {
+                    if (!connected && notListening(error)) {
                         fail(new HelperUnreachable(error.message));
                         return;
                     }
@@ -170,12 +200,12 @@ interface ComputerHelperOptions {
     launch?: (appPath: string, home: string) => Promise<void>;
     secret?: () => Promise<string | null>;
     sleep?: (ms: number) => Promise<void>;
-    startWaitMs?: number;
+    timers?: Timers;
 }
 
 /*
  * The daemon's side of the helper app: starts it on demand, puts the local secret on every request
- * and hands back what it answered, checked against a schema. It never keeps a connection open.
+ * and hands back what it answered, checked against a schema. Only a film keeps a connection open.
  */
 export class ComputerHelper {
     readonly appPath: string | null;
@@ -184,7 +214,7 @@ export class ComputerHelper {
     private readonly launch: (appPath: string, home: string) => Promise<void>;
     private readonly secret: () => Promise<string | null>;
     private readonly sleep: (ms: number) => Promise<void>;
-    private readonly startWaitMs: number;
+    private readonly timers: Timers;
     private starting: Promise<void> | null = null;
 
     constructor(options: ComputerHelperOptions) {
@@ -194,7 +224,7 @@ export class ComputerHelper {
         this.launch = options.launch ?? openApp;
         this.secret = options.secret ?? (() => readLocalSecret(options.home));
         this.sleep = options.sleep ?? ((ms) => Bun.sleep(ms));
-        this.startWaitMs = options.startWaitMs ?? START_WAIT_MS;
+        this.timers = options.timers ?? realTimers;
     }
 
     get present(): boolean {
@@ -215,6 +245,93 @@ export class ComputerHelper {
         return reply === null ? null : this.resultOf(reply, schema);
     }
 
+    /* Films until the result is called, over a connection of its own to a helper that already runs. */
+    async film(request: HelperRequest, reader: FilmReader): Promise<() => void> {
+        const secret = this.appPath === null ? null : await this.secret();
+
+        if (secret === null) {
+            throw new HelperFailure('unavailable', 'No computer use helper runs on this machine');
+        }
+
+        const decoder = new FilmDecoder();
+        let state: 'starting' | 'filming' | 'over' = 'starting';
+        let close: () => void = () => undefined;
+        const started = Promise.withResolvers<void>();
+        // The connection may close before anybody waits for the start.
+        started.promise.catch(() => undefined);
+        const cancelLimit = this.timers.set(() => started.reject(unreachable('The computer use helper did not start filming')), FILM_START_MS);
+
+        const end = (): void => {
+            const filming = state === 'filming';
+            state = 'over';
+
+            if (filming) {
+                reader.ended();
+            } else {
+                started.reject(this.refusalOf(decoder.refusal));
+            }
+        };
+
+        try {
+            close = await this.transport.stream(
+                { ...request, secret },
+                {
+                    data: (chunk) => {
+                        if (state === 'over') {
+                            return;
+                        }
+
+                        try {
+                            const messages = decoder.push(chunk);
+
+                            if (decoder.started && state === 'starting') {
+                                state = 'filming';
+                                started.resolve();
+                            }
+
+                            messages.forEach((message) => reader.message(message));
+                        } catch (error) {
+                            console.warn('The film of the computer use helper could not be read:', errorText(error));
+                            close();
+                            end();
+                        }
+                    },
+                    closed: () => {
+                        if (state !== 'over') {
+                            end();
+                        }
+                    }
+                }
+            );
+            await started.promise;
+        } catch (error) {
+            state = 'over';
+            close();
+
+            throw error instanceof HelperFailure ? error : unreachable(error);
+        } finally {
+            cancelLimit();
+        }
+
+        return () => {
+            state = 'over';
+            close();
+        };
+    }
+
+    /* Why the helper would not film, from the JSON it closed with. */
+    private refusalOf(text: string): HelperFailure {
+        try {
+            this.resultOf(JSON.parse(text), FilmKeyResultSchema);
+        } catch (error) {
+            if (error instanceof HelperFailure) {
+                return error;
+            }
+        }
+
+        return new HelperFailure('helper-invalid', UNKNOWN_SHAPE);
+    }
+
     /* Stops a running helper; one that is not running stays that way. */
     async quit(): Promise<void> {
         await this.deliver({ command: 'quit' }, false).catch(() => null);
@@ -230,13 +347,13 @@ export class ComputerHelper {
             return !answered;
         });
         if (!gone) {
-            throw new HelperFailure('helper-unreachable', `Ruimte Computer Use did not quit within ${this.startWaitMs / 1000} s`);
+            throw new HelperFailure('helper-unreachable', `Ruimte Computer Use did not quit within ${START_WAIT_MS / 1000} s`);
         }
     }
 
     /* Asks `done` every `START_POLL_MS` for as long as a helper may take to open or close its socket. */
     private async pollUntil(done: () => Promise<boolean>): Promise<boolean> {
-        for (let waited = 0; waited < this.startWaitMs; waited += START_POLL_MS) {
+        for (let waited = 0; waited < START_WAIT_MS; waited += START_POLL_MS) {
             if (await done()) {
                 return true;
             }
@@ -255,10 +372,7 @@ export class ComputerHelper {
             const code = parsed.data.code ?? legacyHelperCode(message);
             // The helper serves one home at a time and checks the secret of its own before anything else.
             if (code === HOME_REFUSED) {
-                throw new HelperFailure(
-                    'helper-busy',
-                    'Ruimte Computer Use is running for another Ruimte on this Mac; it has to quit before this machine can use it'
-                );
+                throw new HelperFailure('helper-busy', 'Another Ruimte on this Mac is using Ruimte Computer Use. Quit that one first');
             }
             throw new HelperFailure('helper-error', message, code);
         }
@@ -271,7 +385,7 @@ export class ComputerHelper {
 
     private async deliver(request: HelperRequest, start: boolean, canSend?: () => void): Promise<unknown> {
         if (this.appPath === null) {
-            throw new HelperFailure('unavailable', 'This machine has no Ruimte Computer Use: it comes with Ruimte for macOS');
+            throw new HelperFailure('unavailable', 'Computer use needs Ruimte for macOS on this machine');
         }
         const secret = await this.secret();
         if (secret === null) {
@@ -343,7 +457,7 @@ export class ComputerHelper {
         if (!open) {
             throw new HelperFailure(
                 'helper-unreachable',
-                `Ruimte Computer Use started but did not open its socket within ${this.startWaitMs / 1000} s; a copy running for another Ruimte keeps this one from starting`
+                `Ruimte Computer Use started but did not open its socket within ${START_WAIT_MS / 1000} s; a copy running for another Ruimte keeps this one from starting`
             );
         }
     }

@@ -62,6 +62,7 @@ describe('what the start screen preloads', () => {
             'assets/index.js': chunk(
                 {
                     [`${LINKED}/editor/src/keymap-table.ts`]: 40,
+                    [`${LINKED}/editor/src/layout-marks.ts`]: 40,
                     [`${NPM}/editor-react/src/view-state.ts`]: 20,
                     [`${LINKED}/drawing/src/svg.ts`]: 0,
                     [`${APP}/shell/WorkspaceShell.tsx`]: 0

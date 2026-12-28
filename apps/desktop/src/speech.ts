@@ -22,7 +22,7 @@ interface Run<Owner> {
     deadline: ReturnType<typeof setTimeout>;
 }
 
-export class SpeechService<Owner = never> {
+export class SpeechService<Owner> {
     readonly #helper: string;
     readonly #emit: (event: SpeechEvent, owner: Owner | undefined) => void;
     readonly #createProcess: typeof spawn;
@@ -45,7 +45,7 @@ export class SpeechService<Owner = never> {
         this.#clearTimeout = timers.clearTimeout;
     }
 
-    #spawn(): ChildProcessWithoutNullStreams {
+    #spawn(): void {
         const child = this.#createProcess(this.#helper, ['serve'], { stdio: ['pipe', 'pipe', 'pipe'] });
         this.#child = child;
         let buffer = '';
@@ -88,7 +88,6 @@ export class SpeechService<Owner = never> {
             const reason = signal ? `signal ${signal}` : `exit code ${code}`;
             failed(stderr.trim().split('\n').at(-1) || `Speech helper stopped unexpectedly (${reason})`);
         });
-        return child;
     }
 
     #event(value: unknown): void {

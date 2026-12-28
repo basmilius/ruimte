@@ -51,9 +51,8 @@ private func limits(_ entries: [String]) throws -> UsageLimits {
         entry("work", windows: [window("session", 0.6), window("weekly", 0.1)]),
         entry("spare", windows: [window("session", 0.2), window("weekly", 0.9)]),
     ])
-    #expect(accounts.continueTarget("claude", current: nil, limits: snapshot)?.id == "spare")
-    #expect(accounts.continueTarget("claude", current: "spare", limits: snapshot)?.id == "work")
     #expect(accounts.continueTargets("claude", current: nil, limits: snapshot).map(\.id) == ["spare", "work"])
+    #expect(accounts.continueTargets("claude", current: "spare", limits: snapshot).map(\.id) == ["work"])
 }
 
 @Test func anAccountWithASpentWindowOrNoNumbersIsNoTarget() throws {
@@ -64,11 +63,10 @@ private func limits(_ entries: [String]) throws -> UsageLimits {
         entry("off", windows: [window("session", 0)]),
         entry("out", windows: [window("session", 0)]),
     ])
-    #expect(accounts.continueTarget("claude", current: nil, limits: snapshot) == nil)
     #expect(accounts.continueTargets("claude", current: nil, limits: snapshot).isEmpty)
     let failed = try limits([entry("work", windows: [window("session", 0.1)], unavailable: true)])
-    #expect(accounts.continueTarget("claude", current: nil, limits: failed) == nil)
-    #expect(accounts.continueTarget("claude", current: nil, limits: nil) == nil)
+    #expect(accounts.continueTargets("claude", current: nil, limits: failed).isEmpty)
+    #expect(accounts.continueTargets("claude", current: nil, limits: nil).isEmpty)
 }
 
 @Test func anAccountNotReadYetIsAskedFor() throws {
@@ -105,4 +103,20 @@ private func limits(_ entries: [String]) throws -> UsageLimits {
     ])
     #expect(!accounts.hasUnreadAccount("claude", current: nil, limits: recovered))
     #expect(accounts.continueTargets("claude", current: nil, limits: recovered).map(\.id) == ["work"])
+}
+
+@Test func anAccountIsAtItsLimitOnlyWhileASpentWindowHasNotReset() throws {
+    let now = Date(timeIntervalSince1970: 1_000)
+    let snapshot = try limits([
+        entry("work", windows: [window("session", 0.4), window("weekly", 1, resetsAt: 2_000_000)]),
+        entry("spare", windows: [window("session", 1, resetsAt: 500_000)]),
+        entry("fresh", windows: [window("session", 0.9)]),
+        entry("open", windows: [window("weekly", 1)]),
+    ])
+    #expect(ProviderAccountList.isAtLimit(snapshot, account: "work", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "spare", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "fresh", now: now))
+    #expect(ProviderAccountList.isAtLimit(snapshot, account: "open", now: now))
+    #expect(!ProviderAccountList.isAtLimit(snapshot, account: "unread", now: now))
+    #expect(!ProviderAccountList.isAtLimit(nil, account: "work", now: now))
 }

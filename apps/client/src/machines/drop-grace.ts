@@ -10,9 +10,6 @@ export const DROP_GRACE_MS = 3_000;
 interface DropGraceDeps {
     connection(endpointId: string): Pick<ConnectionState, 'status' | 'attempts'>;
     subscribe(endpointId: string, onChange: () => void): () => void;
-    graceMs?: number;
-    setTimer?(run: () => void, ms: number): ReturnType<typeof setTimeout>;
-    clearTimer?(timer: ReturnType<typeof setTimeout>): void;
 }
 
 interface Watch {
@@ -77,17 +74,16 @@ export class DropGrace {
         if (watch.timer !== null || watch.overdue) {
             return;
         }
-        const setTimer = this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
-        watch.timer = setTimer(() => {
+        watch.timer = setTimeout(() => {
             watch.timer = null;
             watch.overdue = true;
             this.notify(watch);
-        }, this.deps.graceMs ?? DROP_GRACE_MS);
+        }, DROP_GRACE_MS);
     }
 
     private stopTimer(watch: Watch): void {
         if (watch.timer !== null) {
-            (this.deps.clearTimer ?? clearTimeout)(watch.timer);
+            clearTimeout(watch.timer);
             watch.timer = null;
         }
     }

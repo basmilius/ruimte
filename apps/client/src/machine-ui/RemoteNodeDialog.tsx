@@ -1,7 +1,8 @@
-import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
+import { defaultProvider, EMPTY_DRAFT, readChatPreferences, writeDraft } from '@adecore/agents-react/chat';
+import { useProviders } from '@adecore/agents-react/state';
 import { Button, Dialog, ErrorBoundary, FieldHint, FormError, Icon, Select, Skeleton, Switch, messageOf, useNow } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
-import type { DeviceInfo, ProjectNode } from '@ruimte/contracts';
+import { absoluteOf, deviceReferenceOf, isPathBelow, relativeTo, type DeviceInfo } from '@ruimte/contracts';
 import type { TFunction } from 'i18next';
 import { Server } from 'lucide-react';
 import { useState } from 'react';
@@ -10,25 +11,28 @@ import { openChatWith } from '@/action-port/chat-opening';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { linkToPeerOrMark } from '@/clients/project/peer-linker';
 import { remoteMirrorsOf } from '@/clients/project/remote-mirror';
+import { toastUncopied } from '@/controllers/uncopied-toast';
 import type { RemoteNodeRequest } from '@/machine-ui/dialogs';
 import { addToMachineDialog, remoteNodeDialog } from '@/machine-ui/dialogs';
 import { RemoteFolderPicker } from '@/machine-ui/RemoteFolderPicker';
-import { useCheckoutState, useRemoteCheckouts, type CheckoutState, useRemoteDevices } from '@/machine-ui/use-remote-checkouts';
+import { firstIdentity, useCheckoutState, useRemoteCheckouts, type CheckoutState, useRemoteDevices } from '@/machine-ui/use-remote-checkouts';
 import { useMachineIcon } from '@/machines/machine-icon';
 import { machineIdOf, nameOf } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useMachineEntry } from '@/machines/use-machine-entry';
+import { linksChanged } from '@/output/linked-machines';
 import { handOff } from '@/project/bundle-transfer';
 import type { RemoteCandidate } from '@/project/remote-candidates';
 import { createRemoteNode } from '@/project/remote-node';
 import { strandedBy } from '@/project/remote-relink';
+import { availableAgents, startingAgent } from '@/state/agent-availability';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { endpointById, endpointIdOfMachine, useEndpointIdOfMachine, useEndpoints } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import { nodesOfView } from '@/state/view-nodes';
 import { describeLastSeen } from '@/surface/connection-info';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull, type Transport } from '@/transport-api/transport';
 import { machineAnswers, useMachineAnswers } from '@/transport/features';
 import { transportFor } from '@/transport/index';
 import { useLastSeenAt } from '@/transport/status';
@@ -51,7 +55,7 @@ const MINUTE_MS = 60_000;
  * with the node, and only then does the other machine hear of it.
  */
 export function RemoteNodeDialog() {
-    const request = remoteNodeDialog.useRequest((request) => request);
+    const request = remoteNodeDialog.useRequest();
     const close = (): void => remoteNodeDialog.set(null);
     return (
         <Dialog.Root open={request !== null} onOpenChange={(open) => !open && close()}>
@@ -119,7 +123,8 @@ function RemoteNodeForm({
     const [sending, setSending] = useState<number | null>(null);
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
-    const { devices, failed: devicesFailed } = useRemoteDevices(request.machineId, kind === 'device' && !request.relink);
+    const { devices, failed: devicesFailed, retry: retryDevices } = useRemoteDevices(request.machineId, kind === 'device' && !request.relink);
+    const providersThere = useProviders((s) => s.providers);
 
     const candidates =
         checkouts.state === 'ready'
@@ -136,25 +141,30 @@ function RemoteNodeForm({
     // Both ends have to know the requests of the link: this one signs and connects, and that one takes the tasks a link is for.
     const canTake = useMachineAnswers(machineEndpointId, 'peer.taskStart');
     const canLink = canSign && canConnect && canTake;
-    const bundlesHere = useMachineAnswers(workspace?.connection.endpointId ?? '', 'git.bundle');
+    const bundlesHere = useMachineAnswers(hereId, 'git.bundle');
     const bundlesThere = useMachineAnswers(machineEndpointId, 'git.fetchBundle');
     const clonesThere = useMachineAnswers(machineEndpointId, 'git.clone');
     const listsHere = useMachineAnswers(hereId, 'git.ignoredFiles');
     const canClone = clonesThere && listsHere;
-    const checkout = useCheckoutState(here, project?.folder ?? null, !request.relink && kind !== 'device' && bundlesHere && bundlesThere);
+    // A fork takes the folder its original works in, which may be a worktree; any other node takes the project folder.
+    const folder = request.handoff?.folder ?? project?.folder ?? null;
+    const ownFolder = folder !== null && folder !== project?.folder;
+    const { checkout, reading } = useCheckoutState(here, folder, project?.folder ?? null, !request.relink && kind !== 'device' && bundlesHere && bundlesThere);
     const options = startOptions(
         checkout,
         bundlesHere && bundlesThere && kind !== 'device',
         checkouts.state === 'ready' ? checkouts.here?.remoteUrl !== undefined : false,
         candidate?.remoteUrl != null
     );
-    const startFrom: StartFrom = startChoice !== null && options.includes(startChoice) ? startChoice : options.includes('files') ? 'files' : 'machine';
+    const startFrom: StartFrom = startChoice !== null && options.includes(startChoice) ? startChoice : defaultStart(options, ownFolder);
+    const leftBehind = ownFolder && !reading && !options.includes('files') && !options.includes('head');
     const ownWorktree = startFrom === 'machine' && inWorktree;
     const start = useWorktreeStart(ownWorktree && scoped && candidate !== null ? candidate.folder : null);
     // The first device until a person picks one.
     const device = devices?.find((entry) => deviceKey === null || deviceKeyOf(entry) === deviceKey) ?? null;
     const needsDevice = kind === 'device' && !request.relink;
-    const ready = candidate !== null && !busy && (!ownWorktree || (start !== null && start.ready)) && (!needsDevice || device !== null);
+    const ready =
+        candidate !== null && !busy && !(ownFolder && reading) && (!ownWorktree || (start !== null && start.ready)) && (!needsDevice || device !== null);
 
     const open = async (folder: string): Promise<void> => {
         setOpening(true);
@@ -164,11 +174,10 @@ function RemoteNodeForm({
             const opened = await there.request('project.open', { folder });
             // Looking at a folder does not keep its project open there.
             void fireAndForget('project.release', there.request('project.release', { projectId: opened.summary.projectId }));
-            const { identities } = machineAnswers(there.connection, 'git.identity')
-                ? await there.request('git.identity', { paths: [opened.summary.folder] }).catch(() => ({ identities: [] }))
-                : { identities: [] };
-            const identity = identities[0];
-            const known = identity === undefined || 'error' in identity ? null : identity;
+            const answer = machineAnswers(there.connection, 'git.identity')
+                ? await orNull('git.identity', there.request('git.identity', { paths: [opened.summary.folder] }))
+                : null;
+            const known = firstIdentity(answer?.identities ?? []);
             const ours = new Set(checkouts.state === 'ready' ? (checkouts.here?.rootCommits ?? []) : []);
             const next: RemoteCandidate = {
                 projectId: opened.summary.projectId,
@@ -190,7 +199,7 @@ function RemoteNodeForm({
     };
 
     const submit = async (): Promise<void> => {
-        if (!ready || candidate === null || checkouts.state !== 'ready' || project === null || workspace === null) {
+        if (!ready || candidate === null || checkouts.state !== 'ready' || project === null || folder === null || workspace === null) {
             return;
         }
         const there = transportFor(machineEndpointId)!;
@@ -217,6 +226,7 @@ function RemoteNodeForm({
                 }
                 await there.request('peer.bind', { machineId: selfId, label: self?.label ?? selfId, projectId: candidate.projectId });
                 await workspace.connection.transport.request('remote.link', link);
+                linksChanged();
                 await remoteMirror()?.relink(request.machineId, candidate.projectId);
                 onDone();
                 return;
@@ -230,7 +240,7 @@ function RemoteNodeForm({
                         from: workspace.connection.transport,
                         to: there,
                         bundle: {
-                            path: project.folder,
+                            path: folder,
                             from: startFrom,
                             haves: candidate.heads,
                             name: `Handoff of ${branch ?? 'HEAD'} from ${self?.label ?? selfId}`
@@ -241,32 +251,35 @@ function RemoteNodeForm({
                         machine: self?.label ?? selfId,
                         onSize: setSending
                     });
-                    return sent.path ?? null;
+                    toastUncopied(sent.uncopied);
+                    return sent.path === undefined ? null : await sameFolderIn(there, sent.path, folder, checkout?.root ?? folder);
                 }
                 if (startFrom === 'origin' && branch !== null) {
                     await workspace.connection.transport.request('git.action', {
-                        cwd: project.folder,
+                        cwd: folder,
                         actionId: crypto.randomUUID(),
                         kind: checkout?.upstream === true ? 'push' : 'publish'
                     });
                     await there.request('git.action', { cwd: candidate.folder, actionId: crypto.randomUUID(), kind: 'fetch' });
-                    const { worktree } = await there.request('git.worktree-add', {
+                    const { worktree, uncopied } = await there.request('git.worktree-add', {
                         repo: candidate.folder,
-                        branch: `ruimte/${branch}`,
+                        branch: `ruimte/${branch.replace(/^ruimte\//, '')}`,
                         projectId: candidate.projectId,
                         base: `origin/${branch}`
                     });
+                    toastUncopied(uncopied);
                     return worktree.path;
                 }
                 if (!ownWorktree || start === null) {
                     return null;
                 }
-                const { worktree } = await there.request('git.worktree-add', {
+                const { worktree, uncopied } = await there.request('git.worktree-add', {
                     repo: candidate.folder,
                     branch: start.branch.trim(),
                     projectId: candidate.projectId,
                     ...(start.reuses ? {} : { base: start.base.trim() })
                 });
+                toastUncopied(uncopied);
                 return worktree.path;
             };
             const linked = checkouts.links.some((known) => known.machineId === request.machineId && known.remoteProjectId === candidate.projectId);
@@ -277,6 +290,7 @@ function RemoteNodeForm({
                 },
                 linkHere: async () => {
                     await workspace.connection.transport.request('remote.link', link);
+                    linksChanged();
                 },
                 makeWorktree: async () => {
                     const path = await placeCheckout();
@@ -303,12 +317,22 @@ function RemoteNodeForm({
                     if (canvas === null) {
                         return null;
                     }
+                    const preferred = defaultProvider(readChatPreferences());
+                    const provider =
+                        request.handoff?.provider ??
+                        start?.provider ??
+                        startingAgent(availableAgents(providersThere, 'chat'), preferred) ??
+                        // The machine has not named its CLIs yet.
+                        preferred ??
+                        'claude';
+                    // Picked for the CLI of the fields, so a handoff on another CLI leaves it out, as it does the model.
+                    const account = provider === start?.provider ? (start.accounts?.picked ?? null) : null;
                     const nodeId = canvas.getState().addNode(kind, request.at ?? { x: 0, y: 0 }, {
                         machine: request.machineId,
                         cwd: cwd ?? candidate.folder,
                         ...(request.handoff === undefined ? {} : { title: request.handoff.title }),
-                        ...(kind === 'chat' ? { provider: request.handoff?.provider ?? start?.provider ?? 'claude', providerFixed: true } : {}),
-                        ...(kind === 'device' && device !== null ? { device: deviceReference(device) } : {})
+                        ...(kind === 'chat' ? { provider, providerFixed: true, ...(account === null ? {} : { account }) } : {}),
+                        ...(kind === 'device' && device !== null ? { device: deviceReferenceOf(device) } : {})
                     });
                     // Seeded, never sent: the person reads it and writes the first message, as for a fork on this machine.
                     if (nodeId !== null && handoffText !== null) {
@@ -390,7 +414,10 @@ function RemoteNodeForm({
                               }
                             : null
                     }
-                    onRetry={retry}
+                    onRetry={() => {
+                        retry();
+                        retryDevices();
+                    }}
                 />
             )}
             {!request.relink && candidate !== null && !browsing && (
@@ -409,6 +436,10 @@ function RemoteNodeForm({
                     {(startFrom === 'files' || startFrom === 'head' || startFrom === 'origin') && (
                         <FieldHint className="mt-1">{t(`remoteNode.start.${startFrom}Hint`, { machine, branch: checkout?.branch ?? '' })}</FieldHint>
                     )}
+                    {request.handoff !== undefined && checkout !== null && (startFrom === 'files' || startFrom === 'head') && (
+                        <FieldHint className="mt-1 break-all">{t('remoteNode.start.sends', { folder: checkout.root })}</FieldHint>
+                    )}
+                    {leftBehind && <FieldHint className="mt-1 break-words">{t('remoteNode.start.leftBehind', { folder, machine })}</FieldHint>}
                     {kind !== 'device' && startFrom === 'machine' && (
                         <>
                             <div className="mt-3 flex items-center justify-between gap-3">
@@ -452,6 +483,26 @@ function startOptions(checkout: CheckoutState | null, bundles: boolean, remoteHe
     ];
 }
 
+/* A chat that works in a folder of its own takes that work along, committed or not; anything else only what is not committed. */
+function defaultStart(options: readonly StartFrom[], ownFolder: boolean): StartFrom {
+    if (options.includes('files')) {
+        return 'files';
+    }
+
+    return ownFolder && options.includes('head') ? 'head' : 'machine';
+}
+
+/* The folder in the worktree there that matches `folder` in the checkout `root` here, or the worktree itself where what was sent lacks it. */
+async function sameFolderIn(there: Transport, worktree: string, folder: string, root: string): Promise<string> {
+    if (!isPathBelow(root, folder)) {
+        return worktree;
+    }
+
+    const path = absoluteOf(worktree, relativeTo(root, folder));
+
+    return (await orNull('fs.list', there.request('fs.list', { path }))) === null ? worktree : path;
+}
+
 function startLabel(t: TFunction<['shell', 'common']>, value: StartFrom, machine: string, checkout: CheckoutState | null): string {
     const branch = checkout?.branch ?? 'HEAD';
     switch (value) {
@@ -468,10 +519,6 @@ function startLabel(t: TFunction<['shell', 'common']>, value: StartFrom, machine
 
 function deviceKeyOf(device: DeviceInfo): string {
     return `${device.backendId}:${device.deviceId}`;
-}
-
-function deviceReference(device: DeviceInfo): NonNullable<ProjectNode['device']> {
-    return { platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime };
 }
 
 interface CheckoutFieldProps {

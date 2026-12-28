@@ -1,4 +1,5 @@
 import type { ChatThreadItem } from '@adecore/agents-react/state';
+import { isRecord } from '@adecore/utils/record';
 import type { ActionOutput } from '@ruimte/actions';
 import type { ChatToolItem } from '@ruimte/contracts';
 
@@ -10,7 +11,7 @@ export function agentActivity(
     const all = items.filter((item): item is ChatToolItem => item.kind === 'tool');
     const selected = toolId ? all.filter((item) => item.id === toolId || item.toolUseId === toolId) : all.slice(-limit);
     const tools = selected.map((item) => {
-        const args = item.input && typeof item.input === 'object' ? (item.input as Record<string, unknown>) : {};
+        const args = isRecord(item.input) ? item.input : {};
         const input = ['description', 'command', 'file_path', 'path', 'pattern', 'query']
             .flatMap((key) => (typeof args[key] === 'string' ? [`${key}: ${args[key]}`] : []))
             .join('\n');

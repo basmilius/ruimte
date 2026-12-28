@@ -6,7 +6,11 @@ import SwiftUI
 /// Tracks task updates for projects open on this device and reloads each project on open.
 @MainActor @Observable
 final class TaskStore {
-    private(set) var tasks: [String: AgentTask] = [:]
+    private(set) var tasks: [String: AgentTask] = [:] {
+        didSet { byChild = Self.newest(tasks.values) }
+    }
+    /// The newest task each node was opened with, since a node given a task twice shows the one it works on now.
+    private(set) var byChild: [String: AgentTask] = [:]
     @ObservationIgnored private var projects: [String: Int] = [:]
     @ObservationIgnored private let client: any MachineRequesting
     @ObservationIgnored private lazy var live = LiveResource(
@@ -52,22 +56,28 @@ final class TaskStore {
 
     func task(_ id: String) -> AgentTask? { tasks[id] }
 
-    /// The newest task a node was opened with, since a node given a task twice shows the one it works on now.
-    func childTask(_ childID: String) -> AgentTask? {
-        tasks.values.filter { $0.childId == childID }.max { $0.createdAt < $1.createdAt }
+    func childTask(_ childID: String) -> AgentTask? { byChild[childID] }
+
+    private static func newest(_ tasks: some Sequence<AgentTask>) -> [String: AgentTask] {
+        Dictionary(tasks.map { ($0.childId, $0) }) { $0.createdAt <= $1.createdAt ? $1 : $0 }
     }
 
     var parentsWithOpenTasks: Set<String> {
         Set(tasks.values.filter { $0.status == .open }.map(\.parentId))
     }
 
-    /// By parent id, the child of an open task that waits on a person or stopped on a limit, the oldest task first.
-    /// Read from the child's own state; the parent's status stays as its machine reports it.
-    func waitingChildren(waits: (String) -> Bool) -> [String: String] {
+    /// By parent id, the child of an open task that holds it still: one that waits on a person before one paused on a
+    /// limit, the oldest task first, as the desktop's `childWaitOf` picks it. Read from the child's own state; the
+    /// parent's status stays as its machine reports it.
+    func waitingChildren(waits: (String) -> Bool) -> [String: WaitingChild] {
         let open = tasks.values.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }
-        var result: [String: String] = [:]
-        for task in open where result[task.parentId] == nil {
-            if waits(task.childId) || task.paused != nil { result[task.parentId] = task.childId }
+        var result: [String: WaitingChild] = [:]
+        for task in open where result[task.parentId]?.reason != .person {
+            if waits(task.childId) {
+                result[task.parentId] = WaitingChild(id: task.childId, title: task.title, reason: .person)
+            } else if task.paused != nil && result[task.parentId] == nil {
+                result[task.parentId] = WaitingChild(id: task.childId, title: task.title, reason: .limit)
+            }
         }
         return result
     }
@@ -85,6 +95,22 @@ final class TaskStore {
         else { return }
         setProjectTasks(projectID, result.tasks)
     }
+}
+
+/// A child agent of an open task that holds its parent still, and why.
+struct WaitingChild: Equatable, Hashable {
+    enum Reason: Equatable, Hashable {
+        /// A question or an approval of its own waits on a person.
+        case person
+        /// Its last turn stopped on a limit, which no answer of a person settles; the desktop shows it as paused and
+        /// counts no wait for it.
+        case limit
+    }
+
+    let id: String
+    /// The task's title, which names the child where its parent stands.
+    let title: String
+    let reason: Reason
 }
 
 /// How a state of agent work looks wherever it is drawn: the sub-agent list, a task's mark and a subagent row.

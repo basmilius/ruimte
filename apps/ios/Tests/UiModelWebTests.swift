@@ -7,7 +7,7 @@ import XCTest
 @MainActor final class UiModelWebTests: XCTestCase {
     func testThePageSchemeServesThePageItsScriptAndTheModelAndNothingElse() throws {
         let model = Data([1, 2, 3])
-        let scheme = UiModelPageScheme(model: model, mime: UiModelWebView.mime)
+        let scheme = UiModelPageScheme(model: model)
         let page = try XCTUnwrap(scheme.answer(UiModelPageScheme.pageURL(dark: true)))
         XCTAssertEqual(page.response.value(forHTTPHeaderField: "Content-Type"), "text/html; charset=utf-8")
         let policy = try XCTUnwrap(page.response.value(forHTTPHeaderField: "Content-Security-Policy"))
@@ -35,14 +35,14 @@ import XCTest
         XCTAssertNil(UiModelReport.of("ready"))
     }
 
-    func testTheViewerDrawsABinaryGltfAndRefusesOtherBytes() async throws {
-        let drawn = try await report(for: Self.triangle())
+    func testTheViewerDrawsABinaryGltfAndRefusesOtherBytes() async {
+        let drawn = await report(for: Self.triangle())
         XCTAssertEqual(drawn, .ready(animated: false))
-        let refused = try await report(for: Data("no model".utf8))
+        let refused = await report(for: Data("no model".utf8))
         XCTAssertEqual(refused, .failed)
     }
 
-    private func report(for model: Data) async throws -> UiModelReport? {
+    private func report(for model: Data) async -> UiModelReport? {
         let reported = expectation(description: "The page reports its model")
         reported.assertForOverFulfill = false
         var report: UiModelReport?
@@ -51,8 +51,7 @@ import XCTest
             reported.fulfill()
         }
         let view = UiModelWebView.webView(model: model, dark: false, coordinator: coordinator)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
+        let window = UIWindow(windowScene: testScene)
         window.frame = CGRect(x: 0, y: 0, width: 360, height: 800)
         view.frame = CGRect(x: 0, y: 0, width: 360, height: 320)
         window.addSubview(view)

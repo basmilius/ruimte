@@ -1,13 +1,14 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ManualClock } from '@adecore/agents/testing';
-import { MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
+import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
+import { MAX_OPENED_PER_CALLER } from '@ruimte/actions';
+import { leadIdle } from '../chat/lead-chat-test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { bootTestDaemon, invokeTool, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
 
 let root: string;
 let home: string;
@@ -15,6 +16,7 @@ let folder: string;
 let projectId: string;
 let store: ProjectStore;
 let daemons: TestDaemon[];
+let slowPromptRead: ReturnType<typeof Promise.withResolvers<void>>;
 
 beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'ruimte-hidden-agents-'));
@@ -30,6 +32,7 @@ beforeEach(async () => {
         views: [{ kind: 'chat', id: 'chat-lead', name: 'Lead', node: { provider: 'claude' } }]
     });
     daemons = [];
+    slowPromptRead = Promise.withResolvers<void>();
 });
 
 afterEach(async () => {
@@ -40,22 +43,26 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
+/* The fake, which also says when it read the prompt that keeps its turn open. */
+const claudeCli: FakeCli = (io) => {
+    const program = fakeClaude(io);
+
+    return {
+        onLine: (line) => {
+            program.onLine(line);
+            const frame = JSON.parse(line) as { type?: string; message?: { content?: Array<{ text?: string }> } };
+
+            if (frame.type === 'user' && frame.message?.content?.[0]?.text?.split('\n').includes('slow')) {
+                slowPromptRead.resolve();
+            }
+        }
+    };
+};
+
 async function boot(): Promise<TestDaemon> {
-    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude', 'codex'] });
+    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude', 'codex'], claudeCli });
     daemons.push(daemon);
     return daemon;
-}
-
-async function leadIdle(daemon: TestDaemon): Promise<void> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-    await daemon.chats.send('chat-lead', 'plan');
-    await daemon.until(
-        () =>
-            daemon.chats
-                .get('chat-lead')
-                ?.thread.list()
-                .some((item) => item.kind === 'turn' && item.state === 'done') === true
-    );
 }
 
 async function delegate(daemon: TestDaemon, caller = 'chat-lead', prompt = 'count primes'): Promise<{ childId: string; taskId: string }> {
@@ -67,7 +74,7 @@ async function delegate(daemon: TestDaemon, caller = 'chat-lead', prompt = 'coun
 
 test('a chat view delegates to the requested provider and model without adding a view or canvas', async () => {
     const daemon = await boot();
-    await leadIdle(daemon);
+    await leadIdle(daemon, folder);
     const before = await store.read(projectId);
     const revision = await store.revision(projectId);
     const { childId, taskId } = await delegate(daemon);
@@ -131,23 +138,12 @@ test.each([
     });
     const [childId, , , , , taskId] = lines[0]!.split('\t');
     await daemon.chats.create({ chatId: childId!, provider: 'codex', cwd: folder, runtimeMode: clientMode });
-    await daemon.until(
-        () =>
-            daemon.chats
-                .get(childId!)
-                ?.thread.list()
-                .some((item) => item.kind === 'turn' && item.state === 'done') === true
-    );
+    await daemon.until(() => turnsOf(daemon, childId!).some((turn) => turn.state === 'done'));
     expect(daemon.chats.get(childId!)?.info).toMatchObject({ runtimeMode: expected, model: `gpt-6.1-sol ${policy}` });
 
     await daemon.until(() => daemon.tasks.get(taskId!)?.wake === 'sent');
     await daemon.worker.settled();
-    expect(
-        daemon.chats
-            .get(childId!)
-            ?.thread.list()
-            .filter((item) => item.kind === 'turn')
-    ).toHaveLength(1);
+    expect(turnsOf(daemon, childId!)).toHaveLength(1);
 });
 
 test('hidden agent and team previews leave no sessions, records or project writes', async () => {
@@ -168,7 +164,7 @@ test('hidden agent and team previews leave no sessions, records or project write
 
 test('a hidden team returns all results in one wake without a group on a canvas', async () => {
     const daemon = await boot();
-    await leadIdle(daemon);
+    await leadIdle(daemon, folder);
     const lines = await invokeTool(daemon, 'chat-lead', 'agent_team', {
         label: 'Counters',
         task: true,
@@ -183,17 +179,14 @@ test('a hidden team returns all results in one wake without a group on a canvas'
     await daemon.worker.settled();
     expect((await store.read(projectId)).views.map((view) => view.id)).toEqual(['chat-lead']);
     expect(store.hiddenAgents.inProject(projectId)).toHaveLength(2);
-    const wakes = daemon.chats
-        .get('chat-lead')
-        ?.thread.list()
-        .filter((item) => item.kind === 'turn' && item.taskIds !== undefined);
+    const wakes = turnsOf(daemon, 'chat-lead').filter((turn) => turn.taskIds !== undefined);
     expect(wakes).toHaveLength(1);
-    expect(wakes?.[0]).toMatchObject({ taskIds });
+    expect(wakes[0]).toMatchObject({ taskIds });
 });
 
 test('queued hidden agents and their lineage survive a restart of the machine', async () => {
     const first = await boot();
-    await leadIdle(first);
+    await leadIdle(first, folder);
     // Held, so the machine goes down with the start still owed.
     first.worker.stop();
     const { childId, taskId } = await delegate(first);
@@ -224,7 +217,7 @@ test('a hidden chat can open a hidden helper and is held to the same depth and p
 
 test('a hidden agent accepts a follow-up task from its parent', async () => {
     const daemon = await boot();
-    await leadIdle(daemon);
+    await leadIdle(daemon, folder);
     const { childId, taskId } = await delegate(daemon);
     await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
     await daemon.worker.settled();
@@ -233,6 +226,47 @@ test('a hidden agent accepts a follow-up task from its parent', async () => {
     await daemon.until(() => daemon.tasks.get(followup)?.wake === 'sent');
     await daemon.worker.settled();
     expect(daemon.tasks.get(followup)?.result?.text).toContain('check the count');
+});
+
+/* A hidden agent in a turn its CLI keeps open until the next thing it is told. */
+async function workingOnMenus(daemon: TestDaemon): Promise<{ childId: string; taskId: string }> {
+    const lines = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Menus', prompt: 'slow' });
+    const [childId = '', , , , , taskId = ''] = lines[0]!.split('\t');
+    // The turn is running before its CLI is up, and a correction sent then waits for the end of a turn that never comes.
+    await slowPromptRead.promise;
+
+    return { childId, taskId };
+}
+
+test('a correction joins the running turn of a hidden agent, and the result wakes the parent once', async () => {
+    const daemon = await boot();
+    await leadIdle(daemon, folder);
+    const { childId, taskId } = await workingOnMenus(daemon);
+
+    const [answer] = await invokeTool(daemon, 'chat-lead', 'notify', { id: childId, text: 'use submenus' });
+    expect(answer).toContain('that result wakes you');
+    await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
+    await daemon.worker.settled();
+
+    expect(daemon.notices.waiting(childId)).toEqual([]);
+    expect(daemon.tasks.get(taskId)).toMatchObject({ status: 'done' });
+    expect(daemon.tasks.get(taskId)?.result?.text).toContain('use submenus');
+    expect(turnsOf(daemon, 'chat-lead').filter((turn) => (turn.taskIds ?? []).includes(taskId))).toHaveLength(1);
+});
+
+test('a correction the running turn did not take opens a turn of its own before the task settles', async () => {
+    const daemon = await boot();
+    await leadIdle(daemon, folder);
+    spyOn(daemon.chats, 'steerMessages').mockResolvedValue(false);
+    const { childId, taskId } = await workingOnMenus(daemon);
+    await invokeTool(daemon, 'chat-lead', 'notify', { id: childId, text: 'use submenus' });
+    await daemon.chats.send(childId, 'carry on', { delivery: 'steer' });
+    await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
+    await daemon.worker.settled();
+
+    expect(turnsOf(daemon, childId).at(-1)).toMatchObject({ state: 'done', messageFrom: ['chat-lead'] });
+    expect(daemon.tasks.get(taskId)?.result?.text).toContain('use submenus');
+    expect(turnsOf(daemon, 'chat-lead').filter((turn) => (turn.taskIds ?? []).includes(taskId))).toHaveLength(1);
 });
 
 test('queued hidden agents count toward the concurrent agent limit', async () => {

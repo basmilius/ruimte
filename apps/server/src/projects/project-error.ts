@@ -25,6 +25,8 @@ type ProjectErrorCode =
     // The canvas a machine keeps for another one is not a view to commit.
     | 'hidden-view-shared'
     // A design would move onto the folder of another, such as one a teammate shared under the same name.
-    | 'design-folder-taken';
+    | 'design-folder-taken'
+    // The design agent to keep is gone, is no design agent, or belongs to another project.
+    | 'no-design-agent';
 
 export class ProjectError extends CodedError<ProjectErrorCode> {}

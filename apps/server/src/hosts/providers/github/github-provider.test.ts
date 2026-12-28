@@ -284,7 +284,20 @@ describe('change', () => {
 
         expect(await provider.changeOfBranch(REPO, 'lexer')).toBe(9);
         expect(calls).toEqual([
-            ['pr', 'list', '--repo', 'owner/app', '--head', 'lexer', '--state', 'all', '--json', 'number,state,headRefOid,headRepositoryOwner', '--limit', '10']
+            [
+                'pr',
+                'list',
+                '--repo',
+                'owner/app',
+                '--head',
+                'lexer',
+                '--state',
+                'all',
+                '--json',
+                'number,state,headRefOid,headRepositoryOwner',
+                '--limit',
+                '100'
+            ]
         ]);
     });
 
@@ -327,6 +340,82 @@ describe('change', () => {
     });
 });
 
+describe('changesOfBranches', () => {
+    const answerOf = (repository: Record<string, unknown>): Answer => ({ stdout: JSON.stringify({ data: { repository } }) });
+    const node = (number: number, state: string, login = 'owner'): unknown => ({ number, state, headRefOid: `sha${number}`, headRepositoryOwner: { login } });
+
+    test('reads every branch in two calls, counts the checks and the unresolved threads, and leaves out a branch without a pull request', async () => {
+        const calls: string[][] = [];
+        const provider = new GitHubProvider(async (args) => {
+            calls.push(args);
+            const answer =
+                calls.length === 1
+                    ? answerOf({ p0: { nodes: [node(3, 'OPEN', 'fork'), node(7, 'OPEN')] }, p1: { nodes: [] } })
+                    : answerOf({
+                          p0: {
+                              number: 7,
+                              title: 'Fix the lexer',
+                              state: 'OPEN',
+                              isDraft: true,
+                              url: 'https://github.com/owner/app/pull/7',
+                              reviewDecision: 'APPROVED',
+                              commits: {
+                                  nodes: [
+                                      {
+                                          commit: {
+                                              statusCheckRollup: {
+                                                  contexts: {
+                                                      checkRunCountsByState: [
+                                                          { state: 'SUCCESS', count: 4 },
+                                                          { state: 'IN_PROGRESS', count: 1 },
+                                                          { state: 'TIMED_OUT', count: 1 },
+                                                          { state: 'STALE', count: 0 }
+                                                      ],
+                                                      statusContextCountsByState: [{ state: 'SUCCESS', count: 1 }]
+                                                  }
+                                              }
+                                          }
+                                      }
+                                  ]
+                              },
+                              reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }] }
+                          }
+                      });
+
+            return { code: 0, stderr: '', stdout: answer.stdout ?? '' };
+        });
+
+        expect([...(await provider.changesOfBranches(REPO, ['lexer', 'no "quotes"']))]).toEqual([
+            [
+                'lexer',
+                {
+                    ref: 'github:owner/app#7',
+                    number: 7,
+                    title: 'Fix the lexer',
+                    state: 'open',
+                    draft: true,
+                    url: 'https://github.com/owner/app/pull/7',
+                    review: 'approved',
+                    checks: { pending: 1, success: 5, failure: 1, neutral: 0, skipped: 0 },
+                    openThreads: 1
+                }
+            ]
+        ]);
+        expect(calls).toHaveLength(2);
+        // A branch name is a variable of the query and never part of its text.
+        expect(calls[0]).toContain('v1=no "quotes"');
+        expect(calls[0]?.find((arg) => arg.startsWith('query='))).not.toContain('quotes');
+        expect(calls[1]).toContain('v0=7');
+    });
+
+    test('asks nothing more when no branch has a pull request', async () => {
+        const { provider, calls } = recorded({ 'api graphql': answerOf({ p0: { nodes: [] } }) });
+
+        expect((await provider.changesOfBranches(REPO, ['lexer'])).size).toBe(0);
+        expect(calls).toHaveLength(1);
+    });
+});
+
 describe('checkLog', () => {
     const check = {
         name: 'test',
@@ -343,7 +432,21 @@ describe('checkLog', () => {
         const { provider, calls } = recorded({ 'api repos/owner/app/actions/jobs/22/logs': { stdout: log } });
 
         expect(await provider.checkLog(REPO, check, 2)).toEqual({ log: 'two\nthree', cut: true });
-        expect(calls).toEqual([['api', 'repos/owner/app/actions/jobs/22/logs']]);
+        expect(calls).toEqual([['api', 'repos/owner/app/actions/jobs/22/logs', '--allow-escape-sequences']]);
+    });
+
+    test('reads the log from a gh that does not know the flag for colors', async () => {
+        const calls: string[][] = [];
+        const provider = new GitHubProvider(async (args) => {
+            calls.push(args);
+
+            return args.includes('--allow-escape-sequences')
+                ? { code: 1, stdout: '', stderr: 'unknown flag: --allow-escape-sequences\n\nUsage:  gh api <endpoint> [flags]\n' }
+                : { code: 0, stdout: 'one\ntwo\n', stderr: '' };
+        });
+
+        expect(await provider.checkLog(REPO, check)).toEqual({ log: 'one\ntwo', cut: false });
+        expect(calls).toHaveLength(2);
     });
 
     test('asks gh to keep only the end of a long log while it streams, and reads a full end as cut', async () => {

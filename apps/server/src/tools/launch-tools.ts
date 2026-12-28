@@ -1,10 +1,9 @@
+import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
+import { heldLine } from '../actions/launch-actions.ts';
 import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { TAIL_INPUT, defineTool, defineToolkit } from './tool.ts';
-
-const HELD_LINE =
-    'held\tIt waits for a person to approve it from the launch chip in the toolbar, and starts nothing until then; tell them what you set up and why';
 
 const CONTROLS = ['start', 'restart', 'stop'] as const;
 
@@ -59,13 +58,73 @@ function saveFieldsOf(input: SaveInput) {
     };
 }
 
-function savedLaunchLines(saved: { launchId: string; name: string; kind: string; shared: boolean }): string[] {
-    return [`saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`, HELD_LINE];
+/* Says whether the save approved the launch here and why, so the agent knows whether launch_control starts it or asks a person. */
+function savedLaunchLines(saved: ActionOutput<'launch.create'>): string[] {
+    const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
+
+    if (saved.approval === 'saved') {
+        const worktrees = saved.worktrees ? ', and for the worktrees it runs in on its own' : '';
+
+        return [
+            line,
+            `approved\tYou run in Full access, so your save approved it on this machine as you saved it${worktrees}; launch_control starts it, and a change from outside Ruimte waits on a person again`
+        ];
+    }
+
+    if (saved.approval === 'kept') {
+        return [line, 'approved\tIt stays approved on this machine, since your save did not change what it runs; launch_control starts it'];
+    }
+
+    return [
+        line,
+        `held\tIt waits for a person to approve it on this machine, since ${saved.heldBecause ?? 'it is not approved'}; launch_control raises a card that asks them, and nothing starts until then`
+    ];
 }
 
-function startedLines(word: string, output: { launchId: string; name: string; members: string[] }): string[] {
+const WHERE_THE_CARD_STANDS = {
+    yours: 'a card in your chat asks the person to approve it as listed',
+    'another-chat': 'a card under another chat that asked for it first asks the person to approve it as listed',
+    project: "a card on the project's canvas asks the person to approve it as listed"
+} as const;
+
+/* No line for a caller that works in no worktree, or in the one the launch runs in. */
+function outsideLines(worktree: string | undefined, what: string): string[] {
+    return worktree === undefined
+        ? []
+        : [`note\tYou work in the worktree ${field(worktree)}. ${what} outside it, so its result says nothing about your changes`];
+}
+
+/* What launch_control does for an agent in a worktree, and the port that keeps its launches apart from the others. */
+function ownWorktreeLines(own: ActionOutput<'launch.list'>['ownWorktree']): string[] {
+    if (own === undefined) {
+        return [];
+    }
+
+    return [
+        `note\tThese run in your worktree ${field(own.path)}, and approved says whether a person allowed that`,
+        ...(own.port === null ? [] : [`port\t${own.port.port}\t${field(own.port.variable)}\ta launch in your worktree reads this port from this variable`])
+    ];
+}
+
+const ONE_OF_THESE = 'At least one of these launches runs';
+
+function startedLines(word: string, output: ActionOutput<'launch.start'>): string[] {
+    if (output.waiting !== undefined) {
+        const { waiting } = output;
+
+        return [
+            `waiting\t${field(output.launchId)}\t${field(output.name)}`,
+            ...waiting.held.map(heldLine),
+            ...outsideLines(output.outsideWorktree, output.members.length === 0 ? 'This launch runs' : ONE_OF_THESE),
+            ...(waiting.previous === undefined ? [] : [`note\t${field(waiting.previous)}`]),
+            `note\tNothing started: ${WHERE_THE_CARD_STANDS[waiting.card]}. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A task you were given settles when your turn ends, so say in its result that this launch waits. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew`
+        ];
+    }
+
     return [
         `${word}\t${field(output.launchId)}\t${field(output.name)}${output.members.length === 0 ? '' : `\t${output.members.map(field).join(',')}`}`,
+        ...(output.folders ?? []).map(({ launchId, folder }) => `folder\t${field(launchId)}\t${field(folder)}`),
+        ...outsideLines(output.outsideWorktree, output.members.length === 0 ? 'This launch runs' : ONE_OF_THESE),
         `see\tlaunch_list\twhether it came up; launch_read with launch ${field(output.launchId)} for its output`
     ];
 }
@@ -77,9 +136,8 @@ const launchList = defineActionTool('launches', {
     annotations: { readOnly: true },
     input: z.object({}),
     async run(_input, call) {
-        const { launches } = await runAction(call, 'launch.list', {});
-
-        return orNote(
+        const { launches, ownWorktree, outsideWorktree } = await runAction(call, 'launch.list', {});
+        const rows = orNote(
             launches.map((launch) =>
                 [
                     field(launch.launchId),
@@ -89,11 +147,14 @@ const launchList = defineActionTool('launches', {
                     launch.approved ? 'yes' : 'no',
                     launch.port === null ? '-' : String(launch.port),
                     launch.url === null ? '-' : field(launch.url),
-                    launch.members.length === 0 ? '-' : launch.members.map(field).join(',')
+                    launch.members.length === 0 ? '-' : launch.members.map(field).join(','),
+                    launch.worktree === null ? '-' : `worktree:${field(launch.worktree)}`
                 ].join('\t')
             ),
-            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one they approve'
+            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
         );
+
+        return [...rows, ...ownWorktreeLines(ownWorktree), ...outsideLines(outsideWorktree, ONE_OF_THESE)];
     }
 });
 
@@ -107,10 +168,14 @@ const launchRead = defineActionTool('launches', {
         const read = await runAction(call, 'launch.read', { launch: input.launch, tail: input.tail ?? null });
 
         if (read.text === null) {
-            return [`note\t${read.name} has not run since this machine started`];
+            return [`note\t${field(read.name)} has not run since this machine started`];
         }
 
-        return read.text.split('\n');
+        return [
+            ...(read.worktree === null ? [] : [`worktree\t${field(read.worktree)}`]),
+            ...outsideLines(read.outsideWorktree, 'This run was'),
+            ...read.text.split('\n')
+        ];
     }
 });
 
@@ -167,7 +232,7 @@ const launchControl = defineTool('launches', {
                 const stopped = await runAction(call, 'launch.stop', { launch: input.launch });
 
                 if (stopped.stopping === 0) {
-                    return [`note\t${stopped.name} was not running`];
+                    return [`note\t${field(stopped.name)} was not running`];
                 }
 
                 return [`stopping\t${field(stopped.launchId)}\t${field(stopped.name)}\t${stopped.stopping}`];

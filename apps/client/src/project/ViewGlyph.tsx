@@ -21,8 +21,9 @@ import {
     Workflow,
     type LucideIcon
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { viewIconAppearance } from '@/clients/project/icon-appearance';
+import { INVERTED_IMAGE, useBlackImage } from '@/project/use-black-image';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { extensionKeyOf, useContributions } from '@/state/extension-registry';
@@ -32,7 +33,6 @@ import { useTheme } from '@/state/theme';
 import { Favicon } from '@/surface/Favicon';
 import { projectIconGlyphOf } from '@/surface/project-icons';
 import { viewImageResource } from '@/surface/view-image-resource';
-import { transportFor } from '@/transport';
 import { useMachineAnswers } from '@/transport/features';
 import { useMachineUrl } from '@/transport/machine-url';
 
@@ -121,29 +121,9 @@ function ViewImageGlyph(props: ViewGlyphProps & { image: ViewImage }) {
     const shown = useMachineUrl(resource, endpointId);
     const key = resource === null ? null : JSON.stringify([endpointId, resource.projectId, resource.viewId, resource.theme, resource.version]);
     const [broken, setBroken] = useState<string | null>(null);
-    const [blackImage, setBlackImage] = useState<string | null>(null);
-    // A black drawing made for a light page would vanish on a dark one; only the light variant shown in the dark is judged.
+    // Only the light variant shown in the dark is judged: a dark one was made for the page it is on.
     const judged = theme === 'dark' && resource?.theme === 'light' ? key : null;
-
-    const version = resource?.version ?? null;
-    useEffect(() => {
-        if (judged === null || projectId === null || version === null) {
-            return;
-        }
-        const transport = transportFor(endpointId);
-        if (!transport) {
-            return;
-        }
-        let cancelled = false;
-        void viewIconAppearance(transport, { projectId, viewId: id, theme: 'light', version }).then((appearance) => {
-            if (!cancelled) {
-                setBlackImage(appearance.black ? judged : null);
-            }
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [judged, endpointId, projectId, id, version]);
+    const black = useBlackImage(endpointId, judged, (transport) => resource && viewIconAppearance(transport, resource));
 
     if (resource === null || shown.failure !== null || broken === key) {
         return <ViewMarkGlyph {...props} />;
@@ -160,7 +140,7 @@ function ViewImageGlyph(props: ViewGlyphProps & { image: ViewImage }) {
             height={size}
             data-view-image={resource.version}
             className={clsx('shrink-0 object-contain', className)}
-            style={{ ...box, ...(blackImage !== null && blackImage === judged ? { filter: 'brightness(0) invert(1)' } : {}) }}
+            style={{ ...box, ...(black ? INVERTED_IMAGE : {}) }}
             onError={() => setBroken(key)}
         />
     );

@@ -3,11 +3,7 @@ import RuimtePulsar
 import RuimteTransport
 import XCTest
 
-#if canImport(Ruimte)
-    @testable import Ruimte
-#else
-    @testable import ComposerChecks
-#endif
+@testable import Ruimte
 
 @MainActor final class ChatSendTests: XCTestCase {
     private var root: URL!
@@ -47,6 +43,43 @@ import XCTest
         XCTAssertFalse(ChatComposition(machineID: "machine", chatID: "chat", root: root).hasContent)
     }
 
+    func testASendJoinsTheTurnOnlyWhereTheProviderTakesItAndFollowsTheMachineUnlessTold() async throws {
+        func delivery(steer: Bool, byDefault: Bool, asked: ChatDelivery? = nil) async throws -> JSONValue? {
+            model.info = ChatWire.info(["provider": .string("claude")]).chatInfo
+            model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(steer)]).providerInfo]
+            model.steersByDefault = { byDefault }
+            model.draft = "Look at the tests first"
+            await model.send(asked)
+            return try XCTUnwrap(client.requests.last { $0.0 == .chatSend }?.1)["delivery"]
+        }
+        let steer = JSONValue.string("steer")
+        let queue = JSONValue.string("queue")
+        let followed = try await delivery(steer: true, byDefault: true)
+        XCTAssertEqual(followed, steer)
+        let waiting = try await delivery(steer: true, byDefault: false)
+        XCTAssertEqual(waiting, queue)
+        let asked = try await delivery(steer: true, byDefault: false, asked: .steer)
+        XCTAssertEqual(asked, steer)
+        let held = try await delivery(steer: true, byDefault: true, asked: .queue)
+        XCTAssertEqual(held, queue)
+        let unable = try await delivery(steer: false, byDefault: true, asked: .steer)
+        XCTAssertEqual(unable, queue)
+    }
+
+    func testAQuoteOfAnotherDeviceIsSentAboveTheTextAndComesBackWhenTheSendFails() async throws {
+        model.composition.take(DraftContent(text: "Why?", quote: "One\n\nTwo", quoteSource: "reply"), rev: 1)
+        client.failure = .server(code: "refused", message: "No")
+        await model.send()
+        XCTAssertEqual(model.draft, "Why?")
+        XCTAssertEqual(model.composition.quote, "One\n\nTwo")
+        client.failure = nil
+        await model.send()
+        let payload = try XCTUnwrap(client.requests.last { $0.0 == .chatSend }?.1)
+        XCTAssertEqual(payload["text"], .string("> One\n>\n> Two\n\nWhy?"))
+        XCTAssertEqual(payload["quoteSource"]?["itemId"], .string("reply"))
+        XCTAssertFalse(model.composition.hasContent)
+    }
+
     func testTypingAndImportingDuringSendRetainsNewWork() async throws {
         model.draft = "First"
         await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")
@@ -63,6 +96,62 @@ import XCTest
         XCTAssertEqual(model.draft, "\(ChatAttachmentText.object) Second")
         XCTAssertEqual(model.attachments.map(\.name), ["second.txt"])
         XCTAssertFalse(model.sendUncertain)
+    }
+
+    func testTypingOnDuringSendLeavesOnlyWhatWasTypedSince() async throws {
+        model.draft = "Read @file.swift"
+        model.mentions = ["file.swift"]
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        model.draft += " and this"
+        client.finishSend()
+        await sending.value
+        XCTAssertEqual(model.draft, " and this")
+        XCTAssertTrue(model.mentions.isEmpty)
+    }
+
+    func testARefusedMessageComesBackAboveWhatWasTypedSince() async throws {
+        model.draft = "First @file.swift"
+        model.mentions = ["file.swift"]
+        await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")
+        let first = model.draft
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        XCTAssertEqual(model.draft, "")
+        XCTAssertTrue(model.attachments.isEmpty)
+        model.draft = "Second"
+        model.composition.selection = NSRange(location: 3, length: 0)
+        client.failSend(.server(code: "invalid", message: "Refused"))
+        await sending.value
+        XCTAssertEqual(model.draft, first + "\n\nSecond")
+        XCTAssertEqual(model.composition.selection.location, (first as NSString).length + 2 + 3)
+        XCTAssertEqual(model.mentions, ["file.swift"])
+        XCTAssertEqual(model.sendProblem, "Refused")
+        XCTAssertTrue(model.canSend)
+        let file = try XCTUnwrap(model.attachments.first)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("First".utf8))
+        XCTAssertEqual(model.composition.pills.map(\.upload), [file.id])
+    }
+
+    func testAnAppThatEndsDuringSendKeepsTheMessageAndWhatWasTypedSince() async throws {
+        model.draft = "First"
+        await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")
+        let first = model.draft
+        client.holdSend = true
+        let sending = Task { await model.send() }
+        await client.waitForSend()
+        model.draft = "Second"
+        await model.composition.flush()
+
+        let reopened = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
+        XCTAssertEqual(reopened.draft, first + "\n\nSecond")
+        XCTAssertTrue(reopened.sendUncertain)
+        let file = try XCTUnwrap(reopened.attachments.first)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("First".utf8))
+        client.finishSend()
+        await sending.value
     }
 
     func testTimeoutRetainsDraftAndRequiresCheckingAfterReopening() async {
@@ -151,6 +240,25 @@ import XCTest
         let restored = ChatComposition(machineID: "machine", chatID: "chat", root: root)
         XCTAssertEqual(restored.text, "Earlier\n\nNew thought")
         XCTAssertTrue(restored.deliveryUncertain)
+    }
+
+    func testAMessageThatNoLongerFitsTheDraftSaysWhyItIsNotThere() async {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", createdAt: 0)
+        model.info = queueInfo([queued])
+        model.draft = "New thought"
+        client.failure = MachineClientError.disconnected
+        // Files shared to Ruimte may land in the draft while the machine is asked.
+        client.onRequest = { [model] in
+            model?.attachments = (0..<9).map { index in
+                let name = "\(index).txt"
+                return ChatUpload(
+                    descriptor: ChatUploadDescriptor(id: UUID(), name: name, mime: "text/plain", size: 1),
+                    url: URL(filePath: "/\(name)"))
+            }
+        }
+        await model.queueAction(queued, edit: true)
+        XCTAssertEqual(model.draft, "New thought")
+        XCTAssertEqual(model.queueProblem, "Choose up to 8 files per message.")
     }
 
     func testEditOnAMachineThatAnswersSavesTheMessageWhereItStands() async throws {
@@ -272,7 +380,7 @@ import XCTest
 
         XCTAssertEqual(
             problem,
-            "Sending was interrupted. The machine may already have it, so check the chat before you send again.")
+            "This message may already be sent. Check the chat before you send it again.")
     }
 
     func testPillsLeaveAsLabelsWithTheFilesInTheOrderTheTextNamesThem() async throws {
@@ -306,6 +414,7 @@ import XCTest
 @MainActor private final class ComposerClientFake: MachineRequesting, MachineFeatures {
     var requests: [(WireRequest, JSONValue)] = []
     var failure: MachineClientError?
+    var onRequest: (() -> Void)?
     var holdSend = false
     var answered: Set<WireRequest> = []
     var replies: [WireRequest: JSONValue] = [:]
@@ -316,6 +425,7 @@ import XCTest
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         requests.append((type, payload))
+        onRequest?()
         if let failure { throw failure }
         if let reply = replies[type] { return reply }
         if type == .chatSend, holdSend {
@@ -333,6 +443,11 @@ import XCTest
     func waitForSend() async {
         if pendingSend != nil { return }
         await withCheckedContinuation { waiting = $0 }
+    }
+
+    func failSend(_ error: MachineClientError) {
+        pendingSend?.resume(throwing: error)
+        pendingSend = nil
     }
 
     func finishSend() {

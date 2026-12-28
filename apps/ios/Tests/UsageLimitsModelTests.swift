@@ -47,38 +47,18 @@ import XCTest
     }
 
     private func record(_ name: String, machine: LimitsMachine, width: CGFloat, dark: Bool = false) async {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-        let previous = scene.windows.first(where: \.isKeyWindow)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
         let view = NavigationStack { MachineUsagePage(client: machine, machineName: "Studio") }
             .preferredColorScheme(dark ? .dark : .light)
-        let host = UIHostingController(rootView: view)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        defer {
-            window.isHidden = true
-            previous?.makeKey()
-        }
+        let window = UIWindow.showing(
+            UIHostingController(rootView: view), size: CGSize(width: width, height: 844))
+        defer { window.close() }
         for _ in 0..<10 { await Task.yield() }
-        host.view.frame = window.bounds
-        host.view.layoutIfNeeded()
-        func scroll(_ view: UIView) -> UIScrollView? {
-            if let view = view as? UIScrollView { return view }
-            return view.subviews.lazy.compactMap(scroll).first
-        }
-        if let scroll = scroll(host.view) {
+        window.layoutIfNeeded()
+        if let scroll = window.descendant(of: UIScrollView.self) {
             scroll.setContentOffset(
                 CGPoint(x: 0, y: max(0, scroll.contentSize.height - scroll.bounds.height)), animated: false)
         }
-        host.view.layoutIfNeeded()
-        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
-            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-        }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        capture(window, name: name)
     }
 
     func testRefreshingDuringTheFirstLoadKeepsAccountNamesAndLoginCommands() async {
@@ -103,6 +83,25 @@ import XCTest
         machine.refuse = true
         await model.refresh()
         XCTAssertNotNil(model.problem)
+        await model.load()
+        XCTAssertNil(model.problem)
+    }
+
+    func testALoadTheMachineRefusesSaysWhatCouldNotBeRead() async throws {
+        let snapshot = try JSONValue(encoding: LimitsMachine.limits([]))
+        let machine = ScriptedMachine([.usageLimits: { _ in snapshot }])
+        machine.refusals = [.usageLimits: "internal", .accountsList: "internal"]
+        let model = UsageLimitsModel(client: machine)
+        await model.load()
+        XCTAssertEqual(model.problem, "Could not read limits. Try again.")
+        machine.refusals = [.accountsList: "internal"]
+        await model.load()
+        XCTAssertNotNil(model.limits)
+        XCTAssertEqual(model.problem, "Could not read the accounts of this machine.")
+        machine.refusals = [:]
+        machine.answers[.accountsList] = { _ in
+            .object(["accounts": .object([:]), "statuses": .array([]), "loginCommands": .object([:])])
+        }
         await model.load()
         XCTAssertNil(model.problem)
     }

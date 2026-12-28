@@ -57,6 +57,16 @@ describe('a repository', () => {
         expect(await blameFile(repo, 'src/staged.ts')).toEqual({ commits: [], lines: [-1] });
     });
 
+    test('says what git said when it cannot blame a file it does know', async () => {
+        await gitIn(repo, ['config', 'blame.ignoreRevsFile', '.git-blame-ignore-revs']);
+
+        try {
+            await expect(blameFile(repo, 'src/a.ts')).rejects.toMatchObject({ code: 'git-failed', message: expect.stringContaining('.git-blame-ignore-revs') });
+        } finally {
+            await gitIn(repo, ['config', '--unset', 'blame.ignoreRevsFile']);
+        }
+    });
+
     test('refuses a path that leaves the checkout, and a file that is not there', async () => {
         await expect(blameFile(repo, '../outside.txt')).rejects.toMatchObject({ code: 'outside-checkout' });
         await expect(blameFile(repo, 'src/missing.ts')).rejects.toMatchObject({ code: 'git-failed' });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { DrawingElement, ProjectCanvasView, ProjectDocument } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { defaultCanvases } from '@/state/canvas';
-import { defaultDiagrams } from '@/state/diagram';
+import { DIAGRAM_HISTORY_LIMIT, defaultDiagrams } from '@/state/diagram';
 import { useDocument } from '@/state/document';
 import { defaultDrawings } from '@/state/drawing';
 import { useProject } from '@/state/project';
@@ -335,6 +335,67 @@ describe('drawings', () => {
         expect(drawing().style.stroke).toBe('ink');
     });
 
+    test('an emptied text leaves the drawing while an emptied note stays, and a new text needs words', async () => {
+        showDrawing();
+        const { registry } = fakes();
+        const box = { x: 0, y: 100, w: 160, h: 60, color: null };
+        const added = completed(
+            await registry.execute(
+                'drawing.addElements',
+                {
+                    viewId: drawingId,
+                    elements: [
+                        { ...box, kind: 'text', text: 'Title' },
+                        { ...box, kind: 'note', text: 'Ship it' }
+                    ],
+                    copies: null
+                },
+                VOICE_ACTION_CALL
+            )
+        );
+        const [title, note] = added.output.elementIds;
+        const emptied = completed(
+            await registry.execute(
+                'drawing.updateElements',
+                { viewId: drawingId, elementIds: [title!, note!], style: null, text: '', dx: null, dy: null },
+                VOICE_ACTION_CALL
+            )
+        );
+        expect(ids()).toEqual(['a', 'b', 'c', note!]);
+        expect(drawing().selection).toEqual([note!]);
+        expect(await registry.undo(emptied.undoToken!, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(ids()).toEqual(['a', 'b', 'c', title!, note!]);
+        expect(
+            await registry.execute(
+                'drawing.addElements',
+                { viewId: drawingId, elements: [{ ...box, kind: 'text', text: null }], copies: null },
+                VOICE_ACTION_CALL
+            )
+        ).toMatchObject({ status: 'failed', error: { code: 'empty-text' } });
+    });
+
+    test('a change to a drawing and a diagram whose history is full can still be undone', async () => {
+        showDrawing();
+        showDiagram();
+        const { registry } = fakes();
+
+        for (let i = 0; i < DIAGRAM_HISTORY_LIMIT; i++) {
+            drawing().replaceElements([rect('a', i)]);
+            diagram().replaceContent({ ...diagram().content });
+        }
+
+        const deleted = completed(await registry.execute('drawing.deleteElements', { viewId: drawingId, elementIds: ['a'] }, VOICE_ACTION_CALL));
+        expect(await registry.undo(deleted.undoToken!, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(ids()).toEqual(['a']);
+
+        const node = diagram().content.nodes[0]!;
+        const renamed = completed(
+            await registry.execute('diagram.updateNode', { viewId: diagramId, diagramNodeId: node.id, label: 'Renamed', tone: null }, VOICE_ACTION_CALL)
+        );
+        expect(await registry.undo(renamed.undoToken!, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(diagram().content.nodes[0]!.label).toBe(node.label);
+    });
+
     test('a person’s style with nothing selected only sets what the next element is drawn with', async () => {
         showDrawing();
         const { registry } = fakes();
@@ -482,7 +543,7 @@ describe('diagrams', () => {
         const replaced = completed(
             await registry.execute('diagram.replaceContent', { viewId: diagramId, document: JSON.stringify(content) }, PERSON_ACTION_CALL)
         );
-        expect(replaced.output).toMatchObject({ nodes: 1, edges: 0 });
+        expect(replaced.output).toMatchObject({ view: 'Flow', nodes: 1, edges: 0 });
         expect(diagram().content.meta.title).toBe('New');
         await registry.undo(replaced.undoToken!, PERSON_ACTION_CALL);
         expect(diagram().content.meta.title).toBe('Wire');

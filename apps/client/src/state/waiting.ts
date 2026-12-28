@@ -148,12 +148,15 @@ export function waitDetailsOf(
     return { kind: waitKindOf(requests[0]), since: at, ask: terminalWaitAsk(requests) };
 }
 
+/* The oldest wait first. Not a subtraction, since a wait nothing dates is `Infinity` and two of those are equal. */
+export function compareSince(before: number, next: number): number {
+    return before === next ? 0 : before < next ? -1 : 1;
+}
+
 export function compareWaits(before?: Pick<WaitDetails, 'kind' | 'since'>, next?: Pick<WaitDetails, 'kind' | 'since'>): number {
     const priority = WAIT_PRIORITY[before?.kind ?? 'waiting'] - WAIT_PRIORITY[next?.kind ?? 'waiting'];
-    const earlier = before?.since ?? Infinity;
-    const later = next?.since ?? Infinity;
 
-    return priority || (earlier === later ? 0 : earlier < later ? -1 : 1);
+    return priority || compareSince(before?.since ?? Infinity, next?.since ?? Infinity);
 }
 
 /* When a node started waiting on a person: its oldest open request, else when a terminal was first seen waiting. */
@@ -175,16 +178,16 @@ export function oldestWaitingFirst(
     sessions: SessionsByKey,
     chats: ChatStatuses,
     since: ReadonlyMap<string, number>,
-    endpointId: string
+    endpointId: string,
+    cards: ReadonlyMap<string, number>
 ): Waiting[] {
-    // Not a subtraction: two waits nothing dates are both `Infinity`, and the sort keeps them in project order.
     return waiting
-        .map((node) => ({ id: node.id, since: waitedSince(node, sessions, chats, since, endpointId) }))
-        .sort((a, b) => (a.since === b.since ? 0 : a.since < b.since ? -1 : 1));
+        .map((node) => ({ id: node.id, since: waitDetailsOf(node, sessions, chats, since, endpointId, cards).since }))
+        .sort((before, next) => compareSince(before.since, next.since));
 }
 
 /* What waits on a person in the open project now, oldest first. A snoozed node waits too, but was put aside, so it is left out as every count leaves it out. */
-export function projectWaiting(): Waiting[] {
+export function projectWaiting(cards: ReadonlyMap<string, number>): Waiting[] {
     const nodes = projectNodes();
     const endpointId = currentEndpointId();
     const sessions = useSessions.getState().byKey;
@@ -204,7 +207,8 @@ export function projectWaiting(): Waiting[] {
         sessions,
         chats,
         useWaitingSince.getState().byKey,
-        endpointId
+        endpointId,
+        cards
     );
 }
 

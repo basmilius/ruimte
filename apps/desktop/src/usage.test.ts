@@ -1,15 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { UsageDesktopBatchSchema, type UsageDesktopBatch } from '@ruimte/pulsar';
-import {
-    countFromPage,
-    DesktopUsage,
-    desktopUsageDayOf,
-    flushDesktopUsage,
-    usageCounts,
-    usageSettingOf,
-    UsageSendError,
-    type DesktopUsageStore
-} from './usage';
+import { UsageDesktopBatchSchema, UsageSendError, type UsageDesktopBatch } from '@ruimte/pulsar';
+import { countFromPage, DesktopUsage, desktopUsageDayOf, flushDesktopUsage, usageCounts, usageSettingOf, type DesktopUsageStore } from './usage';
 
 const DAY_MS = 86_400_000;
 const START = Date.parse('2026-10-15T10:00:00Z');

@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatEvent, MergeProposal } from '@ruimte/contracts';
-import { ManualTimers } from '../computer/computer-test-helpers.ts';
-import type { SessionEvent } from '../wire.ts';
+import { cardFakes, chatEvent, type CardFakes } from '../testing/card-fakes.ts';
 import { MERGE_PROPOSAL_CARD_MS, MergeProposals, type MergeProposalAsk } from './merge-proposals.ts';
 import { GitError } from './run.ts';
 
-let timers: ManualTimers;
-let holds: Map<string, Set<string>>;
+let timers: CardFakes['timers'];
+let heldKeys: CardFakes['heldKeys'];
 let published: MergeProposal[][];
-let woken: Array<{ chatId: string; text: string; label: string }>;
+let woken: CardFakes['woken'];
 let digestNow: string;
 let merged: Array<{ path: string; digest: string }>;
 let mergeOutcome: Promise<{ summary: string }>;
@@ -24,6 +23,12 @@ function ask(path = '/work/lexer'): MergeProposalAsk {
         strategy: 'merge',
         hooks: [{ name: 'post-merge', events: ['post-merge'], path: '/work/repo/.git/hooks/post-merge' }],
         digest: 'first',
+        worktree: { path, tests: {} },
+        readWorktree: async () => ({
+            path,
+            size: { files: 1, added: 2, deleted: 0 },
+            tests: { pending: { state: 'running', launchId: 'tests', name: 'Unit tests' } }
+        }),
         reread: async () => digestNow,
         run: (digest) => {
             merged.push({ path, digest });
@@ -33,31 +38,15 @@ function ask(path = '/work/lexer'): MergeProposalAsk {
     };
 }
 
-function heldKeys(chatId: string): string[] {
-    return [...(holds.get(chatId) ?? [])];
-}
-
-function chatEvent(chatId: string, event: ChatEvent): SessionEvent {
-    return { event: 'chat.event', payload: { chatId, event } } as SessionEvent;
-}
-
 beforeEach(() => {
-    timers = new ManualTimers();
-    holds = new Map();
+    const fakes = cardFakes();
+
+    ({ timers, woken, heldKeys } = fakes);
     published = [];
-    woken = [];
     digestNow = 'first';
     merged = [];
     mergeOutcome = Promise.resolve({ summary: 'Merged lexer into main.' });
-    proposals = new MergeProposals({
-        chats: {
-            hold: (chatId, key) => holds.set(chatId, new Set([...(holds.get(chatId) ?? []), key])),
-            release: (chatId, key) => holds.get(chatId)?.delete(key)
-        },
-        answered: (chatId, wake) => woken.push({ chatId, ...wake }),
-        now: () => timers.now,
-        timers
-    });
+    proposals = new MergeProposals(fakes.ports);
     proposals.subscribe('client', (event) => {
         if (event.event === 'git.mergeProposals') {
             published.push(event.payload.proposals);
@@ -77,6 +66,19 @@ describe('MergeProposals', () => {
         expect(published.at(-1)).toMatchObject([
             { branch: 'lexer', into: 'main', target: '/work/repo', stale: false, expiresAt: 1_000 + MERGE_PROPOSAL_CARD_MS }
         ]);
+    });
+
+    test('a run in the worktree shows on its card, and on no other', async () => {
+        proposals.ask(ask());
+        proposals.ask(ask('/work/parser'));
+        expect(proposals.list().map((card) => card.worktree)).toEqual([
+            { path: '/work/lexer', tests: {} },
+            { path: '/work/parser', tests: {} }
+        ]);
+
+        await proposals.refresh('/work/lexer');
+
+        expect(published.at(-1)?.map((card) => card.worktree?.tests?.pending?.state)).toEqual(['running', undefined]);
     });
 
     test('a confirm runs the merge held to the digest it read, takes the card down and wakes the chat once with the outcome', async () => {
@@ -139,6 +141,26 @@ describe('MergeProposals', () => {
         expect(merged).toEqual([]);
         expect(proposals.list()).toMatchObject([{ proposalId, stale: false }]);
         expect(woken).toEqual([]);
+    });
+
+    test('a card that expired, or whose chat went, while its confirm was checked goes once that confirm fails', async () => {
+        const runOut = (): void => timers.advance(MERGE_PROPOSAL_CARD_MS);
+        const exit = (): void => proposals.observe(chatEvent('chat-lead', { type: 'info', info: { status: 'exited' } } as ChatEvent));
+
+        for (const end of [runOut, exit]) {
+            const checked = Promise.withResolvers<string>();
+            const { proposalId } = proposals.ask({ ...ask(), reread: () => checked.promise });
+            const confirming = proposals.confirm(proposalId);
+
+            end();
+            expect(proposals.list()).toHaveLength(1);
+            checked.reject(new GitError('target-dirty', '/work/repo has uncommitted changes of its own'));
+
+            await expect(confirming).rejects.toMatchObject({ code: 'target-dirty' });
+            expect(proposals.list()).toEqual([]);
+            expect(published.at(-1)).toEqual([]);
+            expect(heldKeys('chat-lead')).toEqual([]);
+        }
     });
 
     test('a decline wakes the chat once and merges nothing', () => {

@@ -1,9 +1,10 @@
 import { messageOf } from '@adecore/ui';
-import { AddressBookRequestError, type Machine } from '@ruimte/pulsar';
+import { AddressBookRequestError, type Machine, type RegisterMachinePayload } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointForAccountMachine, rowForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
 import { serverInfoOf, useServers } from '@/state/server';
+import type { Transport } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
 import { usePulsarAccount, withAccessToken } from '../pulsar/account';
 import { accountRefusalText } from '../pulsar/account-refusal';
@@ -30,6 +31,17 @@ async function withRefusalText<T>(work: () => Promise<T>): Promise<T> {
     }
 }
 
+/* Has a machine sign itself onto the account. Only the app on the machine is told which account it is on, so only there it is kept. */
+export async function signRegistration(link: Transport, endpointId: string, accountId: string): Promise<RegisterMachinePayload> {
+    const { registration } = await link.request('endpoint.signRegistration', { accountId });
+
+    if (serverInfoOf(endpointId).accountId !== undefined) {
+        useServers.getState().setAccount(endpointId, accountId);
+    }
+
+    return registration;
+}
+
 /* The machine behind a row signs itself onto the account, and this client posts that with its own session. */
 export async function addMachineToAccount(endpointId: string): Promise<void> {
     const account = usePulsarAccount.getState().account;
@@ -37,10 +49,7 @@ export async function addMachineToAccount(endpointId: string): Promise<void> {
     if (!account || !link) {
         throw new Error(i18next.t('machines:account.signInAndConnect'));
     }
-    const { registration } = await withRefusalText(() => link.request('endpoint.signRegistration', { accountId: account.id }));
-    if (serverInfoOf(endpointId).accountId !== undefined) {
-        useServers.getState().setAccount(endpointId, account.id);
-    }
+    const registration = await withRefusalText(() => signRegistration(link, endpointId, account.id));
     await withRefusalText(() => withAccessToken((client, token) => client.registerMachine(token, registration)));
     await refreshAccountMachines();
 }

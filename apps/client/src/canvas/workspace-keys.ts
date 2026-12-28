@@ -8,9 +8,11 @@ import { pointerInWorld } from '@/canvas/pointer';
 import type { KeyHandler } from '@/commands/behavior';
 import { keyboardOnCanvas, onNonCanvasView } from '@/commands/key-context';
 import { isPlainEscape, type WorkspaceKeys } from '@/commands/workspace-keys';
+import { cellElement } from '@/layout/cell-rects';
 import { focusedCanvas, type CanvasState } from '@/state/canvas';
 import { activeViewOf, useDocument } from '@/state/document';
 import { setGapModifierDown } from '@/surface/canvas/gap-modifier';
+import { isInNodeBody } from '@/surface/canvas/node-body';
 import { isInPromptStack, leavePromptStack } from '@/surface/canvas/prompt-stack';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { followSpaceRelease, holdSpace, releaseSpace, spaceWorksTarget } from '@/surface/canvas/space-pan';
@@ -43,6 +45,33 @@ function pasteOnCanvas(target: EventTarget | null): boolean {
     const onSurface = target === document.body || (target instanceof Element && target.closest('[data-canvas-surface]') !== null);
 
     return onSurface && keyboardOnCanvas(target, focusedCanvas().getState());
+}
+
+/* Whether Space pans what has the keyboard. Anywhere else the browser pages with it through what scrolls. */
+function spacePans(target: EventTarget | null): boolean {
+    const state = useDocument.getState();
+    const cell = state.activeViewId === null ? null : cellElement(state.activeViewId);
+
+    if (cell === null || (target !== document.body && !(target instanceof Node && cell.contains(target)))) {
+        return false;
+    }
+
+    const view = activeViewOf(state);
+
+    if (view === null || !isCanvasView(view)) {
+        return view?.kind === 'drawing' || view?.kind === 'design' || cell.querySelector('[data-space-pans]') !== null;
+    }
+
+    const { bodyFocusId, gesturing, panning, nodes } = focusedCanvas().getState();
+
+    if (gesturing || panning || (bodyFocusId === null && !isInNodeBody(target))) {
+        return true;
+    }
+
+    return (
+        bodyFocusId !== null &&
+        (nodes[bodyFocusId]?.kind === 'design' || cell.querySelector(`[data-node-id="${CSS.escape(bodyFocusId)}"] [data-space-pans]`) !== null)
+    );
 }
 
 /* The Alt key held shows the gaps between nodes; it is read on every key, before any other listener can stop it. */
@@ -86,8 +115,12 @@ export function canvasKeys(): WorkspaceKeys {
         },
         keydown(event) {
             if (event.code === 'Space' && !isTypingTarget(event.target) && !spaceWorksTarget(event.target)) {
+                // Held wherever the keyboard is, since the pointer says which canvas a drag pans.
                 holdSpace();
-                event.preventDefault();
+
+                if (spacePans(event.target)) {
+                    event.preventDefault();
+                }
 
                 return true;
             }
@@ -162,12 +195,15 @@ export const CANVAS_KEY_HANDLERS: readonly KeyHandler[] = [
 
             return true;
         }
+        // With the command key a browser would zoom its whole page as well.
         if (event.key === '=' || event.key === '+') {
+            event.preventDefault();
             canvas.zoomTo(Math.round(canvas.camera.zoom * 100 + 10) / 100);
 
             return true;
         }
         if (event.key === '-') {
+            event.preventDefault();
             canvas.zoomTo(Math.round(canvas.camera.zoom * 100 - 10) / 100);
 
             return true;

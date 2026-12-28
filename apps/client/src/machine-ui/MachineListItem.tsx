@@ -3,23 +3,17 @@ import { MasterItem } from '@adecore/ui/settings';
 import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CONNECTION_COLOR } from '@/machines/connection-dot';
 import { useMachineIcon } from '@/machines/machine-icon';
 import { nameOf, reachLabel, type MachineEntry } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useServers } from '@/state/server';
 import { describeConnection, describeLastSeen, describePing, describeRoute, reachabilityLabel } from '@/surface/connection-info';
-import type { TransportStatus } from '@/transport/index';
 import { useLatency } from '@/transport/ping';
 import { useEndpointConnection, useLastSeenAt } from '@/transport/status';
 
 const MINUTE_MS = 60_000;
-
-const DOT: Record<TransportStatus, string> = {
-    open: 'bg-status-idle',
-    connecting: 'bg-status-needs-you',
-    closed: 'bg-status-error'
-};
 
 // A hollow dot is a machine with no link here, which says nothing about whether it runs.
 const HOLLOW = 'border border-border-strong bg-surface-raised';
@@ -56,7 +50,7 @@ function ConnectedTile({ entry, endpoint }: { entry: MachineEntry; endpoint: End
         </span>
     );
 
-    return <Tile entry={entry} dot={connection.noLink === true ? HOLLOW : DOT[connection.status]} tooltip={tooltip} />;
+    return <Tile entry={entry} dot={connection.noLink === true ? HOLLOW : CONNECTION_COLOR[connection.status]} tooltip={tooltip} />;
 }
 
 /* Why this client cannot reach the machine the way it should, for the line under the name. */

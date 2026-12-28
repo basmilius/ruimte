@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { leadAndShellProject } from '../chat/lead-chat-test-helpers.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { MemorySkillDisk } from '../skills/skill-disk-test-helpers.ts';
-import { bootTestDaemon, releasedProject, turnsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, releasedProject, turnsOf, stopAll, type TestDaemon } from '../testing/test-daemon.ts';
 
 let root: string;
 let home: string;
@@ -19,13 +18,7 @@ beforeEach(async () => {
     running = [];
 });
 
-afterEach(async () => {
-    for (const daemon of running) {
-        await daemon.stop();
-    }
-    store.closeAll();
-    await rm(root, { recursive: true, force: true });
-});
+afterEach(() => stopAll(running, store, root));
 
 const [DESIGN] = RUIMTE_SKILLS;
 

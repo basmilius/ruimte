@@ -7,13 +7,13 @@ interface Pasted {
     notes: Array<{ content: string; at: Point | null }>;
 }
 
-function paste(text: string, reach: Partial<CanvasPasteReach> = {}): Pasted {
+function paste(text: string, reach: Partial<CanvasPasteReach> = {}, defaultPrevented = false): Pasted {
     const pasted: Pasted = { prevented: false, notes: [] };
     answerCanvasPaste(
         {
             target: null,
             clipboardData: { getData: (format: string) => (format === 'text/plain' ? text : '') } as DataTransfer,
-            defaultPrevented: false,
+            defaultPrevented,
             preventDefault: () => {
                 pasted.prevented = true;
             }
@@ -51,11 +51,6 @@ describe('a paste on the canvas', () => {
     });
 
     test('leaves a paste something on the page already took', () => {
-        const notes: string[] = [];
-        answerCanvasPaste(
-            { target: null, clipboardData: null, defaultPrevented: true, preventDefault: () => undefined },
-            { onCanvas: () => true, pointer: () => null, createNote: (content) => notes.push(content) }
-        );
-        expect(notes).toEqual([]);
+        expect(paste('Call the printer', {}, true)).toEqual({ prevented: false, notes: [] });
     });
 });

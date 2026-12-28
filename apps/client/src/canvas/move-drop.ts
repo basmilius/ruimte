@@ -43,7 +43,7 @@ export function takesSelection(sourceViewId: string, viewId: string): boolean {
 
 /*
  * Whether a selection dragged off this canvas has anywhere to go. Without another canvas to take it,
- * a move that crosses the edge stays the canvas's own, as it was before a selection could leave.
+ * a move that crosses the edge stays the canvas's own.
  */
 export function selectionCanLeave(sourceViewId: string | null): boolean {
     if (sourceViewId === null) {

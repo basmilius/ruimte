@@ -6,7 +6,7 @@ import type { DiagramDocument } from '@ruimte/contracts';
  * behind a heading of its own. A `tail` counts the reading order alone, since the last lines of an
  * SVG are markup and not an answer.
  */
-export function renderDiagram(document: DiagramDocument, tail: number | null = null): string {
+export function renderDiagram(document: DiagramDocument, tail: number | null): string {
     const lines = readingOrder(document);
     const list = lines.length > 0 ? lines : ['This diagram has no nodes in it.'];
     if (tail !== null) {

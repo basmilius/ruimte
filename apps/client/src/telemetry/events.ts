@@ -80,7 +80,9 @@ export const CLIENT_TAGS: readonly string[] = [
     'dropped',
     'words',
     'field',
-    'issue'
+    'issue',
+    'chunk',
+    'update'
 ];
 
 export function connectionEvent(problem: ConnectionProblem): ConnectionEvent {

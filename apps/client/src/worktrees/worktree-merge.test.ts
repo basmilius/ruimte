@@ -133,6 +133,6 @@ describe('removeAllQuestion', () => {
         });
         const question = removeAllQuestion([worktree('a', { work: clean }), worktree('b', { work: { changed: 0, untracked: 2, ahead: 1 } })]);
         expect(question).toMatchObject({ confirmLabel: 'Remove anyway', force: true });
-        expect(question.description).toBe('b holds 2 new files and 1 commit that main lacks. That is lost, and so are their branches.');
+        expect(question.description).toBe('b holds 2 new files and 1 commit that main lacks. You lose that, and their branches.');
     });
 });

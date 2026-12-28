@@ -13,39 +13,43 @@ interface ClientEnvironment {
     userAgent?: string | null;
     /* `navigator.platform`, the legacy one ("MacIntel", "Win32"). */
     platform?: string | null;
+    /* iPadOS Safari says Macintosh; only its touch points tell it from a Mac. */
+    maxTouchPoints?: number;
 }
 
-/* Node's platform names, which is what the desktop shell hands over. */
-const DESKTOP_SYSTEMS: Record<string, string> = {
+/* Node's platform names, which is what the desktop shell and a machine hand over. */
+export const DESKTOP_SYSTEMS: Record<string, string> = {
     darwin: 'macOS',
     win32: 'Windows',
     linux: 'Linux'
 };
 
-/* What a browser writes, in either the modern field or the old one, and what a person calls it. */
-const BROWSER_SYSTEMS: [RegExp, string][] = [
-    [/iphone/i, 'iOS'],
-    [/ipad/i, 'iPadOS'],
-    [/android/i, 'Android'],
-    [/mac/i, 'macOS'],
+interface BrowserSystem {
+    /* What a browser writes, in either the modern field or the old one. */
+    pattern: RegExp;
+    /* `clientOs` on the wire. */
+    id: string;
+    name: string;
+}
+
+const BROWSER_SYSTEMS: readonly BrowserSystem[] = [
+    { pattern: /iphone|ipod/i, id: 'ios', name: 'iOS' },
+    { pattern: /ipad/i, id: 'ipados', name: 'iPadOS' },
+    { pattern: /android/i, id: 'android', name: 'Android' },
+    { pattern: /mac/i, id: 'macos', name: 'macOS' },
     // The word boundary matters. Without it Node's own `darwin` reads as Windows.
-    [/\bwin/i, 'Windows'],
-    [/cros|chrome ?os/i, 'ChromeOS'],
-    [/linux|x11/i, 'Linux']
+    { pattern: /\bwin/i, id: 'windows', name: 'Windows' },
+    { pattern: /cros|chrome ?os/i, id: 'chromeos', name: 'ChromeOS' },
+    { pattern: /linux|x11/i, id: 'linux', name: 'Linux' }
 ];
+
+export function systemOf(text: string): BrowserSystem | undefined {
+    return BROWSER_SYSTEMS.find((system) => system.pattern.test(text));
+}
 
 /* The system in the words its own maker uses, or null when nothing here recognizes it. */
 export function systemName(raw: string | null | undefined): string | null {
-    const text = (raw ?? '').trim();
-    if (text === '') {
-        return null;
-    }
-    for (const [pattern, name] of BROWSER_SYSTEMS) {
-        if (pattern.test(text)) {
-            return name;
-        }
-    }
-    return null;
+    return systemOf(raw ?? '')?.name ?? null;
 }
 
 /*
@@ -95,14 +99,16 @@ export function browserName(userAgent: string | null | undefined): string | null
     return null;
 }
 
+function browserSystem(env: ClientEnvironment): string | null {
+    const system = systemName(env.uaPlatform) ?? systemName(env.platform) ?? systemName(env.userAgent);
+    return system === 'macOS' && (env.maxTouchPoints ?? 0) > 1 ? 'iPadOS' : system;
+}
+
 /* The name in the daemon's list. A system nobody here can name is left out rather than guessed at. */
 export function clientLabelFrom(env: ClientEnvironment): string {
     const desktop = (env.desktopPlatform ?? '').trim();
     const app = desktop !== '' ? 'Ruimte' : (brandName(env.brands) ?? browserName(env.userAgent) ?? 'Browser');
-    const system =
-        desktop !== ''
-            ? (DESKTOP_SYSTEMS[desktop] ?? systemName(desktop))
-            : (systemName(env.uaPlatform) ?? systemName(env.platform) ?? systemName(env.userAgent));
+    const system = desktop !== '' ? (DESKTOP_SYSTEMS[desktop] ?? null) : browserSystem(env);
     return system === null ? app : `${app} on ${system}`;
 }
 
@@ -121,6 +127,7 @@ export function currentClientLabel(): string {
         brands: data?.brands ?? null,
         uaPlatform: data?.platform ?? null,
         userAgent: navigator.userAgent,
-        platform: navigator.platform
+        platform: navigator.platform,
+        maxTouchPoints: navigator.maxTouchPoints
     });
 }

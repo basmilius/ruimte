@@ -64,18 +64,6 @@ final class ChatThoughtTests: XCTestCase {
             presentation.entries.map(\.id), ["thought", "tools-read", "working-turn"])
     }
 
-    @MainActor func testTheThoughtIsNotRepeatedRightUnderItself() {
-        let presentation = ChatPresentation()
-        let info = ChatWire.info(["activeTurnId": .string("turn")]).chatInfo
-        presentation.replace(
-            [
-                item("turn", "turn").setting("state", .string("running")),
-                item("thought", "thinking").setting("text", .string("Checking it.")),
-                item("live", "tool").setting("state", .string("running")),
-            ].map { $0.setting("turnId", .string("turn")).chatItem }, info: info)
-        XCTAssertFalse(presentation.entries.contains { $0.kind == .liveThought })
-    }
-
     @MainActor func testARunningWorkflowStaysInSightAfterItsTurnEnded() {
         let presentation = ChatPresentation()
         let workflow: JSONValue = .object(["name": .string("review"), "phases": .array([]), "agents": .array([])])
@@ -310,6 +298,19 @@ final class ChatTaskRowTests: XCTestCase {
         XCTAssertEqual(ChatSubagents.taskRowState(task("failed"), task: cancelled, childWaiting: false), .cancelled)
         XCTAssertEqual(ChatSubagents.taskRowState(task("failed"), task: nil, childWaiting: true), .failed)
         XCTAssertEqual(ChatSubagents.taskRowState(task("done"), task: nil, childWaiting: false), .done)
+    }
+
+    /// A child that waits on the person must not look like one at work: its row names the wait and opens the question.
+    func testTheChipsMenuNamesTheChildThatWaitsOnThePerson() {
+        XCTAssertTrue(ChatSubagents.asksPerson(task(), task: nil, waiting: true))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: true, time: nil), "Waiting for you")
+        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: nil, waiting: false))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: nil, waiting: false, time: nil), "Running")
+        let paused = TaskWire.task(paused: .object(["kind": .string("usage")]))
+        XCTAssertFalse(ChatSubagents.asksPerson(task(), task: paused, waiting: false))
+        XCTAssertEqual(ChatSubagents.menuDetail(task(), task: paused, waiting: false, time: nil), "Paused")
+        XCTAssertEqual(ChatSubagents.menuDetail(task("done"), task: nil, waiting: false, time: "2m"), "Done · 2m")
+        XCTAssertFalse(ChatSubagents.asksPerson(task(extra: ["childId": .null]), task: nil, waiting: true))
     }
 
     func testTheStateLineSaysUntilWhenAPausedTaskWaits() {

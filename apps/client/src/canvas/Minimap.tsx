@@ -146,8 +146,8 @@ const NeedsYouDot = memo(function NeedsYouDot({ id }: { readonly id: string }) {
     );
 });
 
-// Kept by hand: decoupled from `Minimap` so dragging a node does not re-run `groupAttention` on every frame.
-const NeedsYouDots = memo(function NeedsYouDots() {
+/* Apart from `Minimap`, so dragging a node does not look for what waits on every frame. */
+function NeedsYouDots() {
     const canvasStore = useCanvasStore();
     const scope = useCanvas((s) => selectWaitingScope(canvasStore, s));
     const endpointId = useEndpointId();
@@ -157,7 +157,7 @@ const NeedsYouDots = memo(function NeedsYouDots() {
     const waiting = waitingShown(scope.nodes, scope.hidden, sessions, chats, endpointId, snoozes);
 
     return waiting.map((node) => <NeedsYouDot key={node.id} id={node.id} />);
-});
+}
 
 /*
  * A map of the whole canvas in the bottom right corner of its cell, which a person turns on in
@@ -250,7 +250,7 @@ export function Minimap() {
             return;
         }
         dragRef.current = null;
-        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId);
         }
         canvasStore.getState().setPanning(false);
@@ -273,7 +273,7 @@ export function Minimap() {
             scale
         };
         dragRef.current = drag;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
         state.setPanning(true);
         lookAt(point, drag);
     };

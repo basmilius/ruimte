@@ -29,7 +29,9 @@ import UIKit
 
     @Test func aReferenceFindsTheDeviceByWhatAPersonCallsIt() {
         let other = Self.device().setting("runtime", .string("iOS 18.4"))
-        #expect(DeviceView.resolve(Self.reference.deviceReference, in: [other.deviceInfo, Self.device().deviceInfo]) == Self.device().deviceInfo)
+        #expect(
+            DeviceView.resolve(Self.reference.deviceReference, in: [other.deviceInfo, Self.device().deviceInfo])
+                == Self.device().deviceInfo)
         #expect(DeviceView.resolve(Self.reference.deviceReference, in: [other.deviceInfo]) == nil)
     }
 
@@ -75,17 +77,17 @@ import UIKit
     }
 
     @Test func aBootedSimulatorOpensAsJPEGEventsAndTakesTaps() async {
-        let machine = DeviceMachine(devices: [Self.device()])
+        let machine = ScriptedMachine.streaming(Self.device())
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
         await model.refresh()
         #expect(model.phase == .streaming)
-        let open = machine.requests.first { $0.0 == .deviceOpen }?.1
+        let open = machine.sent.first { $0.type == .deviceOpen }?.payload
         #expect(open?["stream"] == .string("events"))
         #expect(open?["formats"] == .array([.string("jpeg")]))
 
         model.touch("down", at: CGPoint(x: 0.5, y: 0.96))
-        await machine.waitForInput()
-        let input = machine.requests.first { $0.0 == .deviceInput }?.1
+        await machine.waitForRequest(.deviceInput)
+        let input = machine.sent.first { $0.type == .deviceInput }?.payload
         #expect(input?["deviceId"] == .string("UDID-1"))
         #expect(input?["input"]?["edge"] == .string("bottom"))
         #expect(input?["input"]?["phase"] == .string("down"))
@@ -94,26 +96,26 @@ import UIKit
     }
 
     @Test func aDeviceThatStreamsVideoOrIsMissingSaysSoInsteadOfAScreen() async {
-        let machine = DeviceMachine(devices: [Self.device()])
-        machine.openRefusal = "device-format-unsupported"
+        let machine = ScriptedMachine.streaming(Self.device())
+        machine.refusals[.deviceOpen] = "device-format-unsupported"
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
         await model.refresh()
         #expect(model.phase == .unsupportedFormat)
         await model.refresh()
-        #expect(machine.requests.filter { $0.0 == .deviceOpen }.count == 1)
+        #expect(machine.requests.filter { $0 == .deviceOpen }.count == 1)
 
-        machine.devices = []
+        machine.list([])
         await model.refresh()
         #expect(model.phase == .notOnMachine)
 
-        machine.devices = [Self.device(state: "shutdown")]
+        machine.list([Self.device(state: "shutdown")])
         await model.refresh()
         #expect(model.phase == .stopped)
         #expect(model.canBoot)
     }
 
     @Test func aViewWithoutADeviceNeverAsksTheMachine() async {
-        let machine = DeviceMachine(devices: [])
+        let machine = ScriptedMachine()
         let model = DeviceViewModel(client: machine, reference: nil)
         await model.refresh()
         #expect(model.phase == .noReference)
@@ -121,15 +123,11 @@ import UIKit
     }
 
     @Test func aPreviewFrameDoesNotDecodeAndPublishOnTheEventCallback() async throws {
-        let machine = DeviceMachine(devices: [Self.device()])
-        let preview = MachineDevicePreview(client: machine, device: try #require(MachineDevice(Self.device().deviceInfo)))
+        let machine = ScriptedMachine.streaming(Self.device())
+        let preview = MachineDevicePreview(client: machine, device: Self.device().deviceInfo)
         await preview.start()
         defer { preview.stop() }
-        machine.emit(
-            .object([
-                "deviceId": .string("UDID-1"), "backendId": .string("ios-simulator"), "format": .string("jpeg"),
-                "data": .string(Self.jpeg().base64EncodedString()), "sequence": .number(1),
-            ]))
+        machine.emit(.deviceFrame, Self.frame(Self.jpeg().base64EncodedString()))
 
         #expect(preview.image == nil)
     }
@@ -187,22 +185,22 @@ import UIKit
     }
 
     @Test func previewsFilterAndCoalesceFramesAndRejectAStoppedStreamsResult() async throws {
-        let machine = DeviceMachine(devices: [Self.device()])
+        let machine = ScriptedMachine.streaming(Self.device())
         let probe = FrameProbe()
         var instant: TimeInterval = 0
         let preview = MachineDevicePreview(
-            client: machine, device: try #require(MachineDevice(Self.device().deviceInfo)), now: { instant },
+            client: machine, device: Self.device().deviceInfo, now: { instant },
             decode: { await probe.decode($0) })
         await preview.start()
         defer { preview.stop() }
-        machine.emit(Self.frame("wrong-device").setting("deviceId", .string("other")))
-        machine.emit(Self.frame("video").setting("format", .string("h264")))
-        machine.emit(Self.frame("first"))
+        machine.emit(.deviceFrame, Self.frame("wrong-device").setting("deviceId", .string("other")))
+        machine.emit(.deviceFrame, Self.frame("video").setting("format", .string("h264")))
+        machine.emit(.deviceFrame, Self.frame("first"))
         await probe.waitForRequests(1)
         instant = 0.25
-        machine.emit(Self.frame("superseded"))
+        machine.emit(.deviceFrame, Self.frame("superseded"))
         instant = 0.5
-        machine.emit(Self.frame("last"))
+        machine.emit(.deviceFrame, Self.frame("last"))
         let first = UIImage()
         probe.complete(0, image: first)
         await probe.waitForRequests(2)
@@ -211,12 +209,12 @@ import UIKit
 
         preview.stop()
         await preview.start()
-        machine.emit(Self.frame("restart"))
+        machine.emit(.deviceFrame, Self.frame("restart"))
         probe.complete(1, image: UIImage())
         await probe.waitForRequests(3)
         #expect(preview.image === first)
         instant = 0.75
-        machine.emit(Self.frame("barrier"))
+        machine.emit(.deviceFrame, Self.frame("barrier"))
         let fresh = UIImage()
         probe.complete(2, image: fresh)
         await probe.waitForRequests(4)
@@ -226,19 +224,107 @@ import UIKit
         probe.complete(3, image: nil)
     }
 
+    @Test func aPreviewLeftWhileItOpensLetsGoOfTheStreamItGets() async throws {
+        let machine = ScriptedMachine()
+        machine.hold(.deviceOpen)
+        let device = Self.device().deviceInfo
+        let preview = MachineDevicePreview(client: machine, device: device)
+        let page = Task { await preview.start() }
+        await machine.waitForRequest(.deviceOpen)
+        page.cancel()
+        preview.stop()
+        #expect(!machine.requests.contains(.deviceDetach))
+        machine.release(.deviceOpen)
+        await machine.waitForRequest(.deviceDetach)
+        await page.value
+        #expect(preview.unavailable == nil)
+        #expect(machine.sent.last?.payload["deviceId"] == .string("UDID-1"))
+    }
+
+    @Test func aPreviewOpensAgainOnEveryLinkAndDropsAnOldRefusal() async throws {
+        let machine = ScriptedMachine()
+        machine.refusals[.deviceOpen] = "device-not-booted"
+        let device = Self.device().deviceInfo
+        let preview = MachineDevicePreview(client: machine, device: device)
+        await preview.start()
+        defer { preview.stop() }
+        #expect(preview.unavailable != nil)
+        machine.refusals = [:]
+        machine.setConnected(false)
+        let reopened = NativeTaskDrain { machine.setConnected(true) }
+        await reopened.finish()
+        #expect(machine.requests == [.deviceOpen, .deviceOpen])
+        #expect(preview.unavailable == nil)
+    }
+
+    @Test func aDeviceViewLeftWhileItOpensLetsGoOfTheStreamItGets() async {
+        let machine = ScriptedMachine.streaming(Self.device())
+        machine.hold(.deviceOpen)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        model.start()
+        await machine.waitForRequest(.deviceOpen)
+        model.stop()
+        machine.release(.deviceOpen)
+        await machine.waitForRequest(.deviceDetach)
+        #expect(model.phase == .starting)
+    }
+
+    @Test func aLinkThatDropsWhileADeviceOpensOpensItAgainOnTheNextOne() async {
+        let opened: (JSONValue) throws -> JSONValue = { _ in
+            Self.device().setting("streamId", .string("device:1"))
+        }
+        let machine = ScriptedMachine([
+            .deviceList: { _ in .object(["devices": .array([Self.device()])]) },
+            .deviceOpen: { _ in throw MachineClientError.disconnected },
+        ])
+        machine.hold(.deviceOpen)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        let dropped = NativeTaskDrain { model.start() }
+        defer { model.stop() }
+        await machine.waitForRequest(.deviceOpen)
+        machine.setConnected(false)
+        machine.release(.deviceOpen)
+        await dropped.finish()
+        #expect(model.phase == .offline)
+
+        machine.answers[.deviceOpen] = opened
+        machine.setConnected(true)
+        await waitForNativeState { model.phase == .streaming }
+        #expect(model.phase == .streaming)
+    }
+
+    @Test func aDeviceThatStartsAfterItsPageLeftOpensNoStream() async {
+        let machine = ScriptedMachine([
+            .deviceList: { _ in .object(["devices": .array([Self.device(state: "shutdown")])]) },
+            .deviceBoot: { _ in Self.device() },
+        ])
+        machine.hold(.deviceBoot)
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        model.start()
+        await waitForNativeState { model.phase == .stopped }
+        let boot = Task { await model.boot() }
+        await machine.waitForRequest(.deviceBoot)
+        model.stop()
+        machine.answers[.deviceList] = { _ in .object(["devices": .array([Self.device()])]) }
+        machine.release(.deviceBoot)
+        await boot.value
+        #expect(!machine.requests.contains(.deviceOpen))
+    }
+
     @Test func aDeviceViewFiltersAndCoalescesEncodedFramesAndDropsOldResultsOnReopen() async {
-        let machine = DeviceMachine(devices: [Self.device()])
+        let machine = ScriptedMachine.streaming(Self.device())
         let probe = FrameProbe()
-        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference, decode: { await probe.decode($0) })
+        let model = DeviceViewModel(
+            client: machine, reference: Self.reference.deviceReference, decode: { await probe.decode($0) })
         model.start()
         defer { model.stop() }
         await model.refresh()
-        machine.emit(Self.frame("wrong-backend").setting("backendId", .string("other")))
-        machine.emit(Self.frame("video").setting("format", .string("h264")))
-        machine.emit(Self.frame("first", sequence: 1))
+        machine.emit(.deviceFrame, Self.frame("wrong-backend").setting("backendId", .string("other")))
+        machine.emit(.deviceFrame, Self.frame("video").setting("format", .string("h264")))
+        machine.emit(.deviceFrame, Self.frame("first", sequence: 1))
         await probe.waitForRequests(1)
-        machine.emit(Self.frame("superseded", sequence: 2))
-        machine.emit(Self.frame("last", sequence: 3))
+        machine.emit(.deviceFrame, Self.frame("superseded", sequence: 2))
+        machine.emit(.deviceFrame, Self.frame("last", sequence: 3))
         let first = UIImage()
         probe.complete(0, image: first)
         await probe.waitForRequests(2)
@@ -248,11 +334,11 @@ import UIKit
         model.stop()
         model.start()
         await model.refresh()
-        machine.emit(Self.frame("restart", sequence: 1))
+        machine.emit(.deviceFrame, Self.frame("restart", sequence: 1))
         probe.complete(1, image: UIImage())
         await probe.waitForRequests(3)
         #expect(model.frame === first)
-        machine.emit(Self.frame("barrier", sequence: 2))
+        machine.emit(.deviceFrame, Self.frame("barrier", sequence: 2))
         let fresh = UIImage()
         probe.complete(2, image: fresh)
         await probe.waitForRequests(4)
@@ -284,11 +370,11 @@ import UIKit
 
 @Suite @MainActor struct DeviceFrameAdmissionTests {
     @Test func anIdlePreviewAdmitsAt250msAndAnInvalidFrameConsumesItsAttempt() async throws {
-        let machine = DeviceMachine(devices: [DeviceViewTests.device()])
+        let machine = ScriptedMachine.streaming(DeviceViewTests.device())
         let frames = ImmediateFrames()
         var instant: TimeInterval = 0
         let preview = MachineDevicePreview(
-            client: machine, device: try #require(MachineDevice(DeviceViewTests.device().deviceInfo)), now: { instant },
+            client: machine, device: DeviceViewTests.device().deviceInfo, now: { instant },
             decode: { await frames.decode($0) })
         await preview.start()
         defer { preview.stop() }
@@ -317,7 +403,7 @@ import UIKit
     }
 
     @Test func anIdleDeviceViewRejectsDuplicateSequencesIncludingAfterAFailedDecode() async {
-        let machine = DeviceMachine(devices: [DeviceViewTests.device()])
+        let machine = ScriptedMachine.streaming(DeviceViewTests.device())
         let frames = ImmediateFrames()
         let model = DeviceViewModel(
             client: machine, reference: DeviceViewTests.reference.deviceReference, decode: { await frames.decode($0) })
@@ -390,44 +476,20 @@ import UIKit
     }
 }
 
-@MainActor private final class DeviceMachine: MachineRequesting {
-    var devices: [JSONValue]
-    var openRefusal: String?
-    var requests: [(WireRequest, JSONValue)] = []
-    private let inputArrival = NativeArrival()
-    private var handlers: [UUID: @MainActor @Sendable (JSONValue) -> Void] = [:]
-
-    func waitForInput() async {
-        await inputArrival.wait()
+extension ScriptedMachine {
+    /// A machine with one device, which opens as a stream of frames.
+    static func streaming(_ device: JSONValue) -> ScriptedMachine {
+        let machine = ScriptedMachine([.deviceOpen: { _ in device.setting("streamId", .string("device:1")) }])
+        machine.list([device])
+        return machine
     }
 
-    init(devices: [JSONValue]) { self.devices = devices }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if type == .deviceInput { inputArrival.record() }
-        switch type {
-        case .deviceList: return .object(["devices": .array(devices)])
-        case .deviceOpen:
-            if let openRefusal { throw MachineClientError.server(code: openRefusal, message: openRefusal) }
-            return (devices.first ?? .object([:])).setting("streamId", .string("device:1"))
-        default: return .object([:])
-        }
+    fileprivate func list(_ devices: [JSONValue]) {
+        answers[.deviceList] = { _ in .object(["devices": .array(devices)]) }
     }
 
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void {
-        guard event == .deviceFrame else { return {} }
-        let id = UUID()
-        handlers[id] = handler
-        return { [weak self] in self?.handlers[id] = nil }
-    }
-
-    func emit(_ payload: JSONValue) {
-        for handler in handlers.values { handler(payload) }
-    }
-
-    func emitAndFinish(_ payload: JSONValue) async {
-        let completion = NativeTaskDrain { emit(payload) }
+    fileprivate func emitAndFinish(_ frame: JSONValue) async {
+        let completion = NativeTaskDrain { emit(.deviceFrame, frame) }
         await completion.finish()
     }
 }

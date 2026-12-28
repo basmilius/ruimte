@@ -2,7 +2,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { climbsOut } from '@adecore/utils/path';
 import { realOrNull } from '../disk/real-path.ts';
 import { nativePath } from './native-path.ts';
-import { runGit } from './run.ts';
+import { READ_TIMEOUT_MS, runGit } from './run.ts';
 
 function relativeIgnorePath(path: string, cwd: string): string {
     if (!isAbsolute(path)) {
@@ -52,7 +52,7 @@ async function checkIgnore(asked: readonly string[], cwd: string): Promise<Set<s
         }
     }
     const input = queries ? [...queries.keys()].map((path) => (sep === '\\' ? path.replaceAll('\\', '/') : path)) : paths;
-    const { code, stdout } = await runGit(['check-ignore', '-z', '--stdin'], cwd, { stdin: `${input.join('\0')}\0` });
+    const { code, stdout } = await runGit(['check-ignore', '-z', '--stdin'], cwd, { stdin: `${input.join('\0')}\0`, timeoutMs: READ_TIMEOUT_MS });
     if (code > 1) {
         return new Set();
     }
@@ -77,7 +77,7 @@ const MAX_TRACKED_FOLDERS = 64;
 async function trackedAmong(paths: readonly string[], cwd: string): Promise<Set<string>> {
     const folders = [...new Set(paths.map((path) => dirname(resolve(cwd, path))))];
     const specs = folders.length > MAX_TRACKED_FOLDERS ? [] : ['--', ...folders.map((folder) => `:(literal)${relative(cwd, folder) || '.'}`)];
-    const { code, stdout } = await runGit(['ls-files', '-z', '--cached', ...specs], cwd);
+    const { code, stdout } = await runGit(['ls-files', '-z', '--cached', ...specs], cwd, { timeoutMs: READ_TIMEOUT_MS });
     if (code !== 0) {
         return new Set();
     }

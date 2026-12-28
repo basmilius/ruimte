@@ -2,10 +2,9 @@
  * Where a background service can run. The dev app never gets one: it runs its own daemon on 4211
  * with ~/.ruimte-dev beside an installed Ruimte, and a service of its own would be a second daemon
  * that outlives every `bun dev`. An AppImage runs from a mount that is gone once the app quits, so a
- * service pointing into it would start nothing. Only a shell from before the scheduled task on Windows
- * sends `windows`.
+ * service pointing into it would start nothing.
  */
-export type ServiceSupport = 'supported' | 'dev' | 'windows' | 'appimage';
+export type ServiceSupport = 'supported' | 'dev' | 'appimage';
 
 /* Who runs the daemon the window talks to. `external` is one the app found answering and does not manage. */
 export type DaemonOwner = 'service' | 'app' | 'external';

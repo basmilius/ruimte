@@ -1,17 +1,14 @@
 'use client';
 
-import { ArrowUp, Circle, CircleCheck, MessageCircleQuestionMark } from 'lucide-react';
 import { CanvasNode } from '../app/canvas.tsx';
-import { AssistantText, PromptStack } from '../app/chat.tsx';
-import { Button } from '../app/primitives.tsx';
+import { AssistantText, PromptStack, QuestionCard } from '../app/chat.tsx';
 import { useTimeline } from '../film/playback.ts';
 import { Stage } from '../film/Stage.tsx';
 
 const STEPS = [1600, 2200, 350, 4800] as const;
 const CHOICES = [
     { label: 'Keep for 30 days', detail: 'Let customers pick up later.' },
-    { label: 'Clear on sign-out', detail: 'Start with an empty cart.' },
-    { label: 'Something else…', detail: '' }
+    { label: 'Clear on sign-out', detail: 'Start with an empty cart.' }
 ] as const;
 
 export function QuestionVignette() {
@@ -26,7 +23,6 @@ export function QuestionVignette() {
     );
 }
 
-// Matches prompts/ui/PromptCard, QuestionBody and QuestionActions in the client.
 function QuestionScene() {
     const step = useTimeline(STEPS);
     return (
@@ -37,36 +33,8 @@ function QuestionScene() {
                 </div>
             </CanvasNode>
             <div className="absolute top-[172px] right-6 w-[510px]">
-                <PromptStack title="Saved carts" status="needs-you" meta="Question">
-                    <div className="flex flex-col gap-2 p-3">
-                        <div className="flex items-start gap-2">
-                            <MessageCircleQuestionMark size={16} strokeWidth={1.75} className="mt-[3px] shrink-0 text-status-needs-you" />
-                            <h3 className="text-[14px] leading-[21px] font-semibold">How long should we keep a saved cart?</h3>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                            {CHOICES.map(({ label, detail }, i) => {
-                                const selected = step >= 1 && i === 0;
-                                const Mark = selected ? CircleCheck : Circle;
-                                return (
-                                    <div
-                                        key={label}
-                                        className={`flex min-h-9 items-start gap-2 rounded-lg border px-3 py-2 ${selected ? 'border-accent bg-accent-soft' : 'border-border bg-surface-hover'}`}
-                                    >
-                                        <Mark size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-text-muted" />
-                                        <div className="flex flex-wrap items-baseline gap-x-2 text-[13px] leading-[19px]">
-                                            <span>{label}</span>
-                                            <span className="text-text-muted">{detail}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                        <div className="flex justify-end pt-1">
-                            <Button variant="inverse" className={step === 2 ? 'scale-[0.96]' : ''}>
-                                Answer <ArrowUp size={16} strokeWidth={1.75} />
-                            </Button>
-                        </div>
-                    </div>
+                <PromptStack title="Saved carts" meta="Question">
+                    <QuestionCard question="How long should we keep a saved cart?" choices={CHOICES} picked={step >= 1} pressed={step === 2} />
                 </PromptStack>
             </div>
         </div>

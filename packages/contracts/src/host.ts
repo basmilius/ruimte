@@ -6,17 +6,14 @@ import { z } from 'zod';
  */
 
 /* The ways a provider is out of reach: its CLI is missing, it is not signed in, or it failed for a reason of its own. */
-export const HOST_UNREACHABLE_REASONS = ['gh-missing', 'gh-unauthenticated', 'gh-failed'] as const;
-export const HostUnreachableReasonSchema = z.enum(HOST_UNREACHABLE_REASONS);
+export const HostUnreachableReasonSchema = z.enum(['gh-missing', 'gh-unauthenticated', 'gh-failed']);
 export type HostUnreachableReason = z.infer<typeof HostUnreachableReasonSchema>;
 
-export const HOST_STATES = ['open', 'closed', 'merged'] as const;
-export const HostStateSchema = z.enum(HOST_STATES);
+export const HostStateSchema = z.enum(['open', 'closed', 'merged']);
 export type HostState = z.infer<typeof HostStateSchema>;
 
 /* A check reduced to five words; a conclusion Ruimte does not know is a failure, never a pass. */
-export const HOST_CHECK_STATES = ['pending', 'success', 'failure', 'neutral', 'skipped'] as const;
-export const HostCheckStateSchema = z.enum(HOST_CHECK_STATES);
+export const HostCheckStateSchema = z.enum(['pending', 'success', 'failure', 'neutral', 'skipped']);
 export type HostCheckState = z.infer<typeof HostCheckStateSchema>;
 
 export const HOST_LIMITS = {
@@ -31,7 +28,6 @@ export const HOST_LIMITS = {
 
 /* One name for an issue or a change on any host: `<provider>:<locator>`, such as `github:basmilius/ruimte#61`. */
 export const HostRefSchema = z.string().min(3).max(HOST_LIMITS.ref);
-export type HostRef = z.infer<typeof HostRefSchema>;
 
 const LoginSchema = z.string().max(256);
 const StampSchema = z.string().max(64);
@@ -129,9 +125,37 @@ export const HostChangeSchema = HostChangeSummarySchema.extend({
 });
 export type HostChange = z.infer<typeof HostChangeSchema>;
 
+/* The change of a branch as a row shows it: the number and state, with its checks counted instead of named. */
+export const HostBranchChangeSchema = HostChangeSummarySchema.pick({ ref: true, number: true, title: true, state: true, draft: true, url: true }).extend({
+    review: z.string().max(64).optional(),
+    checks: z.object({
+        pending: z.number().int().nonnegative(),
+        success: z.number().int().nonnegative(),
+        failure: z.number().int().nonnegative(),
+        neutral: z.number().int().nonnegative(),
+        skipped: z.number().int().nonnegative()
+    }),
+    // Unresolved review threads, counted up to a hundred.
+    openThreads: z.number().int().nonnegative()
+});
+export type HostBranchChange = z.infer<typeof HostBranchChangeSchema>;
+
+export const HostBranchesPayloadSchema = z.object({
+    // Folders of checkouts, whose own branch decides which change is meant.
+    cwds: z.array(z.string().min(1)).min(1).max(200),
+    // A person asked again after the host was out of reach; without it that answer is kept for a while.
+    retry: z.boolean().optional()
+});
+
+export const HostBranchesResultSchema = z.object({
+    // One per folder asked for, without a change where its branch has none or its remote is on no host this machine reads.
+    branches: z.array(z.object({ cwd: z.string(), change: HostBranchChangeSchema.optional() })),
+    unreachable: HostUnreachableReasonSchema.optional()
+});
+export type HostBranchesResult = z.infer<typeof HostBranchesResultSchema>;
+
 export const HostStatusPayloadSchema = z.object({ projectId: z.string().min(1) });
 export const HostStatusResultSchema = z.object({ repos: z.array(HostRepoStatusSchema).max(64) });
-export type HostStatusResult = z.infer<typeof HostStatusResultSchema>;
 
 /* A page of a list; `cursor` is what the last page handed back, absent for the first. */
 const HostListPayloadSchema = z.object({
@@ -153,7 +177,6 @@ export const HostIssuesResultSchema = z.object({
     issues: z.array(HostIssueSummarySchema).max(HOST_LIMITS.page),
     cursor: z.string().max(HOST_LIMITS.cursor).optional()
 });
-export type HostIssuesResult = z.infer<typeof HostIssuesResultSchema>;
 
 export const HostChangesPayloadSchema = HostListPayloadSchema.extend({
     state: z.enum(['open', 'closed', 'merged', 'all']).optional(),
@@ -166,12 +189,13 @@ export const HostChangesResultSchema = z.object({
     changes: z.array(HostChangeSummarySchema).max(HOST_LIMITS.page),
     cursor: z.string().max(HOST_LIMITS.cursor).optional()
 });
-export type HostChangesResult = z.infer<typeof HostChangesResultSchema>;
 
 export const HostItemPayloadSchema = z.object({ projectId: z.string().min(1), ref: HostRefSchema });
 
 export const HostCheckLogPayloadSchema = HostItemPayloadSchema.extend({
     check: z.string().min(1).max(512),
+    // Tells two checks of one name apart.
+    workflow: z.string().min(1).max(512).optional(),
     // The last lines of the log; absent reads the whole log up to the limit.
     tail: z.number().int().min(1).max(5000).optional()
 });
@@ -190,6 +214,8 @@ export const HOST_REQUEST_SCHEMAS = {
     'host.issues': { payload: HostIssuesPayloadSchema, result: HostIssuesResultSchema },
     'host.issue': { payload: HostItemPayloadSchema, result: z.object({ issue: HostIssueSchema }) },
     'host.changes': { payload: HostChangesPayloadSchema, result: HostChangesResultSchema },
+    // Read on request only: a client asks again while someone looks, and the machine keeps an answer for half a minute.
+    'host.branches': { payload: HostBranchesPayloadSchema, result: HostBranchesResultSchema },
     'host.change': { payload: HostItemPayloadSchema, result: z.object({ change: HostChangeSchema }) },
     'host.checkLog': { payload: HostCheckLogPayloadSchema, result: HostCheckLogResultSchema }
 } as const;

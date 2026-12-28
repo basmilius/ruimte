@@ -27,7 +27,7 @@ export class RepoListCache {
     private readonly list: (folder: string) => Promise<GitReposResult>;
     private readonly now: () => number;
 
-    constructor(list: (folder: string) => Promise<GitReposResult> = listRepos, now: () => number = Date.now) {
+    constructor(list: (folder: string) => Promise<GitReposResult>, now: () => number = Date.now) {
         this.list = list;
         this.now = now;
     }

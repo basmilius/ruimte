@@ -1,16 +1,22 @@
 import { forkRefusal, lastSettledTurn, summaryRefusal, recentSubagentMessages, stopOf, subagentTitle } from '@adecore/agents-react/chat';
 import { useChats, type ChatState, type ChatThreadInfo, type ChatThreadItem, providersOf } from '@adecore/agents-react/state';
 import { effectiveChecks, findItem } from '@adecore/plan';
-import { ActionRefusal, pendingRequestsOf, type ActionCall, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
+import {
+    ActionRefusal,
+    answerConfirmation,
+    answeredQuestions,
+    approvalConfirmation,
+    waitingRequestsOf,
+    type ActionCall,
+    type ActionHandlers,
+    type ActionOutput
+} from '@ruimte/actions';
 import {
     AgentStatusSchema,
     ChatBackgroundTaskSchema,
     CHAT_FORK_TITLE_MAX,
-    chatHostOf,
     clipText,
-    isSessionView,
     RuntimeModeSchema,
-    sessionKindOfView,
     type AgentKind,
     type ChatForkResult,
     type ChatQuestionItem,
@@ -20,14 +26,14 @@ import {
     type PlanPersonOp,
     type ProviderInfo,
     type ReadRequestMap,
-    type RequestType,
-    nodeChats
+    type RequestType
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
 import { asksFirst } from '@/actions/developer-actions';
+import { projectAgents } from '@/actions/inspection-actions';
 import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
-import { refusing, type Requester } from '@/actions/refusal';
+import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import { agentsEndedWith } from '@/agents/end-children';
 import { screenOf } from '@/clients/terminal/registry';
@@ -41,9 +47,9 @@ import type { DocumentState } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { useSessions, type SessionState } from '@/state/sessions';
-import { nodesOfView } from '@/state/view-nodes';
 import { readNodeHost, updateHost, type NodeHost } from '@/surface/nodes/node-host';
 import { knownWord } from '@/transport-api/known-word';
+import { fireAndForget } from '@/transport-api/transport';
 import { chatClientFor, machineFor } from '@/workspace/connections';
 
 type Call = ActionCall<void> & { confirmed: boolean };
@@ -120,42 +126,14 @@ const LIVE_MACHINE: SessionMachine = {
         if (resume !== null) {
             updateHost(terminalId, { resume });
         }
-        try {
-            await sessions.kill(terminalId);
-        } catch {
-            // Already gone on the machine; a fresh session is all that matters.
-        }
+        // A session already gone on the machine does not matter; the fresh one does.
+        await fireAndForget('session.kill', sessions.kill(terminalId));
         useSessions.getState().restart(endpointKey(endpointOfNodeId(terminalId), terminalId));
     }
 };
 
 export function sessionTitle(document: StoreApi<DocumentState>, id: string, kind: 'chat' | 'terminal'): string | null {
-    const views = document.getState().views;
-    // A chat view's chat and every chat of a design, under the id each goes by.
-    const host = kind === 'chat' ? chatHostOf(views, id) : null;
-    if (host !== null) {
-        return host.chat.name;
-    }
-    for (const view of views) {
-        if (view.id === id && isSessionView(view) && sessionKindOfView(view) === kind) {
-            return view.name;
-        }
-        const node = nodesOfView(view).find((candidate) => candidate.id === id && candidate.kind === kind);
-        if (node) {
-            return node.title;
-        }
-        // Every chat of a design node, its own under the node's id included.
-        const chat =
-            kind === 'chat'
-                ? nodesOfView(view)
-                      .flatMap(nodeChats)
-                      .find((candidate) => candidate.id === id)
-                : undefined;
-        if (chat) {
-            return chat.name;
-        }
-    }
-    return null;
+    return projectAgents(document).find((agent) => agent.id === id && agent.kind === kind)?.name ?? null;
 }
 
 const DEFAULT_TERMINAL_LINES = 40;
@@ -199,12 +177,6 @@ function machineWord<Word extends string>(known: readonly Word[], word: string, 
     return read;
 }
 
-function pendingQuestion(row: ChatState | null, match: (item: ChatQuestionItem) => boolean): ChatQuestionItem | null {
-    return row === null
-        ? null
-        : (threadOf(row).find((item): item is ChatQuestionItem => item.kind === 'question' && item.state === 'pending' && match(item)) ?? null);
-}
-
 /* What the fresh shell of a restarted terminal runs, which is what Voice asks about first: an agent CLI on a new session is a start. */
 function startsAgain(host: Pick<NodeHost, 'command' | 'provider' | 'runtimeMode'> | null, providerName: string | null): string {
     if (host?.provider) {
@@ -236,13 +208,7 @@ function quotedList(items: readonly string[]): string {
 export function sessionActions(document: StoreApi<DocumentState>, overrides: Partial<SessionMachine> = {}): ActionHandlers<void> {
     const machine: SessionMachine = { ...LIVE_MACHINE, ...overrides };
 
-    const connected = (nodeId?: string): Requester => {
-        const transport = machine.transport(nodeId);
-        if (transport === null) {
-            throw new ActionRefusal('offline', 'The machine of this project is not connected.');
-        }
-        return transport;
-    };
+    const connected = (nodeId?: string): Requester => connectedTo(machine.transport(nodeId));
 
     const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> =>
         refusing(connected(nodeOf(payload)).request(type, payload));
@@ -357,7 +323,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
                     working,
                     open,
                     queue: (info.queue ?? []).map((message) => ({ messageId: message.id, text: message.text })),
-                    ...pendingRequestsOf(thread),
+                    ...waitingRequestsOf(info.requests),
                     subagents: thread.flatMap((item) =>
                         item.kind === 'subagent'
                             ? [{ toolUseId: item.toolUseId, title: subagentTitle(item), status: item.status, stoppable: stopOf(item, working) !== null }]
@@ -688,32 +654,9 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             const chat = chatNamed(chatId, call);
             const given = new Map(answers.map((entry) => [entry.questionId, entry.answer]));
             if (call.actor.kind !== 'person') {
-                const item = pendingQuestion(openRowOf(chatId, chat), (candidate) => candidate.requestId === requestId);
-                if (item === null) {
-                    throw new ActionRefusal('unknown-question', `No question ${requestId} of “${chat}” waits for an answer.`);
-                }
-                const known = new Set(item.questions.map((question) => question.id));
-                const unknown = [...given.keys()].filter((id) => !known.has(id));
-                if (unknown.length > 0) {
-                    throw new ActionRefusal('unknown-question', `The question has no part ${quotedList(unknown)}. Its parts are ${quotedList([...known])}.`);
-                }
-                const missing = item.questions.filter((question) => !given.has(question.id));
-                if (missing.length > 0) {
-                    throw new ActionRefusal(
-                        'unanswered',
-                        `Every part is answered at once; ask the user about ${quotedList(missing.map((question) => question.question))}.`
-                    );
-                }
+                const questions = answeredQuestions(chat, requestId, rowOf(chatId, chat).info.requests, given);
                 if (asksFirst(call)) {
-                    return {
-                        confirmation: {
-                            title: `Send this answer to “${chat}”?`,
-                            consequences: [
-                                ...item.questions.map((question) => `${question.question} Answer: “${given.get(question.id)}”.`),
-                                'The agent goes on with it; an answer cannot be taken back.'
-                            ]
-                        }
-                    };
+                    return { confirmation: answerConfirmation(chat, questions, given) };
                 }
             }
             await ask('chat.answer', { chatId, requestId, answers: Object.fromEntries(given) });
@@ -722,8 +665,10 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
         'chat.dismissQuestion': async ({ chatId, itemId }, call) => {
             const chat = chatNamed(chatId, call);
             if (call.actor.kind !== 'person') {
-                const item = pendingQuestion(openRowOf(chatId, chat), (candidate) => candidate.id === itemId);
-                if (item === null) {
+                const item = threadOf(openRowOf(chatId, chat)).find(
+                    (candidate): candidate is ChatQuestionItem => candidate.kind === 'question' && candidate.state === 'pending' && candidate.id === itemId
+                );
+                if (item === undefined) {
                     throw new ActionRefusal('unknown-question', `No question ${itemId} of “${chat}” waits for an answer.`);
                 }
                 if (item.async !== true) {
@@ -746,17 +691,21 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'chat.approve': async ({ chatId, requestId, decision, message }, call) => {
             const chat = chatNamed(chatId, call);
+            if (call.actor.kind !== 'person') {
+                const confirmation = approvalConfirmation(chat, requestId, rowOf(chatId, chat).info.requests, decision);
+                if (confirmation !== null && asksFirst(call)) {
+                    return { confirmation };
+                }
+            }
             await ask('chat.approve', { chatId, requestId, decision, ...(message == null ? {} : { message }) });
             return { output: { chatId, chat, requestId } };
         },
         'computer.answerApproval': async ({ requestId, choice }) => {
-            // Gone already is an answer, not a failure: another client was first, or the card ran out.
+            // Gone already is an answer, not a failure: the machine says `accepted: false` when another client was first or the card ran out.
             // The card is the machine's whose list holds it, which is not this project's machine for an agent on another.
             const holder = Object.entries(useComputer.getState().approvals).find(([, cards]) => cards.some((card) => card.requestId === requestId))?.[0];
-            const accepted = await (holder === undefined ? connected() : (machineFor(holder)?.transport ?? connected()))
-                .request('computer.answer', { requestId, choice })
-                .then((result) => result.accepted)
-                .catch(() => false);
+            const transport = holder === undefined ? connected() : (machineFor(holder)?.transport ?? connected());
+            const { accepted } = await refusing(transport.request('computer.answer', { requestId, choice }));
             return { output: { requestId, accepted } };
         },
         'terminal.stop': async ({ terminalId }, call) => {

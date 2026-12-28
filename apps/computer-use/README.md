@@ -31,6 +31,7 @@ Its files sit under `$RUIMTE_HOME/computer-use/` (mode `0700`):
 ```
 agent.sock        the socket, mode 0600
 overlay.json      the words of the overlay, written by the daemon
+moved-windows.json where the windows on the screen for agents stood
 screenshots/      window captures; one older than an hour goes at the next capture
 ```
 
@@ -44,13 +45,19 @@ The commands are those `cu` sends, with field names in `Wire.swift`. `doctor` al
 
 The daemon reads `doctor.desktop` before listing or operating apps. Its token changes when the helper starts or observes a lock, unlock or user switch. The daemon echoes it as `desktopToken` so a request that spent time waiting for permission or connecting to the socket cannot cross that change. The token grants no access. Older helpers omit `desktop` and cannot provide this check. Commands for an app also carry an absolute `deadlineMs` in Unix milliseconds.
 
+`film` is the one command that keeps its connection open. It needs `agent`, `width` and a `film` name of the caller's own, and answers with the magic `RCUF` and a version, then messages of a kind (1 byte), a length (4 bytes, big-endian) and a payload: what is known of the window as JSON, an H.264 access unit in Annex-B behind the header of a live stream frame, or nothing at all (`FilmWire.swift`). Closing the connection ends it, which the helper notices by a message it writes at least twice a second. `film-key` with the same `film` asks for a key frame. A refusal is JSON as for any other command.
+
 To check the real socket on an unlocked Mac, build the dev helper and run this from the repository root. The test starts two successive copies with a temporary home. It sends no input and requests no screenshots or permissions.
 
 ```sh
 RUIMTE_COMPUTER_USE_TEST_APP="$PWD/apps/computer-use/dist/Ruimte Computer Use Dev.app" bun run test:devices ./apps/server/src/computer/desktop-session.device.integration.test.ts
 ```
 
-Acting commands run one at a time, in order. `wait` only reads and may take two minutes, so it runs beside the queue; a pause, take-over or stop cancels it too. Every state carries `instance`, a UUID per helper run, because handles restart at 0 after a restart.
+### Agents side by side
+
+`agent` names whose session a command is about: any text that stays the same for that agent. Each agent has a session of its own (`Agent.swift`) with its own cursor, window references, handles and pause, so a call of one never outdates what another saw. `name` and `color` (`#rrggbb`) are the chat and the project it belongs to. Commands without `agent`, as from `cu`, share one session. The caller keeps two agents out of the same app; the helper does not.
+
+The commands of one agent run one at a time, in order. Agents do not wait for each other, except for the front: an action with `front` has the pointer, the keyboard and the focus, so it runs alone (`FrontGate`). `wait` only reads and may take two minutes, so it runs beside the queue; a pause, take-over or stop cancels it too. Every state carries `instance`, a UUID per helper run, because handles restart at 0 after a restart.
 
 The daemon writes the overlay's words to `overlay.json`, reread at every action; English defaults are in `Sources/ComputerUseCore/OverlayConfig.swift`.
 
@@ -59,12 +66,46 @@ The daemon writes the overlay's words to `overlay.json`, reread at every action;
 The daemon tells the helper what it cannot see itself:
 
 ```json
-{ "command": "presence", "state": "think", "label": "Reading the inbox", "step": "Step 12 · Reading the inbox", "secret": "..." }
+{ "command": "presence", "state": "think", "step": "Step 12 · Reading the inbox", "secret": "..." }
 ```
 
-`state` is `think`, `waiting`, `permission`, `error`, `done` or `end`. Optional `step` replaces the menu's step line. `label` is still accepted and no longer shown, since the cursor carries no words. The reply is `{"session": true, "shown": "<state on screen>", "mode": "running|paused|takenOver"}`.
+`state` is `think`, `waiting`, `permission`, `error`, `done` or `end`. Optional `step` replaces the menu's step line. The reply is `{"session": true, "shown": "<state on screen>", "mode": "running|paused|takenOver"}`.
 
 `think`, `waiting`, `permission` and `error` start a session when none runs and are refused after a stop. `done` ends the session once its cursor faded; `"ends": true` makes any state do that after three seconds. `end` ends it at once, also paused or taken over, without the checkmark. Without a session, `done` and `end` answer `{"session": false, "shown": null}`.
+
+### The view in Ruimte
+
+`view` with `agent` and `width` answers how the window that agent works in looks now, for the card in its chat:
+
+```json
+{
+    "state": "live",
+    "image": "<base64 JPEG>",
+    "stamp": "9f2c...",
+    "width": 1020,
+    "height": 640,
+    "scale": 1,
+    "still": false,
+    "agentScreen": true,
+    "title": "Inbox",
+    "cursor": { "x": 0.42, "y": 0.31, "state": "click" }
+}
+```
+
+`cursor` is a fraction of the picture and absent while the cursor stands outside it. A caller that sends the last `stamp` as `since` gets no `image` when nothing changed. `scale` is how many pixels of the picture one point of the window takes. `still` says the app draws nothing new, as Chromium on a hidden Space, and `agentScreen` that the window is on the screen for agents. `state` is `none` without a window or a session and `locked` while the desktop is unavailable.
+
+Nothing is captured unless somebody asks. `view` goes past the queue of the agent and does not keep its session alive. `icon` with a bundle id as `app` answers the app's icon as a base64 PNG in `image`, or null.
+
+### The screen for agents
+
+`open` with `agentScreen` sends an app it starts to a display without a panel (`AgentScreen.swift`, made in `Sources/VirtualDisplay` from private classes of CoreGraphics). Windows there stay visible to macOS while the person changes Space, so Chromium goes on drawing. `to-agent-screen` with `agent` sends the window that agent works in, and `close-agent-screen` brings all of them back. A failure has the code `agent-screen`; for `open` it is only a `note`, and the window stays with the person.
+
+- One display of 1920 by 1080 serves every agent. It exists from the first window until three seconds after the last one left.
+- It hangs off the bottom right corner of the rightmost screen, so the pointer does not slide onto it. The helper names the place of every real screen in the same change, and takes the display away again when one of them moved.
+- An app pulls a window that sticks out past the edge of a screen back in whenever a screen comes or goes. The helper leaves it there: putting it back shows as a second jump, which is worse than the new place.
+- A later window of an app the agent started follows. macOS opens it on the person's screen first, so it shows there for a moment.
+- `moved-windows.json` holds where each window stood, written before it moves. A helper that starts puts back what an earlier run left. A window goes home when the session of its agent ends, at a take-over, when the person brings the app forward and when the helper quits. An app that hangs keeps its window there, and the helper tries again every five seconds.
+- `doctor` answers `agentScreen` with `available` and a `problem`: `shared-spaces` while "Displays have separate Spaces" is off, or `unsupported` when macOS lacks the classes.
 
 ## Grant the permissions
 
@@ -98,8 +139,7 @@ cu wait <app> (--for T | --gone T | --element N --value V) [--timeout S]
                                          read the app until the condition holds (10 s, at most 110 s)
 cu menu <app>                            list the menu bar with indices
 cu menu <app> <index | "File > Save">    run a menu item
-cu presence <state> [--label T] [--step T]
-                                         think, waiting, permission, error, done or end
+cu presence <state> [--step T]           think, waiting, permission, error, done or end
 cu pause | resume | stop                 what the items of the menu bar item do
 cu quit                                  stop the agent
 cu render sheet|<state>                  development: the overlay as PNGs, see below
@@ -152,7 +192,8 @@ One line per meaningful element: controls, anything with a title, value or descr
 
 Without `--front`, a command never activates the app, moves the real pointer or posts to the system event stream. The app in front keeps the focus and the person's keys.
 
-- `click --element` uses `AXPress`, `AXFocused` for a field without a press, or `AXShowMenu` for `--button right`.
+- `click --element` uses `AXPress`, `AXFocused` for a field without a press, or `AXShowMenu` for `--button right`. Where the app takes none of these, and for a double click, the click goes to the window itself (`WindowInput.swift`): mouse events stamped with the number of the window reach it behind other windows and on a hidden Space, and the real pointer stays where it is. The app hears first that the window is active, since a view of its own otherwise takes the click as the one that activates the app, and afterwards that it no longer is. The app in front hears neither. macOS does not confirm such a click, so `note` says it was sent and the helper never sends a second one.
+- `drag` within one window goes the same way. In a web page it needs the front, since the page sees the moves without the button held.
 - `type` and `key` refocus the element (`KeyAim.swift`), raise its window with `AXMain`, and post keys to the app's process (`CGEvent.postToPid`), one character every 40 ms. `note` says when the focused value did not change. A native text field outside a web area gets text without a newline or tab in one write of `AXSelectedText` instead (`method` says which), once its value shows the write landed.
 - A background input checks the original window and focus again after the cursor moves and before each character or key combination. A change of field interrupts the remaining input. For example, when Tab moves to another field, inspect it before sending more text. Already sent keys cannot be withdrawn.
 - `scroll --element` uses page actions or the scroll bar's value, and in Chromium `AXScrollToVisible` (about half a page per step).
@@ -161,11 +202,25 @@ Without `--front`, a command never activates the app, moves the real pointer or 
 
 A key combo with cmd that is a shortcut in the app's menu presses that menu item instead, since keys posted to an app behind the person's work never reach its menu's shortcuts; `menu` names the items.
 
-A click or right click by pixel presses the smallest element of the last state around the point that takes `AXPress` or `AXShowMenu`; the app's own hit test is not asked, since an app behind others answers it with its menu bar.
+A click or right click by pixel presses the smallest element of the last state around the point that takes `AXPress` or `AXShowMenu`, and goes to the window when there is none; the app's own hit test is not asked, since an app behind others answers it with its menu bar.
 
-These need the front and are refused with `code` `needs-front`, never done in front on the helper's own: a click by pixel where no element of the last state takes the press, a double click, a click on an element without a press, a drag, a scroll by pixel or of an area without accessibility scrolling, keys for a minimized window or one on another Space, and select all, cut, copy, paste, undo and redo by key or menu. Menu items that go to the focused view (save, export, print) do nothing in the background, and `note` says so.
+These need the front and are refused with `code` `needs-front`, never done in front on the helper's own: a click in an open menu or a popover that takes no press, a drag in a web page or out of its window, a scroll by pixel or of an area without accessibility scrolling, keys, a menu or a drag for a minimized window or one on another Space, and select all, cut, copy, paste, undo and redo by key or menu. Menu items that go to the focused view (save, export, print) do nothing in the background, and `note` says so.
 
 With `--front` the app comes forward where an action needs it (a minimized window is restored first), keys go through the system event stream, and mouse events use the real pointer and put it back.
+
+### Other Spaces
+
+The helper keeps the windows of an app it works in from the moment they appear (`WindowKeeper.swift`), since accessibility stops listing a window once its Space is hidden while its element goes on answering. A state, `read`, `click`, `scroll` and `set-value` work there, and a screenshot too. A window that was on a hidden Space before the helper first saw the app is found by its accessibility number, which works only when some program read it out before; otherwise the person has to show it once.
+
+An agent stays with its window when the person switches Space, also when the app names a window on the visible Space as its key one. Pixels stay valid as long as the window has the same number, place and size. Chromium and Electron draw nothing new on a hidden Space, and `note` says that the picture may be old.
+
+### Private functions
+
+Everything macOS has no header for sits in `PrivateAPI.swift`, looked up once at the start. A missing function takes away only what needs it, and the click then answers `needs-front`. `cu doctor` lists each under `privateAPI`, which is the first thing to read after a macOS update.
+
+### An app that hangs
+
+Before a command the helper asks the app one thing away from the main thread. An app that does not answer within 1.5 seconds fails the command there, so the other agents do not wait for it. A press runs off the main thread as well, since one that opens a modal answers only after that time.
 
 ### Actions
 
@@ -217,7 +272,7 @@ Set `RUIMTE_COMPUTER_TIMINGS=1` on the dev daemon to print one local line per co
 
 ### The phantom cursor
 
-During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. The cursor is clipped to the target and hidden when the window is off the active Space or its frame matches several windows of the app. The helper's screenshots exclude the cursor. The helper restores the pointer after a mouse event only while the original app still has focus and the session is valid. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
+During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. It is a small window of its own (`CursorWindow.swift`): it may stick out past the edges of the operated window, moves along when that window moves, and stays above its sheets. It hides while the window is not on a visible Space. The window is recognized by its number (`_AXUIElementGetWindow`, private); without that function by its frame, and then the cursor also hides when several windows of the app share that frame. The helper's screenshots exclude the cursor. The helper restores the pointer after a mouse event only while the original app still has focus and the session is valid. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
 
 ### Pause, take over, stop
 
@@ -225,16 +280,17 @@ The helper cancels queued work and drops its window references when it observes 
 
 In an AppKit trial on December 18, 2026, the sample app's counter advanced throughout a 14.5 second lock. The helper failed 17 consecutive reads, including after display wake. Live readings returned around unlock. The trial used no screenshots or input.
 
-- The menu bar item holds the title, the step, pause, take over and stop. ⌥Space or the menu pauses and resumes; ⌥⎋ or the menu stops. Both keys are registered only during a session and never reach the app in front. A key another app holds is logged, and the menu then shows no shortcut.
-- The person takes over with a click, or more than 12 points of mouse movement within half a second, inside the window the agent acts in. In the background, only bringing that app forward or clicking its window takes over. The helper marks its own events so they never count.
+- The menu bar item holds the title, the step, pause, take over and stop. With several agents it counts them, and its menu has a row for each with the same three, then pause and stop for all. ⌥Space or the menu pauses and resumes; ⌥⎋ or the menu stops. The keys are about every agent at once. Both are registered only during a session and never reach the app in front. A key another app holds is logged, and the menu then shows no shortcut.
+- The person takes over one agent with a click, or more than 12 points of mouse movement within half a second, inside the window the agent acts in. In the background, only bringing that app forward or clicking its window takes over. The helper marks its own events so they never count.
 - While paused or taken over, every command that reads or operates an app is refused with `paused` or `taken-over`, and a running action is cancelled.
 - A take-over ends by itself once the person's mouse and keys rested 5 seconds, unless, behind their work, the operated app is in front. A pause lasts until they resume.
 - A stop cancels what runs and ends the session. Later commands get `stopped` until the next `cu state` or a `clear-stop`, which the daemon sends once it told its agents.
-- `pause`, `resume` and `stop` on the socket are the same items. `doctor` answers with `session` (`active`, `mode`, `stopped`) without changing it.
+- `take-over` on the socket is the button in Ruimte. It holds the session like a click in the window and brings that window to the person, on whatever Space it is. The app is then in front, so the agent gets it back once the person leaves it.
+- `pause`, `resume` and `stop` on the socket are the same items, for one `agent` or without it for all. They and `doctor` answer with `sessions`, each with its `agent`, `active`, `mode` and `stopped`, and with `stops`, which counts how often the person stopped all of them.
 
 ### The look
 
-`Sources/Phantom` holds the look (`OverlayStyle.swift`, `PhantomForms.swift`, `PhantomLook.swift`, `Motion.swift`), after 8a and 9a of the design. The cursor is graphite with a white rim on every ground, and color appears only in its signs. Every form is an outline of 160 points, so any two morph point by point. The cursor travels on an arc that bows up the screen, and a longer way takes longer (`PhantomTravel`); under Reduce Motion it jumps. `cu render` draws it offscreen without a grant or screen:
+`Sources/Phantom` holds the look (`OverlayStyle.swift`, `PhantomForms.swift`, `PhantomLook.swift`, `Motion.swift`), after 8a and 9a of the design. The cursor is graphite with a white rim on every ground, and color appears only in its signs. Every form is an outline of 160 points, so any two morph point by point. The cursor travels on an arc that bows up the screen, and a longer way takes longer (`PhantomTravel`); under Reduce Motion it jumps. With two or more agents at work each cursor wears the name of its chat below it, on the color of the project (`NameLabel`); the words on it are white or nearly black, by the rule of the client's `accent-contrast.ts`. Near an edge of the screen the label turns to the other side. `cu render` draws it offscreen without a grant or screen:
 
 ```sh
 cu render sheet --theme both --scale all --out /tmp/phantom   # the forms and every state
@@ -247,8 +303,8 @@ The menu bar item (`StatusMenu.swift`) shows a template arrow and the time, or, 
 ## Known limitations
 
 - `cmd+z` on AZERTY or Dvorak presses the US-position key, since keys are ANSI key codes. `type` is unaffected.
-- A full state reads the key window, its sheet and open menus. A window on another Space may be missing from `AXWindows` even while its focused or main window reference and existing elements still answer. In an AppKit trial (2026-12-18), `read`, `set-value` and `state --no-screenshot` kept working after a different app went full screen. Starting with the target already on another Space failed.
-- A saved, live AX window can still supply a read when the key window disappears and the original window can be identified. Old pixels are invalid after a Space switch. Off-Space background writes are restricted to a single direct value change in an unchanged native text field with a live key window. Chromium and Electron cannot use that path. The helper skips screenshots of windows it cannot uniquely identify on the current Space.
+- A full state reads the key window, its sheet and open menus. The helper skips screenshots of windows it cannot uniquely identify.
+- An app that draws its own controls, such as a game, may ignore a click sent to its window.
 - When accessibility loses the window, the missing reading cannot satisfy `wait --gone` and breaks the three equal readings needed for `settled`. A wait for an element value checks that its original window is still available before reading that element.
 - The screenshot composes the app's windows in stacking order, so another window of the same app can show behind the key window.
 - Autocorrect and smart substitutions in the target app still apply.

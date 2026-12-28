@@ -42,9 +42,11 @@ import XCTest
         info: ChatInfo? = nil, compaction: String? = "prompt", items: [ChatItem]? = nil, dismissed: String? = nil,
         now: Double = now
     ) -> ChatCompactionOffer? {
-        ChatResume.compactionOffer(
-            info: info ?? self.info(), compaction: compaction, items: items ?? [turn("turn-1", endedAt: Self.ended)],
-            dismissed: dismissed, now: now)
+        let info = info ?? self.info()
+        return ChatResume.offerableTurn(
+            info: info, compaction: compaction, items: items ?? [turn("turn-1", endedAt: Self.ended)],
+            dismissed: dismissed
+        ).flatMap { ChatResume.compactionOffer(info: info, turn: $0, now: now) }
     }
 
     private func idle(_ turnID: String, tokens: Int64 = ChatResume.compactionTokens) -> ChatCompactionOffer {

@@ -20,7 +20,6 @@ struct LaunchDraft: Equatable, Identifiable {
     var shared = false
     var env: [LaunchEnvRow] = []
     var fresh: Bool
-    var origin: LaunchOrigin?
     var hasOverlay = false
     /// What the machine sent besides the fields above, which a save returns as it came: the overlay of this machine
     /// and any field a newer release writes.
@@ -62,14 +61,16 @@ enum LaunchEditing {
         return LaunchDraft(
             id: entry.id, name: entry.name, kind: entry.kind, cwd: entry.cwd ?? "", command: entry.command ?? "",
             url: entry.url ?? "", members: entry.members, autostart: entry.autostart, shared: entry.shared, env: env,
-            fresh: false, origin: entry.config.origin, hasOverlay: entry.hasOverlay, rest: rest)
+            fresh: false, hasOverlay: entry.hasOverlay, rest: rest)
     }
 
     /// The fields of a launch the editor holds apart; `tidy` writes them back.
-    private static let editedKeys = ["id", "name", "kind", "cwd", "command", "url", "env", "launches", "autostart", "shared"]
+    private static let editedKeys = [
+        "id", "name", "kind", "cwd", "command", "url", "env", "launches", "autostart", "shared",
+    ]
 
-    static func newDraft(id: String, kind: LaunchConfigKind = .service) -> LaunchDraft {
-        LaunchDraft(id: id, name: "", kind: kind, fresh: true)
+    static func newDraft(id: String) -> LaunchDraft {
+        LaunchDraft(id: id, name: "", kind: .service, fresh: true)
     }
 
     static func emptyRow(after rows: [LaunchEnvRow]) -> LaunchEnvRow {
@@ -188,12 +189,6 @@ enum LaunchEditing {
         suggestions.filter { suggestion in !existing.contains { sameRun($0, suggestion) || hasOrigin($0, suggestion) } }
     }
 
-    /// The launches of a save that an import added: each stays unapproved until a person runs it and says yes.
-    static func importedIDs(_ drafts: [LaunchDraft], existing: [LaunchEntry]) -> [String] {
-        let known = Set(existing.map(\.id))
-        return drafts.filter { $0.origin != nil && !known.contains($0.id) }.map(\.id)
-    }
-
     /// A configuration an IDE keeps, as against the script of a package manifest.
     private static func readsAsRunConfiguration(_ suggestion: LaunchSuggestion) -> Bool {
         suggestion.source == .runXml || suggestion.source == .vscodeLaunch
@@ -234,11 +229,6 @@ enum LaunchEditing {
         return folder == "." ? file : "\(folder) · \(file)"
     }
 
-    /// The one place things were found, or how many: "2 folders".
-    private static func place(_ places: Set<String>, many: (Int) -> String) -> String {
-        places.count == 1 ? places.first ?? "" : many(places.count)
-    }
-
     /// A row under "Found in project" per file things were found in: "3 scripts in package.json".
     static func foundRows(_ suggestions: [LaunchSuggestion]) -> [(id: String, text: String)] {
         let usable = suggestions.filter { $0.unsupported == nil }
@@ -260,25 +250,5 @@ enum LaunchEditing {
                 : String(localized: "\(entry.count) scripts in \(place)")
             return (key, text)
         }
-    }
-
-    /// The line under "Found in project": how many of each, and where; nil when there is nothing to import.
-    static func foundText(_ suggestions: [LaunchSuggestion]) -> String? {
-        let usable = suggestions.filter { $0.unsupported == nil }
-        let runFiles = usable.filter(readsAsRunConfiguration)
-        let scripts = usable.filter { !readsAsRunConfiguration($0) }
-        var parts: [String] = []
-        if !runFiles.isEmpty {
-            let location = place(Set(runFiles.map { directory($0.path) })) { String(localized: "\($0) folders") }
-            parts.append(String(localized: "\(runFiles.count) run configurations in \(location)"))
-        }
-        if !scripts.isEmpty {
-            let location = place(Set(scripts.map(\.path))) { String(localized: "\($0) files") }
-            parts.append(String(localized: "\(scripts.count) scripts in \(location)"))
-        }
-        guard let first = parts.first else { return nil }
-        return parts.count == 1
-            ? "\(first)."
-            : String(localized: "\(first) and \(parts[1]).", comment: "Two counts of what was found, joined")
     }
 }

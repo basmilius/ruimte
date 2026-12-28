@@ -6,6 +6,8 @@ import { Eye, Play, RotateCw } from 'lucide-react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { clearTerminalAction, restartTerminalAction, resumeTerminalAgentAction } from '@/action-port/person-actions';
+import { linesLabel, oneLine, outsideBlock, sourceOfHost } from '@/chat-offer/outside-text';
+import { offerSelection } from '@/chat-offer/selection-to-chat';
 import { lastScreenOf, registerTerminal } from '@/clients/terminal/registry';
 import { TerminalDictation } from '@/dictation/TerminalDictation';
 import { nodeInfoOf } from '@/extensions/slots';
@@ -36,7 +38,6 @@ import { SessionPortMonitor } from '@/terminal/SessionPorts';
 import { TerminalMenuItems } from '@/terminal/TerminalMenu';
 import { useTerminalFind } from '@/terminal/use-terminal-find';
 import { bindTerminalKeys, drawSession, fittedGrid } from '@/terminal/xterm';
-import { fireAndForget } from '@/transport-api/transport';
 import { useTransportStatus } from '@/transport/status';
 import { sessionClientFor } from '@/workspace/connections';
 
@@ -166,6 +167,28 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
         viewRef.current?.focus();
     };
 
+    const addToChat = (text: string, at: { x: number; y: number }): void => {
+        const host = readNodeHost(id);
+        const folder = host?.cwd ?? useProject.getState().current?.folder;
+
+        if (host === null || folder === undefined) {
+            return;
+        }
+
+        const name = oneLine(host.title);
+        const lines = linesLabel(text);
+
+        offerSelection(
+            {
+                block: outsideBlock(i18next.t('chat:selection.terminal', { name, lines }), text, 'end'),
+                label: i18next.t('chat:selection.linesOf', { lines, name }),
+                source: sourceOfHost(id, folder),
+                returnFocus: () => viewRef.current?.focus()
+            },
+            at
+        );
+    };
+
     return (
         <ContextMenu.Root
             onOpenChange={(open) => {
@@ -234,7 +257,7 @@ export function TerminalBody({ id, focused }: { id: string; focused: boolean }) 
                         <ContextMenu.Separator />
                     </>
                 )}
-                <TerminalMenuItems view={viewRef} selected={selected} onClear={() => clearTerminalAction(id)} />
+                <TerminalMenuItems view={viewRef} selected={selected} onClear={() => clearTerminalAction(id)} onAddToChat={addToChat} />
                 <SlotMenuItems place="terminalMenu" context={{ node: nodeInfoOf(id) }} />
             </ContextMenu.Popup>
             {/* Outside the trigger, so a right click in the field is the field's own menu and not the terminal's. */}
@@ -257,10 +280,19 @@ const BAR = 'absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 border-t b
 
 function HeldCommandBar({ id, endpointId, command }: { id: string; endpointId: string; command: string }) {
     const { t } = useTranslation('canvas');
+
+    const run = async (): Promise<void> => {
+        try {
+            await sessionClientFor(endpointId)?.runHeld(id);
+        } catch (e) {
+            useToasts.getState().show({ kind: 'error', title: t('terminal.runFailed'), description: messageOf(e) });
+        }
+    };
+
     return (
         <div className={clsx(BAR, 'text-text')}>
             <span className="grow truncate">{t('terminal.held', { command })}</span>
-            <Button size="sm" onClick={() => void fireAndForget('sessionClientFor', sessionClientFor(endpointId)?.runHeld(id))}>
+            <Button size="sm" onClick={() => void run()}>
                 <Icon icon={Play} size={12} /> {t('terminal.run')}
             </Button>
         </div>

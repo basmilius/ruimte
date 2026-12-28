@@ -12,7 +12,9 @@ import {
     ChatExternalResultSchema,
     ChatQueuedMessageSchema,
     ChatSearchResultSchema,
-    ChatSubagentStatusSchema
+    ChatSubagentStatusSchema,
+    ProjectSearchKindSchema,
+    ProjectSearchResultSchema
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import {
@@ -64,6 +66,20 @@ export const SESSIONS_ACTIONS = {
         }),
         output: ChatSearchResultSchema
     },
+    'project.search': {
+        title: 'Search one kind of work of the project',
+        description:
+            'Finds a word in the chats, the work of agents, the plans, the Output or the commits of the project, one of them per call, newest first. Read only.',
+        effect: 'read',
+        domain: 'sessions',
+        actors: PERSON,
+        input: z.object({
+            query: z.string().min(1).max(256).describe('The text to find'),
+            kind: ProjectSearchKindSchema.describe('What to search'),
+            searchId: z.string().min(1).max(64).describe('Names the search, the same for every kind of it, so a newer one can cancel it')
+        }),
+        output: ProjectSearchResultSchema
+    },
     'chat.external': {
         title: 'List CLI sessions started outside the app',
         description: 'Lists the Claude and Codex sessions that were started in the folder of the project outside the app, newest first. Read only.',
@@ -102,7 +118,16 @@ export const SESSIONS_ACTIONS = {
                     )
                 })
             ),
-            approvals: z.array(z.object({ requestId: z.string(), tool: z.string(), description: z.string().nullable() })),
+            approvals: z.array(
+                z.object({
+                    requestId: z.string(),
+                    tool: z.string(),
+                    description: z.string().nullable(),
+                    // What the call does; `allowable` is false where that is not all of it, so Voice may only deny it.
+                    asks: z.string(),
+                    allowable: z.boolean()
+                })
+            ),
             subagents: z.array(z.object({ toolUseId: z.string(), title: z.string(), status: ChatSubagentStatusSchema, stoppable: z.boolean() })),
             tasks: z.array(
                 z.object({ taskId: z.string(), kind: ChatBackgroundTaskSchema.shape.kind, description: z.string(), command: z.string().nullable() })
@@ -224,8 +249,6 @@ export const SESSIONS_ACTIONS = {
         title: 'Fork AI Chat',
         description:
             'Starts a new AI Chat beside this one that goes on after one of its turns, with the history up to it. Without a turn it goes on after the last finished one; with a branch it works in a new worktree on that branch, after confirmation.',
-        agentDescription:
-            'Forks an AI Chat you opened yourself after one of its turns into a new chat of yours, with the history up to it, in your mode or narrower; give it work with task new.',
         effect: 'shared',
         domain: 'sessions',
         // An agent's fork is a child of that agent, so it holds to the depth, the count and the mode ceiling of one.
@@ -347,14 +370,14 @@ export const SESSIONS_ACTIONS = {
     },
     'chat.approve': {
         title: 'Answer a tool approval',
-        description: 'Allows or denies a tool call an AI Chat waits on.',
+        description:
+            'Allows or denies a tool call an AI Chat waits on, only when the user decided so. Allowing asks first and repeats what the call runs; denying happens at once. Only allow and deny; a lasting rule is set in the app.',
         effect: 'external',
         domain: 'sessions',
-        // Letting a tool run is the person's own call; Voice only says that one waits.
-        actors: PERSON,
+        actors: PERSON_AND_VOICE,
         input: z.object({
             chatId: chatTarget,
-            requestId: z.string().min(1),
+            requestId: z.string().min(1).describe('The approval, by the id chat.inspect gives it'),
             decision: z.enum(['allow', 'allow-always', 'deny']),
             message: z.string().nullable().describe('Why it was denied, for the agent')
         }),

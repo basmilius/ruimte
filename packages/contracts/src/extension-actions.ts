@@ -77,7 +77,7 @@ interface NodeRef {
     id: string;
 }
 
-export interface ExtensionLaunchSummary {
+interface ExtensionLaunchSummary {
     id: string;
     name: string;
     kind: 'service' | 'task' | 'group';
@@ -89,7 +89,7 @@ export interface ExtensionLaunchSummary {
     members: string[];
 }
 
-export interface ExtensionRoutineSummary {
+interface ExtensionRoutineSummary {
     id: string;
     title: string;
     kind: 'agent' | 'command' | 'launch';
@@ -142,7 +142,7 @@ export interface ExtensionDeviceState {
     can: { shot: boolean; input: boolean; type: boolean; launch: boolean };
 }
 
-export interface ExtensionActionOutputs {
+interface ExtensionActionOutputs {
     'launch.list': { launches: ExtensionLaunchSummary[] };
     'launch.read': { id: string; name: string; text: string | null };
     'launch.start': { id: string; name: string };

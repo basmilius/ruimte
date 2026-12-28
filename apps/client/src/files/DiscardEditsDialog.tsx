@@ -16,7 +16,7 @@ export function DiscardEditsDialog() {
         <PromptDialog
             open={tab !== undefined || view !== undefined}
             danger
-            title={t('tab.discard.title', { table })}
+            title={table === '' ? t('tab.discard.newTable') : t('tab.discard.title', { table })}
             description={t('tab.discard.description')}
             confirmLabel={t('tab.discard.confirm')}
             onConfirm={() => useFiles.getState().confirmDiscard()}

@@ -11,6 +11,8 @@ import type {
 import { unescapeText } from '@ruimte/actions/text-escapes';
 import type { ContextVerb } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { ComputerRunCard } from '@/chat/ComputerRunCard';
+import { takesComputerTool } from '@/computer/tools';
 import { useProjectSource, type ProjectSource } from '@/project/project-source';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { memoByIdentity } from '@/state/identity-memo';
@@ -48,7 +50,7 @@ const VERB_LOOKS: Record<ContextVerb, VerbLook> = {
     ui: { name: 'Help', from: 0 },
     worktree: { name: 'Worktree', from: 1 },
     operation: { name: 'Task', from: 1 },
-    tool: { name: 'Using an extension tool', from: 2 },
+    tool: { name: 'Extension tools', from: 2 },
     launches: { name: 'Launches', from: 1 },
     routine: { name: 'Routines', from: 1 },
     secret: { name: 'Secrets', from: 1 },
@@ -231,7 +233,7 @@ function notifyOutcome({ state, output }: Pick<CommandLookCall, 'state' | 'outpu
     return { state: at === 'now' ? 'delivered' : 'waiting', ...(title === undefined || title === '' ? {} : { title }) };
 }
 
-/* A `notify` call as the message it sent, with its text read the way the machine reads it; stdin comes as it is. */
+/* A `notify` call as the message it sent, with the escapes of its text read; stdin comes as it is. */
 export function sentByNotify(call: CommandLookCall): CommandLookSent | null {
     if (call.args[0] !== 'notify') {
         return null;
@@ -291,7 +293,8 @@ const RUIMTE_TOOL_LOOK: ToolLook = {
     describe: describeTool,
     sentence: (count) => i18next.t('chat:commandLook.usedAny', { count }),
     useNames: useContextNames,
-    sent: sentByNotifyTool
+    sent: sentByNotifyTool,
+    runCard: { takes: takesComputerTool, Card: ComputerRunCard }
 };
 
 export const RUIMTE_COMMAND_LOOKS: readonly CommandLook[] = [RUIMTE_COMMAND_LOOK];

@@ -28,22 +28,19 @@ import UIKit
         defaults.set(machine.publicKey, forKey: "ruimte.ios.projects.\(machine.id).publicKey")
 
         let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
+        defer { connections.disconnectAll() }
         let runtime = AppRuntime(connections: connections)
         runtime.machines = [machine]
         let projects = UnifiedProjects(defaults: defaults)
-        projects.reconcile(machines: [machine], connect: nil)
+        projects.reconcile(machines: [machine], contextID: "test", connect: nil)
         let router = PhoneRouter()
 
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.windowLevel = .alert + 1
-        window.rootViewController = UIHostingController(
-            rootView: PhoneHome(
-                runtime: runtime, projects: projects, now: NowModel(), router: router, showSettings: {},
-                addMachine: {}))
-        window.isHidden = false
-        defer { window.isHidden = true }
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PhoneHome(
+                    runtime: runtime, projects: projects, now: NowModel(), router: router, showSettings: {},
+                    addMachine: {})))
+        defer { window.close() }
         try await Task.sleep(for: .milliseconds(800))
 
         for tab in [PhoneTab.projects, .routines, .inbox, .machines, .projects] {
@@ -64,12 +61,12 @@ import UIKit
     }
 
     private func navigationBar(in window: UIWindow) -> UINavigationBar? {
-        allViews(window).compactMap { $0 as? UINavigationBar }.first { !$0.isHidden && $0.window != nil }
+        window.allViews.compactMap { $0 as? UINavigationBar }.first { !$0.isHidden && $0.window != nil }
     }
 
     /// The list on screen, as the tab view keeps the lists of other tabs it already made.
     private func visibleScrollView(in window: UIWindow) -> UIScrollView? {
-        allViews(window).compactMap { $0 as? UICollectionView }.first { view in
+        window.allViews.compactMap { $0 as? UICollectionView }.first { view in
             var current: UIView? = view
             while let shown = current {
                 if shown.isHidden || shown.alpha == 0 {
@@ -79,9 +76,5 @@ import UIKit
             }
             return view.convert(view.bounds, to: window).intersects(window.bounds)
         }
-    }
-
-    private func allViews(_ root: UIView) -> [UIView] {
-        [root] + root.subviews.flatMap(allViews)
     }
 }

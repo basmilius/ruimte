@@ -6,7 +6,7 @@ import { CircleX, GitBranch, TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fileInfoOf } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
-import { encodingLabelOf, languageNameOf, symbolBadgeOf } from '@/files/status-bar-model';
+import { languageNameOf, symbolBadgeOf } from '@/files/status-bar-model';
 import { useEditorCaret } from '@/files/use-editor-caret';
 import { LanguageStatusItem } from '@/language/LanguageStatusItem';
 import type { EditorLanguage } from '@/language/ruimte-editor-language';
@@ -89,7 +89,7 @@ export function EditorStatusBar({ editor, language, path, languageId, indentatio
                     ? t('statusBar.spaces', { count: formatNumber(indentation.tabSize) })
                     : t('statusBar.tabs', { count: formatNumber(indentation.tabSize) })}
             </span>
-            <span className={ITEM}>{encodingLabelOf(encoding)}</span>
+            <span className={ITEM}>{encoding.toUpperCase()}</span>
             <span className={ITEM}>{lineEnding}</span>
             {language !== null ? (
                 <ErrorBoundary label={t('file.edit.failed')} resetKeys={[language]}>

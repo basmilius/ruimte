@@ -16,15 +16,23 @@ export const INTEGRATION_NAMES: Partial<Record<AgentKind, string>> = {
     grok: 'Grok'
 };
 
-/*
- * Whether a person still has something to decide: a provider never asked about, or one that was
- * wired up by an earlier release and has not been shown yet. `--no-hooks` leaves nothing to decide.
- */
+type IntegrationEntry = Pick<FromMachine<AgentIntegrationsSummary>['providers'][number], 'state' | 'reviewed'>;
+
+/* Wired up by an earlier release and not shown to a person yet. */
+export function isMigrated(entry: IntegrationEntry): boolean {
+    return entry.state === 'on' && !entry.reviewed;
+}
+
+export function awaitsChoice(entry: IntegrationEntry): boolean {
+    return entry.state === 'unset' || isMigrated(entry);
+}
+
+/* Whether a person still has something to decide. `--no-hooks` leaves nothing to decide. */
 export function pendingReview(summary: FromMachine<AgentIntegrationsSummary> | null | undefined): boolean {
     if (!summary || summary.fixed) {
         return false;
     }
-    return summary.providers.some((entry) => entry.state === 'unset' || (entry.state === 'on' && !entry.reviewed));
+    return summary.providers.some(awaitsChoice);
 }
 
 /* Migrated providers left without a choice, minus those the person already answered or is answering. */
@@ -34,7 +42,7 @@ export function providersToKeep(
     busy: string | null
 ): AgentIntegration['provider'][] {
     return (summary?.providers ?? [])
-        .filter((entry) => entry.state === 'on' && !entry.reviewed && entry.provider !== busy && !answered.includes(entry.provider))
+        .filter((entry) => isMigrated(entry) && entry.provider !== busy && !answered.includes(entry.provider))
         .map((entry) => entry.provider);
 }
 
@@ -72,8 +80,7 @@ export const agentIntegrationsDialog = createFlagState();
 
 /*
  * Opens the consent dialog once this computer's machine has something to ask and the welcome is out of
- * the way, and closes it in a window whose question was answered elsewhere. "Not now" only closes it
- * for this run, so a home that stays undecided asks again at the next start.
+ * the way. "Not now" only closes it for this run, so a home that stays undecided asks again at the next start.
  */
 export function startAgentIntegrationsPrompt(welcome: { up(): boolean; subscribe(listener: () => void): () => void }): () => void {
     let dismissed = false;

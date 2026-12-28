@@ -9,10 +9,11 @@ import { projectOverlays } from '../projects/overlays.ts';
 import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { SnoozeStore } from '../push/snoozes.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import { NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
 import { chatMover } from '../wiring/chat-move.ts';
 import { moveClaudeTranscript } from './claude-move.ts';
+import { sayAndSettle } from './lead-chat-test-helpers.ts';
 import { MoveJournal } from './move-journal.ts';
 import { newScratchChat } from './scratch-project.ts';
 
@@ -74,15 +75,7 @@ describe('finishing a chat move the machine stopped in the middle of', () => {
         chatsId = made.summary.projectId;
         ownFolder = join(store.scratchFolder, chatId);
         await daemon.chats.create({ chatId, provider: 'claude', cwd: ownFolder });
-        await daemon.chats.send(chatId, 'hello');
-        await daemon.until(
-            () =>
-                daemon.chats.get(chatId)!.info.activeTurnId === null &&
-                daemon.chats
-                    .get(chatId)!
-                    .thread.list()
-                    .some((item) => item.kind === 'assistant')
-        );
+        await sayAndSettle(daemon, chatId, 'hello');
         sessionId = daemon.chats.get(chatId)!.info.agentSessionId!;
         const dir = join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(ownFolder)));
         await mkdir(dir, { recursive: true });
@@ -116,11 +109,7 @@ describe('finishing a chat move the machine stopped in the middle of', () => {
         snoozes.set(chatsId, chatId, 10 ** 15);
         await writeTarget();
         await repair();
-        const notes = () =>
-            daemon.chats
-                .get(chatId)!
-                .thread.list()
-                .filter((item) => item.kind === 'note');
+        const notes = () => itemsOf(daemon, chatId).filter((item) => item.kind === 'note');
         expect(notes().at(-1)).toMatchObject({ text: 'Moved from Chats to vinyl.' });
         expect(snoozes.list()).toEqual([{ projectId: targetId, nodeId: chatId, until: 10 ** 15 }]);
         await journal.begin({ chatId, to: targetId, folder: targetFolder });

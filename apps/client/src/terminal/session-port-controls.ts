@@ -6,7 +6,10 @@ import { endpointKey } from '@/state/keys';
 interface SessionPortControls {
     result: SessionPortsResult;
     opening: boolean;
-    localRoute: boolean;
+
+    /* Whether a browser node here reaches the ports. */
+    reachable: boolean;
+
     open(port: SessionPort): Promise<void>;
 }
 

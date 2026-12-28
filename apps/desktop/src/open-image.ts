@@ -1,16 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CHAT_ATTACHMENT_MAX_BYTES, sniffImageMime } from '@ruimte/contracts';
-
-const EXTENSIONS: Record<string, string> = {
-    'image/png': 'png',
-    'image/jpeg': 'jpg',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/heic': 'heic',
-    'image/heif': 'heif'
-};
+import { CHAT_ATTACHMENT_MAX_BYTES, CHAT_IMAGE_EXTENSIONS, sniffImageMime } from '@ruimte/contracts';
 
 /* Only image bytes reach the system viewer; neither a source path nor an executable extension comes from the page. */
 export async function openImageCopy(folder: string, name: string, bytes: Uint8Array, mime: string, openPath: (path: string) => Promise<string>): Promise<void> {
@@ -19,11 +10,12 @@ export async function openImageCopy(folder: string, name: string, bytes: Uint8Ar
         bytes.length === 0 ||
         bytes.length > CHAT_ATTACHMENT_MAX_BYTES ||
         typeof name !== 'string' ||
-        !Object.hasOwn(EXTENSIONS, mime)
+        !Object.hasOwn(CHAT_IMAGE_EXTENSIONS, mime)
     ) {
         throw new Error('Not a supported image');
     }
-    if (sniffImageMime(bytes) !== mime) {
+    const sniffed = sniffImageMime(bytes);
+    if (sniffed === null || sniffed !== mime) {
         throw new Error('The image type does not match its bytes');
     }
     const stem =
@@ -32,7 +24,7 @@ export async function openImageCopy(folder: string, name: string, bytes: Uint8Ar
             .replace(/[^a-zA-Z0-9_-]/g, '-')
             .slice(0, 80) || 'image';
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    const path = join(folder, `${stem}-${randomUUID()}.${EXTENSIONS[mime]}`);
+    const path = join(folder, `${stem}-${randomUUID()}.${CHAT_IMAGE_EXTENSIONS[sniffed]}`);
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 });
     try {
         const error = await openPath(path);

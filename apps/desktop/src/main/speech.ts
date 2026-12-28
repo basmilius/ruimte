@@ -41,8 +41,9 @@ export function installSpeech(ipc: DesktopIpc, options: SpeechOptions): void {
         };
 
         contents.on('render-process-gone', endOwnRun);
-        contents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
-            if (isMainFrame) {
+        contents.on('did-start-navigation', (details) => {
+            // The page writes its tabs into its own address while a person speaks, and that is no navigation away.
+            if (details.isMainFrame && !details.isSameDocument) {
                 endOwnRun();
             }
         });

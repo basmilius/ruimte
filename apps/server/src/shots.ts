@@ -45,23 +45,23 @@ export function sweepDeviceCaptures(home: string, now: number, signal?: AbortSig
     return sweep(homeFolder(home, 'deviceCaptures'), now, CAPTURE_MAX_AGE_MS, signal);
 }
 
+/* The path of a new file named by its time, once the folder is there and rid of what is past its age. */
+async function newFile(folder: string, id: string, extension: 'png' | 'mp4', maxAgeMs: number, now: number): Promise<string> {
+    await mkdir(folder, { recursive: true });
+    await sweep(folder, now, maxAgeMs);
+    return join(folder, `${fileSafe(id)}-${now}.${extension}`);
+}
+
 /* Writes a png an agent asked for under the machine's own folder, outside any project, and answers its path. */
 export async function writeShot(home: string, id: string, image: Uint8Array): Promise<string> {
-    const folder = homeFolder(home, 'screenshots');
-    await mkdir(folder, { recursive: true });
-    const now = Date.now();
-    await sweep(folder, now, SHOT_MAX_AGE_MS);
-    const path = join(folder, `${fileSafe(id)}-${now}.png`);
+    const path = await newFile(homeFolder(home, 'screenshots'), id, 'png', SHOT_MAX_AGE_MS, Date.now());
     await writeFile(path, image);
     return path;
 }
 
 /* A new file for a person's capture or recording of a device, which the client reads over `bytes.read`. */
-export async function captureFile(home: string, id: string, extension: 'png' | 'mp4', now = Date.now()): Promise<string> {
-    const folder = homeFolder(home, 'deviceCaptures');
-    await mkdir(folder, { recursive: true });
-    await sweep(folder, now, CAPTURE_MAX_AGE_MS);
-    return join(folder, `${fileSafe(id)}-${now}.${extension}`);
+export function captureFile(home: string, id: string, extension: 'png' | 'mp4', now = Date.now()): Promise<string> {
+    return newFile(homeFolder(home, 'deviceCaptures'), id, extension, CAPTURE_MAX_AGE_MS, now);
 }
 
 export async function writeCapture(home: string, id: string, image: Uint8Array, now = Date.now()): Promise<string> {

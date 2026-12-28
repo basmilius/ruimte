@@ -4,23 +4,21 @@ import XCTest
 @testable import Ruimte
 
 final class ChatWorkflowsTests: XCTestCase {
-    private func agent(_ index: Int64, _ status: ChatSubagentStatus, startedAt: Double? = 1, durationMs: Int64? = 5)
-        -> ChatToolItemWorkflowAgentsItem
-    {
+    private func agent(_ index: Int64, _ status: ChatSubagentStatus) -> ChatToolItemWorkflowAgentsItem {
         ChatToolItemWorkflowAgentsItem(
             index: index, label: "a\(index)", phaseIndex: nil, agentId: "a\(index)", status: status,
-            startedAt: startedAt, durationMs: status == .running ? nil : durationMs, lastTool: nil)
+            startedAt: 1, durationMs: status == .running ? nil : 5, lastTool: nil)
     }
 
     private func tool(
-        _ id: String, _ state: ChatToolState, name: String? = nil, agents: [ChatToolItemWorkflowAgentsItem] = [],
+        _ id: String, _ state: ChatToolState, agents: [ChatToolItemWorkflowAgentsItem] = [],
         stalledAt: Double? = nil, finishedAt: Double? = nil
     ) -> ChatToolItem {
         ChatToolItem(
             id: id, createdAt: 0, turnId: nil, toolUseId: id, name: "Workflow", input: .null, output: nil, state: state,
             parentToolUseId: nil,
             workflow: ChatToolItemWorkflow(
-                name: name ?? "Flow \(id)", phases: [], agents: agents, stalledAt: stalledAt, finishedAt: finishedAt))
+                name: "Flow \(id)", phases: [], agents: agents, stalledAt: stalledAt, finishedAt: finishedAt))
     }
 
     private func call(_ tool: ChatToolItem) -> WorkflowCall {

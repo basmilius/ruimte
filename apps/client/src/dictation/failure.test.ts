@@ -10,7 +10,7 @@ describe('what a failed dictation says', () => {
 
     test('a microphone that would not open says why, in the words the interface uses', () => {
         expect(dictationFailureText(new DOMException('Permission denied', 'NotAllowedError'))).toBe(
-            'Microphone access was denied. Allow it in System Settings, then try again.'
+            'Ruimte may not use the microphone. Allow it in System Settings, then try again.'
         );
         expect(dictationFailureText(new DOMException('Requested device not found', 'NotFoundError'))).toBe('No microphone was found.');
     });

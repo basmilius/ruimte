@@ -1,6 +1,5 @@
 import { BrowserDevice } from '@/components/docs/guide/BrowserDevice.tsx';
 import { Shortcut } from '@/components/docs/Shortcut.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Browsers and devices' };
 
@@ -20,9 +19,25 @@ Press <Shortcut keys="Alt+B" /> on a canvas, or run **New browser view**, and ty
 | **Inspect** | Opens the developer tools of the page |
 | **Open in system browser** | Opens the page in your own browser |
 
+Select text on a page, right-click and choose **Add to chat** to put it in a chat's draft with the address of the page. The address leaves out a login and everything after the path. You send it yourself.
+
 Pages run in the desktop app. In the web app and on a phone, the machine can show the page instead; turn on **Browser and device streaming** for that machine under Settings, Account.
 
+A link to another app, such as an email address, opens that app after you click it and confirm. If you filled something in and then reload or leave the page, the page can ask you to confirm that too.
+
 A `localhost` page belongs to the project's machine. When that machine is the computer you work on, the page is that computer's own `localhost`.
+
+### Open the page of a launch
+
+A browser node without an address lists the project's launches that have one, each with its status. Click a launch to open its page. **Launch** starts one that stands still and opens its page. A launch you have not approved on this machine shows **Review…**, which opens its approval card.
+
+When a page finds no server and one of the project's launches has the same address, the node names that launch and has a button to start it. The page loads by itself once the launch runs. If the launch stopped with an error, you can restart it, show its output or add the output to a chat.
+
+### See the errors of a page
+
+When a page has errors or warnings, its bar shows how many. Click the counter for the list since the page loaded, with the script and line where the browser names them. The same error shows once, with how often it came. **Add to chat** puts one in a chat's draft and **Add all to chat** the whole list, without the login and everything after the path in an address.
+
+The count starts over when the page loads again. Requests that failed are not in it; **Inspect** shows those.
 
 ### Open a dev server of another machine
 
@@ -35,6 +50,12 @@ For now this carries http and WebSocket. On the iPhone that is the one port of t
 For a browser outside Ruimte, the tunnel button under a running server opens Tunnels. Once the port has a hostname that runs, the same button copies its public address.
 
 In the web app the machine draws the page itself, so a `localhost` page of the project opens there without a hostname.
+
+### Open a page behind a password or with its own certificate
+
+In the desktop app, a page that asks for a user name and password shows a form over the node. The browser remembers what you filled in until you quit Ruimte, and nothing saves it to disk.
+
+A server on your computer or local network may use an `https` certificate your computer does not trust. The page then does not load. Choose **Open anyway…**, check the address and the fingerprint, and choose **Open**. Ruimte accepts that certificate for that address until you quit. A public site has no such button.
 
 ### What an agent may do in a browser
 
@@ -50,7 +71,7 @@ Agent control requires a verified desktop page. Pages streamed by the machine an
 
 ### Use Playwright with the approved page
 
-A live agent calls `browser_list` to find approved browsers in its project. It can read state, navigate, operate history or request an image with the browser tools. To click, type, scroll or evaluate page script, call `browser_connect` with the browser's identifier. It reserves one page for one controller and returns a private configuration file path. Run either example on the project's machine, with local access to that file and to loopback. Get a fresh path for each connection.
+A live agent calls `browser_list` to find approved browsers in its project. It can read state, navigate, operate history or request a private image with the browser tools. Where the browser collects console errors and warnings, the agent can read those for the approved page. To click, type, scroll or evaluate page script, call `browser_connect` with the browser's identifier. It reserves one page for one controller and returns a private configuration file path. Run either example on the project's machine, with local access to that file and to loopback. Get a fresh path for each connection.
 
 The file contains `browser.cdpEndpoint`, a WebSocket address on `127.0.0.1`, and `browser.cdpHeaders`, which carries the authorization header. Connect within 60 seconds. The file is removed on the first qualifying upgrade, on expiry or when control ends. Keep the header and file contents out of chat, logs and process arguments.
 
@@ -107,6 +128,6 @@ A phone does less than a simulator. An Android phone cannot be started, stopped 
 
 ### What an agent may do on a device
 
-With a line from an agent to a device, the agent can see the screen and its elements, tap, swipe, press buttons, type, open apps and use the tools panel. Ruimte asks no approval: the device is a sandbox of its own.
+With a line from an agent to a device, or a `#` reference to a device node or view, the agent can see the screen and its elements, tap, swipe, press buttons, type, open apps and use the tools panel. Ruimte asks no approval: the device is a sandbox of its own.
 
 <Note>Starting, stopping, restarting and erasing a device, and its camera, stay with you.</Note>

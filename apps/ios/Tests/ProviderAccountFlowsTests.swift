@@ -116,6 +116,38 @@ import XCTest
         XCTAssertFalse(model.needsAccountChoice(provider: "claude"))
     }
 
+    func testAnAccountAtItsLimitIsMarkedAndStillChosenOnPurpose() async {
+        let machine = AccountFlowMachine()
+        machine.features.insert("usage.limits")
+        let reset = Int64(Date.now.timeIntervalSince1970 * 1000) + 86_400_000
+        machine.limits = .object([
+            "providers": .array([
+                .object([
+                    "kind": .string("claude"), "plan": .string("max"), "checkedAt": .number(1),
+                    "source": .string("probe"), "cost": .null, "unavailable": .null,
+                    "windows": .array([
+                        .object([
+                            "id": .string("weekly"), "kind": .string("weekly"), "label": .string("Weekly"),
+                            "used": .number(1), "resetsAt": .number(Double(reset)), "durationMs": .null,
+                        ])
+                    ]),
+                ])
+            ])
+        ])
+        let model = NewChatModel(client: machine, machineID: "mac")
+        await model.load()
+        let entries = model.accounts?.accounts(of: "claude") ?? []
+        XCTAssertEqual(entries.filter(model.isAtLimit).map(\.id), ["claude"])
+        XCTAssertTrue(model.needsAccountChoice(provider: "claude"))
+        model.choose("claude", provider: "claude")
+        await record(
+            "account-picker-at-limit",
+            view: NewChatAccountSheet(model: model, provider: "claude", connected: true, start: {}, close: {}),
+            width: 390)
+        let account = try? await model.prepare(provider: "claude")
+        XCTAssertEqual(account, "claude")
+    }
+
     func testANewerAccountReadWinsWhenAnOlderReplyArrivesLast() async {
         let machine = AccountFlowMachine()
         let model = NewChatModel(client: machine, machineID: "mac")
@@ -155,56 +187,22 @@ import XCTest
         } catch { XCTAssertEqual(error.localizedDescription, "Off in this project") }
     }
 
-    func testEachMachineKeepsItsOwnExplicitChoice() async {
-        let machine = AccountFlowMachine()
-        let one = NewChatModel(client: machine, machineID: "one")
-        let two = NewChatModel(client: machine, machineID: "two")
-        await one.load()
-        await two.load()
-        one.choose("work", provider: "claude")
-        XCTAssertEqual(one.account(for: "claude"), "work")
-        XCTAssertNil(two.account(for: "claude"))
-    }
-
     private func record<Content: View>(_ name: String, view: Content, width: CGFloat) async {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
-        let previous = scene.windows.first(where: \.isKeyWindow)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
-        let host = UIHostingController(rootView: view)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        defer {
-            window.isHidden = true
-            previous?.makeKey()
-        }
-        host.view.frame = window.bounds
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
+        let window = UIWindow.showing(
+            UIHostingController(rootView: view), size: CGSize(width: width, height: 844))
+        defer { window.close() }
         await Task.yield()
-        host.view.layoutIfNeeded()
-        let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in
-            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-        }
-        let attachment = XCTAttachment(image: image)
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        capture(window, name: name)
     }
 }
 
 @MainActor private final class AccountFlowMachine: MachineRequesting, MachineFeatures {
-    static let supported: Set<String> = [
-        "accounts.create", "accounts.save", "accounts.refresh", "accounts.reorder", "session.login",
-    ]
-    var features = supported
+    var features: Set<String> = ["accounts.reorder"]
     var sent: [(WireRequest, JSONValue)] = []
     var status: String? = "ready"
     var providerKind = "claude"
-    var statusID = "work"
-    var silentLogins: [String] = []
-    var refuseSave = false
     var holdList = false
+    var limits: JSONValue?
     var listHeld: (() -> Void)?
     private var release: CheckedContinuation<Void, Never>?
     var accounts: [String: JSONValue] = [
@@ -228,11 +226,9 @@ import XCTest
         release = nil
     }
     private var snapshot: JSONValue {
-        .object([
-            "accounts": .object(accounts), "loginCommands": .object(["claude": .string("claude auth login")]),
-            "statuses": .array(status.map { [AccountsWire.status(statusID, kind: providerKind, state: $0)] } ?? []),
-            "silentLogins": .array(silentLogins.map(JSONValue.string)),
-        ])
+        AccountsWire.snapshot(
+            accounts: accounts,
+            statuses: status.map { [AccountsWire.status("work", kind: providerKind, state: $0)] } ?? [])
     }
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
@@ -250,16 +246,9 @@ import XCTest
                 }
             }
             return value
-        case .accountsSave:
-            if refuseSave { throw MachineClientError.invalid("Save refused") }
-            accounts = payload["accounts"]!.objectValue!
-            return snapshot
-        case .accountsCreate:
-            accounts["new-account"] = .object(["kind": .string("claude"), "label": payload["label"]!])
-            return snapshot.setting("id", .string("new-account"))
         case .projectNewChat:
             return .object(["summary": ProjectRowWire.summary("chats", scratch: true), "viewId": .string("chat")])
-        case .accountsRefresh: return snapshot
+        case .usageLimits: return limits ?? .object(["providers": .array([])])
         default: return .object([:])
         }
     }

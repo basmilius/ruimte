@@ -98,7 +98,7 @@ const STATUS_COLORS: Record<string, string> = {
     ignored: 'var(--text-faint)'
 };
 
-export function statusColor(status: string): string {
+function statusColor(status: string): string {
     return STATUS_COLORS[treeGitStatus(status)] ?? 'var(--text-muted)';
 }
 
@@ -176,17 +176,17 @@ export function entriesUnder<T extends { path: string }>(entries: readonly T[], 
 }
 
 // JSON keeps checkout paths out of the directory prefix used to fold descendants.
-export function gitTreeScope(checkout: string, group: GitGroup): string {
+export function gitTreeScope(checkout: string, group: string): string {
     return JSON.stringify([checkout, group]);
 }
 
 /* A group and a repository fold too, under keys no folder key starts with: a folder key opens with
    the scope, whose first element is an absolute path. */
-export function groupKey(group: GitGroup): string {
+export function groupKey(group: string): string {
     return JSON.stringify(['group', group]);
 }
 
-export function repoKey(checkout: string, group: GitGroup): string {
+export function repoKey(checkout: string, group: string): string {
     return JSON.stringify(['repo', checkout, group]);
 }
 
@@ -280,7 +280,7 @@ interface NodeBase {
 
 /* What a row of the list stands for. Every row but a file folds, under the key the collapse set names it by. */
 export type GitTreeNode =
-    | (NodeBase & { kind: 'group'; key: string; items: GitItem[] })
+    | (NodeBase & { kind: 'group'; key: string; chatId?: string; items: GitItem[] })
     | (NodeBase & { kind: 'repo'; cwd: string; label: string; key: string; items: GitItem[] })
     | (NodeBase & { kind: 'folder'; cwd: string; path: string; key: string; items: GitItem[] })
     | (NodeBase & { kind: 'file'; cwd: string; path: string; item: GitItem });
@@ -302,6 +302,33 @@ interface GitTreeSource {
     entries: readonly GitEntry[];
     /* A repository read without changes, which still has a row to say where it stands. */
     clean?: boolean;
+}
+
+/* The repositories of the panel as the tree is built from them. */
+export function treeSources(checkouts: readonly { path: string; label: string; status: GitStatus | null }[]): GitTreeSource[] {
+    return checkouts.map(({ path, label, status }) => ({
+        path,
+        label,
+        entries: entriesOf(status?.files ?? []),
+        clean: status?.repo === true && status.files.length === 0
+    }));
+}
+
+/* A group at the top of the list, and which files stand in it. A file stands in the first group that takes it. */
+export interface GitTreeGroup {
+    /* Names the group in the collapse keys, so it stays the same while the group's label changes. */
+    id: string;
+    label: string;
+    /* What its rows count as for the menu: only a group of conflicts holds no box. */
+    group: GitGroup;
+    /* The chat all of its files came from. */
+    chatId?: string;
+    holds(item: GitItem): boolean;
+}
+
+/* The list by what git says of a file, which is how it stands until a person sorts it by chat. */
+export function stateGroups(labelOf: (group: GitGroup) => string): GitTreeGroup[] {
+    return GIT_GROUPS.map((group) => ({ id: group, label: labelOf(group), group, holds: (item) => item.entry.group === group }));
 }
 
 export function fileId(cwd: string, path: string): string {
@@ -327,38 +354,51 @@ function syntheticSegments(labels: readonly string[]): string[] {
  * repository are rows of the tree like a folder, so one selection and one keyboard run through all
  * of it. A row's name is its path segment, which is why a group's segment is its label.
  */
-export function buildGitTree(sources: readonly GitTreeSource[], labelOf: (group: GitGroup) => string): GitTreeLayout {
+export function buildGitTree(sources: readonly GitTreeSource[], groups: readonly GitTreeGroup[]): GitTreeLayout {
     const named = sources.length > 1;
     const paths: string[] = [];
     const nodes = new Map<string, GitTreeNode>();
     const files = new Map<string, string>();
     const ranks = new Map<string, number>();
-    const repoSegments = syntheticSegments(sources.map((source) => source.label));
+    // Named together, since a chat may be called what a repository is and both rank by their segment.
+    const segments = syntheticSegments([...sources.map((source) => source.label), ...groups.map((group) => group.label)]);
+    const repoSegments = segments.slice(0, sources.length);
+    const groupSegments = segments.slice(sources.length);
     repoSegments.forEach((segment, index) => ranks.set(segment, index));
-    const groupSegments = syntheticSegments(GIT_GROUPS.map(labelOf));
-    GIT_GROUPS.forEach((group, rank) => {
+    const placed = new Set<GitItem>();
+    const itemsBySource = sources.map((source) => source.entries.map((entry): GitItem => ({ cwd: source.path, entry })));
+    groups.forEach(({ id, group, chatId, holds }, rank) => {
         const sections = sources
-            .map((source, index) => ({ source, segment: repoSegments[index]!, entries: source.entries.filter((entry) => entry.group === group) }))
-            .filter((section) => section.entries.length > 0);
+            .map((source, index) => {
+                // A file deleted in the index and new on disk is two entries of one path, and one group has one row for a path.
+                const byPath = new Map<string, GitItem>();
+                for (const item of itemsBySource[index]!) {
+                    if (!placed.has(item) && !byPath.has(item.entry.path) && holds(item)) {
+                        byPath.set(item.entry.path, item);
+                    }
+                }
+
+                return { source, segment: repoSegments[index]!, byPath, items: [...byPath.values()] };
+            })
+            .filter((section) => section.items.length > 0);
         if (sections.length === 0) {
             return;
         }
         const groupPath = groupSegments[rank]!;
         ranks.set(groupPath, rank);
         const groupItems: GitItem[] = [];
-        nodes.set(groupPath, { kind: 'group', group, parent: null, key: groupKey(group), items: groupItems });
-        for (const { source, segment, entries } of sections) {
+        nodes.set(groupPath, { kind: 'group', group, parent: null, key: groupKey(id), ...(chatId === undefined ? {} : { chatId }), items: groupItems });
+        for (const { source, segment, byPath, items } of sections) {
             const cwd = source.path;
-            const items = entries.map((entry) => ({ cwd, entry }));
-            const byPath = new Map(items.map((item) => [item.entry.path, item]));
             groupItems.push(...items);
+            items.forEach((item) => placed.add(item));
             let base = groupPath;
             if (named) {
                 base = `${groupPath}/${segment}`;
-                nodes.set(base, { kind: 'repo', group, parent: groupPath, cwd, label: source.label, key: repoKey(cwd, group), items });
+                nodes.set(base, { kind: 'repo', group, parent: groupPath, cwd, label: source.label, key: repoKey(cwd, id), items });
             }
-            const scope = gitTreeScope(cwd, group);
-            for (const flat of flattenPaths(entries.map((entry) => entry.path))) {
+            const scope = gitTreeScope(cwd, id);
+            for (const flat of flattenPaths(items.map((item) => item.entry.path))) {
                 const treePath = `${base}/${flat.tree}`;
                 const parent = flat.parent === null ? base : `${base}/${flat.parent}`;
                 if (flat.kind === 'folder') {
@@ -367,7 +407,8 @@ export function buildGitTree(sources: readonly GitTreeSource[], labelOf: (group:
                     continue;
                 }
                 paths.push(treePath);
-                nodes.set(FileTree.dirPathOf(treePath), { kind: 'file', group, parent, cwd, path: flat.path, item: byPath.get(flat.path)! });
+                const item = byPath.get(flat.path)!;
+                nodes.set(FileTree.dirPathOf(treePath), { kind: 'file', group: item.entry.group, parent, cwd, path: flat.path, item });
                 if (!files.has(fileId(cwd, flat.path))) {
                     files.set(fileId(cwd, flat.path), treePath);
                 }
@@ -375,20 +416,21 @@ export function buildGitTree(sources: readonly GitTreeSource[], labelOf: (group:
         }
     });
     /* A repository without changes stands among the others under Changes, or under the last group there is. */
-    const changes = groupSegments[GIT_GROUPS.indexOf('changes')]!;
-    const host = nodes.has(changes) ? changes : groupSegments.filter((segment) => nodes.has(segment)).at(-1);
-    if (named && host !== undefined) {
-        const hostNode = nodes.get(host)!;
+    const changes = groups.findIndex((group) => group.id === 'changes');
+    const hostIndex = changes >= 0 && nodes.has(groupSegments[changes]!) ? changes : groupSegments.findLastIndex((segment) => nodes.has(segment));
+    if (named && hostIndex >= 0) {
+        const host = groupSegments[hostIndex]!;
+        const { id, group } = groups[hostIndex]!;
         sources.forEach((source, index) => {
             if (source.clean === true) {
                 const base = `${host}/${repoSegments[index]!}`;
                 nodes.set(base, {
                     kind: 'repo',
-                    group: hostNode.group,
+                    group,
                     parent: host,
                     cwd: source.path,
                     label: source.label,
-                    key: repoKey(source.path, hostNode.group),
+                    key: repoKey(source.path, id),
                     items: []
                 });
                 paths.push(`${base}/`);
@@ -454,15 +496,8 @@ export function toggleItems(items: readonly GitItem[]): { staged: boolean; work:
 }
 
 /* The collapse key of every folder the list draws, over every group at once: what "collapse all" writes and "expand all" clears. */
-export function allCollapseKeys(files: readonly GitFile[], checkout: string): string[] {
-    const entries = entriesOf(files);
-    const keys: string[] = [];
-    for (const group of GIT_GROUPS) {
-        const paths = entries.filter((entry) => entry.group === group).map((entry) => entry.path);
-        const scope = gitTreeScope(checkout, group);
-        keys.push(...flattenPaths(paths).flatMap((node) => (node.kind === 'folder' ? [collapseKey(scope, node.path)] : [])));
-    }
-    return keys;
+export function allCollapseKeys(sources: readonly GitTreeSource[], groups: readonly GitTreeGroup[]): string[] {
+    return [...buildGitTree(sources, groups).nodes.values()].flatMap((node) => (node.kind === 'folder' ? [node.key] : []));
 }
 
 /*

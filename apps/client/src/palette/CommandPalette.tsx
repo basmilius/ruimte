@@ -8,9 +8,13 @@ import { usePaletteChats } from '@/palette/use-palette-chats';
 import { usePaletteCommands } from '@/palette/use-palette-commands';
 import { usePaletteFiles } from '@/palette/use-palette-files';
 import { usePaletteGrep } from '@/palette/use-palette-grep';
+import { usePaletteProjectSearch } from '@/palette/use-palette-project-search';
 import { useEndpoints } from '@/state/endpoints';
+import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
+import { machineAnswers } from '@/transport/features';
+import { useEndpointConnection } from '@/transport/status';
 
 /*
  * Cmd+K: jump to a node, run an action, or type a path to open a folder as a project. The body follows
@@ -63,13 +67,18 @@ function PaletteBody({ browseSeen, onClosed }: { browseSeen: number; onClosed():
     const close = (): void => setOpen(false);
     const context: PaletteContext = { open, query, setQuery, close };
 
-    const browse = usePaletteBrowse(context, grepping || chatting);
+    const browse = usePaletteBrowse(context, grepping || chatting || picking);
     const browsing = browse.browsing;
     const files = usePaletteFiles(context, { skip: grepping || browsing, picking });
     const grep = usePaletteGrep(context, { enabled: grepping, folder: files.folder, openFile: files.openFile });
-    const chats = usePaletteChats(context, chatting);
+    // A machine that is away names no requests, and only one that is there can say it is too old to search the whole project.
+    const connection = useEndpointConnection(useProject((s) => s.currentEndpointId) ?? activeId);
+    const connected = connection.status === 'open';
+    const projectWide = chatting && (!connected || machineAnswers(connection, 'project.search'));
+    const chats = usePaletteChats(context, chatting && !projectWide);
+    const project = usePaletteProjectSearch(context, projectWide, connected);
     const commands = usePaletteCommands(context, files.files, !grepping && !chatting && !browsing && !picking);
-    const view: PaletteModeView = grepping ? grep : chatting ? chats : browsing ? browse.view : picking ? files.view : commands;
+    const view: PaletteModeView = grepping ? grep : projectWide ? project : chatting ? chats : browsing ? browse.view : picking ? files.view : commands;
     const virtualized = view.virtualized === true;
 
     const signal = { open, mode, browseAt };
@@ -90,7 +99,15 @@ function PaletteBody({ browseSeen, onClosed }: { browseSeen: number; onClosed():
         }
     }
 
-    const label = grepping ? t('palette.searchFiles') : chatting ? t('palette.searchChats') : picking ? t('palette.pickFile') : t('palette.inputLabel');
+    const label = grepping
+        ? t('palette.searchFiles')
+        : projectWide
+          ? t('palette.project.label')
+          : chatting
+            ? t('palette.searchChats')
+            : picking
+              ? t('palette.pickFile')
+              : t('palette.inputLabel');
     const palettePlaceholder = activePlatform === 'win32' ? t('palette.placeholderWindows') : t('palette.placeholder');
     const placeholder = grepping || chatting || picking ? label : browsing ? browse.placeholder : palettePlaceholder;
 
@@ -136,6 +153,12 @@ function PaletteBody({ browseSeen, onClosed }: { browseSeen: number; onClosed():
                     escapeHint={!browsing}
                     onKeyDown={keyDown}
                 />
+                {view.filters !== undefined && (
+                    // A click on a filter leaves the field its keys, so a person types on; Tab still reaches the filters.
+                    <div className="border-b border-border px-3 py-2" onMouseDown={(event) => event.preventDefault()}>
+                        {view.filters}
+                    </div>
+                )}
                 <Palette.Empty>{view.empty}</Palette.Empty>
                 {virtualized ? (
                     <Palette.VirtualList<PaletteRow, PaletteGroup<PaletteRow>> groupLabel={(group) => group.label}>

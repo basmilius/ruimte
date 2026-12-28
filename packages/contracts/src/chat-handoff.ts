@@ -25,6 +25,6 @@ export const ChatHandoffResultSchema = z.object({
 export type ChatHandoffResult = z.infer<typeof ChatHandoffResultSchema>;
 
 export const CHAT_HANDOFF_REQUEST_SCHEMAS = {
-    // Errors: `move-refused`, `files-conflict` and `move-failed`; each leaves the chat where it was.
+    // Errors: `chat-not-found` and `turn-not-found`.
     'chat.handoff': { payload: ChatHandoffPayloadSchema, result: ChatHandoffResultSchema }
 } as const;

@@ -1,44 +1,20 @@
 import { ContextMenu, DisabledReason, Icon } from '@adecore/ui';
 import type { RemoteLink } from '@ruimte/contracts';
 import { Monitor, MonitorUp } from 'lucide-react';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Point } from '@/canvas-model/math';
 import { addToMachineDialog, remoteNodeDialog } from '@/machine-ui/dialogs';
 import { useLinkLost } from '@/machine-ui/use-machine-lost';
-import { iconOfEntry } from '@/machines/machine-icon';
+import { useMachineIcon } from '@/machines/machine-icon';
 import { nameOf, type MachineEntry } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { useOtherMachines } from '@/machines/use-other-machines';
+import { useLinkedMachines } from '@/output/linked-machines';
 import { useCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
-import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { useServers } from '@/state/server';
 import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
-import { useWorkspace } from '@/workspace/connections';
-
-/* The checkouts this project is linked to on the machines, so a row can say which one it would work in. */
-function useLinks(): RemoteLink[] {
-    const workspace = useWorkspace();
-    const projectId = useProject((s) => s.current?.projectId ?? null);
-    const [links, setLinks] = useState<RemoteLink[]>([]);
-    useEffect(() => {
-        if (workspace === null || projectId === null || !machineAnswers(workspace.connection.transport.connection, 'remote.list')) {
-            return;
-        }
-        let current = true;
-        workspace.connection.transport.request('remote.list', { projectId }).then(
-            (answer) => current && setLinks(answer.links),
-            () => undefined
-        );
-        return () => {
-            current = false;
-        };
-    }, [workspace, projectId]);
-    return links;
-}
 
 /*
  * "On another machine": one row per machine of the account, in a submenu below the node kinds, so the
@@ -51,7 +27,7 @@ export function RemoteMachineItems({ at }: { at: () => Point }) {
     const viewId = useCanvas((s) => s.viewId);
     const shared = useDocument((s) => viewId !== null && s.shared.includes(viewId));
     const machines = useOtherMachines();
-    const links = useLinks();
+    const links = useLinkedMachines();
     if (machines.length === 0 || viewId === null) {
         return null;
     }
@@ -86,7 +62,7 @@ function MachineRow({ entry, shared, link, onPick }: { entry: MachineEntry; shar
     const endpointId = entry.endpoint?.id ?? entry.id;
     const connection = useEndpointConnection(endpointId);
     const lost = useLinkLost(endpointId);
-    const answered = useServers((s) => s.byEndpoint[endpointId]?.icon ?? null);
+    const icon = useMachineIcon(entry);
     const remoteName = useProjectList((s) =>
         link === null ? null : (s.projects.find((row) => row.endpointId === endpointId && row.summary.projectId === link.remoteProjectId)?.summary.name ?? null)
     );
@@ -97,7 +73,7 @@ function MachineRow({ entry, shared, link, onPick }: { entry: MachineEntry; shar
     return (
         <DisabledReason reason={reason}>
             <ContextMenu.Item disabled={shared || tooOld} onClick={onPick}>
-                <MachineGlyph icon={iconOfEntry(entry, answered)} size={14} />
+                <MachineGlyph icon={icon} size={14} />
                 <span className="flex min-w-0 flex-col">
                     <span className="truncate">{name}</span>
                     {second !== null && <span className="truncate text-xs text-text-muted">{second}</span>}

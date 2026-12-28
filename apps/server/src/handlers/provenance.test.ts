@@ -10,6 +10,9 @@ import { ProvenanceService } from '../provenance/provenance-service.ts';
 import { provenanceArea } from './provenance.ts';
 import { askOnce } from './test-helpers.ts';
 
+/* The register behind `provenance.commits` has integration tests of its own, over real repositories. */
+const NO_ORIGINS = { subscribe: () => () => undefined, read: async () => [] };
+
 let root: string;
 let home: string;
 let project: string;
@@ -53,6 +56,7 @@ beforeEach(async () => {
         home,
         locate: () => ({ projectId: 'p1', folder: project }),
         folderOf: (projectId) => (projectId === 'p1' ? project : null),
+        projectIds: () => ['p1'],
         holders: () => [],
         // The project is in no repository, which the service's own integration tests ask git about.
         repositoryOf: async () => null,
@@ -66,7 +70,7 @@ beforeEach(async () => {
         })
     });
     dispatcher = new Dispatcher();
-    provenanceArea({ provenance: service, machineHome: new MachineHome(home) }).handlers?.(dispatcher);
+    provenanceArea({ provenance: service, origins: NO_ORIGINS, machineHome: new MachineHome(home) }).handlers?.(dispatcher);
 });
 
 afterEach(async () => {
@@ -104,16 +108,44 @@ describe('provenance.read', () => {
             home,
             locate: () => null,
             folderOf: () => root,
+            projectIds: () => ['p1'],
             holders: () => [],
             chat: () => null,
             repositoryOf: async () => null
         });
         dispatcher = new Dispatcher();
-        provenanceArea({ provenance: service, machineHome: new MachineHome(home) }).handlers?.(dispatcher);
+        provenanceArea({ provenance: service, origins: NO_ORIGINS, machineHome: new MachineHome(home) }).handlers?.(dispatcher);
         await writeFile(join(home, 'local.key'), 'secret');
         expect(await request('provenance.read', { projectId: 'p1', path: join(home, 'local.key') })).toMatchObject({
             ok: false,
             error: { code: 'machine-state' }
+        });
+    });
+});
+
+describe('provenance.files', () => {
+    test('names the chat of each file it still has lines in and leaves out the rest', async () => {
+        const written = join(project, 'score.ts');
+        const untouched = join(project, 'readme.md');
+        await writeFile(untouched, 'by hand\n');
+        await recordWrite(written, 'one\ntwo\n');
+
+        expect(await request('provenance.files', { projectId: 'p1', paths: [written, untouched, join(project, 'gone.ts')] })).toMatchObject({
+            ok: true,
+            result: {
+                files: [{ path: written, chats: [{ chatId: 'chat-a', turnId: 'turn-1', turn: 4, provider: 'claude', changes: 1, pending: 1, via: 'tool' }] }]
+            }
+        });
+
+        // A person who replaced every line leaves the chat nothing in the file.
+        await writeFile(written, 'by hand\n');
+        expect(await request('provenance.files', { projectId: 'p1', paths: [written] })).toMatchObject({ ok: true, result: { files: [] } });
+    });
+
+    test('refuses the whole question over one path outside the project', async () => {
+        expect(await request('provenance.files', { projectId: 'p1', paths: [join(project, 'score.ts'), join(root, 'outside.ts')] })).toMatchObject({
+            ok: false,
+            error: { code: 'forbidden' }
         });
     });
 });

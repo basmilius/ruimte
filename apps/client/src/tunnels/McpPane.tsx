@@ -29,6 +29,7 @@ function McpOf({ endpoint }: { endpoint: Endpoint }) {
     const { t } = useTranslation('settings');
     const { tunnels, manages, waiting, loading } = useMachineTunnels(endpoint, t('mcp.elsewhere'));
     const { state } = tunnels;
+    const failure = tunnels.failure ?? tunnels.credentialsFailure;
 
     return (
         <>
@@ -37,7 +38,7 @@ function McpOf({ endpoint }: { endpoint: Endpoint }) {
                     <SettingsRow label={waiting} leading={loading ? <Spinner size={12} /> : undefined} />
                 </SettingsSection>
             )}
-            {tunnels.failure !== null && <FormError>{tunnels.failure}</FormError>}
+            {failure !== null && <FormError>{failure}</FormError>}
             {state !== null && manages && (
                 <>
                     <CredentialsSection

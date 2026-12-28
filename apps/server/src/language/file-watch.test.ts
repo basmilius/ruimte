@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { ProjectFileWatcher, type FileChange } from './file-watch.ts';
 
@@ -27,6 +27,43 @@ test('a later deletion cannot reach the language server before a slow creation',
     watcher.close();
 
     expect(changes.map((change) => change.type)).toEqual([1, 3]);
+});
+
+test('a watch that failed is opened again at once, and one that keeps failing waits for the next document', async () => {
+    const seams = new FakeWatch();
+    const failures: Array<(error: Error) => void> = [];
+    const changes: FileChange[] = [];
+    const watcher = new ProjectFileWatcher({
+        folder,
+        seams: {
+            schedule: seams.schedule,
+            watch: (path, options, listener) => {
+                const opened = seams.watch(path, options, listener);
+
+                return { on: (_event, fail) => failures.push(fail), close: () => opened.close() };
+            }
+        },
+        platform: 'darwin',
+        wants: () => true,
+        stat: async () => 'file',
+        onChanges: (batch) => changes.push(...batch)
+    });
+
+    failures[0]!(new Error('lost'));
+    seams.on(folder).emit('index.ts');
+    await seams.settle();
+
+    expect(changes.map((change) => change.path)).toEqual([join(folder, 'index.ts')]);
+
+    failures[1]!(new Error('lost again'));
+
+    expect(seams.openOn(folder)).toHaveLength(0);
+
+    watcher.addDirectory(join(folder, 'src'));
+
+    expect(seams.openOn(folder)).toHaveLength(1);
+
+    watcher.close();
 });
 
 test('closing a project during a checkout skips the remaining file reads', async () => {

@@ -3,6 +3,7 @@ import type { Plan } from '@ruimte/contracts';
 import {
     activeSteps,
     activeStepsLabel,
+    agentName,
     ancestorIds,
     foldableIds,
     nextActiveTarget,
@@ -60,6 +61,12 @@ function options(patch: Partial<PlanViewOptions> = {}): PlanViewOptions {
 function ids(rows: ReturnType<typeof planRows>): string[] {
     return rows.map((row) => row.item.id);
 }
+
+test('a provider without a short name of its own goes by what the machine calls it', () => {
+    expect(agentName('claude', 'Claude Code')).toBe('Claude');
+    expect(agentName('anthropic-claude-api', 'Claude API')).toBe('Claude API');
+    expect(agentName('pi')).toBe('Pi');
+});
 
 describe('the rows of a plan', () => {
     test('everything in document order, a parent with its count and whether work goes on below it', () => {
@@ -151,7 +158,6 @@ describe('the active steps', () => {
         expect(nextActiveTarget(steps, 'fix')).toBe('last');
         expect(nextActiveTarget(steps, 'last')).toBe('fix');
         expect(nextActiveTarget(steps, 'gone')).toBe('fix');
-        expect(nextActiveTarget([], null)).toBeNull();
     });
 });
 

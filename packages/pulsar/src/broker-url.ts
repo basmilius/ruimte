@@ -4,11 +4,14 @@ import { z } from 'zod';
    so the broker can move to another host through DNS alone. */
 export const DEFAULT_BROKER_URL = 'wss://broker.ruimte.app';
 
-/* Ruimte's own coturn answers STUN without credentials, so a machine behind NAT learns the address a
-   direct connection can reach it on without asking a third party, with or without a broker. */
-export const DEFAULT_STUN_SERVER = 'stun:turn.ruimte.app:3478';
+/* A machine behind NAT learns the address a direct connection can reach it on from here, with or without
+   a broker. Cloudflare's is free and answers over IPv6 too, so Ruimte hosts none. */
+export const DEFAULT_STUN_SERVER = 'stun:stun.cloudflare.com:3478';
 
-const BROKER_URL_MAX = 512;
+/* The default up to 0.34.0-beta.5, which a client stored along with its other settings. */
+export const FORMER_STUN_SERVER = 'stun:turn.ruimte.app:3478';
+
+export const BROKER_URL_MAX = 512;
 
 function isPrivateIpv4(host: string): boolean {
     const parts = host.split('.').map(Number);

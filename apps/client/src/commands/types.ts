@@ -23,6 +23,7 @@ export type MenuContainer =
     | 'chat-move'
     | 'go'
     | 'run'
+    | 'launches-before-start'
     | 'launches-after-settle'
     | 'window'
     | 'help'

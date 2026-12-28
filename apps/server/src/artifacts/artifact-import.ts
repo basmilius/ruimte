@@ -40,7 +40,7 @@ function importFailure(e: unknown): ArtifactError {
     }
     switch (e instanceof CodedError ? e.code : null) {
         case 'bad-reply':
-            return new ArtifactError('bad-reply', 'The other machine answered with something that is no part of this artifact');
+            return new ArtifactError('bad-reply', 'The other machine gave an unexpected answer. Try again');
         case 'not-found':
             return new ArtifactError('not-found', 'That version is no longer on the other machine');
         case 'peer-not-linked':
@@ -94,12 +94,8 @@ export class ArtifactImporter {
             }
             const bytes = version.files.reduce((sum, file) => sum + file.size, 0);
             const stage = async (stagingId: string): Promise<void> => {
-                try {
-                    for (const [index, file] of version.files.entries()) {
-                        await this.fetchFile(link, { projectId: remoteProjectId, artifactId: payload.artifactId, version, index, file }, stagingId);
-                    }
-                } catch (e) {
-                    throw importFailure(e);
+                for (const [index, file] of version.files.entries()) {
+                    await this.fetchFile(link, { projectId: remoteProjectId, artifactId: payload.artifactId, version, index, file }, stagingId);
                 }
             };
             const committed = await deps.store.saveNew(bytes, stage, {
@@ -134,23 +130,27 @@ export class ArtifactImporter {
         // An empty file is a file too, and the store counts the ones staged.
         await store.stageAppend(stagingId, place.index, new Uint8Array());
         for (let offset = 0; offset < file.size;) {
-            const piece = await link.readPiece('peer.artifactRead', {
-                projectId: place.projectId,
-                artifactId: place.artifactId,
-                versionId: place.version.versionId,
-                file: place.index,
-                offset,
-                length: Math.min(PEER_ARTIFACT_PIECE_BYTES, file.size - offset)
-            });
+            const piece = await link
+                .readPiece('peer.artifactRead', {
+                    projectId: place.projectId,
+                    artifactId: place.artifactId,
+                    versionId: place.version.versionId,
+                    file: place.index,
+                    offset,
+                    length: Math.min(PEER_ARTIFACT_PIECE_BYTES, file.size - offset)
+                })
+                .catch((e: unknown) => {
+                    throw importFailure(e);
+                });
             if (piece.size !== file.size || piece.offset !== offset || piece.bytes.byteLength === 0 || offset + piece.bytes.byteLength > file.size) {
-                throw new ArtifactError('hash-mismatch', 'The other machine sent a file that differs from the one it named');
+                throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
             }
             hasher.update(piece.bytes);
             await store.stageAppend(stagingId, place.index, piece.bytes);
             offset += piece.bytes.byteLength;
         }
         if (hasher.digest('hex') !== file.sha256) {
-            throw new ArtifactError('hash-mismatch', 'The other machine sent a file that differs from the one it named');
+            throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
         }
     }
 }

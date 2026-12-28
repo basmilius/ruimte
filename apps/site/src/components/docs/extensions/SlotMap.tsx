@@ -2,13 +2,13 @@
 
 import { Icon } from '@adecore/ui';
 import { FileText, Hash, Sparkles, StickyNote, Terminal } from 'lucide-react';
-import { TerminalBody } from '../../app/bodies.tsx';
+import { NoteText, TerminalBody } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
 import { AppWindow, Dock, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
 import { Button, IconButton } from '../../app/primitives.tsx';
 import { usePlayback, useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
-import { CanvasMenu, NoteText, SelectionBar, SlotSpot } from './parts.tsx';
+import { CanvasMenu, SelectionBar, SlotSpot } from './parts.tsx';
 
 const SLOTS = ['viewToolbar', 'nodeHeader', 'selectionBar', 'canvasMenu', 'sidebarFooter'] as const;
 const STEPS = SLOTS.map(() => 1800);

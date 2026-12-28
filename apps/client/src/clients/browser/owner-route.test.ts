@@ -7,82 +7,16 @@ import { useDocument } from '@/state/document';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { readNodeHost } from '@/surface/nodes/node-host';
+import { installWebviewDocument, keepGlobals, setGlobal, type FakeWebview } from '../../../testing/fake-webview';
 import { openLinkBeside } from '../../browser/open-beside';
 import { browserRouteAvailable } from './owner-route';
-import { browserRegistry, useBrowser } from './registry';
 import '../../../testing/client-actions';
+import { browserRegistry, useBrowser } from './registry';
 
-const originalGlobals = new Map(['window', 'document', 'requestAnimationFrame'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+const restoreGlobals = keepGlobals(['window', 'document', 'requestAnimationFrame']);
 const originalEndpoints = useEndpoints.getState();
 const elements: FakeWebview[] = [];
 const keys = new Set<string>();
-
-class FakeWebview {
-    style = { opacity: '' };
-    attributes = new Map<string, string>();
-    loads: string[] = [];
-    removed = false;
-    history = 0;
-    listeners = new Map<string, ((event: unknown) => void)[]>();
-
-    getWebContentsId(): number {
-        return 100 + elements.indexOf(this);
-    }
-
-    getURL(): string {
-        return this.loads.at(-1) ?? 'about:blank';
-    }
-
-    getTitle(): string {
-        return '';
-    }
-
-    canGoBack(): boolean {
-        return false;
-    }
-
-    canGoForward(): boolean {
-        return false;
-    }
-
-    setAttribute(name: string, value: string): void {
-        this.attributes.set(name, value);
-    }
-
-    addEventListener(name: string, listener: (event: unknown) => void): void {
-        this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
-    }
-
-    emit(name: string, event: unknown = { type: name }): void {
-        for (const listener of this.listeners.get(name) ?? []) {
-            listener(event);
-        }
-    }
-
-    async attach(): Promise<void> {
-        this.emit('dom-ready');
-        await Promise.resolve();
-        await Promise.resolve();
-    }
-    remove(): void {
-        this.removed = true;
-    }
-    async loadURL(url: string): Promise<void> {
-        this.loads.push(url);
-    }
-    goBack(): void {
-        this.history++;
-    }
-    goForward(): void {
-        this.history++;
-    }
-    reload(): void {
-        this.history++;
-    }
-    reloadIgnoringCache(): void {
-        this.history++;
-    }
-}
 
 function machine(daemonId: string | null, activeId = 'local'): void {
     useEndpoints.setState({
@@ -98,21 +32,8 @@ function key(endpointId: string, id = 'browser'): string {
 }
 
 beforeEach(() => {
-    Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        value: { ruimteDesktop: { bindBrowserRoute: async () => true, onBrowserRouteBlocked: () => () => {} } }
-    });
-    Object.defineProperty(globalThis, 'document', {
-        configurable: true,
-        value: {
-            createElement: (tag: string) => {
-                expect(tag).toBe('webview');
-                const element = new FakeWebview();
-                elements.push(element);
-                return element;
-            }
-        }
-    });
+    setGlobal('window', { ruimteDesktop: { bindBrowserRoute: async () => true, onBrowserRouteBlocked: () => () => {} } });
+    installWebviewDocument(elements);
     machine('owner');
 });
 
@@ -127,22 +48,28 @@ afterEach(() => {
     defaultCanvases.release('canvas');
     defaultCanvases.focus(null);
     useEndpoints.setState(originalEndpoints);
-    for (const [name, descriptor] of originalGlobals) {
-        if (descriptor) {
-            Object.defineProperty(globalThis, name, descriptor);
-        } else {
-            Reflect.deleteProperty(globalThis, name);
-        }
-    }
+    restoreGlobals();
 });
 
 function captureFrames(): Array<() => void> {
     const frames: Array<() => void> = [];
-    Object.defineProperty(globalThis, 'requestAnimationFrame', {
-        configurable: true,
-        value: (frame: () => void) => frames.push(frame)
-    });
+    setGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame));
     return frames;
+}
+
+/* A shell that answers a binding only when the test calls what this returns. */
+function holdBinding(): (accepted: boolean) => void {
+    let accept!: (accepted: boolean) => void;
+    setGlobal('window', {
+        ruimteDesktop: {
+            bindBrowserRoute: () =>
+                new Promise<boolean>((resolve) => {
+                    accept = resolve;
+                }),
+            onBrowserRouteBlocked: () => () => {}
+        }
+    });
+    return (accepted) => accept(accepted);
 }
 
 async function drawGuest(frames: Array<() => void>): Promise<void> {
@@ -151,6 +78,42 @@ async function drawGuest(frames: Array<() => void>): Promise<void> {
         await Promise.resolve();
     }
 }
+
+test('a page whose process crashed says so until it loads again', async () => {
+    const id = key('local');
+    browserRegistry.ensure(id, 'https://example.org/');
+    const element = elements[0]!;
+    await element.attach();
+
+    element.emit('render-process-gone', { details: { reason: 'crashed', exitCode: 5 } });
+    expect(useBrowser.getState().byKey[id]).toMatchObject({
+        url: 'https://example.org/',
+        loading: false,
+        error: { url: 'https://example.org/', code: 5, description: 'The page crashed', crashed: true }
+    });
+
+    browserRegistry.reload(id, true);
+    expect(element.history).toBe(1);
+    expect(useBrowser.getState().byKey[id]?.error).toBeNull();
+});
+
+test('the shell hears that the person drives a page before the page moves, and nothing when an agent does', async () => {
+    const seen: string[] = [];
+    Object.assign((globalThis.window as unknown as { ruimteDesktop: object }).ruimteDesktop, { browserDriven: (id: number) => seen.push(`driven ${id}`) });
+    const id = key('local');
+    browserRegistry.ensure(id, 'https://example.org/');
+    const element = elements[0]!;
+    await element.attach();
+    element.reload = () => void seen.push('reload');
+
+    browserRegistry.reload(id, false);
+    expect(seen).toEqual(['reload']);
+
+    const view = { kind: 'browser' as const, id: 'browser', name: 'Page', url: 'https://example.org/' };
+    useDocument.getState().load({ version: 3, rev: 1, name: 'Pages', color: '#000', views: [view] }, null);
+    await createClientActionRegistry(useDocument).execute('browser.reload', { nodeId: 'browser', hard: false }, PERSON_ACTION_CALL);
+    expect(seen).toEqual(['reload', 'driven 100', 'reload']);
+});
 
 test('a browser with no paint report waits for its first loaded frame', async () => {
     const frames = captureFrames();
@@ -323,32 +286,20 @@ test('legacy remote localhost is blocked on reopen and navigation, and unproven 
     expect(elements[0]!.loads).toEqual([]);
     machine(null);
     expect(browserRegistry.ensure(key('local'), 'http://127.0.0.1:5173/', 'owner')).toBeNull();
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+    setGlobal('window', {});
     expect(browserRouteAvailable('owner', 'http://127.0.0.1:5173/', 'owner')).toBe(false);
     expect(browserRegistry.ensure(key('owner'), 'http://127.0.0.1:5173/', 'owner')).toBeNull();
 });
 
 test('a legacy host cannot open remote public guests or owned guests without a navigation guard', () => {
-    Object.defineProperty(globalThis, 'window', { configurable: true, value: { ruimteDesktop: {} } });
+    setGlobal('window', { ruimteDesktop: {} });
     expect(browserRegistry.ensure(key('remote'), 'https://example.org')).toBeNull();
     expect(browserRegistry.ensure(key('local'), 'http://127.0.0.1:5173/', 'owner')).toBeNull();
     expect(browserRegistry.ensure(key('local', 'ordinary'), 'http://127.0.0.1:5173/')).not.toBeNull();
 });
 
 test('a delayed host binding cannot load a destroyed or replaced guest', async () => {
-    let accept!: (value: boolean) => void;
-    Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        value: {
-            ruimteDesktop: {
-                bindBrowserRoute: () =>
-                    new Promise<boolean>((resolve) => {
-                        accept = resolve;
-                    }),
-                onBrowserRouteBlocked: () => () => {}
-            }
-        }
-    });
+    const accept = holdBinding();
     const id = key('remote');
     browserRegistry.ensure(id, 'https://example.org');
     const first = elements[0]!;
@@ -366,16 +317,13 @@ test('a delayed host binding cannot load a destroyed or replaced guest', async (
 
 test('navigation waits for the captured route and only loads the latest pending destination', async () => {
     const bindings: unknown[] = [];
-    Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        value: {
-            ruimteDesktop: {
-                bindBrowserRoute: async (binding: unknown) => {
-                    bindings.push(binding);
-                    return true;
-                },
-                onBrowserRouteBlocked: () => () => {}
-            }
+    setGlobal('window', {
+        ruimteDesktop: {
+            bindBrowserRoute: async (binding: unknown) => {
+                bindings.push(binding);
+                return true;
+            },
+            onBrowserRouteBlocked: () => () => {}
         }
     });
     const id = key('remote');
@@ -390,19 +338,7 @@ test('navigation waits for the captured route and only loads the latest pending 
 
 test('an expired binding fails closed and a late acceptance cannot load the guest', async () => {
     jest.useFakeTimers();
-    let accept!: (value: boolean) => void;
-    Object.defineProperty(globalThis, 'window', {
-        configurable: true,
-        value: {
-            ruimteDesktop: {
-                bindBrowserRoute: () =>
-                    new Promise<boolean>((resolve) => {
-                        accept = resolve;
-                    }),
-                onBrowserRouteBlocked: () => () => {}
-            }
-        }
-    });
+    const accept = holdBinding();
     const id = key('remote');
     browserRegistry.ensure(id, 'https://example.org');
     const element = elements[0]!;

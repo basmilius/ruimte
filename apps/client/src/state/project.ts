@@ -1,9 +1,8 @@
 import type { ProjectDocument, ProjectIconChoice, ProjectSummary } from '@ruimte/contracts';
 import { createStore, type StoreApi } from 'zustand';
 import { savedFileSetters } from '@/state/editors';
+import { endpointKey } from '@/state/keys';
 import { storeHook } from '@/state/workspace-stores';
-
-export type { ProjectRow } from '@/state/project-list';
 
 export interface ProjectState {
     /* Null only while the window shows the start screen. The store outlives every workspace, so the watchers holding it never have to be told about a new one. */
@@ -66,6 +65,19 @@ export function createProjectStore(): StoreApi<ProjectState> {
 export const defaultProjectStore = createProjectStore();
 
 export const useProject = storeHook(defaultProjectStore);
+
+function projectKeyOf({ current, currentEndpointId }: Pick<ProjectState, 'current' | 'currentEndpointId'>): string | null {
+    return current === null || currentEndpointId === null ? null : endpointKey(currentEndpointId, current.projectId);
+}
+
+/* The project on screen as `endpointKey(endpointId, projectId)`; null on the start screen. */
+export function currentProjectKey(): string | null {
+    return projectKeyOf(useProject.getState());
+}
+
+export function useCurrentProjectKey(): string | null {
+    return useProject(projectKeyOf);
+}
 
 /* The machine's Chats project, whose folder is the daemon's and is never shown. */
 export function isScratchProject(current: ProjectSummary | null): boolean {

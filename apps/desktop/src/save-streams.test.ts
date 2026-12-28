@@ -1,9 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createSaveDialog, SAVE_STREAM_PIECE_MAX, SaveStreams } from './save-streams';
+import {
+    captureFileTarget,
+    createSaveDialog,
+    numberedName,
+    placeExclusive,
+    SAVE_STREAM_PIECE_MAX,
+    saveDialogFilters,
+    SaveStreams,
+    WrittenFiles
+} from './save-streams';
 
 const WINDOW = 1;
 const OTHER_WINDOW = 2;
@@ -176,5 +185,271 @@ describe('a save in pieces', () => {
         await expect(streams.write(WINDOW, id, new Uint8Array(SAVE_STREAM_PIECE_MAX + 1))).rejects.toThrow('at most');
         expect(await readdir(folder)).toEqual([]);
         expect(() => streams.write(WINDOW, id, bytes('more'))).toThrow('No such save');
+    });
+});
+
+describe('a recording or a screenshot saved into Downloads', () => {
+    test('takes only a bare, visible mp4 or png name of the matching type', () => {
+        expect(captureFileTarget(folder, 'Ruimte 2026-12-17 at 14.02.11.mp4', 'video/mp4')).toBe(join(folder, 'Ruimte 2026-12-17 at 14.02.11.mp4'));
+        expect(captureFileTarget(folder, 'Canvas.png', 'image/png')).toBe(join(folder, 'Canvas.png'));
+    });
+
+    test('refuses a path, a hidden or odd name, another type or a mismatched one', () => {
+        for (const [name, mime] of [
+            ['../escape.mp4', 'video/mp4'],
+            ['/tmp/clip.mp4', 'video/mp4'],
+            ['sub/clip.mp4', 'video/mp4'],
+            ['sub\\clip.mp4', 'video/mp4'],
+            ['.hidden.mp4', 'video/mp4'],
+            ['.mp4', 'video/mp4'],
+            [' clip.mp4', 'video/mp4'],
+            ['clip.mp4 ', 'video/mp4'],
+            ['clip\u0000.mp4', 'video/mp4'],
+            ['clip\n.mp4', 'video/mp4'],
+            ['clip:1.mp4', 'video/mp4'],
+            ['clip.webm', 'video/webm'],
+            ['clip.MP4', 'video/mp4'],
+            ['clip.app', 'video/mp4'],
+            ['clip', 'video/mp4'],
+            ['clip.mp4', 'image/png'],
+            ['clip.png', 'video/mp4'],
+            ['', 'video/mp4'],
+            [`${'x'.repeat(300)}.mp4`, 'video/mp4']
+        ]) {
+            expect(captureFileTarget(folder, name, mime)).toBeNull();
+        }
+
+        expect(captureFileTarget(folder, 42, 'video/mp4')).toBeNull();
+        expect(captureFileTarget(folder, 'clip.mp4', null)).toBeNull();
+    });
+
+    test('numbers a name the way a file manager numbers a copy', () => {
+        expect(numberedName('/d/clip.mp4', 1)).toBe('/d/clip.mp4');
+        expect(numberedName('/d/clip.mp4', 2)).toBe('/d/clip 2.mp4');
+        expect(numberedName('/d/clip.v2.png', 3)).toBe('/d/clip.v2 3.png');
+    });
+
+    test('never replaces a file that is there, and says where it went', async () => {
+        const target = join(folder, 'clip.mp4');
+        await writeFile(target, 'earlier');
+        await writeFile(join(folder, 'clip 2.mp4'), 'earlier too');
+
+        const id = await streams.begin(WINDOW, target, 'new-name');
+        await streams.write(WINDOW, id, bytes('new'));
+
+        expect(await streams.end(WINDOW, id)).toBe(join(folder, 'clip 3.mp4'));
+        expect(await readFile(target, 'utf8')).toBe('earlier');
+        expect(await readFile(join(folder, 'clip 2.mp4'), 'utf8')).toBe('earlier too');
+        expect(await readFile(join(folder, 'clip 3.mp4'), 'utf8')).toBe('new');
+        expect((await readdir(folder)).sort()).toEqual(['clip 2.mp4', 'clip 3.mp4', 'clip.mp4']);
+    });
+
+    test('two windows saving one name at once each get a file of their own', async () => {
+        const target = join(folder, 'clip.mp4');
+        const mine = await streams.begin(WINDOW, target, 'new-name');
+        const theirs = await streams.begin(OTHER_WINDOW, target, 'new-name');
+        await streams.write(WINDOW, mine, bytes('mine'));
+        await streams.write(OTHER_WINDOW, theirs, bytes('theirs'));
+
+        const paths = await Promise.all([streams.end(WINDOW, mine), streams.end(OTHER_WINDOW, theirs)]);
+
+        expect([...paths].sort()).toEqual([join(folder, 'clip 2.mp4'), target]);
+
+        const contents = await Promise.all(paths.map((path) => readFile(path, 'utf8')));
+        expect([...contents].sort()).toEqual(['mine', 'theirs']);
+        expect((await readdir(folder)).sort()).toEqual(['clip 2.mp4', 'clip.mp4']);
+    });
+
+    test('a name taken between the check and the write moves on to the next number', async () => {
+        const target = join(folder, 'clip.png');
+
+        // Another program takes the name the moment this save would publish.
+        const racing = new SaveStreams(undefined, async (from, to) => {
+            if (to === target) {
+                await writeFile(target, 'the other program');
+            }
+
+            await link(from, to);
+        });
+
+        const id = await racing.begin(WINDOW, target, 'new-name');
+        await racing.write(WINDOW, id, bytes('screenshot'));
+
+        expect(await racing.end(WINDOW, id)).toBe(join(folder, 'clip 2.png'));
+        expect(await readFile(target, 'utf8')).toBe('the other program');
+    });
+
+    describe('on a disk without hard links', () => {
+        const noLinks = async (): Promise<void> => {
+            throw Object.assign(new Error('Not supported'), { code: 'ENOTSUP' });
+        };
+
+        test('still lands under its name, and never over a file that is there', async () => {
+            const partial = join(folder, 'part');
+            const target = join(folder, 'clip.mp4');
+            await writeFile(partial, 'new');
+            await placeExclusive(partial, target, noLinks);
+
+            expect(await readFile(target, 'utf8')).toBe('new');
+
+            await writeFile(partial, 'newer');
+
+            await expect(placeExclusive(partial, target, noLinks)).rejects.toMatchObject({ code: 'EEXIST' });
+            expect(await readFile(target, 'utf8')).toBe('new');
+        });
+
+        test('leaves nothing under the name when the file cannot be placed', async () => {
+            await expect(placeExclusive(join(folder, 'missing'), join(folder, 'clip.mp4'), noLinks)).rejects.toMatchObject({ code: 'ENOENT' });
+            expect(await readdir(folder)).toEqual([]);
+        });
+    });
+
+    test('a failure other than a taken name ends the save and leaves no part behind', async () => {
+        const failing = new SaveStreams(undefined, async () => {
+            throw Object.assign(new Error('Read-only'), { code: 'EROFS' });
+        });
+
+        const id = await failing.begin(WINDOW, join(folder, 'clip.mp4'), 'new-name');
+        await failing.write(WINDOW, id, bytes('x'));
+
+        await expect(failing.end(WINDOW, id)).rejects.toThrow('Read-only');
+        expect(await readdir(folder)).toEqual([]);
+    });
+});
+
+describe('showing a file a page saved', () => {
+    const shown: string[] = [];
+    let written: WrittenFiles;
+
+    beforeEach(() => {
+        shown.length = 0;
+        written = new WrittenFiles();
+    });
+
+    function pageOf(id: number) {
+        return Object.assign(new EventEmitter(), { id });
+    }
+
+    async function save(page: ReturnType<typeof pageOf>, name: string): Promise<string> {
+        return written.end(streams, page, await streams.begin(page.id, join(folder, name)));
+    }
+
+    function reveal(page: ReturnType<typeof pageOf>, path: unknown): Promise<boolean> {
+        return written.reveal(page, path, (own) => shown.push(own));
+    }
+
+    test('shows it, and again on a second click', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+
+        expect(await reveal(page, path)).toBe(true);
+        expect(await reveal(page, path)).toBe(true);
+        expect(shown).toEqual([path, path]);
+    });
+
+    test('shows a capture under the free name it was published under', async () => {
+        const page = pageOf(WINDOW);
+        await writeFile(join(folder, 'clip.png'), 'earlier');
+        const path = await written.end(streams, page, await streams.begin(WINDOW, join(folder, 'clip.png'), 'new-name'));
+
+        expect(path).toBe(join(folder, 'clip 2.png'));
+        expect(await reveal(page, join(folder, 'clip.png'))).toBe(false);
+        expect(await reveal(page, path)).toBe(true);
+        expect(shown).toEqual([path]);
+    });
+
+    test('refuses a path this page did not save, also one another window did', async () => {
+        const page = pageOf(WINDOW);
+        const other = pageOf(OTHER_WINDOW);
+        const path = await save(page, 'plan.pdf');
+        await save(other, 'theirs.pdf');
+        await writeFile(join(folder, 'secret.txt'), 'x');
+
+        expect(await reveal(page, join(folder, 'secret.txt'))).toBe(false);
+        expect(await reveal(page, join(folder, 'theirs.pdf'))).toBe(false);
+        expect(await reveal(other, path)).toBe(false);
+        expect(await reveal(pageOf(3), path)).toBe(false);
+        expect(await reveal(page, { path })).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test.each(['did-navigate', 'render-process-gone', 'destroyed'])('forgets everything after %s', async (event) => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        page.emit(event);
+
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test.each(['did-navigate', 'render-process-gone', 'destroyed'])('a save that ends after %s is not for the page that came next', async (event) => {
+        const page = pageOf(WINDOW);
+        const id = await streams.begin(WINDOW, join(folder, 'plan.pdf'));
+        const ending = written.end(streams, page, id);
+        page.emit(event);
+        const path = await ending;
+
+        expect(await readdir(folder)).toEqual(['plan.pdf']);
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test('a page that goes while the file is looked up shows nothing', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        const asked = reveal(page, path);
+        page.emit('did-navigate');
+
+        expect(await asked).toBe(false);
+        expect(shown).toEqual([]);
+    });
+
+    test('refuses a save that was aborted', async () => {
+        const page = pageOf(WINDOW);
+        const target = join(folder, 'plan.pdf');
+        await writeFile(target, 'previous');
+        await save(page, 'other.pdf');
+        await streams.abort(WINDOW, await streams.begin(WINDOW, target));
+
+        expect(await reveal(page, target)).toBe(false);
+    });
+
+    test('refuses once the file is gone, or a folder or a link stands under its name', async () => {
+        const page = pageOf(WINDOW);
+        const path = await save(page, 'plan.pdf');
+        await rm(path);
+        expect(await reveal(page, path)).toBe(false);
+
+        await mkdir(path);
+        expect(await reveal(page, path)).toBe(false);
+
+        await rm(path, { recursive: true });
+        await writeFile(join(folder, 'elsewhere.txt'), 'x');
+        await symlink(join(folder, 'elsewhere.txt'), path);
+        expect(await reveal(page, path)).toBe(false);
+        expect(shown).toEqual([]);
+    });
+});
+
+describe('a save under a long name', () => {
+    // 255 bytes, the longest name a file system takes, once in single and once in double byte characters.
+    test.each([[`${'a'.repeat(251)}.txt`], [`${'é'.repeat(125)}a.txt`]])('lands under the name the person typed, %#', async (name) => {
+        const id = await streams.begin(WINDOW, join(folder, name));
+        await streams.write(WINDOW, id, bytes('notes'));
+
+        expect(await streams.end(WINDOW, id)).toBe(join(folder, name));
+        expect(await readdir(folder)).toEqual([name]);
+        expect(await readFile(join(folder, name), 'utf8')).toBe('notes');
+    });
+});
+
+describe('the filter of a save dialog', () => {
+    test('filters on the extension of the suggested name', () => {
+        expect(saveDialogFilters('drawing.svg', 'image/svg+xml')).toEqual([{ name: 'image/svg+xml', extensions: ['svg'] }]);
+        expect(saveDialogFilters('archive.tar.gz', 'application/gzip')).toEqual([{ name: 'application/gzip', extensions: ['gz'] }]);
+    });
+
+    test.each([['README'], ['Notes v1.2 final'], ['.bashrc'], ['report.'], ['data.not-an-ext']])('has no filter for %p, which has no extension', (name) => {
+        expect(saveDialogFilters(name, 'text/plain')).toEqual([]);
     });
 });

@@ -4,7 +4,7 @@ import type { Artifact, ArtifactSummary, ArtifactVersion } from '@ruimte/contrac
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel } from '@/state/endpoints';
 import { artifactTabKey, useFiles } from '@/state/files';
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
@@ -21,13 +21,21 @@ export interface RemoveArtifactRequest {
     open: boolean;
 }
 
+function closeArtifactTab(artifactId: string): void {
+    const tabKey = artifactTabKey(artifactId);
+    // `close` takes a key without a loose tab for a database view.
+    if (useFiles.getState().tabs.some((tab) => tab.key === tabKey)) {
+        useFiles.getState().close(tabKey);
+    }
+}
+
 /*
  * Asks before an artifact or one version of it goes for good, then removes it on the machine. The
  * last version takes the artifact with it, and an artifact that went closes its view.
  */
 export function RemoveArtifactDialog({ endpointId, request, onClose }: { endpointId: string; request: RemoveArtifactRequest | null; onClose(): void }) {
     const { t } = useTranslation('output');
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
     if (request === null) {
         return null;
     }
@@ -39,12 +47,11 @@ export function RemoveArtifactDialog({ endpointId, request, onClose }: { endpoin
             artifactId: artifact.artifactId,
             ...(version === null ? {} : { versionIds: [version.versionId] })
         });
-        const tabKey = artifactTabKey(artifact.artifactId);
-        if (whole && useFiles.getState().tabs.some((tab) => tab.key === tabKey)) {
-            useFiles.getState().close(tabKey);
+        if (whole) {
+            closeArtifactTab(artifact.artifactId);
         }
         // The view goes back to the latest rather than saying the version it showed is gone.
-        if (version !== null && useArtifactSelection.getState().versions[tabKey] === version.versionId) {
+        if (version !== null && useArtifactSelection.getState().versions[artifactTabKey(artifact.artifactId)] === version.versionId) {
             selectArtifactVersion(artifact.artifactId, null);
         }
         useToasts.getState().show({ kind: 'success', title: t('remove.removed'), description: t('remove.freed', { size: formatBytes(result.freedBytes) }) });
@@ -97,7 +104,7 @@ export function RemoveArtifactsDialog({
     onRemoved(): void;
 }) {
     const { t } = useTranslation('output');
-    const machine = useEndpoints((s) => s.endpoints.find((entry) => entry.id === endpointId)?.label ?? '');
+    const machine = useEndpointLabel(endpointId) ?? '';
 
     if (request === null || request.artifacts.length === 0) {
         return null;
@@ -111,11 +118,7 @@ export function RemoveArtifactsDialog({
         const result = await machineTransport(endpointId).request('artifact.removeMany', { artifactIds: artifacts.map((artifact) => artifact.artifactId) });
 
         for (const artifact of artifacts) {
-            const tabKey = artifactTabKey(artifact.artifactId);
-
-            if (useFiles.getState().tabs.some((tab) => tab.key === tabKey)) {
-                useFiles.getState().close(tabKey);
-            }
+            closeArtifactTab(artifact.artifactId);
         }
 
         useToasts.getState().show({ kind: 'success', title: t('remove.removed'), description: t('remove.freed', { size: formatBytes(result.freedBytes) }) });

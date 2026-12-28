@@ -1,10 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { H264_STREAM_CONTENT_TYPE, LiveStreamDecoder } from '@ruimte/contracts';
+import { asLocal, OPTIONS } from '../testing/local-requests.ts';
 import { handleLiveStreamRequest, LIVE_STREAM_PATH } from './http-stream.ts';
 import { LiveStreamHub } from './live-stream.ts';
-
-const LOCAL_SECRET = 'the-local-secret';
-const OPTIONS = { localSecret: LOCAL_SECRET, tickets: { ticketAccess: async () => null } };
 
 describe('the live stream route', () => {
     test('authenticates, frames bytes and releases the source when the reader leaves', async () => {
@@ -20,7 +18,7 @@ describe('the live stream route', () => {
             }
         });
         const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/browser%3Anode-1`);
-        const request = new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } });
+        const request = new Request(url, asLocal());
         const response = await handleLiveStreamRequest(request, url, '127.0.0.1', OPTIONS, hub, () => true);
         const reader = response.body!.getReader();
         const decoder = new LiveStreamDecoder();
@@ -62,7 +60,7 @@ describe('the live stream route', () => {
             }
         });
         const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/device%3Apixel`);
-        const request = new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } });
+        const request = new Request(url, asLocal());
         const response = await handleLiveStreamRequest(request, url, '127.0.0.1', OPTIONS, hub, () => true);
         const reader = response.body!.getReader();
         const decoder = new LiveStreamDecoder();
@@ -92,7 +90,7 @@ describe('the live stream route', () => {
         const hub = new LiveStreamHub();
         hub.register('browser:node-1', { async start() {}, async stop() {} });
         const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/browser%3Anode-1`);
-        const request = new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } });
+        const request = new Request(url, asLocal());
         const response = await handleLiveStreamRequest(request, url, '127.0.0.1', OPTIONS, hub, () => false);
 
         expect(response.status).toBe(403);
@@ -110,8 +108,7 @@ describe('the live stream route', () => {
         });
 
         const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/device%3Astatic`);
-        const open = () =>
-            handleLiveStreamRequest(new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } }), url, '127.0.0.1', OPTIONS, hub, () => true);
+        const open = () => handleLiveStreamRequest(new Request(url, asLocal()), url, '127.0.0.1', OPTIONS, hub, () => true);
 
         const firstResponse = await open();
         const firstReader = firstResponse.body!.getReader();

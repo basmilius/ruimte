@@ -82,7 +82,7 @@ final class RuimteSkillStore {
     }
 
     private func read() async {
-        guard (client as? MachineFeatures)?.answers(.skillList) == true else {
+        guard client.machineAnswers(.skillList) else {
             skills = []
             return
         }

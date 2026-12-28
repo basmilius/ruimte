@@ -7,7 +7,7 @@ const FIRST_MS = 1_000;
 // A terminal that never came on screen by then is left alone, since a line typed blind could land anywhere.
 const GIVE_UP_MS = 15_000;
 
-export interface Clock {
+interface Clock {
     set(run: () => void, ms: number): unknown;
     clear(handle: unknown): void;
 }

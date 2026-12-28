@@ -3,9 +3,10 @@ import type { ChatState } from '@adecore/agents-react/state';
 import type { Editor } from '@adecore/editor';
 import { FakeEditorEngine } from '@adecore/editor/fake';
 import type { ChatInfo, ChatItem } from '@ruimte/contracts';
+import { at } from '@/language/fake-daemon';
 import type { InlineEditRecord } from './inline-edit-record';
 import { InlineEditSession, inlineSessionOf, lastTurnId, turnOutcome, type InlineEditInit } from './inline-edit-session';
-import { Harness, RANGE, SELECTED, TEXT, at } from './inline-edit-test-helpers';
+import { Harness, RANGE, SELECTED, TEXT } from './inline-edit-test-helpers';
 
 let harness: Harness;
 let editor: Editor;
@@ -228,6 +229,59 @@ describe('running an inline edit', () => {
 
         expect(made.store.getState()).toMatchObject({ phase: 'failed', error: 'The machine is not connected.' });
         expect(harness.records.size).toBe(0);
+        expect(harness.toasts).toEqual([]);
+    });
+
+    test('a follow-up after a first message that never arrived carries that instruction, the file and the lines', async () => {
+        const { send } = harness.deps;
+        harness.deps.send = async () => {
+            throw new Error('disconnected');
+        };
+        const made = session();
+        await made.start('simplify the guard');
+        expect(made.store.getState().phase).toBe('failed');
+        harness.deps.send = send;
+
+        await made.followUp('and keep the comments');
+
+        expect(harness.created).toHaveLength(1);
+        expect(harness.sent).toHaveLength(1);
+        expect(harness.sent[0]?.mentions).toEqual(['src/score.ts']);
+        expect(harness.sent[0]?.text).toStartWith('simplify the guard\n\nand keep the comments\n\nFile: @src/score.ts');
+        expect(harness.sent[0]?.text).toContain(SELECTED);
+
+        harness.answer('chat-1', 'turn-1', BLOCK);
+        await made.followUp('shorter');
+        expect(harness.sent[1]).toEqual({ chatId: 'chat-1', text: 'shorter', mentions: [] });
+    });
+
+    test('a follow-up after a chat that could not be made makes it again', async () => {
+        const { newChat } = harness.deps;
+        harness.deps.newChat = async () => {
+            throw new Error('disconnected');
+        };
+        const made = session();
+        await made.start('simplify');
+        harness.deps.newChat = newChat;
+
+        await made.followUp('try again');
+
+        expect(harness.created).toHaveLength(1);
+        expect(harness.sent[0]?.text).toContain(SELECTED);
+        expect(made.store.getState().phase).toBe('running');
+    });
+
+    test('says that a run behind a closed card never started', async () => {
+        harness.deps.newChat = async () => {
+            throw new Error('disconnected');
+        };
+        const made = session();
+
+        const started = made.start('simplify');
+        made.hide();
+        await started;
+
+        expect(harness.toasts).toEqual([{ title: 'The edit to score.ts failed', action: 'Show' }]);
     });
 });
 
@@ -294,6 +348,19 @@ describe('applying a proposal', () => {
         expect(editor.getText()).toBe(TEXT);
     });
 
+    test('can be applied again once an editor holds the lines as they were', async () => {
+        const made = await proposed();
+        editor.applyEdits([{ range: { start: at(1, 2), end: at(1, 4) }, text: 'IF' }]);
+        made.checkSelection();
+        expect(made.store.getState().stale).toBe(true);
+        made.detach();
+
+        made.attach(mounted());
+
+        expect(made.store.getState().stale).toBe(false);
+        expect(await made.apply()).toBe('applied');
+    });
+
     test('has nothing to apply for an answer without a block', async () => {
         const made = session();
         await made.start('x');
@@ -344,6 +411,32 @@ describe('applying a proposal', () => {
         expect(harness.toasts).toEqual([{ title: 'The edit to score.ts is ready', action: 'Apply' }]);
     });
 
+    test('says why the toast could not apply it, and keeps the proposal', async () => {
+        const actions: Array<() => void> = [];
+        const { notify } = harness.deps;
+        harness.deps.notify = (toast) => {
+            notify(toast);
+            if (toast.action !== undefined) {
+                actions.push(toast.action.run);
+            }
+        };
+        const made = session();
+        await made.start('simplify');
+        made.detach();
+        harness.answer('chat-1', 'turn-1', BLOCK);
+        harness.deps.readFile = async () => {
+            throw new Error('The machine is not connected.');
+        };
+
+        const told = new Promise<string>((resolve) => {
+            harness.deps.notify = (toast) => resolve(`${toast.title} ${toast.description}`);
+        });
+        actions[0]!();
+
+        expect(await told).toBe('Could not apply the edit. The machine is not connected.');
+        expect(made.store.getState()).toMatchObject({ phase: 'proposal', closed: false });
+    });
+
     test('with a closed card, a settled answer comes as a toast that shows it again', async () => {
         const made = session();
         await made.start('simplify');
@@ -365,6 +458,63 @@ describe('leaving an inline edit', () => {
         expect(harness.calls.slice(-2)).toEqual(['release chat-1', 'remove chat-1']);
         expect(harness.records.size).toBe(0);
         expect(made.store.getState().closed).toBe(true);
+    });
+
+    test('discarding while the chat is being made removes it once it is there, and asks the agent nothing', async () => {
+        const { newChat } = harness.deps;
+        let make: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (make = resolve));
+        harness.deps.newChat = async (payload) => {
+            await gate;
+            return newChat(payload);
+        };
+        const made = session();
+        const started = made.start('simplify');
+
+        const discarded = made.discard();
+        expect(made.store.getState().closed).toBe(true);
+        make();
+        await Promise.all([started, discarded]);
+
+        expect(harness.calls).toEqual(['newChat', 'release chat-1', 'remove chat-1']);
+        expect(harness.sent).toEqual([]);
+        expect(harness.records.size).toBe(0);
+        expect(harness.listeners.size).toBe(0);
+    });
+
+    test('discarding while the chat is being opened asks the agent nothing', async () => {
+        const { openChat } = harness.deps;
+        let open: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (open = resolve));
+        const opening = new Promise<void>((resolve) => {
+            harness.deps.openChat = async (chatId, provider) => {
+                resolve();
+                await gate;
+                return openChat(chatId, provider);
+            };
+        });
+        const made = session();
+        const started = made.start('simplify');
+        await opening;
+
+        await made.discard();
+        open();
+        await started;
+
+        expect(harness.calls).toContain('remove chat-1');
+        expect(harness.sent).toEqual([]);
+        expect(harness.listeners.size).toBe(0);
+    });
+
+    test('opening it as a chat while it still starts sends the instruction first', async () => {
+        const made = session();
+
+        const started = made.start('simplify');
+        await made.openAsChat();
+        await started;
+
+        expect(harness.sent).toHaveLength(1);
+        expect(harness.calls.slice(-2)).toEqual(['show chat-1', 'focus chat-1']);
     });
 
     test('opening it as a chat lists the chat, forgets the record and keeps the chat running', async () => {
@@ -418,6 +568,34 @@ describe('an edit found again after a reload', () => {
 
         expect(made.store.getState()).toMatchObject({ phase: 'proposal', instruction: 'simplify', startedAt: 500, endedAt: 2_500, stale: false });
         expect(await made.apply()).toBe('applied');
+    });
+
+    test('waits for its thread while the machine is away, and shows the answer once it arrives', async () => {
+        harness.deps.openChat = async () => undefined;
+        const made = InlineEditSession.fromRecord('local', harness.deps, record, 'src/score.ts', 'typescript');
+        made.attach(editor);
+
+        await made.restore();
+        expect(made.store.getState()).toMatchObject({ phase: 'running', error: null });
+
+        const items: Record<string, ChatItem> = {
+            t1: { id: 't1', kind: 'turn', createdAt: 500, turnId: 't1', state: 'done', endedAt: 2_500, costUsd: 0 } as ChatItem,
+            a1: { id: 'a1', kind: 'assistant', createdAt: 600, turnId: 't1', text: BLOCK, streaming: false } as ChatItem
+        };
+        for (const listener of harness.listeners) {
+            listener({ info: {} as ChatInfo, items, structure: items, order: ['t1', 'a1'] });
+        }
+
+        expect(made.store.getState()).toMatchObject({ phase: 'proposal', endedAt: 2_500 });
+    });
+
+    test('says so when the chat of the edit was never asked anything', async () => {
+        const made = InlineEditSession.fromRecord('local', harness.deps, record, 'src/score.ts', 'typescript');
+        made.attach(editor);
+
+        await made.restore();
+
+        expect(made.store.getState()).toMatchObject({ phase: 'failed', error: 'This edit has no answer yet.' });
     });
 
     test('says the selection changed when its text is gone from the file', async () => {

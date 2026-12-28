@@ -86,10 +86,6 @@ export class Dispatcher {
         this.observers.push(observer);
     }
 
-    has(type: RequestType): boolean {
-        return this.handlers.has(type);
-    }
-
     types(): RequestType[] {
         return [...this.handlers.keys()];
     }

@@ -63,7 +63,7 @@ fi
         [[ "\${CONTEXT-}" == start ]] || return 0
         zsocket "$_ruimte_editor_path" 2>/dev/null || return 0
         typeset -g _ruimte_editor_fd=$REPLY
-        print -r -u "$_ruimte_editor_fd" -- $'hello\t'"$_ruimte_editor_secret"$'\t'"$$"$'\t2' || { _ruimte_editor_close; return 0; }
+        print -r -u "$_ruimte_editor_fd" -- $'hello\t'"$_ruimte_editor_secret"$'\t'"$$" || { _ruimte_editor_close; return 0; }
         zle -F -w "$_ruimte_editor_fd" _ruimte_editor_read || _ruimte_editor_close
         return 0
     }

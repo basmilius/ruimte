@@ -1,23 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { createHighlighter } from 'shiki';
+import { contrastOf } from '@/state/accent-contrast';
 import { CODE_PALETTES, CODE_THEMES, type CodeRole } from './code-themes';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
-
-function luminance(hex: string): number {
-    const value = Number.parseInt(hex.slice(1, 7), 16);
-    const [red, green, blue] = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map((channel) => {
-        const unit = channel / 255;
-        return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0);
-}
-
-function contrast(first: string, second: string): number {
-    const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a);
-    return ((light ?? 0) + 0.05) / ((dark ?? 0) + 0.05);
-}
 
 // WCAG AA for text, and 3:1 for the roles of a side that sit below it, so a tweak cannot drop them further.
 const QUIET_ROLES: Readonly<Record<'light' | 'dark', readonly CodeRole[]>> = {
@@ -57,7 +44,7 @@ describe('the colors of our code themes', () => {
             expect(panel).toBeDefined();
             const failing = [palette.background, panel ?? ''].flatMap((ground) =>
                 Object.entries(palette.colors)
-                    .map(([role, color]) => ({ ground, role, color, ratio: contrast(color, ground) }))
+                    .map(([role, color]) => ({ ground, role, color, ratio: contrastOf(color, ground) }))
                     .filter(({ role, ratio }) => ratio < floorOf(theme.type, role as CodeRole))
             );
             expect(failing).toEqual([]);

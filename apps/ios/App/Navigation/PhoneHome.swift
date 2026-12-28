@@ -5,8 +5,8 @@ import UIKit
 
 /// The iPhone: Inbox, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
 /// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
-/// back with the pop, a swipe back included. Every pushed page has the amber button into Needs you while something
-/// waits elsewhere. The iPad keeps its split view in `AppHome`.
+/// back with the pop, a swipe back included; a project keeps the bar under its list of views. Every pushed page has the
+/// amber button into Needs you while something waits elsewhere. The iPad has a split view instead, in `PadHome`.
 ///
 /// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
 /// opens with. The router keeps a path for each tab's stack.
@@ -29,10 +29,10 @@ struct PhoneHome: View {
                 stack(.inbox) {
                     InboxPage(
                         runtime: runtime, now: now, scheduled: scheduled,
-                        open: { router.show($0, from: .inbox) },
+                        open: { open($0, from: .inbox) }, openRoutine: { router.show($0) },
                         openProject: { target in
                             guard let workspace = workspace(for: target) else { return }
-                            router.openProject(workspace, view: target.viewID)
+                            router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                         },
                         addMachine: addMachine
                     )
@@ -49,7 +49,7 @@ struct PhoneHome: View {
                         openProject: { workspace, sheet in
                             router.openProject(workspace).pendingSheet = sheet
                         },
-                        openView: { router.show($0, from: .projects) }
+                        openView: { open($0, from: .projects) }
                     )
                 }
             } label: {
@@ -59,8 +59,7 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.routines) {
                 stack(.routines) {
                     ScheduledPage(
-                        runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
-                        addMachine: addMachine
+                        runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine
                     )
                 }
             } label: {
@@ -73,7 +72,7 @@ struct PhoneHome: View {
                         runtime: runtime, addMachine: addMachine, open: router.showMachine,
                         counts: { [projects, now] machineID in
                             let open = projects.open.filter { $0.machine.id == machineID && !$0.summary.isChats }
-                            let working = now.board.working.filter { $0.target.machineID == machineID }
+                            let working = now.board.atWork.filter { $0.target.machineID == machineID }
                             return (open.count, working.count)
                         })
                 }
@@ -101,7 +100,7 @@ struct PhoneHome: View {
             NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
         }
         .sheet(isPresented: $router.needsYou) {
-            NeedsYouSheet(now: now, focus: router.needsYouFocus) { router.show($0, from: router.tab) }
+            NeedsYouSheet(now: now, focus: router.needsYouFocus) { open($0, from: router.tab) }
         }
         .mobileSheet(isPresented: $openingProject) {
             OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
@@ -199,8 +198,7 @@ struct PhoneHome: View {
         switch route {
         case .project(let navigation):
             WorkspacePage(
-                navigation: navigation, navigator: router, settingsLink: settingsLink, gitLines: gitLines,
-                runtime: runtime)
+                navigation: navigation, navigator: router, gitLines: gitLines, runtime: runtime)
         case .view(let target):
             ProjectViewPage(runtime: runtime, target: target, preview: now.preview(of: target)).id(target.id)
         case .notification(let notification):
@@ -213,11 +211,20 @@ struct PhoneHome: View {
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
         case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
+                runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
                 filter: filter)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
         }
+    }
+
+    private func open(_ target: ProjectViewTarget, from tab: PhoneTab) {
+        guard target.isLaunch else {
+            router.show(target, from: tab)
+            return
+        }
+        guard let workspace = workspace(for: target) else { return }
+        router.openProject(workspace).pendingSheet = .launches
     }
 
     private func workspace(for target: ProjectViewTarget) -> MobileWorkspace? {
@@ -244,8 +251,7 @@ extension SettingsLink {
     }
 }
 
-/// What both homes keep up while they show: the routines, the Needs you widget, the account's picture and where Voice
-/// opens what it starts.
+/// What both homes keep up while they show: the routines, the account's picture and where Voice opens what it starts.
 struct HomeWatch: ViewModifier {
     let runtime: AppRuntime
     let now: NowModel
@@ -256,9 +262,6 @@ struct HomeWatch: ViewModifier {
     func body(content: Content) -> some View {
         content
             .modifier(ScheduledWatch(runtime: runtime, model: scheduled))
-            .onChange(of: now.board) { _, board in
-                if now.loaded { NeedsYouWidgetRecorder.record(board) }
-            }
             .task(id: runtime.account?.id) { await AccountPictures.shared.load(for: runtime.account) }
             .onAppear { voiceScene?.openTarget = openTarget }
     }

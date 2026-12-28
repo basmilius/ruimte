@@ -6,7 +6,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
-import { FakeLanguageTransport } from './fake-daemon';
+import { at, FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
 
@@ -14,10 +14,6 @@ import { RuimteProject } from './ruimte-project';
 installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
-
-function at(line: number, character: number) {
-    return { line, character };
-}
 
 const TEXT = 'export function bestMatch(pool: Candidate[]): Candidate | null {\n    \n}\n';
 
@@ -27,7 +23,7 @@ async function setup(options: { available?: boolean; text?: string; caret?: { li
         transport,
         options.available === false ? { available: false, reason: 'The selected editor model is unavailable.' } : {}
     );
-    const project = new RuimteProject(transport, 'p1', '/work/app');
+    const project = new RuimteProject(transport, 'p1', '/work/app', readOnlyFiles());
     const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: options.text ?? TEXT, theme: 'light' });
     const timers = new ManualTimers();
     // The hints that are mounted now; a unit test has no DOM for React to render into.

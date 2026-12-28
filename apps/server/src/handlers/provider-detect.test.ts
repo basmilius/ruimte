@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { ProviderInfo, ServerFrame } from '@ruimte/contracts';
+import type { ProviderInfo } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
-import type { ClientAccess } from '../wire.ts';
 import { PROVIDER_DETECT_INTERVAL_MS, providerDetectArea } from './provider-detect.ts';
-
-const GUEST: ClientAccess = { reachability: 'lan', sessionId: 'session-1' };
+import { askOnce, GUEST } from './test-helpers.ts';
 
 let dispatcher: Dispatcher;
 let clock: number;
@@ -39,12 +37,11 @@ beforeEach(() => {
 });
 
 async function detect(): Promise<ProviderInfo[]> {
-    const frames: ServerFrame[] = [];
-    await dispatcher.handle(
-        { id: 'client-1', access: GUEST, send: (frame) => frames.push(frame) },
-        JSON.stringify({ id: 'r1', type: 'provider.detect', payload: {} })
-    );
-    const frame = frames.at(-1) as { ok: boolean; result: { providers: ProviderInfo[] } };
+    const frame = (await askOnce(dispatcher, { id: 'client-1', access: GUEST }, 'provider.detect', {})) as {
+        ok: boolean;
+        result: { providers: ProviderInfo[] };
+    };
+
     expect(frame.ok).toBe(true);
     return frame.result.providers;
 }

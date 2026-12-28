@@ -1,5 +1,4 @@
 import { Delegation } from '@/components/docs/guide/Delegation.tsx';
-import { Note } from '@/components/docs/guide/ui.tsx';
 
 export const metadata = { title: 'Agents working together' };
 
@@ -16,10 +15,10 @@ An agent that Ruimte starts, in a chat or a terminal, gets Ruimte's own tools. A
 - open other agents and give them tasks
 - send a message to another terminal or chat of the project
 - operate a browser you approved in its project, and use a simulator or phone of this machine
-- publish results to Output
-- add launches and routines, which wait for your approval
+- save a result to Output when you ask for it
+- add launches and routines, which wait for your approval, except [launches from an agent in Full access](/docs/guide/launches#approval)
 
-<Note>An agent never types into another terminal, never closes another session and never approves anything for you.</Note>
+<Note>An agent never types into another terminal, never closes another session and never approves anything for you, apart from the launches an agent in Full access adds or changes.</Note>
 
 ## Delegate a task
 
@@ -28,6 +27,8 @@ Ask an agent to split up the work. It opens an agent per part beside itself, wit
 <Delegation />
 
 The parent wakes with each result. Tasks given in one go wake it once, after all of them finish.
+
+To see every agent a chat started and what each one cost, see [Agents and cost](/docs/guide/chats#agents-and-cost).
 
 | Rule | Detail |
 | --- | --- |
@@ -53,6 +54,10 @@ An agent can open a child in a worktree: a separate checkout on a new branch. Th
 
 In a project folder with several repositories, the child gets one folder with a worktree of each repository, all on the same branch, laid out as in your project folder. When the agent names a folder inside one repository, it gets a worktree of that repository only and starts in the same folder there. Submodules you have checked out come along in every worktree.
 
+The worktree also gets the [ignored files you chose for the project](/docs/guide/git#ignored-files-in-a-new-worktree). If one could not be copied, the parent hears which.
+
+The child can [run the project's launches in its worktree](/docs/guide/launches#launches-in-a-worktree), beside the ones in your project folder.
+
 The worktree and its branch stay until you remove them. See [Worktrees](/docs/guide/git#worktrees).
 
 ## Let a chat arrange a canvas
@@ -66,6 +71,6 @@ Settings, Agents, What agents may do, per machine:
 | Setting | When on |
 | --- | --- |
 | Agents may delete any view or node | Agents can delete any view or node. When off, they delete only what they created. |
-| Agents may reach all open projects | Agents can read your other open projects, message their terminals and chats, and start agents there. They can also open a project from Recent or from a folder, and bring one to the front. For a folder that is not a project yet, an agent asks you first. Choose Open and it opens in your window as a project. To close one, an agent asks you with the usual close question, and the project stays open until you choose Close. |
+| Agents may reach all open projects | Agents can read your other open projects, message their terminals and chats, and start agents there. In their own project they can search and read every chat, so an agent finds what you discussed and decided before. They can also open a project from Recent or from a folder, and bring one to the front. For a folder that is not a project yet, an agent asks you first. Choose Open and it opens in your window as a project. To close one, an agent asks you with the usual close question, and the project stays open until you choose Close. |
 | Continue after a usage limit | See [Usage limits](/docs/guide/chats#usage-limits). |
 | Visual replies | See [Visual replies](/docs/guide/plans-and-forks#visual-replies). |

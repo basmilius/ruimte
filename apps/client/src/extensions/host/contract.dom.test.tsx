@@ -1,8 +1,10 @@
-import { afterEach } from 'bun:test';
+import { afterEach, expect } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
-import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
+import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
+import { base64Of } from '@/base64';
 import { runAction } from '@/extensions/action-runs';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import * as ui from '@/extensions/host/extension-ui';
@@ -10,6 +12,9 @@ import { useHostDialog } from '@/extensions/host/host-dialog-state';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { baseContext, nodeInfoOf, resolveSlot } from '@/extensions/slots';
 import { provideViewFocus } from '@/extensions/view-focus';
+import { provideRender } from '@/render-port/render-port';
+import { exportDocument } from '@/render/export';
+import { RenderStage } from '@/render/stage';
 import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -21,18 +26,23 @@ import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
-import { clientContract, NAME, SEED, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
-import { chatInfoOf } from '../../../testing/chat-info';
+import { clientContract, NAME, SEED, type ClientWorld, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
+import { chatInfoOf, subagentItem } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
+import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { fakeClipboard } from '../../../testing/fake-clipboard';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { fakeProvider } from '../../../testing/fake-provider';
 import { emptyCanvas } from '../../../testing/project-fixtures';
+import { outsideAct, TurnClock } from '../../../testing/render-stage';
 
 const ID = 'poc.contract';
 const mounts: Mounted[] = [];
 let disconnect: (() => void) | null = null;
 let stopAnswering: (() => void) | null = null;
 let stopFocus: (() => void) | null = null;
+let restoreClipboard: (() => void) | null = null;
+let stopToasts: (() => void) | null = null;
 
 afterEach(async () => {
     for (const mounted of mounts.splice(0)) {
@@ -44,6 +54,12 @@ afterEach(async () => {
     stopAnswering?.();
     stopAnswering = null;
     forgetExtension(ID);
+    removeDesktop();
+    provideRender(exportDocument);
+    restoreClipboard?.();
+    restoreClipboard = null;
+    stopToasts?.();
+    stopToasts = null;
     delete document.documentElement.dataset.theme;
     useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
     useSessions.setState({ byKey: {} });
@@ -54,6 +70,21 @@ afterEach(async () => {
         localStorage.removeItem(key);
     }
 });
+
+/* `refused` rejects a copy as a window without focus does, `unavailable` holds no picture. Answers what each rich copy wrote. */
+function installClipboard(behavior: 'refused' | 'unavailable' | undefined): readonly Record<string, Blob>[][] {
+    // A second world in one test starts from the window's own clipboard, so the first one's fake is never what comes back.
+    restoreClipboard?.();
+
+    const { writes, restore } = fakeClipboard({
+        supports: (type) => behavior !== 'unavailable' || type !== 'image/png',
+        ...(behavior === 'refused' ? { refuse: new DOMException('Document is not focused.', 'NotAllowedError') } : {})
+    });
+
+    restoreClipboard = restore;
+
+    return writes;
+}
 
 function entryOf(action: string) {
     const entry = useContributions.getState().slotEntries.find((each) => each.id === `${ID}/${action}`);
@@ -111,8 +142,7 @@ function canvasNodeOf(node: SeedNode): CanvasNode {
             ...frame,
             extension: ID,
             type: node.type,
-            data: node.data,
-            ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion })
+            data: node.data
         };
 
         return { ...frame, kind: 'unknown', title: node.type, raw } as CanvasNode;
@@ -123,29 +153,6 @@ function canvasNodeOf(node: SeedNode): CanvasNode {
 
 // Far beyond any test: a snooze only counts while it stands, and no clock runs here to end it.
 const SNOOZED_UNTIL = 4_102_444_800_000;
-
-function subagentOf(id: string, child: string | undefined): ChatSubagentItem {
-    return {
-        id,
-        kind: 'subagent',
-        turnId: null,
-        createdAt: 1,
-        toolUseId: `spawn-${id}`,
-        description: id,
-        subagentType: null,
-        prompt: null,
-        background: false,
-        status: 'running',
-        startedAt: 1,
-        finishedAt: null,
-        summary: null,
-        result: null,
-        usage: null,
-        lastTool: null,
-        itemsTruncated: false,
-        ...(child === undefined ? {} : { childId: child })
-    };
-}
 
 /* What the machine reports of each seeded agent, in the stores the client keeps it in: a chat's thread, a terminal's session and a snooze. */
 function seedAgents(nodes: readonly SeedNode[]): void {
@@ -161,7 +168,7 @@ function seedAgents(nodes: readonly SeedNode[]): void {
         const status = agent.doing === 'turn' ? 'running' : 'needs-you';
 
         if (node.kind === 'chat') {
-            const items = (agent.subagents ?? []).map((kid, index) => subagentOf(`${node.id}-kid-${index}`, kid.node));
+            const items = (agent.subagents ?? []).map((kid, index) => subagentItem(`${node.id}-kid-${index}`, { childId: kid.node }));
             const structure = Object.fromEntries(items.map((item) => [item.id, item]));
             const row = { info: chatInfoOf(node.id, { provider: agent.provider, status }), items: structure, structure, order: items.map((item) => item.id) };
 
@@ -181,10 +188,30 @@ function seedAgents(nodes: readonly SeedNode[]): void {
 /* The real client host of `poc.contract`, on a fake machine that keeps what it is told to store and answers by its own rules. */
 clientContract(async (permissions, seed = {}) => {
     const manifest: ExtensionManifest = { id: ID, name: NAME, version: '0.1.0', api: 1, permissions };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [] };
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
     const before = useToasts.getState().toasts.length;
+    // What a person saw of each toast that began as progress, by its id in the store.
+    const toasts: (ReturnType<ClientWorld['toasts']>[number] & { id: string })[] = [];
+    stopToasts?.();
+    stopToasts = useToasts.subscribe(({ toasts: shown }) => {
+        for (const { id, title, kind } of shown) {
+            if (kind === 'progress' && !toasts.some((toast) => toast.id === id)) {
+                toasts.push({ id, title, state: 'busy', text: null, reveal: false });
+            }
+        }
+
+        for (const toast of toasts) {
+            const now = shown.find(({ id }) => id === toast.id);
+
+            if (now === undefined) {
+                toast.state = toast.state === 'busy' ? 'closed' : toast.state;
+            } else if (now.kind !== 'progress') {
+                Object.assign(toast, { state: now.kind === 'success' ? 'done' : 'failed', text: now.title, reveal: now.action !== undefined });
+            }
+        }
+    });
     const nodes = [{ ...SEED.node, text: '' }, ...(seed.nodes ?? []).flatMap((node) => (node.kind === 'extension' ? [] : [node]))];
     const stops = new Map<string, () => void>();
     const asked = Promise.withResolvers<void>();
@@ -227,6 +254,18 @@ clientContract(async (permissions, seed = {}) => {
             .filter((node) => contextSelection(of)(node.id, viewOf(node)) && (of.kind === undefined || node.kind === of.kind))
             .map((node) => ({ id: node.id, kind: node.kind, title: node.title, text: node.text }))
     }));
+    // The files of the seed, read whole inside the project as the stage and `<FileDocument>` read them.
+    answer('fs.readBytes', ({ path, offset }) => {
+        const relative = path.startsWith(`${SEED.project.folder}/`) ? path.slice(SEED.project.folder.length + 1) : null;
+
+        if (relative === null || seed.files === undefined || !Object.hasOwn(seed.files, relative)) {
+            throw new TransportError('not-found', `${path} is not there`);
+        }
+
+        const bytes = new TextEncoder().encode(seed.files[relative]);
+
+        return { mime: 'text/markdown', size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset)) };
+    });
     answer('extension.chatRead', ({ chatId }) => {
         const text = chats.get(chatId);
 
@@ -309,20 +348,21 @@ clientContract(async (permissions, seed = {}) => {
     });
     useDocument.setState({ activeViewId: SEED.view.id });
     document.documentElement.dataset.theme = 'dark';
+    const onCanvas = [
+        { id: SEED.node.id, kind: 'note', title: SEED.node.title, x: 0, y: 0, w: 320, h: 200 } as CanvasNode,
+        ...(seed.nodes ?? []).filter((node) => viewOf(node) === SEED.view.id).map(canvasNodeOf)
+    ];
+
     focusedCanvas().setState({
         viewId: SEED.view.id,
-        nodes: Object.fromEntries(
-            [
-                { id: SEED.node.id, kind: 'note', title: SEED.node.title, x: 0, y: 0, w: 320, h: 200 } as CanvasNode,
-                ...(seed.nodes ?? []).filter((node) => viewOf(node) === SEED.view.id).map(canvasNodeOf)
-            ].map((node) => [node.id, node])
-        ),
+        nodes: Object.fromEntries(onCanvas.map((node) => [node.id, node])),
+        order: onCanvas.map((node) => node.id),
         edges: [],
         selection: [],
         hidden: new Set((seed.nodes ?? []).flatMap((node) => (node.kind !== 'extension' && node.hidden === true ? [node.id] : []))),
         // At 100%, so what is on screen is the viewport from where the camera looks.
-        camera: { x: -(seed.visible?.x ?? 0), y: -(seed.visible?.y ?? 0), zoom: 1 },
-        viewport: { w: seed.visible?.width ?? 1280, h: seed.visible?.height ?? 800 }
+        camera: { x: 0, y: 0, zoom: 1 },
+        viewport: { w: 1280, h: 800 }
     });
 
     seedAgents(seed.nodes ?? []);
@@ -339,7 +379,73 @@ clientContract(async (permissions, seed = {}) => {
         );
     }
 
-    const api = clientApiFor(extension);
+    const saved: { path: string; bytes: Uint8Array }[] = [];
+    const shell: Partial<DesktopBridge> = {};
+
+    if (seed.dialogs !== undefined) {
+        const { save, pick } = seed.dialogs;
+        const pieces: Uint8Array[] = [];
+
+        // The shell's save stream and open dialog, which take a file only once it is whole.
+        shell.saveFileStream = {
+            begin: async () => save,
+            write: async (_id, bytes) => void pieces.push(bytes),
+            end: async () => {
+                saved.push({ path: save ?? '', bytes: new Uint8Array(pieces.flatMap((piece) => [...piece])) });
+
+                return save ?? '';
+            },
+            abort: async () => void pieces.splice(0),
+            reveal: async () => true
+        };
+        shell.openFile = async () => (pick === null ? null : { kind: 'file', name: pick.name, path: pick.path ?? '', bytes: pick.bytes });
+    }
+
+    const copies = installClipboard(seed.clipboard);
+    if (seed.printer !== undefined) {
+        const { printer } = seed;
+
+        // The shell's hidden print window, handed the whole document the stage and the snapshot made.
+        shell.renderDocument = async (request) => {
+            expect(request.html).toStartWith('<!doctype html>');
+
+            return 'fails' in printer ? { ok: false, ...printer.fails } : { ok: true, bytes: printer.pdf };
+        };
+        shell.renderFormats = ['pdf', 'png'];
+        // The same window's print dialog, and what the person does there.
+        shell.printDocument = async (request) => {
+            expect(request.html).toStartWith('<!doctype html>');
+
+            if ('fails' in printer) {
+                return { ok: false, ...printer.fails };
+            }
+
+            return printer.dialog === 'cancel' ? { ok: false, code: 'refused', message: 'the print was canceled' } : { ok: true };
+        };
+    }
+
+    // Ruimte draws an HTML document itself, so a world that makes one needs only the stage.
+    if (seed.printer !== undefined || seed.htmlDocument !== undefined) {
+        // The stage hangs in the workspace, out of view, and waits on a clock that turns with the event loop.
+        mounts.push(mount());
+        await mounts.at(-1)?.render(createElement(RenderStage));
+        provideRender((request) => exportDocument({ ...request, clock: new TurnClock() }));
+    }
+
+    if (Object.keys(shell).length > 0) {
+        installDesktop(shell);
+    }
+
+    const client = clientApiFor(extension);
+    // A scenario awaits a render whole, which the stage draws on React's own schedule, as on a page.
+    const api = {
+        ...client,
+        host: {
+            ...client.host,
+            render: ((...args: Parameters<typeof client.host.render>) => outsideAct(() => client.host.render(...args))) as typeof client.host.render,
+            print: ((...args: Parameters<typeof client.host.print>) => outsideAct(() => client.host.print(...args))) as typeof client.host.print
+        }
+    };
     const draw = async (element: ReactElement): Promise<ContractScreen> => {
         const mounted = mount();
 
@@ -432,6 +538,16 @@ clientContract(async (permissions, seed = {}) => {
                 .getState()
                 .edges.map((edge) => ({ from: edge.from, to: edge.to })),
         focused: () => [...focused],
+        saved: () => [...saved],
+        toasts: () => toasts.map(({ id: _id, ...toast }) => toast),
+        copied: async () =>
+            Promise.all(
+                copies.flat().map(async (entry) => ({
+                    ...(entry['text/plain'] === undefined ? {} : { text: await entry['text/plain'].text() }),
+                    ...(entry['text/html'] === undefined ? {} : { html: await entry['text/html'].text() }),
+                    ...(entry['image/png'] === undefined ? {} : { png: new Uint8Array(await entry['image/png'].arrayBuffer()) })
+                }))
+            ),
         settingsSections: () =>
             useContributions
                 .getState()

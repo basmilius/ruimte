@@ -21,7 +21,7 @@ import { openProjectAction, openProjectClickAction } from '@/project/open-action
 import { ProjectPlaceActions } from '@/project/ProjectActions';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { usePulsarAccount } from '@/pulsar/account';
-import { useEndpoints } from '@/state/endpoints';
+import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { hasLocalMachine, startScreenMachine } from '@/state/local-machine';
 import { useProjectList } from '@/state/project-list';
 import { usePulsarMachines } from '@/state/pulsar-machines';
@@ -53,7 +53,7 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
     const endpointId = entry.endpoint?.id ?? entry.id;
     const connection = useEndpointConnection(endpointId);
     const icon = useMachineIcon(entry);
-    const link = machineLink(entry, connection, null);
+    const link = machineLink(entry, connection);
     const hint = linkHint(link);
     return (
         <button className={ROW} onClick={() => useUi.getState().openFolderBrowser(endpointId)}>
@@ -126,7 +126,7 @@ function RecentRowMenu({ row }: { row: ProjectMenuRow }) {
 
 function FailedRow({ failure, row }: { failure: BootFailure; row: ProjectMenuRow | null }) {
     const { t } = useTranslation(['shell', 'common']);
-    const machine = useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === failure.endpointId)?.label ?? t('start.anotherMachine'));
+    const machine = useEndpointLabel(failure.endpointId) ?? t('start.anotherMachine');
     return (
         <div className="flex min-h-10 w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5">
             {row ? (

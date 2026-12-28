@@ -11,16 +11,16 @@ public enum UiLiveNodeState: Sendable, Equatable {
 public final class UiBlockModel {
     public typealias Request = @MainActor @Sendable (WireRequest, JSONValue) async throws -> JSONValue
     public private(set) var block: JSONValue
-    public private(set) var result: JSONValue = .object([:])
-    public private(set) var values: JSONValue = .object([:])
+    private(set) var result: JSONValue = .object([:])
+    private(set) var values: JSONValue = .object([:])
     public private(set) var readings: [String: JSONValue] = [:]
     public private(set) var answer: JSONValue?
     public private(set) var sending = false
     public private(set) var reading = false
     public private(set) var error: String?
     public private(set) var failedChoiceID: String?
-    public private(set) var connected = false
-    public private(set) var queryInputsDirty = false
+    private(set) var connected = false
+    private(set) var queryInputsDirty = false
     public private(set) var resolvedLinks: [String: JSONValue] = [:]
     /// What the machine read for each open Diff, by node id, dropped with the links when an input changes the block.
     public private(set) var diffs: [String: JSONValue] = [:]
@@ -70,12 +70,9 @@ public final class UiBlockModel {
     public var nodes: [JSONValue] { result["nodes"]?.arrayValue ?? [] }
 
     /// The queries each written node reads, by node id, as `uiNodeQueries` in `@adecore/intelligent-ui` names them.
-    public var nodeQueries: [String: [String]] {
+    var nodeQueries: [String: [String]] {
         (result["nodeQueries"]?.objectValue ?? [:]).mapValues { $0.arrayValue?.compactMap(\.stringValue) ?? [] }
     }
-
-    /// The oldest of the last successful reads, which the footer says the value on screen is from.
-    public var readAt: Double? { queries.keys.compactMap { lastReadAt[$0] }.min() }
 
     /// Nil for a node that reads no live data; `stale` while a failed or refused read left its last value.
     public func liveState(sourceID: String) -> UiLiveNodeState? {
@@ -145,7 +142,9 @@ public final class UiBlockModel {
                 readings[name] = reading
                 if let value = reading["value"] { queryValues[name] = value }
                 if let ticket = reading["readId"] { readTickets[name] = ticket }
-                if reading["state"] == .string("fresh"), let at = reading["readAt"]?.numberValue { lastReadAt[name] = at }
+                if reading["state"] == .string("fresh"), let at = reading["readAt"]?.numberValue {
+                    lastReadAt[name] = at
+                }
             }
         }
         if let answered, answered["revision"] == block["revision"] {
@@ -248,8 +247,12 @@ public final class UiBlockModel {
         let previousQueryValues = queryValues
         let before = liveProps()
         var allFresh = true
-        defer { reading = false }
         let live = { self.visible && self.connected && current == self.generation && !Task.isCancelled }
+        defer {
+            reading = false
+            // A read that was cut off brought nothing, so the next one does not wait out the interval.
+            if !live() { lastRead = nil }
+        }
         for name in queryNames.prefix(8) {
             guard live() else { return }
             do {
@@ -348,7 +351,6 @@ public final class UiBlockModel {
         generation += 1
         evaluationGeneration += 1
         polling?.cancel()
-        polling = nil
         inputRead?.cancel()
         inputRead = nil
     }
@@ -429,12 +431,12 @@ public final class UiBlockModel {
     }
 
     private func schedulePolling() {
-        polling?.cancel()
-        guard visible, connected, complete, !queries.isEmpty, let pollInterval else {
-            polling = nil
-            return
-        }
+        let previous = polling
+        previous?.cancel()
+        guard visible, connected, complete, !queries.isEmpty, let pollInterval else { return }
         polling = Task { [weak self] in
+            // Until the canceled read has ended, a refresh is refused because one is under way.
+            await previous?.value
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.refresh()

@@ -1,4 +1,3 @@
-import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname } from 'node:path';
 import type { ChatCore } from '@adecore/agents/chat';
@@ -11,9 +10,9 @@ import type { MoveJournal } from '../chat/move-journal.ts';
 import { moveRefusal, type MoveRefusalDeps } from '../chat/move-refusal.ts';
 import { repairInterruptedMoves, type MoveRepairDeps } from '../chat/move-repair.ts';
 import { ownFolderOf } from '../chat/own-files.ts';
+import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
-import { gitOrThrow, readGit } from '../git/run.ts';
-import { repositoryRoot } from '../git/status.ts';
+import { gitOrThrow, readGit, repositoryRoot } from '../git/run.ts';
 import type { ChatMoveHandlers } from '../handlers/chat.ts';
 import type { OutboxStore } from '../outbox/outbox.ts';
 import type { ProjectProposals } from '../projects/project-proposals.ts';
@@ -48,7 +47,7 @@ export function chatIsInChats(store: Pick<ProjectStore, 'index' | 'scratchFolder
 async function repositoryAbove(directory: string): Promise<string | null> {
     let current = directory;
     for (;;) {
-        if ((await stat(current).catch(() => null))?.isDirectory()) {
+        if (await isDirectory(current)) {
             return repositoryRoot(current);
         }
         const parent = dirname(current);
@@ -139,7 +138,7 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
         await Promise.all(
             (await store.known()).map(async (project) => ({
                 ...project,
-                available: (await stat(project.folder).catch(() => null))?.isDirectory() ?? false
+                available: await isDirectory(project.folder)
             }))
         );
     const infoDeps: MoveInfoDeps = {

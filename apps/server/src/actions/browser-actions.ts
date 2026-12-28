@@ -24,7 +24,8 @@ function outcomeOf(nodeId: string, { state, error }: DriveOutcome): ActionOutput
                   title: state.title,
                   loading: state.loading,
                   canGoBack: state.canGoBack,
-                  canGoForward: state.canGoForward
+                  canGoForward: state.canGoForward,
+                  ...(state.pageErrors === undefined ? {} : { pageErrors: state.pageErrors })
               };
     return { nodeId, open: true, page, error: error ?? state?.error ?? null };
 }

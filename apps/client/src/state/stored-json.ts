@@ -46,16 +46,12 @@ export function storedJson<Value, Stored = Value>(key: string, schema: z.ZodType
     };
 }
 
+/* A list that drops what is no string. */
+export const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
+
 /* Lists of ids per project key, dropping what is no string. */
 export function storedIdLists(key: string): StoredValue<Record<string, string[]>> {
-    return storedJson(
-        key,
-        z
-            .record(z.string(), z.array(z.unknown()))
-            .transform((projects) =>
-                Object.fromEntries(Object.entries(projects).map(([projectKey, ids]) => [projectKey, ids.filter((id): id is string => typeof id === 'string')]))
-            )
-    );
+    return storedJson(key, z.record(z.string(), stringList));
 }
 
 /* A set of switches read over its defaults, so a switch a later version adds starts as that version decides. */

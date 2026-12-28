@@ -19,11 +19,13 @@ import { designArea } from '../handlers/design.ts';
 import { deviceArea } from '../handlers/device.ts';
 import { diagramArea } from '../handlers/diagram.ts';
 import { directArea } from '../handlers/direct.ts';
+import { draftArea } from '../handlers/draft.ts';
 import { drawingArea } from '../handlers/drawing.ts';
 import { editorAssistArea } from '../handlers/editor-assist.ts';
 import { extensionsArea } from '../handlers/extensions.ts';
 import { fsArea } from '../handlers/fs.ts';
 import { gitArea } from '../handlers/git.ts';
+import { hostArea } from '../handlers/host.ts';
 import { languageArea } from '../handlers/language.ts';
 import { launchesArea } from '../handlers/launches.ts';
 import { mergeProposalsArea } from '../handlers/merge-proposals.ts';
@@ -67,6 +69,7 @@ import {
     chatImageDeps,
     chatSearchDeps,
     designDeps,
+    deviceNames,
     fsDeps,
     gitDeps,
     peerLinksDeps,
@@ -117,7 +120,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         portsArea({ streams: ports.streams }),
         clientArea({ connected, auth: machine.auth, external: () => tunnels.credentials.active() }),
         maintenanceLifecycle(maintenance),
-        extensionsArea({ host: extensions.host, ...extensions.handlerDeps(), readChat: extensions.readChat }),
+        extensionsArea({ host: extensions.host, ...extensions.handlerDeps(), readChat: extensions.readChat, chatDocument: extensions.chatDocument }),
         voiceArea(voice),
         serverArea({ version: VERSION, home: runtime.config.home, model: input.machineModel }),
         authArea(authDeps(input, later)),
@@ -133,14 +136,16 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         agentServersArea(),
         agentRegistryArea({ agents: providers.registryAgents, versions: providers.versions }),
         snoozeArea({ snoozes: work.snoozes, locate: (nodeId) => store.index.locate(nodeId) }),
+        draftArea({ drafts: work.drafts, deviceOf: deviceNames(input) }),
         skillArea({ skills: () => agents.skills.list() }),
         activityArea({ activity: work.activity }),
         gitArea(gitDeps(input)),
+        hostArea({ changes: input.git.shownChanges, machineHome: machine.machineHome, folderOf: (projectId) => store.index.folderOf(projectId) }),
         mergeProposalsArea({ proposals: input.git.mergeProposals }),
         agentWorkLifecycle(work, stores.outbox),
         agentsLifecycle(agents),
         usageCountsLifecycle(stats),
-        usageArea({ usage: usage.usage, limits: usage.limits }),
+        usageArea({ usage: usage.usage, limits: usage.limits, agentUsage: usage.agentUsage }),
         accountsArea({ accounts: providers.accounts }),
         processesArea({ monitor: processes.processes }),
         sessionPortsArea({ ports: processes.sessionPorts }),
@@ -164,13 +169,19 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         projectFoldersArea({ folders: input.git.addedFolders, folderOf: (projectId) => store.index.folderOf(projectId), changed: () => forgetRepos() }),
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
-        launchesArea({ store: launches.store, runner: launches.runner }),
+        launchesArea({ store: launches.store, runner: launches.runner, approvals: launches.approvals, beforeStart: launches.beforeStart }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
-        databaseArea({ service: databases.service, connections: databases.connections, agents: databases.agents, sql: databases.sqlAnalysis }),
+        databaseArea({
+            service: databases.service,
+            connections: databases.connections,
+            agents: databases.agents,
+            changes: databases.changes,
+            sql: databases.sqlAnalysis
+        }),
         languageArea({ host: language.host }),
         editorAssistArea({ model: language.editorAssist }),
-        provenanceArea({ provenance: language.provenance, machineHome: machine.machineHome }),
+        provenanceArea({ provenance: language.provenance, origins: language.origins, machineHome: machine.machineHome }),
         fsArea(fsDeps(input)),
         archiveArea(archiveDeps(input)),
         bytesArea(bytesDeps(input)),

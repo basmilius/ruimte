@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronDown, ChevronRight, Database, KeyRound, Plus, Table } from 'lucide-react';
+import { ChevronDown, Database, KeyRound, Plus, Table } from 'lucide-react';
 import { IconButton } from '../../app/primitives.tsx';
 import { Stage } from '../../film/Stage.tsx';
 import { GuideWindow, SidePanel } from './parts.tsx';
@@ -40,7 +40,7 @@ export function DatabaseTable() {
                 sidePanel={
                     <SidePanel title="Databases" width={260} actions={<IconButton icon={Plus} size="sm" />}>
                         <div className="flex flex-col gap-px p-2 text-xs">
-                            <Row depth={0} open icon={Database} name="shop" detail="MySQL" />
+                            <Row depth={0} icon={Database} name="shop" detail="MySQL" />
                             <Row depth={1} icon={Table} name="carts" selected />
                             <Row depth={1} icon={Table} name="orders" />
                             <Row depth={1} icon={Table} name="users" />
@@ -86,27 +86,23 @@ export function DatabaseTable() {
 
 function Row({
     depth,
-    open,
     icon: Icon,
     name,
     detail,
     selected = false
 }: {
     readonly depth: number;
-    readonly open?: boolean;
     readonly icon: typeof Database;
     readonly name: string;
     readonly detail?: string;
     readonly selected?: boolean;
 }) {
-    const Chevron = open ? ChevronDown : ChevronRight;
-
     return (
         <div
             className={`flex h-7 items-center gap-1.5 rounded-md pr-2 ${selected ? 'bg-surface-active text-text' : 'text-text-muted'}`}
             style={{ paddingLeft: 8 + depth * 14 }}
         >
-            {depth === 0 ? <Chevron size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" /> : <span className="w-3" />}
+            {depth === 0 ? <ChevronDown size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" /> : <span className="w-3" />}
             <Icon size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />
             <span className="min-w-0 truncate">{name}</span>
             {detail !== undefined && <span className="text-text-faint">{detail}</span>}

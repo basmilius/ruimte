@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { ChatStore } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
-import type { ProjectContent } from '@ruimte/contracts';
+import { canvasContent } from '../src/testing/canvas-content.ts';
 import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../src/testing/test-daemon.ts';
 
 /*
@@ -33,23 +33,7 @@ const MIB = 1024 * 1024;
 const LEAD = 'chat-lead';
 const ROLES = ['Lexer', 'Parser', 'Checker', 'Emitter', 'Docs'];
 
-function content(): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#123456',
-        views: [
-            {
-                kind: 'canvas',
-                id: 'main',
-                name: 'Canvas',
-                nodes: [{ id: LEAD, kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }],
-                texts: [],
-                edges: [],
-                layouts: []
-            }
-        ]
-    };
-}
+const CONTENT = canvasContent([{ id: LEAD, kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' }]);
 
 // Counted on the prototype, since the harness builds the daemon's own store.
 let written = 0;
@@ -62,7 +46,7 @@ ChatStore.prototype.write = async function (this: ChatStore, ...args: Parameters
     return bytes;
 };
 
-const { root, home, folder, store } = await releasedProject('ruimte-memory-', content());
+const { root, home, folder, store } = await releasedProject('ruimte-memory-', CONTENT);
 const clock = new ManualClock();
 const daemon: TestDaemon = await bootTestDaemon({ home, store, clock });
 daemon.worker.start();

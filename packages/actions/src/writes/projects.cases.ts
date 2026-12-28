@@ -13,8 +13,7 @@ export const cases: WriteCases = {
     'project.close': {
         actors: ['person', 'voice'],
         input: project,
-        refused: { 'an empty project': { ...project, projectId: '' } },
-        confirms: true
+        refused: { 'an empty project': { ...project, projectId: '' } }
     },
     'project.create': {
         actors: ['person'],
@@ -49,8 +48,7 @@ export const cases: WriteCases = {
     'project.delete': {
         actors: ['person'],
         input: { ...project, removeFiles: true },
-        refused: { 'no answer to removeFiles': project, 'removeFiles as a word': { ...project, removeFiles: 'yes' } },
-        confirms: true
+        refused: { 'no answer to removeFiles': project, 'removeFiles as a word': { ...project, removeFiles: 'yes' } }
     },
     'project.setAppearance': {
         actors: ['person', 'voice'],

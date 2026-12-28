@@ -6,9 +6,9 @@ import { useEffect, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { useResolvedDevice } from '@/clients/devices/state';
-import { toastDeviceFailure } from '@/devices/control';
 import { operatedOf, stripLook, tapPoint, useDeviceOperated, useOperatedDevice } from '@/devices/operated';
 import { useEndpointId } from '@/state/current-endpoint';
+import { toastFailure } from '@/state/toasts';
 import { useNodeHost } from '@/surface/nodes/node-host';
 import { transportFor } from '@/transport';
 
@@ -29,7 +29,7 @@ function press(endpointId: string, device: Pick<DeviceInfo, 'backendId' | 'devic
         return;
     }
     perform('device.control', { endpointId, backendId: device.backendId, deviceId: device.deviceId, mode }).catch((error: unknown) =>
-        toastDeviceFailure(i18next.t('machines:device.operated.failed'), error)
+        toastFailure(i18next.t('machines:device.operated.failed'), error)
     );
 }
 

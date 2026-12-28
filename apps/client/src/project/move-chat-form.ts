@@ -1,4 +1,4 @@
-import { isAbsolutePath, slugOf, type ChatMoveInfoResult, type ChatMoveTarget } from '@ruimte/contracts';
+import { isAbsolutePath, type ChatMoveInfoResult, type ChatMoveTarget } from '@ruimte/contracts';
 
 export const NEW_PROJECT = '__new__';
 
@@ -16,10 +16,6 @@ export interface MoveForm {
 }
 
 export const MAX_WORKED_CARDS = 3;
-
-export function folderSlug(name: string): string {
-    return slugOf(name, '');
-}
 
 /* Joins in the style of the parent: a machine with backslashes in its paths gets them back. */
 export function joinFolder(parent: string, name: string): string {
@@ -48,10 +44,10 @@ export function workedCard(info: ChatMoveInfoResult | null, choice: FolderChoice
 
 /*
  * What the form asks the machine for: a project that is there, or a folder with the name of a project
- * to make in it. Null while a field is missing or a folder is no full path. `name` falls back to the
- * given one when only a question is asked, which never makes anything.
+ * to make in it. Null while a field is missing or a folder is no full path. An empty name goes as
+ * a placeholder, for a question that is asked before the person typed one and never makes anything.
  */
-export function moveTargetOf(form: MoveForm, info: ChatMoveInfoResult | null, folderText: string, fallbackName = 'project'): ChatMoveTarget | null {
+export function moveTargetOf(form: MoveForm, info: ChatMoveInfoResult | null, folderText: string): ChatMoveTarget | null {
     if (form.destination === null) {
         return null;
     }
@@ -62,7 +58,7 @@ export function moveTargetOf(form: MoveForm, info: ChatMoveInfoResult | null, fo
     if (worked?.project) {
         return { projectId: worked.project.projectId };
     }
-    const name = form.name.trim() === '' ? fallbackName : form.name.trim();
+    const name = form.name.trim() || 'project';
     const folder = (form.folder === 'new' ? folderText : form.folder === 'choose' ? form.chosenPath : (worked?.path ?? '')).trim();
     if (!isAbsolutePath(folder)) {
         return null;

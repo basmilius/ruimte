@@ -46,11 +46,11 @@ function Section() {
             <SettingsRow
                 searchId="voice.dictation"
                 label={t('dictation.enable')}
-                description={!bridge?.state ? t('dictation.desktopOnly') : speech?.phase === 'unavailable' ? t('dictation.unavailable') : t('dictation.hint')}
+                description={!bridge ? t('dictation.desktopOnly') : speech?.phase === 'unavailable' ? t('dictation.unavailable') : t('dictation.hint')}
                 control={
                     <Switch
                         checked={speech?.enabled === true}
-                        disabled={!bridge?.state || !speech || speech.phase === 'unavailable'}
+                        disabled={!bridge || !speech || speech.phase === 'unavailable'}
                         label={t('dictation.enable')}
                         onCheckedChange={(enabled) => void setEnabled(enabled)}
                     />

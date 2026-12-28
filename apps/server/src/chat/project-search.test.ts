@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { rm } from 'node:fs/promises';
+import { ManualClock } from '@adecore/agents/testing';
 import type { ChatItem, ProjectView } from '@ruimte/contracts';
+import { bootTestDaemon, releasedProject } from '../testing/test-daemon.ts';
+import { leadProject } from './lead-chat-test-helpers.ts';
 import { chatsLocatedIn, chatsOfViews, ProjectChatSearch, type ProjectChatSearchDeps } from './project-search.ts';
 
 function message(id: string, text: string, kind: 'user' | 'assistant' = 'user'): ChatItem {
@@ -151,6 +155,19 @@ describe('the chats of a project', () => {
             { chatId: 'agent', title: 'Agent' }
         ]);
     });
+});
+
+test('a chat of the project with no thread on this machine counts as searched, not as one that failed to read', async () => {
+    const { root, home, folder, store, projectId } = await releasedProject('ruimte-chat-search-', leadProject());
+    const daemon = await bootTestDaemon({ home, store, clock: new ManualClock(), installed: ['claude'] });
+    try {
+        await daemon.request('project.open', { folder });
+        expect(await daemon.request('chat.search', { ...query, projectId })).toMatchObject({ ok: true, result: { hits: [], searched: 1, failed: [] } });
+    } finally {
+        await daemon.stop();
+        store.closeAll();
+        await rm(root, { recursive: true, force: true });
+    }
 });
 
 test('chats the index places in another project are left out of a search', () => {

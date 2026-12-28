@@ -1,62 +1,24 @@
 import {
     isoWeekOf,
+    sendUsageBatch,
     USAGE_MAX_COUNT,
-    USAGE_MAX_DAYS_PER_BATCH,
     USAGE_MAX_STARTUP_MS,
     USAGE_REPORT_COUNTERS,
-    USAGE_REPORT_MAX_BYTES,
     USAGE_REPORT_TIMINGS,
-    UsageReportBatchSchema,
+    usageArchOf,
+    usageBatchesOf,
+    usagePlatformOf,
     UsageReportDaySchema,
+    UsageSendError,
     type UsageReportBatch,
     type UsageReportDay
 } from '@ruimte/pulsar';
-import { usageIngestUrl } from '@ruimte/telemetry';
+import { median, usageIngestUrl } from '@ruimte/telemetry';
 import { errorText } from '../error-text.ts';
 import type { UsageCounter, UsageDayRecord } from './usage-counter.ts';
 
 // After a failure the ingest is knocked on this often at most, however often a client lists providers.
 const RETRY_MS = 10 * 60 * 1000;
-// A `Retry-After` is followed up to a day, so an answer that names a far moment never outlives the days it holds back.
-const MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
-const SEND_TIMEOUT_MS = 10_000;
-
-/* An answer of the ingest other than 2xx; `retryAfterMs` is null without a readable `Retry-After`. */
-export class UsageSendError extends Error {
-    readonly status: number;
-    readonly retryAfterMs: number | null;
-
-    constructor(status: number, retryAfterMs: number | null) {
-        super(`The usage ingest answered ${status}`);
-        this.status = status;
-        this.retryAfterMs = retryAfterMs;
-    }
-}
-
-function retryAfterOf(response: Response): number | null {
-    const seconds = Number(response.headers.get('retry-after') ?? '');
-    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : null;
-}
-
-type Platform = UsageReportDay['platform'];
-type Arch = UsageReportDay['arch'];
-
-function platformOf(platform: string): Platform {
-    return platform === 'darwin' || platform === 'linux' || platform === 'win32' ? platform : 'other';
-}
-
-function archOf(arch: string): Arch {
-    return arch === 'arm64' || arch === 'x64' ? arch : 'other';
-}
-
-function median(values: readonly number[]): number | null {
-    if (values.length === 0) {
-        return null;
-    }
-    const sorted = values.toSorted((one, other) => one - other);
-    const middle = Math.floor(sorted.length / 2);
-    return Math.round(sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2);
-}
 
 /* The day as the ingest takes it, or null when it never would. */
 export function usageDayOf(
@@ -73,64 +35,29 @@ export function usageDayOf(
     );
     const timings = Object.fromEntries(
         USAGE_REPORT_TIMINGS.flatMap((timing) => {
-            const value = median(record.timings[timing] ?? []);
-            return value === null ? [] : [[timing, clampTiming(value)]];
+            const samples = record.timings[timing] ?? [];
+            return samples.length === 0 ? [] : [[timing, timingOf(samples)]];
         })
     );
-    const startup = median(record.startups);
     const parsed = UsageReportDaySchema.safeParse({
         date: record.date,
         version: record.version,
-        platform: platformOf(platform),
-        arch: archOf(arch),
+        platform: usagePlatformOf(platform),
+        arch: usageArchOf(arch),
         launcher: record.launcher,
         signedIn: record.signedIn,
         firstThisWeek: record.firstThisWeek,
         firstThisMonth: record.firstThisMonth,
         cohortWeek,
-        ...(startup === null ? {} : { startupMs: clampTiming(startup) }),
+        ...(record.startups.length === 0 ? {} : { startupMs: timingOf(record.startups) }),
         counts,
         ...(Object.keys(timings).length === 0 ? {} : { timings })
     });
     return parsed.success ? parsed.data : null;
 }
 
-function clampTiming(ms: number): number {
-    return Math.min(Math.max(ms, 1), USAGE_MAX_STARTUP_MS);
-}
-
-/*
- * The days as batches the ingest takes, newest first: as many days as fit in its size, at most a week. A day too
- * large alone, which a counter of each name would still not make, goes on its own and the ingest decides.
- */
-export function usageBatchesOf(days: readonly UsageReportDay[]): UsageReportBatch[] {
-    const batches: UsageReportDay[][] = [];
-    for (const day of days) {
-        const last = batches.at(-1);
-        if (last !== undefined && last.length < USAGE_MAX_DAYS_PER_BATCH && usageBatchBytes([...last, day]) <= USAGE_REPORT_MAX_BYTES) {
-            last.push(day);
-        } else {
-            batches.push([day]);
-        }
-    }
-    return batches.map((batch) => ({ days: batch }));
-}
-
-function usageBatchBytes(days: readonly UsageReportDay[]): number {
-    return new TextEncoder().encode(JSON.stringify({ days })).byteLength;
-}
-
-/* Straight to Observatory, never with a token or a key of the machine, so nothing ties a day to an install. */
-export async function sendToObservatory(batch: UsageReportBatch, send: typeof fetch = fetch): Promise<void> {
-    const response = await send(usageIngestUrl(), {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(batch),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
-    });
-    if (!response.ok) {
-        throw new UsageSendError(response.status, retryAfterOf(response));
-    }
+function timingOf(samples: readonly number[]): number {
+    return Math.min(Math.max(Math.round(median(samples)), 1), USAGE_MAX_STARTUP_MS);
 }
 
 interface UsageReporterOptions {
@@ -158,7 +85,7 @@ export class UsageReporter {
 
     constructor(options: UsageReporterOptions) {
         this.options = options;
-        this.send = options.send ?? ((batch) => sendToObservatory(batch));
+        this.send = options.send ?? ((batch) => sendUsageBatch(usageIngestUrl(), batch, fetch));
         this.now = options.now ?? Date.now;
     }
 
@@ -195,14 +122,10 @@ export class UsageReporter {
         if (unsendable.length > 0) {
             counter.forget(unsendable);
         }
-        for (const candidate of usageBatchesOf(days)) {
-            const batch = UsageReportBatchSchema.safeParse(candidate);
-            if (!batch.success) {
-                continue;
-            }
-            const dates = batch.data.days.map((day) => day.date);
+        for (const batch of usageBatchesOf(days)) {
+            const dates = batch.days.map((day) => day.date);
             try {
-                await this.send(batch.data);
+                await this.send(batch);
                 this.failedAt = null;
                 counter.forget(dates);
             } catch (e) {

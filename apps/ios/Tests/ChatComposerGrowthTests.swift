@@ -17,6 +17,60 @@ import XCTest
         XCTAssertGreaterThan(view.contentSize.height, view.bounds.height)
     }
 
+    func testAMessageSentWhileItsLastWordIsComposedLeavesTheField() async throws {
+        let draft = Draft()
+        let (view, window) = try await composer(draft) { $0 }
+        defer { window.close() }
+        view.insertText("Hello ")
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        XCTAssertEqual(draft.text, "Hello ni")
+        draft.text = ""
+        await displayFrames(2)
+        XCTAssertEqual(view.text, "")
+        view.insertText("Next")
+        await displayFrames(2)
+        XCTAssertEqual(draft.text, "Next")
+    }
+
+    func testAMessageThatComesBackWhileAWordIsComposedStays() async throws {
+        let (composition, view, window) = try await savedComposer()
+        defer { window.close() }
+        composition.text = "First"
+        _ = composition.takeOut()
+        await displayFrames(2)
+        view.insertText("Second ")
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        composition.putBack()
+        await displayFrames(2)
+        XCTAssertEqual(view.text, "First\n\nSecond ni")
+        view.insertText("!")
+        await displayFrames(2)
+        XCTAssertEqual(composition.text, "First\n\nSecond ni!")
+    }
+
+    func testAFileThatArrivesWhileAWordIsComposedStays() async throws {
+        let (composition, view, window) = try await savedComposer()
+        defer { window.close() }
+        let id = try XCTUnwrap(composition.reserve("note.txt"))
+        view.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0))
+        await displayFrames(2)
+        await composition.finishImport(id, data: Data("Note".utf8), name: "note.txt", mime: "text/plain")
+        await displayFrames(2)
+        view.insertText("!")
+        await displayFrames(2)
+        XCTAssertEqual(composition.uploads.map(\.name), ["note.txt"])
+        XCTAssertEqual(composition.pills.count, 1)
+        XCTAssertTrue(composition.text.contains("ni"))
+    }
+
+    private func savedComposer() async throws -> (ChatComposition, ComposerTextView, UIWindow) {
+        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: temporaryPath())
+        let (view, window) = try await composer { _ in CompositionField(composition: composition) }
+        return (composition, view, window)
+    }
+
     private func type(in view: ComposerTextView, line: UInt = #line) async throws {
         for word in 1...60 {
             view.insertText("word\(word) ")
@@ -28,12 +82,12 @@ import XCTest
         }
     }
 
-    private func composer<Wrapped: View>(@ViewBuilder _ wrap: (Field) -> Wrapped) async throws -> (
-        ComposerTextView, UIWindow
-    ) {
+    private func composer<Wrapped: View>(
+        _ draft: Draft = Draft(), @ViewBuilder _ wrap: (Field) -> Wrapped
+    ) async throws -> (ComposerTextView, UIWindow) {
         // Run first in a fresh host, this test can come before the host app's scene connects.
         for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
-        let host = UIHostingController(rootView: wrap(Field(draft: Draft())))
+        let host = UIHostingController(rootView: wrap(Field(draft: draft)))
         let window = UIWindow.showing(host, size: CGSize(width: 320, height: 500))
         await displayFrames(10)
         let view = try XCTUnwrap(host.view.descendant(of: ComposerTextView.self))
@@ -53,8 +107,27 @@ private struct Field: View {
 
     var body: some View {
         RichChatComposer(
-            text: $draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
-            maximumHeight: 147)
+            text: draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
+            maximumHeight: 147,
+            edited: { text, _ in
+                draft.text = text
+                return []
+            })
+    }
+}
+
+private struct CompositionField: View {
+    @Bindable var composition: ChatComposition
+    @State private var focused = true
+
+    var body: some View {
+        RichChatComposer(
+            text: composition.text, selection: $composition.selection, mentions: [], skills: [], focused: $focused,
+            pills: composition.pillLooks,
+            edited: { text, edit in
+                composition.edit(text, replacing: edit)
+                return composition.pillLooks
+            })
     }
 }
 

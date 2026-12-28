@@ -4,6 +4,7 @@ import { ACTIVITY_REQUEST_SCHEMAS, ACTIVITY_EVENT_SCHEMAS } from './activity.ts'
 import { AGENT_INTEGRATIONS_REQUEST_SCHEMAS } from './agent-integrations.ts';
 import { AGENT_REGISTRY_REQUEST_SCHEMAS } from './agent-registry.ts';
 import { AGENT_SERVER_REQUEST_SCHEMAS, AGENT_SERVER_EVENT_SCHEMAS } from './agent-server.ts';
+import { AGENT_USAGE_REQUEST_SCHEMAS } from './agent-usage.ts';
 import { RUIMTE_AGENT_REQUEST_SCHEMAS, RUIMTE_AGENT_EVENT_SCHEMAS } from './agent.ts';
 import { ARCHIVE_REQUEST_SCHEMAS } from './archive.ts';
 import { ARTIFACT_REQUEST_SCHEMAS, ARTIFACT_EVENT_SCHEMAS } from './artifact.ts';
@@ -21,6 +22,7 @@ import { DESIGN_REQUEST_SCHEMAS } from './design.ts';
 import { DEVICE_REQUEST_SCHEMAS, DEVICE_EVENT_SCHEMAS } from './device.ts';
 import { DIAGRAM_HOST_REQUEST_SCHEMAS, DIAGRAM_HOST_EVENT_SCHEMAS } from './diagram-host.ts';
 import { DIRECT_REQUEST_SCHEMAS, DIRECT_EVENT_SCHEMAS } from './direct.ts';
+import { DRAFT_REQUEST_SCHEMAS, DRAFT_EVENT_SCHEMAS } from './draft.ts';
 import { DRAWING_HOST_REQUEST_SCHEMAS, DRAWING_HOST_EVENT_SCHEMAS } from './drawing-host.ts';
 import { EDITOR_ASSIST_REQUEST_SCHEMAS, EDITOR_ASSIST_EVENT_SCHEMAS } from './editor-assist.ts';
 import { EXTENSION_EVENT_SCHEMAS, EXTENSION_REQUEST_SCHEMAS } from './extension.ts';
@@ -35,6 +37,7 @@ import { PEER_REQUEST_SCHEMAS, PEER_EVENT_SCHEMAS } from './peer.ts';
 import { PLAN_HOST_REQUEST_SCHEMAS, PLAN_HOST_EVENT_SCHEMAS } from './plan-host.ts';
 import { PORT_REQUEST_SCHEMAS, PORT_EVENT_SCHEMAS } from './port.ts';
 import { PROCESSES_REQUEST_SCHEMAS, PROCESSES_EVENT_SCHEMAS } from './processes.ts';
+import { PROJECT_SEARCH_REQUEST_SCHEMAS } from './project-search.ts';
 import { PROJECT_SIDEBAR_REQUEST_SCHEMAS, PROJECT_SIDEBAR_EVENT_SCHEMAS } from './project-sidebar.ts';
 import { PROJECT_REQUEST_SCHEMAS, PROJECT_EVENT_SCHEMAS } from './project.ts';
 import { PROVENANCE_REQUEST_SCHEMAS, PROVENANCE_EVENT_SCHEMAS } from './provenance.ts';
@@ -67,10 +70,12 @@ export * from './ruimte-folder.ts';
 export * from './routine-schedule.ts';
 export * from './routine-cron.ts';
 export * from './agent-server.ts';
+export * from './agent-usage.ts';
 export * from './archive.ts';
 export * from './auth.ts';
 export * from './browser.ts';
 export * from './browser-url.ts';
+export * from './page-errors.ts';
 export * from './bytes.ts';
 export * from '@adecore/agent-contracts/chat';
 export * from './chat-image.ts';
@@ -91,7 +96,6 @@ export {
     assetPathOf,
     DESIGN_ASSET_MAX_BYTES,
     DESIGN_ASSET_METHOD,
-    DESIGN_PAGE_BOOTSTRAP_ALLOWANCE,
     DESIGN_PAGE_MAX_BYTES,
     DESIGN_PAGE_SENT_MAX_BYTES,
     designAssetType,
@@ -102,25 +106,27 @@ export * from './change-split.ts';
 export * from './context-sources.ts';
 export * from './database.ts';
 export * from './diagram-host.ts';
+export * from './draft.ts';
 export * from './drawing-host.ts';
 export * from '@adecore/agent-contracts/envelope';
 export * from './fs.ts';
 export * from './git.ts';
 export * from './host.ts';
+export * from './local-network.ts';
 export { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 export * from '@adecore/agent-contracts/ids';
 export * from './language.ts';
 export * from './editor-assist.ts';
-export { cheapestEditorModel, type EditorModelPrice } from './editor-assist-model.ts';
-export { explainPrompt, type ExplainInput } from './editor-assist-explain.ts';
-export { cleanGhost, ghostPrompt, type GhostInput } from './editor-assist-ghost.ts';
-export { NAMES_ASKED, namesPrompt, parseNames, type NamesInput } from './editor-assist-names.ts';
+export { cheapestEditorModel } from './editor-assist-model.ts';
+export { explainPrompt } from './editor-assist-explain.ts';
+export { cleanGhost, ghostPrompt } from './editor-assist-ghost.ts';
+export { namesPrompt, parseNames } from './editor-assist-names.ts';
 export { EDITOR_ASSIST_INSTRUCTIONS } from './editor-assist-purposes.ts';
 export * from './timeouts.ts';
 // Its stamps run on import, so every schema here reads tolerantly wherever the contracts are loaded.
-export { KNOWN_AGENT_KINDS, readFromMachine, type FromMachine, type MachineOpenWords } from './tolerance.ts';
+export { readFromMachine, type FromMachine } from './tolerance.ts';
 export type { WireDegradation } from '@adecore/agent-contracts/tolerance';
-export { TextModelChoiceSchema, type TextModelChoice } from './text-model.ts';
+export type { TextModelChoice } from './text-model.ts';
 export * from './launches.ts';
 export * from './launch-rules.ts';
 export * from './secrets.ts';
@@ -153,6 +159,7 @@ export * from './provenance.ts';
 export * from './reach.ts';
 export * from './project.ts';
 export * from './project-flags.ts';
+export * from './project-search.ts';
 export * from './project-sidebar.ts';
 export * from './project-migrate.ts';
 export * from './project-split.ts';
@@ -171,7 +178,6 @@ export * from './session-status.ts';
 export * from './slug.ts';
 export * from './skill.ts';
 export * from './snooze.ts';
-export * from './activity.ts';
 export * from './activity.ts';
 export * from './language-patterns.ts';
 export * from './stored-path.ts';
@@ -194,15 +200,8 @@ export * from './voice.ts';
 export * from './voice-languages.ts';
 export * from './wait-ask.ts';
 export { FileLocationSchema, type FileLocation } from './file-location.ts';
-export {
-    TerminalCwdSnapshotSchema,
-    TERMINAL_CWD_OSC,
-    trackTerminalCwd,
-    terminalCwdScreenSize,
-    windowsPathOfMsys,
-    type CwdTerminal,
-    type TerminalCwd
-} from './terminal-cwd.ts';
+export { trackTerminalCwd, terminalCwdScreenSize, windowsPathOfMsys, type TerminalCwd } from './terminal-cwd.ts';
+export { keepTerminalRows } from './terminal-grid.ts';
 
 // Every request the wire knows, with the schema of what goes in and what comes back.
 // Both apps derive their types from this table, so a shape can only change here.
@@ -225,12 +224,14 @@ export const REQUEST_SCHEMAS = {
     ...RUIMTE_AGENT_REQUEST_SCHEMAS,
     ...CHAT_IMAGE_REQUEST_SCHEMAS,
     ...CHAT_SEARCH_REQUEST_SCHEMAS,
+    ...PROJECT_SEARCH_REQUEST_SCHEMAS,
     ...CHAT_HANDOFF_REQUEST_SCHEMAS,
     ...CHAT_MOVE_REQUEST_SCHEMAS,
     ...AGENT_SERVER_REQUEST_SCHEMAS,
     ...AGENT_REGISTRY_REQUEST_SCHEMAS,
     ...PROJECT_SIDEBAR_REQUEST_SCHEMAS,
     ...PROJECT_REQUEST_SCHEMAS,
+    ...DRAFT_REQUEST_SCHEMAS,
     ...DRAWING_HOST_REQUEST_SCHEMAS,
     ...RENDER_REQUEST_SCHEMAS,
     ...DIAGRAM_HOST_REQUEST_SCHEMAS,
@@ -256,6 +257,7 @@ export const REQUEST_SCHEMAS = {
     ...REACH_REQUEST_SCHEMAS,
     ...DIRECT_REQUEST_SCHEMAS,
     ...TASK_REQUEST_SCHEMAS,
+    ...AGENT_USAGE_REQUEST_SCHEMAS,
     ...PLAN_HOST_REQUEST_SCHEMAS,
     ...ARTIFACT_REQUEST_SCHEMAS,
     ...ROUTINE_REQUEST_SCHEMAS,
@@ -290,6 +292,7 @@ export const EVENT_SCHEMAS = {
     ...AGENT_SERVER_EVENT_SCHEMAS,
     ...PROJECT_SIDEBAR_EVENT_SCHEMAS,
     ...PROJECT_EVENT_SCHEMAS,
+    ...DRAFT_EVENT_SCHEMAS,
     ...DRAWING_HOST_EVENT_SCHEMAS,
     ...DIAGRAM_HOST_EVENT_SCHEMAS,
     ...LANGUAGE_EVENT_SCHEMAS,

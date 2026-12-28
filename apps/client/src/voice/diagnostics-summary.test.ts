@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { VoiceCallRecord, VoiceRequestRecord, VoiceSessionRecord } from '@/voice/diagnostics';
-import { summarizeVoiceSessions } from '@/voice/diagnostics-summary';
+import { summarizeVoiceSession } from '@/voice/diagnostics-summary';
 
 function call(action: string, result: string | null, durationMs: number | null, target?: VoiceCallRecord['target']): VoiceCallRecord {
     return {
@@ -22,19 +22,19 @@ function request(calls: VoiceCallRecord[], totalMs: number | null, responses: nu
     };
 }
 
-function session(requests: VoiceRequestRecord[], toolBytes = 1_000): VoiceSessionRecord {
+function session(requests: VoiceRequestRecord[]): VoiceSessionRecord {
     return {
         startedAt: 0,
         domains: ['workspace'],
         toolCount: 2,
-        toolBytes,
+        toolBytes: 1_000,
         requests
     };
 }
 
-describe('summarizeVoiceSessions', () => {
-    test('counts, shares, target lookups and latencies over every session', () => {
-        const sessions = [
+describe('summarizeVoiceSession', () => {
+    test('counts, shares, target lookups and latencies over every request', () => {
+        const summary = summarizeVoiceSession(
             session([
                 request(
                     [
@@ -45,27 +45,21 @@ describe('summarizeVoiceSessions', () => {
                     2_000,
                     [800, 1_200]
                 ),
-                request([call('target.resolve', 'ok', 50, { found: 0, ambiguous: 0, missing: 1 })], 900, [900])
-            ]),
-            session(
-                [
-                    request(
-                        [
-                            call('target.resolve', 'ok', 70, { found: 2, ambiguous: 1, missing: 0 }),
-                            call('view.focus', 'unknown-view', 40),
-                            call('view.focus', null, null)
-                        ],
-                        null,
-                        [600]
-                    ),
-                    request([], 400, [400])
-                ],
-                3_000
-            )
-        ];
-        const summary = summarizeVoiceSessions(sessions);
+                request([call('target.resolve', 'ok', 50, { found: 0, ambiguous: 0, missing: 1 })], 900, [900]),
+                request(
+                    [
+                        call('target.resolve', 'ok', 70, { found: 2, ambiguous: 1, missing: 0 }),
+                        call('view.focus', 'unknown-view', 40),
+                        call('view.focus', null, null)
+                    ],
+                    null,
+                    [600]
+                ),
+                request([], 400, [400])
+            ])
+        );
 
-        expect(summary).toMatchObject({ sessions: 2, requests: 4, answered: 3, calls: 7, callsPerRequest: 1.75, mostCallsInRequest: 3 });
+        expect(summary).toMatchObject({ requests: 4, answered: 3, calls: 7, callsPerRequest: 1.75, mostCallsInRequest: 3 });
         // A confirmation question is listed among the results but is no failure.
         expect(summary.failedShare).toBeCloseTo(1 / 6);
         expect(summary.results).toEqual([
@@ -88,12 +82,11 @@ describe('summarizeVoiceSessions', () => {
             { name: 'target.resolve', count: 3, share: 3 / 7 },
             { name: 'view.focus', count: 3, share: 3 / 7 }
         ]);
-        expect(summary.latest).toEqual({ domains: ['workspace'], toolCount: 2, toolBytes: 3_000 });
     });
 
     test('nothing measured is null, never a division by zero', () => {
-        const empty = summarizeVoiceSessions([]);
-        expect(empty).toMatchObject({ requests: 0, callsPerRequest: null, failedShare: null, mostCallsInRequest: 0, latest: null });
+        const empty = summarizeVoiceSession(session([]));
+        expect(empty).toMatchObject({ requests: 0, callsPerRequest: null, failedShare: null, mostCallsInRequest: 0 });
         expect(empty.targets.ambiguousShare).toBeNull();
         expect(empty.latency.answer).toEqual({ count: 0, medianMs: null, slowestMs: null });
     });

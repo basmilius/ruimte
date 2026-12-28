@@ -29,7 +29,6 @@ interface ExternalMcpDeps {
     shotFolders?: readonly string[];
     /* Tools beyond the catalog's, such as the approval tools. */
     extraTools?: readonly KitTool[];
-    budgetMs?: number;
 }
 
 /* `client` is the name a person reads for it, from the credential store's check. */
@@ -108,7 +107,7 @@ export async function callExternalTool(
     const running = callTool(tools, name, input, context);
 
     return new Promise<CallToolResult>((resolve, reject) => {
-        const cancel = cancellableTimeout(deps.budgetMs ?? EXTERNAL_TOOL_BUDGET_MS, () => resolve(slowResult(name)));
+        const cancel = cancellableTimeout(EXTERNAL_TOOL_BUDGET_MS, () => resolve(slowResult(name)));
 
         running.then(
             (result) => {

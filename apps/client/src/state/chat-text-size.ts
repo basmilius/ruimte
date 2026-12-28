@@ -4,6 +4,7 @@ import { dropEndpoint } from '@/state/keys';
 export type ChatTextSize = 0 | 1 | 2 | 3;
 
 export const DEFAULT_CHAT_TEXT_SIZE: ChatTextSize = 1;
+const LARGEST_CHAT_TEXT_SIZE: ChatTextSize = 3;
 
 interface ChatTextSizes {
     byKey: Record<string, ChatTextSize>;
@@ -12,18 +13,22 @@ interface ChatTextSizes {
     forgetMachine(endpointId: string): void;
 }
 
+export function canStepChatTextSize(size: number, direction: -1 | 1): boolean {
+    return direction === 1 ? size < LARGEST_CHAT_TEXT_SIZE : size > 0;
+}
+
 /* A reading preference of this window, kept across view changes and never written into a project. */
 export const useChatTextSizes = create<ChatTextSizes>((set) => ({
     byKey: {},
     step(key, direction) {
         set((state) => {
             const current = state.byKey[key] ?? DEFAULT_CHAT_TEXT_SIZE;
-            const next = Math.max(0, Math.min(3, current + direction)) as ChatTextSize;
 
-            if (next === current) {
+            if (!canStepChatTextSize(current, direction)) {
                 return state;
             }
 
+            const next = (current + direction) as ChatTextSize;
             const byKey = { ...state.byKey };
 
             if (next === DEFAULT_CHAT_TEXT_SIZE) {

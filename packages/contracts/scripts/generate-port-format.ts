@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
-import { adecore, adecoreEntry, compactFixture } from './adecore-port.ts';
+import { adecore, compactFixture } from './adecore-port.ts';
 
 /*
  * The cases the phone's `Format` is held to, with what `@adecore/ui/format` writes for them. The desktop reads clock
@@ -23,15 +23,12 @@ interface FormatModule {
     formatDecimal(value: number): string;
     formatDuration(ms: number): string;
     formatElapsedShort(ms: number): string;
-    formatHour(at: number): string;
     formatMoment(at: number, now: number): string;
     formatMoney(value: number, currency: string, maximumFractionDigits?: number): string;
     formatNumber(value: number): string;
-    formatNumericDate(at: number): string;
     formatPercent(value: number): string;
     formatRounded(value: number, decimals: number): string;
     formatTokens(value: number): string;
-    formatUsdSignificant(value: number): string;
     formatWeekdayClock(at: number): string;
     formatWeekdayDay(at: number): string;
     isSameDay(a: number, b: number): boolean;
@@ -39,8 +36,6 @@ interface FormatModule {
 }
 
 const format = await adecore<FormatModule>('@adecore/ui/format');
-// `formatFixed` is used inside ADE CORE only and is not in its public API, but it is the same module instance.
-const { formatFixed } = await adecore<{ formatFixed(value: number, decimals: number): string }>(`${adecoreEntry('@adecore/ui/format')}/number.js`);
 
 /* The app's own mixes: an English app on a Dutch iPhone is region nl-NL with English words. */
 const settings: { region: string; language: string }[] = [
@@ -157,7 +152,6 @@ for (current of settings) {
         record('decimal', [value], format.formatDecimal(value));
 
         for (const places of [0, 1, 2, 3]) {
-            record('fixed', [value, places], formatFixed(value, places));
             record('rounded', [value, places], format.formatRounded(value, places));
         }
     }
@@ -174,10 +168,6 @@ for (current of settings) {
                 record('money', [value, currency, digits], format.formatMoney(value, currency, digits));
             }
         }
-    }
-
-    for (const value of [0, 0.004, 0.0683, 0.55, 1, 7.634, 10, 99.999, 1234.5]) {
-        record('usdSignificant', [value], format.formatUsdSignificant(value));
     }
 
     for (const value of tokens) {
@@ -209,13 +199,11 @@ for (current of settings) {
     for (const at of instants) {
         record('clock', [at], format.formatClock(at));
         record('weekdayClock', [at], format.formatWeekdayClock(at));
-        record('hour', [at], format.formatHour(at));
         record('day', [at], format.formatDay(at));
         record('dayWithYear', [at], format.formatDayWithYear(at));
         record('weekdayDay', [at], format.formatWeekdayDay(at));
         record('dayClock', [at], format.formatDayClock(at));
         record('dayClockWithYear', [at], format.formatDayClockWithYear(at));
-        record('numericDate', [at], format.formatNumericDate(at));
     }
 
     for (const [index, at] of instants.entries()) {

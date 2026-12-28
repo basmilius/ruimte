@@ -32,6 +32,8 @@ describe('a new extension', () => {
         expect(scaffoldProblem(answers)).toBeNull();
         expect(scaffoldProblem({ ...answers, id: 'acme' })).toContain('id');
         expect(scaffoldProblem({ ...answers, parts: 'all' as ScaffoldAnswers['parts'] })).toContain('--parts');
+        expect(scaffoldProblem({ ...answers, parts: 'client', surface: 'none' })).toContain('--surface');
+        expect(scaffoldProblem({ ...answers, parts: 'server', surface: 'none' })).toBeNull();
         expect(scaffoldProblem({ ...answers, surface: 'window' as ScaffoldAnswers['surface'] })).toContain('--surface');
     });
 });

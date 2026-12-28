@@ -23,7 +23,7 @@ export function CanvasLayers({ place, z }: { place: CanvasLayerContribution['pla
  * later in the DOM, and under every node in front of it. No wrapper at all while no extension draws per node.
  * Kept in `memo` by hand: a row of a long list.
  */
-export const NodeLayers = memo(function NodeLayers({ id, z }: { id: string; z: number }) {
+const NodeLayers = memo(function NodeLayers({ id, z }: { id: string; z: number }) {
     const { t } = useTranslation('shell');
     const layers = useContributions((state) => state.canvasLayers);
     const node = { id };

@@ -4,8 +4,6 @@ import type { Tab } from '@/state/files';
 import { endpointKey } from '@/state/keys';
 import { dirnameOf } from '../paths/file-path';
 
-const NO_TABS: readonly Tab[] = [];
-
 interface Source<State> {
     getState(): State;
     subscribe(listener: () => void): () => void;
@@ -28,14 +26,14 @@ export function startFileReadPreparation(
     project: Source<ProjectState>,
     document: Source<DocumentState>,
     watches: { prepare(endpointId: string, path: string): () => void },
-    files?: Source<{ tabs: readonly Tab[] }>
+    files: Source<{ tabs: readonly Tab[] }>
 ): () => void {
     const prepared = new Map<string, () => void>();
     let previous: (DocumentState & { folder: string | null; endpointId: string | null; switching: boolean; tabs: readonly Tab[] }) | null = null;
     const refresh = (): void => {
         const { current, currentEndpointId: endpointId, switching } = project.getState();
         const { views, layout, maximized } = document.getState();
-        const tabs = files?.getState().tabs ?? NO_TABS;
+        const { tabs } = files.getState();
         const folder = current?.folder ?? null;
         if (
             previous &&
@@ -86,12 +84,12 @@ export function startFileReadPreparation(
     };
     const offProject = project.subscribe(refresh);
     const offDocument = document.subscribe(refresh);
-    const offFiles = files?.subscribe(refresh);
+    const offFiles = files.subscribe(refresh);
     refresh();
     return () => {
         offProject();
         offDocument();
-        offFiles?.();
+        offFiles();
         for (const release of prepared.values()) {
             release();
         }

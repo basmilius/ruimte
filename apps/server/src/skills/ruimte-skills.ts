@@ -4,7 +4,7 @@ import { bestEffort } from '../best-effort.ts';
 import type { SkillDisk, SkillFiles } from './skill-disk.ts';
 
 /* What every folder of a Ruimte skill starts with, which keeps it apart from a person's own skills in the same place. */
-export const RUIMTE_SKILL_PREFIX = 'ruimte-';
+const RUIMTE_SKILL_PREFIX = 'ruimte-';
 
 export const SKILL_FILE = 'SKILL.md';
 
@@ -98,12 +98,21 @@ export class RuimteSkills {
         return this.placedNames.size === 0 ? null : this.root;
     }
 
-    /* Throws only when the record cannot be read or written; a skill that fails to write is left unplaced. */
+    /* Throws only when the record cannot be read or written; a skill that fails to read or write is left unplaced. */
     async place(): Promise<void> {
         const recorded = await this.recorded();
-        const found = new Map(
-            await Promise.all(this.skills.map(async (skill) => [skill.name, await this.disk.readFolder(this.folderOf(skill.name))] as const))
+        // A folder that does not read has no entry: written again when the record names it, a person's otherwise.
+        const found = new Map<string, SkillFiles | null>();
+
+        await Promise.all(
+            this.skills.map((skill) =>
+                bestEffort(
+                    `Reading the skill ${skill.name}`,
+                    this.disk.readFolder(this.folderOf(skill.name)).then((files) => found.set(skill.name, files))
+                )
+            )
         );
+
         const ours = this.skills.filter((skill) => found.get(skill.name) === null || recorded.has(skill.name));
         const current = new Set(this.skills.map((skill) => skill.name));
         const retired = [...recorded].filter((name) => !current.has(name));

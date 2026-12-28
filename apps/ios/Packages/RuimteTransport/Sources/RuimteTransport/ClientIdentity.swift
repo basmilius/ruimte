@@ -13,12 +13,18 @@ public struct ClientIdentity: Equatable, Sendable {
     public var os: String?
     public var osVersion: String?
     public var device: String?
+    /// The app connects while nobody looks at it: a widget that refreshes, or a push that woke it.
+    public var inBackground: Bool
 
-    public init(version: String? = nil, os: String? = nil, osVersion: String? = nil, device: String? = nil) {
+    public init(
+        version: String? = nil, os: String? = nil, osVersion: String? = nil, device: String? = nil,
+        inBackground: Bool = false
+    ) {
         self.version = version
         self.os = os
         self.osVersion = osVersion
         self.device = device
+        self.inBackground = inBackground
     }
 
     /// This app on this device; the package also builds for macOS tests, where only the version is known.
@@ -29,7 +35,8 @@ public struct ClientIdentity: Equatable, Sendable {
             let tablet = device.userInterfaceIdiom == .pad
             return ClientIdentity(
                 version: version, os: tablet ? "ipados" : "ios", osVersion: device.systemVersion,
-                device: tablet ? "tablet" : "phone")
+                device: tablet ? "tablet" : "phone",
+                inBackground: UIApplication.shared.applicationState == .background)
         #else
             return ClientIdentity(version: version)
         #endif
@@ -37,12 +44,15 @@ public struct ClientIdentity: Equatable, Sendable {
 
     var payload: JSONValue {
         // This app keeps what a newer machine sends that it does not know in its place (`WireSchema`).
-        var fields: [String: JSONValue] = ["client": .string("ios"), "clientFeatures": .array([.string("tolerantWire")])]
+        var fields: [String: JSONValue] = [
+            "client": .string("ios"), "clientFeatures": .array([.string("tolerantWire")]),
+        ]
         for (key, value) in [
             ("clientVersion", version), ("clientOs", os), ("clientOsVersion", osVersion), ("clientDevice", device),
         ] {
             if let value, !value.isEmpty { fields[key] = .string(value) }
         }
+        if inBackground { fields["clientInBackground"] = .bool(true) }
         return .object(fields)
     }
 }

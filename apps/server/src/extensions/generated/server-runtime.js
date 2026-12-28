@@ -49,6 +49,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",
+  "files.readBytes": "files.read",
+  "files.writeBytes": "files.write",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
@@ -81,8 +83,12 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var FILE_NAME_BYTES = new TextEncoder;
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
 
 // apps/server/src/extensions/policy.ts
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
@@ -93,7 +99,7 @@ var MAX_EVERY_MS = 2 ** 31 - 1;
 function everyMs(every) {
   const match = /^(\d+)([smh])$/.exec(every);
   const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+  if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
     throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
   }
   return ms;
@@ -112,6 +118,9 @@ function parseKeyValues(text) {
   } catch {
     return null;
   }
+}
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
 }
 function ownValue(values, key) {
   return Object.hasOwn(values, key) ? values[key] : undefined;
@@ -308,11 +317,7 @@ function secretValues() {
   const name = "secrets.json";
   return {
     get: async (key) => ownValue(jsonFile(name), key),
-    set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value }),
-    async delete(key) {
-      const { [key]: _gone, ...rest } = jsonFile(name);
-      writeJsonFile(name, rest);
-    }
+    set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value })
   };
 }
 function storageValues() {
@@ -351,7 +356,7 @@ async function answer(id, run) {
   try {
     send({ type: "result", id, result: await run() ?? null });
   } catch (e) {
-    send({ type: "result", id, error: e instanceof Error ? e.message : String(e), ...e instanceof MissingHandler ? { code: "not-found" } : {} });
+    send({ type: "result", id, error: errorMessage(e), ...e instanceof MissingHandler ? { code: "not-found" } : {} });
   }
 }
 function handle(message) {

@@ -1,5 +1,5 @@
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { Icon, IconButton, Kbd, Menu, Tooltip } from '@adecore/ui';
+import { Icon, Kbd, Menu, Tooltip } from '@adecore/ui';
 import type { MenuNode, MenuSpec } from '@ruimte/desktop-bridge';
 import { Menu as MenuGlyph } from 'lucide-react';
 import { useState } from 'react';
@@ -99,30 +99,25 @@ function MenuRows({ items, canStopMachine }: { items: MenuNode[]; canStopMachine
 }
 
 /*
- * The application menu where no menu bar shows, in the web client and on Windows: the wordmark at the top of
- * the sidebar opens it, and the same menu glyph beside the sidebar toggle once the sidebar is closed.
+ * The application menu where no menu bar shows, in the web client and on Windows: the wordmark in the title bar opens it.
  * Built when it opens, so it says what has the focus at that moment.
  */
-export function StationMenu({ variant }: { variant: 'wordmark' | 'symbol' }) {
+export function StationMenu() {
     const { t } = useTranslation('shell');
     const [spec, setSpec] = useState<MenuSpec | null>(null);
     // Read here rather than in the rows, so the answer is in before the menu opens and the row does not jump in.
     const canStopMachine = useBackgroundServiceState()?.support === 'supported';
     return (
         <Menu.Root onOpenChange={(open) => open && setSpec(menuModel(menuContext(IS_STATION ? 'station' : 'desktop')))}>
-            {variant === 'wordmark' ? (
-                <Tooltip label={t('menu.open')}>
-                    <Menu.Trigger
-                        className="-ml-2 flex h-8 items-center gap-2 rounded-md px-2 text-text-faint hover:bg-surface-hover data-[popup-open]:bg-surface-active"
-                        aria-label={t('menu.open')}
-                    >
-                        <Icon icon={MenuGlyph} size={16} />
-                        <Brand />
-                    </Menu.Trigger>
-                </Tooltip>
-            ) : (
-                <IconButton icon={MenuGlyph} label={t('menu.open')} className="shrink-0" render={<Menu.Trigger />} />
-            )}
+            <Tooltip label={t('menu.open')}>
+                <Menu.Trigger
+                    className="-ml-2 flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-text-faint hover:bg-surface-hover data-[popup-open]:bg-surface-active"
+                    aria-label={t('menu.open')}
+                >
+                    <Icon icon={MenuGlyph} size={16} />
+                    <Brand />
+                </Menu.Trigger>
+            </Tooltip>
             <Menu.Popup className="min-w-48">
                 {spec?.menus.map((menu) => (
                     <Submenu key={menu.id} id={menu.id} label={menu.label} items={menu.items} canStopMachine={canStopMachine} />

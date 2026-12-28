@@ -1,43 +1,33 @@
-import type { EditorRange } from '@adecore/editor';
-import type { AgentKind } from '@ruimte/contracts';
 import { z } from 'zod';
+import { createListeners } from '@/listeners';
 import { storedJson, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 
 /* How long an inline edit that nobody opened as a chat stays findable, and then its hidden chat goes with its record. */
 const INLINE_EDIT_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+const PositionSchema = z.object({ line: z.int(), character: z.int() });
 
 /*
  * What this client keeps of an inline edit so the card can be shown again after a reload: the chat,
  * the lines the edit was about and the text that stood there. One per file, since a new edit in a file
  * takes the place of the one before it.
  */
-export interface InlineEditRecord {
-    readonly chatId: string;
-    readonly viewId: string;
-    readonly projectId: string;
-    /* The absolute path on the machine, which is what an open editor knows its file by. */
-    readonly path: string;
-    readonly range: EditorRange;
-    readonly selectedText: string;
-    readonly instruction: string;
-    readonly provider: AgentKind;
-    readonly model: string | null;
-    readonly createdAt: number;
-}
-
-const PositionSchema = z.object({ line: z.int(), character: z.int() });
-
 const RecordSchema = z.object({
     chatId: z.string(),
     viewId: z.string(),
     projectId: z.string(),
+
+    /* The absolute path on the machine, which is what an open editor knows its file by. */
     path: z.string(),
+
     range: z.object({ start: PositionSchema, end: PositionSchema }),
     selectedText: z.string(),
     instruction: z.string(),
     provider: z.string(),
+    model: z.string().nullable(),
     createdAt: z.number()
 });
+export type InlineEditRecord = Readonly<z.infer<typeof RecordSchema>>;
 
 /* What does not read as a record is left out rather than trusted; one that does is kept as it was stored. */
 const InlineEditsSchema = z
@@ -54,15 +44,10 @@ export function readInlineEdits(endpointId: string, storage?: KeyValueStorage | 
     return inlineEdits(endpointId).read(storage) ?? {};
 }
 
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
 /* Whoever draws a mark for a saved edit hears when one is kept or forgotten, since that happens while no editor looks. */
-export function onInlineEditsChange(listener: () => void): () => void {
-    listeners.add(listener);
-    return () => {
-        listeners.delete(listener);
-    };
-}
+export const onInlineEditsChange = listeners.subscribe;
 
 function writeInlineEdits(endpointId: string, records: Record<string, InlineEditRecord>, storage: KeyValueStorage | null | undefined): void {
     if (Object.keys(records).length === 0) {
@@ -70,9 +55,7 @@ function writeInlineEdits(endpointId: string, records: Record<string, InlineEdit
     } else {
         inlineEdits(endpointId).write(records, storage);
     }
-    for (const listener of [...listeners]) {
-        listener();
-    }
+    listeners.notify();
 }
 
 export function inlineEditFor(endpointId: string, path: string, storage?: KeyValueStorage | null): InlineEditRecord | null {

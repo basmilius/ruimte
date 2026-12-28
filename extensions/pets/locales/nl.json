@@ -22,15 +22,15 @@
         },
         "subagents": {
             "label": "Sub-agents",
-            "description": "Voor elke sub-agent die bezig is, loopt er een kleiner figuurtje mee, tot drie."
+            "description": "Per werkende sub-agent loopt er een kleiner figuurtje mee, tot drie."
         },
         "visitor": {
             "label": "Bezoeker",
-            "description": "Zolang Pets uit staat, komt er af en toe een figuurtje een paar seconden bij een node langs."
+            "description": "Ook als Pets uit staat, komt er af en toe een figuurtje langs."
         },
         "sprite": {
             "label": "Figuren",
-            "description": "Kies een of meer pakketten. Elke agent houdt één figuur. Buddy's en Dieren geven elke provider een eigen figuur. De andere pakketten verdelen hun figuren over je agents.",
+            "description": "Kies een of meer pakketten. Elke agent houdt één figuur. In Buddy's en Dieren heeft elke provider een eigen figuur. Andere pakketten worden over je agents verdeeld.",
             "sets": {
                 "buddies": "Buddy's",
                 "animals": "Dieren",
@@ -126,7 +126,7 @@
             "dialog": {
                 "new": "Nieuwe figuur",
                 "edit": "Figuur bewerken",
-                "description": "Elke houding kan een eigen strook hebben. Een houding zonder speelt Staan, die elke figuur nodig heeft.",
+                "description": "Elke houding kan een eigen strook hebben. Een houding zonder strook gebruikt Staan.",
                 "name": "Naam",
                 "save": "Opslaan",
                 "choose": "Kies bestand",
@@ -141,13 +141,13 @@
             "problem": {
                 "type": "Kies een PNG- of WebP-afbeelding.",
                 "bytes": "Deze afbeelding is groter dan {{kilobytes}} KB.",
-                "unreadable": "Ruimte kon dit bestand niet lezen als PNG- of WebP-afbeelding.",
+                "unreadable": "Kon deze afbeelding niet lezen. Gebruik een PNG of WebP.",
                 "frame-small": "Een frame is minstens {{min}} pixels hoog.",
                 "frame-large": "Een frame is hoogstens {{max}} pixels hoog.",
                 "frames-whole": "De breedte moet een heel aantal vierkante frames zijn.",
                 "frames-many": "Een strook heeft hoogstens {{frames}} frames.",
                 "full": "Je kunt hoogstens {{limit}} figuren bewaren. Verwijder er eerst een.",
-                "room": "Je figuren nemen samen hoogstens {{total}} KB in. Verwijder er een of kies een kleinere strook.",
+                "room": "Je figuren mogen samen {{total}} KB innemen. Verwijder er een of kies een kleinere strook.",
                 "storage": "Er is geen ruimte meer om deze figuur te bewaren."
             }
         },
@@ -157,12 +157,12 @@
         },
         "inViews": {
             "label": "In eigen weergaven",
-            "description": "Een chat of terminal die als eigen weergave open staat, heeft ook een figuurtje, op de composer of in de balk van de terminal."
+            "description": "Toon ook een figuurtje in een chat of terminal die als eigen weergave open staat."
         },
         "agents": {
             "title": "Per agent",
             "label": "Een figuur per agent",
-            "description": "Geef een provider een pakket of één vaste figuur, zoals Nox voor Codex. Dat gaat voor de pakketten die je aanzette. Een provider op Standaard gebruikt die pakketten.",
+            "description": "Geef een provider een eigen pakket of figuur, zoals Nox voor Codex. Standaard gebruikt de pakketten die je aanzette.",
             "default": "Standaard",
             "packs": "Pakketten",
             "own": "Je eigen figuren",
@@ -170,7 +170,7 @@
         },
         "beam": {
             "label": "Teleport",
-            "description": "Hoe een pet verschijnt en vertrekt als zijn agent start of stopt, en als je pets aan- of uitzet.",
+            "description": "Hoe een figuurtje verschijnt en vertrekt.",
             "gather": "Samentrekken",
             "scan": "Scanlijn",
             "rain": "Pixelregen",

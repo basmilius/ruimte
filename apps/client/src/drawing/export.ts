@@ -1,10 +1,10 @@
-import { DEFAULT_SVG_MARGIN, approximateMeasure, boundsOfElements, toSvg } from '@adecore/drawing';
+import { dayOf } from '@adecore/agents-react/state';
+import { DEFAULT_SVG_MARGIN, approximateMeasure, toSvg } from '@adecore/drawing';
 import type { DrawingElement } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { measureLineIn } from '@/canvas-model/drawing-measure';
 import { readCanvasBackground } from '@/canvas-model/drawing-palette';
-import { saveBlob } from '@/download';
-import { paintElements, paintOptions } from '@/drawing/paint';
+import { paintElements, paintOptions, paintedBounds } from '@/drawing/paint';
 import type { DrawingState } from '@/state/drawing';
 
 /* A PNG is written at twice the size, so it still reads when it is dropped into a document. */
@@ -16,6 +16,20 @@ export const CLIPBOARD_TYPE = 'application/x-ruimte-drawing';
 /* The cell's store rather than the focused one: in a split the dock's cell may not have the focus. */
 type DrawingSource = StoreApi<DrawingState>;
 
+/*
+ * Everything a picture of a drawing depends on, named: which elements, whether the ground is filled, the element whose
+ * theme the colors are read under (the window's by default) and the image pixels per drawing unit of a PNG.
+ */
+export interface DrawingPicture {
+    elements: readonly DrawingElement[];
+    /* A color fills the ground with it, true with the background of the canvas. */
+    background: boolean | string;
+    scope?: Element;
+    scale?: number;
+    /* Hears the size of a PNG in pixels before a canvas of it is made, and throws for one that is too large. */
+    fits?: (width: number, height: number) => void;
+}
+
 /* The selection if there is one, else the whole drawing: what every export acts on. */
 export function exportTargets(store: DrawingSource): DrawingElement[] {
     const { elements, selection } = store.getState();
@@ -24,26 +38,48 @@ export function exportTargets(store: DrawingSource): DrawingElement[] {
 }
 
 /* The theme as the painter reads it, so the file and a PNG of the same drawing wear the same colors. */
-export function drawingSvg(store: DrawingSource, elements: readonly DrawingElement[] = exportTargets(store)): string {
-    const { palette, paper, edge, fonts } = paintOptions();
-    return toSvg(elements, {
+export function drawingSvg(store: DrawingSource): string {
+    return paintDrawingSvg({ elements: exportTargets(store), background: store.getState().exportBackground });
+}
+
+function groundOf({ background, scope }: DrawingPicture): string | null {
+    if (typeof background === 'string') {
+        return background;
+    }
+
+    return background ? readCanvasBackground(scope) : null;
+}
+
+export function paintDrawingSvg(picture: DrawingPicture): string {
+    const { palette, paper, edge, fonts } = paintOptions(picture.scope);
+    return toSvg(picture.elements, {
         palette,
         paper,
         edge,
-        background: store.getState().exportBackground ? readCanvasBackground() : null,
+        // The stacks the lines are measured in, so the file asks for the font the person saw.
+        fonts,
+        background: groundOf(picture),
         // Wrapped where the screen wraps, so the file shows the lines the person saw.
         measure: (element) => measureLineIn(element, fonts) ?? approximateMeasure(element.size, element.font)
     });
 }
 
 /* The same painter the screen uses, on a canvas of its own, at the size the file is written in. */
-export async function drawingPng(store: DrawingSource, elements: readonly DrawingElement[] = exportTargets(store)): Promise<Blob | null> {
-    const bounds = boundsOfElements(elements);
+export function drawingPng(store: DrawingSource): Promise<Blob | null> {
+    return paintDrawingPng({ elements: exportTargets(store), background: store.getState().exportBackground });
+}
+
+/* Null for a drawing with nothing in it, or a canvas the page would not give. */
+export async function paintDrawingPng(picture: DrawingPicture): Promise<Blob | null> {
+    const { elements } = picture;
+    const scale = picture.scale ?? PNG_SCALE;
+    const bounds = paintedBounds(elements);
     if (!bounds) {
         return null;
     }
-    const width = Math.ceil((bounds.w + DEFAULT_SVG_MARGIN * 2) * PNG_SCALE);
-    const height = Math.ceil((bounds.h + DEFAULT_SVG_MARGIN * 2) * PNG_SCALE);
+    const width = Math.ceil((bounds.w + DEFAULT_SVG_MARGIN * 2) * scale);
+    const height = Math.ceil((bounds.h + DEFAULT_SVG_MARGIN * 2) * scale);
+    picture.fits?.(width, height);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -51,22 +87,20 @@ export async function drawingPng(store: DrawingSource, elements: readonly Drawin
     if (!ctx) {
         return null;
     }
-    if (store.getState().exportBackground) {
-        ctx.fillStyle = readCanvasBackground();
+    const ground = groundOf(picture);
+
+    if (ground !== null) {
+        ctx.fillStyle = ground;
         ctx.fillRect(0, 0, width, height);
     }
-    ctx.setTransform(PNG_SCALE, 0, 0, PNG_SCALE, (DEFAULT_SVG_MARGIN - bounds.x) * PNG_SCALE, (DEFAULT_SVG_MARGIN - bounds.y) * PNG_SCALE);
-    paintElements(ctx, elements, paintOptions());
+    ctx.setTransform(scale, 0, 0, scale, (DEFAULT_SVG_MARGIN - bounds.x) * scale, (DEFAULT_SVG_MARGIN - bounds.y) * scale);
+    paintElements(ctx, elements, paintOptions(picture.scope));
     return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
-}
-
-export function download(blob: Blob, name: string, mime: string): Promise<void> {
-    return saveBlob(blob, name, mime);
 }
 
 /* Where an export lands unless the person names it otherwise: what it is and the day it was made. */
 export function exportFileName(prefix: string, extension: string): string {
-    return `${prefix}-${new Date().toISOString().slice(0, 10)}.${extension}`;
+    return `${prefix}-${dayOf(new Date())}.${extension}`;
 }
 
 /* Elements as the clipboard carries them, so a paste in another drawing brings the shapes, not a picture. */

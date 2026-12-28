@@ -1,5 +1,4 @@
 import { DiagramNode, DiagramPlate } from '@/canvas/nodes/DiagramNode';
-import { DrawingNode } from '@/canvas/nodes/DrawingNode';
 import { FileNode, FilePlate } from '@/canvas/nodes/FileNode';
 import { NoteNode } from '@/canvas/nodes/NoteNode';
 import { UnknownNodePlate } from '@/canvas/nodes/UnknownNode';
@@ -10,10 +9,6 @@ import { extensionKeyOf } from '@/state/extension-registry';
 
 export function NoteBody({ id, active }: NodeBodyProps) {
     return <NoteNode id={id} focused={active} />;
-}
-
-export function DrawingBody({ id }: NodeBodyProps) {
-    return <DrawingNode id={id} />;
 }
 
 export function DiagramBody({ id, live, renderBody }: NodeBodyProps) {

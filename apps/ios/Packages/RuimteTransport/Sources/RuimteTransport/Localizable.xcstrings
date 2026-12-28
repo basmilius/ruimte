@@ -1,22 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "A connection request claims to come from the machine but cannot be verified." : {
+    "Could not verify that this connection comes from the machine." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Een verbindingsverzoek zegt van de machine te komen, maar is niet te controleren."
-          }
-        }
-      }
-    },
-    "A connection on the local network claims to come from the machine but cannot be verified." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Een verbinding op het lokale netwerk zegt van de machine te komen, maar is niet te controleren."
+            "value" : "Kon niet controleren of deze verbinding van de machine komt."
           }
         }
       }
@@ -51,12 +41,12 @@
         }
       }
     },
-    "The connection service is limiting this device. Try again later." : {
+    "Too many attempts from this device. Try again later." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De verbindingsdienst beperkt dit apparaat. Probeer het later opnieuw."
+            "value" : "Te veel pogingen vanaf dit apparaat. Probeer het later opnieuw."
           }
         }
       }
@@ -161,12 +151,12 @@
         }
       }
     },
-    "The machine did not prove its identity over this connection." : {
+    "The machine could not prove its identity." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De machine bewees zijn identiteit niet over deze verbinding."
+            "value" : "De machine kon zijn identiteit niet bewijzen."
           }
         }
       }
@@ -201,16 +191,6 @@
         }
       }
     },
-    "The machine on the local network did not prove its identity." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De machine op het lokale netwerk bewees zijn identiteit niet."
-          }
-        }
-      }
-    },
     "The machine refused this connection." : {
       "localizations" : {
         "nl" : {
@@ -231,12 +211,12 @@
         }
       }
     },
-    "The machine gave an unexpected answer to the direct connection." : {
+    "The machine gave an unexpected answer while connecting." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De machine gaf een onverwacht antwoord op de directe verbinding."
+            "value" : "De machine gaf een onverwacht antwoord bij het verbinden."
           }
         }
       }
@@ -351,12 +331,12 @@
         }
       }
     },
-    "This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update." : {
+    "Update Ruimte on this machine. If you just did, restart it." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze machine draait een oudere Ruimte. Werk Ruimte daar bij, of herstart hem om de update op te pikken."
+            "value" : "Werk Ruimte op deze machine bij. Heb je dat net gedaan, herstart hem dan."
           }
         }
       }

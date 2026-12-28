@@ -21,7 +21,7 @@ import Testing
 
     @Test func anEmptyDiagramAsksForWhatItShouldShow() {
         let text = DiagramAgentPrompt.text(
-            name: "Data model", diagramID: "d1", request: " the tables and their relations \n", empty: true)
+            name: "Data model", diagramID: "d1", shared: [], request: " the tables and their relations \n", empty: true)
         #expect(
             text
                 == "Fill the empty diagram \"Data model\" with `view_diagram d1`. It should show the tables and their relations"
@@ -29,10 +29,17 @@ import Testing
     }
 
     @Test func aChangeNamesTheVerbAndTheFileItIsIn() {
-        let text = DiagramAgentPrompt.text(name: "Architecture", diagramID: "d2", request: "Add Redis.", empty: false)
+        let text = DiagramAgentPrompt.text(
+            name: "Architecture", diagramID: "d2", shared: ["d2"], request: "Add Redis.", empty: false)
         #expect(text.contains("`view_diagram d2`"))
         #expect(text.contains(".ruimte/diagrams/d2.json"))
         #expect(text.hasSuffix("Add Redis."))
+    }
+
+    @Test func aDiagramNobodySharedIsInThePrivateFolder() {
+        let text = DiagramAgentPrompt.text(
+            name: "Architecture", diagramID: "d2", shared: ["d1"], request: "Add Redis.", empty: false)
+        #expect(text.contains(".ruimte/private/diagrams/d2.json"))
     }
 
     @Test func theChatsOfAProjectAreItsChatViewsThenItsChatNodes() {

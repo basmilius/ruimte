@@ -1,5 +1,6 @@
 import { ModelCatalogDataSchema } from '@adecore/agent-contracts/model';
 import { z } from 'zod';
+import { BROKER_URL_MAX } from './broker-url.ts';
 import { MachineIdSchema, NonceSchema, PublicKeySchema, SignatureSchema } from './keys.ts';
 
 /*
@@ -304,7 +305,6 @@ export type ModelBenchmarksResult = z.infer<typeof ModelBenchmarksResultSchema>;
 export const ModelCatalogsResultSchema = z.object({
     catalogs: z.record(z.string().max(32), ModelCatalogDataSchema)
 });
-export type ModelCatalogsResult = z.infer<typeof ModelCatalogsResultSchema>;
 
 /*
  * `GET /v2/models/catalog`: the same, with the ACP agents too. Each catalog is left for the reader to check on its
@@ -354,7 +354,7 @@ export type MachineIcon = z.infer<typeof MachineIconSchema>;
 
 export const BrokerUrlSchema = z
     .string()
-    .max(512)
+    .max(BROKER_URL_MAX)
     .regex(/^wss?:\/\/[^\s]+$/, 'Expected a ws:// or wss:// URL');
 
 export const MachineSchema = z.object({
@@ -379,7 +379,7 @@ export type MachineListResult = z.infer<typeof MachineListResultSchema>;
 
 /*
  * The daemon signs the account binding. Re-registration may update display data but cannot replace
- * the machine key; deleting an account entry leaves direct pairings intact.
+ * the machine key; deleting an account entry leaves the clients the machine already let in as they are.
  */
 export const RegisterMachinePayloadSchema = z.object({
     id: MachineIdSchema,
@@ -429,7 +429,7 @@ export type AccessRequestPayload = z.infer<typeof AccessRequestPayloadSchema>;
 /*
  * The answer to `POST /v1/statements`. `signature` is over `accessStatementMessage`, for a daemon from
  * before v2; `accountSignature` is over `accessStatementV2Message`, with the key the account lists the
- * machine with and the account. The three v2 fields come together, and an older address book sends none.
+ * machine with and the account. The three v2 fields come together, and a daemon refuses a statement without them.
  */
 export const AccessStatementSchema = z
     .object({

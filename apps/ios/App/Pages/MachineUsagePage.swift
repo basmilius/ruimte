@@ -103,10 +103,9 @@ struct MachineUsagePage: View {
                             Button(machine.name) { switchTo(machine) }
                         }
                     } label: {
-                        HStack(spacing: 6) {
+                        MenuPillLabel {
                             LucideIcon(name: "laptop", size: 15)
                             Text(verbatim: machineName ?? "")
-                            LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
                         }
                     }
                     .buttonStyle(MobileCapsuleButtonStyle())
@@ -117,10 +116,7 @@ struct MachineUsagePage: View {
                         ForEach(UsageMetric.allCases) { Text(Self.metricName($0)).tag($0) }
                     }
                 } label: {
-                    HStack(spacing: 6) {
-                        Text(verbatim: Self.metricName(metric))
-                        LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
-                    }
+                    MenuPillLabel { Text(verbatim: Self.metricName(metric)) }
                 }
                 .buttonStyle(MobileCapsuleButtonStyle())
             }
@@ -171,14 +167,13 @@ struct MachineUsagePage: View {
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
+                MenuPillLabel {
                     if let picked {
                         ProviderMark(provider: picked.kind, accountColor: picked.color, size: 16)
                         Text(verbatim: picked.name(provider: Self.label(picked.kind)))
                     } else {
                         Text("All accounts")
                     }
-                    LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
                 }
             }
             .buttonStyle(MobileCapsuleButtonStyle())
@@ -240,7 +235,7 @@ struct MachineUsagePage: View {
                 }
             }
             .chartForegroundStyleScale(
-                domain: report.stacked.map(Self.label), range: report.stacked.map(Self.color)
+                domain: report.stacked.map(Self.label), range: report.stacked.map(ProviderMark.brand)
             )
             .chartLegend(.hidden)
             .chartXSelection(value: $selected)
@@ -254,7 +249,9 @@ struct MachineUsagePage: View {
             }
             .frame(height: 170)
             .accessibilityLabel(
-                metric == .tokens ? (unit == .hour ? "Tokens per hour" : "Tokens per day") : "Cost per day")
+                metric == .tokens
+                    ? (unit == .hour ? "Tokens per hour" : "Tokens per day")
+                    : (unit == .hour ? "Cost per hour" : "Cost per day"))
         }
         .padding(.vertical, MobileSpacing.small)
     }
@@ -265,7 +262,7 @@ struct MachineUsagePage: View {
                 .font(.caption.weight(.semibold))
             ForEach(report.stacked, id: \.self) { provider in
                 HStack(spacing: 4) {
-                    Circle().fill(Self.color(provider)).frame(width: 6, height: 6)
+                    Circle().fill(ProviderMark.brand(provider)).frame(width: 6, height: 6)
                     Text("\(Self.label(provider)) \(format(slot.byProvider[provider].map(value) ?? 0))")
                 }
                 .font(.caption2).monospacedDigit()
@@ -336,7 +333,7 @@ struct MachineUsagePage: View {
         let share = report.share(row, metric: metric)
         let title =
             breakdown == .day ? (UsageReport.date(row.title).map { Format.weekdayDay($0) } ?? row.title) : row.title
-        let detail = breakdown == .projects ? row.detail : String(localized: "\(Format.number(row.calls)) calls")
+        let detail = row.path ?? String(localized: "\(Format.number(row.calls)) calls")
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -360,7 +357,7 @@ struct MachineUsagePage: View {
             }
             ShareBar(
                 fraction: top > 0 ? row.value(metric) / top : 0,
-                color: row.provider.map(Self.color) ?? MobileStyle.accent)
+                color: row.provider.map(ProviderMark.brand) ?? MobileStyle.accent)
         }
         .accessibilityElement(children: .combine)
     }
@@ -389,25 +386,18 @@ struct MachineUsagePage: View {
         }
         if !sections.isEmpty {
             Text(
-                "The mark shows where usage would be at an even pace. Past the mark, you use it up faster than it resets."
+                "The mark shows an even pace. Past it, you run out before the reset."
             )
             .font(.footnote).foregroundStyle(MobileStyle.muted)
             .fixedSize(horizontal: false, vertical: true)
         }
         ForEach(sections) { section in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    ProviderMark(provider: section.kind, accountColor: section.color, size: 20)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: section.name).font(.callout.weight(.semibold))
-                        Text(verbatim: Self.cardLine(section)).font(.footnote).foregroundStyle(MobileStyle.muted)
-                    }
-                    Spacer()
-                }
-                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
+            PlanCard(
+                kind: section.kind, color: section.color, name: section.name, subtitle: Self.cardLine(section)
+            ) {
                 limitRows(section)
+                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
             }
-            .modifier(UsageCard())
         }
     }
 
@@ -416,19 +406,26 @@ struct MachineUsagePage: View {
         case .signedOut:
             EmptyView()
         case .notRead(let message):
-            Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
-                .font(.callout).foregroundStyle(MobileStyle.muted)
+            Text(message ?? String(localized: "No limits yet. They show up here once the machine has them."))
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
         case nil:
             if let provider = section.entry {
                 if let unavailable = provider.unavailable {
-                    Text(unavailable.message ?? unavailable.reason.rawValue).font(.callout)
+                    Text(unavailable.message ?? unavailable.reason.rawValue).font(.footnote)
                         .foregroundStyle(MobileStyle.muted)
                 }
-                ForEach(provider.windows, id: \.id) { window in
-                    LimitBar(
-                        label: window.label, used: window.used,
-                        resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-                        duration: window.durationMs.map { Double($0) / 1000 })
+                if !provider.windows.isEmpty {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                            ForEach(provider.windows, id: \.id) { window in
+                                PlanWindowRow(
+                                    name: window.label, used: window.used,
+                                    resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                                    duration: window.durationMs.map { Double($0) / 1000 }, countsDown: true,
+                                    now: context.date)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -455,7 +452,7 @@ struct MachineUsagePage: View {
                     Text("The latest scan failed. These are the last totals.").foregroundStyle(
                         MobileStyle.statusNeedsYou)
                 }
-                if metric == .euro, let explanation = money.explanation, money.currencyCode == "USD" {
+                if metric == .euro, let explanation = money.explanation {
                     Text(explanation)
                 }
                 Text(
@@ -469,19 +466,6 @@ struct MachineUsagePage: View {
         }
     }
 
-    static func color(_ provider: String) -> Color {
-        switch provider {
-        case "claude": MobileStyle.chartClaude
-        case "anthropic-claude-api": MobileStyle.chartClaudeApi
-        case "codex": MobileStyle.chartCodex
-        case "copilot": MobileStyle.chartCopilot
-        case "nanogpt": MobileStyle.chartNanogpt
-        case "grok": MobileStyle.chartGrok
-        case "antigravity": MobileStyle.chartAntigravity
-        default: MobileStyle.muted
-        }
-    }
-
     /// Under an account's name: its provider and plan and when it was read, or that it is not logged in.
     static func cardLine(_ section: UsageLimitSection, now: Date = .now) -> String {
         if case .signedOut = section.quiet {
@@ -489,11 +473,15 @@ struct MachineUsagePage: View {
         }
         let updated = section.entry.flatMap { entry -> String? in
             guard let age = UsageLimitSection.age(entry, now: now.timeIntervalSince1970 * 1000) else { return nil }
-            let when = age < 60_000 ? String(localized: "just now") : Format.ago(milliseconds: age)
-            return String(localized: "updated \(when)")
+            return String(localized: "updated \(readAgo(age))")
         }
         return [label(section.kind), section.entry?.plan?.capitalized, updated].compactMap { $0 }
             .joined(separator: " · ")
+    }
+
+    /// How long ago limits were read, from an age in milliseconds.
+    static func readAgo(_ age: Double) -> String {
+        age < 60_000 ? String(localized: "just now") : Format.ago(milliseconds: age)
     }
 
     /// The name the desktop's usage page gives a provider (`PROVIDER_LABELS`), for one only a newer machine reads too.
@@ -525,62 +513,6 @@ struct MachineUsagePage: View {
     }
 }
 
-/// One window of a plan: how much is used, in amber from 70% and red from 90%, a mark where an even pace would stand
-/// now, and when it resets.
-struct LimitBar: View {
-    let label: String
-    let used: Double
-    let resetsAt: Date?
-    /// How long the window runs, which places the mark; nil leaves it out.
-    var duration: TimeInterval?
-
-    private var color: Color {
-        used >= 0.9 ? MobileStyle.statusError : used >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
-    }
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(label).font(.subheadline)
-                    Spacer()
-                    Text("\(Format.percent((used * 100).rounded())) used")
-                        .font(.subheadline)
-                        .foregroundStyle(used >= 0.7 ? color : MobileStyle.muted)
-                        .monospacedDigit()
-                }
-                ShareBar(fraction: used, color: color, height: 6)
-                    .overlay(alignment: .leading) {
-                        if let pace = Self.pace(resetsAt: resetsAt, duration: duration, now: context.date) {
-                            GeometryReader { proxy in
-                                Rectangle().fill(MobileStyle.muted).frame(width: 2, height: 14)
-                                    .offset(x: proxy.size.width * pace - 1, y: -4)
-                            }
-                        }
-                    }
-                if let resetsAt {
-                    Text(
-                        "Resets \(LimitBar.reset(resetsAt, now: context.date)) · \(Format.elapsedShort(milliseconds: max(0, resetsAt.timeIntervalSince(context.date)) * 1000))"
-                    )
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).monospacedDigit()
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// How far through its window an even pace would be now, from 0 to 1.
-    static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
-        guard let resetsAt, let duration, duration > 0 else { return nil }
-        return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
-    }
-
-    /// A reset today is a time, any later one carries its weekday, as the desktop's limits list writes it.
-    static func reset(_ date: Date, now: Date = Date()) -> String {
-        Format.isSameDay(date, now) ? Format.clock(date) : Format.weekdayClock(date)
-    }
-}
-
 /// A provider's logo in its chart color, as the desktop's `ChartLogo` draws it. A provider without a logo here, such as
 /// one only a newer machine knows, gets a dot in its color instead of another provider's mark.
 struct UsageProviderMark: View {
@@ -589,27 +521,21 @@ struct UsageProviderMark: View {
 
     var body: some View {
         Group {
-            if let asset = Self.assets[provider] {
+            if let asset = ProviderMark.assets[provider] {
                 Image(asset).renderingMode(.template).resizable().scaledToFit()
                     .frame(width: size, height: size)
             } else {
                 Circle().frame(width: size / 2, height: size / 2).frame(width: size, height: size)
             }
         }
-        .foregroundStyle(MachineUsagePage.color(provider))
+        .foregroundStyle(ProviderMark.brand(provider))
         .accessibilityHidden(true)
     }
-
-    private static let assets = [
-        "claude": "ClaudeMark", "anthropic-claude-api": "ClaudeApiMark", "codex": "CodexMark",
-        "copilot": "CopilotMark", "nanogpt": "NanoGPTMark", "grok": "GrokMark", "antigravity": "AntigravityMark",
-    ]
 }
 
 struct ShareBar: View {
     let fraction: Double
     let color: Color
-    var height: CGFloat = 5
 
     var body: some View {
         GeometryReader { proxy in
@@ -618,14 +544,8 @@ struct ShareBar: View {
                 Capsule().fill(color).frame(width: proxy.size.width * min(1, max(0, fraction)))
             }
         }
-        .frame(height: height)
+        .frame(height: 5)
         .accessibilityHidden(true)
-    }
-}
-
-struct UsageCard: ViewModifier {
-    func body(content: Content) -> some View {
-        content.mobileCard(padding: 0).padding(.vertical, MobileSpacing.small)
     }
 }
 
@@ -641,7 +561,7 @@ struct UsageLimitProvenance: View {
                         Text("Last known numbers")
                     }
                     if let age {
-                        let when = age < 60_000 ? String(localized: "just now") : Format.ago(milliseconds: age)
+                        let when = MachineUsagePage.readAgo(age)
                         if entry.source == .event {
                             Text("Last updated · From a turn · \(when)")
                         } else {

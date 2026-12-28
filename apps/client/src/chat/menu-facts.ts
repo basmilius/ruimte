@@ -1,6 +1,6 @@
 import { focusedChatId } from '@/chat/focused-chat';
 import { focusedChatTextSize } from '@/chat/text-size';
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { moveTargetsOf } from '@/project/move-targets';
 import { newChatMachine, offersNewChat, useNewChat } from '@/project/new-chat';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -24,7 +24,7 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function chatFacts(_host: MenuHost): Pick<MenuFacts, 'chat' | 'chatTextSize' | 'chatWorking' | 'moveProjects' | 'newChat'> {
+export function chatFacts(): Pick<MenuFacts, 'chat' | 'chatTextSize' | 'chatWorking' | 'moveProjects' | 'newChat'> {
     const facts = activeViewFacts();
     const endpointId = currentEndpointId();
 

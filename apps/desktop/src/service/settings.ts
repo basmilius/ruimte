@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { isNotFound } from '@adecore/utils/errors';
 import { writeAtomicSync } from '@adecore/utils/fs';
 import type { ServiceSupport } from '@ruimte/desktop-bridge';
 
@@ -31,6 +32,8 @@ export interface KeepRunningSetting {
  * stops with the app is out of reach from anywhere else; where there is no service it is always off.
  */
 export function keepRunningSetting(path: string, support: ServiceSupport): KeepRunningSetting {
+    let logged = false;
+
     return {
         read() {
             if (support !== 'supported') {
@@ -39,7 +42,13 @@ export function keepRunningSetting(path: string, support: ServiceSupport): KeepR
             try {
                 const stored = JSON.parse(readFileSync(path, 'utf8')) as { keepRunning?: unknown };
                 return typeof stored.keepRunning === 'boolean' ? stored.keepRunning : true;
-            } catch {
+            } catch (e) {
+                // Every ask for the state reads, so a file that stays unreadable is logged once.
+                if (!isNotFound(e) && !logged) {
+                    logged = true;
+                    console.error('The background service setting could not be read, so it counts as on:', e);
+                }
+
                 return true;
             }
         },

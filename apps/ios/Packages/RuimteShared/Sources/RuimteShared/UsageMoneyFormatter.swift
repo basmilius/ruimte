@@ -25,16 +25,14 @@ public struct UsageMoneyFormatter: Sendable {
     }
 
     /// The rate the widget snapshot kept, which is stored as it came.
-    public init(locale: Locale, storedRate: JSONValue?, currency: String? = nil) {
-        self.init(locale: locale, rate: try? storedRate?.decoded(as: UsageRate.self), currency: currency)
+    public init(locale: Locale, storedRate: JSONValue?) {
+        self.init(locale: locale, rate: try? storedRate?.decoded(as: UsageRate.self))
     }
 
+    /// Why the amounts are in dollars although euros are preferred.
     public var explanation: String? {
-        if preferredCurrency == "EUR", currencyCode == "USD" {
-            return String(localized: "Showing US dollars until a euro exchange rate is available.", bundle: .module)
-        }
-        if let rateDate { return String(localized: "Converted to euros at the ECB rate of \(rateDate).", bundle: .module) }
-        return nil
+        guard preferredCurrency == "EUR", currencyCode == "USD" else { return nil }
+        return String(localized: "Showing US dollars until a euro exchange rate is available.", bundle: .module)
     }
 
     public func amount(usd: Double) -> Double { usd * factor }

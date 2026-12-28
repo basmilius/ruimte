@@ -10,7 +10,7 @@ export function startSecretWatch(source: WatchablePool = pool): () => void {
     return watchPool(
         (link, endpointId) =>
             joinWatches(
-                snapshotWatch(link, 'secret.requests', 'secret.requests', (payload) => useSecrets.getState().setRequests(endpointId, payload.requests)),
+                snapshotWatch(link, 'secret.requests', 'secret.requests', (payload) => useSecrets.getState().setProposals(endpointId, payload.requests)),
                 { subscriptions: [() => useSecrets.getState().forget(endpointId)] }
             ),
         source

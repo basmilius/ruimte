@@ -1,6 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { modeField } from '@adecore/agents/providers';
-import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH, START_REQUEST_ID_PATTERN } from '@ruimte/actions';
+import type { UncopiedFile } from '@ruimte/contracts';
 import { z } from 'zod';
 import { AGENT_KINDS, agentKindField, chatKinds } from '../agent-calls/agents.ts';
 import { MAX_TITLE_LENGTH, field, lengthOf, titleField, type AgentHost } from '../agent-calls/host.ts';
@@ -18,6 +19,11 @@ export const ROLES_SHAPE = '[{"title": "Lexer", "prompt": "Fix the tokenizer", "
 
 const ANSWERS_SHAPE = `{"<question id>":"<answer>",...}`;
 
+/* One line per ignored file of the project that did not arrive in the worktree of a start, with whose worktree in a team. */
+function uncopiedLines(files: readonly UncopiedFile[] | undefined, agent?: string): string[] {
+    return (files ?? []).map((file) => ['not-copied', field(file.path), field(file.message), ...(agent === undefined ? [] : [field(agent)])].join('\t'));
+}
+
 const MODE_INPUT = modeField.describe('Only when the person asks for another mode');
 
 const READS_INPUT = z
@@ -25,6 +31,13 @@ const READS_INPUT = z
     .min(1, 'reads needs one or more node ids, separated by commas')
     .optional()
     .describe('Node ids it reads from the start');
+
+/* Unlike the `view` of the other tools, a start also takes a design. */
+const START_VIEW_INPUT = z
+    .string({ error: 'view needs the id of a canvas or a design' })
+    .min(1, 'view needs the id of a canvas or a design')
+    .optional()
+    .describe('A canvas, or a design for a new chat in it');
 
 const CWD_INPUT = z.string({ error: 'cwd needs the path of a directory' }).min(1, 'cwd needs the path of a directory').optional();
 
@@ -50,8 +63,8 @@ const RoleSchema = z.strictObject({
         .string({ error: 'prompt says what this agent starts working on' })
         .trim()
         .min(1, 'prompt says what this agent starts working on')
-        .max(MAX_PROMPT_LENGTH, {
-            error: (issue) => `prompt is ${lengthOf(issue.input)} characters and at most ${MAX_PROMPT_LENGTH} fit on the line a CLI is started with`
+        .max(MAX_CHAT_PROMPT_LENGTH, {
+            error: (issue) => `prompt is ${lengthOf(issue.input)} characters and at most ${MAX_CHAT_PROMPT_LENGTH} fit`
         }),
     provider: agentKindField('provider'),
     model: modelFlag,
@@ -88,7 +101,7 @@ function chatModelLines(host: AgentHost): string[] {
 const ROLES_LINES: readonly string[] = [
     `roles\tshape\t${ROLES_SHAPE}`,
     `roles\ttitle\trequired\tThe title of the node, at most ${MAX_TITLE_LENGTH} characters; the session never renames over it`,
-    `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_PROMPT_LENGTH} characters`,
+    `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_CHAT_PROMPT_LENGTH} characters, ${MAX_PROMPT_LENGTH} for a terminal`,
     `roles\tprovider\trequired\t${AGENT_KINDS.join(', ')}, or the kind of an agent a person installed from the ACP registry`,
     `roles\tterminal\toptional\ttrue opens a terminal node instead of a chat node; a CLI without a chat backend is a terminal anyway (only ${chatKinds().join(', ')} have one)`,
     "roles\tmodel\toptional\tThe model id for a chat role, with that model's default options; omitted uses the composer preference. Refused for terminals and unknown models. Ids: guide topic models",
@@ -170,10 +183,10 @@ const agentStart = defineActionTool('agent', {
     input: z.object({
         cli: agentKindField('cli').describe(AGENT_KINDS.join(', ')),
         project: PROJECT_INPUT,
-        prompt: z.string({ error: 'prompt is what the agent starts on, as text' }).optional(),
+        prompt: z.string({ error: 'prompt is what the agent starts on, as text' }).optional().describe(`Terminal: max ${MAX_PROMPT_LENGTH}`),
         cwd: CWD_INPUT,
         reads: READS_INPUT,
-        view: VIEW_INPUT,
+        view: START_VIEW_INPUT,
         beside: z
             .string({ error: 'beside needs the id of a node on that canvas' })
             .min(1, 'beside needs the id of a node on that canvas')
@@ -193,7 +206,7 @@ const agentStart = defineActionTool('agent', {
         branch: z.string({ error: 'branch needs the name of a branch' }).min(1, 'branch needs the name of a branch').optional(),
         request_id: z
             .string({ error: 'request_id takes 1 to 128 characters of letters, digits and . _ : -' })
-            .regex(/^[A-Za-z0-9._:-]{1,128}$/, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
+            .regex(START_REQUEST_ID_PATTERN, 'request_id takes 1 to 128 characters of letters, digits and . _ : -')
             .optional()
             .describe('Your id, so a retry lands once'),
         base: z
@@ -267,6 +280,7 @@ const agentStart = defineActionTool('agent', {
             ].join('\t'),
             ...started.reads.map((line) => ['reads', line.edgeId ?? '-', line.from, line.to].join('\t')),
             ...design,
+            ...uncopiedLines(started.uncopied),
             ...(input.task === undefined ? [] : [nextLine(false)])
         ];
     }
@@ -342,6 +356,7 @@ const agentTeam = defineActionTool('agent', {
             ...started.reads.map((line) =>
                 (dryRun ? ['dry-run', 'reads', `${line.from} -> ${line.to}`] : ['reads', line.edgeId ?? '-', line.from, line.to]).join('\t')
             ),
+            ...started.agents.flatMap((agent) => uncopiedLines(agent.uncopied, agent.title)),
             ...(tasked && !dryRun ? [nextLine(true)] : [])
         ];
     }

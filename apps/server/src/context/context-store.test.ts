@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { renderTranscript } from '@adecore/agents/context';
-import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, Plan, ProjectCanvasView } from '@ruimte/contracts';
+import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, PageErrors, Plan, ProjectCanvasView } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
@@ -8,7 +8,10 @@ import { artifactReport } from '../artifacts/artifact-report.ts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { callTool } from '../mcp/mcp-route.ts';
 import type { ChatUsageInfo } from './chat-usage.ts';
-import { ContextStore, MAX_SCREEN_LINES } from './context-store.ts';
+import { storeWith } from './context-store-test-helpers.ts';
+import { MAX_SCREEN_LINES, type ContextStore } from './context-store.ts';
+
+const PAGE_ERRORS: PageErrors = { since: 1, errors: 1, warnings: 0, entries: [{ level: 'error', text: 'TypeError: bad', count: 1, at: 2 }] };
 
 interface ToolAnswer {
     refused: boolean;
@@ -35,16 +38,9 @@ function toolsOf(context: ContextStore): (name: string, input?: Record<string, u
     };
 }
 
-function storeWith(readers: Partial<ConstructorParameters<typeof ContextStore>[0]>): ContextStore {
-    return new ContextStore({
-        sources: () => [],
-        extensionNode: async () => null,
-        terminalText: async () => null,
-        chat: () => null,
-        drawingElements: async () => null,
-        diagramDocument: async () => null,
-        ...readers
-    });
+/* One linked source as text, the way the agent under this id reads it. */
+async function textOf(context: ContextStore, targetId: string, sourceId: string, tail: number | null = null): Promise<string> {
+    return (await context.answer(targetId, sourceId, tail, null)).text;
 }
 
 const items: ChatItem[] = [
@@ -115,16 +111,15 @@ const phone: DeviceInfo = {
     capabilities: { boot: true, shutdown: true, stream: true, input: true, screenshot: true }
 };
 
-const store = new ContextStore({
+const store = storeWith({
     sources: (targetId) => linked.get(targetId) ?? [],
-    extensionNode: async () => null,
     terminalText: async (id) => (id === 'term' ? `${Array.from({ length: 2500 }, (_, i) => `line ${i}`).join('\n')}` : null),
     chat: (id) => (id === 'chat' ? { items } : null),
     browserPage: async (_caller, id) => {
         if (id === 'page') {
-            return { url: 'https://ruimte.app/notes', text: 'Release notes\n\nEverything is new.' };
+            return { url: 'https://ruimte.app/notes', text: 'Release notes\n\nEverything is new.', pageErrors: PAGE_ERRORS };
         }
-        return id === 'moved' ? { url: 'https://ruimte.app/now', text: null } : null;
+        return id === 'moved' ? { url: 'https://ruimte.app/now', text: null, pageErrors: null } : null;
     },
     devices: async () => [phone],
     drawingElements: async (id) => (id === 'view-1' ? drawing : null),
@@ -152,30 +147,33 @@ describe('ContextStore', () => {
     test('a file answers its path and a line telling the agent to read it itself', async () => {
         linked.set('agent', [{ id: 'node-1', kind: 'file', title: 'README.md', text: '/home/bas/app/README.md' }]);
         expect(store.list('agent')).toEqual([{ id: 'node-1', kind: 'file', title: 'README.md' }]);
-        const read = await store.read('agent', 'node-1');
+        const read = await textOf(store, 'agent', 'node-1');
         expect(read).toContain('/home/bas/app/README.md');
         expect(read).toContain('Read it with your own tools');
-        expect(read!.split('\n')).toHaveLength(3);
+        expect(read.split('\n')).toHaveLength(3);
     });
 
     test('a browser answers its address and the text of the page this machine has open', async () => {
         linked.set('agent', [{ id: 'page', kind: 'browser', title: 'Release notes', text: 'https://ruimte.app/notes' }]);
         expect(store.list('agent')).toEqual([{ id: 'page', kind: 'browser', title: 'Browser' }]);
-        const read = (await store.read('agent', 'page')) ?? '';
+        const read = await textOf(store, 'agent', 'page');
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/notes');
         expect(read).toContain('Everything is new.');
+        expect(read).toContain('- error: TypeError: bad');
     });
 
     test('a closed browser never returns a stored address', async () => {
         linked.set('agent', [{ id: 'closed', kind: 'browser', title: 'Docs', text: 'https://ruimte.app' }]);
         const answer = await read('closed');
+        expect(answer.refused).toBe(true);
         expect(answer.text).toStartWith('refused browser-control-required:');
         expect(answer.text).not.toContain('https://ruimte.app');
+        expect(answer.text).not.toContain('## Console');
     });
 
     test('a browser open elsewhere reads under the address it is at now, and says when it gave no text', async () => {
         linked.set('agent', [{ id: 'moved', kind: 'browser', title: 'Docs', text: 'https://ruimte.app/start' }]);
-        const read = (await store.read('agent', 'moved')) ?? '';
+        const read = await textOf(store, 'agent', 'moved');
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/now');
         expect(read).toContain('The page did not return text.');
     });
@@ -184,7 +182,7 @@ describe('ContextStore', () => {
         const device = { platform: 'ios', kind: 'simulator', name: 'iPhone 17 Pro', runtime: 'iOS 26.2' } as const;
         linked.set('agent', [{ id: 'phone', kind: 'device', title: 'iPhone 17 Pro', device }]);
         expect(store.list('agent')).toEqual([{ id: 'phone', kind: 'device', title: 'iPhone 17 Pro' }]);
-        const read = (await store.read('agent', 'phone')) ?? '';
+        const read = await textOf(store, 'agent', 'phone');
         expect(read).toContain('state: booted');
         expect(read).toContain('deviceId: C0FFEE-1234');
         expect(read).toContain('backendId: ios-simulator');
@@ -193,10 +191,30 @@ describe('ContextStore', () => {
     test('a device this machine does not have says so instead of naming ids it has not got', async () => {
         const device = { platform: 'ios', kind: 'physical', name: 'Bas iPhone', runtime: 'iOS 27.0' } as const;
         linked.set('agent', [{ id: 'gone', kind: 'device', title: 'Bas iPhone', device }]);
-        const read = (await store.read('agent', 'gone')) ?? '';
+        const read = await textOf(store, 'agent', 'gone');
         expect(read).toContain('# Device: Bas iPhone');
         expect(read).toContain('has no such device right now');
         expect(read).not.toContain('deviceId:');
+    });
+
+    test('a device says so when the devices of this machine could not be read, rather than that it is gone', async () => {
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            const device = { platform: 'ios', kind: 'simulator', name: 'iPhone 17 Pro', runtime: 'iOS 26.2' } as const;
+            const failing = storeWith({
+                sources: () => [{ id: 'phone', kind: 'device', title: 'iPhone 17 Pro', device }],
+                devices: () => Promise.reject(new Error('Xcode is not set up'))
+            });
+            const text = await textOf(failing, 'agent', 'phone');
+
+            expect(text).toStartWith('# Device: iPhone 17 Pro');
+            expect(text).toEndWith('The devices of this machine could not be read: Xcode is not set up');
+            expect(text).not.toContain('has no such device');
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
     });
 
     test('lists what the document links, without the text bodies, and reads each kind', async () => {
@@ -210,9 +228,9 @@ describe('ContextStore', () => {
             { id: 'term', kind: 'terminal', title: 'dev server' },
             { id: 'chat', kind: 'chat', title: 'planner' }
         ]);
-        expect(await store.read('agent', 'note')).toBe('ship it');
-        expect(await store.read('agent', 'chat')).toContain('## User\n\nfix the bug');
-        expect(await store.read('agent', 'nope')).toBeNull();
+        expect(await textOf(store, 'agent', 'note')).toBe('ship it');
+        expect(await textOf(store, 'agent', 'chat')).toContain('## User\n\nfix the bug');
+        await expect(store.answer('agent', 'nope', null, null)).rejects.toMatchObject({ code: 'unknown-source' });
     });
 
     test('tail is the last lines of each kind, and every kind really gets shorter', async () => {
@@ -224,8 +242,8 @@ describe('ContextStore', () => {
         ]);
         /* Every kind is read whole first, so the tail is held against a source that really is
            longer than it: a source of two lines would pass a tail that does nothing at all. */
-        const whole = async (id: string): Promise<string[]> => ((await store.read('agent', id)) ?? '').split('\n');
-        const tail = async (id: string, count: number): Promise<string[]> => ((await store.read('agent', id, count)) ?? '').split('\n');
+        const whole = async (id: string): Promise<string[]> => (await textOf(store, 'agent', id)).split('\n');
+        const tail = async (id: string, count: number): Promise<string[]> => (await textOf(store, 'agent', id, count)).split('\n');
 
         expect(await whole('note')).toHaveLength(10);
         expect(await tail('note', 3)).toEqual(['note line 7', 'note line 8', 'note line 9']);
@@ -245,7 +263,7 @@ describe('ContextStore', () => {
         const reading = ['Client', 'Daemon', 'Disk'];
         expect(await whole('view-1')).toContain('## SVG');
         expect(await tail('view-1', 2)).toEqual(reading.slice(-2));
-        expect((await store.read('agent', 'view-1', 2)) ?? '').not.toContain('<svg');
+        expect(await textOf(store, 'agent', 'view-1', 2)).not.toContain('<svg');
     });
 
     test('the context tools list and read what is linked', async () => {
@@ -284,13 +302,30 @@ describe('ContextStore', () => {
             chat: (id) => (id === 'chat' ? { items } : null),
             chatPlans: async (id) => (id === 'chat' ? [plan] : [])
         });
-        const whole = await withPlans.read('agent', 'chat');
+        const whole = await textOf(withPlans, 'agent', 'chat');
         expect(whole).toStartWith('Plan "Ship it" (plan-1, steps, rev 2): 1 of 1 done');
         expect(whole).toContain('[x] 1 Build [build]');
         expect(whole).toEndWith(renderTranscript(items));
-        const tailed = await withPlans.read('agent', 'chat', 1);
+        const tailed = await textOf(withPlans, 'agent', 'chat', 1);
         expect(tailed).toStartWith('Plan "Ship it"');
         expect(tailed).toEndWith('\n\nDone.');
+    });
+
+    test('a linked chat reads its thread when its plans cannot be read, and says so above it', async () => {
+        const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            const failing = storeWith({
+                sources: () => [{ id: 'chat', kind: 'chat', title: 'Child' }],
+                chat: () => ({ items }),
+                chatPlans: () => Promise.reject(new Error('The plan is damaged'))
+            });
+
+            expect(await textOf(failing, 'agent', 'chat')).toBe(`The plans of this chat could not be read: The plan is damaged\n\n${renderTranscript(items)}`);
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            logged.mockRestore();
+        }
     });
 
     test('remembers what an agent was told, so the next turn hears what moved', () => {
@@ -336,15 +371,15 @@ describe('a chat read with its usage', () => {
             now: () => NOW
         });
 
-        expect(await counted.read('agent', 'chat')).toStartWith('> Usage: claude claude-opus-4-5');
+        expect(await textOf(counted, 'agent', 'chat')).toStartWith('> Usage: claude claude-opus-4-5');
         expect(read).toEqual(['chat']);
     });
 
     test('starts with one line of model, context and prompt cache, and a tail keeps it', async () => {
         const line =
             '> Usage: claude claude-opus-4-5, context 50000 of 200000 tokens (25%), prompt cache warm for 4m 12s more (until 2026-10-22T10:04:12.000Z, lifetime 5m 0s)';
-        expect(await withUsage.read('agent', 'chat')).toBe(`${line}\n\n${renderTranscript(items)}`);
-        expect(await withUsage.read('agent', 'chat', 1)).toBe(`${line}\n\nDone.`);
+        expect(await textOf(withUsage, 'agent', 'chat')).toBe(`${line}\n\n${renderTranscript(items)}`);
+        expect(await textOf(withUsage, 'agent', 'chat', 1)).toBe(`${line}\n\nDone.`);
     });
 
     test('answers the same numbers beside the text, and none for a subagent or another kind', async () => {
@@ -359,6 +394,99 @@ describe('a chat read with its usage', () => {
         });
         expect((await withUsage.answer('agent', 'chat', null, 'toolu_1')).usage).toBeUndefined();
         expect(await withUsage.answer('agent', 'note', null, null)).toEqual({ text: 'ship it' });
+    });
+});
+
+describe('a chat for an export', () => {
+    const plan: Plan = {
+        id: 'plan-1',
+        rev: 2,
+        createdAt: '2026-09-16T13:40:00Z',
+        meta: { title: 'Ship it', kind: 'steps', checks: 'anyone' },
+        items: [
+            { type: 'step', id: 'build', title: 'Build', state: 'done', by: 'agent', at: '2026-09-16T13:41:00Z' },
+            { type: 'step', id: 'test', title: 'Test' }
+        ]
+    };
+    const info: ChatUsageInfo = {
+        provider: 'claude',
+        model: 'claude-opus-4-5',
+        selection: { model: 'opus', options: {} },
+        usage: { contextTokens: 50_000, contextWindow: 200_000, costUsd: 0.4, turns: 3, cacheTtlMs: 300_000, cacheExpiresAt: 1 }
+    };
+    const thread: ChatItem[] = [
+        ...items,
+        { id: 'think', kind: 'thinking', createdAt: 4, turnId: 't', text: 'Hmm.', streaming: false, endedAt: 4 },
+        {
+            id: 'write',
+            kind: 'tool',
+            createdAt: 5,
+            turnId: 't',
+            toolUseId: 'write',
+            name: 'Write',
+            input: { file_path: 'notes.md', content: 'x'.repeat(10_000), lines: 3 },
+            output: 'Wrote it',
+            state: 'done',
+            parentToolUseId: null
+        },
+        {
+            id: 'inner',
+            kind: 'tool',
+            createdAt: 6,
+            turnId: 't',
+            toolUseId: 'inner',
+            name: 'Read',
+            input: { file_path: 'a.ts' },
+            output: 'code',
+            state: 'done',
+            parentToolUseId: 'helper'
+        }
+    ];
+    const store = storeWith({
+        sources: () => [],
+        chat: (id) => (id === 'chat' ? { items: thread, info } : null),
+        chatPlans: async (id) => (id === 'chat' ? [plan] : [])
+    });
+
+    test('hands over its plans as task lists and the rows of its own thread, without their output or a long input', async () => {
+        const document = await store.chatDocument('chat', null);
+
+        expect(document?.plans).toEqual(['# Ship it\n\n- [x] Build\n- [ ] Test\n']);
+        expect(document?.items.map((item) => item.id)).toEqual(['u', 'tool', 'a', 'write']);
+        expect(document?.items[1]).toMatchObject({ kind: 'tool', name: 'Bash', input: { command: 'ls' }, output: null });
+        expect(document?.items[3]).toMatchObject({ input: { file_path: 'notes.md', content: 'x'.repeat(500) }, output: null });
+    });
+
+    test('fails when a plan cannot be read, rather than leave it out', async () => {
+        const failing = storeWith({
+            sources: () => [],
+            chat: () => ({ items: thread, info }),
+            chatPlans: () => Promise.reject(new Error('The plan is damaged'))
+        });
+
+        await expect(failing.chatDocument('chat', null)).rejects.toThrow('The plan is damaged');
+    });
+
+    test('with a tail hands over the last items alone, without plans', async () => {
+        expect(await store.chatDocument('chat', 2)).toEqual({
+            plans: [],
+            items: [
+                { id: 'a', kind: 'assistant', createdAt: 3, turnId: 't', text: 'Done.', streaming: false },
+                {
+                    id: 'write',
+                    kind: 'tool',
+                    createdAt: 5,
+                    turnId: 't',
+                    toolUseId: 'write',
+                    name: 'Write',
+                    input: { file_path: 'notes.md', content: 'x'.repeat(500) },
+                    output: null,
+                    state: 'done',
+                    parentToolUseId: null
+                }
+            ]
+        });
+        expect(await store.chatDocument('gone', null)).toBeNull();
     });
 });
 
@@ -406,9 +534,9 @@ describe('a subagent of a linked chat', () => {
 describe('a drawing as context', () => {
     test('an agent reads the texts first and the picture after them', async () => {
         linked.set('agent', [{ id: 'view-1', kind: 'drawing', title: 'Sketch' }]);
-        const text = await store.read('agent', 'view-1');
+        const text = await textOf(store, 'agent', 'view-1');
         expect(text).toContain('Client');
-        expect(text?.indexOf('Client')).toBeLessThan(text!.indexOf('## SVG'));
+        expect(text.indexOf('Client')).toBeLessThan(text.indexOf('## SVG'));
         expect(text).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     });
 });
@@ -417,7 +545,7 @@ describe('a diagram as context', () => {
     test('an agent reads the title, the reading order and the SVG after it', async () => {
         linked.set('agent', [{ id: 'flow-1', kind: 'diagram', title: 'Wire' }]);
         expect(store.list('agent')).toEqual([{ id: 'flow-1', kind: 'diagram', title: 'Wire' }]);
-        const text = (await store.read('agent', 'flow-1')) ?? '';
+        const text = await textOf(store, 'agent', 'flow-1');
         const [head, svg] = text.split('\n## SVG\n');
         expect(head!.split('\n')).toEqual([
             '# Diagram: Wire',
@@ -435,9 +563,9 @@ describe('a diagram as context', () => {
 
     test('tail counts the reading order alone and never reaches the SVG', async () => {
         linked.set('agent', [{ id: 'flow-1', kind: 'diagram', title: 'Wire' }]);
-        expect(await store.read('agent', 'flow-1', 2)).toBe('Daemon -> Disk\nMachine wraps: Daemon, Disk');
+        expect(await textOf(store, 'agent', 'flow-1', 2)).toBe('Daemon -> Disk\nMachine wraps: Daemon, Disk');
         // A tail longer than the list is the whole list and still no heading and no markup.
-        expect(await store.read('agent', 'flow-1', 100)).toBe(
+        expect(await textOf(store, 'agent', 'flow-1', 100)).toBe(
             'Client (React)\nDaemon\nDisk\nClient -> Daemon: socket\nDaemon -> Disk\nMachine wraps: Daemon, Disk'
         );
         expect((await read('flow-1', { tail: 1 })).text).toBe('Machine wraps: Daemon, Disk');
@@ -485,14 +613,30 @@ describe('an artifact node read', () => {
     });
 
     test('gives the version the node shows, the latest when it follows', async () => {
-        expect(await reading.read('agent', 'latest')).toEndWith('\n\nversion 2');
-        const pinned = (await reading.read('agent', 'pinned')) ?? '';
+        expect(await textOf(reading, 'agent', 'latest')).toEndWith('\n\nversion 2');
+        const pinned = await textOf(reading, 'agent', 'pinned');
         expect(pinned).toContain('pinned\tthis version, whatever is newer');
         expect(pinned).toEndWith('\n\nversion 1');
     });
 
     test("reads nothing of another project's Output", async () => {
-        expect(await reading.read('stranger', 'latest')).toBeNull();
+        await expect(reading.answer('stranger', 'latest', null, null)).rejects.toMatchObject({ code: 'unreadable' });
+    });
+});
+
+describe('a report that could not be made', () => {
+    test('fails with its reason, rather than read as a node with nothing in it', async () => {
+        const failing = storeWith({
+            sources: () => [
+                { id: 'summary', kind: 'artifact', title: 'Morning summary', artifact: { id: 'art-1' } },
+                { id: 'morning-node', kind: 'routine', title: 'Morning summary', routine: 'morning' }
+            ],
+            artifactReport: () => Promise.reject(new Error('The file is gone')),
+            routineReport: () => Promise.reject(new Error('The routines file is damaged'))
+        });
+
+        await expect(failing.answer('agent', 'summary', null, null)).rejects.toThrow('The file is gone');
+        await expect(failing.answer('agent', 'morning-node', null, null)).rejects.toThrow('The routines file is damaged');
     });
 });
 
@@ -504,8 +648,8 @@ describe('a routine node read', () => {
     });
 
     test("gives the report of the node's routine, and tail counts its lines", async () => {
-        expect(await reading.read('agent', 'morning-node')).toEndWith('routine\tmorning\nrun\trun-1');
-        expect(await reading.read('agent', 'morning-node', 1)).toEndWith('run\trun-1');
-        expect(await reading.read('stranger', 'morning-node')).toBeNull();
+        expect(await textOf(reading, 'agent', 'morning-node')).toEndWith('routine\tmorning\nrun\trun-1');
+        expect(await textOf(reading, 'agent', 'morning-node', 1)).toEndWith('run\trun-1');
+        await expect(reading.answer('stranger', 'morning-node', null, null)).rejects.toMatchObject({ code: 'unreadable' });
     });
 });

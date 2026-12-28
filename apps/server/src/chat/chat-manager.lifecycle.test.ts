@@ -144,7 +144,7 @@ test('the meter reads the window the pick asked for, not the maximum the CLI rep
     await manager.core.send('chat-w', 'hello');
     await recorder.untilIdle();
     // The CLI reports 1M whatever it was started on, and the turn it ends must not put that on the meter.
-    expect(claude.started[0]!.argv).toContain('--model=claude-opus-5-5');
+    expect(claude.started[0]!.argv).toContain('--model=claude-opus-5-6');
     expect(recorder.info?.usage.contextWindow).toBe(200_000);
 
     expect(manager.core.configure({ chatId: 'chat-w', selection: { model: 'opus', options: { contextWindow: '1m' } } })).toMatchObject({
@@ -153,7 +153,7 @@ test('the meter reads the window the pick asked for, not the maximum the CLI rep
     const turns = recorder.info!.usage.turns;
     await manager.core.send('chat-w', 'after');
     await recorder.until(() => recorder.info?.usage.turns === turns + 1 && recorder.idle);
-    expect(recorder.info?.model).toBe('claude-opus-5-5[1m]');
+    expect(recorder.info?.model).toBe('claude-opus-5-6[1m]');
     expect(recorder.info?.usage.contextWindow).toBe(1_000_000);
 });
 

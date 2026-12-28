@@ -47,6 +47,35 @@ describe('saveIndexRefresh', () => {
         expect((await readdir(join(repo, '.git'))).filter((name) => name.includes('ruimte-refresh'))).toEqual([]);
     });
 
+    test('keeps an edit of the same size, made in the second the index was written, visible to git', async () => {
+        const second = new Date(Date.UTC(2020, 0, 1));
+        const file = join(repo, 'tracked.txt');
+        const index = join(repo, '.git', 'index');
+        // Stat data git trusts blindly: neither an inode change time nor the clock tells the edit apart.
+        await gitIn(repo, ['config', 'core.trustctime', 'false']);
+        await writeFile(file, 'two\n');
+        await utimes(file, second, second);
+        await gitIn(repo, ['add', 'tracked.txt']);
+        await writeFile(file, 'six\n');
+        await utimes(file, second, second);
+        await utimes(index, second, second);
+        const status = ['--no-optional-locks', 'status', '--porcelain'];
+
+        expect(await gitIn(repo, status)).toBe('MM tracked.txt\n');
+        expect(await saveIndexRefresh(repo)).toBe(true);
+        expect(await gitIn(repo, status)).toBe('MM tracked.txt\n');
+    });
+
+    test('leaves the index alone when git has nothing to write', async () => {
+        const long = new Date(Date.UTC(2020, 0, 1));
+        await utimes(join(repo, 'tracked.txt'), long, long);
+        await gitIn(repo, ['update-index', '--refresh']);
+        const before = await stat(join(repo, '.git', 'index'));
+
+        expect(await saveIndexRefresh(repo)).toBe(false);
+        expect((await stat(join(repo, '.git', 'index'))).ino).toBe(before.ino);
+    });
+
     test('leaves the index alone while someone holds its lock', async () => {
         await touch('tracked.txt');
         const index = join(repo, '.git', 'index');

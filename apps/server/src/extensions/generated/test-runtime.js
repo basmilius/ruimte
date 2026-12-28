@@ -74,13 +74,16 @@ function textOf(element) {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 function findIn(container, text, preferred) {
-  const saying = (element) => textOf(element).includes(text) || element.getAttribute("aria-label") === text;
-  const among = [...container.querySelectorAll(preferred)].filter(saying);
-  if (among.length > 0) {
-    return among.at(-1) ?? null;
+  for (const selector of [preferred, "*"]) {
+    const elements = [...container.querySelectorAll(selector)];
+    const exact = elements.filter((element) => textOf(element) === text || element.getAttribute("aria-label") === text);
+    const saying = exact.length > 0 ? exact : elements.filter((element) => textOf(element).includes(text));
+    const innermost = saying.find((element) => !saying.some((other) => other !== element && element.contains(other)));
+    if (innermost !== undefined) {
+      return innermost;
+    }
   }
-  const all = [...container.querySelectorAll("*")].filter(saying);
-  return all.find((element) => ![...element.children].some(saying)) ?? null;
+  return null;
 }
 function fieldIn(container, name) {
   const fields = [...container.querySelectorAll("input, textarea")];
@@ -206,8 +209,8 @@ async function render(target, options = {}) {
 }
 
 // apps/server/src/extensions/test-hosts.ts
-import { existsSync } from "fs";
-import { join as join5, resolve as resolve2 } from "path";
+import { existsSync as existsSync2 } from "fs";
+import { join as join4, resolve as resolve2 } from "path";
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -6113,7 +6116,7 @@ var EXTENSION_ACTIONS = {
   "device.launch": "devices.control"
 };
 function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] : null;
 }
 
 // packages/contracts/src/extension-vocabularies.generated.ts
@@ -6125,6 +6128,7 @@ var EXTENSION_SLOT_NAMES = [
   "lineMenu",
   "viewToolbar",
   "viewMenu",
+  "exportMenu",
   "panelHeader",
   "commandPalette",
   "projectMenu",
@@ -6176,6 +6180,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",
+  "files.readBytes": "files.read",
+  "files.writeBytes": "files.write",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
@@ -6208,10 +6214,27 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useSubagents: "agents.status",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
+  FileDocument: "files.read",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
 function extensionCallPermission(call) {
-  return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
+  return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] : null;
+}
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace } = options;
+  return replace === undefined || typeof replace === "boolean" ? null : "files.writeBytes: replace must be a boolean";
 }
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
@@ -6254,6 +6277,279 @@ function extensionProjectPath(folder, path) {
   }
   return joined;
 }
+var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
+var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+var FILE_NAME_BYTES = new TextEncoder;
+var PICK_EXTENSIONS_MAX = 16;
+var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
+var MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
+function saveFileProblem(file, isOwnToast = () => false) {
+  const { name, bytes, mime, announce } = typeof file === "object" && file !== null ? file : {};
+  if (typeof name !== "string" || name.trim() === "" || name === "." || name === ".." || /[/\\\0]/.test(name)) {
+    return "saveFile: name is a file name, not a path";
+  }
+  if (FILE_NAME_BYTES.encode(name).length > SAVE_FILE_NAME_MAX_BYTES) {
+    return `saveFile: name is at most ${SAVE_FILE_NAME_MAX_BYTES} bytes in UTF-8`;
+  }
+  if (!isUint8Array(bytes)) {
+    return "saveFile: bytes is a Uint8Array";
+  }
+  if (typeof mime !== "string" || !MIME.test(mime)) {
+    return "saveFile: mime is a MIME type, such as application/pdf";
+  }
+  if (announce !== undefined && !isOwnToast(announce)) {
+    return "saveFile: announce is the toast host.busy gave this extension";
+  }
+  return null;
+}
+function pickFileProblem(options) {
+  if (options === undefined) {
+    return null;
+  }
+  const extensions = typeof options === "object" && options !== null ? options.extensions : null;
+  if (extensions !== undefined && (!Array.isArray(extensions) || extensions.length > PICK_EXTENSIONS_MAX || !extensions.every((extension) => typeof extension === "string" && PICK_EXTENSION.test(extension)))) {
+    return `pickFile: extensions are at most ${PICK_EXTENSIONS_MAX} of a few letters or digits without a dot, such as md`;
+  }
+  return null;
+}
+var EXTENSION_COPY_FORMATS = ["text", "html", "png"];
+var EXTENSION_IMAGE_MAX_PIXELS = 32 * 1000 * 1000;
+var PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+function pngSize(bytes) {
+  if (bytes.length < 33 || PNG_SIGNATURE.some((byte, index) => bytes[index] !== byte)) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (view.getUint32(8) !== 13 || type !== "IHDR") {
+    return null;
+  }
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+function copyContentProblem(content) {
+  if (typeof content !== "object" || content === null || Array.isArray(content)) {
+    return "copy: content is a string or an object with text, html or png";
+  }
+  const { text, html, png } = content;
+  if (Object.values(content).every((value) => value === undefined)) {
+    return "copy: content has text, html or png";
+  }
+  if (text !== undefined && typeof text !== "string") {
+    return "copy: text must be a string";
+  }
+  if (html !== undefined && typeof html !== "string") {
+    return "copy: html must be a string";
+  }
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
+    return "copy: png must be the bytes of a PNG image as a Uint8Array";
+  }
+  return null;
+}
+function copyContentRefusal(content) {
+  const unknown = Object.keys(content).filter((key) => !EXTENSION_COPY_FORMATS.includes(key) && content[key] !== undefined);
+  if (unknown.length > 0) {
+    return { code: "unavailable", message: `This Ruimte cannot copy ${unknown.join(", ")}` };
+  }
+  const { text, html, png } = content;
+  const encoder = new TextEncoder;
+  for (const [format, value] of [
+    ["text", text],
+    ["html", html]
+  ]) {
+    if (value !== undefined && value.length * 3 > EXTENSION_FILE_MAX_BYTES && encoder.encode(value).byteLength > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: fileTooLargeMessage(`The ${format} to copy`) };
+    }
+  }
+  if (png !== undefined) {
+    if (png.length > EXTENSION_FILE_MAX_BYTES) {
+      return { code: "limit", message: fileTooLargeMessage("The png to copy") };
+    }
+    const size = pngSize(png);
+    if (size !== null && size.width * size.height > EXTENSION_IMAGE_MAX_PIXELS) {
+      return { code: "limit", message: `The png to copy is ${size.width} by ${size.height}, more than ${EXTENSION_IMAGE_MAX_PIXELS} pixels` };
+    }
+  }
+  return null;
+}
+var RENDER_PAPER_SIZES = ["A4", "A3", "Letter", "Legal"];
+var RENDER_ORIENTATIONS = ["portrait", "landscape"];
+var RENDER_MARGINS = ["default", "none"];
+var RENDER_FORMATS = ["pdf", "png", "svg", "html"];
+var RENDER_THEMES = ["light", "dark"];
+var RENDER_TARGET_KEYS = ["file", "component", "html", "node", "nodes", "view"];
+var RENDER_MAX_NODES = 500;
+var RENDER_PNG_MAX_WIDTH = 8192;
+var RENDER_PNG_MIN_SCALE = 0.5;
+var RENDER_PNG_MAX_SCALE = 4;
+var RENDER_KINDS = {
+  file: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  note: { formats: ["pdf", "png", "html"], permissions: ["files.read"] },
+  drawing: { formats: ["png", "svg"], permissions: [] },
+  diagram: { formats: ["png", "svg"], permissions: [] },
+  chat: { formats: ["pdf", "png", "html"], permissions: ["chats.read", "files.read"] },
+  canvas: { formats: ["png", "svg"], permissions: [] }
+};
+var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
+var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] : null;
+}
+function isRenderFormat(format) {
+  return RENDER_FORMATS.includes(format);
+}
+function oneOf(value, allowed) {
+  return value === undefined || allowed.includes(value);
+}
+function renderProblem(target, options) {
+  const wrong = renderTargetProblem(target, "render");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (typeof options !== "object" || options === null) {
+    return `render: options name a format, one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const { format, page, width, scale } = options;
+  if (typeof format !== "string" || format === "") {
+    return `render: format is one of ${RENDER_FORMATS.join(", ")}`;
+  }
+  const known = isRenderFormat(format);
+  if (known && page !== undefined && format !== "pdf" && format !== "html") {
+    return "render: page is for a pdf or html";
+  }
+  if (known && (width !== undefined || scale !== undefined) && format !== "png") {
+    return "render: width and scale are for a png";
+  }
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width) || width < 1 || width > RENDER_PNG_MAX_WIDTH)) {
+    return `render: width is a whole number of pixels from 1 to ${RENDER_PNG_MAX_WIDTH}`;
+  }
+  if (scale !== undefined && (typeof scale !== "number" || !(scale >= RENDER_PNG_MIN_SCALE && scale <= RENDER_PNG_MAX_SCALE))) {
+    return `render: scale is a number from ${RENDER_PNG_MIN_SCALE} to ${RENDER_PNG_MAX_SCALE}`;
+  }
+  return renderLayoutProblem(options, "render");
+}
+function printProblem(target, options) {
+  const wrong = renderTargetProblem(target, "print");
+  if (wrong !== null) {
+    return wrong;
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "print: options must be an object";
+  }
+  return renderLayoutProblem(options, "print");
+}
+function isRef2(value) {
+  return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string" && value.id !== "";
+}
+function renderTargetProblem(target, call) {
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
+  if (named.length !== 1) {
+    return `${call}: target is one of { file }, { component }, { html }, { node }, { nodes } or { view }`;
+  }
+  const { file, component, props, html, node, view } = target;
+  if (named[0] === "file" && (typeof file !== "string" || file === "")) {
+    return `${call}: file is the path of a file of the project`;
+  }
+  if (named[0] === "component") {
+    const lazy = lazyComponentProblem({ component }, call);
+    if (lazy !== null) {
+      return lazy;
+    }
+    if (props !== undefined && (typeof props !== "object" || props === null)) {
+      return `${call}: props must be an object`;
+    }
+  }
+  if (named[0] === "html" && typeof html !== "string") {
+    return `${call}: html must be a string`;
+  }
+  if (named[0] === "nodes") {
+    const refs = target.nodes;
+    if (!Array.isArray(refs) || refs.length === 0 || refs.length > RENDER_MAX_NODES || !refs.every(isRef2)) {
+      return `${call}: nodes is a list of 1 to ${RENDER_MAX_NODES} NodeRefs, { id }`;
+    }
+    if (new Set(refs.map((ref) => ref.id)).size !== refs.length) {
+      return `${call}: nodes names each node once`;
+    }
+  }
+  for (const [key, ref] of [
+    ["node", node],
+    ["view", view]
+  ]) {
+    if (named[0] === key && !isRef2(ref)) {
+      return `${call}: ${key} is a ${key === "node" ? "NodeRef" : "ViewRef"}, { id }`;
+    }
+  }
+  return null;
+}
+function renderLayoutProblem(options, call) {
+  const { theme, page, css, title } = options;
+  if (!oneOf(theme, RENDER_THEMES)) {
+    return `${call}: theme is light or dark`;
+  }
+  if (page !== undefined) {
+    if (typeof page !== "object" || page === null) {
+      return `${call}: page must be an object`;
+    }
+    const { size, orientation, margins } = page;
+    if (!oneOf(size, RENDER_PAPER_SIZES)) {
+      return `${call}: page.size is one of ${RENDER_PAPER_SIZES.join(", ")}`;
+    }
+    if (!oneOf(orientation, RENDER_ORIENTATIONS)) {
+      return `${call}: page.orientation is one of ${RENDER_ORIENTATIONS.join(", ")}`;
+    }
+    if (!oneOf(margins, RENDER_MARGINS)) {
+      return `${call}: page.margins is one of ${RENDER_MARGINS.join(", ")}`;
+    }
+  }
+  if (css !== undefined && typeof css !== "string") {
+    return `${call}: css must be a string`;
+  }
+  if (title !== undefined && typeof title !== "string") {
+    return `${call}: title must be a string`;
+  }
+  return null;
+}
+function renderPermissions(target) {
+  if ("file" in target) {
+    return ["files.read"];
+  }
+  return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
+}
+function renderMemberPermissions(kinds) {
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
+}
+function renderVectorProblem(kinds) {
+  const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
+  return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
+}
+function renderKindPermissions(kind) {
+  return renderKindOf(kind)?.permissions ?? null;
+}
+function renderUnavailable(kind, format) {
+  if (!isRenderFormat(format)) {
+    return `This Ruimte cannot render to ${format}`;
+  }
+  if (kind === null) {
+    return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing, a diagram or a canvas of those renders to ${format}`;
+  }
+  const renders = renderKindOf(kind);
+  if (renders === null) {
+    return `A ${kind} cannot be rendered`;
+  }
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+}
 function wordsOver(english, own) {
   const merged = { ...english };
   for (const [key, value] of Object.entries(own)) {
@@ -6277,7 +6573,7 @@ function extensionWord(words, language, key, values = {}) {
   const count = values.count;
   const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
   const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+  return text.replaceAll(/\{\{([^{}]+)\}\}/g, (placeholder, name) => Object.hasOwn(values, name) ? String(values[name]) : placeholder);
 }
 
 // packages/contracts/src/extension-context.ts
@@ -6412,7 +6708,7 @@ var MAX_EVERY_MS = 2 ** 31 - 1;
 function everyMs(every) {
   const match = /^(\d+)([smh])$/.exec(every);
   const ms = match === null ? 0 : Number(match[1]) * UNITS[match[2]];
-  if (!Number.isFinite(ms) || ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
+  if (ms < MIN_EVERY_MS || ms > MAX_EVERY_MS) {
     throw new Error(`schedule takes something like 30s, 5m or 1h, of at least 10 seconds and at most 596h, not ${every}`);
   }
   return ms;
@@ -6423,6 +6719,9 @@ class MissingHandler extends Error {
 }
 function mapResult(result, next) {
   return result.ok ? { ok: true, value: next(result.value) } : result;
+}
+function errorMessage(e) {
+  return e instanceof Error ? e.message : String(e);
 }
 function callHandler(handlers, method, args) {
   const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
@@ -6545,10 +6844,6 @@ function createServerApi(options) {
   };
 }
 
-// apps/server/src/extensions/test-host.ts
-import { readFileSync as readFileSync2 } from "fs";
-import { join as join4 } from "path";
-
 // packages/contracts/src/node-defaults.ts
 var NODE_SIZE = {
   terminal: { w: 560, h: 360 },
@@ -6593,6 +6888,9 @@ function groupFrame(members) {
     h: snap(height + GROUP_PADDING * 2 + GROUP_HEADER)
   };
 }
+function gridPoint(value) {
+  return snap(value);
+}
 var DEFAULT_TITLES = {
   terminal: "Terminal",
   chat: "New chat",
@@ -6609,7 +6907,7 @@ var DEFAULT_TITLES = {
 };
 
 // apps/server/src/extensions/test-server.ts
-import { mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2 } from "fs";
+import { existsSync, mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
 import { join as join3, resolve } from "path";
 
@@ -6682,6 +6980,17 @@ class TestRefusal extends Error {
 function refusal(code, message) {
   return new TestRefusal(code, message);
 }
+function projectJson(folder, path) {
+  const file = join3(folder, path);
+  if (!existsSync(file)) {
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new Error(`${path} could not be read: ${errorMessage(e)}`);
+  }
+}
 function wire(value) {
   return JSON.parse(JSON.stringify(value ?? null));
 }
@@ -6699,11 +7008,7 @@ function durationMs(duration) {
   return Number(match[1]) * DURATION_UNITS[match[2]];
 }
 function manifestIn(folder) {
-  try {
-    return JSON.parse(readFileSync(join3(folder, "manifest.json"), "utf8"));
-  } catch {
-    return {};
-  }
+  return projectJson(folder, "manifest.json") ?? {};
 }
 function memory(values, changed = () => {
   return;
@@ -6791,7 +7096,7 @@ class TestMachine {
       secrets: memory(this.secrets),
       log: {
         info: (message) => void this.logs.push(message),
-        error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${error instanceof Error ? error.message : String(error)}`)
+        error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${errorMessage(error)}`)
       }
     });
   }
@@ -6894,7 +7199,7 @@ class TestMachine {
       if (e instanceof TestRefusal) {
         return this.refused(method, { code: e.code, message: e.message });
       }
-      return this.refused(method, { code: "failed", message: e instanceof Error ? e.message : String(e) });
+      return this.refused(method, { code: "failed", message: errorMessage(e) });
     }
   }
   scripted(method, args) {
@@ -6926,7 +7231,7 @@ async function createTestServer(options = {}) {
     try {
       return { ok: true, value: wire(await callHandler(handlers, method, wire(args))) };
     } catch (e) {
-      return failure2(e instanceof MissingHandler ? "not-found" : "failed", e instanceof Error ? e.message : String(e));
+      return failure2(e instanceof MissingHandler ? "not-found" : "failed", errorMessage(e));
     }
   };
   const server = {
@@ -6955,21 +7260,11 @@ async function createTestServer(options = {}) {
 }
 
 // apps/server/src/extensions/test-host.ts
-class Refused extends Error {
-  code;
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
 var NOTE = { width: 320, height: 200 };
 var NEW_NODE = { width: 420, height: 300 };
 var BESIDE_GAP = 240;
 var NODE_PLACES = ["node", "nodes", "from", "to"];
 var AGENT_KINDS = new Set(["terminal", "chat", "design"]);
-function snapped(value) {
-  return Math.round(value / CANVAS_GRID) * CANVAS_GRID;
-}
 function sizeOfKind(kind) {
   const size = NODE_SIZE[kind];
   return size === undefined ? NEW_NODE : { width: size.w, height: size.h };
@@ -6983,31 +7278,14 @@ function agentIn(kind, agent) {
 function wire2(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
-function manifestIn2(folder) {
-  try {
-    return JSON.parse(readFileSync2(join4(folder, "manifest.json"), "utf8"));
-  } catch {
-    return {};
-  }
-}
 function wordsIn(folder, language) {
-  const read = (name) => {
-    try {
-      return JSON.parse(readFileSync2(join4(folder, "locales", `${name}.json`), "utf8"));
-    } catch {
-      return {};
-    }
-  };
+  const read = (name) => projectJson(folder, `locales/${name}.json`) ?? {};
   return wordsOver(read("en"), read(language));
-}
-function errorText(e) {
-  return e instanceof Error ? e.message : String(e);
 }
 
 class TestHost {
   id;
   name;
-  folder;
   permissions;
   answers;
   language;
@@ -7030,10 +7308,14 @@ class TestHost {
   entries = [];
   entryOf = new WeakMap;
   notifications = [];
+  toasts = [];
+  toastOf = new WeakMap;
   dialogs = [];
   opened = [];
   panels = {};
   copied = [];
+  clipboard = [];
+  saved = [];
   calls = [];
   logs = [];
   storage;
@@ -7048,7 +7330,7 @@ class TestHost {
   version = 0;
   nextId = 1;
   constructor(options, folder) {
-    const manifest = { ...manifestIn2(folder), ...options.manifest };
+    const manifest = { ...manifestIn(folder), ...options.manifest };
     const project = options.project === null ? null : {
       id: options.project?.id ?? "test-project",
       name: options.project?.name ?? "Test",
@@ -7056,7 +7338,6 @@ class TestHost {
     };
     this.id = manifest.id ?? "test.extension";
     this.name = manifest.name ?? this.id;
-    this.folder = folder;
     this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
     this.answers = options.answers ?? {};
     this.language = options.language ?? "en";
@@ -7175,7 +7456,7 @@ class TestHost {
   }
   permit(permission) {
     if (!this.permissions.has(permission)) {
-      throw new Refused("permission-denied", missingPermissionMessage(this.name, permission));
+      throw new TestRefusal("permission-denied", missingPermissionMessage(this.name, permission));
     }
   }
   hookPermission(hook) {
@@ -7191,7 +7472,7 @@ class TestHost {
     return this.failure(what, args, e);
   }
   failure(what, args, e) {
-    const error = e instanceof Refused || e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: "failed", message: errorText(e) };
+    const error = e instanceof TestRefusal ? { code: e.code, message: e.message } : { code: "failed", message: errorMessage(e) };
     this.logs.push(`${what}: ${error.code}: ${error.message}`);
     this.calls.push({ method: what, args, result: { ok: false, error } });
     return { ok: false, error };
@@ -7224,36 +7505,36 @@ class TestHost {
     if (fallback !== undefined) {
       return fallback();
     }
-    throw new Refused("unavailable", `Nothing answers ${path} in this test. Give it under answers`);
+    throw new TestRefusal("unavailable", `Nothing answers ${path} in this test. Give it under answers`);
   }
   projectId() {
     if (this.project === null) {
-      throw new Refused("no-project", "This needs an open project");
+      throw new TestRefusal("no-project", "This needs an open project");
     }
     return this.project.id;
   }
   inProject(path) {
     const folder = this.project?.folder;
     if (folder === null || folder === undefined) {
-      throw new Refused("no-project", "This needs a project with a folder");
+      throw new TestRefusal("no-project", "This needs a project with a folder");
     }
     const full = extensionProjectPath(folder, path);
     if (full === null) {
-      throw new Refused("outside-project", `${path} is outside the project folder`);
+      throw new TestRefusal("outside-project", `${path} is outside the project folder`);
     }
     return full;
   }
   canvasInFront() {
     const view = this.views.find((each) => each.id === this.activeViewId);
     if (view?.kind !== "canvas") {
-      throw new Refused("no-canvas", "This needs a canvas in front");
+      throw new TestRefusal("no-canvas", "This needs a canvas in front");
     }
     return view.id;
   }
   nodeOnCanvas(node) {
     const found = this.nodes.get(node.id);
     if (found === undefined) {
-      throw new Refused("not-found", `No node ${node.id} on a canvas of this window`);
+      throw new TestRefusal("not-found", `No node ${node.id} on a canvas of this window`);
     }
     return found;
   }
@@ -7262,17 +7543,21 @@ class TestHost {
     return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.bounds.x + anchor.bounds.width + BESIDE_GAP, y: anchor.bounds.y + anchor.bounds.height / 2 };
   }
   addNode(kind, at, details, size = sizeOfKind(kind)) {
-    const bounds = { x: snapped(at.x - size.width / 2), y: snapped(at.y - size.height / 2), ...size };
+    const bounds = { x: gridPoint(at.x - size.width / 2), y: gridPoint(at.y - size.height / 2), ...size };
     return this.placeNode(kind, bounds, { title: DEFAULT_TITLES[kind] ?? "", ...details });
   }
-  placeNode(kind, bounds, details) {
-    const viewId = this.canvasInFront();
+  newId(kind) {
     let id = `${kind}-${this.nextId}`;
-    while (this.nodes.has(id)) {
+    while (this.nodes.has(id) || this.chats.has(id)) {
       this.nextId += 1;
       id = `${kind}-${this.nextId}`;
     }
     this.nextId += 1;
+    return id;
+  }
+  placeNode(kind, bounds, details) {
+    const viewId = this.canvasInFront();
+    const id = this.newId(kind);
     this.nodes.set(id, { id, kind, title: "", text: "", color: null, bounds, viewId, groupId: null, hidden: false, ...details });
     this.createdIds.push(id);
     this.changed();
@@ -7297,9 +7582,12 @@ class TestHost {
     return group;
   }
   addChatView(title, provider, hidden = false) {
-    const view = hidden ? { id: `chat-${this.chats.size + 1}` } : this.addView("chat", title);
-    this.chats.set(view.id, { id: view.id, title, text: "", provider, status: "running" });
-    return view;
+    const { id } = hidden ? { id: this.newId("chat") } : this.addView("chat", title);
+    this.chats.set(id, { id, title, text: "", provider, status: "running" });
+    if (!hidden) {
+      this.viewAgents.set(id, { agent: { provider, status: "running" } });
+    }
+    return { id };
   }
   changeFile(path) {
     const full = this.inProject(path);
@@ -7357,12 +7645,22 @@ class TestHost {
   }
   remove(ids) {
     const viewId = this.canvasInFront();
-    const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
+    const gone = new Set(ids.filter((id) => this.nodes.get(id)?.viewId === viewId));
+    for (const { groupId } of [...gone].flatMap((id) => this.nodes.get(id) ?? [])) {
+      if (groupId !== null && [...this.nodes.values()].every((node) => node.groupId !== groupId || gone.has(node.id))) {
+        gone.add(groupId);
+      }
+    }
+    for (const node of this.nodes.values()) {
+      if (node.groupId !== null && gone.has(node.groupId)) {
+        node.groupId = null;
+      }
+    }
     for (const id of gone) {
       this.nodes.delete(id);
       this.deliver("node.removed", { id });
     }
-    this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
+    this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.has(edge.from) && !gone.has(edge.to)));
     this.select([]);
   }
   select(ids) {
@@ -7505,7 +7803,7 @@ class TestHost {
         order: details.order ?? 0
       };
     } catch (e) {
-      this.logs.push(`${entry.id}: ${errorText(e)}`);
+      this.logs.push(`${entry.id}: ${errorMessage(e)}`);
       return null;
     }
   }
@@ -7533,7 +7831,7 @@ class TestHost {
       if (e instanceof DOMException && e.name === "AbortError") {
         return { ok: true, value: undefined };
       }
-      const message = errorText(e);
+      const message = errorMessage(e);
       this.notifications.push({ text: title, detail: message, tone: "error" });
       this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
       return { ok: false, error: { code: "failed", message } };
@@ -7549,6 +7847,9 @@ class TestHost {
   async run(definition, place, extra) {
     const context = this.context(place, extra);
     const entry = this.entry(definition);
+    if (entry.kind !== "action") {
+      throw new TypeError(`${entry.title} is no action`);
+    }
     const shown = this.shown(entry, place, context);
     if (shown === null) {
       return { ok: false, error: { code: "refused", message: `${entry.title} does not show in ${place} here` } };
@@ -7574,7 +7875,7 @@ class TestHost {
       const items = typeof entry.items === "function" ? entry.items(context) : entry.items ?? [];
       return { ok: true, value: this.rows(items, context, place) };
     } catch (e) {
-      const message = errorText(e);
+      const message = errorMessage(e);
       this.logs.push(`${entry.id.slice(this.id.length + 1)}: ${message}`);
       return { ok: false, error: { code: "failed", message } };
     }
@@ -7601,7 +7902,7 @@ class TestHost {
               row.run?.();
               return { ok: true, value: undefined };
             } catch (e) {
-              return { ok: false, error: { code: "failed", message: errorText(e) } };
+              return { ok: false, error: { code: "failed", message: errorMessage(e) } };
             }
           }
         }
@@ -7617,10 +7918,86 @@ class TestHost {
 // apps/server/src/extensions/test-client.ts
 var ARRANGE_GAP = 40;
 function assertLazy(surface, what) {
-  const problem = lazyComponentProblem(surface, what);
-  if (problem !== null) {
-    throw new TypeError(problem);
+  assertShape(lazyComponentProblem(surface, what));
+}
+function settleToast(host, handle, end) {
+  const toast = host.toastOf.get(handle);
+  if (toast?.state === "busy") {
+    Object.assign(toast, end);
   }
+}
+function busyToast(host, title) {
+  const toast = { title, state: "busy", text: null, announced: false, reveal: false };
+  const handle = {
+    done: (text) => settleToast(host, handle, { state: "done", text }),
+    fail: (text) => settleToast(host, handle, { state: "failed", text })
+  };
+  host.toasts.push(toast);
+  host.toastOf.set(handle, toast);
+  return handle;
+}
+function holdRender(host, target, format, call) {
+  for (const permission of renderPermissions(target)) {
+    host.permit(permission);
+  }
+  const kind = renderedKind(host, target);
+  for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+    host.permit(permission);
+  }
+  for (const permission of kind === "canvas" ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+    host.permit(permission);
+  }
+  const unavailable = renderUnavailable(kind, format);
+  if (unavailable !== null) {
+    throw new TestRefusal("unavailable", call === "print" && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+  }
+  const vectors = kind === "canvas" && format === "svg" ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+  if (vectors !== null) {
+    throw new TestRefusal("unavailable", vectors);
+  }
+}
+function renderedKind(host, target) {
+  if ("nodes" in target) {
+    const views = new Set;
+    for (const { id } of target.nodes) {
+      const node = host.nodes.get(id);
+      if (node === undefined) {
+        throw new TestRefusal("not-found", `There is no node ${id} in this project`);
+      }
+      views.add(node.viewId);
+    }
+    if (views.size !== 1) {
+      throw new TestRefusal("unavailable", "The nodes are not all on one canvas");
+    }
+    return "canvas";
+  }
+  if ("node" in target) {
+    const { id } = target.node;
+    const node = host.nodes.get(id);
+    if (node === undefined) {
+      throw new TestRefusal("not-found", `There is no node ${id} in this project`);
+    }
+    return node.kind;
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    const view = host.views.find((candidate) => candidate.id === id);
+    if (view === undefined) {
+      throw new TestRefusal("not-found", `There is no view ${id} in this project`);
+    }
+    return view.kind;
+  }
+  return null;
+}
+function renderedMemberKinds(host, target) {
+  if ("nodes" in target) {
+    return target.nodes.flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+  }
+  if ("view" in target) {
+    const { id } = target.view;
+    return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+  }
+  return [];
 }
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
@@ -7654,7 +8031,7 @@ async function serverCall(host, method, args) {
       return wire2(await callHandler(server ?? {}, method, wire2(args))) ?? null;
     } catch (e) {
       if (e instanceof MissingHandler) {
-        throw new Refused("not-found", e.message);
+        throw new TestRefusal("not-found", e.message);
       }
       throw e instanceof TypeError ? new Error(e.message) : e;
     }
@@ -7699,12 +8076,21 @@ function machineCalls(host, area, names) {
         }
         const run = host.answers["machine.run"]?.[action];
         if (run === undefined) {
-          throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
+          throw new TestRefusal("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
         }
         return wire2(await run(parsed.input, { id: project }));
       })
     ];
   }));
+}
+function scriptedBytes(bytes, answer, subject) {
+  if (!isUint8Array(bytes)) {
+    throw new TestRefusal("failed", `${answer} under answers has to give a Uint8Array`);
+  }
+  if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+    throw new TestRefusal("limit", fileTooLargeMessage(subject));
+  }
+  return new Uint8Array(bytes);
 }
 function nodeText(host, id, kind) {
   host.projectId();
@@ -7714,7 +8100,7 @@ function nodeText(host, id, kind) {
   }
   const node = host.nodes.get(id);
   if (node?.kind !== kind) {
-    throw new Refused("not-found", `No ${kind} ${id} in this project`);
+    throw new TestRefusal("not-found", `No ${kind} ${id} in this project`);
   }
   return node.text;
 }
@@ -7983,7 +8369,7 @@ function clientApi(host) {
       if (chat === undefined) {
         return null;
       }
-      const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+      const agent = host.agentOf(chatId, host.nodes.get(chatId)?.viewId ?? "");
       return {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
@@ -7997,6 +8383,23 @@ function clientApi(host) {
       useHost(host);
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
+    },
+    FileDocument({ path }) {
+      host.hookPermission("FileDocument");
+      const module = react();
+      const [read, setRead] = module.useState(null);
+      module.useEffect(() => {
+        let live = true;
+        const settle = (text) => live && setRead({ text });
+        Promise.resolve().then(() => {
+          host.inProject(path);
+          return host.scripted("files.readText", [path]);
+        }).then(settle, (e) => settle(errorMessage(e)));
+        return () => {
+          live = false;
+        };
+      }, [path]);
+      return module.createElement("article", { "aria-label": path, ...read === null ? { "data-render-pending": `the file ${path}` } : {} }, read?.text ?? "");
     },
     useNode: (id) => {
       useHost(host);
@@ -8089,11 +8492,16 @@ function clientApi(host) {
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+        const toast = work.toast === true ? busyToast(host, work.title) : null;
         host.runs.push(tracked);
         host.changed();
         try {
-          return await run(new AbortController().signal);
+          const { signal } = new AbortController;
+          return await (toast === null ? run(signal) : run(signal, toast));
         } finally {
+          if (toast !== null) {
+            settleToast(host, toast, { state: "closed" });
+          }
           host.runs.splice(host.runs.indexOf(tracked), 1);
           host.changed();
         }
@@ -8102,6 +8510,75 @@ function clientApi(host) {
         host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
       },
       pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
+      saveFile: (file) => {
+        assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast)));
+        return host.settle("host.saveFile", [file], () => {
+          if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new TestRefusal("limit", fileTooLargeMessage(file.name));
+          }
+          const answer = host.answers.saveFile;
+          if (answer === undefined) {
+            throw new TestRefusal("unavailable", "Saving a file needs the desktop app");
+          }
+          const bytes = file.bytes.slice();
+          const path = host.ask("save", file.name, typeof answer === "function" ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer);
+          if (path !== null) {
+            host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+            if (file.announce !== undefined) {
+              const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+              settleToast(host, file.announce, { state: "done", text: `Saved ${name}`, announced: true, reveal: true });
+            }
+          }
+          return path;
+        });
+      },
+      pickFile: (options) => {
+        assertShape(pickFileProblem(options));
+        const extensions = [...options?.extensions ?? []];
+        return host.settle("host.pickFile", options === undefined ? [] : [options], () => {
+          const answer = host.answers.pickFile;
+          if (answer === undefined) {
+            throw new TestRefusal("unavailable", "Picking a file needs the desktop app");
+          }
+          const picked = typeof answer === "function" ? answer({ extensions }) : answer;
+          host.ask("file", extensions.join(", "), picked === null ? null : picked.name);
+          if (picked === null) {
+            return null;
+          }
+          if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+            throw new TestRefusal("limit", fileTooLargeMessage(picked.name));
+          }
+          return { name: picked.name, bytes: picked.bytes.slice(), ...picked.path === undefined ? {} : { path: picked.path } };
+        });
+      },
+      render(target, options) {
+        assertShape(renderProblem(target, options));
+        return host.settle("host.render", [target, options], async () => {
+          holdRender(host, target, options.format, "render");
+          const answer = host.answers.render;
+          if (answer === undefined) {
+            throw options.format === "html" ? new TestRefusal("unavailable", "The test host draws no HTML document: answer render under answers") : new TestRefusal("unavailable", `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          return scriptedBytes(await answer(target, options), "render", "The document");
+        });
+      },
+      print(target, options) {
+        assertShape(printProblem(target, options));
+        return host.settle("host.print", options === undefined ? [target] : [target, options], async () => {
+          holdRender(host, target, "pdf", "print");
+          const answer = host.answers.print;
+          if (answer === undefined) {
+            throw new TestRefusal("unavailable", "Printing needs the desktop app");
+          }
+          if ("file" in target) {
+            host.inProject(target.file);
+          }
+          await answer(target, options ?? {});
+        });
+      },
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
@@ -8115,8 +8592,26 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy(text) {
-        host.copied.push(text);
+      copy: (content) => {
+        if (typeof content !== "object" || content === null) {
+          host.copied.push(content);
+          return;
+        }
+        assertShape(copyContentProblem(content));
+        const given = content;
+        return host.settle("host.copy", [content], async () => {
+          const refusal = copyContentRefusal(given);
+          if (refusal !== null) {
+            throw new TestRefusal(refusal.code, refusal.message);
+          }
+          const entry = {
+            ...given.text === undefined ? {} : { text: given.text },
+            ...given.html === undefined ? {} : { html: given.html },
+            ...given.png === undefined ? {} : { png: given.png.slice() }
+          };
+          await host.answers.copy?.({ ...entry, ...entry.png === undefined ? {} : { png: entry.png.slice() } });
+          host.clipboard.push(entry);
+        });
       }
     },
     files: {
@@ -8125,6 +8620,30 @@ function clientApi(host) {
         host.inProject(path);
         await host.scripted("files.write", [path, text]);
       }),
+      readBytes: (path) => host.settle("files.readBytes", [path], async () => {
+        host.inProject(path);
+        const answer = host.answers["files.readBytes"];
+        if (answer === undefined) {
+          throw new TestRefusal("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+        }
+        return scriptedBytes(await answer(path), "files.readBytes", path);
+      }),
+      writeBytes: (path, bytes, options) => {
+        assertShape(writeBytesProblem(bytes, options));
+        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+        const replace = options?.replace === true;
+        return host.settle("files.writeBytes", [path, held ?? bytes, { replace }], async () => {
+          host.inProject(path);
+          if (held === null) {
+            throw new TestRefusal("limit", fileTooLargeMessage(path));
+          }
+          const answer = host.answers["files.writeBytes"];
+          if (answer === undefined) {
+            throw new TestRefusal("unavailable", "Nothing answers files.writeBytes in this test. Give it under answers");
+          }
+          await answer(path, held.slice(), { replace });
+        });
+      },
       list: (folder) => inFolder("files.list", folder, [folder]),
       watch: (path, listener) => host.attempt("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
@@ -8167,7 +8686,7 @@ function clientApi(host) {
       "device.launch"
     ]),
     terminals: {
-      read: (terminal) => host.settle("terminals.read", [terminal], () => host.scripted("terminals.read", [terminal], () => nodeText(host, terminal.id, "terminal"))),
+      read: (terminal) => host.settle("terminals.read", [terminal], () => nodeText(host, terminal.id, "terminal")),
       open: (options = {}) => host.attempt("terminals.open", [options], () => host.addNode("terminal", host.beside(options.near), {
         ...options.title === undefined ? {} : { title: options.title },
         ...options.cwd === undefined ? {} : { path: options.cwd }
@@ -8182,7 +8701,7 @@ function clientApi(host) {
     },
     chats: {
       list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
-      read: (chatId) => host.settle("chats.read", [chatId], () => host.scripted("chats.read", [chatId], () => nodeText(host, chatId, "chat"))),
+      read: (chatId) => host.settle("chats.read", [chatId], () => nodeText(host, chatId, "chat")),
       send: (chatId, text) => host.settle("chats.send", [chatId, text], async () => {
         await host.scripted("chats.send", [chatId, text]);
       })
@@ -8203,7 +8722,7 @@ function clientApi(host) {
       rename: (view, name) => host.attempt("views.rename", [view, name], () => {
         const found = host.views.find((each) => each.id === view.id);
         if (found === undefined) {
-          throw new Refused("not-found", `No view ${view.id} in this project`);
+          throw new TestRefusal("not-found", `No view ${view.id} in this project`);
         }
         found.name = name;
         host.changed();
@@ -8304,7 +8823,7 @@ function clientApi(host) {
           const hidden = options.hidden === true;
           if (options.folder !== undefined) {
             if (options.folder !== host.project?.folder) {
-              throw new Refused("not-found", `No project in ${options.folder} on this machine`);
+              throw new TestRefusal("not-found", `No project in ${options.folder} on this machine`);
             }
             return host.addChatView(title, provider, hidden);
           }
@@ -8364,7 +8883,7 @@ function clientApi(host) {
         });
         const first = placed[0];
         if (first === undefined) {
-          throw new Refused("not-found", "None of these nodes is on the canvas in front");
+          throw new TestRefusal("not-found", "None of these nodes is on the canvas in front");
         }
         const columns = layout === "row" ? placed.length : layout === "column" ? 1 : Math.ceil(Math.sqrt(placed.length));
         const width = Math.max(...placed.map((node) => node.bounds.width));
@@ -8381,23 +8900,33 @@ function clientApi(host) {
         });
       }),
       remove: (nodes) => host.settle("canvas.remove", [nodes], () => {
-        host.canvasInFront();
-        const title = removeTitle(nodes.length);
-        const body = removeBody(nodes.length, host.name);
-        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
-          throw new Refused("refused", "The person kept them");
+        const viewId = host.canvasInFront();
+        const ids = nodes.map((node) => node.id).filter((id) => host.nodes.get(id)?.viewId === viewId);
+        if (ids.length === 0) {
+          throw new TestRefusal("not-found", "None of these nodes is on the canvas in front");
         }
-        host.remove(nodes.map((node) => node.id));
+        const title = removeTitle(ids.length);
+        const body = removeBody(ids.length, host.name);
+        if (!host.ask("confirm", title, ask(host.answers.confirm, { title, body }, true), body)) {
+          throw new TestRefusal("refused", "The person kept them");
+        }
+        host.remove(ids);
       }),
       group: (nodes) => host.attempt("canvas.group", [nodes], () => {
         const group = host.addGroup(nodes.map((node) => node.id));
         if (group === null) {
-          throw new Refused("refused", "These nodes make no group on the canvas in front");
+          throw new TestRefusal("refused", "These nodes make no group on the canvas in front");
         }
         return group;
       }),
       link: (from, to) => host.attempt("canvas.link", [from, to], () => {
-        host.nodeOnCanvas(from);
+        const { viewId } = host.nodeOnCanvas(from);
+        if (host.nodes.get(to.id)?.viewId !== viewId) {
+          throw new TestRefusal("not-found", `No node ${to.id} on the canvas of ${from.id}`);
+        }
+        if (from.id === to.id) {
+          throw new TestRefusal("refused", "No line goes from a node to itself, or to or from a folded one");
+        }
         host.addEdge(from.id, to.id);
         host.changed();
       }),
@@ -8428,17 +8957,20 @@ function currentApi() {
   }
   return current2.api;
 }
+function follows(base, target) {
+  return new Proxy(base, {
+    get: (_base, key) => {
+      const now = target();
+      const value = Reflect.get(now, key);
+      return typeof value === "function" ? value.bind(now) : value;
+    }
+  });
+}
 function forwarded() {
   const template = clientApi(new TestHost({}, process.cwd()));
   return Object.fromEntries(Object.entries(template).map(([name, member]) => [
     name,
-    typeof member === "function" ? (...args) => currentApi()[name](...args) : new Proxy(member, {
-      get: (_target, key) => {
-        const target = currentApi()[name];
-        const value = Reflect.get(target, key);
-        return typeof value === "function" ? value.bind(target) : value;
-      }
-    })
+    typeof member === "function" ? (...args) => currentApi()[name](...args) : follows(member, () => currentApi()[name])
   ]));
 }
 var client = forwarded();
@@ -8446,7 +8978,7 @@ function entryIn(folder, entry) {
   if (entry !== undefined) {
     return resolve2(folder, entry);
   }
-  return ["index.ts", "index.tsx"].map((name) => join5(folder, "client", name)).find((path) => existsSync(path)) ?? null;
+  return ["index.ts", "index.tsx"].map((name) => join4(folder, "client", name)).find((path) => existsSync2(path)) ?? null;
 }
 function publicHost(host, api) {
   const created = () => host.createdIds.filter((id) => host.nodes.has(id)).map((id) => host.info(id));
@@ -8511,10 +9043,13 @@ function publicHost(host, api) {
     },
     views: () => host.views.map((view) => ({ ...view, active: view.id === host.activeViewId })),
     notifications: host.notifications,
+    toasts: host.toasts,
     dialogs: host.dialogs,
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    clipboard: host.clipboard,
+    saved: host.saved,
     server: {
       get calls() {
         return host.calls.filter((call) => call.method.startsWith("server "));
@@ -8550,6 +9085,11 @@ var ANSWERS = Object.keys({
   prompt: true,
   pick: true,
   pickFolder: true,
+  saveFile: true,
+  pickFile: true,
+  render: true,
+  copy: true,
+  print: true,
   overlays: true,
   server: true,
   "agents.run": true,
@@ -8560,6 +9100,8 @@ var ANSWERS = Object.keys({
   "files.readText": true,
   "files.write": true,
   "files.list": true,
+  "files.readBytes": true,
+  "files.writeBytes": true,
   "git.status": true,
   "git.diff": true,
   "git.log": true,
@@ -8602,13 +9144,7 @@ function through(name) {
   return (...args) => currentServer()[name](...args);
 }
 function forwarded2(name) {
-  return new Proxy({}, {
-    get: (_target, key) => {
-      const target = currentServer()[name];
-      const value = Reflect.get(target, key);
-      return typeof value === "function" ? value.bind(target) : value;
-    }
-  });
+  return follows({}, () => currentServer()[name]);
 }
 var server = {
   defineServer: through("defineServer"),

@@ -21,6 +21,7 @@ struct LaunchesPage: View {
     @State private var store: ProjectLaunches
     @State private var sheet: LaunchSheet?
     @State private var output: String?
+    @State private var browsing: LaunchAddress?
     @State private var deleting: LaunchEntry?
     @State private var found: [LaunchSuggestion]?
     /// Named under the title on an iPhone, whose sheet stands over the project.
@@ -36,6 +37,7 @@ struct LaunchesPage: View {
             if let problem = store.problem {
                 Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
             }
+            cardsSection
             content
         }
         .navigationTitle("Launches")
@@ -44,6 +46,7 @@ struct LaunchesPage: View {
         .navigationDestination(item: $output) { launchID in
             LaunchOutputPage(store: store, launchID: launchID)
         }
+        .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
         .toolbar {
             // A button of its own beside Needs you, as the design draws it.
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -63,8 +66,8 @@ struct LaunchesPage: View {
                 .disabled(store.document == nil)
             }
         }
-        .onAppear { store.start() }
-        .onDisappear { store.stop() }
+        .onAppear { store.appear() }
+        .onDisappear { store.disappear() }
         .refreshable { await store.load() }
         .task(id: store.document?.launches.map(\.id)) {
             guard let launches = store.document?.launches else { return }
@@ -77,18 +80,24 @@ struct LaunchesPage: View {
             }
         }
         .modifier(LaunchAskModifier(store: store))
-        .alert(
-            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
-            isPresented: $deleting.isPresent(),
-            presenting: deleting
-        ) { launch in
-            Button("Delete launch", role: .destructive) { Task { await store.delete(launch.id) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { launch in
-            Text(
-                launch.shared
-                    ? "It goes from the project file, for everyone who shares the project."
-                    : "It goes from the launches only you have on this machine.")
+        .modifier(LaunchDeleteModifier(deleting: $deleting, store: store))
+    }
+
+    /// A card no row leads to otherwise: a launch that runs and waits to restart shows as running.
+    @ViewBuilder private var cardsSection: some View {
+        if !store.projectCards.isEmpty {
+            MobileSection("Needs you") {
+                ForEach(store.projectCards) { card in
+                    HStack(spacing: 12) {
+                        LaunchStatusIcon(phase: .held)
+                        Text(card.heading).frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Review") { store.ask = .card(card) }
+                            .buttonStyle(.mobileCapsuleSmallProminent)
+                            .accessibilityLabel("Review \(card.name)")
+                    }
+                    .frame(minHeight: 48)
+                }
+            }
         }
     }
 
@@ -158,7 +167,7 @@ struct LaunchesPage: View {
                             HStack(spacing: 6) {
                                 Text(launch.name).lineLimit(1)
                                 Image(lucide: launch.shared ? "users" : "lock", size: 12)
-                                    .foregroundStyle(MobileStyle.faint)
+                                    .foregroundStyle(MobileStyle.muted)
                                     .accessibilityLabel(launch.shared ? "Shared with team" : "Only on this machine")
                             }
                             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -176,15 +185,17 @@ struct LaunchesPage: View {
                 .buttonStyle(.plain)
                 LaunchRowAction(store: store, view: view)
             }
-            if view.live, let address = Self.address(view) {
-                HStack(spacing: 4) {
-                    Image(lucide: "globe", size: 11)
-                    Text(address)
+            if let address = LaunchAddress(view) {
+                LaunchAddressButton(address: address, client: store.client, open: { browsing = $0 }) {
+                    HStack(spacing: 4) {
+                        Image(lucide: "globe", size: 11)
+                        Text(address.short).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(MobileStyle.inset, in: Capsule())
+                    .padding(.vertical, 6).contentShape(.rect)
                 }
-                .font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(MobileStyle.inset, in: Capsule())
-                .textSelection(.enabled)
                 .padding(.leading, 30)
             }
         }
@@ -229,11 +240,6 @@ struct LaunchesPage: View {
             parts.append(Format.elapsedShort(milliseconds: now - ended))
         }
         return parts.joined(separator: " · ")
-    }
-
-    static func address(_ view: LaunchView) -> String? {
-        if let url = view.status?.url ?? view.launch.url, !url.isEmpty { return LaunchLogic.shortAddress(url) }
-        return view.port.map { "localhost:\($0)" }
     }
 }
 
@@ -334,8 +340,19 @@ struct LaunchAskModifier: ViewModifier {
         return nil
     }
 
+    private var card: LaunchApproval? {
+        if case .card(let card) = store.ask { card } else { nil }
+    }
+
     func body(content: Content) -> some View {
         content
+            .mobileSheet(
+                item: Binding(
+                    get: { card },
+                    set: { if $0 == nil, card != nil { store.ask = nil } })
+            ) { card in
+                LaunchCardSheet(store: store, card: card)
+            }
             .mobileSheet(
                 isPresented: Binding(
                     get: { if case .held = store.ask { true } else { false } },
@@ -375,6 +392,153 @@ struct LaunchAskModifier: ViewModifier {
     }
 }
 
+/// Asks before a launch goes; `deleted` runs only once the machine took it.
+struct LaunchDeleteModifier: ViewModifier {
+    @Binding var deleting: LaunchEntry?
+    let store: ProjectLaunches
+    var deleted: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "Delete \(deleting?.name ?? String(localized: "this launch"))?",
+            isPresented: $deleting.isPresent(),
+            presenting: deleting
+        ) { launch in
+            Button("Delete launch", role: .destructive) {
+                Task {
+                    await store.delete(launch.id)
+                    if store.problem == nil { deleted() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { launch in
+            Text(
+                launch.shared
+                    ? "This removes it for everyone who shares the project."
+                    : "It goes from the launches only you have on this machine.")
+        }
+    }
+}
+
+/// The card of a held start. Closing it without an answer leaves the card, under Needs you on the Launches page.
+struct LaunchCardSheet: View {
+    let store: ProjectLaunches
+    let card: LaunchApproval
+
+    var body: some View {
+        let current = store.current(card)
+        let shown = current ?? card
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                    Text(shown.heading).font(.headline).foregroundStyle(MobileStyle.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    LaunchCardDetails(card: shown)
+                    if current == nil {
+                        Text("This card is gone or was answered elsewhere.")
+                            .font(.footnote).foregroundStyle(MobileStyle.statusNeedsYou)
+                    }
+                    VStack(spacing: MobileSpacing.small) {
+                        Button(shown.confirmLabel) {
+                            store.ask = nil
+                            Task { await store.approve(shown) }
+                        }
+                        .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                        .disabled(current?.changed != false)
+                        Button("Not now") {
+                            store.ask = nil
+                            Task { await store.decline(shown) }
+                        }
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+                        .disabled(current == nil)
+                    }
+                    .padding(.top, MobileSpacing.xSmall)
+                }
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.bottom, MobileSpacing.large)
+            }
+            .navigationTitle("Approve launch")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { store.ask = nil } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+extension LaunchApproval {
+    var confirmLabel: String {
+        restart ? String(localized: "Approve and restart") : String(localized: "Approve and start")
+    }
+}
+
+/// What a yes on a card covers, and whether it still stands.
+struct LaunchCardDetails: View {
+    let card: LaunchApproval
+
+    var body: some View {
+        let name = VisibleText.of(card.name)
+        VStack(alignment: .leading, spacing: MobileSpacing.small) {
+            Text(
+                card.isGroup
+                    ? "\(name) starts these once you approve them:" : "It runs only once you approve it:"
+            )
+            .font(.footnote).foregroundStyle(MobileStyle.text)
+            LaunchHeldCommands(held: card.held, named: card.isGroup)
+            if card.changed {
+                Text("\(name) changed after this card appeared. Start it again to see what it runs now.")
+                    .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
+            } else {
+                Text("A change to a command, folder or variable asks again.")
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Every launch an approval covers with its folder, command and variables, with nothing in them that hides what runs.
+struct LaunchHeldCommands: View {
+    let held: [LaunchHeld]
+    var named = false
+
+    var body: some View {
+        ForEach(held) { entry in
+            VStack(alignment: .leading, spacing: 4) {
+                if named {
+                    Text(verbatim: VisibleText.of(entry.label)).font(.caption).foregroundStyle(MobileStyle.muted)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: VisibleText.of(entry.cwd)).foregroundStyle(MobileStyle.muted)
+                    Text(verbatim: "$ \(VisibleText.of(entry.command))")
+                    ForEach(entry.shownVariables, id: \.name) { variable in
+                        Text(variable.line)
+                    }
+                }
+                .font(.footnote.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
+            }
+        }
+    }
+}
+
+extension LaunchHeldVariable {
+    var line: AttributedString {
+        var line = AttributedString("\(VisibleText.of(name))=\(value)")
+        if let note {
+            var added = AttributedString(" \(note)")
+            added.foregroundColor = MobileStyle.muted
+            line += added
+        }
+        return line
+    }
+}
+
 /// What a launch would run here, whole: every variable, the folder and the command, since the approval covers all
 /// three and a change to any of them asks again.
 struct LaunchApprovalSheet: View {
@@ -383,44 +547,11 @@ struct LaunchApprovalSheet: View {
     let onCancel: () -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
-                    Text("Someone changed this launch in the shared project file. It runs only after you approve it.")
-                        .font(.subheadline)
-                        .foregroundStyle(MobileStyle.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ForEach(held) { entry in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: entry.cwd)
-                            Text(verbatim: "$ \(entry.command)")
-                            ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
-                                Text(verbatim: "\(variable.key)=\(variable.value)")
-                            }
-                        }
-                        .font(.footnote.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(14)
-                        .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
-                    }
-                    VStack(spacing: MobileSpacing.small) {
-                        Button("Launch", action: onApprove)
-                            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
-                        Button("Cancel", action: onCancel)
-                            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-                    }
-                    .padding(.top, MobileSpacing.xSmall)
-                }
-                .padding(.horizontal, MobileSpacing.large)
-                .padding(.bottom, MobileSpacing.large)
-            }
-            .navigationTitle("Run a command from the project file?")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CloseButton(action: onCancel) }
-            }
+        ProjectCommandApprovalSheet(
+            intro: "Someone changed this launch in the shared project file. It runs only after you approve it.",
+            confirm: "Launch", cancel: onCancel, approve: onApprove
+        ) {
+            LaunchHeldCommands(held: held)
         }
-        .presentationDetents([.medium, .large])
     }
 }

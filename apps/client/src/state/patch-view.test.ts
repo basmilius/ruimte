@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { memoryStorage } from '../../testing/memory-storage';
 import { readMode, usePatchView } from './patch-view.ts';
 
 describe('how patch files open on this client', () => {
@@ -6,10 +7,7 @@ describe('how patch files open on this client', () => {
     const items = new Map<string, string>();
 
     function stubStorage(): void {
-        globalThis.localStorage = {
-            getItem: (key: string) => items.get(key) ?? null,
-            setItem: (key: string, value: string) => items.set(key, value)
-        } as unknown as Storage;
+        globalThis.localStorage = memoryStorage(items) as unknown as Storage;
     }
 
     afterEach(() => {

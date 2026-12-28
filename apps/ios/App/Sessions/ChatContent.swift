@@ -14,6 +14,8 @@ struct ChatContentContext {
     var scopeID: String? = nil
     /// What a person pointed at with `#` in the thread, oldest first.
     var referenced: [ChatThreadReference] = []
+    /// The project's Output, which a chip may name.
+    var output: ProjectOutput? = nil
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -28,8 +30,15 @@ struct ChatReferenceLookup {
     var referenced: [ChatThreadReference] = []
     /// False outside a project, where a reference cannot be told apart from one that left it.
     var known = false
+    /// Whether the machine listed the project's Output. Until then an artifact is not known to be gone.
+    var knowsOutput = false
 
-    func item(_ id: String) -> ChatReferable? { items.first { $0.id == id } }
+    /// An artifact is offered at its latest version, so a chip of an earlier one is found by its artifact.
+    func item(_ id: String) -> ChatReferable? {
+        if let item = items.first(where: { $0.id == id }) { return item }
+        guard let named = ChatReferables.artifact(id) else { return nil }
+        return items.first { ChatReferables.artifact($0.id)?.artifactID == named.artifactID }
+    }
 }
 
 /// The references a run of text draws as chips: picked ones a user message spells, or, in a reply, every `#Name` of
@@ -79,8 +88,7 @@ extension EnvironmentValues {
     @Entry var markdownTableBleed: CGFloat = 0
 }
 
-struct ChatFileReference: Identifiable, Equatable {
-    var id: String { "\(path):\(line ?? 0)" }
+struct ChatFileReference: Equatable {
     let path: String
     let line: Int?
 
@@ -123,6 +131,18 @@ struct ChatFileReference: Identifiable, Equatable {
         return Self(path: (absolute as NSString).standardizingPath, line: line.flatMap { $0 > 0 ? $0 : nil })
     }
 
+    /// The file a tapped link names, or nil for any other address. `Makefile:3` reads as a URL whose scheme is
+    /// `Makefile`, so an unknown scheme counts as a file when a line follows it and it looks like a file's name.
+    static func link(_ url: URL, cwd: String) -> Self? {
+        let text = url.absoluteString
+        if let scheme = url.scheme, !["file", "ruimte-file"].contains(scheme) {
+            guard text.wholeMatch(of: #/[^:/]+(?::\d+){1,2}/#) != nil,
+                scheme.contains(".") || parse(text, cwd: cwd) != nil
+            else { return nil }
+        }
+        return parse(text, cwd: cwd, explicit: true)
+    }
+
     static func url(_ text: String) -> URL? {
         var components = URLComponents()
         components.scheme = "ruimte-file"
@@ -136,6 +156,9 @@ struct ChatLinkRouting: ViewModifier {
     let context: ChatContentContext
     @State private var target: ChatFileReference?
     @State private var uiTarget: UiLinkDestination?
+    @State private var artifact: ChatOutputOpen?
+    /// The later chat of a design a reference named, which the design in `uiTarget` opens on.
+    @State private var designChat: String?
     @State private var conflictSession: GitConflictSession?
     func body(content: Content) -> some View {
         content
@@ -147,14 +170,20 @@ struct ChatLinkRouting: ViewModifier {
                 OpenURLAction { url in
                     if ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") { return .systemAction }
                     if let id = ChatReferables.id(from: url) {
+                        if context.workspace != nil,
+                            let open = ChatReferables.outputDestination(id, artifacts: context.output?.items ?? [])
+                        {
+                            artifact = open
+                            return .handled
+                        }
                         guard let workspace = context.workspace,
                             let place = ChatReferables.destination(id, views: workspace.storedViews)
                         else { return .discarded }
+                        designChat = id == place.nodeID ? nil : id
                         uiTarget = .node(viewID: place.viewID, nodeID: place.nodeID)
                         return .handled
                     }
-                    if let scheme = url.scheme, !["file", "ruimte-file"].contains(scheme) { return .discarded }
-                    if let reference = ChatFileReference.parse(url.absoluteString, cwd: context.cwd, explicit: true) {
+                    if let reference = ChatFileReference.link(url, cwd: context.cwd) {
                         target = reference
                         return .handled
                     }
@@ -170,6 +199,21 @@ struct ChatLinkRouting: ViewModifier {
                                     CloseButton { self.target = nil }
                                 }
                             }
+                    }
+                }
+            }
+            .mobileSheet(isPresented: $artifact.isPresent()) {
+                if let artifact, let workspace = context.workspace {
+                    NavigationStack {
+                        OutputItemPage(
+                            context: OutputContext(workspace: workspace), artifactID: artifact.artifactID,
+                            title: artifact.title, pinned: artifact.versionID
+                        )
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                CloseButton { self.artifact = nil }
+                            }
+                        }
                     }
                 }
             }
@@ -191,13 +235,14 @@ struct ChatLinkRouting: ViewModifier {
         guard let workspace = context.workspace else { return ChatReferenceLookup(referenced: context.referenced) }
         return ChatReferenceLookup(
             items: ChatReferables.project(
-                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place),
-            referenced: context.referenced, known: true)
+                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place)
+                + ChatReferables.output(context.output?.items ?? []),
+            referenced: context.referenced, known: true, knowsOutput: context.output?.items != nil)
     }
 
     private var host: UiHost {
         var host = UiHost(projectID: context.workspace?.projectID, connected: context.connected)
-        host.readsDiffs = (context.client as? MachineFeatures)?.answers(.uiDiff) == true
+        host.readsDiffs = context.client.machineAnswers(.uiDiff)
         if context.workspace != nil {
             host.open = { destination in
                 if case .diff(let cwd, _, _, true) = destination {
@@ -205,6 +250,7 @@ struct ChatLinkRouting: ViewModifier {
                 } else {
                     conflictSession = nil
                 }
+                designChat = nil
                 uiTarget = destination
             }
         }
@@ -229,7 +275,9 @@ struct ChatLinkRouting: ViewModifier {
                 let view = workspace.items.first(where: { $0.id == viewID }),
                 let item = view.id == nodeID ? view : view.nodes.first(where: { $0.id == nodeID })
             {
-                ProjectItemPage(workspace: workspace, item: item, showsProject: true, projectName: workspace.title)
+                ProjectItemPage(
+                    workspace: workspace, item: item, showsProject: true, projectName: workspace.title,
+                    designChat: designChat)
             } else {
                 ContentUnavailableView(String(localized: "This view was removed"), lucideIcon: "square-x")
             }
@@ -331,7 +379,7 @@ struct ChatPill: Hashable, Sendable {
     var icon: String? {
         switch kind {
         case .code, .ruimteSkill: nil
-        case .file(let path): FileKinds.icon(name: path, kind: path.hasSuffix("/") ? "directory" : "file")
+        case .file(let path): FileKinds.icon(name: path, directory: path.hasSuffix("/"))
         case .skill: "zap"
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
@@ -342,7 +390,7 @@ struct ChatPill: Hashable, Sendable {
     /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
     var word: String? {
         guard case .attachment(let image, let n) = kind else { return nil }
-        return image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
+        return ChatAttachmentText.word(image: image, n: n)
     }
 
     /// Whether a mark stands in place of the sigil.
@@ -616,6 +664,8 @@ struct ChatInlineImage: View {
     var square = false
     @Environment(\.chatContent) private var context
     @Environment(\.chatImageGroup) private var group
+    @Environment(\.chatPictureWillDraw) private var pictureWillDraw
+    @State private var top: CGFloat = 0
     @State private var ownSources = ChatLightboxSources()
     @State private var image: UIImage?
 
@@ -662,6 +712,11 @@ struct ChatInlineImage: View {
                 MobileLoadingRow(String(localized: "Loading image")).frame(width: 120, height: 80)
             }
         }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named("chat.row")).minY
+        } action: {
+            top = $0
+        }
         .task(id: resource) {
             if let cached = ChatInlineThumbnails.image(for: resource) {
                 image = cached
@@ -679,6 +734,7 @@ struct ChatInlineImage: View {
                     ChatThumbnail.image(bytes.data, maxPixel: 640)
                 }.value
                 try Task.checkCancellation()
+                if !square { pictureWillDraw(top: top) }
                 image = thumbnail.map { UIImage(cgImage: $0) }
                 if let image { ChatInlineThumbnails.remember(image, for: resource) }
                 failure = image == nil

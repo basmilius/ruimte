@@ -15,12 +15,22 @@ installWorkspaceRegistries();
 const CLOSED: PanelState = { open: false, kind: 'files' };
 const SETTINGS_CLOSED = { open: false, section: 'appearance' as const, target: null, searchAt: 0 };
 
-// Rows the address book's ingest does not know yet: an older worker rejects a day that counts a name it lacks, so they count nothing until `USAGE_DESKTOP_COMMANDS` gains the name after the worker is deployed.
-const UNCOUNTED_ROWS = ['git-compare-branches', 'view-window-new', 'view-window-main', 'chat-turn-previous', 'chat-turn-next'];
+// Rows without a name in `USAGE_DESKTOP_COMMANDS`, so they count nothing.
+const UNCOUNTED_ROWS = [
+    'git-compare-branches',
+    'view-window-new',
+    'view-window-main',
+    'chat-agent-tree',
+    'chat-turn-previous',
+    'chat-turn-next',
+    'capture-record',
+    'capture-screenshot',
+    'capture-stop'
+];
 
 describe('commandUsageName', () => {
     test('names every row of the command table, and the list holds no row the table lost', () => {
-        // A row only its key reaches has no count: the list in Observatory would have to learn it first.
+        // A row only its key reaches has no count.
         const names = commandIds()
             .filter((id) => commandSpec(id).keyOnly !== true && !UNCOUNTED_ROWS.includes(id))
             .map(commandUsageName);
@@ -51,12 +61,11 @@ describe('the counted panels and sections', () => {
                 .map((entry) => entry.id)
                 .toSorted()
         ).toEqual([...USAGE_DESKTOP_PANELS].toSorted());
-        // An older client still counts the Storage pane, which this one folded into a machine's detail.
         expect(
             allSettingsSections()
                 .flatMap((section) => usageSectionOf(section.id) ?? [])
                 .toSorted()
-        ).toEqual(USAGE_DESKTOP_SETTINGS_SECTIONS.filter((section) => section !== 'storage').toSorted());
+        ).toEqual([...USAGE_DESKTOP_SETTINGS_SECTIONS].toSorted());
     });
 
     test('leave Pets uncounted: opening it counts the dialog and no section', () => {

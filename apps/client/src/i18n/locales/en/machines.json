@@ -56,7 +56,7 @@
             "startFailed": "The device could not start streaming",
             "notReady": "The device stream is not ready yet",
             "httpStatus": "Could not load the device screen ({{status}})",
-            "unknownFormat": "The machine sent a screen this app cannot show. Update Ruimte.",
+            "unknownFormat": "This app cannot show the screen. Update Ruimte.",
             "stopped": "The device stream stopped"
         },
         "tools": {
@@ -148,8 +148,7 @@
                 "save": "Save screenshot",
                 "place": "Place screenshot on canvas",
                 "noCanvas": "Open a canvas first.",
-                "placeUnsupported": "This project's machine cannot keep a screenshot from another machine.",
-                "placeTooLarge": "The screenshot is too large for another machine's canvas.",
+                "placeUnsupported": "Screenshots of a device on another machine cannot go in this project.",
                 "failed": "Could not take the screenshot",
                 "record": "Screen recording",
                 "start": "Record",
@@ -174,7 +173,7 @@
                 "default": "Default",
                 "battery": "Battery",
                 "charging": "Charging",
-                "cosmetic": "Only the status bar shows this level. Apps still read a full battery.",
+                "cosmetic": "Only the status bar shows this. Apps still see a full battery.",
                 "reset": "Reset battery"
             },
             "biometrics": {
@@ -194,7 +193,7 @@
                 "add": "Add",
                 "drop": "Drop to install the app or add the pictures",
                 "dropFailed": "The device could not use that file",
-                "notTaken": "Drop one app this device can install, or up to 20 photos and videos."
+                "notTaken": "Drop one app made for this device, or up to 20 photos and videos."
             },
             "camera": {
                 "title": "Camera",
@@ -204,7 +203,6 @@
                     "placeholder": "Test pattern",
                     "file": "File"
                 },
-                "pickFile": "Choose file…",
                 "file": "Showing",
                 "note": "The app restarts the first time you choose a picture."
             }
@@ -257,7 +255,7 @@
         "erase": {
             "open": "Erase…",
             "title": "Erase {{name}}?",
-            "description": "Deletes every app, its data and the settings on {{name}}, like a new device. A running device restarts afterward.",
+            "description": "Deletes every app, its data and all settings on {{name}}. A running device restarts.",
             "confirm": "Erase",
             "busy": "Erasing…",
             "failed": "Could not erase the device"
@@ -289,7 +287,7 @@
     "identity": {
         "mismatch": {
             "title": "{{label}} answers as another machine",
-            "description": "{{address}} answers as a different machine. Forget it here and reopen it from your account."
+            "description": "A different machine answers at {{address}}. Forget it here and open it again from your account."
         },
         "merged": {
             "title": "{{label}} is already in the list",
@@ -323,89 +321,89 @@
         "signedInAsLogin": "Signed in as {{login}}",
         "takeover": {
             "or": "or",
-            "warning": "Anyone who takes over {{names}} can reach your machines, so turn on two-factor authentication there."
+            "warning": "Anyone who gets into {{names}} can reach your machines. Turn on two-factor authentication there."
         },
         "confirmation": {
             "signedIn": "Signed in with {{provider}}",
             "signedInAs": "Signed in with {{provider}} as {{login}}",
             "linked": "{{provider}} added to your account",
             "deleted": "Account deleted and signed out",
-            "deletedAndLeft": "Account deleted and signed out. This computer's machine is no longer on it.",
-            "deletedLeaveFailed": "Account deleted and signed out, but this computer's machine is still on it. Remove it under Settings › Account before signing in again."
+            "deletedAndLeft": "Account deleted. This computer's machine is off it too.",
+            "deletedLeaveFailed": "Account deleted, but this computer's machine is still on it. Remove it under Settings › Account before you sign in again."
         },
-        "sessionEndedOnDevice": "Session ended. Sign in again to open your machines.",
+        "sessionEndedOnDevice": "Sign in again to open your machines.",
         "sessionEnded": "Session ended. Sign in again.",
         "signInUnavailable": "Signing in works in the desktop app and at station.ruimte.app",
         "signInFirst": "Sign in first",
-        "statementMismatch": "Your account sent an unexpected answer. Try again.",
+        "statementMismatch": "Something went wrong with your account. Try again.",
         "signInAndConnect": "Sign in and connect to the machine first",
-        "noBroker": "{{name}} is not connected through your account yet. You can only reach it on its own network.",
+        "noBroker": "{{name}} is not connected through your account yet. You can reach it only on its own network.",
         "refusal": {
-            "onlyOnMachine": "Only the app on that machine can put it on an account.",
-            "machineHasAccount": "This machine is on another account. Take it off that account on the machine itself first.",
-            "listedElsewhere": "Another account still lists this machine. Remove it there first, from a device signed in to that account."
+            "onlyOnMachine": "Only the app on that machine can add it to an account.",
+            "machineHasAccount": "This machine is on another account. Take it off there first, on the machine itself.",
+            "listedElsewhere": "This machine is still on another account. Remove it there first, from a device signed in to that account."
         }
     },
     "signIn": {
-        "wrongCallback": "The answer from the browser does not belong to this sign-in. Try again.",
+        "wrongCallback": "This sign-in does not match the one you started. Try again.",
         "cancelled": "Sign-in canceled.",
         "failed": "Could not sign in ({{error}}).",
-        "noCode": "The browser came back without a sign-in code. Try again.",
+        "noCode": "Signing in did not finish. Try again.",
         "notStarted": "This page did not start a sign-in. Sign in again.",
         "tooLong": "Sign-in timed out. Sign in again."
     },
     "protocol": {
-        "daemon-older": "This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.",
-        "daemon-newer": "This machine runs a newer Ruimte than this app. Update this app."
+        "daemon-older": "This machine runs an older Ruimte. Update it there, or restart it if it is already updated.",
+        "daemon-newer": "This machine runs a newer Ruimte. Update this app."
     },
     "broker": {
         "badUrl": "Could not open the connection service at {{url}}",
-        "limited": "The connection service is limiting this device. Trying again in {{seconds}} seconds.",
+        "limited": "Too many attempts from this device. Trying again in {{seconds}} seconds.",
         "refusedClient": "The connection service refused this device: {{reason}}",
         "unreachable": "Could not reach the connection service at {{host}}",
-        "machineAbsent": "The machine is not connected through your account. Turn its connection service on.",
+        "machineAbsent": "The machine is not connected through your account. Turn on its connection service.",
         "refusedSignal": "The connection service refused the connection: {{reason}}",
         "signInFailed": "Could not sign in to the connection service: {{reason}}",
         "noVouch": "Your account could not confirm this device: {{reason}}"
     },
     "direct": {
         "closed": {
-            "declined": "The machine is opening too many direct connections at once",
-            "failed": "The machine could not answer the direct connection",
-            "timeout": "The machine gave up waiting for the direct connection",
+            "declined": "The machine is handling too many connections at once",
+            "failed": "The machine could not connect",
+            "timeout": "Connecting to the machine took too long",
             "done": "The machine ended the direct connection",
-            "not-paired": "The machine does not let this device in. Its access was revoked, or your account could not confirm it.",
-            "statements-refused": "This machine does not accept sign-in through an account.",
+            "not-paired": "The machine does not let this device in. Someone revoked its access, or your account could not confirm it.",
+            "statements-refused": "This machine does not let devices in through an account.",
             "other": "The machine closed the direct connection"
         },
-        "channelEarly": "Could not set up the direct connection. Try again.",
-        "badHandshake": "The machine gave an unexpected answer to the direct connection",
-        "dead": "The machine stopped answering over the direct connection",
+        "channelEarly": "Could not connect to the machine. Try again.",
+        "badHandshake": "The machine gave an unexpected answer while connecting",
+        "dead": "The machine stopped answering",
         "badFrame": "The machine sent data this app cannot read",
         "channelClosed": "The direct connection closed",
         "channelClosedEarly": "The connection closed before the machine let this device in",
-        "noPathWithRelay": "No network path to the machine, not even through the relay.",
-        "noPath": "No network path to the machine. A direct connection needs UDP on both sides, and no relay is available.",
+        "noPathWithRelay": "This device and the machine cannot reach each other, not even through the relay.",
+        "noPath": "Could not find a route to the machine. Allow UDP on both networks.",
         "noOffer": "The browser could not start a direct connection",
-        "refused": "The machine did not take the direct connection: {{reason}}",
+        "refused": "The machine did not accept the connection: {{reason}}",
         "noReason": "no reason given",
-        "unreachable": "Could not reach the machine to set up a direct connection",
-        "unreachableWith": "Could not reach the machine to set up a direct connection: {{reason}}",
-        "unsignedSignal": "A connection request claims to come from the machine but cannot be verified",
-        "noKeyOverBroker": "This browser cannot create the key needed to connect through your account",
-        "notProven": "{{label}} did not prove its identity over the direct connection",
-        "noKey": "This browser cannot create the key needed for a direct connection",
-        "needsPairedKey": "A direct connection needs a machine on your account, or the Ruimte app on this machine",
-        "timedOut": "The direct connection did not come up within {{seconds}} seconds",
-        "frameRefused": "Could not send data over the direct connection: {{reason}}",
+        "unreachable": "Could not reach the machine",
+        "unreachableWith": "Could not reach the machine: {{reason}}",
+        "unsignedSignal": "Something claims to be this machine but cannot prove it, so Ruimte did not connect",
+        "noKeyOverBroker": "This browser cannot connect securely through your account",
+        "notProven": "{{label}} could not prove its identity",
+        "noKey": "This browser cannot connect securely to a machine",
+        "needsPairedKey": "This needs a machine on your account, or the Ruimte app on this machine",
+        "timedOut": "Could not connect within {{seconds}} seconds",
+        "frameRefused": "Could not send data to the machine: {{reason}}",
         "answerNotApplied": "Could not use the machine's answer: {{reason}}",
-        "refusedVerdict": "The machine refused the direct connection: {{reason}}",
+        "refusedVerdict": "The machine refused the connection: {{reason}}",
         "setupFailed": "Could not set up a direct connection: {{reason}}"
     },
     "lan": {
         "notProven": "The machine at this local address could not prove its identity",
-        "noKey": "This browser cannot create the key needed to connect on the local network",
-        "unsignedSignal": "A connection on the local network claims to come from the machine but cannot be verified",
+        "noKey": "This browser cannot connect securely on the local network",
+        "unsignedSignal": "Something on the local network claims to be this machine but cannot prove it, so Ruimte did not connect",
         "refused": "The machine refused this device on the local network: {{reason}}",
         "failed": "Could not connect to the machine on the local network: {{reason}}",
         "unreachable": "Could not reach the machine on the local network"
@@ -419,14 +417,14 @@
         "noMachine": "No machine selected. Sign in and open one.",
         "unknownMachine": "This machine is not known here",
         "openFailed": "Could not open a connection: {{reason}}",
-        "badReply": "The machine sent an unexpected reply to {{type}}. Update Ruimte on both sides.",
+        "badReply": "Ruimte did not understand the machine's answer to {{type}}. Update Ruimte on both sides.",
         "noAddress": "No address within {{seconds}} seconds",
         "noAnswer": "The machine did not answer within {{seconds}} seconds",
         "timedOut": "The machine did not answer {{type}} within {{seconds}} seconds"
     },
     "file": {
-        "tooLarge": "This file is {{size}}, too large to load here. The limit is {{max}}.",
-        "emptyPiece": "The file stopped loading before the end. Try again.",
+        "tooLarge": "This file is {{size}}. Files over {{max}} do not open here.",
+        "emptyPiece": "The file did not load completely. Try again.",
         "changed": "The file changed while it was loading"
     }
 }

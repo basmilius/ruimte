@@ -26,7 +26,6 @@ export const VIEWS_ACTIONS = {
     'view.focus': {
         title: 'Focus view',
         description: 'Shows an existing view in the client that initiated the action.',
-        agentDescription: 'Shows a view to whoever has this project on screen; the project file is not touched.',
         effect: 'local',
         domain: 'views',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
@@ -42,7 +41,6 @@ export const VIEWS_ACTIONS = {
     'view.rename': {
         title: 'Rename view',
         description: 'Changes the shared visible name of an existing view without changing its identity.',
-        agentDescription: 'Renames a view; nothing the view hosts renames over it again.',
         effect: 'shared',
         domain: 'views',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
@@ -59,7 +57,6 @@ export const VIEWS_ACTIONS = {
         title: 'Create view',
         description:
             'Creates and focuses a new canvas, drawing, diagram, terminal, browser, AI Chat, file, database or design view, or adds a separator or subheader to the view list. A chat or terminal can run a specific agent CLI; a file view shows the file at a path, relative to the project folder or absolute; a database view shows one table of a database connection, as its rows or its structure; a design is an AI Chat that works on the HTML files of the folder at the path, relative to the project folder, and shows them beside its thread.',
-        agentDescription: 'Adds a view to the sidebar, written down as yours.',
         effect: 'shared',
         domain: 'views',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
@@ -91,7 +88,6 @@ export const VIEWS_ACTIONS = {
     'view.delete': {
         title: 'Delete view',
         description: 'Deletes a view and everything it contains after confirmation, saving the files it shows with unsaved changes first.',
-        agentDescription: 'Removes a view you made, with the sessions it holds.',
         effect: 'shared',
         domain: 'views',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,

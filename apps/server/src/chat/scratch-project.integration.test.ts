@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import type { ProjectChatView } from '@ruimte/contracts';
+import { isDirectory } from '../disk/is-directory.ts';
 import { initRepo } from '../git/test-repo.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { chatViewsOf, projectLinks } from '../projects/project-file-test-helpers.ts';
@@ -13,10 +14,6 @@ import { dropEmptyMark, newScratchChat } from './scratch-project.ts';
 
 let root: string;
 let store: ProjectStore;
-
-async function isFolder(path: string): Promise<boolean> {
-    return (await stat(path).catch(() => null))?.isDirectory() ?? false;
-}
 
 function chatViews(projectId: string): Promise<ProjectChatView[]> {
     return chatViewsOf(store, projectId);
@@ -58,7 +55,7 @@ describe('a new chat outside any project', () => {
         const after = await newScratchChat(store, {});
 
         expect(after.summary.projectId).toBe(before.summary.projectId);
-        expect(await isFolder(join(scratchFolderOf(store.home), after.viewId))).toBe(true);
+        expect(await isDirectory(join(scratchFolderOf(store.home), after.viewId))).toBe(true);
         expect((await chatViews(after.summary.projectId)).map((view) => view.id)).toEqual([after.viewId]);
     });
 
@@ -70,7 +67,7 @@ describe('a new chat outside any project', () => {
         const refusal = await newScratchChat(inside, {}).catch((e: unknown) => e);
 
         expect(refusal).toMatchObject({ code: 'scratch-unavailable' });
-        expect(await isFolder(scratchFolderOf(inside.home))).toBe(false);
+        expect(await isDirectory(scratchFolderOf(inside.home))).toBe(false);
         expect(await inside.list()).toEqual([]);
         inside.closeAll();
     });

@@ -24,14 +24,12 @@ struct FormatPortTests {
         switch fn {
         case "number": return Format.number(value, in: locale)
         case "decimal": return Format.decimal(value, in: locale)
-        case "fixed": return Format.fixed(value, decimals: Int(arguments[1].numberValue ?? 0), in: locale)
         case "rounded": return Format.rounded(value, decimals: Int(arguments[1].numberValue ?? 0), in: locale)
         case "percent": return Format.percent(value, in: locale)
         case "money":
             return Format.money(
                 value, currency: arguments[1].stringValue ?? "", maximumFractionDigits: arguments.count > 2 ? Int(arguments[2].numberValue ?? 0) : nil,
                 in: locale)
-        case "usdSignificant": return Format.usdSignificant(value, in: locale)
         case "tokens": return Format.tokens(value, in: locale)
         case "bytes": return Format.bytes(value, whole: arguments[1].boolValue == true, in: locale)
         case "duration": return Format.duration(milliseconds: value, in: locale)
@@ -41,13 +39,11 @@ struct FormatPortTests {
         case "ago": return Format.ago(milliseconds: value, in: locale)
         case "clock": return Format.clock(date(arguments), in: locale)
         case "weekdayClock": return Format.weekdayClock(date(arguments), in: locale)
-        case "hour": return Format.hour(date(arguments), in: locale)
         case "day": return Format.day(date(arguments), in: locale)
         case "dayWithYear": return Format.dayWithYear(date(arguments), in: locale)
         case "weekdayDay": return Format.weekdayDay(date(arguments), in: locale)
         case "dayClock": return Format.dayClock(date(arguments), in: locale)
         case "dayClockWithYear": return Format.dayClockWithYear(date(arguments), in: locale)
-        case "numericDate": return Format.numericDate(date(arguments), in: locale)
         case "moment": return Format.moment(date(arguments), now: date(arguments, 1), in: locale)
         case "isSameDay": return "\(Format.isSameDay(date(arguments), date(arguments, 1), in: locale))"
         default: return nil
@@ -56,7 +52,7 @@ struct FormatPortTests {
 
     @Test func everyFunctionWritesWhatTheDesktopWrites() throws {
         let all = try fixture()
-        #expect(all.count > 4000)
+        #expect(all.count > 3500)
         var mismatches: [String] = []
         var functions = Set<String>()
         for entry in all {
@@ -74,7 +70,7 @@ struct FormatPortTests {
                 )
             }
         }
-        #expect(functions.count == 25)
+        #expect(functions.count == 21)
         #expect(mismatches.isEmpty, "\(mismatches.count) differ: \(mismatches.prefix(400).joined(separator: "\n"))")
     }
 }

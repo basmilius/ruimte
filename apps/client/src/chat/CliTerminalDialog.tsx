@@ -5,6 +5,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CliSession } from '@/chat/cli-session';
 import { useSettings } from '@/state/settings';
+import { closeOnEscape } from '@/surface/close-on-escape';
 import { NodeNotice } from '@/surface/nodes/NodeNotice';
 import { MachineTerminal } from '@/terminal/MachineTerminal';
 import { TerminalMenu } from '@/terminal/TerminalMenu';
@@ -34,17 +35,7 @@ export function CliTerminalDialog<T>({
 
     return (
         <Dialog.Root open={request !== null} onOpenChange={(next) => (next ? undefined : close())}>
-            <Dialog.Popup
-                nested
-                className="flex h-[520px] w-[760px] flex-col"
-                onKeyDown={(e) => {
-                    // Every open dialog root listens for Escape on the document, so without this one press would close the one underneath too.
-                    if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        close();
-                    }
-                }}
-            >
+            <Dialog.Popup nested className="flex h-[520px] w-[760px] flex-col" onKeyDown={closeOnEscape(close)}>
                 {shown !== null && <Fragment key={`${keyOf(shown)}:${attempt}`}>{children(shown, () => setAttempt((count) => count + 1))}</Fragment>}
             </Dialog.Popup>
         </Dialog.Root>

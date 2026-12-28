@@ -40,8 +40,8 @@ const CANVAS_NODE_NOTE = `You work in a node on a canvas. \`context_list\` lists
 /* The brake below reads as "use your own means" exactly when the person asked for a second agent. */
 const NOT_A_SUBAGENT = 'An agent the person asks for is one of these, never a subagent of your own.';
 
-/* Without it an agent opens a fresh agent for a follow-up, which has none of the first one's context. */
-const FOLLOW_UP_NOTE = "For a follow-up, `task_new` on that agent's node keeps its chat and context.";
+/* Without it an agent opens a fresh agent for a correction or a follow-up, which has none of the first one's context. */
+const FOLLOW_UP_NOTE = '`notify` corrects its running task; for a follow-up, `task_new` keeps its context.';
 
 const AGENT_PERMISSION_NOTE =
     'Leave `mode` out unless the person asks for another permission mode; a read-only or review assignment does not imply `supervised`.';
@@ -98,14 +98,20 @@ function uiNote(databases: boolean, uiFence: string | undefined): string {
     );
 }
 
+/* A chat of a design is the designer already, and one that opens no agents has none to hand it to. */
+const DESIGN_WORK_NOTE =
+    'Design work the person asks for and wants to iterate on goes to `agent_start` with `design` and `task`, or to a new chat in a design they referenced.';
+
 /* What an AI chat is told while visual replies are on; `ui` adds the block catalog, which keeps pages for what it cannot draw. */
-function visualNote(ui: boolean, databases: boolean, uiFence: string | undefined): string {
+function visualNote(ui: boolean, databases: boolean, designs: boolean, uiFence: string | undefined): string {
+    const sketch = designs ? 'a quick sketch' : 'a mockup';
     const page = ui
-        ? 'Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, a mockup, local images): show a self-contained page above your reply'
-        : 'When a chart, a table, a diagram, a collage of images or a mockup would say more than prose, show a self-contained HTML page above your reply';
+        ? `Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, ${sketch}, local images): show a self-contained page above your reply`
+        : `When a chart, a table, a diagram, a collage of images or ${sketch} would say more than prose, show a self-contained HTML page above your reply`;
     return [
         ...(ui ? [uiNote(databases, uiFence)] : []),
         `${page} with \`visual_show\`, and let the reply add only what the page does not say.`,
+        ...(designs ? [DESIGN_WORK_NOTE] : []),
         VISUAL_FILES_NOTE,
         VISUAL_LAYOUT_NOTE
     ].join(' ');
@@ -123,9 +129,9 @@ function databaseNote(ui: boolean): string {
 const DEVICE_NOTE =
     'The device tools work on a simulator or phone of this machine by its device id, from `device_list`: take a `device_shot`, act in its pixels with `device_input`, and take the next shot to see what happened.';
 
-/* Without it a model keeps a finished report as a file in the project, or shows it as a page that stays in one thread only. */
+/* Left to judge for itself what is worth keeping, a model publishes every picture and report it makes. A routine's brief asks for Output itself. */
 const OUTPUT_NOTE =
-    "A result the person should keep beyond this conversation (a report, a build, an export, a recording) goes to the project's Output with `artifact_publish`; an answer for now stays in the conversation.";
+    "Show a result in this conversation. Use `artifact_publish` (the project's Output) only when the person, your task or a routine's brief asks to save, export or keep it and names no other place.";
 
 /*
  * A CLI counts an agent with a live background task as busy, and a watch on a log (`tail -f`) never
@@ -140,9 +146,13 @@ const BACKGROUND_WATCH_NOTE =
 export const PUBLISHED_INLINE_NOTE =
     'This chat shows what you publish where you published it, so your reply does not repeat its content or copy its tables: a short summary and what stands out are enough.';
 
+/* Without it a model asked for something every morning reaches for its CLI's own scheduler, which ends with the session and which no person approves. */
+const ROUTINE_NOTE =
+    "Recurring or later work the person wants from this project goes in `routine_new`, never your CLI's own scheduler; the person approves it before it runs. A short wait inside your task stays your own.";
+
 // The tool rather than the projects themselves, since which projects are open changes during a session.
 const REACH_NOTE =
-    'This machine lets you reach its other open projects: `project_list` lists them, and the tools that take `project` work there. Use that only for what the person asks of another project.';
+    "You may work in the other open projects (`project_list`, then `project`) for what the person asks of them, and search your own project's other chats (`context_list` with `find`).";
 
 // Two chats may carry one name, so the link says which one is meant and follows a rename. A terminal would print it as it is.
 const CHAT_NAMES_NOTE = 'Ids are for tool calls; to the person, link a view, node or chat as `[title](#id)` and name the rest by title, never by id.';
@@ -156,6 +166,7 @@ export function toolsNote({
     visuals = false,
     databases = false,
     reach = false,
+    designs = true,
     uiFence
 }: {
     depth: number;
@@ -167,6 +178,9 @@ export function toolsNote({
     databases?: boolean;
     reach?: boolean;
 
+    /* Whether design work goes to another agent; false in a chat of a design, which does it itself. */
+    designs?: boolean;
+
     /* The fence the chat core compiles UI blocks under; a chat with visuals is told about blocks, so it needs it. */
     uiFence?: string;
 }): string {
@@ -174,11 +188,12 @@ export function toolsNote({
     const ui = depth === 0;
     const closing = [
         ...(reach ? [REACH_NOTE] : []),
-        ...(visuals ? [visualNote(ui, databases, uiFence)] : []),
+        ...(visuals ? [visualNote(ui, databases, designs && depth < MAX_AGENT_DEPTH, uiFence)] : []),
         ...(databases ? [databaseNote(visuals && ui)] : []),
         ...(computer ? [COMPUTER_NOTE] : []),
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
+        ROUTINE_NOTE,
         BACKGROUND_WATCH_NOTE,
         ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
@@ -194,7 +209,7 @@ export function toolsNote({
                       FOLLOW_UP_NOTE,
                       AGENT_PERMISSION_NOTE,
                       TAG_NOTE,
-                      'Set `view` only when the person asks to place the agent on a canvas.'
+                      'Set `view` only when the person asks for a canvas or a `#` reference gives it.'
                   ]
                 : []),
             depth === 0 ? CHAT_VIEW_CANVAS_NOTE : HIDDEN_AGENT_PLACEMENT,
@@ -296,7 +311,7 @@ const DESIGN_CRAFT = {
 };
 
 /* What a chat beside a Design view is told: the craft, and how the person there sees the pages and talks back. */
-function designNote(path: string, onCanvas = false): string {
+function designNote(path: string, onCanvas: boolean): string {
     return [
         `You are a designer working with the person on a design in the folder \`${path}\`, also when you run in another checkout. They see each HTML page of that folder beside this chat, pick one at a time, and every write shows at once.`,
         `They ${DESIGN_CRAFT.answers}`,
@@ -357,9 +372,10 @@ export interface ChatPromptOptions {
 
 /* The part of a chat's prompt that is about Ruimte's tools, without the names of what is linked. */
 export function chatNote({ sources, depth, standalone, computer, visuals, databases, reach, uiFence, design }: ChatPromptOptions): string {
-    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, uiFence });
+    const designs = design === null || design === undefined;
+    const tools = toolsNote({ depth, standalone, computer, device: linksDevice(sources), visuals, databases, reach, designs, uiFence });
 
-    return design === null || design === undefined ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
+    return designs ? tools : `${tools} ${designNote(design.folder, design.onCanvas)}`;
 }
 
 /*
@@ -373,8 +389,8 @@ export function chatPrompt(options: ChatPromptOptions): string {
 }
 
 /*
- * Session start receives the tools note and full link list. Later hooks carry only link changes and
- * queued messages, avoiding repeated instructions on every prompt.
+ * The tools note goes only with a session start, so it is not repeated on every prompt. Every hook names
+ * what is linked and carries the queued messages; a prompt also says which links came and went.
  */
 export function hookContext(
     event: string,

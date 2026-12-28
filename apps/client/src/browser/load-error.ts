@@ -2,14 +2,14 @@ import i18next from 'i18next';
 
 /* The failure classes worth their own sentence. Anything Chromium reports outside them is `other`,
    which says what happened without inventing a reason for it. */
-export type LoadErrorKind = 'offline' | 'dns' | 'refused' | 'certificate' | 'timeout' | 'blocked' | 'address' | 'other';
+export type LoadErrorKind = 'offline' | 'dns' | 'refused' | 'certificate' | 'timeout' | 'blocked' | 'address' | 'crashed' | 'other';
 
 interface LoadError {
     kind: LoadErrorKind;
     title: string;
     hint: string | null;
-    /* Chromium's own name for the failure, kept because it is the part worth searching for. */
-    symbol: string;
+    /* Chromium's own name for the failure, kept because it is the part worth searching for. Null for a crash, which has none. */
+    symbol: string | null;
     /* False where running this exact navigation again cannot end any differently. */
     retryable: boolean;
 }
@@ -35,6 +35,7 @@ const SHAPE: Record<LoadErrorKind, Shape> = {
     timeout: { hint: true, retryable: true },
     blocked: { hint: true, retryable: true },
     address: { hint: true, retryable: false },
+    crashed: { hint: false, retryable: true },
     other: { hint: false, retryable: true }
 };
 
@@ -72,6 +73,11 @@ const KIND_BY_CODE = new Map<number, LoadErrorKind>([
 const CERT_BEGIN = -299;
 const CERT_END = -200;
 
+/* Whether the server showed a certificate and it did not check out, which is the only failure a person may accept. */
+export function isCertificateError(code: number): boolean {
+    return code >= CERT_BEGIN && code <= CERT_END;
+}
+
 /* Chromium's symbol for the code, which is what its description already is on a webview. Anything
    else (an empty description, a sentence from another layer) degrades to the number. */
 function symbolOf(code: number, description: string): string {
@@ -80,7 +86,7 @@ function symbolOf(code: number, description: string): string {
 }
 
 function kindOf(code: number, symbol: string): LoadErrorKind {
-    if ((code >= CERT_BEGIN && code <= CERT_END) || symbol.startsWith('ERR_CERT')) {
+    if (isCertificateError(code) || symbol.startsWith('ERR_CERT')) {
         return 'certificate';
     }
     return KIND_BY_CODE.get(code) ?? 'other';
@@ -91,7 +97,11 @@ function kindOf(code: number, symbol: string): LoadErrorKind {
  * one place and the node and the browser view read the same; an unknown code falls back to the
  * generic sentence plus Chromium's symbol instead of a guess.
  */
-export function classifyLoadError(code: number, description: string): LoadError {
+export function classifyLoadError(code: number, description: string, crashed = false): LoadError {
+    if (crashed) {
+        return { kind: 'crashed', symbol: null, ...copyOf('crashed') };
+    }
+
     const symbol = symbolOf(code, description);
     const kind = kindOf(code, symbol);
     return { kind, symbol, ...copyOf(kind) };

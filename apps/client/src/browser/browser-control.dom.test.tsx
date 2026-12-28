@@ -36,7 +36,7 @@ let cleanup: (() => void)[] = [];
 afterEach(async () => {
     await mounted?.unmount();
     workspace?.close();
-    controlDialog.close();
+    controlDialog.set(null);
     for (const restore of cleanup) {
         restore();
     }
@@ -161,14 +161,12 @@ test('a desktop guest menu shows the other holder in Dutch and allows keyboard r
             guest: 'browser',
             x: 4,
             y: 4,
-            pageURL: 'https://example.test',
             linkURL: '',
             linkText: '',
             srcURL: '',
             mediaType: 'none',
-            isEditable: false,
             selectionText: '',
-            editFlags: { canCut: false, canCopy: false, canPaste: false, canSelectAll: false }
+            editFlags: { canCopy: false }
         })
     );
     await until(() => checkbox('Agentbediening toestaan') !== null);

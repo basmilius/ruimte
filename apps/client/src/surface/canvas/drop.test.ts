@@ -45,10 +45,6 @@ describe('droppedPaths', () => {
         expect(droppedPaths(written(['src/', 'my docs/', 'src/main.ts', 'docs\\']))).toEqual(['src/main.ts']);
     });
 
-    test('still reads the space separated list of an older window, stray spaces and all', () => {
-        expect(droppedPaths(drag({ [PATHS_DRAG_TYPE]: '  src/main.ts docs/   a.txt ' }))).toEqual(['src/main.ts', 'a.txt']);
-    });
-
     test('falls back to the mention type, which has no slashes left to judge', () => {
         expect(droppedPaths(drag({ [MENTION_DRAG_TYPE]: 'src/main.ts a.txt' }))).toEqual(['src/main.ts', 'a.txt']);
     });

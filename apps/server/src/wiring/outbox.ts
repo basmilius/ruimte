@@ -14,7 +14,7 @@ import {
 import type { Task } from '@ruimte/contracts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
-import { MESSAGE_WORDS } from '../context/notices.ts';
+import { messageWords } from '../context/notices.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import { openerOf } from '../opener.ts';
 import { deliverAnswerHandler } from '../outbox/deliver-answer.ts';
@@ -70,10 +70,6 @@ export class OutboxLink {
     async enqueue(projectId: string, target: string, work: OutboxWork, notBefore?: number): Promise<void> {
         await this.worker.enqueue(projectId, target, work, notBefore);
         this.observers.enqueued(work);
-    }
-
-    wake(chatId: string): void {
-        this.worker.wake(chatId);
     }
 
     /* Owes the chat the turn that tells it how a person answered its card; a chat no project holds is owed nothing. */
@@ -158,11 +154,15 @@ interface OutboxWiringDeps {
     remoteStop(nodeId: string): Promise<void>;
 }
 
+/* Makes the work of a kind wait while every project that places its chat is closed. */
+export type UnlessClosed = <Entry extends { target: string }>(handler: (entry: Entry) => Promise<OutboxOutcome>) => (entry: Entry) => Promise<OutboxOutcome>;
+
 interface OutboxWiring {
     worker: OutboxWorker<OutboxWork>;
     tasks: TaskWiring;
     endChildren: EndChildrenWiring;
     summaries: SummaryWiring;
+    unlessClosed: UnlessClosed;
 }
 
 /*
@@ -192,13 +192,15 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         tasks,
         chats: chatManager,
         placed,
+        messages: notices,
         entries: () => outbox.list(),
         remove: (id) => outbox.remove(id),
         titleFor: (nodeId) => projects.index.titleFor(nodeId),
+        isChat: (nodeId) => projects.index.agentSource(nodeId)?.kind === 'chat',
         madeBy: (nodeId) => lineage.madeBy(nodeId),
         enqueue,
         alert: (target, nodeId, title, body) => deps.alert(target, nodeId, title, body),
-        wake: (chatId) => link.wake(chatId),
+        wake: (chatId) => worker.wake(chatId),
         // The same answer the chat itself gives as its turn ends, so a task pauses exactly while a retry is owed.
         retryAt: (chatId, turn, items) => (deps.resumeAtReset() && chats.get(chatId)?.info.resumeAtReset !== false ? limitResumeAt(items, turn, now()) : null),
         now
@@ -257,34 +259,32 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     const openChat = chatOpener({ chats, placed });
 
     // Closing keeps a chat's record for the next open, so nothing may start its CLI while every project that places it is under Recent.
-    const unlessClosed =
-        <Entry extends { target: string }>(handler: (entry: Entry) => Promise<OutboxOutcome>) =>
-        async (entry: Entry): Promise<OutboxOutcome> => {
-            const placing = projects.index.projectsPlacing(entry.target);
+    const unlessClosed: UnlessClosed = (handler) => async (entry) => {
+        const placing = projects.index.projectsPlacing(entry.target);
 
-            if (placing.length === 0 || workOfPeerOrRoutine(entry.target)) {
-                return handler(entry);
-            }
+        if (placing.length === 0 || workOfPeerOrRoutine(entry.target)) {
+            return handler(entry);
+        }
 
-            for (const projectId of placing) {
-                const outcome = await projects.runWake(projectId, async (): Promise<OutboxOutcome | 'closed'> => {
-                    if (await projects.isClosed(projectId)) {
-                        return 'closed';
-                    }
-
-                    // A stored chat takes I/O to load, in which the project may start closing, so it loads before the last look.
-                    await openChat(entry.target);
-
-                    return projects.isClosing(projectId) ? 'closed' : handler(entry);
-                });
-
-                if (outcome !== 'closed') {
-                    return outcome;
+        for (const projectId of placing) {
+            const outcome = await projects.runWake(projectId, async (): Promise<OutboxOutcome | 'closed'> => {
+                if (await projects.isClosed(projectId)) {
+                    return 'closed';
                 }
-            }
 
-            return 'wait';
-        };
+                // A stored chat takes I/O to load, in which the project may start closing, so it loads before the last look.
+                await openChat(entry.target);
+
+                return projects.isClosing(projectId) ? 'closed' : handler(entry);
+            });
+
+            if (outcome !== 'closed') {
+                return outcome;
+            }
+        }
+
+        return 'wait';
+    };
 
     const wakeParent = unlessClosed(taskWiring.wakeParent);
     const runParked = resumeRunParked(chats);
@@ -320,7 +320,22 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         return task !== undefined && deps.isPeerTask(task) ? Promise.resolve() : wakeParent(entry);
     });
     worker.handle('give-task', taskWiring.giveTask);
-    worker.handle('deliver-message', unlessClosed(deliverMessageHandler({ notices, chat: openChat, placed, words: MESSAGE_WORDS })));
+    const deliverMessage = deliverMessageHandler({
+        notices,
+        chat: openChat,
+        placed,
+        words: messageWords((chatId) => tasks.openFor(chatId)?.parentId ?? null)
+    });
+    worker.handle(
+        'deliver-message',
+        unlessClosed(async (entry) => {
+            const outcome = await deliverMessage(entry);
+            // Messages that went stale open no turn and are told to nobody, so a task they held is looked at here.
+            taskWiring.coordinator.messagesSettled(entry.target);
+
+            return outcome;
+        })
+    );
     worker.handle('end-children', endChildren.handler);
     worker.handle('deliver-summary', summaries.handler);
     worker.handle('deliver-waiting', taskWiring.deliverWaiting);
@@ -359,5 +374,5 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         }
     });
 
-    return { worker, tasks: taskWiring, endChildren, summaries };
+    return { worker, tasks: taskWiring, endChildren, summaries, unlessClosed };
 }

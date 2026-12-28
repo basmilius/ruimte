@@ -1,6 +1,5 @@
 import Foundation
 import RuimtePulsar
-import Synchronization
 
 /// How a link reached its machine, or tried to, as the desktop client's metrics name it (`linkPathOf` in
 /// `apps/client/src/telemetry/metrics.ts`). A phone has no socket of its own machine, so it is never `local`.
@@ -46,13 +45,13 @@ public enum LinkMeasure: Equatable, Sendable {
 
 /// Where the transport hands its measurements. The package measures for nobody itself; the app sets the meter once.
 public enum LinkMeasures {
-    private static let meter = Mutex<@Sendable (LinkMeasure) -> Void>({ _ in })
+    private static let meter = Listener<LinkMeasure>()
 
     /// Takes the place of the meter within a task, so tests that run side by side each hear their own.
     @TaskLocal static var observer: (@Sendable (LinkMeasure) -> Void)?
 
     public static func setMeter(_ record: @escaping @Sendable (LinkMeasure) -> Void) {
-        meter.withLock { $0 = record }
+        meter.set(record)
     }
 
     static func record(_ measure: LinkMeasure) {
@@ -60,6 +59,6 @@ public enum LinkMeasures {
             observer(measure)
             return
         }
-        meter.withLock { $0 }(measure)
+        meter.hear(measure)
     }
 }

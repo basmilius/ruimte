@@ -1,5 +1,4 @@
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -64,7 +63,7 @@ final class TaskPresentationTests: XCTestCase {
     }
 
     @MainActor func testAChildShowsItsNewestTaskAndAProjectAnswerReplacesItsOwn() {
-        let store = TaskStore(client: TaskListMachine())
+        let store = TaskStore(client: ScriptedMachine())
         store.put(TaskWire.task("old", project: "p", child: "c", created: 1, status: "done"))
         store.put(TaskWire.task("new", project: "p", child: "c", created: 2, status: "open"))
         store.put(TaskWire.task("other", project: "q", child: "d", created: 1, status: "failed"))
@@ -75,7 +74,7 @@ final class TaskPresentationTests: XCTestCase {
     }
 
     @MainActor func testAParentWaitsThroughAnOpenChildThatNeedsYouOrIsPaused() {
-        let store = TaskStore(client: TaskListMachine())
+        let store = TaskStore(client: ScriptedMachine())
         store.put(TaskWire.task("ask", project: "p", parent: "lead", child: "asks", created: 2, status: "open"))
         store.put(TaskWire.task("works", project: "p", parent: "lead", child: "works", created: 1, status: "open"))
         store.put(TaskWire.task("settled", project: "p", parent: "other", child: "asks", created: 1, status: "done"))
@@ -83,14 +82,20 @@ final class TaskPresentationTests: XCTestCase {
             TaskWire.task(
                 "limit", project: "p", parent: "third", child: "limited", created: 1, status: "open",
                 paused: .object(["kind": .string("usage")])))
-        XCTAssertEqual(store.waitingChildren { $0 == "asks" }, ["lead": "asks", "third": "limited"])
-        XCTAssertEqual(store.waitingChildren { _ in false }, ["third": "limited"])
+        let asks = WaitingChild(id: "asks", title: "Task ask", reason: .person)
+        let limited = WaitingChild(id: "limited", title: "Task limit", reason: .limit)
+        XCTAssertEqual(store.waitingChildren { $0 == "asks" }, ["lead": asks, "third": limited])
+        XCTAssertEqual(store.waitingChildren { _ in false }, ["third": limited])
     }
-}
 
-@MainActor private final class TaskListMachine: MachineRequesting {
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        throw MachineClientError.server(code: "internal", message: "Failed")
+    @MainActor func testAChildThatAsksComesBeforeAnOlderOneThatIsPaused() {
+        let store = TaskStore(client: ScriptedMachine())
+        store.put(
+            TaskWire.task(
+                "limit", project: "p", parent: "lead", child: "limited", created: 1, status: "open",
+                paused: .object(["kind": .string("usage")])))
+        store.put(TaskWire.task("ask", project: "p", parent: "lead", child: "asks", created: 2, status: "open"))
+        XCTAssertEqual(store.waitingChildren { $0 == "asks" }["lead"]?.id, "asks")
+        XCTAssertEqual(store.waitingChildren { _ in false }["lead"]?.reason, .limit)
     }
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
 }

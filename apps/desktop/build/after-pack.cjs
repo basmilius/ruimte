@@ -23,9 +23,8 @@ module.exports = async (context) => {
     const daemon = join(bin, platform === 'win32' ? 'ruimte.exe' : 'ruimte');
     expectFiles([daemon], `No daemon at ${daemon}; run \`bun run --cwd apps/server compile\` for this os and arch first`);
     if (platform === 'win32') {
-        for (const name of [join('native', 'adecore-database.exe')]) {
-            expectFiles([join(bin, name)], `No ${name} in ${bin}; run \`bun run --cwd apps/server compile -- --os win --arch x64\` first`);
-        }
+        const database = join(native, 'adecore-database.exe');
+        expectFiles([database], `No database helper at ${database}; run \`bun run --cwd apps/server compile -- --os win --arch x64\` first`);
     }
     if (platform === 'darwin') {
         // Speech to Text ships on macOS only; see `apps/speech-bridge/README.md`.

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { exists, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { extractEntries, extractZipFile, readArchive, readSingleFile } from './archive.ts';
-import { tarGz, zip, type FixtureFile } from './test-archives.ts';
+import { extractArchive, extractSingleFile, type ArchiveFormat } from './archive.ts';
+import { buildTar, buildZip, tarGz, zip, type FixtureFile } from './test-archives.ts';
 
 let folder = '';
 
@@ -16,106 +16,94 @@ beforeEach(async () => {
 
 const FILES: FixtureFile[] = [
     { path: 'bin/server', text: '#!/bin/sh\n', mode: 0o755 },
-    { path: 'docs/readme.txt', text: 'hello' }
+    { path: 'docs/readme.txt', text: 'hello' },
+    { path: 'empty.txt', text: '' }
 ];
+
+async function saved(bytes: Uint8Array): Promise<string> {
+    const file = join(folder, 'release');
+    await writeFile(file, bytes);
+
+    return file;
+}
 
 describe('single-file releases', () => {
     const program = new TextEncoder().encode('#!/bin/sh\n');
 
-    it('names the one file after what the release says, plain or gunzipped, and makes it runnable', () => {
+    it('writes the one file where it is told, plain or gunzipped, and makes it runnable', async () => {
         for (const [format, bytes] of [
             ['raw', program],
             ['gz', gzipSync(program)]
         ] as const) {
-            const entries = readSingleFile(bytes, format, 'taplo');
+            const target = join(folder, format, 'taplo');
+            await extractSingleFile(await saved(bytes), format, target);
 
-            expect(entries.map((entry) => entry.path)).toEqual(['taplo']);
-            expect(new TextDecoder().decode(entries[0]!.data)).toBe('#!/bin/sh\n');
-            expect(entries[0]!.mode).toBe(0o755);
+            expect(await readFile(target, 'utf8')).toBe('#!/bin/sh\n');
+
+            if (process.platform !== 'win32') {
+                expect((await stat(target)).mode & 0o777).toBe(0o755);
+            }
         }
     });
 });
 
 describe('archives', () => {
+    const packed: Record<ArchiveFormat, (files: readonly FixtureFile[]) => Uint8Array> = { 'tar.gz': tarGz, zip };
+
     for (const format of ['tar.gz', 'zip'] as const) {
-        it(`reads the files and modes of a ${format}`, () => {
-            const entries = readArchive(format === 'zip' ? zip(FILES) : tarGz(FILES), format);
-            expect(entries.map((entry) => entry.path)).toEqual(['bin/server', 'docs/readme.txt']);
-            expect(entries.map((entry) => new TextDecoder().decode(entry.data))).toEqual(['#!/bin/sh\n', 'hello']);
+        it(`writes a ${format} under a folder, executable where the archive says so`, async () => {
+            const out = join(folder, 'out');
+
+            expect(await extractArchive(await saved(packed[format](FILES)), format, out)).toEqual(['bin/server', 'docs/readme.txt', 'empty.txt']);
+            expect(await readFile(join(out, 'bin/server'), 'utf8')).toBe('#!/bin/sh\n');
+            expect(await readFile(join(out, 'docs/readme.txt'), 'utf8')).toBe('hello');
+            expect(await readFile(join(out, 'empty.txt'), 'utf8')).toBe('');
+
             if (process.platform !== 'win32') {
-                expect(entries[0]!.mode & 0o777).toBe(0o755);
+                expect((await stat(join(out, 'bin/server'))).mode & 0o777).toBe(0o755);
+                expect((await stat(join(out, 'docs/readme.txt'))).mode & 0o777).toBe(0o644);
             }
         });
 
-        it(`writes a ${format} under a folder, executable where the archive says so`, async () => {
-            await extractEntries(readArchive(format === 'zip' ? zip(FILES) : tarGz(FILES), format), folder);
-            expect(await readFile(join(folder, 'docs', 'readme.txt'), 'utf8')).toBe('hello');
-            if (process.platform !== 'win32') {
-                expect((await stat(join(folder, 'bin', 'server'))).mode & 0o111).not.toBe(0);
-                expect((await stat(join(folder, 'docs', 'readme.txt'))).mode & 0o111).toBe(0);
-            }
+        it(`never writes a path of a ${format} that is absolute or climbs out`, async () => {
+            const outside = ['../escape.txt', 'a/../../escape.txt', '..\\escape.txt', 'C:\\escape.txt', join(folder, 'escape.txt')];
+            const archive = packed[format](outside.map((path) => ({ path, text: 'out' })));
+
+            expect(await extractArchive(await saved(archive), format, join(folder, 'out'))).toEqual([]);
+            expect(await exists(join(folder, 'escape.txt'))).toBe(false);
+        });
+
+        it(`strips leading folders of a ${format} and keeps only what the filter wants`, async () => {
+            const archive = packed[format](['repo-abc/a.php', 'repo-abc/b.md', 'repo-abc/LICENSE'].map((path) => ({ path, text: path })));
+            const keep = (path: string): boolean => path.endsWith('.php') || path === 'LICENSE';
+
+            expect(await extractArchive(await saved(archive), format, join(folder, 'out'), { strip: 1, keep })).toEqual(['a.php', 'LICENSE']);
         });
     }
 
-    it('reads a name that only fits in the prefix of a tar header', () => {
+    it('writes a name that only fits in the prefix of a tar header', async () => {
         const path = `${'deep/'.repeat(30)}file.php`;
-        expect(readArchive(tarGz([{ path, text: '<?php' }]), 'tar.gz').map((entry) => entry.path)).toEqual([path]);
+
+        expect(await extractArchive(await saved(tarGz([{ path, text: '<?php' }])), 'tar.gz', join(folder, 'out'))).toEqual([path]);
     });
 
-    it('strips leading folders and keeps only what the filter wants', async () => {
-        const written = await extractEntries(
-            readArchive(
-                tarGz([
-                    { path: 'repo-abc/a.php', text: '1' },
-                    { path: 'repo-abc/b.md', text: '2' },
-                    { path: 'repo-abc/LICENSE', text: '3' }
-                ]),
-                'tar.gz'
-            ),
-            folder,
-            {
-                strip: 1,
-                keep: (path) => path.endsWith('.php') || path === 'LICENSE'
-            }
-        );
-        expect(written).toEqual(['a.php', 'LICENSE']);
+    it('leaves folders and links out', async () => {
+        const tar = buildTar([
+            { name: 'bin/', type: '5' },
+            { name: 'bin/link', type: '2', linkName: '../target' },
+            { name: 'bin/hard', type: '1', linkName: 'bin/server' },
+            { name: 'bin/server', data: 'x' }
+        ]);
+        const zipped = buildZip([{ name: 'bin/' }, { name: 'bin/link', data: '../target', mode: 0o120777 }, { name: 'bin/server', data: 'x' }]);
+
+        expect(await extractArchive(await saved(gzipSync(tar)), 'tar.gz', join(folder, 'tar'))).toEqual(['bin/server']);
+        expect(await extractArchive(await saved(zipped), 'zip', join(folder, 'zip'))).toEqual(['bin/server']);
     });
 
-    it('never writes outside the folder it was given', async () => {
-        const written = await extractEntries(
-            [
-                { path: '../escape.txt', data: new Uint8Array(), mode: 0o644 },
-                { path: 'a/../../escape2.txt', data: new Uint8Array(), mode: 0o644 },
-                { path: '/etc/absolute.txt', data: new Uint8Array(), mode: 0o644 }
-            ],
-            folder
-        );
-        expect(written).toEqual([]);
-    });
+    it('refuses something that is no zip and an archive that ends early', async () => {
+        const whole = tarGz([{ path: 'a', text: 'x'.repeat(2000) }]);
 
-    it('refuses something that is no zip and an archive that ends early', () => {
-        expect(() => readArchive(new Uint8Array(40), 'zip')).toThrow('not a zip');
-        expect(() => readArchive(tarGz([{ path: 'a', text: 'x'.repeat(2000) }]).subarray(0, 40), 'tar.gz')).toThrow();
-    });
-});
-
-describe('a zip unpacked from disk', () => {
-    it('streams every file out with its mode and skips a path that climbs out', async () => {
-        const file = join(folder, 'release.zip');
-        await writeFile(file, zip([...FILES, { path: '../escape.txt', text: 'out' }, { path: 'empty.txt', text: '' }]));
-        const target = join(folder, 'out');
-        expect((await extractZipFile(file, target)).sort()).toEqual(['bin/server', 'docs/readme.txt', 'empty.txt']);
-        expect(await readFile(join(target, 'docs/readme.txt'), 'utf8')).toBe('hello');
-        expect(await readFile(join(target, 'empty.txt'), 'utf8')).toBe('');
-        if (process.platform !== 'win32') {
-            expect((await stat(join(target, 'bin/server'))).mode & 0o777).toBe(0o755);
-        }
-        expect(await Bun.file(join(folder, 'escape.txt')).exists()).toBe(false);
-    });
-
-    it('refuses a file that is no zip', async () => {
-        const file = join(folder, 'release.zip');
-        await writeFile(file, 'not a zip');
-        await expect(extractZipFile(file, join(folder, 'out'))).rejects.toThrow('not a zip file');
+        await expect(extractArchive(await saved(new TextEncoder().encode('not a zip')), 'zip', folder)).rejects.toThrow('not a zip');
+        await expect(extractArchive(await saved(whole.subarray(0, 40)), 'tar.gz', folder)).rejects.toMatchObject({ code: 'corrupt' });
     });
 });

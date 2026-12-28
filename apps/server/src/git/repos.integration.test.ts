@@ -95,10 +95,21 @@ describe('listRepos', () => {
 
     test('a checkout the repository ignores is not one the panel offers', async () => {
         const dir = await copy(parent);
-        // Without it no `git submodule` runs, the one call here that costs a shell on Windows and has its test above.
-        await rm(join(dir, 'parent', '.gitmodules'));
         const { repos } = await listRepos(join(dir, 'parent'));
         expect(repos.map((repo) => repo.label)).not.toContain('tools');
+    });
+
+    test('a submodule stays one beside a submodule commit that .gitmodules does not name', async () => {
+        const dir = await copy(parent);
+        const folder = join(dir, 'parent');
+        await gitIn(folder, ['update-index', '--add', '--cacheinfo', `160000,${'d'.repeat(40)},stray`]);
+
+        const { repos } = await listRepos(folder);
+
+        expect(repos.map((repo) => [repo.label, repo.kind])).toEqual([
+            ['parent', 'root'],
+            ['backend', 'submodule']
+        ]);
     });
 
     test('more repositories than the list carries says so', async () => {

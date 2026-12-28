@@ -1,12 +1,12 @@
 import { resolve } from 'node:path';
+import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
 import { launchCwdOf, launchGap } from '../src/launch-rules.ts';
 import { groupFrame } from '../src/node-defaults.ts';
 import { deriveNodeTitle } from '../src/node-title.ts';
-import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews } from '../src/project-sidebar.ts';
+import { projectSidebarViews } from '../src/project-sidebar.ts';
 import { ProjectViewSchema, type ProjectView } from '../src/project.ts';
 import { sessionStatus, type SessionReading } from '../src/session-status.ts';
 import { freeSlug, slugOf } from '../src/slug.ts';
-import { writeGenerated } from './generated.ts';
 
 /*
  * The cases the iPhone app holds its Swift copies of Ruimte's rules to, each with the answer the TypeScript rule gives.
@@ -25,8 +25,73 @@ interface CanvasStoreLike {
     getState(): { addEdge(from: string, to: string): string | null; edges: { from: string; to: string; label?: string }[] };
 }
 
+const { visibleText } = (await import(resolve(import.meta.dir, '../../../apps/client/src/surface/visible-text.ts'))) as {
+    visibleText(text: string): string;
+};
+
+const visibleTexts = [
+    'bun run dev',
+    'tab\tand\nnewline',
+    'safe\r\nrm -rf ~',
+    '\u0000\u001b[2K\u007f\u0085',
+    'a\u202eb\u2066c\u200bd\u200de\ufefff',
+    'line\u2028paragraph\u2029end',
+    'hangul\u3164filler\u115f\u034f',
+    'variation\ufe0f tag\u{e0041}',
+    'nbsp\u00a0stays, é and 🚀 too'
+];
+
 const { createCanvasStore } = (await import(resolve(import.meta.dir, '../../../apps/client/src/state/canvas.ts'))) as {
     createCanvasStore(): CanvasStoreLike;
+};
+
+/* The comments on a diff, with the diff library the client reads a patch with. */
+type CommentLines = { side: 'old' | 'new'; startLine: number; endLine: number; lines: readonly string[]; patch?: readonly string[] };
+type CommentCase = CommentLines & { path: string; text: string };
+
+const clientFiles = resolve(import.meta.dir, '../../../apps/client/src/files');
+const { commentsMessage } = (await import(resolve(clientFiles, 'diff-comments.ts'))) as {
+    commentsMessage(comments: readonly unknown[], from: { folder: string | null; commit?: string }): string;
+};
+const { commentedLines, commentRow, currentStart, paneDisplay } = (await import(resolve(clientFiles, 'diff-comment-rows.ts'))) as {
+    paneDisplay(document: unknown, unfolded: ReadonlyMap<number, number>, side: undefined): { rows: readonly unknown[] };
+    commentedLines(document: unknown, display: unknown, from: number, to: number): CommentLines | null;
+    currentStart(document: unknown, display: unknown, comment: CommentLines): number;
+    commentRow(display: unknown, side: 'old' | 'new', endLine: number): number;
+};
+const { diffDocument, parsePatch } = (await import(Bun.resolveSync('@adecore/merge', clientFiles))) as {
+    parsePatch(patch: string): unknown;
+    diffDocument(patch: unknown, sides: undefined): unknown;
+};
+
+/* What the last turn of a chat stopped on, from its info alone. */
+interface StopInfo {
+    status: string;
+    activeTurnId?: string | null;
+    delegating?: boolean;
+    failure?: { at: number; kind: string };
+    limit?: { kind: string; resetsAt?: number };
+    resumeAt?: number;
+}
+
+const { chatStop } = (await import(resolve(import.meta.dir, '../../../apps/client/src/state/node-stop.ts'))) as {
+    chatStop(info: StopInfo): Record<string, unknown> | null;
+};
+
+const failure = { at: 5, kind: 'error' };
+const stopCases: Record<string, StopInfo> = {
+    'a finished turn': { status: 'idle' },
+    'a failed turn': { status: 'idle', failure },
+    'a failed turn that left agents working': { status: 'idle', failure, delegating: true },
+    'an error of a machine without failure': { status: 'error' },
+    'a new turn after a failed one': { status: 'running', failure },
+    'a turn that opens after a failed one': { status: 'idle', activeTurnId: 'turn-2', failure },
+    'a question after a failed turn': { status: 'needs-you', failure },
+    'a plan limit without a time': { status: 'idle', limit: { kind: 'usage' }, failure: { at: 5, kind: 'usage' } },
+    'a plan limit it takes up again': { status: 'idle', limit: { kind: 'usage', resetsAt: 9 }, resumeAt: 10 },
+    'an overload it tries again': { status: 'idle', limit: { kind: 'overload' }, resumeAt: 10 },
+    'an overload nobody tries again': { status: 'idle', limit: { kind: 'overload' }, failure: { at: 5, kind: 'overload' } },
+    'an overload of a machine without failure': { status: 'idle', limit: { kind: 'overload' } }
 };
 
 const SPACE_NINES = '12345678 '.repeat(5).trim();
@@ -382,13 +447,71 @@ function sidebarCases(): unknown {
             return {
                 view: raw,
                 listed: row !== undefined,
-                head: projectSidebarRowHead(view, sidebarShared, sidebarFlags),
-                self: projectSidebarSelf(view),
                 row: row ?? null
             };
         })
     };
 }
+
+const patchOf = (hunks: string): string => `diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n${hunks}`;
+
+const commentPatches = {
+    small: patchOf('@@ -4,3 +4,4 @@\n keep\n-old\n+fresh\n+more\n tail\n'),
+    moved: patchOf('@@ -4,3 +4,5 @@\n keep\n-old\n+added\n+fresh\n+more\n tail\n'),
+    changed: patchOf('@@ -4,3 +4,4 @@\n keep\n-old\n+other\n+more\n tail\n'),
+    twice: patchOf('@@ -1,6 +1,8 @@\n a {\n+return null;\n }\n \n b {\n+return null;\n }\n end\n'),
+    far: patchOf('@@ -9,3 +9,3 @@\n line 9\n-line 10\n+ten\n line 11\n@@ -29,3 +29,3 @@\n line 29\n-line 30\n+thirty\n line 31\n')
+};
+
+/* Every row of every patch and every three in a row, and where it would stand in each other patch. */
+function commentCases(): unknown[] {
+    const drawn = Object.entries(commentPatches).map(([name, patch]) => {
+        const document = diffDocument(parsePatch(patch), undefined);
+        return { name, document, display: paneDisplay(document, new Map(), undefined) };
+    });
+
+    return drawn.flatMap(({ name, document, display }) =>
+        display.rows.flatMap((_, from) =>
+            [from, from + 2]
+                .filter((to) => to < display.rows.length)
+                .map((to) => {
+                    const comment = commentedLines(document, display, from, to);
+
+                    return {
+                        patch: name,
+                        from,
+                        to,
+                        comment,
+                        stands:
+                            comment === null
+                                ? {}
+                                : Object.fromEntries(
+                                      drawn.map((other) => {
+                                          const start = currentStart(other.document, other.display, comment);
+                                          const row = commentRow(other.display, comment.side, start + comment.endLine - comment.startLine);
+                                          return [other.name, `line ${start}, row ${row}`];
+                                      })
+                                  )
+                    };
+                })
+        )
+    );
+}
+
+const commented: Record<string, CommentCase> = {
+    one: { path: 'src/cart.ts', side: 'new', startLine: 3, endLine: 3, lines: ['fresh'], text: 'Rename this.' },
+    later: { path: 'src/cart.ts', side: 'new', startLine: 9, endLine: 10, lines: ['a', 'b'], text: 'Second.' },
+    removed: { path: 'src/cart.ts', side: 'old', startLine: 3, endLine: 3, lines: ['gone'], text: 'Why?' },
+    both: { path: 'src/cart.ts', side: 'new', startLine: 20, endLine: 21, lines: ['is'], patch: ['-was', '+is'], text: 'Third.' },
+    other: { path: 'readme.md', side: 'new', startLine: 1, endLine: 2, lines: ['````', 'code', '', ''], text: 'Two\nlines.' }
+};
+
+const messageCases: { comments: CommentCase[]; folder: string | null; commit?: string }[] = [
+    { comments: [commented.one!], folder: null },
+    { comments: [commented.later!, commented.other!, commented.removed!, commented.one!, commented.both!], folder: '/trees/cart' },
+    { comments: [commented.other!, commented.one!], folder: null, commit: 'a'.repeat(40) },
+    { comments: [commented.both!], folder: 'packages/shop', commit: 'abc' }
+];
 
 const ports = {
     nodeTitle: titlePrompts.map((prompt) => ({ prompt, title: deriveNodeTitle(prompt) })),
@@ -400,15 +523,18 @@ const ports = {
     })),
     freeSlug: freeSlugs.map((entry) => ({ ...entry, slug: freeSlug(entry.name, entry.fallback, new Set(entry.taken)) })),
     launchCwd: launchCwdCases.map((entry) => ({ ...entry, cwd: launchCwdOf(entry.folder, entry.launch) })),
+    visibleText: visibleTexts.map((text) => ({ text, visible: visibleText(text) })),
     launchGap: gapCases.map((launch) => ({ launch, gap: launchGap(launch) })),
     groupFrame: frameCases.map((members) => ({ members, frame: groupFrame(members) })),
     addEdge: edgeCases.map((entry) => ({ ...entry, drawn: edgesDrawn(entry) })),
     sessionStatus: sessionCases.map(({ state }) => ({ state, status: sessionStatus(state ?? undefined) ?? null })),
-    sidebar: sidebarCases()
+    chatStop: Object.entries(stopCases).map(([name, info]) => ({ name, info, stop: chatStop(info) })),
+    sidebar: sidebarCases(),
+    diffPatches: commentPatches,
+    diffComments: commentCases(),
+    diffMessages: messageCases.map((entry) => ({ ...entry, message: commentsMessage(entry.comments, entry) }))
 };
 
 const contents = `${JSON.stringify(ports, null, 2)}\n`;
 
-const written = await writeGenerated(new Map([[destination, contents]]));
-
-console.log(`${written} ${Object.keys(ports).length} groups of port cases.`);
+await writeGenerated(new Map([[destination, contents]]), `${Object.keys(ports).length} groups of port cases`);

@@ -132,6 +132,9 @@ describe('a tool of the MCP server', () => {
         expect(summarizeGroup([mcp('1', 'mcp__ruimte__node_new', {}), mcp('2', 'mcp__ruimte__device_list', {})], RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS)).toBe(
             'Used Ruimte 2 times'
         );
+        expect(summarizeGroup([mcp('1', 'mcp__ruimte__tool_list', {}), mcp('2', 'mcp__ruimte__tool_run', {})], RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS)).toBe(
+            'Used Ruimte Extension tools 2 times'
+        );
     });
 });
 

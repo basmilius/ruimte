@@ -14,7 +14,7 @@ export function diagramArea({ store }: DiagramDeps): Area {
         handlers: (dispatcher) => {
             const handlers = viewFileHandlers(store);
 
-            dispatcher.register('diagram.layout', (payload) => handlers.scene(payload, diagramScene));
+            dispatcher.register('diagram.layout', (payload, client) => handlers.scene(payload, client, diagramScene));
             dispatcher.register('diagram.open', handlers.open);
             dispatcher.register('diagram.save', handlers.save);
             dispatcher.register('diagram.close', handlers.close);

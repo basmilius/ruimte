@@ -3,14 +3,15 @@ import { isApplePlatform } from '@adecore/ui';
 import i18next from 'i18next';
 import { createElement, useMemo } from 'react';
 import { answerComputerAsPerson } from '@/action-port/person-actions';
+import { AgentTreePill } from '@/chat/AgentTreePill';
 import { BackgroundCanvasToggle } from '@/chat/background/BackgroundCanvasToggle';
 import { ChatModelView } from '@/chat/ChatModelView';
 import { useComposerStatus } from '@/chat/composer-status';
 import { ComposerDictation } from '@/chat/ComposerDictation';
+import { ComposerHeader } from '@/chat/ComposerHeader';
 import { useSkillsOf } from '@/chat/host-skills';
 import { openNewChatAfterSend } from '@/chat/new-chat-after-send';
 import { prepareCodeBlockAction } from '@/chat/prepare-code-block';
-import { useProjectChats } from '@/chat/project-chats';
 import { MarkdownImage, ReadImage } from '@/chat/ReadImage';
 import { openReference, outsideReference, useReferables } from '@/chat/referables';
 import { ReferenceGlyph } from '@/chat/ReferenceGlyph';
@@ -19,7 +20,6 @@ import { useTimelineFind } from '@/chat/use-chat-find';
 import { useNodeComputerApprovals } from '@/computer/computer';
 import { useContextSources } from '@/context/sources';
 import { useDesignTaskRow } from '@/design/design-task-row';
-import { DesignComposerHeader } from '@/design/DesignChats';
 import { DictationTextarea } from '@/dictation/DictationTextarea';
 import { dictationPreview, dictationRange } from '@/dictation/editor';
 import { saveToOutputActions } from '@/output/save';
@@ -29,6 +29,7 @@ import {
     answerRuimtePrompt,
     computerPrompt,
     isRuimtePrompt,
+    launchApprovalPrompt,
     mergeProposalPrompt,
     proposalPrompt,
     secretPrompt,
@@ -40,15 +41,16 @@ import { useNodeProposals } from '@/proposals/proposals';
 import { secretAnswers } from '@/secrets/answer';
 import { useNodeSecretRequests } from '@/secrets/secrets';
 import { useDesignHidesToolCalls } from '@/state/design-tool-calls';
+import { useNodeLaunchApprovals } from '@/state/launch-approvals';
 import { useNodeMergeProposals } from '@/state/merge-proposals';
 import { useToasts } from '@/state/toasts';
 import { useNodeTunnelProposals } from '@/state/tunnel-proposals';
-import { openFileLink, parseFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
+import { openFileLink, parseChatFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
 import { isComposerShortcut } from '@/surface/terminal-keymap';
 
 /*
  * What the chat takes from Ruimte that only a workspace draws: the find over a thread, dictation, the
- * cards the machine raises beside a chat's own prompts, a card in the thread for what it saved to
+ * cards the machine raises beside a chat's own prompts (a launch's approval among them), a card in the thread for what it saved to
  * Output, the card of a design agent's task, Ruimte's skills after `$`, the ways to a file or another chat of the project, the 3D
  * view of a Model block, and the new chat a send opens beside its own. The workspace hands it to the chat views under it, a layer over `CHAT_HOST`.
  */
@@ -58,14 +60,15 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
     ReadImage,
     MarkdownImage,
     ModelView: ChatModelView,
-    ComposerHeaderSlot: DesignComposerHeader,
+    ComposerHeaderSlot: ComposerHeader,
     BackgroundCommandSlot: BackgroundCanvasToggle,
+    SubagentSlot: AgentTreePill,
     useComposerStatus,
     useHidesToolCalls: useDesignHidesToolCalls,
     renderShellCodeBlock: prepareCodeBlockAction,
     fileLinks: {
         target: (text, cwd, scopeId) => {
-            const ref = parseFileRef(text, true);
+            const ref = parseChatFileRef(text);
             return !scopeId || ref === null || resolveFileRef(cwd, ref) === null ? null : ref;
         },
         open: (cwd, ref: FileRef, scopeId) => {
@@ -85,6 +88,7 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
             const proposals = useNodeProposals(endpointId, chatId);
             const tunnels = useNodeTunnelProposals(endpointId, chatId);
             const merges = useNodeMergeProposals(endpointId, chatId);
+            const launches = useNodeLaunchApprovals(endpointId, chatId);
             // Kept by hand: the React Compiler leaves a hook in an object literal as written.
             return useMemo(
                 () => [
@@ -92,9 +96,10 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
                     ...secrets.map((request) => secretPrompt(endpointId, chatId, request)),
                     ...proposals.map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
                     ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),
-                    ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal))
+                    ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal)),
+                    ...launches.map((approval) => launchApprovalPrompt(endpointId, approval))
                 ],
-                [requests, secrets, proposals, tunnels, merges, endpointId, chatId]
+                [requests, secrets, proposals, tunnels, merges, launches, endpointId, chatId]
             );
         },
         render: (prompt, props) => (isRuimtePrompt(prompt) ? createElement(RuimtePromptView, { prompt, props }) : null),
@@ -102,7 +107,6 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
             answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)
     },
     openNewChat: (endpointId, chatId) => void openNewChatAfterSend(endpointId, chatId),
-    useReferableChats: useProjectChats,
     useReferables,
     ReferenceIcon: ReferenceGlyph,
     openReference,

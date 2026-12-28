@@ -21,7 +21,7 @@ export type AgentChangesMode = (typeof AGENT_CHANGES_MODES)[number];
 
 export const DEFAULT_AGENT_CHANGES_MODE: AgentChangesMode = 'gutter';
 
-/* A stored pick that names no known CLI falls back to the default, and an unset model stays unset. */
+/* A stored provider that is no valid agent kind falls back to the default, one this version does not know is kept, and an unset model stays unset. */
 export function inlineEditAgentFrom(stored: unknown): InlineEditAgent {
     const pick: Partial<Record<keyof InlineEditAgent, unknown>> = typeof stored === 'object' && stored !== null ? stored : {};
     const provider = AgentKindSchema.safeParse(pick.provider);

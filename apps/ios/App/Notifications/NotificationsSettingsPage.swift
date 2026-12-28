@@ -62,7 +62,7 @@ struct NotificationsSettingsPage: View {
                     MobileSectionTitle("Live Activity")
                 } footer: {
                     Text(
-                        "Shows working agents and agents that need you, per machine. Turn on notifications to keep it updated while Ruimte is closed."
+                        "Shows which agents work and which need you, per machine. Turn on notifications to keep it up to date while Ruimte is closed."
                     )
                 }
             }
@@ -113,7 +113,7 @@ struct NotificationsSettingsPage: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(
-                    "No alert on this iPhone in these hours. Agents keep working, and you hear what still waits when the hours end."
+                    "No alerts on this iPhone during these hours. Agents keep working. Afterward you hear what still waits."
                 )
                 if coordinator.preferences.quiet.on, !outdatedMachines.isEmpty {
                     Text("\(outdatedMachines.joined(separator: ", ")) needs an update to hold alerts in quiet hours.")

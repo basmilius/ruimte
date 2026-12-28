@@ -4,13 +4,35 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
+import {
+    assertShape,
+    copyContentProblem,
+    copyContentRefusal,
+    EXTENSION_FILE_MAX_BYTES,
+    extensionWord,
+    fileTooLargeMessage,
+    isUint8Array,
+    lazyComponentProblem,
+    pickFileProblem,
+    printProblem,
+    renderKindPermissions,
+    renderMemberPermissions,
+    renderPermissions,
+    renderProblem,
+    renderUnavailable,
+    renderVectorProblem,
+    saveFileProblem,
+    shortcutProblem,
+    writeBytesProblem
+} from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
-import { callHandler, MissingHandler } from './server-api.ts';
-import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
+import type * as PublicTesting from '../../../../packages/extension/testing';
+import { callHandler, errorMessage, MissingHandler } from './server-api.ts';
+import { NEW_NODE, wire, type Entry, type TestHost } from './test-host.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
+import { TestRefusal } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
 type NodeRef = PublicClient.NodeRef;
@@ -22,11 +44,129 @@ type Lazy = { component?: unknown; frame?: unknown };
 const ARRANGE_GAP = 40;
 
 function assertLazy(surface: Lazy, what: string): void {
-    const problem = lazyComponentProblem(surface, what);
+    assertShape(lazyComponentProblem(surface, what));
+}
 
-    if (problem !== null) {
-        throw new TypeError(problem);
+/* Gives the toast of a `host.busy` its end, unless it has one: only the first counts, as in Ruimte. */
+function settleToast(host: TestHost, handle: PublicClient.BusyToast, end: Partial<PublicTesting.TestToast>): void {
+    const toast = host.toastOf.get(handle);
+
+    if (toast?.state === 'busy') {
+        Object.assign(toast, end);
     }
+}
+
+function busyToast(host: TestHost, title: string): PublicClient.BusyToast {
+    const toast: PublicTesting.TestToast = { title, state: 'busy', text: null, announced: false, reveal: false };
+    const handle: PublicClient.BusyToast = {
+        done: (text) => settleToast(host, handle, { state: 'done', text }),
+        fail: (text) => settleToast(host, handle, { state: 'failed', text })
+    };
+
+    host.toasts.push(toast);
+    host.toastOf.set(handle, toast);
+
+    return handle;
+}
+
+/*
+ * What Ruimte holds before it draws anything for a render or a print: the permissions of the target, of its kind and,
+ * for a canvas, of each node on it, then whether the kind renders to `format` at all, and an SVG of a canvas only of
+ * vectors. A print asks for `pdf`, since the shell prints what it would put in one.
+ */
+function holdRender(host: TestHost, target: object, format: string, call: 'render' | 'print'): void {
+    for (const permission of renderPermissions(target)) {
+        host.permit(permission);
+    }
+
+    // A node or a view asks what its kind reads too, all of it before anything is drawn.
+    const kind = renderedKind(host, target);
+
+    for (const permission of (kind === null ? null : renderKindPermissions(kind)) ?? []) {
+        host.permit(permission);
+    }
+
+    // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
+    for (const permission of kind === 'canvas' ? renderMemberPermissions(renderedMemberKinds(host, target)) : []) {
+        host.permit(permission);
+    }
+
+    const unavailable = renderUnavailable(kind, format);
+
+    if (unavailable !== null) {
+        throw new TestRefusal('unavailable', call === 'print' && kind !== null ? `A ${kind} cannot be printed` : unavailable);
+    }
+
+    const vectors = kind === 'canvas' && format === 'svg' ? renderVectorProblem(renderedMemberKinds(host, target)) : null;
+
+    if (vectors !== null) {
+        throw new TestRefusal('unavailable', vectors);
+    }
+}
+
+/*
+ * The kind of the node or view a render names, or null for a file, a component or HTML; one the host lacks is `not-found`.
+ * Some nodes render as the canvas they all stand on.
+ */
+function renderedKind(host: TestHost, target: object): string | null {
+    if ('nodes' in target) {
+        const views = new Set<string>();
+
+        for (const { id } of target.nodes as NodeRef[]) {
+            const node = host.nodes.get(id);
+
+            if (node === undefined) {
+                throw new TestRefusal('not-found', `There is no node ${id} in this project`);
+            }
+
+            views.add(node.viewId);
+        }
+
+        if (views.size !== 1) {
+            throw new TestRefusal('unavailable', 'The nodes are not all on one canvas');
+        }
+
+        return 'canvas';
+    }
+
+    if ('node' in target) {
+        const { id } = target.node as NodeRef;
+        const node = host.nodes.get(id);
+
+        if (node === undefined) {
+            throw new TestRefusal('not-found', `There is no node ${id} in this project`);
+        }
+
+        return node.kind;
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+        const view = host.views.find((candidate) => candidate.id === id);
+
+        if (view === undefined) {
+            throw new TestRefusal('not-found', `There is no view ${id} in this project`);
+        }
+
+        return view.kind;
+    }
+
+    return null;
+}
+
+/* The kinds of the nodes a canvas or some nodes of one draw, which is what it asks permission for beside its own. */
+function renderedMemberKinds(host: TestHost, target: object): string[] {
+    if ('nodes' in target) {
+        return (target.nodes as NodeRef[]).flatMap(({ id }) => host.nodes.get(id)?.kind ?? []);
+    }
+
+    if ('view' in target) {
+        const { id } = target.view as ViewRef;
+
+        return [...host.nodes.values()].filter((node) => node.viewId === id && !node.hidden).map((node) => node.kind);
+    }
+
+    return [];
 }
 
 function useHost(host: TestHost): void {
@@ -77,7 +217,7 @@ async function serverCall(host: TestHost, method: string, args: unknown[]): Prom
             return wire(await callHandler((server ?? {}) as Record<string, unknown>, method, wire<unknown[]>(args))) ?? null;
         } catch (e) {
             if (e instanceof MissingHandler) {
-                throw new Refused('not-found', e.message);
+                throw new TestRefusal('not-found', e.message);
             }
 
             // Any throw of `server/` answers `failed` on the machine, a TypeError too.
@@ -145,7 +285,7 @@ function machineCalls<Name extends ExtensionActionName>(
                         ];
 
                         if (run === undefined) {
-                            throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
+                            throw new TestRefusal('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
                         return wire(await run(parsed.input, { id: project }));
@@ -153,6 +293,19 @@ function machineCalls<Name extends ExtensionActionName>(
             ];
         })
     );
+}
+
+/* The bytes a test scripted, held to what the machine would send, in a copy of their own. */
+function scriptedBytes(bytes: unknown, answer: string, subject: string): Uint8Array {
+    if (!isUint8Array(bytes)) {
+        throw new TestRefusal('failed', `${answer} under answers has to give a Uint8Array`);
+    }
+
+    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        throw new TestRefusal('limit', fileTooLargeMessage(subject));
+    }
+
+    return new Uint8Array(bytes);
 }
 
 /* What an agent reads of a node of this kind: its `text`, which a test seeds. Each kind takes its own permission, so another kind reads nothing. */
@@ -169,7 +322,7 @@ function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string
     const node = host.nodes.get(id);
 
     if (node?.kind !== kind) {
-        throw new Refused('not-found', `No ${kind} ${id} in this project`);
+        throw new TestRefusal('not-found', `No ${kind} ${id} in this project`);
     }
 
     return node.text;
@@ -506,7 +659,7 @@ export function clientApi(host: TestHost) {
                 return null;
             }
 
-            const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+            const agent = host.agentOf(chatId, host.nodes.get(chatId)?.viewId ?? '');
 
             return {
                 id: chatId,
@@ -526,6 +679,39 @@ export function clientApi(host: TestHost) {
             return react().createElement('section', { 'aria-label': chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text) as ReturnType<
                 typeof PublicClient.Chat
             >;
+        },
+        /*
+         * A file as a test reads it: the text `files.readText` answers for its path, in an article named after it, marked
+         * `data-render-pending` until it is there, or why it could not be read. Ruimte draws the document; a test reads its text.
+         */
+        FileDocument({ path }: { path: string }) {
+            host.hookPermission('FileDocument');
+
+            const module = react();
+            const [read, setRead] = module.useState<{ text: string } | null>(null);
+
+            module.useEffect(() => {
+                let live = true;
+                const settle = (text: string) => live && setRead({ text });
+
+                Promise.resolve()
+                    .then(() => {
+                        host.inProject(path);
+
+                        return host.scripted<string>('files.readText', [path]);
+                    })
+                    .then(settle, (e: unknown) => settle(errorMessage(e)));
+
+                return () => {
+                    live = false;
+                };
+            }, [path]);
+
+            return module.createElement(
+                'article',
+                { 'aria-label': path, ...(read === null ? { 'data-render-pending': `the file ${path}` } : {}) },
+                read?.text ?? ''
+            ) as ReturnType<typeof PublicClient.FileDocument>;
         },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
         useNode: (id: string) => {
@@ -642,15 +828,25 @@ export function clientApi(host: TestHost) {
             return value;
         },
         host: {
-            async busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value> {
+            async busy<Value>(
+                work: { title: string; nodes?: NodeRef[]; toast?: boolean },
+                run: (signal: AbortSignal, toast?: PublicClient.BusyToast) => Value | Promise<Value>
+            ): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
+                const toast = work.toast === true ? busyToast(host, work.title) : null;
 
                 host.runs.push(tracked);
                 host.changed();
 
                 try {
-                    return await run(new AbortController().signal);
+                    const { signal } = new AbortController();
+
+                    return await (toast === null ? run(signal) : run(signal, toast));
                 } finally {
+                    if (toast !== null) {
+                        settleToast(host, toast, { state: 'closed' });
+                    }
+
                     host.runs.splice(host.runs.indexOf(tracked), 1);
                     host.changed();
                 }
@@ -659,6 +855,109 @@ export function clientApi(host: TestHost) {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
             pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            saveFile: (file: { name: string; bytes: Uint8Array; mime: string; announce?: PublicClient.BusyToast }) => {
+                assertShape(saveFileProblem(file, (toast) => host.toastOf.has(toast as PublicClient.BusyToast)));
+
+                return host.settle('host.saveFile', [file], () => {
+                    if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new TestRefusal('limit', fileTooLargeMessage(file.name));
+                    }
+
+                    const answer = host.answers.saveFile;
+
+                    if (answer === undefined) {
+                        throw new TestRefusal('unavailable', 'Saving a file needs the desktop app');
+                    }
+
+                    // What the extension changes in its array after the call is not what was saved, as on disk.
+                    const bytes = file.bytes.slice();
+                    const path = host.ask(
+                        'save',
+                        file.name,
+                        typeof answer === 'function' ? answer({ name: file.name, mime: file.mime, size: bytes.length }) : answer
+                    );
+
+                    if (path !== null) {
+                        host.saved.push({ name: file.name, mime: file.mime, bytes, path });
+
+                        if (file.announce !== undefined) {
+                            // In English whatever the language of the test, since the words are Ruimte's own.
+                            const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+                            settleToast(host, file.announce, { state: 'done', text: `Saved ${name}`, announced: true, reveal: true });
+                        }
+                    }
+
+                    return path;
+                });
+            },
+            pickFile: (options?: { extensions?: string[] }) => {
+                assertShape(pickFileProblem(options));
+
+                const extensions = [...(options?.extensions ?? [])];
+
+                return host.settle('host.pickFile', options === undefined ? [] : [options], () => {
+                    const answer = host.answers.pickFile;
+
+                    if (answer === undefined) {
+                        throw new TestRefusal('unavailable', 'Picking a file needs the desktop app');
+                    }
+
+                    const picked = typeof answer === 'function' ? answer({ extensions }) : answer;
+
+                    host.ask('file', extensions.join(', '), picked === null ? null : picked.name);
+
+                    if (picked === null) {
+                        return null;
+                    }
+
+                    if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
+                        throw new TestRefusal('limit', fileTooLargeMessage(picked.name));
+                    }
+
+                    return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };
+                });
+            },
+            render<Props = {}>(target: PublicClient.RenderTarget<Props>, options: PublicClient.RenderOptions) {
+                assertShape(renderProblem(target, options));
+
+                return host.settle('host.render', [target, options], async () => {
+                    holdRender(host, target, options.format, 'render');
+
+                    const answer = host.answers.render;
+
+                    if (answer === undefined) {
+                        // Ruimte draws an HTML document in a browser too, but only Ruimte draws it; a test says what it is.
+                        throw options.format === 'html'
+                            ? new TestRefusal('unavailable', 'The test host draws no HTML document: answer render under answers')
+                            : new TestRefusal('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    return scriptedBytes(await answer(target as PublicClient.RenderTarget<unknown>, options), 'render', 'The document');
+                });
+            },
+            print<Props = {}>(target: PublicClient.RenderTarget<Props>, options?: PublicClient.PrintOptions) {
+                assertShape(printProblem(target, options));
+
+                return host.settle('host.print', options === undefined ? [target] : [target, options], async () => {
+                    holdRender(host, target, 'pdf', 'print');
+
+                    const answer = host.answers.print;
+
+                    if (answer === undefined) {
+                        throw new TestRefusal('unavailable', 'Printing needs the desktop app');
+                    }
+
+                    if ('file' in target) {
+                        host.inProject(target.file);
+                    }
+
+                    await answer(target as PublicClient.RenderTarget<unknown>, options ?? {});
+                });
+            },
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
@@ -675,9 +974,35 @@ export function clientApi(host: TestHost) {
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });
             },
-            copy(text: string): void {
-                host.copied.push(text);
-            }
+            copy: ((content: unknown) => {
+                if (typeof content !== 'object' || content === null) {
+                    host.copied.push(content as string);
+
+                    return;
+                }
+
+                assertShape(copyContentProblem(content));
+
+                const given = content as PublicClient.ClipboardContent;
+
+                return host.settle('host.copy', [content], async () => {
+                    const refusal = copyContentRefusal(given);
+
+                    if (refusal !== null) {
+                        throw new TestRefusal(refusal.code, refusal.message);
+                    }
+
+                    // As it was handed over: Ruimte cleans the html and adds its text, which this host leaves to the client.
+                    const entry: PublicClient.ClipboardContent = {
+                        ...(given.text === undefined ? {} : { text: given.text }),
+                        ...(given.html === undefined ? {} : { html: given.html }),
+                        ...(given.png === undefined ? {} : { png: given.png.slice() })
+                    };
+
+                    await host.answers.copy?.({ ...entry, ...(entry.png === undefined ? {} : { png: entry.png.slice() }) });
+                    host.clipboard.push(entry);
+                });
+            }) as typeof PublicClient.host.copy
         },
         files: {
             readText: (path: string) => inFolder<string>('files.readText', path, [path]),
@@ -686,6 +1011,41 @@ export function clientApi(host: TestHost) {
                     host.inProject(path);
                     await host.scripted<void>('files.write', [path, text]);
                 }),
+            // Bytes cross as they are, never as JSON, and each side gets a copy of its own as it would from the machine.
+            readBytes: (path: string) =>
+                host.settle('files.readBytes', [path], async () => {
+                    host.inProject(path);
+
+                    const answer = host.answers['files.readBytes'];
+
+                    if (answer === undefined) {
+                        throw new TestRefusal('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+                    }
+
+                    return scriptedBytes(await answer(path), 'files.readBytes', path);
+                }),
+            writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
+                assertShape(writeBytesProblem(bytes, options));
+
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+                const replace = options?.replace === true;
+
+                return host.settle('files.writeBytes', [path, held ?? bytes, { replace }], async () => {
+                    host.inProject(path);
+
+                    if (held === null) {
+                        throw new TestRefusal('limit', fileTooLargeMessage(path));
+                    }
+
+                    const answer = host.answers['files.writeBytes'];
+
+                    if (answer === undefined) {
+                        throw new TestRefusal('unavailable', 'Nothing answers files.writeBytes in this test. Give it under answers');
+                    }
+
+                    await answer(path, held.slice(), { replace });
+                });
+            },
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: () => void) =>
@@ -733,8 +1093,7 @@ export function clientApi(host: TestHost) {
             'device.launch'
         ]) as unknown as typeof PublicClient.devices,
         terminals: {
-            read: (terminal: NodeRef) =>
-                host.settle('terminals.read', [terminal], () => host.scripted('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal'))),
+            read: (terminal: NodeRef) => host.settle('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal')),
             open: (options: { title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
                 host.attempt('terminals.open', [options], () =>
                     host.addNode('terminal', host.beside(options.near), {
@@ -754,7 +1113,7 @@ export function clientApi(host: TestHost) {
         },
         chats: {
             list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
-            read: (chatId: string) => host.settle('chats.read', [chatId], () => host.scripted('chats.read', [chatId], () => nodeText(host, chatId, 'chat'))),
+            read: (chatId: string) => host.settle('chats.read', [chatId], () => nodeText(host, chatId, 'chat')),
             send: (chatId: string, text: string) =>
                 host.settle('chats.send', [chatId, text], async () => {
                     await host.scripted<void>('chats.send', [chatId, text]);
@@ -783,7 +1142,7 @@ export function clientApi(host: TestHost) {
                     const found = host.views.find((each) => each.id === view.id);
 
                     if (found === undefined) {
-                        throw new Refused('not-found', `No view ${view.id} in this project`);
+                        throw new TestRefusal('not-found', `No view ${view.id} in this project`);
                     }
 
                     found.name = name;
@@ -927,7 +1286,7 @@ export function clientApi(host: TestHost) {
 
                         if (options.folder !== undefined) {
                             if (options.folder !== host.project?.folder) {
-                                throw new Refused('not-found', `No project in ${options.folder} on this machine`);
+                                throw new TestRefusal('not-found', `No project in ${options.folder} on this machine`);
                             }
 
                             return host.addChatView(title, provider, hidden);
@@ -1015,7 +1374,7 @@ export function clientApi(host: TestHost) {
                     const first = placed[0];
 
                     if (first === undefined) {
-                        throw new Refused('not-found', 'None of these nodes is on the canvas in front');
+                        throw new TestRefusal('not-found', 'None of these nodes is on the canvas in front');
                     }
 
                     const columns = layout === 'row' ? placed.length : layout === 'column' ? 1 : Math.ceil(Math.sqrt(placed.length));
@@ -1036,30 +1395,44 @@ export function clientApi(host: TestHost) {
             // A person confirms, as anywhere a node goes away.
             remove: (nodes: NodeRef[]) =>
                 host.settle('canvas.remove', [nodes], () => {
-                    host.canvasInFront();
+                    const viewId = host.canvasInFront();
+                    const ids = nodes.map((node) => node.id).filter((id) => host.nodes.get(id)?.viewId === viewId);
 
-                    const title = removeTitle(nodes.length);
-                    const body = removeBody(nodes.length, host.name);
-
-                    if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
-                        throw new Refused('refused', 'The person kept them');
+                    if (ids.length === 0) {
+                        throw new TestRefusal('not-found', 'None of these nodes is on the canvas in front');
                     }
 
-                    host.remove(nodes.map((node) => node.id));
+                    const title = removeTitle(ids.length);
+                    const body = removeBody(ids.length, host.name);
+
+                    if (!host.ask('confirm', title, ask(host.answers.confirm, { title, body }, true), body)) {
+                        throw new TestRefusal('refused', 'The person kept them');
+                    }
+
+                    host.remove(ids);
                 }),
             group: (nodes: NodeRef[]) =>
                 host.attempt('canvas.group', [nodes], () => {
                     const group = host.addGroup(nodes.map((node) => node.id));
 
                     if (group === null) {
-                        throw new Refused('refused', 'These nodes make no group on the canvas in front');
+                        throw new TestRefusal('refused', 'These nodes make no group on the canvas in front');
                     }
 
                     return group;
                 }),
             link: (from: NodeRef, to: NodeRef) =>
                 host.attempt('canvas.link', [from, to], () => {
-                    host.nodeOnCanvas(from);
+                    const { viewId } = host.nodeOnCanvas(from);
+
+                    if (host.nodes.get(to.id)?.viewId !== viewId) {
+                        throw new TestRefusal('not-found', `No node ${to.id} on the canvas of ${from.id}`);
+                    }
+
+                    if (from.id === to.id) {
+                        throw new TestRefusal('refused', 'No line goes from a node to itself, or to or from a folded one');
+                    }
+
                     host.addEdge(from.id, to.id);
                     host.changed();
                 }),

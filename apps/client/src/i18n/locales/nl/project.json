@@ -6,14 +6,19 @@
         "couldNotOpen": "Kon dat niet openen",
         "projectNotSaved": "Kon het project niet opslaan",
         "reopenFailed": "Kon het project niet opnieuw openen",
-        "idsTaken": "Dit canvas is al open vanuit een andere checkout. Sluit dat project eerst, anders delen ze terminals en chats."
+        "idsTaken": "Een andere kopie van dit project is al open. Sluit die eerst, anders delen ze terminals en chats.",
+        "noCheckout": "Deze node werkt niet in een git-checkout.",
+        "noCanvas": "Er is geen canvas om de node op te zetten.",
+        "transferChanged": "De bestanden veranderden tijdens het versturen. Probeer het opnieuw.",
+        "transferLost": "De andere machine kreeg niet alles binnen. Probeer het opnieuw."
     },
     "close": {
-        "idle": "Er draait niets. Het gaat naar Recent zoals je het achterliet.",
-        "ending_one": "Sluiten beëindigt de lopende sessie. Terminals verliezen hun scrollback en agents stoppen.",
-        "ending_other": "Sluiten beëindigt de {{count}} lopende sessies. Terminals verliezen hun scrollback en agents stoppen.",
-        "held_one": "Dit project is nog open op een ander apparaat, dus er stopt niets. Het gaat alleen hier naar Recent.",
-        "held_other": "Dit project is nog open op {{count}} andere apparaten, dus er stopt niets. Het gaat alleen hier naar Recent."
+        "idle": "Er draait niets. Je vindt het terug onder Recent.",
+        "unknown": "Kon niet nagaan wat er draait. Sluiten stopt elke agent en terminal, en wist de output van de terminals.",
+        "ending_one": "Sluiten stopt de sessie die nog draait, en wist de output van de terminals.",
+        "ending_other": "Sluiten stopt de {{count}} sessies die nog draaien, en wist de output van de terminals.",
+        "held_one": "Nog open op een ander apparaat, dus er stopt niets. Het sluit alleen hier.",
+        "held_other": "Nog open op {{count}} andere apparaten, dus er stopt niets. Het sluit alleen hier."
     },
     "showView": {
         "someone": "Een agent",
@@ -31,7 +36,7 @@
     },
     "askOpen": {
         "title": "Map openen als project?",
-        "asked": "{{agent}} vraagt {{folder}} als project te openen. Het opent in dit venster."
+        "asked": "{{agent}} wil {{folder}} als project openen in dit venster."
     },
     "diagram": {
         "draft": "Vul het lege diagram \"{{name}}\" met `view_diagram {{viewId}}`. Het moet dit laten zien: "
@@ -68,8 +73,8 @@
         "ownFilesList_one": "{{count}} bestand: {{names}}",
         "ownFilesList_other": "{{count}} bestanden: {{names}}",
         "conflict": "{{name}} staat al in {{project}}. Laat de bestanden in Chats, of geef het daar eerst een andere naam.",
-        "references_one": "Een chat in Chats verwijst met @ naar deze en verliest na het verplaatsen toegang.",
-        "references_other": "{{count}} chats in Chats verwijzen met @ naar deze en verliezen na het verplaatsen toegang.",
+        "references_one": "Een andere chat in Chats verwijst met @ naar deze. Na het verplaatsen kan die hem niet meer lezen.",
+        "references_other": "{{count}} chats in Chats verwijzen met @ naar deze. Na het verplaatsen kunnen ze hem niet meer lezen.",
         "make": "Project maken",
         "making": "Project maken…",
         "move": "Verplaatsen",
@@ -79,11 +84,11 @@
         "infoFailed": "De machine kon niet zeggen waar deze chat werkte",
         "refusal": {
             "not-in-chats": "Alleen een chat in Chats kan naar een project.",
-            "working": "Deze chat is nog bezig. Stop hem of laat hem eerst afronden.",
+            "working": "Deze chat is nog bezig. Stop hem, of wacht tot hij klaar is.",
             "agents": "Een chat met agents kan nog niet naar een project.",
             "tasks": "Een chat met taken kan nog niet naar een project.",
-            "owedAt": "Deze chat gaat om {{time}} vanzelf verder. Schrijf er eerst in of zet hervatten uit.",
-            "owed": "De machine moet nog werk voor deze chat doen. Probeer het opnieuw als dat klaar is.",
+            "owedAt": "Deze chat gaat om {{time}} vanzelf verder. Stuur eerst een bericht, of zet dat uit.",
+            "owed": "Er wacht nog werk voor deze chat. Probeer het opnieuw als dat klaar is.",
             "messages": "Berichten van andere chats wachten op de volgende turn. Verplaats hem daarna."
         }
     }

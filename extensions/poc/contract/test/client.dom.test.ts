@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test';
 import * as client from '@ruimte/extension/client';
-import { createTestHost, createTestServer, type TestNode } from '@ruimte/extension/testing';
+import { createTestHost, createTestServer, refusal, type TestNode } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
 import { clientContract, NAME, SEED, type SeedAgent, type WorldSeed } from '../contract/client';
@@ -16,7 +16,49 @@ async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: 
     }
 }
 
-/* What the machine reports of a seeded agent, as the test host takes it. */
+/* The desktop app's print as the test host answers it: the bytes of the PDF, or the failure it gives. */
+function printerOf(printer: WorldSeed['printer'], htmlDocument: string | undefined): (target: unknown, options: { format: string }) => Uint8Array {
+    return (_target, options) => {
+        if (options.format === 'html' && htmlDocument !== undefined) {
+            return new TextEncoder().encode(htmlDocument);
+        }
+
+        if (printer === undefined) {
+            throw refusal('unavailable', 'Rendering to PDF needs the desktop app');
+        }
+
+        if ('fails' in printer) {
+            throw refusal(printer.fails.code, printer.fails.message);
+        }
+
+        return printer.pdf;
+    };
+}
+
+/* The person in the desktop app's print dialog, as the test host answers it. */
+function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => void {
+    return () => {
+        if ('fails' in printer) {
+            throw refusal(printer.fails.code, printer.fails.message);
+        }
+
+        if (printer.dialog === 'cancel') {
+            throw refusal('refused', 'the print was canceled');
+        }
+    };
+}
+
+/* The text of each file of the seed, and `not-found` for any other, as the machine answers a read. */
+function filesOf(files: Record<string, string>): (path: string) => string {
+    return (path) => {
+        if (!Object.hasOwn(files, path)) {
+            throw refusal('not-found', `${path} is not there`);
+        }
+
+        return files[path]!;
+    };
+}
+
 function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
     const waits = agent.doing !== 'turn';
 
@@ -29,7 +71,7 @@ function agentOf(agent: SeedAgent): Pick<TestNode, 'agent' | 'subagents'> {
 clientContract(async (permissions, seed = {}) => {
     const nodes: TestNode[] = (seed.nodes ?? []).map((node) =>
         node.kind === 'extension'
-            ? { id: node.id, extension: { type: node.type, data: node.data, ...(node.dataVersion === undefined ? {} : { dataVersion: node.dataVersion }) } }
+            ? { id: node.id, extension: { type: node.type, data: node.data } }
             : {
                   id: node.id,
                   kind: node.kind,
@@ -55,9 +97,21 @@ clientContract(async (permissions, seed = {}) => {
         project: { ...SEED.project, views, nodes: [SEED.node, ...nodes] },
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
-        ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
             ...(seed.server === undefined ? {} : { server: seed.server }),
+            ...(seed.dialogs === undefined ? {} : { saveFile: seed.dialogs.save, pickFile: seed.dialogs.pick }),
+            ...(seed.printer === undefined && seed.htmlDocument === undefined ? {} : { render: printerOf(seed.printer, seed.htmlDocument) }),
+            ...(seed.printer === undefined ? {} : { print: dialogOf(seed.printer) }),
+            ...(seed.files === undefined ? {} : { 'files.readText': filesOf(seed.files) }),
+            ...(seed.clipboard === undefined
+                ? {}
+                : {
+                      copy: () => {
+                          throw seed.clipboard === 'refused'
+                              ? refusal('refused', 'The clipboard refused the copy: Document is not focused.')
+                              : refusal('unavailable', 'This window cannot copy png');
+                      }
+                  }),
             ...(seed.stream === undefined
                 ? {}
                 : {
@@ -113,7 +167,10 @@ clientContract(async (permissions, seed = {}) => {
         failures: () => host.notifications.flatMap(({ text, detail }) => (detail === undefined ? [] : [{ text, detail }])),
         focused: () => [...host.focused],
         // An extension under test is never one Ruimte ships, which alone gets a section of its own.
-        settingsSections: () => []
+        settingsSections: () => [],
+        saved: () => host.saved.map(({ path, bytes }) => ({ path, bytes })),
+        toasts: () => host.toasts.map(({ title, state, text, reveal }) => ({ title, state, text, reveal })),
+        copied: async () => [...host.clipboard]
     };
 });
 

@@ -55,4 +55,21 @@ describe("an extension's diff viewer", () => {
         await act(async () => machine.emit('git.changed', { cwd: CWD }));
         await until(() => shown() === 'patch 2');
     });
+
+    test("gives way to Ruimte's own viewer, which says why, while the diff cannot be read", async () => {
+        const answer = { path: 'src/board.poc', diff: 'patch', added: 1, deleted: 1, binary: false };
+        const failing = (): never => {
+            throw new Error('index.lock is in the way');
+        };
+
+        machine.answer('git.diff', failing);
+        await act(async () => useFiles.getState().open(FILE, 8, { kind: 'diff', cwd: CWD, scope: 'worktree', staged: false }));
+        await until(() => document.body.textContent?.includes('index.lock is in the way') ?? false);
+
+        expect(shown()).toBeNull();
+
+        machine.answer('git.diff', () => answer);
+        await act(async () => machine.emit('git.changed', { cwd: CWD }));
+        await until(() => shown() === 'patch');
+    });
 });

@@ -1,19 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { beforeEach, describe, expect, it } from 'bun:test';
 import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { FakeWatch } from '@adecore/agents/testing';
 import { pathToFileUri } from '@adecore/lsp';
 import { LANGUAGE_ERROR_CODES, type LanguageServerKind } from '@ruimte/contracts';
-import { sha256, tarGz } from '../disk/test-archives.ts';
+import type { FileDownload } from '../disk/download.ts';
+import { sha256 } from '../disk/hash.ts';
+import { tarGz } from '../disk/test-archives.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
-import { LanguageChoices } from './choices.ts';
 import { CustomLanguageServers } from './custom.ts';
 import { LanguageHost } from './host.ts';
-import { NativePolicy, nativeProgramFile, type Download } from './native.ts';
+import { NativePolicy, nativeProgramFile } from './native.ts';
 import { KIND_PROFILES, type CatalogKind, type ProjectSqlSettings } from './profiles.ts';
-import { FULL_CAPABILITIES, fakeSpawner, makeAlternatives, ManualClock, settle, type FakeProcess, type FakeSpawner } from './test-fakes.ts';
+import { FULL_CAPABILITIES, fakeSpawner, ManualClock, settle, type FakeProcess, type FakeSpawner } from './test-fakes.ts';
 import { LANGUAGE_KIND_PACKAGES, pinnedVersionsOf, versionOf, type NpmKind } from './versions.ts';
 import { BUILD_HELD_MESSAGE, WorktreeBuildChoices } from './worktree-build.ts';
 
@@ -28,7 +29,7 @@ function uri(path: string): string {
 
 const STUBS_COMMIT = 'c'.repeat(40);
 
-const stubsDownload: Download = async (_url, destination) => {
+const stubsDownload: FileDownload = async (_url, destination) => {
     await writeFile(destination, tarGz([{ path: `stubs/standard/a.php`, text: '<?php' }]));
 };
 
@@ -51,36 +52,34 @@ interface Rig {
     disk: Set<string>;
 }
 
+interface RigOptions {
+    spawner?: FakeSpawner;
+    packageJson?: string;
+    files?: string[];
+    platform?: NodeJS.Platform;
+    native?: NativePolicy;
+    download?: FileDownload;
+    /* The text of files that are no document, by path. */
+    texts?: Record<string, string>;
+    folders?: string[];
+    /* The revision of the checkout the PHP server builds from; none to read by default. */
+    revision?: () => string | null;
+    sqlSettings?: (projectId: string) => Promise<ProjectSqlSettings | null>;
+    /* The folders made from another machine's work. */
+    untrusted?: string[];
+    /* The project folder, `/work` by default. */
+    folder?: string;
+    /* Where the toolchain's programs are, such as rust-analyzer. */
+    programs?: string[];
+    /* The main checkout and the worktrees made for agents' nodes, as the register would say. */
+    agentWorktrees?: { main: string; paths: string[] };
+    worktreeBuild?: WorktreeBuildChoices;
+    /* Answers whether a path exists in place of `files` and `folders`, such as one that holds a start up. */
+    exists?: (path: string) => Promise<boolean>;
+}
+
 /* The install of a kind is played by `run`, which leaves the scripts where bun would. */
-function rig(
-    options: {
-        installed?: LanguageServerKind[];
-        spawner?: FakeSpawner;
-        packageJson?: string;
-        files?: string[];
-        platform?: NodeJS.Platform;
-        choices?: LanguageChoices;
-        native?: NativePolicy;
-        download?: Download;
-        /* The text of files that are no document, by path. */
-        texts?: Record<string, string>;
-        folders?: string[];
-        /* The revision of the checkout the PHP server builds from; none to read by default. */
-        revision?: () => string | null;
-        sqlSettings?: (projectId: string) => Promise<ProjectSqlSettings | null>;
-        /* The folders made from another machine's work. */
-        untrusted?: string[];
-        /* The project folder, `/work` by default. */
-        folder?: string;
-        /* Where the toolchain's programs are, such as rust-analyzer. */
-        programs?: string[];
-        /* The main checkout and the worktrees made for agents' nodes, as the register would say. */
-        agentWorktrees?: { main: string; paths: string[] };
-        worktreeBuild?: WorktreeBuildChoices;
-        /* Answers whether a path exists in place of `files` and `folders`, such as one that holds a start up. */
-        exists?: (path: string) => Promise<boolean>;
-    } = {}
-): Rig {
+function rig(options: RigOptions = {}): Rig {
     const spawner = options.spawner ?? fakeSpawner();
     const holders = new Set(['client-1']);
     const installs: LanguageServerKind[] = [];
@@ -101,7 +100,7 @@ function rig(
                 }
             }
         },
-        runtime: { command: '/ruimte', args: [], env: { BUN_BE_BUN: '1' } },
+        runtime: { command: '/ruimte', env: { BUN_BE_BUN: '1' } },
         spawn: spawner.spawn,
         native:
             options.native ?? new NativePolicy({ checkouts: { 'php-native': { folder: join(root, 'repo'), version: '0.1.0', stubsCommit: STUBS_COMMIT } } }),
@@ -152,8 +151,11 @@ function rig(
             return 0;
         },
         clock,
-        choices: options.choices ?? new LanguageChoices({ path: join(root, 'choices.json') }),
-        watch: { platform: options.platform ?? 'darwin', seams: watch, stat: async (path) => (disk.has(path) ? 'file' : null) },
+        watch: {
+            platform: options.platform ?? 'darwin',
+            seams: watch,
+            stat: async (path) => (disk.has(path) ? 'file' : (options.folders ?? []).includes(path) ? 'directory' : null)
+        },
         custom: new CustomLanguageServers({
             path: join(root, 'custom.json'),
             resolve: (command) => (['nimlsp', 'taplo'].includes(command) ? `/bin/${command}` : null)
@@ -178,29 +180,8 @@ function rig(
     return { host, spawner, holders, events, installs, clock, watch, disk };
 }
 
-async function installed(
-    kinds: CatalogKind[] = ['typescript'],
-    options: {
-        packageJson?: string;
-        files?: string[];
-        spawner?: FakeSpawner;
-        platform?: NodeJS.Platform;
-        native?: NativePolicy;
-        download?: Download;
-        texts?: Record<string, string>;
-        folders?: string[];
-        sqlSettings?: (projectId: string) => Promise<ProjectSqlSettings | null>;
-        untrusted?: string[];
-        folder?: string;
-        programs?: string[];
-        agentWorktrees?: { main: string; paths: string[] };
-        worktreeBuild?: WorktreeBuildChoices;
-        exists?: (path: string) => Promise<boolean>;
-    } = {}
-): Promise<Rig> {
-    const choices = new LanguageChoices({ path: join(root, 'choices.json') });
-    await choices.load();
-    const result = rig({ ...options, choices });
+async function installed(kinds: CatalogKind[] = ['typescript'], options: RigOptions = {}): Promise<Rig> {
+    const result = rig(options);
     const ended = installsEnd(result.host, kinds);
     for (const kind of kinds) {
         await result.host.install(kind);
@@ -268,7 +249,7 @@ function installsEnd(host: LanguageHost, kinds: readonly string[]): Promise<void
         if (event.event !== 'language.status') {
             return;
         }
-        const { projectId, status } = (event as { payload: { projectId: string | null; status: { server: string; state: string } } }).payload;
+        const { projectId, status } = event.payload;
         // The start of an install always says installing, so any other state is its end.
         if (projectId === null && kinds.includes(status.server) && status.state !== 'installing') {
             ended.add(status.server);
@@ -292,12 +273,27 @@ function open(host: LanguageHost, path = 'src/a.ts', text = 'let a = 1;\n', clie
     return host.open(clientId, { projectId: 'p1', path, languageId, text });
 }
 
-function editIdOf(event: SessionEvent | undefined): string {
-    return (event as { payload: { editId: string } }).payload.editId;
+/* A server that is ready with one document open, and the rig it runs in. */
+async function runningServer() {
+    const result = await installed();
+    await openReady(result.host);
+
+    return { ...result, server: result.spawner.processes[0]!.server };
 }
 
-function kinds(events: SessionEvent[], event: SessionEvent['event']): SessionEvent[] {
-    return events.filter((candidate) => candidate.event === event);
+/* An empty file where the machine would have the program of a toolchain. */
+async function fakeProgram(...segments: string[]): Promise<string> {
+    const program = join(root, ...segments);
+    await mkdir(dirname(program), { recursive: true });
+    await writeFile(program, '');
+
+    return program;
+}
+
+type EventOf<E extends SessionEvent['event']> = Extract<SessionEvent, { event: E }>;
+
+function kinds<E extends SessionEvent['event']>(events: SessionEvent[], event: E): EventOf<E>[] {
+    return events.filter((candidate): candidate is EventOf<E> => candidate.event === event);
 }
 
 describe('a project that uses Vue', () => {
@@ -390,7 +386,7 @@ describe('documents', () => {
         await openReady(host);
         const [providers] = kinds(events['client-1'], 'language.providers');
         expect(providers).toMatchObject({ payload: { projectId: 'p1', path: 'src/a.ts' } });
-        expect(Object.keys((providers as { payload: { providers: object } }).payload.providers)).toContain('textDocument/hover');
+        expect(Object.keys(providers!.payload.providers)).toContain('textDocument/hover');
         const again = await open(host, 'src/a.ts', 'let a = 1;\n', 'client-2');
         expect(Object.keys(again.providers)).toContain('textDocument/hover');
     });
@@ -566,6 +562,24 @@ describe('requests', () => {
 describe('several servers on one document', () => {
     const eslintFiles = [join(WORK, 'eslint.config.js')];
     const caps = (extra: object = {}) => ({ textDocumentSync: 2 as const, hoverProvider: true, ...extra });
+    const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    const hierarchyItem = (kind: number, name: string, data?: unknown) => ({
+        name,
+        kind,
+        uri: uri('src/a.ts'),
+        range,
+        selectionRange: range,
+        ...(data === undefined ? {} : { data })
+    });
+
+    async function bothReady(spawner?: FakeSpawner): Promise<Rig> {
+        const result = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
+        await open(result.host);
+        await ready(result.host);
+        await ready(result.host, 'eslint');
+
+        return result;
+    }
 
     it('adds ESLint to the kind of the language in a project that has an ESLint config, and nothing without one', async () => {
         const { host, spawner } = await installed(['typescript', 'eslint'], { files: eslintFiles });
@@ -608,20 +622,15 @@ describe('several servers on one document', () => {
     });
 
     it('reports the diagnostics of each server under its own name, and clears both when the document closes', async () => {
-        const { host, spawner, events } = await installed(['typescript', 'eslint'], { files: eslintFiles });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host, spawner, events } = await bothReady();
         const item = { range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, message: 'm' };
         await spawner.of('eslint')[0]!.server.connection.notify('textDocument/publishDiagnostics', { uri: uri('src/a.ts'), version: 1, diagnostics: [item] });
         await settle();
-        const reports = kinds(events['client-1'], 'language.diagnostics').map(
-            (event) => (event as { payload: { server: string; diagnostics: unknown[] } }).payload
-        );
+        const reports = kinds(events['client-1'], 'language.diagnostics').map((event) => event.payload);
         expect(reports.at(-1)).toMatchObject({ server: 'eslint', diagnostics: [item] });
         await host.closeDocument('client-1', { projectId: 'p1', path: 'src/a.ts' });
         const cleared = kinds(events['client-1'], 'language.diagnostics')
-            .map((event) => (event as { payload: { server: string; diagnostics: unknown[] } }).payload)
+            .map((event) => event.payload)
             .filter((payload) => payload.diagnostics.length === 0)
             .map((payload) => payload.server);
         expect(cleared).toEqual(expect.arrayContaining(['typescript', 'eslint']));
@@ -632,10 +641,7 @@ describe('several servers on one document', () => {
             typescript: caps({ completionProvider: { resolveProvider: true, triggerCharacters: ['.'] } }),
             eslint: caps({ completionProvider: { resolveProvider: true, triggerCharacters: ['"'] } })
         });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host } = await bothReady(spawner);
         spawner.of('typescript')[0]!.server.handle('textDocument/completion', () => [{ label: 'toFixed' }]);
         spawner.of('eslint')[0]!.server.handle('textDocument/completion', () => ({ isIncomplete: true, items: [{ label: 'rule' }] }));
         spawner.of('eslint')[0]!.server.handle('completionItem/resolve', (item) => ({ ...(item as object), detail: 'from eslint' }));
@@ -651,19 +657,8 @@ describe('several servers on one document', () => {
 
     it('sends a call hierarchy follow-up to the server that made the item, and hands the server its own data back', async () => {
         const spawner = fakeSpawner({ typescript: caps({ callHierarchyProvider: true }), eslint: caps({ callHierarchyProvider: true }) });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
-        const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-        const item = (name: string, data?: unknown) => ({
-            name,
-            kind: 12,
-            uri: uri('src/a.ts'),
-            range,
-            selectionRange: range,
-            ...(data === undefined ? {} : { data })
-        });
+        const { host } = await bothReady(spawner);
+        const item = (name: string, data?: unknown) => hierarchyItem(12, name, data);
         const [tsserver, eslint] = [spawner.of('typescript')[0]!.server, spawner.of('eslint')[0]!.server];
         eslint.handle('textDocument/prepareCallHierarchy', () => [item('rule', { id: 7 })]);
         eslint.handle('callHierarchy/incomingCalls', () => [{ from: item('caller'), fromRanges: [range] }]);
@@ -685,19 +680,8 @@ describe('several servers on one document', () => {
 
     it('sends a type hierarchy follow-up to the server that made the item', async () => {
         const spawner = fakeSpawner({ typescript: caps({ typeHierarchyProvider: true }), eslint: caps({ typeHierarchyProvider: true }) });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
-        const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-        const item = (name: string, data?: unknown) => ({
-            name,
-            kind: 5,
-            uri: uri('src/a.ts'),
-            range,
-            selectionRange: range,
-            ...(data === undefined ? {} : { data })
-        });
+        const { host } = await bothReady(spawner);
+        const item = (name: string, data?: unknown) => hierarchyItem(5, name, data);
         const [tsserver, eslint] = [spawner.of('typescript')[0]!.server, spawner.of('eslint')[0]!.server];
         eslint.handle('textDocument/prepareTypeHierarchy', () => [item('Base', { id: 3 })]);
         eslint.handle('typeHierarchy/supertypes', () => [item('Root')]);
@@ -739,29 +723,18 @@ describe('several servers on one document', () => {
         const { host } = await installed(['typescript'], { spawner });
         await open(host);
         await ready(host);
-        const range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-        const stale = {
-            name: 'rule',
-            kind: 12,
-            uri: uri('src/a.ts'),
-            range,
-            selectionRange: range,
-            data: { $ruimteServer: 'eslint', data: { id: 7 } }
-        };
+        const bare = hierarchyItem(12, 'rule');
+        const stale = { ...bare, data: { $ruimteServer: 'eslint', data: { id: 7 } } };
         const tsserver = spawner.of('typescript')[0]!.server;
         tsserver.handle('callHierarchy/incomingCalls', () => []);
         const answer = await host.request({ projectId: 'p1', path: 'src/a.ts', method: 'callHierarchy/incomingCalls', params: { item: stale } });
         expect(answer.server).toBe('typescript');
-        const { data: _gone, ...bare } = stale;
         expect(tsserver.paramsOf('callHierarchy/incomingCalls')).toEqual([{ item: bare }]);
     });
 
     it('keeps primary suggestions and logs a malformed default range from a secondary server', async () => {
         const spawner = fakeSpawner({ typescript: caps({ completionProvider: {} }), eslint: caps({ completionProvider: {} }) });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host } = await bothReady(spawner);
         spawner.of('typescript')[0]!.server.handle('textDocument/completion', () => [{ label: 'primary' }]);
         spawner.of('eslint')[0]!.server.handle('textDocument/completion', () => ({
             isIncomplete: false,
@@ -803,10 +776,7 @@ describe('several servers on one document', () => {
                 eslint: { 'textDocument/codeAction': () => [{ title: 'Fix semi', kind: 'quickfix' }] }
             }
         );
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host } = await bothReady(spawner);
         const base = { projectId: 'p1', path: 'src/a.ts' };
         const answer = await host.request({
             ...base,
@@ -832,10 +802,7 @@ describe('several servers on one document', () => {
             typescript: caps({ completionProvider: { triggerCharacters: ['.'] } }),
             eslint: caps({ completionProvider: { triggerCharacters: ['"'] } })
         });
-        const { host, clock } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host, clock } = await bothReady(spawner);
         const late = Promise.withResolvers<unknown[]>();
         spawner.of('typescript')[0]!.server.handle('textDocument/completion', () => [{ label: 'toFixed' }]);
         spawner.of('eslint')[0]!.server.handle('textDocument/completion', () => late.promise);
@@ -855,10 +822,7 @@ describe('several servers on one document', () => {
             typescript: caps({ hoverProvider: true }),
             eslint: caps({ hoverProvider: true })
         });
-        const { host, clock } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host, clock } = await bothReady(spawner);
         const slow = Promise.withResolvers<unknown>();
         spawner.of('typescript')[0]!.server.handle('textDocument/hover', () => slow.promise);
         spawner.of('eslint')[0]!.server.handle('textDocument/hover', () => ({ contents: { kind: 'markdown', value: 'rule docs' } }));
@@ -872,10 +836,7 @@ describe('several servers on one document', () => {
 
     it('keeps the answer of the server that answers when the other fails, and gives a feature that does not add up to the first', async () => {
         const spawner = fakeSpawner({ typescript: caps({ definitionProvider: true }), eslint: caps({ definitionProvider: true }) });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
+        const { host } = await bothReady(spawner);
         spawner.of('typescript')[0]!.server.handle('textDocument/hover', () => {
             throw new Error('broke');
         });
@@ -919,6 +880,32 @@ describe('language servers of a person', () => {
         await process!.server.connection.notify('textDocument/publishDiagnostics', { uri: uri('src/main.nim'), version: 1, diagnostics: [] });
         await settle();
         expect(kinds(events['client-1'], 'language.diagnostics').at(-1)).toMatchObject({ payload: { server: saved.id } });
+    });
+
+    it('starts nothing for a project that closed while a saved server looked for its documents', async () => {
+        const reading = Promise.withResolvers<void>();
+        const looked = Promise.withResolvers<void>();
+        let hold = false;
+        const { host, spawner } = rig({
+            exists: async () => {
+                if (hold) {
+                    looked.resolve();
+                    await reading.promise;
+                }
+
+                return false;
+            }
+        });
+        await open(host);
+        hold = true;
+        const saving = host.customSave({ ...nim, languages: ['typescript'] });
+        await looked.promise;
+        await host.end('p1');
+        reading.resolve();
+        await saving;
+        await settle();
+
+        expect(spawner.of('nimlsp')).toEqual([]);
     });
 
     it('serves by file pattern, and only the projects it was saved for', async () => {
@@ -1016,15 +1003,8 @@ describe('language servers of a person', () => {
 describe('commands', () => {
     const edit = { changes: { [uri('src/a.ts')]: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } }, newText: 'const' }] } };
 
-    async function commandRig() {
-        const result = await installed();
-        await openReady(result.host);
-        const { server } = result.spawner.processes[0];
-        return { ...result, server };
-    }
-
     it('runs a command on the server and hands the result back', async () => {
-        const { host, server } = await commandRig();
+        const { host, server } = await runningServer();
         server.handle('workspace/executeCommand', (params) => ({ ran: (params as { command: string }).command }));
         expect(await host.command('client-1', { projectId: 'p1', path: 'src/a.ts', command: 'fix.all', arguments: [1] })).toEqual({
             result: { ran: 'fix.all' },
@@ -1034,21 +1014,21 @@ describe('commands', () => {
     });
 
     it('forwards an edit the server asks for during a command to that client only, and answers the server with what the client said', async () => {
-        const { host, server, events } = await commandRig();
+        const { host, server, events } = await runningServer();
         server.handle('workspace/executeCommand', async () => ({ applied: await server.request('workspace/applyEdit', { label: 'Fix', edit }) }));
         const running = host.command('client-1', { projectId: 'p1', path: 'src/a.ts', command: 'fix.all' });
         await settle();
         const [asked] = kinds(events['client-1'], 'language.edit');
         expect(asked).toMatchObject({ payload: { projectId: 'p1', label: 'Fix', edit } });
         expect(kinds(events['client-2'], 'language.edit')).toHaveLength(0);
-        const { editId } = (asked as { payload: { editId: string } }).payload;
+        const { editId } = asked!.payload;
         host.answerEdit('client-2', { projectId: 'p1', editId, applied: true });
         host.answerEdit('client-1', { projectId: 'p1', editId, applied: false, failureReason: 'Not open' });
         expect((await running).result).toEqual({ applied: { applied: false, failureReason: 'Not open' } });
     });
 
     it('refuses an edit while no command runs, and one the client leaves unanswered', async () => {
-        const { host, server, clock, events } = await commandRig();
+        const { host, server, clock, events } = await runningServer();
         expect(await server.request('workspace/applyEdit', { edit })).toMatchObject({ applied: false });
         expect(kinds(events['client-1'], 'language.edit')).toHaveLength(0);
         server.handle('workspace/executeCommand', async () => server.request('workspace/applyEdit', { edit }));
@@ -1059,7 +1039,7 @@ describe('commands', () => {
     });
 
     it('runs the commands of two clients on one server one after the other, so an edit goes to the client whose command asked', async () => {
-        const { host, server, events } = await commandRig();
+        const { host, server, events } = await runningServer();
         server.handle('workspace/executeCommand', async (params) => ({
             applied: await server.request('workspace/applyEdit', { label: (params as { command: string }).command, edit })
         }));
@@ -1071,18 +1051,18 @@ describe('commands', () => {
         expect(asked).toMatchObject({ payload: { label: 'first' } });
         expect(kinds(events['client-2'], 'language.edit')).toHaveLength(0);
 
-        host.answerEdit('client-1', { projectId: 'p1', editId: editIdOf(asked), applied: true });
+        host.answerEdit('client-1', { projectId: 'p1', editId: asked!.payload.editId, applied: true });
         expect((await first).result).toEqual({ applied: { applied: true } });
         await settle();
         const [next] = kinds(events['client-2'], 'language.edit');
         expect(next).toMatchObject({ payload: { label: 'second' } });
-        host.answerEdit('client-2', { projectId: 'p1', editId: editIdOf(next), applied: true });
+        host.answerEdit('client-2', { projectId: 'p1', editId: next!.payload.editId, applied: true });
         expect((await second).result).toEqual({ applied: { applied: true } });
         expect(await server.request('workspace/applyEdit', { edit })).toMatchObject({ applied: false });
     });
 
     it('skips a waiting command of a client that went away before its turn', async () => {
-        const { host, server } = await commandRig();
+        const { host, server } = await runningServer();
         const leave = host.subscribe('client-3', () => undefined);
         const { promise: release, resolve } = Promise.withResolvers<void>();
         server.handle('workspace/executeCommand', async (params) => {
@@ -1100,7 +1080,7 @@ describe('commands', () => {
     });
 
     it('stops waiting for a client that went away', async () => {
-        const { host, server } = await commandRig();
+        const { host, server } = await runningServer();
         const leave = host.subscribe('client-3', () => undefined);
         server.handle('workspace/executeCommand', async () => server.request('workspace/applyEdit', { edit }));
         const running = host.command('client-3', { projectId: 'p1', path: 'src/a.ts', command: 'fix.all' });
@@ -1110,7 +1090,7 @@ describe('commands', () => {
     });
 
     it('answers at once for a client that went away before the server asked', async () => {
-        const { host, server } = await commandRig();
+        const { host, server } = await runningServer();
         const leave = host.subscribe('client-3', () => undefined);
         const asking = Promise.withResolvers<void>();
         server.handle('workspace/executeCommand', async () => {
@@ -1176,9 +1156,7 @@ describe('install and status', () => {
         expect(spawner.processes).toHaveLength(1);
         expect(installs).toEqual(['typescript']);
         expect((await host.status('p1'))[0]).toMatchObject({ state: 'ready', version: '7.0.2', documents: 1 });
-        const machine = kinds(events['client-2'], 'language.status').map(
-            (event) => (event as { payload: { projectId: string | null; status: { state: string } } }).payload
-        );
+        const machine = kinds(events['client-2'], 'language.status').map((event) => event.payload);
         expect(machine.map((payload) => [payload.projectId, payload.status.state])).toEqual([
             [null, 'installing'],
             [null, 'stopped']
@@ -1187,20 +1165,25 @@ describe('install and status', () => {
 
     it('keeps running an install of older versions, offers the pinned one, and starts its servers again on each switch', async () => {
         const { host, spawner } = rig();
-        // What an update of Ruimte leaves: the install of the versions it pinned before, from before installs had a folder each.
+        // What an update of Ruimte leaves: the install of the versions it pinned before.
+        const older = join(root, 'typescript', 'versions', 'older');
         for (const component of KIND_PROFILES.typescript.components) {
-            const entry = join(root, 'typescript', 'node_modules', component.entry);
+            const entry = join(older, 'node_modules', component.entry);
             await mkdir(dirname(entry), { recursive: true });
             await writeFile(entry, '');
         }
         await writeFile(
-            join(root, 'typescript', 'installed.json'),
-            JSON.stringify({ versions: { typescript: '6.0.3', 'typescript-language-server': '6.0.1', 'typescript-6': 'npm:typescript@6.0.3' } })
+            join(older, 'installed.json'),
+            JSON.stringify({
+                versions: { typescript: '6.0.3', 'typescript-language-server': '6.0.1', 'typescript-6': 'npm:typescript@6.0.3' },
+                version: '6.0.3'
+            })
         );
+        await writeFile(join(root, 'typescript', 'current.json'), JSON.stringify({ current: 'older' }));
         await openReady(host);
         const status = async () => (await host.status('p1')).find((entry) => entry.server === 'typescript')!;
         expect(await status()).toMatchObject({ state: 'ready', version: '6.0.3', update: { version: '7.0.2' } });
-        expect(spawner.of('typescript')[0]!.spec.command).toBe(join(root, 'typescript', 'node_modules', KIND_PROFILES.typescript.components[0]!.entry));
+        expect(spawner.of('typescript')[0]!.spec.command).toBe(join(older, 'node_modules', KIND_PROFILES.typescript.components[0]!.entry));
 
         await host.install('typescript');
         await until(host, async () => spawner.of('typescript').length === 2 && (await status()).state === 'ready');
@@ -1212,7 +1195,7 @@ describe('install and status', () => {
 
         expect(await host.rollback('typescript')).toMatchObject({ version: '6.0.3', previous: { version: '7.0.2' }, update: { version: '7.0.2' } });
         await until(host, async () => spawner.of('typescript').length === 3 && (await status()).state === 'ready');
-        expect(spawner.of('typescript')[2]!.spec.command).toBe(join(root, 'typescript', 'node_modules', KIND_PROFILES.typescript.components[0]!.entry));
+        expect(spawner.of('typescript')[2]!.spec.command).toBe(join(older, 'node_modules', KIND_PROFILES.typescript.components[0]!.entry));
     });
 
     it('offers a build of a checkout that changed since the last one, read when the servers are asked for', async () => {
@@ -1273,6 +1256,16 @@ async function registerWatchers(process: FakeProcess, id: string, globs: { globP
 }
 
 describe('files that change on disk', () => {
+    async function watchingPython(options: Pick<RigOptions, 'folders'> = {}) {
+        const result = await installed(['python'], options);
+        await open(result.host, 'main.py', 'import os', 'client-1', 'python');
+        await ready(result.host, 'python');
+        const [python] = result.spawner.of('python');
+        await registerWatchers(python!, 'python-files', [{ globPattern: '**/*.py' }]);
+
+        return { ...result, python: python! };
+    }
+
     it('reaches a server for a file created beside the one that is open', async () => {
         const { host, spawner, watch, disk } = await installed(['python']);
         await open(host, 'main.py', 'import gener\n', 'client-1', 'python');
@@ -1340,11 +1333,7 @@ describe('files that change on disk', () => {
     });
 
     it('tells a server that a file changed or went, in one batch per burst', async () => {
-        const { host, spawner, watch, disk } = await installed(['python']);
-        await open(host, 'main.py', 'import os', 'client-1', 'python');
-        await ready(host, 'python');
-        const [python] = spawner.of('python');
-        await registerWatchers(python, 'python-files', [{ globPattern: '**/*.py' }]);
+        const { python, watch, disk } = await watchingPython();
 
         disk.add(join(WORK, 'src/Kept.py'));
         watch.on(WORK).emit('src/Kept.py', 'change');
@@ -1361,12 +1350,17 @@ describe('files that change on disk', () => {
         ]);
     });
 
-    it('leaves dependency folders alone unless a server named them, and skips a directory that appeared', async () => {
-        const { host, spawner, watch } = await installed(['python']);
-        await open(host, 'main.py', 'import os', 'client-1', 'python');
-        await ready(host, 'python');
-        const [python] = spawner.of('python');
-        await registerWatchers(python, 'python-files', [{ globPattern: '**/*.py' }]);
+    it('says nothing about a directory that appeared', async () => {
+        const { python, watch } = await watchingPython({ folders: [join(WORK, 'package.py')] });
+
+        watch.on(WORK).emit('package.py', 'rename');
+        expect(watch.pending).toBe(1);
+        await watch.settle();
+        expect(python.server.paramsOf('workspace/didChangeWatchedFiles')).toEqual([]);
+    });
+
+    it('leaves dependency folders alone unless a server named them', async () => {
+        const { python, watch } = await watchingPython();
 
         watch.on(WORK).emit('vendor/acme/Thing.py', 'change');
         watch.on(WORK).emit('node_modules/x/Thing.py', 'change');
@@ -1401,11 +1395,7 @@ describe('files that change on disk', () => {
     });
 
     it('stops watching when no server asks any more, and when the project closes', async () => {
-        const { host, spawner, watch } = await installed(['python']);
-        await open(host, 'main.py', 'import os', 'client-1', 'python');
-        await ready(host, 'python');
-        const [python] = spawner.of('python');
-        await registerWatchers(python, 'python-files', [{ globPattern: '**/*.py' }]);
+        const { host, python, watch } = await watchingPython();
         expect(watch.openOn(WORK)).toHaveLength(1);
 
         await python.server.request('client/unregisterCapability', { unregisterations: [{ id: 'python-files', method: 'workspace/didChangeWatchedFiles' }] });
@@ -1437,8 +1427,7 @@ describe('files that change on disk', () => {
 });
 
 describe('the retired kind `php`, Intelephense', () => {
-    it('serves PHP with the server of Ruimte, whatever an older Ruimte stored, and lists no other', async () => {
-        await writeFile(join(root, 'choices.json'), JSON.stringify({ picks: { php: 'php' } }));
+    it('serves PHP with the server of Ruimte and lists no other', async () => {
         const { host } = await installed(['php-native']);
         const statuses = await host.status('p1');
         expect(statuses.map((status) => status.server)).not.toContain('php');
@@ -1460,47 +1449,9 @@ describe('the retired kind `php`, Intelephense', () => {
     });
 });
 
-describe('the choice between two servers of a language', () => {
-    let restore = (): void => undefined;
-
-    beforeEach(() => {
-        restore = makeAlternatives();
-    });
-
-    afterEach(() => {
-        restore();
-    });
-
-    it('moves the open documents to the other server, clears what the first reported and ends it', async () => {
-        const { host, spawner, events } = await installed(['css', 'yaml']);
-        await open(host, 'src/a.css', 'a {}', 'client-1', 'css');
-        await ready(host, 'css');
-        const [first] = spawner.of('css');
-        events['client-1'].length = 0;
-        const status = await host.prefer('yaml');
-        expect(status).toMatchObject({ server: 'yaml', chosen: true });
-        await ready(host, 'yaml');
-        await settle();
-        expect(first!.kills).toEqual(['SIGTERM']);
-        expect((await host.status('p1')).find((entry) => entry.server === 'css')).toMatchObject({ state: 'stopped', chosen: false });
-        expect((await open(host, 'src/a.css', 'a {}', 'client-1', 'css')).servers).toEqual(['yaml']);
-        expect(kinds(events['client-1'], 'language.diagnostics').map((event) => (event as { payload: { server: string } }).payload.server)).toContain('css');
-        const changed = kinds(events['client-1'], 'language.status').map(
-            (event) => (event as { payload: { projectId: string | null; status: { server: string; chosen?: boolean } } }).payload
-        );
-        expect(changed).toEqual(
-            expect.arrayContaining([
-                { projectId: null, status: expect.objectContaining({ server: 'yaml', chosen: true }) },
-                { projectId: null, status: expect.objectContaining({ server: 'css', chosen: false }) }
-            ])
-        );
-        expect(JSON.parse(await readFile(join(root, 'choices.json'), 'utf8'))).toEqual({ picks: { css: 'yaml' } });
-    });
-
-    it('refuses to choose a kind that has no alternative', async () => {
-        const { host } = await installed(['typescript']);
-        await expect(host.prefer('typescript')).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.invalidServer });
-    });
+it('refuses to prefer a kind over another, since no two serve the same language', async () => {
+    const { host } = await installed(['typescript']);
+    await expect(host.prefer('typescript')).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.invalidServer });
 });
 
 describe('the PHP server of Ruimte', () => {
@@ -1548,39 +1499,49 @@ describe('the PHP server of Ruimte', () => {
     });
 });
 
+/* An edit that puts another path in the import a file starts with. */
+function importEdit(path: string, text: string) {
+    return {
+        textDocument: { uri: pathToFileUri(path), version: null },
+        edits: [{ range: { start: { line: 0, character: 8 }, end: { line: 0, character: 11 } }, newText: text }]
+    };
+}
+
+/* The disk of a move, a create or a delete, which only notes what was asked of it and in which order. */
+function recordingFile() {
+    const calls: string[] = [];
+    const written: Array<{ path: string; text: string }> = [];
+    const file = {
+        move: async () => void calls.push('move'),
+        write: async (path: string, text: string) => {
+            calls.push('write');
+            written.push({ path, text });
+        },
+        create: async (path: string, text: string) => {
+            calls.push('create');
+            written.push({ path, text });
+        },
+        rename: async (from: string, to: string, overwrite: boolean) => void calls.push(`rename ${from} ${to}${overwrite ? ' overwrite' : ''}`),
+        delete: async (path: string) => void calls.push(`delete ${path}`)
+    };
+
+    return { calls, written, file };
+}
+
 describe('files that move', () => {
     const filters = [{ scheme: 'file', pattern: { glob: '**/*.ts', matches: 'file' as const } }];
     const capabilities = { typescript: { ...FULL_CAPABILITIES, workspace: { fileOperations: { willRename: { filters }, didRename: { filters } } } } };
     const aToC = { from: join(WORK, 'src/a.ts'), to: join(WORK, 'src/c.ts') };
-    const line = (path: string, text: string) => ({
-        textDocument: { uri: pathToFileUri(path), version: null },
-        edits: [{ range: { start: { line: 0, character: 8 }, end: { line: 0, character: 11 } }, newText: text }]
-    });
 
     async function moveRig(answer?: (params: unknown) => unknown, texts: Record<string, string> = {}, folders: string[] = []) {
         const spawner = fakeSpawner(capabilities, [], answer === undefined ? {} : { typescript: { 'workspace/willRenameFiles': answer } });
         const result = await installed(['typescript'], { spawner, texts: { [join(WORK, 'src/b.ts')]: 'import "./a";\n', ...texts }, folders });
         await openReady(result.host, 'src/a.ts', 'export "./a";\n');
-        const calls: string[] = [];
-        const written: Array<{ path: string; text: string }> = [];
-        const file = {
-            move: async () => void calls.push('move'),
-            write: async (path: string, text: string) => {
-                calls.push('write');
-                written.push({ path, text });
-            },
-            create: async (path: string, text: string) => {
-                calls.push('create');
-                written.push({ path, text });
-            },
-            rename: async (from: string, to: string, overwrite: boolean) => void calls.push(`rename ${from} ${to}${overwrite ? ' overwrite' : ''}`),
-            delete: async (path: string) => void calls.push(`delete ${path}`)
-        };
-        const server = spawner.processes[0].server;
-        return { ...result, server, calls, written, file };
+
+        return { ...result, ...recordingFile(), server: spawner.processes[0].server };
     }
 
-    const importEdits = () => ({ documentChanges: [line(join(WORK, 'src/a.ts'), './c'), line(join(WORK, 'src/b.ts'), './c')] });
+    const importEdits = () => ({ documentChanges: [importEdit(join(WORK, 'src/a.ts'), './c'), importEdit(join(WORK, 'src/b.ts'), './c')] });
 
     it('makes what a server would change before the move, in the open editor and in the file nobody has open, and tells it afterwards', async () => {
         const { host, server, calls, written, file, events } = await moveRig(importEdits);
@@ -1598,6 +1559,17 @@ describe('files that move', () => {
         expect(server.paramsOf('workspace/didRenameFiles')).toEqual([{ files: [{ oldUri: uri('src/a.ts'), newUri: uri('src/c.ts') }] }]);
     });
 
+    it.each([null, 1])('writes a file only an agent reads to disk, when the server names version %p of it', async (version) => {
+        const other = importEdit(join(WORK, 'src/b.ts'), './c');
+        const { host, written, calls, file } = await moveRig(() => ({ documentChanges: [{ ...other, textDocument: { ...other.textDocument, version } }] }));
+        const reading = { path: join(WORK, 'src/b.ts'), languageId: 'typescript', disk: 'import "./a";\n', owner: 'agent:chat-1' };
+
+        await host.forAgent('p1', reading, () => host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file));
+
+        expect(written).toEqual([{ path: join(WORK, 'src/b.ts'), text: 'import "./c";\n' }]);
+        expect(calls).toEqual(['write', 'move']);
+    });
+
     it('makes a file the server creates first, with the text the edit writes into it', async () => {
         const index = uri('src/index.ts');
         const { host, calls, written, file } = await moveRig(() => ({
@@ -1607,7 +1579,7 @@ describe('files that move', () => {
                     textDocument: { uri: index, version: null },
                     edits: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: 'export * from "./c";\n' }]
                 },
-                line(join(WORK, 'src/b.ts'), './c')
+                importEdit(join(WORK, 'src/b.ts'), './c')
             ]
         }));
         expect(await host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).toEqual([join(WORK, 'src/index.ts'), join(WORK, 'src/b.ts')]);
@@ -1624,7 +1596,7 @@ describe('files that move', () => {
         const unsubscribe = host.subscribe('client-2', (event) => {
             events['client-2'].push(event);
             if (event.event === 'language.edit') {
-                host.answerEdit('client-2', { projectId: 'p1', editId: editIdOf(event), applied: true });
+                host.answerEdit('client-2', { projectId: 'p1', editId: event.payload.editId, applied: true });
             }
         });
         try {
@@ -1663,7 +1635,7 @@ describe('files that move', () => {
 
     it('moves anyway, and skips the whole edit, when the server deletes a file that is not there', async () => {
         const { host, calls, written, file, events, server } = await moveRig(() => ({
-            documentChanges: [line(join(WORK, 'src/b.ts'), './c'), { kind: 'delete', uri: uri('src/old.ts') }]
+            documentChanges: [importEdit(join(WORK, 'src/b.ts'), './c'), { kind: 'delete', uri: uri('src/old.ts') }]
         }));
         expect(await host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).toEqual([]);
         expect(calls).toEqual(['move']);
@@ -1678,7 +1650,7 @@ describe('files that move', () => {
             () => ({
                 documentChanges: [
                     { kind: 'rename', oldUri: uri('src/b.ts'), newUri: uri('src/d.ts') },
-                    line(join(WORK, 'src/d.ts'), './c'),
+                    importEdit(join(WORK, 'src/d.ts'), './c'),
                     { kind: 'delete', uri: uri('src/old.ts') },
                     { kind: 'create', uri: uri('src/index.ts') },
                     {
@@ -1697,38 +1669,33 @@ describe('files that move', () => {
         ]);
     });
 
-    const held = uri('src/a.ts');
-    const refusedPlans: Record<string, Array<Record<string, unknown>>> = {
-        'a rename onto a held file': [{ kind: 'rename', oldUri: uri('src/b.ts'), newUri: held, options: { overwrite: true } }]
-    };
-    const folderPlans: Record<string, Array<Record<string, unknown>>> = {
-        'a delete of a folder that holds a file': [{ kind: 'delete', uri: uri('src'), options: { recursive: true } }]
-    };
+    it('refuses a rename onto a held file and changes nothing', async () => {
+        const { host, calls, file, events } = await moveRig(() => ({
+            documentChanges: [
+                { kind: 'create', uri: uri('src/e.ts') },
+                { kind: 'rename', oldUri: uri('src/b.ts'), newUri: uri('src/a.ts'), options: { overwrite: true } }
+            ]
+        }));
 
-    for (const [name, steps] of Object.entries(refusedPlans)) {
-        it(`refuses ${name} and changes nothing`, async () => {
-            const rig = await moveRig(() => ({ documentChanges: [{ kind: 'create', uri: uri('src/e.ts') }, ...steps] }));
-            await expect(rig.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, rig.file)).rejects.toMatchObject({
-                code: LANGUAGE_ERROR_CODES.failed
-            });
-            expect(rig.calls).toEqual([]);
-            expect(kinds(rig.events['client-1'], 'language.edit')).toHaveLength(0);
-        });
-    }
+        await expect(host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.failed });
+        expect(calls).toEqual([]);
+        expect(kinds(events['client-1'], 'language.edit')).toHaveLength(0);
+    });
 
-    for (const [name, steps] of Object.entries(folderPlans)) {
-        it(`refuses ${name} and changes nothing`, async () => {
-            const rig = await moveRig(() => ({ documentChanges: [{ kind: 'create', uri: uri('e.ts') }, ...steps] }), {}, [join(WORK, 'src')]);
-            await expect(rig.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, rig.file)).rejects.toMatchObject({
-                code: LANGUAGE_ERROR_CODES.failed
-            });
-            expect(rig.calls).toEqual([]);
-        });
-    }
+    it('refuses a delete of a folder that holds a file and changes nothing', async () => {
+        const documentChanges = [
+            { kind: 'create', uri: uri('e.ts') },
+            { kind: 'delete', uri: uri('src'), options: { recursive: true } }
+        ];
+        const { host, calls, file } = await moveRig(() => ({ documentChanges }), {}, [join(WORK, 'src')]);
+
+        await expect(host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.failed });
+        expect(calls).toEqual([]);
+    });
 
     it('leaves the disk as it was when the editor refuses the edit of a plan that also moves a closed file', async () => {
         const rig = await moveRig(() => ({
-            documentChanges: [{ kind: 'rename', oldUri: uri('src/b.ts'), newUri: uri('src/d.ts') }, line(join(WORK, 'src/a.ts'), './c')]
+            documentChanges: [{ kind: 'rename', oldUri: uri('src/b.ts'), newUri: uri('src/d.ts') }, importEdit(join(WORK, 'src/a.ts'), './c')]
         }));
         const moving = rig.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, rig.file);
         const outcome = moving.then(
@@ -1739,7 +1706,7 @@ describe('files that move', () => {
         const [asked] = kinds(rig.events['client-1'], 'language.edit');
         rig.host.answerEdit('client-1', {
             projectId: 'p1',
-            editId: editIdOf(asked),
+            editId: asked!.payload.editId,
             applied: false,
             failureReason: 'Version in flight'
         });
@@ -1751,15 +1718,15 @@ describe('files that move', () => {
         const rig = await moveRig(() => ({
             documentChanges: [
                 { kind: 'rename', oldUri: uri('src/b.ts'), newUri: uri('src/d.ts') },
-                line(join(WORK, 'src/d.ts'), './c'),
-                line(join(WORK, 'src/a.ts'), './c')
+                importEdit(join(WORK, 'src/d.ts'), './c'),
+                importEdit(join(WORK, 'src/a.ts'), './c')
             ]
         }));
         const moving = rig.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, rig.file);
         await until(rig.host, () => kinds(rig.events['client-1'], 'language.edit').length > 0);
         expect(rig.calls).toEqual([]);
         const [asked] = kinds(rig.events['client-1'], 'language.edit');
-        rig.host.answerEdit('client-1', { projectId: 'p1', editId: editIdOf(asked), applied: true });
+        rig.host.answerEdit('client-1', { projectId: 'p1', editId: asked!.payload.editId, applied: true });
         expect(await moving).toEqual([join(WORK, 'src/d.ts'), join(WORK, 'src/a.ts')]);
         expect(rig.calls).toEqual([`rename ${join(WORK, 'src/b.ts')} ${join(WORK, 'src/d.ts')}`, 'write', 'move']);
         expect(rig.written).toEqual([{ path: join(WORK, 'src/d.ts'), text: 'import "./c";\n' }]);
@@ -1767,15 +1734,14 @@ describe('files that move', () => {
 
     it('checks the version of a held document against the daemon, and leaves a stale edit out', async () => {
         const stale = (version: number) => ({
-            documentChanges: [{ textDocument: { uri: uri('src/a.ts'), version }, edits: line(join(WORK, 'src/a.ts'), './c').edits }]
+            documentChanges: [{ textDocument: { uri: uri('src/a.ts'), version }, edits: importEdit(join(WORK, 'src/a.ts'), './c').edits }]
         });
         const fresh = await moveRig(() => stale(1));
-        const document = [...fresh.host['projects'].get('p1')!.documents.values()][0]!;
         const moving = fresh.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, fresh.file);
         await until(fresh.host, () => kinds(fresh.events['client-1'], 'language.edit').length > 0);
         const [asked] = kinds(fresh.events['client-1'], 'language.edit');
         const payload = (asked as { payload: { editId: string; edit: { documentChanges: Array<{ textDocument: { version: number } }> } } }).payload;
-        expect(payload.edit.documentChanges[0]!.textDocument.version).toBe(document.version);
+        expect(payload.edit.documentChanges[0]!.textDocument.version).toBe(1);
         fresh.host.answerEdit('client-1', { projectId: 'p1', editId: payload.editId, applied: true });
         expect(await moving).toEqual([join(WORK, 'src/a.ts')]);
 
@@ -1804,53 +1770,35 @@ describe('files that are made or deleted', () => {
     };
     const capabilities = { typescript: { ...FULL_CAPABILITIES, workspace: { fileOperations: operations } } };
     const created = uri('src/new.ts');
-    const barrel = (text: string) => ({
-        documentChanges: [
-            {
-                textDocument: { uri: uri('src/b.ts'), version: null },
-                edits: [{ range: { start: { line: 0, character: 8 }, end: { line: 0, character: 11 } }, newText: text }]
-            }
-        ]
-    });
+    const barrel = (text: string) => ({ documentChanges: [importEdit(join(WORK, 'src/b.ts'), text)] });
 
-    async function rig(handlers: Record<string, (params: unknown) => unknown> = {}) {
+    async function serving(handlers: Record<string, (params: unknown) => unknown> = {}) {
         const spawner = fakeSpawner(capabilities, [], { typescript: handlers });
         const result = await installed(['typescript'], { spawner, texts: { [join(WORK, 'src/b.ts')]: 'import "./a";\n' } });
         await openReady(result.host, 'src/a.ts', 'export "./a";\n');
-        const calls: string[] = [];
-        const written: Array<{ path: string; text: string }> = [];
-        const file = {
-            move: async () => void calls.push('run'),
-            write: async (path: string, text: string) => {
-                calls.push('write');
-                written.push({ path, text });
-            },
-            create: async () => void calls.push('create'),
-            rename: async () => void calls.push('rename'),
-            delete: async () => void calls.push('delete')
-        };
-        return { ...result, server: spawner.processes[0].server, calls, written, file };
+
+        return { ...result, ...recordingFile(), server: spawner.processes[0].server };
     }
 
     it('asks what a new file changes before it is made, applies the edit, and tells the server afterwards', async () => {
-        const { host, server, calls, written, file } = await rig({ 'workspace/willCreateFiles': () => barrel('./new') });
+        const { host, server, calls, written, file } = await serving({ 'workspace/willCreateFiles': () => barrel('./new') });
         expect(await host.createFiles('client-1', 'p1', join(WORK, 'src/new.ts'), false, true, file)).toEqual([join(WORK, 'src/b.ts')]);
-        expect(calls).toEqual(['write', 'run']);
+        expect(calls).toEqual(['write', 'move']);
         expect(written).toEqual([{ path: join(WORK, 'src/b.ts'), text: 'import "./new";\n' }]);
         expect(server.paramsOf('workspace/willCreateFiles')).toEqual([{ files: [{ uri: created }] }]);
         expect(server.paramsOf('workspace/didCreateFiles')).toEqual([{ files: [{ uri: created }] }]);
     });
 
     it('asks what a delete changes while the file is still there, and tells the server afterwards', async () => {
-        const { host, server, calls, file } = await rig({ 'workspace/willDeleteFiles': () => barrel('./gone') });
+        const { host, server, calls, file } = await serving({ 'workspace/willDeleteFiles': () => barrel('./gone') });
         expect(await host.deleteFiles('client-1', 'p1', join(WORK, 'src/b.ts'), true, file)).toEqual([join(WORK, 'src/b.ts')]);
-        expect(calls).toEqual(['write', 'run']);
+        expect(calls).toEqual(['write', 'move']);
         expect(server.paramsOf('workspace/willDeleteFiles')).toEqual([{ files: [{ uri: uri('src/b.ts') }] }]);
         expect(server.paramsOf('workspace/didDeleteFiles')).toEqual([{ files: [{ uri: uri('src/b.ts') }] }]);
     });
 
     it('matches a folder as a folder', async () => {
-        const { host, server, file } = await rig();
+        const { host, server, file } = await serving();
         const folder = join(root, 'src/gen');
         const folderUri = pathToFileUri(folder);
         await host.createFiles('client-1', 'p1', folder, true, true, { ...file, move: () => mkdir(folder, { recursive: true }).then(() => undefined) });
@@ -1861,16 +1809,16 @@ describe('files that are made or deleted', () => {
     });
 
     it('goes on, without the edit, when a server fails or its edit does not fit', async () => {
-        const failing = await rig({
+        const failing = await serving({
             'workspace/willCreateFiles': () => {
                 throw new Error('boom');
             }
         });
         expect(await failing.host.createFiles('client-1', 'p1', join(WORK, 'src/new.ts'), false, true, failing.file)).toEqual([]);
-        expect(failing.calls).toEqual(['run']);
-        const unfit = await rig({ 'workspace/willDeleteFiles': () => ({ documentChanges: [{ kind: 'delete', uri: uri('src/old.ts') }] }) });
+        expect(failing.calls).toEqual(['move']);
+        const unfit = await serving({ 'workspace/willDeleteFiles': () => ({ documentChanges: [{ kind: 'delete', uri: uri('src/old.ts') }] }) });
         expect(await unfit.host.deleteFiles('client-1', 'p1', join(WORK, 'src/b.ts'), true, unfit.file)).toEqual([]);
-        expect(unfit.calls).toEqual(['run']);
+        expect(unfit.calls).toEqual(['move']);
         expect((await unfit.host.log('p1', 'typescript')).map((entry) => entry.text).join('\n')).toContain('left out the edit of a delete');
     });
 });
@@ -1886,7 +1834,6 @@ describe('an agent asking about a file', () => {
             { path: join(WORK, 'src/a.ts'), languageId: 'typescript', disk: 'let a = 1;\n', owner: 'agent:chat-1' },
             async (document) => {
                 expect(document).toMatchObject({
-                    storedPath: 'src/a.ts',
                     text: 'let a = 1;\n',
                     unsaved: false,
                     servers: [{ kind: 'typescript', state: 'ready' }]
@@ -1914,6 +1861,29 @@ describe('an agent asking about a file', () => {
         const [process] = spawner.of('typescript');
         expect(process!.server.paramsOf('textDocument/didClose')).toEqual([]);
         expect([...process!.server.documents.values()].map((document) => document.text)).toEqual(['let edited = 2;\n']);
+    });
+
+    it('keeps the file open until the last of two calls of one agent ended', async () => {
+        const { host, spawner } = await installed(['typescript']);
+        const file = { path: join(WORK, 'src/a.ts'), languageId: 'typescript', disk: 'let a = 1;\n', owner: 'agent:chat-1' };
+        const slow = Promise.withResolvers<void>();
+        const first = host.forAgent('p1', file, async (document) => {
+            await slow.promise;
+
+            return document.request('textDocument/hover', { position: { line: 0, character: 4 } });
+        });
+        await ready(host);
+        const [process] = spawner.of('typescript');
+        process!.server.handle('textDocument/hover', () => hover);
+        await host.forAgent('p1', file, async () => undefined);
+
+        expect(process!.server.paramsOf('textDocument/didClose')).toEqual([]);
+
+        slow.resolve();
+
+        expect((await first).result).toEqual(hover);
+        await settle();
+        expect(process!.server.paramsOf('textDocument/didClose')).toHaveLength(1);
     });
 
     it('waits for the first report of a server that pushes what it finds', async () => {
@@ -1950,13 +1920,13 @@ describe('an agent asking about a file', () => {
 
 describe('the SQL of a project', () => {
     it('tells a running PHP server new settings when the SQL of the project changes, and starts the next one with them', async () => {
-        let settings: ProjectSqlSettings = { sql: {}, php: { dialect: 'mysql' }, unbound: [] };
+        let settings: ProjectSqlSettings = { sql: { dialect: 'mysql' }, unbound: [] };
         const { host, spawner } = await installed(['php-native'], { sqlSettings: async () => settings });
         await open(host, 'src/a.php', '<?php', 'client-1', 'php');
         await ready(host, 'php-native');
         const [process] = spawner.of('php-native');
         expect(process!.server.paramsOf('initialize')[0]).toMatchObject({ initializationOptions: { sql: { dialect: 'mysql' } } });
-        settings = { sql: {}, php: { dialect: 'mariadb', schema: '/snap.json' }, unbound: [] };
+        settings = { sql: { dialect: 'mariadb', schema: '/snap.json' }, unbound: [] };
         await host.sqlChanged('p1');
         await settle();
         expect(process!.server.paramsOf('workspace/didChangeConfiguration').at(-1)).toEqual({
@@ -1972,15 +1942,11 @@ describe('the SQL of a project', () => {
     });
 
     it('hands a snapshot written outside the project to the servers that watch it', async () => {
-        const { host, spawner } = await installed(['php-native'], { sqlSettings: async () => ({ sql: {}, php: {}, unbound: [] }) });
+        const { host, spawner } = await installed(['php-native'], { sqlSettings: async () => ({ sql: {}, unbound: [] }) });
         await open(host, 'src/a.php', '<?php', 'client-1', 'php');
         await ready(host, 'php-native');
         const [process] = spawner.of('php-native');
-        await process!.server.request('client/registerCapability', {
-            registrations: [
-                { id: 'php-sql-snapshots', method: 'workspace/didChangeWatchedFiles', registerOptions: { watchers: [{ globPattern: '/snapshots/shop.json' }] } }
-            ]
-        });
+        await registerWatchers(process!, 'php-sql-snapshots', [{ globPattern: '/snapshots/shop.json' }]);
         await host.outsideFilesChanged([
             { path: '/snapshots/shop.json', type: 2 },
             { path: '/snapshots/other.json', type: 2 }
@@ -1991,22 +1957,12 @@ describe('the SQL of a project', () => {
 });
 
 describe('what a server says to a person', () => {
-    async function talking() {
-        const result = await installed();
-        await openReady(result.host);
-        const { server } = result.spawner.processes[0]!;
-
-        return { ...result, server };
-    }
-
     function messages(events: SessionEvent[]) {
-        return kinds(events, 'language.message').map(
-            (event) => (event as { payload: { messageId: string; type: number; message: string; actions?: string[] } }).payload
-        );
+        return kinds(events, 'language.message').map((event) => event.payload);
     }
 
     it('toasts an error and a warning to the holders, and keeps an info and a log in the log', async () => {
-        const { host, server, events } = await talking();
+        const { host, server, events } = await runningServer();
 
         await server.notify('window/showMessage', { type: 1, message: 'broken' });
         await server.notify('window/showMessage', { type: 2, message: 'careful' });
@@ -2028,7 +1984,7 @@ describe('what a server says to a person', () => {
     });
 
     it('waits for the first answer to a message request, ignores the second and tells the holders it closed', async () => {
-        const { host, server, events } = await talking();
+        const { host, server, events } = await runningServer();
         const asked = server.request('window/showMessageRequest', { type: 3, message: 'Update?', actions: [{ title: 'Yes', id: 1 }, { title: 'No' }] });
         await settle();
         const [message] = messages(events['client-1']);
@@ -2043,7 +1999,7 @@ describe('what a server says to a person', () => {
     });
 
     it('answers null to a dismissed request, to an action it does not list, and at once when nobody holds the project', async () => {
-        const { host, server, events, holders } = await talking();
+        const { host, server, events, holders } = await runningServer();
         const dismissed = server.request('window/showMessageRequest', { type: 2, message: 'Sure?', actions: [{ title: 'Yes' }] });
         await settle();
         host.answerMessage({ projectId: 'p1', messageId: messages(events['client-1'])[0]!.messageId, action: null });
@@ -2063,7 +2019,7 @@ describe('what a server says to a person', () => {
     });
 
     it('settles a request when its server goes down, so the prompt closes', async () => {
-        const { server, spawner, events } = await talking();
+        const { server, spawner, events } = await runningServer();
         // The connection dies with the process, so the server's own side of the request fails.
         const asked = server.request('window/showMessageRequest', { type: 2, message: 'Sure?', actions: [{ title: 'Yes' }] }).catch(() => undefined);
         await settle();
@@ -2078,7 +2034,7 @@ describe('what a server says to a person', () => {
     });
 
     it('settles a request with null when the last holder of the project leaves', async () => {
-        const { host, server, holders } = await talking();
+        const { host, server, holders } = await runningServer();
         holders.clear();
         holders.add('client-3');
         const leave = host.subscribe('client-3', () => undefined);
@@ -2092,7 +2048,7 @@ describe('what a server says to a person', () => {
 
     describe('showing a document', () => {
         async function showing(uriToShow: string, clientId = 'client-1', external?: boolean) {
-            const result = await talking();
+            const result = await runningServer();
             result.server.handle('workspace/executeCommand', () =>
                 result.server.request('window/showDocument', { uri: uriToShow, selection: range, ...(external === undefined ? {} : { external }) })
             );
@@ -2105,7 +2061,7 @@ describe('what a server says to a person', () => {
         const shownTo = (events: SessionEvent[]) => kinds(events, 'language.show').map((event) => event.payload);
 
         it('refuses without a running command, and says so in the log', async () => {
-            const { host, server, events } = await talking();
+            const { host, server, events } = await runningServer();
 
             expect(await server.request<{ success: boolean }>('window/showDocument', { uri: uri('src/b.ts') })).toEqual({ success: false });
             expect(shownTo(events['client-1'])).toEqual([]);
@@ -2149,7 +2105,7 @@ describe('what a server says to a person', () => {
 
     describe('trace', () => {
         it('switches the trace of a running server and says so in its status', async () => {
-            const { host, spawner } = await talking();
+            const { host, spawner } = await runningServer();
 
             expect((await host.trace('p1', 'typescript', 'messages')).trace).toBe('messages');
             expect(spawner.processes[0]!.server.paramsOf('$/setTrace')).toEqual([{ value: 'messages' }]);
@@ -2157,7 +2113,7 @@ describe('what a server says to a person', () => {
         });
 
         it('refuses a server that does not run in the project', async () => {
-            const { host } = await talking();
+            const { host } = await runningServer();
 
             await expect(host.trace('p1', 'css', 'verbose')).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.unavailable });
         });
@@ -2176,10 +2132,7 @@ describe('the problems of the whole project', () => {
         return { ...result, fake: spawner.processes[0]!.server };
     }
 
-    const reportsOf = (events: SessionEvent[]) =>
-        kinds(events, 'language.diagnostics').map(
-            (event) => (event as { payload: { projectId: string; path: string; server: string; diagnostics: unknown[]; version?: number } }).payload
-        );
+    const reportsOf = (events: SessionEvent[]) => kinds(events, 'language.diagnostics').map((event) => event.payload);
 
     it('sends a full report to the holders under the stored path and without a version, and counts the files', async () => {
         const { host, fake, events } = await pull();
@@ -2192,12 +2145,25 @@ describe('the problems of the whole project', () => {
 
         const answer = await host.workspaceProblems('client-2', 'p1');
 
-        expect(answer).toMatchObject({ servers: ['typescript'], files: 2 });
-        expect(answer.reports.map((report) => [report.path, report.server])).toEqual([['src/b.ts', 'typescript']]);
+        expect(answer).toEqual({ servers: ['typescript'], files: 2 });
+        expect(host.cachedWorkspaceProblems('p1').reports.map((report) => [report.path, report.server])).toEqual([['src/b.ts', 'typescript']]);
         expect(reportsOf(events['client-1']).filter((report) => report.path === 'src/b.ts')).toEqual([
             { projectId: 'p1', path: 'src/b.ts', server: 'typescript', diagnostics: [problem('bad')] }
         ]);
         expect(reportsOf(events['client-2'])).toEqual([]);
+    });
+
+    it('takes the problems of a file nobody has open away when the server restarts', async () => {
+        const { host, fake, events } = await pull();
+        fake.handle('workspace/diagnostic', () => ({ items: [{ kind: 'full', uri: uri('src/b.ts'), version: null, items: [problem('bad')] }] }));
+        await host.workspaceProblems('client-1', 'p1');
+        await host.restart('p1', 'typescript');
+
+        expect(
+            reportsOf(events['client-1'])
+                .filter((report) => report.path === 'src/b.ts')
+                .map((report) => report.diagnostics)
+        ).toEqual([[problem('bad')], []]);
     });
 
     it('reads the cached reports without asking the server, and says whether a pull ran', async () => {
@@ -2207,7 +2173,7 @@ describe('the problems of the whole project', () => {
         expect(host.cachedWorkspaceProblems('p1')).toMatchObject({ servers: ['typescript'], pulled: false, reports: [] });
         expect(fake.paramsOf('workspace/diagnostic')).toEqual([]);
 
-        await host.workspaceProblems(null, 'p1');
+        await host.workspaceProblems('client-1', 'p1');
         const cached = host.cachedWorkspaceProblems('p1');
 
         expect(cached.pulled).toBe(true);
@@ -2227,8 +2193,8 @@ describe('the problems of the whole project', () => {
             return { items: [] };
         });
 
-        await host.workspaceProblems(null, 'p1');
-        await host.workspaceProblems(null, 'p1');
+        await host.workspaceProblems('client-1', 'p1');
+        await host.workspaceProblems('client-1', 'p1');
 
         expect(reportsOf(events['client-1']).filter((report) => report.path === 'src/b.ts')).toHaveLength(2);
         expect((fake.paramsOf('workspace/diagnostic')[1] as { previousResultIds: unknown }).previousResultIds).toEqual([{ uri: uri('src/b.ts'), value: 'r1' }]);
@@ -2238,7 +2204,7 @@ describe('the problems of the whole project', () => {
         const { host, fake, events } = await pull();
         let items: unknown[] = [{ kind: 'full', uri: uri('src/b.ts'), version: null, resultId: 'r1', items: [problem('bad')] }];
         fake.handle('workspace/diagnostic', () => ({ items }));
-        await host.workspaceProblems(null, 'p1');
+        await host.workspaceProblems('client-1', 'p1');
         items = [{ kind: 'unchanged', uri: uri('src/b.ts'), version: null, resultId: 'r1' }];
         const before = reportsOf(events['client-1']).length;
 
@@ -2246,7 +2212,7 @@ describe('the problems of the whole project', () => {
 
         expect(reportsOf(events['client-1'])).toHaveLength(before);
         expect(reportsOf(events['client-2'])).toEqual([{ projectId: 'p1', path: 'src/b.ts', server: 'typescript', diagnostics: [problem('bad')] }]);
-        expect(answer).toMatchObject({ files: 0, reports: [{ path: 'src/b.ts' }] });
+        expect(answer).toEqual({ servers: ['typescript'], files: 0 });
     });
 
     it('skips a file the server has open as a document', async () => {
@@ -2256,9 +2222,10 @@ describe('the problems of the whole project', () => {
         }));
         const before = reportsOf(events['client-1']).length;
 
-        const answer = await host.workspaceProblems(null, 'p1');
+        const answer = await host.workspaceProblems('client-1', 'p1');
 
-        expect(answer).toMatchObject({ files: 0, reports: [] });
+        expect(answer).toEqual({ servers: ['typescript'], files: 0 });
+        expect(host.cachedWorkspaceProblems('p1').reports).toEqual([]);
         expect(reportsOf(events['client-1'])).toHaveLength(before);
     });
 
@@ -2285,7 +2252,7 @@ describe('the problems of the whole project', () => {
         const { host } = await installed();
         await openReady(host);
 
-        expect(await host.workspaceProblems(null, 'p1')).toEqual({ servers: [], files: 0, reports: [] });
+        expect(await host.workspaceProblems('client-1', 'p1')).toEqual({ servers: [], files: 0 });
     });
 
     it('takes back what the pull reported when the server crashes', async () => {
@@ -2293,7 +2260,7 @@ describe('the problems of the whole project', () => {
         fake.handle('workspace/diagnostic', () => ({
             items: [{ kind: 'full', uri: uri('src/b.ts'), version: null, resultId: 'r1', items: [problem('bad')] }]
         }));
-        await host.workspaceProblems(null, 'p1');
+        await host.workspaceProblems('client-1', 'p1');
 
         await spawner.processes[0]!.crash();
         await settle();
@@ -2321,8 +2288,9 @@ describe('a server from a pinned release of someone else', () => {
             }
         }
     };
-    const markdown = () =>
+    const markdown = (options: Pick<RigOptions, 'untrusted'> = {}) =>
         installed(['markdown'], {
+            ...options,
             native: new NativePolicy({ checkouts: {}, releases: { markdown: release } }),
             download: async (_url, destination) => {
                 await writeFile(destination, file);
@@ -2383,13 +2351,7 @@ describe('a server from a pinned release of someone else', () => {
     });
 
     it('keeps the server for work from another machine too, since it runs nothing of the project', async () => {
-        const { host } = await installed(['markdown'], {
-            untrusted: [WORK],
-            native: new NativePolicy({ checkouts: {}, releases: { markdown: release } }),
-            download: async (_url, destination) => {
-                await writeFile(destination, file);
-            }
-        });
+        const { host } = await markdown({ untrusted: [WORK] });
 
         expect((await open(host, 'docs/guide.md', '# Guide\n', 'client-1', 'markdown')).servers).toEqual(['markdown']);
     });
@@ -2399,10 +2361,7 @@ describe('Go', () => {
     const openGo = (host: LanguageHost, path: string, languageId = 'go') => open(host, path, 'package main\n', 'client-1', languageId);
 
     it('serves Go files and module files in any project, with go.mod opened as the language gopls expects', async () => {
-        const program = join(root, 'go', 'bin', 'gopls');
-        await mkdir(dirname(program), { recursive: true });
-        await writeFile(program, '');
-        const { host, spawner } = await installed(['go'], { programs: [program] });
+        const { host, spawner } = await installed(['go'], { programs: [await fakeProgram('go', 'bin', 'gopls')] });
 
         expect((await openGo(host, 'cmd/main.go')).servers).toEqual(['go']);
         await ready(host, 'go');
@@ -2415,8 +2374,17 @@ describe('Go', () => {
     });
 });
 
+interface BuildingKind {
+    kind: CatalogKind;
+    languageId: string;
+    path: string;
+    program: string;
+    manifest: string | null;
+    works: boolean;
+}
+
 /* Every kind that builds the code it reads, with a file it serves and what a project has to hold for it. */
-const BUILDING_KINDS: Array<{ kind: CatalogKind; languageId: string; path: string; program: string; manifest: string | null; works: boolean }> = [
+const BUILDING_KINDS: BuildingKind[] = [
     { kind: 'rust', languageId: 'rust', path: 'src/main.rs', program: 'rust-analyzer', manifest: 'Cargo.toml', works: true },
     { kind: 'swift', languageId: 'swift', path: 'Sources/App/main.swift', program: 'sourcekit-lsp', manifest: null, works: false },
     { kind: 'zig', languageId: 'zig', path: 'src/main.zig', program: 'zls', manifest: null, works: false }
@@ -2437,59 +2405,52 @@ describe('every kind that builds the code it reads', () => {
         }
     });
 
-    describe.each(BUILDING_KINDS)('$kind', ({ kind, languageId, path, program, manifest, works }) => {
-        async function rigged(options: { folder?: string; agentWorktrees: { main: string; paths: string[] }; worktreeBuild?: WorktreeBuildChoices }) {
-            const executable = join(root, 'bin', program);
-            await mkdir(dirname(executable), { recursive: true });
-            await writeFile(executable, '');
-            const folder = options.folder ?? WORK;
+    /* A rig allowed to build, whose first start waits on `gate` once it reads its configuration, which `reading` tells. */
+    async function pausedStart({ kind, program, manifest }: BuildingKind) {
+        const reading = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<boolean>();
+        const worktreeBuild = new WorktreeBuildChoices({ path: join(root, 'worktree-build.json') });
+        await worktreeBuild.set(MAIN, true);
 
-            return installed([kind], { files: manifest === null ? [] : [join(folder, manifest)], programs: [executable], ...options });
-        }
-
-        const openIn = (host: LanguageHost, file: string) => open(host, file, '', 'client-1', languageId);
-
-        it(
-            works
-                ? 'starts for a project that is such a worktree, with building off'
-                : 'does not start at all for a project that is such a worktree, since loading its project already builds',
-            async () => {
-                const { host, spawner } = await rigged({ agentWorktrees: { main: MAIN, paths: [WORK] } });
-
-                expect((await openIn(host, path)).servers).toEqual(works ? [kind] : []);
-                if (works) {
-                    await ready(host, kind);
+        const result = await installed([kind], {
+            programs: [await fakeProgram('bin', program)],
+            agentWorktrees: { main: MAIN, paths: [WORK] },
+            worktreeBuild,
+            exists: async (candidate) => {
+                if (manifest !== null && candidate === join(WORK, manifest)) {
+                    return true;
                 }
-                await settle();
-                expect(spawner.of(kind).length > 0).toBe(works);
+
+                if (candidate !== join(WORK, 'node_modules', 'typescript', 'lib', 'tsserver.js')) {
+                    return false;
+                }
+
+                reading.resolve();
+
+                return gate.promise;
             }
-        );
-    });
+        });
 
-    // Council round 18: turning building off while the first start read its configuration left the kind running without documents.
-    describe.each(BUILDING_KINDS.filter((entry) => !entry.works))('$kind', ({ kind, languageId, path, program }) => {
-        it('does not start when a person turns building off while its first start reads its configuration', async () => {
-            const reading = Promise.withResolvers<void>();
-            const gate = Promise.withResolvers<boolean>();
-            const executable = join(root, 'bin', program);
-            await mkdir(dirname(executable), { recursive: true });
-            await writeFile(executable, '');
-            const choices = new WorktreeBuildChoices({ path: join(root, 'worktree-build.json') });
-            await choices.set(MAIN, true);
+        return { ...result, reading, gate };
+    }
+
+    describe.each(BUILDING_KINDS.filter((entry) => !entry.works))('$kind', (entry) => {
+        const { kind, languageId, path, program } = entry;
+
+        it('does not start at all for a project that is such a worktree, since loading its project already builds', async () => {
             const { host, spawner } = await installed([kind], {
-                programs: [executable],
-                agentWorktrees: { main: MAIN, paths: [WORK] },
-                worktreeBuild: choices,
-                exists: async (candidate) => {
-                    if (candidate !== join(WORK, 'node_modules', 'typescript', 'lib', 'tsserver.js')) {
-                        return false;
-                    }
-
-                    reading.resolve();
-
-                    return gate.promise;
-                }
+                programs: [await fakeProgram('bin', program)],
+                agentWorktrees: { main: MAIN, paths: [WORK] }
             });
+
+            expect((await open(host, path, '', 'client-1', languageId)).servers).toEqual([]);
+            await settle();
+            expect(spawner.of(kind)).toHaveLength(0);
+        });
+
+        // A start that went on would leave the kind running without documents.
+        it('does not start when a person turns building off while its first start reads its configuration', async () => {
+            const { host, spawner, reading, gate } = await pausedStart(entry);
 
             expect((await open(host, path, '', 'client-1', languageId)).servers).toEqual([kind]);
 
@@ -2503,34 +2464,12 @@ describe('every kind that builds the code it reads', () => {
         });
     });
 
-    // Council round 19: turning building off and on again while the first start read its configuration left the document without a server.
-    describe.each(BUILDING_KINDS)('$kind', ({ kind, languageId, path, program, manifest }) => {
+    // The start the switch ended must begin again, or the document is left without a server.
+    describe.each(BUILDING_KINDS)('$kind', (entry) => {
+        const { kind, languageId, path } = entry;
+
         it('starts once when a person turns building off and on again while its first start reads its configuration', async () => {
-            const reading = Promise.withResolvers<void>();
-            const gate = Promise.withResolvers<boolean>();
-            const executable = join(root, 'bin', program);
-            await mkdir(dirname(executable), { recursive: true });
-            await writeFile(executable, '');
-            const choices = new WorktreeBuildChoices({ path: join(root, 'worktree-build.json') });
-            await choices.set(MAIN, true);
-            const { host, spawner } = await installed([kind], {
-                programs: [executable],
-                agentWorktrees: { main: MAIN, paths: [WORK] },
-                worktreeBuild: choices,
-                exists: async (candidate) => {
-                    if (manifest !== null && candidate === join(WORK, manifest)) {
-                        return true;
-                    }
-
-                    if (candidate !== join(WORK, 'node_modules', 'typescript', 'lib', 'tsserver.js')) {
-                        return false;
-                    }
-
-                    reading.resolve();
-
-                    return gate.promise;
-                }
-            });
+            const { host, spawner, reading, gate } = await pausedStart(entry);
 
             expect((await open(host, path, '', 'client-1', languageId)).servers).toEqual([kind]);
 
@@ -2538,7 +2477,7 @@ describe('every kind that builds the code it reads', () => {
             await host.setWorktreeBuild('p1', false);
             await host.setWorktreeBuild('p1', true);
             gate.resolve(false);
-            await until(host, async () => (await host.status('p1')).find((status) => status.server === kind)?.state === 'ready');
+            await ready(host, kind);
 
             expect(spawner.of(kind)).toHaveLength(1);
         });
@@ -2549,18 +2488,10 @@ describe('build code in the worktree of an agent', () => {
     const MAIN = resolve('/main');
     const WORKTREE = join(WORK, '.worktrees', 'agent');
 
-    async function withRust(options: {
-        agentWorktrees?: { main: string; paths: string[] };
-        folder?: string;
-        worktreeBuild?: WorktreeBuildChoices;
-        untrusted?: string[];
-    }) {
-        const program = join(root, 'bin', 'rust-analyzer');
-        await mkdir(dirname(program), { recursive: true });
-        await writeFile(program, '');
-        const folder = options.folder ?? WORK;
+    async function withRust(options: Pick<RigOptions, 'agentWorktrees' | 'folder' | 'worktreeBuild' | 'untrusted'>) {
+        const program = await fakeProgram('bin', 'rust-analyzer');
 
-        return installed(['rust'], { files: [join(folder, 'Cargo.toml')], programs: [program], ...options });
+        return installed(['rust'], { files: [join(options.folder ?? WORK, 'Cargo.toml')], programs: [program], ...options });
     }
 
     const openRust = (host: LanguageHost, path: string) => open(host, path, 'fn main() {}', 'client-1', 'rust');
@@ -2649,7 +2580,7 @@ describe('build code in the worktree of an agent', () => {
     it('starts the server of a project that is such a worktree with building off, and with the profile alone after the switch', async () => {
         const { host, spawner } = await withRust({ agentWorktrees: { main: MAIN, paths: [WORK] } });
 
-        await openRust(host, 'src/main.rs');
+        expect((await openRust(host, 'src/main.rs')).servers).toEqual(['rust']);
         await ready(host, 'rust');
 
         expect(spawner.of('rust')[0]!.server.paramsOf('initialize')[0]).toMatchObject({
@@ -2667,18 +2598,16 @@ describe('build code in the worktree of an agent', () => {
         expect(JSON.stringify(spawner.of('rust')[1]!.server.paramsOf('initialize')[0])).not.toContain('procMacro');
     });
 
-    // Council round 16: a status read while the choice was saved moved the hold first, so the switch skipped the restart.
+    // A status read during the save moves the hold first, so the switch must not judge by it.
     it('starts the server again once when a status read comes while the switch is still saving', async () => {
-        let saving!: () => void;
-        let release!: () => void;
-        const called = new Promise<void>((resolve) => (saving = resolve));
-        const gate = new Promise<void>((resolve) => (release = resolve));
+        const called = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
 
         class PausedChoices extends WorktreeBuildChoices {
             override async set(main: string, on: boolean): Promise<void> {
                 const saved = super.set(main, on);
-                saving();
-                await gate;
+                called.resolve();
+                await gate.promise;
                 await saved;
             }
         }
@@ -2693,9 +2622,9 @@ describe('build code in the worktree of an agent', () => {
 
         const switching = host.setWorktreeBuild('p1', true);
 
-        await called;
+        await called.promise;
         await host.status('p1');
-        release();
+        gate.resolve();
         await switching;
         await settle();
         await ready(host, 'rust');

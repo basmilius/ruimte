@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { ChatError as AgentChatError, type ForkKept } from '@adecore/agents/chat';
+import { ChatError as AgentChatError, runningInBackground, type ForkKept } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { narrowerMode, AccountError, storedAccount, codexServiceTier, codexThreadOptions, type ChatProvider } from '@adecore/agents/providers';
 import {
@@ -29,6 +29,7 @@ import {
     type ProjectContent,
     type ProjectEdge,
     type ProjectNode,
+    type UncopiedFile,
     type Worktree
 } from '@ruimte/contracts';
 import { withDesignChat } from '../agent-calls/design-chats.ts';
@@ -39,6 +40,7 @@ import { MAX_CANVAS_NODES } from '../canvas/nodes.ts';
 import { containersOf, groupMembers, placeFree, placeInGroup } from '../canvas/placement.ts';
 import { errorText } from '../error-text.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
+import { uncopiedSentence } from '../git/ignored-copies.ts';
 import { git } from '../git/run.ts';
 import type { WorktreeWant } from '../git/worktree-host.ts';
 import { freeBranch, type Worktrees } from '../git/worktrees.ts';
@@ -110,21 +112,25 @@ export interface ChatForkDeps {
         want: WorktreeWant;
         projectId: string;
         nodeId: string;
-    }): Promise<{ worktree: Worktree; cwd: string; undo(): Promise<void> }>;
+        /* The chat that is forked. */
+        from: string;
+    }): Promise<{ worktree: Worktree; cwd: string; uncopied?: UncopiedFile[]; undo(): Promise<void> }>;
     treeExists(cwd: string, tree: string): Promise<boolean>;
     takeTree(cwd: string): Promise<string | null>;
     restoreTree(cwd: string, tree: string): Promise<void>;
     writeRecord(chatId: string, info: ChatInfo, items: ChatItem[], preambles: string[], options: { historyOwed: boolean }): Promise<void>;
     deleteRecord(chatId: string): Promise<void>;
+    /* Whether a plan of the chat has open steps, which a CLI that reads the conversation as text has to be told of. */
+    keepsOpenPlan(chatId: string): Promise<boolean>;
     /* Gives the fork what the original keeps beside its record (plans, bookmarks, visuals, the images its agent attached); `deleteRecord` takes it back. */
     copySidecars(fromChatId: string, toChatId: string, kept: ForkKept): Promise<void>;
     newSessionId(): string;
     now(): number;
-    /* The accounts a fork may go on under; without them only a CLI's default account. */
-    accounts?: {
+    /* The accounts a fork may go on under. */
+    accounts: {
         require(kind: AgentKind, account: string | undefined): void;
         /* Where a start the chat makes goes, given the account it names: its project's choice, else the order of the accounts. Throws for one its project turned off. */
-        opening?(chatId: string, kind: AgentKind, named: string | undefined): string | undefined;
+        opening(chatId: string, kind: AgentKind, named: string | undefined): string | undefined;
         canContinue(kind: AgentKind, from: string | undefined, to: string | undefined): boolean;
         label(kind: AgentKind, account: string | undefined): string;
     };
@@ -148,6 +154,20 @@ export function itemsThrough(items: readonly ChatItem[], turnId: string): ChatIt
 }
 
 /*
+ * The items with every subagent and workflow that still runs settled. They report to the original's CLI, and
+ * a fork that loads a running row takes it for work a restart of the machine ended.
+ */
+function withoutRunningWork(items: ChatItem[], now: number): ChatItem[] {
+    const settled = new Map<string, ChatItem>(
+        runningInBackground(items).map((work) => [
+            work.id,
+            work.kind === 'subagent' ? { ...work, status: 'failed', finishedAt: now } : { ...work, state: 'error' }
+        ])
+    );
+    return items.map((item) => settled.get(item.id) ?? item);
+}
+
+/*
  * Whether a visual belongs to what a fork copied: one a copied turn published, or one published
  * between turns no later than the end of the turn the fork was cut at.
  */
@@ -167,7 +187,7 @@ interface Cut {
 }
 
 /* Where the fork's files come from (the original's folder, or a worktree of its own that starts after the turn or from HEAD). */
-type ForkFiles = { kind: 'shared'; repository: boolean } | { kind: 'worktree'; path: string; branch: string; afterTurn: boolean };
+type ForkFiles = { kind: 'shared'; repository: boolean } | { kind: 'worktree'; path: string; branch: string; afterTurn: boolean; uncopied?: UncopiedFile[] };
 
 function cutPlace(cut: Cut): string {
     return cut.last ? `its last turn (turn ${cut.number})` : `turn ${cut.number} of ${cut.total}`;
@@ -176,9 +196,9 @@ function cutPlace(cut: Cut): string {
 /* Where the files of a fork stand, as the person reads it under the copied history. */
 function filesLine(cut: Cut, files: ForkFiles): string {
     if (files.kind === 'worktree') {
-        return files.afterTurn
-            ? `The files start from the state after that turn, in worktree ${files.branch}.`
-            : `The files start from HEAD, in worktree ${files.branch}.`;
+        const start = files.afterTurn ? 'the state after that turn' : 'HEAD';
+
+        return `The files start from ${start}, in worktree ${files.branch}.${uncopiedSentence(files.uncopied)}`;
     }
     return cut.last ? 'Both work in the same folder from here.' : 'The files stay as they are now, which may be newer than that turn.';
 }
@@ -186,9 +206,11 @@ function filesLine(cut: Cut, files: ForkFiles): string {
 /* Where the agent of a fork works, as it hears it in front of its first prompt. */
 function folderLine(cut: Cut, files: ForkFiles): string {
     if (files.kind === 'worktree') {
-        return files.afterTurn
+        const place = files.afterTurn
             ? `You work in a git worktree at ${files.path} on branch ${files.branch}, with the files as they were after that turn.`
             : `You work in a git worktree at ${files.path} on branch ${files.branch}, from the current HEAD, so work the original left uncommitted is not there; check before you assume.`;
+
+        return `${place}${uncopiedSentence(files.uncopied)}`;
     }
     return cut.last
         ? 'You work in the same folder as the original, which may go on working there, so check the files before you assume.'
@@ -337,17 +359,28 @@ async function forkFolder(
     const tree = payload.filesAfterTurn === true ? await filesTree(deps, cwd, source.turns, source.index) : null;
     const named = payload.worktree.branch;
     if (named !== undefined && branches.includes(named)) {
-        throw new ChatError('branch-exists', `The branch ${named} exists already; name another one`);
+        throw new ChatError('branch-exists', `The branch ${named} already exists. Choose another name`);
     }
     const want = named === undefined ? { fresh: branchSlug(fork.title) } : { branch: named };
-    const made = await deps.addWorktree({ cwd, want, projectId: fork.projectId, nodeId: fork.id }).catch((error: unknown) => {
-        throw new ChatError('worktree-failed', `The worktree for ${named ?? branchSlug(fork.title)} could not be made: ${errorText(error)}`);
+    const made = await deps.addWorktree({ cwd, want, projectId: fork.projectId, nodeId: fork.id, from: payload.chatId }).catch((error: unknown) => {
+        throw new ChatError('worktree-failed', `Could not create the worktree for ${named ?? branchSlug(fork.title)}: ${errorText(error)}`);
     });
     undo.push(() => made.undo());
     if (tree !== null) {
         await undo.guard(() => deps.restoreTree(made.worktree.path, tree), cliRefusal);
     }
-    return { files: { kind: 'worktree', path: made.cwd, branch: made.worktree.branch, afterTurn: tree !== null }, cwd: made.cwd, worktree: made.worktree };
+
+    return {
+        files: {
+            kind: 'worktree',
+            path: made.cwd,
+            branch: made.worktree.branch,
+            afterTurn: tree !== null,
+            ...(made.uncopied === undefined ? {} : { uncopied: made.uncopied })
+        },
+        cwd: made.cwd,
+        worktree: made.worktree
+    };
 }
 
 /*
@@ -388,29 +421,31 @@ async function copyConversation(
  */
 export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, opener?: ForkOpener, takesOver = false): Promise<ChatForkResult> {
     if (deps.relocating?.(payload.chatId) === true) {
-        throw new ChatError('chat-busy', 'The chat is being moved to a project; fork it once that is done');
+        throw new ChatError('chat-busy', 'The chat is moving to a project. Fork it when that is done');
     }
     const source = await forkSource(deps, payload.chatId, payload.turnId);
     const { info, turns, index, turn } = source;
     if (turn.state === 'running') {
-        throw new ChatError('turn-running', 'That turn is still running; fork it once it ends');
+        throw new ChatError('turn-running', 'That turn is still running. Fork it when it ends');
     }
     const provider = payload.provider ?? info.provider;
     const switching = provider !== info.provider;
     const named = forkAccount(deps, payload.chatId, provider, payload.account, switching ? undefined : (info.account ?? info.provider));
     // Checked as named, before the default account becomes none: a turned-off default account is refused, also from a chat on it.
-    requireAccount(deps, provider, payload.account === undefined ? undefined : named);
+    if (payload.account !== undefined) {
+        deps.accounts.require(provider, named);
+    }
     const account = storedAccount(provider, named);
     const sameAccount = !switching && account === info.account;
     // Another CLI, or an account that cannot read the original's transcripts, reads the conversation as text instead.
-    const asText = switching || (!sameAccount && deps.accounts?.canContinue(provider, info.account, account) !== true);
+    const asText = switching || (!sameAccount && !deps.accounts.canContinue(provider, info.account, account));
     // An ACP agent copies a whole session or none, which only the copy itself tells, so a chat without a session still forks.
     const copiesSessions = !asText && deps.provider(info.provider).sessions !== undefined;
     // A transcript that grows while it is copied is no copy of anything. Codex forks natively up to a named turn,
     // so a turn that ended before the running one is a stable cut.
     const nativeCut = !asText && deps.provider(info.provider).threads !== undefined && turns.slice(index + 1).some((later) => later.id === info.activeTurnId);
     if (info.activeTurnId !== null && !nativeCut) {
-        throw new ChatError('chat-busy', 'The chat is working on a turn; fork it once that turn ends');
+        throw new ChatError('chat-busy', 'The chat is working. Fork it when this turn ends');
     }
     // A handoff copies only the thread, so a chat on a provider this machine lost can go on elsewhere.
     if (!forkable(deps, provider) || (!asText && !forkable(deps, info.provider))) {
@@ -442,7 +477,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
 
     const now = deps.now();
     const original = { id: payload.chatId, title: originalTitle, where: standingWord(place) };
-    const copied = itemsThrough(source.items, turn.id);
+    const copied = withoutRunningWork(itemsThrough(source.items, turn.id), now);
     const start = forkStart(deps, info, provider, switching, payload.selection, opener?.ceiling);
     let notes = forkNotes(cut, original, files);
     if (handoff) {
@@ -457,14 +492,13 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
                 totalTurns: cut.total,
                 at: now,
                 cwd,
-                worktree: files.kind === 'worktree' ? { branch: files.branch, afterTurn: files.afterTurn } : null
+                worktree: files.kind === 'worktree' ? { branch: files.branch, afterTurn: files.afterTurn } : null,
+                ...((await undo.guard(() => deps.keepsOpenPlan(payload.chatId))) ? { plan: { newer: !cut.last } } : {})
             },
             handoffBudget(start.contextWindow)
         );
         const to =
-            switching || sameAccount
-                ? nameOf(deps, provider)
-                : `${nameOf(deps, provider)} under the account '${deps.accounts?.label(provider, account) ?? account}'`;
+            switching || sameAccount ? nameOf(deps, provider) : `${nameOf(deps, provider)} under the account '${deps.accounts.label(provider, account)}'`;
         notes = { note: switchNote(cut, original, files, { to, turns: text.turns, all: text.all }), preamble: text.text };
     }
     const forkInfo = forkInfoOf(info, {
@@ -569,12 +603,24 @@ function forkInfoOf(
         now: number;
     }
 ): ChatInfo {
+    // What the original's CLI process holds stays with it. Copied, the fork would open as a chat whose work a restart ended.
     const {
         queue: _queue,
+        queuePaused: _queuePaused,
+        queueHeld: _queueHeld,
+        background: _background,
+        delegating: _delegating,
+        subagents: _subagents,
+        goal: _goal,
+        thinking: _thinking,
+        workdir: _workdir,
+        effectiveRuntimeMode: _effectiveRuntimeMode,
+        permissionMode: _permissionMode,
         suggestedTitle: _suggestedTitle,
         skills: _skills,
         resumeAt: _resumeAt,
         limit: _limit,
+        failure: _failure,
         account: _account,
         requests: _requests,
         ...kept
@@ -655,20 +701,20 @@ async function landFork(
         await landed();
         return { content: null, result: { info: forkInfo, nodeId: forkId, viewId: forkId, edgeId: null, ...answer } };
     }
+    const chatNode: ProjectChatView['node'] = {
+        provider,
+        providerFixed: true,
+        ...(account === undefined ? {} : { account }),
+        ...(nodeCwd === undefined ? {} : { cwd: nodeCwd })
+    };
     // A view forks into a view unless a canvas is named; a node forks into a node unless a view is asked for.
     if (payload.asView === true || (place.canvasId === null && payload.viewId === undefined)) {
-        const chat: ProjectChatView = {
-            kind: 'chat',
-            id: forkId,
-            name: title,
-            titleSource: 'user',
-            node: { provider, providerFixed: true, ...(account === undefined ? {} : { account }), ...(nodeCwd === undefined ? {} : { cwd: nodeCwd }) }
-        };
+        const chat: ProjectChatView = { kind: 'chat', id: forkId, name: title, titleSource: 'user', node: chatNode };
         // A chat of a design forks into a further chat of that design, which goes on with the files it knows.
         const design = place.canvasId === null ? chatHostOf(content.views, payload.chatId)?.view : undefined;
         if (design !== undefined && isDesignView(design)) {
             return {
-                content: { ...content, views: withDesignChat(content.views, design.id, { id: forkId, name: title, node: chat.node }) },
+                content: { ...content, views: withDesignChat(content.views, design.id, { id: forkId, name: title, node: chatNode }) },
                 result: { info: forkInfo, nodeId: forkId, viewId: design.id, edgeId: null, ...answer },
                 landed
             };
@@ -682,13 +728,8 @@ async function landFork(
     // A chat of a design node forks into a further chat of that node, the way one of a design view does.
     const designNode = place.canvasId !== null && payload.viewId === undefined ? designNodeOf(content, place.canvasId, payload.chatId) : null;
     if (designNode !== null) {
-        const later = {
-            id: forkId,
-            name: title,
-            node: { provider, providerFixed: true, ...(account === undefined ? {} : { account }), ...(nodeCwd === undefined ? {} : { cwd: nodeCwd }) }
-        };
         return {
-            content: { ...content, views: withDesignChat(content.views, designNode.id, later) },
+            content: { ...content, views: withDesignChat(content.views, designNode.id, { id: forkId, name: title, node: chatNode }) },
             result: { info: forkInfo, nodeId: forkId, viewId: place.canvasId!, edgeId: null, ...answer },
             landed
         };
@@ -736,10 +777,7 @@ async function landFork(
  * CLI, unless the project turned that off; another CLI starts where the project and the order say.
  */
 function forkAccount(deps: ChatForkDeps, chatId: string, kind: AgentKind, named: string | undefined, kept: string | undefined): string | undefined {
-    const opening = deps.accounts?.opening;
-    if (opening === undefined) {
-        return named ?? kept;
-    }
+    const { opening } = deps.accounts;
     if (named !== undefined || kept === undefined) {
         return opening(chatId, kind, named) ?? named;
     }
@@ -750,20 +788,6 @@ function forkAccount(deps: ChatForkDeps, chatId: string, kind: AgentKind, named:
             return opening(chatId, kind, undefined);
         }
         throw e;
-    }
-}
-
-function requireAccount(deps: ChatForkDeps, kind: AgentKind, account: string | undefined): void {
-    if (account === undefined) {
-        return;
-    }
-    if (deps.accounts) {
-        deps.accounts.require(kind, account);
-        return;
-    }
-    // Without accounts the default one still starts, named or not.
-    if (storedAccount(kind, account) !== undefined) {
-        throw new AccountError('account-unavailable', `The account '${account}' is not available on this machine: it keeps no accounts.`);
     }
 }
 
@@ -781,7 +805,7 @@ async function filesTree(deps: ChatForkDeps, cwd: string, turns: readonly ChatTu
         throw new ChatError('checkpoint-missing', 'The files of this turn were not saved, so the fork starts from the latest commit');
     }
     if (!(await deps.treeExists(cwd, tree))) {
-        throw new ChatError('checkpoint-missing', 'The files of this turn are no longer in the repository, so the fork starts from the latest commit');
+        throw new ChatError('checkpoint-missing', 'The files of this turn are gone, so the fork starts from the latest commit');
     }
     return tree;
 }
@@ -828,16 +852,17 @@ export function chatForkDeps(wiring: {
     chats: ChatManager;
     host: {
         starts: Pick<AgentHost['starts'], 'installedAgents' | 'provider'>;
+        untrusted: Pick<AgentHost['untrusted'], 'node'>;
         projects: Pick<ProjectHost, 'locate' | 'read' | 'mutate'>;
         machine: Pick<MachineHost, 'nodeSize'>;
     };
     titleFor(id: string): string | null;
     lineage: Pick<AgentLineageStore, 'depthOf' | 'put'>;
     hiddenAgents?: Pick<HiddenAgentStore, 'put'>;
-    worktrees?: Pick<Worktrees, 'add' | 'addFresh' | 'remove' | 'branches' | 'sets'>;
-    checkpoints?: Pick<Checkpoints, 'take' | 'exists' | 'restore'>;
+    worktrees: Pick<Worktrees, 'add' | 'addFresh' | 'remove' | 'branches' | 'sets'>;
+    checkpoints: Pick<Checkpoints, 'take' | 'exists' | 'restore'>;
 }): ChatForkDeps {
-    const { hiddenAgents } = wiring;
+    const { hiddenAgents, worktrees, checkpoints } = wiring;
     return {
         source: (chatId) => wiring.chats.core.readChat(chatId),
         installed: () => wiring.host.starts.installedAgents(),
@@ -882,43 +907,33 @@ export function chatForkDeps(wiring: {
             const sessions = wiring.host.starts.provider(source.provider).sessions;
             return sessions === undefined ? null : sessions.fork(wiring.chats.core.threadProcess(source), { sessionId: source.agentSessionId ?? '', cwd });
         },
-        branchesOf: async (folder) => (wiring.worktrees ? wiring.worktrees.branches(folder).catch(() => null) : null),
-        addWorktree: async ({ cwd, want, projectId, nodeId }) => {
-            if (!wiring.worktrees) {
-                throw new ChatError('not-a-repository', 'This machine makes no worktrees');
-            }
-            const worktrees = wiring.worktrees;
+        branchesOf: (folder) => worktrees.branches(folder).catch(() => null),
+        addWorktree: async ({ cwd, want, projectId, nodeId, from }) => {
             if ((await worktrees.sets.holding(cwd)) !== null) {
-                throw new ChatError(
-                    'worktree-several-repos',
-                    'The chat works in a worktree of every repository, and a fork into one is not made yet; fork without a worktree'
-                );
+                throw new ChatError('worktree-several-repos', 'This chat has a worktree in every repository. Fork it without a worktree');
             }
             // A chat in a subfolder of the repository goes on in the same subfolder of the worktree.
             const prefix = ((await git(['rev-parse', '--show-prefix'], cwd)) ?? '').trim();
-            const origin = { madeBy: 'fork' as const, projectId, nodeId };
-            const worktree = 'branch' in want ? (await worktrees.add(cwd, want.branch, origin)).worktree : await worktrees.addFresh(cwd, want.fresh, origin);
+            const origin = { madeBy: 'fork' as const, projectId, nodeId, untrusted: wiring.host.untrusted.node(from) };
+            const { worktree, uncopied } = 'branch' in want ? await worktrees.add(cwd, want.branch, origin) : await worktrees.addFresh(cwd, want.fresh, origin);
             return {
                 worktree,
                 cwd: prefix === '' ? worktree.path : join(worktree.path, prefix).replace(/\/$/, ''),
+                ...(uncopied === undefined ? {} : { uncopied }),
                 // Made a moment ago by this fork, and only taken back because the fork itself was refused.
                 undo: async () => {
                     await worktrees.remove(cwd, worktree.path, { force: true });
                 }
             };
         },
-        treeExists: async (cwd, tree) => (wiring.checkpoints ? wiring.checkpoints.exists(cwd, tree) : false),
-        takeTree: async (cwd) => (wiring.checkpoints ? wiring.checkpoints.take(cwd) : null),
-        restoreTree: async (cwd, tree) => {
-            if (!wiring.checkpoints) {
-                throw new ChatError('checkpoint-missing', 'The files of this turn were not saved, so the fork cannot start from it');
-            }
-            await wiring.checkpoints.restore(cwd, tree);
-        },
+        treeExists: (cwd, tree) => checkpoints.exists(cwd, tree),
+        takeTree: (cwd) => checkpoints.take(cwd),
+        restoreTree: (cwd, tree) => checkpoints.restore(cwd, tree),
         writeRecord: (chatId, info, items, preambles, options) => wiring.chats.core.writeRecord(chatId, info, items, preambles, options),
         deleteRecord: async (chatId) => {
             await wiring.chats.core.deleteRecord(chatId);
         },
+        keepsOpenPlan: (chatId) => wiring.chats.keepsOpenPlan(chatId),
         copySidecars: (fromChatId, toChatId, kept) => wiring.chats.core.copySidecars(fromChatId, toChatId, kept),
         newSessionId: () => randomUUID(),
         now: () => Date.now(),

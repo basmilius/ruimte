@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { chmod, mkdir, readdir, symlink, writeFile } from 'node:fs/promises';
+import { join, parse, resolve } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { browseDirectories, resolveBrowsePath } from './browse.ts';
 import { revealCommand } from './reveal.ts';
@@ -47,6 +47,18 @@ describe('browseDirectories', () => {
         expect((await browseDirectories(`${root}/zzz`, undefined)).entries).toEqual([]);
     });
 
+    test('a hidden or linked folder is listed once its whole name is typed', async () => {
+        await symlink(join(root, 'apps'), join(root, 'linked'), 'junction');
+
+        for (const name of ['node_modules', 'linked']) {
+            expect((await browseDirectories(join(root, name.slice(0, -1)), undefined)).entries).toEqual([]);
+            expect((await browseDirectories(join(root, name), undefined)).entries.map((entry) => entry.name)).toEqual([name]);
+        }
+
+        expect((await browseDirectories(join(root, '.git'), undefined)).entries).toEqual([]);
+        expect((await browseDirectories(join(root, 'README.md'), undefined)).entries).toEqual([]);
+    });
+
     test('a directory that does not exist lists as empty and says it is not there', async () => {
         const result = await browseDirectories(join(root, 'missing') + '/', undefined);
         expect(result).toEqual({ parentPath: join(root, 'missing'), entries: [], exists: false });
@@ -61,6 +73,11 @@ describe('browseDirectories', () => {
         } finally {
             await chmod(locked, 0o700);
         }
+    });
+
+    test('the root of a drive keeps its separator, without which it is no full path', async () => {
+        const drive = parse(root).root;
+        expect((await browseDirectories(drive, undefined)).parentPath).toBe(drive);
     });
 
     test('the hidden flag shows dot-folders without a dot having been typed', async () => {

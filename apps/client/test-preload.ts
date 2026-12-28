@@ -16,8 +16,11 @@ import { useDocument } from './src/state/document';
 import { defaultDrawings } from './src/state/drawing';
 import { useEndpoints } from './src/state/endpoints';
 import { FALLBACK_LANGUAGE } from './src/state/languages';
+import { useRoutineFailures } from './src/state/routine-failures';
+import { useServers } from './src/state/server';
 import { useToasts } from './src/state/toasts';
 import { useUi } from './src/state/ui';
+import { usePromptFront } from './src/surface/canvas/prompt-stack';
 import { installClientHooks } from './src/wiring/client-hooks';
 
 /*
@@ -66,7 +69,16 @@ connectPlatform();
  * settings dialog one file left open sits over the next file's window, which then finds no dialog of its own.
  */
 const focusedCanvasStore = focusedCanvas();
-const sharedStores: { getState(): object; setState(state: object, replace: true): void }[] = [useDocument, useEndpoints, useToasts, useUi, focusedCanvasStore];
+const sharedStores: { getState(): object; setState(state: object, replace: true): void }[] = [
+    useDocument,
+    useEndpoints,
+    usePromptFront,
+    useRoutineFailures,
+    useServers,
+    useToasts,
+    useUi,
+    focusedCanvasStore
+];
 const firstStates = sharedStores.map((store) => store.getState());
 
 afterEach(() => {

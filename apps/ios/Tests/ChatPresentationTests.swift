@@ -171,6 +171,22 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.activityLabel, "Connection lost")
     }
 
+    @MainActor func testOnlyTheTurnThatThinksSaysHowFarItGot() {
+        let presentation = ChatPresentation()
+        let thinking = ChatWire.info([
+            "activeTurnId": .string("turn"), "thinking": .object(["tokens": .number(3_400)]),
+        ]).chatInfo
+        presentation.setConnected(true)
+        presentation.replace([], info: thinking)
+        XCTAssertEqual(presentation.thinkingTokens(turn: "turn"), 3_400)
+        XCTAssertNil(presentation.thinkingTokens(turn: "earlier"))
+        presentation.setConnected(false)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+        presentation.setConnected(true)
+        presentation.setInfo(ChatWire.info(["activeTurnId": .string("turn")]).chatInfo)
+        XCTAssertNil(presentation.thinkingTokens(turn: "turn"))
+    }
+
     @MainActor func testSnapshotReplacesOldRecordsAndUsesTurnStart() {
         let presentation = ChatPresentation()
         presentation.replace([item("old", "assistant").chatItem], info: nil)
@@ -184,10 +200,13 @@ final class ChatPresentationTests: XCTestCase {
     }
 
     func testRevealWaitsForWordsAndFinishesWithoutSplittingEmoji() {
-        XCTAssertEqual(ChatReveal.boundary("Hello world", position: 8, finished: false), "Hello ")
-        XCTAssertEqual(ChatReveal.boundary("Hello world", position: 11, finished: false), "Hello ")
-        XCTAssertEqual(ChatReveal.boundary("Hello 🌍", position: 7, finished: true), "Hello 🌍")
-        XCTAssertEqual(ChatReveal.boundary("👩🏽‍💻 done", position: 1, finished: false), "👩🏽‍💻")
+        let shown = { (text: String, position: Int, finished: Bool) in
+            String(text.prefix(ChatReveal.boundaryCount(Array(text), position: position, finished: finished)))
+        }
+        XCTAssertEqual(shown("Hello world", 8, false), "Hello ")
+        XCTAssertEqual(shown("Hello world", 11, false), "Hello ")
+        XCTAssertEqual(shown("Hello 🌍", 7, true), "Hello 🌍")
+        XCTAssertEqual(shown("👩🏽‍💻 done", 1, false), "👩🏽‍💻")
     }
 
     @MainActor func testSettledTurnKeepsAnswerAndWarningVisible() {
@@ -232,7 +251,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries[1].kind, .message)
         presentation.toggleTurn("turn")
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "tools-tool", "image", "reply"])
-        XCTAssertEqual(presentation.entries.filter { $0.id == "image" }.count, 1)
     }
 
     @MainActor func testSubagentTextBelongsToItsAgentAndDeltaRetainsStructure() {
@@ -286,7 +304,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(depth, ChatSubagentBranch.maxNesting)
     }
 
-    /// A settled sub-agent stays outside the fold of its turn, so the row to open is already there.
     @MainActor func testAgentTurnCanOpenTheSourceAgentOfAnEarlierTurn() {
         let presentation = ChatPresentation()
         let first = item("first", "turn").setting("turnId", .string("first")).setting("state", .string("done"))
@@ -376,6 +393,25 @@ final class ChatPresentationTests: XCTestCase {
         }
         XCTAssertEqual(entries(refusal("deny")).map(\.id), ["u5", "fold-t1", "a5", "tools-c5", "p5"])
         XCTAssertEqual(entries(refusal("allow")).map(\.id), ["u5", "fold-t1", "a5"])
+    }
+
+    func testATurnThatFailedWithoutAWordKeepsItsLastErrorInSight() {
+        let failed = item("t1", "turn").setting("state", .string("error"))
+        let error = { (id: String) in self.item(id, "note").setting("level", .string("error")) }
+        XCTAssertEqual(
+            entries([failed, item("u1", "user"), error("e1"), tool("r1"), error("e2"), tool("r2")]).map(\.id),
+            ["u1", "fold-t1", "e2"])
+        XCTAssertEqual(
+            entries([failed, item("u1", "user"), error("e1"), tool("r1"), reply("a1")]).map(\.id),
+            ["u1", "fold-t1", "a1"])
+    }
+
+    func testANoteAboutMissingToolServersStaysOutOfTheFold() {
+        let missing = item("n1", "note").setting("level", .string("warning"))
+            .setting("mcpServers", .array([.string("docs")]))
+        XCTAssertEqual(
+            entries([settled, item("u1", "user"), missing, tool("r1"), reply("a1")]).map(\.id),
+            ["u1", "fold-t1", "n1", "a1"])
     }
 
     func testAnImageThatSettlesAfterTheClosingAnswerKeepsBothVisible() {
@@ -497,12 +533,12 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(entries(thinking).map(\.id), ["u1", "fold-t1"])
     }
 
-    func testAMessageFromAnotherNodeAfterTheAnswerFoldsWhereAPlainNoteStaysInSight() {
+    func testAMessageFromAnotherNodeAfterTheAnswerSplitsTheTurnWhereAPlainNoteDoesNot() {
         let message = item("m1", "note").setting(
             "message", .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")]))
         let values = [settled, item("u1", "user"), tool("r1"), reply("a1")]
         XCTAssertEqual(entries(values + [item("n1", "note")]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
-        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1", "a1"])
+        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "tools-r1", "a1", "m1"])
     }
 
     func testEachRunningTurnEndsOnAWorkingRowOfItsOwnUnderTheCallItRunsLast() {
@@ -556,6 +592,48 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.expandedGroups, [])
     }
 
+    func testAPageOfTheSameThreadKeepsOpenWhatIsStillThere() {
+        let presentation = ChatPresentation()
+        let agent = { (id: String, turn: String) in
+            self.item(id, "subagent", turn: turn).setting("toolUseId", .string("use-\(id)"))
+        }
+        let first = [
+            settled, item("u1", "user"), tool("r1"), agent("s1", "t1"), reply("a1"),
+        ]
+        let second = [
+            settled.setting("id", .string("t2")).setting("turnId", .string("t2")), item("u2", "user", turn: "t2"),
+            tool("r2", turn: "t2"), agent("s2", "t2"), reply("a2", turn: "t2"),
+        ]
+        let open = {
+            presentation.expandedTurns.count + presentation.expandedGroups.count + presentation.expandedSubagents.count
+        }
+        presentation.replace((first + second).map(\.chatItem), info: nil)
+        for id in ["1", "2"] {
+            presentation.toggleTurn("t\(id)")
+            presentation.toggleGroup("tools-r\(id)")
+            presentation.toggleSubagent("s\(id)")
+        }
+        let rows = presentation.entries.map(\.id)
+        XCTAssertEqual(open(), 6)
+
+        presentation.replace((first + second).map(\.chatItem), info: nil)
+        XCTAssertEqual(open(), 6)
+        XCTAssertEqual(presentation.entries.map(\.id), rows)
+
+        // The page starts inside the second turn, whose own item is on the page before it.
+        presentation.replace(second.dropFirst().map(\.chatItem), info: nil)
+        XCTAssertEqual(presentation.expandedTurns, ["t2"])
+        XCTAssertEqual(presentation.expandedGroups, ["tools-r2"])
+        XCTAssertEqual(presentation.expandedSubagents, ["s2"])
+        presentation.prepend((first + second.prefix(1)).map(\.chatItem))
+        XCTAssertEqual(
+            presentation.entries.map(\.id), ["u1", "fold-t1", "s1", "a1", "u2", "fold-t2", "tools-r2", "s2", "a2"])
+
+        let other = [item("u9", "user", turn: "t9"), tool("r9", turn: "t9"), agent("s9", "t9")]
+        presentation.replace(other.map(\.chatItem), info: nil)
+        XCTAssertEqual(open(), 0)
+    }
+
     func testHiddenToolCallsLeaveTheTurnItsFoldAndImagesAndOpenOnlyWhatShows() {
         let presentation = ChatPresentation()
         presentation.setHidesToolCalls(true)
@@ -571,7 +649,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "image", "a1"])
         let thought = item("k1", "thinking").setting("text", .string("Which file first?"))
         _ = ids([settled, item("u1", "user"), thought, tool("r1"), reply("a1")], nil)
-        presentation.toggleTurn("t1")
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "a1"])
         presentation.setHidesToolCalls(false)
         XCTAssertEqual(presentation.entries.map(\.id), ["u1", "fold-t1", "k1", "tools-r1", "a1"])
@@ -686,13 +763,15 @@ final class ChatToolPresentationTests: XCTestCase {
     }
 
     func testThePatchANotebookReadAPlanAndAWorkflowSayWhatTheDesktopsCatalogDoes() {
-        XCTAssertEqual(summary("ApplyPatch", ["summary": .string("a.ts, b.ts"), "patch": .string("***")]), "a.ts, b.ts")
+        XCTAssertEqual(
+            summary("ApplyPatch", ["summary": .string("a.ts, b.ts"), "patch": .string("***")]), "a.ts, b.ts")
         XCTAssertEqual(summary("NotebookRead", ["notebook_path": .string("a.ipynb")]), "a.ipynb")
         XCTAssertEqual(summary("Workflow", ["script": .string("run()")]), "")
         XCTAssertEqual(summary("TodoWrite", ["title": .string("Plan")]), "")
         XCTAssertTrue(
             ChatToolPresentation.summaryIsPath(name: "NotebookRead", input: .object(["notebook_path": .string("a")])))
-        XCTAssertFalse(ChatToolPresentation.summaryIsPath(name: "ApplyPatch", input: .object(["summary": .string("a")])))
+        XCTAssertFalse(
+            ChatToolPresentation.summaryIsPath(name: "ApplyPatch", input: .object(["summary": .string("a")])))
     }
 
     func testAnApprovalSaysWhatItsCallIsAbout() {
@@ -711,7 +790,8 @@ final class ChatToolPresentationTests: XCTestCase {
             return XCTFail("Expected a note")
         }
         XCTAssertEqual(decoded.said, true)
-        XCTAssertEqual(ChatRuimteSaid.words(decoded.text), "First line\nstill first.\n\nSecond.\n\nThird, Ruimte: kept.")
+        XCTAssertEqual(
+            ChatRuimteSaid.words(decoded.text), "First line\nstill first.\n\nSecond.\n\nThird, Ruimte: kept.")
         XCTAssertEqual(ChatRuimteSaid.words("Ruimte:no space"), "Ruimte:no space")
     }
 

@@ -10,6 +10,7 @@ import { openFocusedFind } from '@/find/hosts';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { mount, type Mounted } from '../../testing/dom';
+import { typeInto } from '../../testing/dom-helpers';
 
 function makeItems(text: string): { structure: Record<string, ChatThreadItem>; order: string[] } {
     const turn: ChatThreadItem = { id: 't1', kind: 'turn', createdAt: 1, turnId: 't1', state: 'done', endedAt: 2, costUsd: 0 };
@@ -131,11 +132,7 @@ describe('useTimelineFind', () => {
 
             expect(input).not.toBeNull();
 
-            await act(async () => {
-                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-                setter.call(input!, 'target');
-                input!.dispatchEvent(new Event('input', { bubbles: true }));
-            });
+            await typeInto(input!, 'target');
 
             expect(results.at(-1)?.hitRows).toEqual([0]);
             expect(results.at(-1)?.currentRow).toBe(0);

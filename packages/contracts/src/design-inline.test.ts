@@ -54,6 +54,49 @@ describe('a page that frames another page of its folder', () => {
         expect(html).toContain(pageDataUrl('<a href="Overview.html">back</a><iframe src="site.html"></iframe>'));
     });
 
+    test.each([
+        ['b.html', 'c.html'],
+        ['c.html', 'b.html']
+    ])('frames %s and %s whole when the two also frame each other, each read once', async (first, second) => {
+        const { files, reads } = folder({
+            'index.html': `<iframe src="${first}"></iframe><iframe src="${second}"></iframe>`,
+            'b.html': '<p>b</p><iframe src="c.html"></iframe>',
+            'c.html': '<p>c</p><iframe src="b.html"></iframe>'
+        });
+        const framed = (html: string): string[] =>
+            [...html.matchAll(/<iframe src="([^"]*)"/g)].map((match) =>
+                match[1]!.startsWith('data:') ? decodeURIComponent(match[1]!.slice(match[1]!.indexOf(',') + 1)) : match[1]!
+            );
+
+        const pages = framed(await inlineDesignPage(files, 'index.html'));
+
+        expect(pages).toHaveLength(2);
+        expect(pages[0]).toContain(`<p>${first[0]}</p>`);
+        expect(pages[1]).toContain(`<p>${second[0]}</p>`);
+        expect(framed(pages[0]!)[0]).toContain(`<p>${second[0]}</p><iframe src="${first}"></iframe>`);
+        expect(framed(pages[1]!)[0]).toContain(`<p>${first[0]}</p><iframe src="${second}"></iframe>`);
+        expect([...reads.values()]).toEqual([1, 1, 1]);
+    });
+
+    test('builds a bounded number of copies when many pages all frame each other', async () => {
+        const names = Array.from({ length: 12 }, (_, i) => `p${i}.html`);
+        const { files } = folder(
+            Object.fromEntries(names.map((name) => [name, names.map((other) => `<iframe src="${other}"></iframe>`).join('') + '<img src="a.png">']))
+        );
+        let built = 0;
+        const counted: DesignFiles = {
+            ...files,
+            readAsset: async () => {
+                built++;
+                throw new Error('not there');
+            }
+        };
+
+        await inlineDesignPage(counted, names[0]!);
+
+        expect(built).toBeLessThanOrEqual(names.length + 24);
+    });
+
     test('leaves a page that is not there, or past the bounds of a visual, as the path it was', async () => {
         const big = 'x'.repeat(DESIGN_PAGE_MAX_BYTES);
         const { files } = folder({ 'Overview.html': '<iframe src="gone.html"></iframe><iframe src="big.html"></iframe>', 'big.html': big });

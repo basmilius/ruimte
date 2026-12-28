@@ -24,6 +24,9 @@ export const STUN_ATTRIBUTE = {
     requestedTransport: 0x0019
 } as const;
 
+// RFC 8489, 14.8 keeps a reason phrase under 128 characters.
+const MAX_REASON_LENGTH = 127;
+
 // The protocol number of UDP, the one transport a TURN allocation is asked for here.
 const UDP_PROTOCOL = 17;
 
@@ -72,13 +75,7 @@ function header(type: number, length: number, transactionId: Uint8Array): Uint8A
 }
 
 function concat(...parts: Uint8Array[]): Uint8Array {
-    const bytes = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-        bytes.set(part, offset);
-        offset += part.length;
-    }
-    return bytes;
+    return new Uint8Array(Buffer.concat(parts));
 }
 
 /* A request, signed with MESSAGE-INTEGRITY when a key is given; the HMAC covers the header with the length that includes it. */
@@ -128,10 +125,6 @@ export function decodeMessage(bytes: Uint8Array): StunMessage | null {
     return { method, kind, transactionId: bytes.slice(8, 20), attributes };
 }
 
-export function sameTransaction(left: Uint8Array, right: Uint8Array): boolean {
-    return left.length === right.length && left.every((byte, i) => byte === right[i]);
-}
-
 export function attributeOf(message: StunMessage, type: number): Uint8Array | null {
     return message.attributes.find((attribute) => attribute.type === type)?.value ?? null;
 }
@@ -142,6 +135,22 @@ export function errorCodeOf(message: StunMessage): number {
         return 0;
     }
     return (value[2]! & 0x07) * 100 + value[3]!;
+}
+
+/* The reason phrase beside the code, which tells apart refusals that share one, such as the two quotas behind a 486. */
+export function errorReasonOf(message: StunMessage): string {
+    const value = attributeOf(message, STUN_ATTRIBUTE.errorCode);
+
+    if (value === null) {
+        return '';
+    }
+
+    // The text is the server's own, so nothing in it may break a line of the log.
+    return new TextDecoder()
+        .decode(value.subarray(4))
+        .replace(/[^\x20-\x7e]/g, '')
+        .slice(0, MAX_REASON_LENGTH)
+        .trim();
 }
 
 export function textAttribute(type: number, text: string): StunAttribute {

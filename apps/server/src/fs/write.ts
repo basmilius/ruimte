@@ -5,10 +5,11 @@ import { CodedError } from '@adecore/agents';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { isWithin } from '@adecore/utils/path';
 import { FS_READ_MAX_TEXT_BYTES, isRuimteState, type FsWriteResult } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
-type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'ruimte-state' | 'not-writable';
+type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'not-writable';
 
 class WriteError extends CodedError<WriteErrorCode> {}
 
@@ -17,11 +18,19 @@ class BoundaryError extends CodedError<'outside-project' | 'git-state' | 'ruimte
 /* Keyed on dev and inode, so a hard link to a file shares the queue of the file itself. */
 const saves = new KeyedSerializer();
 
+/*
+ * Ruimte's own writes to one file take turns: a text save writes it in place, and a byte upload that swaps it would
+ * otherwise unlink the file a save is halfway into.
+ */
+export function inTurnOfFile<Value>(file: { readonly dev: number; readonly ino: number }, work: () => Promise<Value>): Promise<Value> {
+    return saves.run(`${file.dev}:${file.ino}`, work);
+}
+
 export interface WriteBoundary {
     folders: string[];
     // Every worktree of the repository a folder is in, as git lists them.
     worktreesOf: (folder: string) => Promise<string[]>;
-    // `$RUIMTE_HOME/worktrees`: a worktree counts only when it sits there.
+    // `$RUIMTE_HOME/worktrees`: every worktree git lists under it counts.
     worktreesRoot: string;
     // The worktrees the daemon made for the repository a folder is in; they count wherever they are, since the worktree folder can change.
     registeredWorktrees?: (folder: string) => Promise<string[]>;
@@ -43,7 +52,7 @@ export function worktreeListsOnce(
             return known;
         }
 
-        // Outside a repository there are no worktrees, as there were none before.
+        // Outside a repository there are no worktrees.
         const listing = list(folder).catch(() => ({ listed: [], made: [] }));
         lists.set(folder, listing);
 
@@ -62,7 +71,7 @@ export async function realRoots(boundary: WriteBoundary): Promise<string[]> {
     const worktreesRoot = await realOrNull(boundary.worktreesRoot);
     const listed = (await Promise.all(boundary.folders.map(boundary.worktreesOf))).flat();
     const registered = boundary.registeredWorktrees;
-    const made = registered ? (await Promise.all(boundary.folders.map((folder) => registered(folder).catch(() => [] as string[])))).flat() : [];
+    const made = registered ? (await Promise.all(boundary.folders.map(registered))).flat() : [];
     const madeReal = new Set((await Promise.all(made.map(realOrNull))).filter((path): path is string => path !== null));
     const worktrees = (await Promise.all(listed.map(realOrNull))).filter(
         (path) => path !== null && ((worktreesRoot !== null && isWithin(worktreesRoot, path)) || madeReal.has(path))
@@ -80,8 +89,11 @@ export async function narrowTo(boundary: WriteBoundary, within: string | undefin
     }
 
     const real = await realOrNull(within);
+    const inside = (roots: readonly (string | null)[]): boolean => roots.some((root) => root !== null && real !== null && isWithin(root, real));
 
-    if (real === null || !(await realRoots(boundary)).some((root) => isWithin(root, real))) {
+    // A client names an open project folder nearly always, and a byte read asks once per piece, so the worktrees, a git
+    // process per repository, are listed only for a folder outside every open one.
+    if (real === null || (!inside(await Promise.all(boundary.folders.map(realOrNull))) && !inside(await realRoots(boundary)))) {
         throw new BoundaryError('outside-project', `${within} is outside the projects open here and their worktrees`);
     }
 
@@ -153,15 +165,34 @@ export async function openForSave(path: string): Promise<FileHandle> {
         if ((await lstat(path)).isSymbolicLink()) {
             throw Object.assign(new Error(`ELOOP: ${path} is a symbolic link`), { code: 'ELOOP' });
         }
-        return await open(path, constants.O_WRONLY);
+        return await open(path, constants.O_RDWR);
     }
-    return await open(path, constants.O_WRONLY | noFollow);
+    return await open(path, constants.O_RDWR | noFollow);
+}
+
+/* Makes `bytes` the whole file. By position, since `FileHandle.writeFile` goes on from wherever the handle was last read or written. */
+async function overwrite(handle: FileHandle, bytes: Uint8Array): Promise<void> {
+    let offset = 0;
+
+    while (offset < bytes.length) {
+        offset += (await handle.write(bytes, offset, bytes.length - offset, offset)).bytesWritten;
+    }
+
+    await handle.truncate(bytes.length);
+}
+
+/* Takes back a save that failed halfway, with the mtime the client read, so its next try is not refused as stale. */
+async function putBack(handle: FileHandle, bytes: Uint8Array, atime: Date, mtime: number): Promise<void> {
+    // On a full disk, what the failed save added has to go before anything fits again.
+    await handle.truncate(bytes.length);
+    await overwrite(handle, bytes);
+    await handle.utimes(atime, new Date(mtime));
 }
 
 /*
  * Saves text over a file `fs.read` answered as text, and only over that: the file has to be there,
  * still be text by the same sniff, and still carry the mtime the read handed out. Written in place,
- * so the inode, its mode and its hard links stay what they were.
+ * so the inode, its mode and its hard links stay what they were, and put back when the disk refuses part of it.
  */
 export async function writeTextFile(
     path: string,
@@ -171,16 +202,15 @@ export async function writeTextFile(
     maxBytes: number = FS_READ_MAX_TEXT_BYTES
 ): Promise<FsWriteResult> {
     const { file, mime, bom } = await inspect(path);
-    const folder = await realOrNull(dirname(file.path));
-    if (folder === null) {
+    const real = await realEntryPath(file.path);
+    if (real === null) {
         throw new ReadError('not-found', 'That file is not there');
     }
-    const real = join(folder, basename(file.path));
     const roots = await realRoots(boundary);
     rootOf(roots, real, file.path);
     // The project files move only through `project.save` and its rev; a write here would slip past both.
-    if (roots.some((root) => isWithin(root, real) && isRuimteState(relative(root, real).split(sep)))) {
-        throw new WriteError('ruimte-state', `${file.path} is Ruimte's own state and is not written from here`);
+    for (const root of roots.filter((candidate) => isWithin(candidate, real))) {
+        assertOpenGround(root, real, file.path, 'written');
     }
     if (mime) {
         throw new WriteError('not-text', 'That file is not text. Ruimte does not write over it.');
@@ -192,7 +222,7 @@ export async function writeTextFile(
         throw new WriteError('too-large', 'That text is too large to save from here');
     }
     // An editor outside Ruimte can still race this in-place write; the queue only orders Ruimte's own saves.
-    return await saves.run(`${file.dev}:${file.ino}`, async () => {
+    return await inTurnOfFile(file, async () => {
         const handle = await openForSave(real).catch((e: unknown) => {
             throw openError(e, file.path);
         });
@@ -202,8 +232,16 @@ export async function writeTextFile(
             if (opened.dev !== file.dev || opened.ino !== file.ino || Math.round(opened.mtimeMs) !== expectedMtime) {
                 throw new WriteError('stale', 'That file changed on disk since it was read');
             }
-            await handle.writeFile(bytes);
-            await handle.truncate(bytes.length);
+            const before = await handle.readFile();
+
+            try {
+                await overwrite(handle, bytes);
+            } catch (e) {
+                await bestEffort('putBack', putBack(handle, before, opened.atime, expectedMtime));
+
+                throw e;
+            }
+
             let written = await handle.stat();
             // A save inside the millisecond of the read would keep the mtime, and a second save against it would pass as fresh.
             if (Math.round(written.mtimeMs) <= expectedMtime) {

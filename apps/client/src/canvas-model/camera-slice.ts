@@ -1,5 +1,5 @@
 import type { ViewCamera } from '@ruimte/contracts';
-import { cameraOfView, cameraToFit, clampZoom, isMeasured, snapZoom, viewCameraOf, zoomAround, type Camera, type Point, type Rect } from '@/canvas-model/math';
+import { cameraOfView, cameraToFit, isMeasured, snapZoom, viewCameraOf, zoomAround, type Camera, type Point, type Rect } from '@/canvas-model/math';
 
 export interface Viewport {
     w: number;
@@ -34,6 +34,9 @@ interface CameraActions {
     zoomTo(zoom: number, anchor?: Point): void;
     fitAll(): void;
     zoomToSelection(): void;
+    /* Runs a change from outside, and fits what it brings to a surface that was empty and never looked around on. */
+    fitArrival(change: () => void): void;
+    /* Where a person is, or null while there is no such place yet. */
     viewCamera(): ViewCamera | null;
 }
 
@@ -52,6 +55,9 @@ interface CameraSurface<TState extends CameraSlice> {
     resume?(state: TState, request: CameraRequest): void;
 }
 
+// Compared by identity: every move makes a camera of its own, also one that ends up back here.
+const UNPLACED: Camera = { x: 0, y: 0, zoom: 1 };
+
 /*
  * The camera of a canvas, a drawing and a diagram: the same pan, the same zoom, the same wait for a
  * first size. A surface spreads this into its store and says what its bounds are.
@@ -61,8 +67,14 @@ export function createCameraSlice<TState extends CameraSlice>(
     get: () => TState,
     surface: CameraSurface<TState>
 ): CameraSlice {
+    const neverPlaced = (): boolean => {
+        const state = get();
+
+        return state.camera === UNPLACED && state.pendingCamera === null && surface.boundsOfAll(state) === null;
+    };
+
     return {
-        camera: { x: 0, y: 0, zoom: 1 },
+        camera: UNPLACED,
         viewport: { w: 0, h: 0 },
         pendingCamera: null,
         viewportHidden: false,
@@ -107,7 +119,7 @@ export function createCameraSlice<TState extends CameraSlice>(
         },
         zoomTo(zoom, anchor) {
             const { camera, viewport } = get();
-            set({ camera: zoomAround(camera, clampZoom(zoom), anchor ?? { x: viewport.w / 2, y: viewport.h / 2 }) });
+            set({ camera: zoomAround(camera, zoom, anchor ?? { x: viewport.w / 2, y: viewport.h / 2 }) });
         },
         fitAll() {
             const state = get();
@@ -129,7 +141,19 @@ export function createCameraSlice<TState extends CameraSlice>(
                 set({ camera, pendingCamera: null });
             }
         },
+        fitArrival(change) {
+            const first = neverPlaced();
+            change();
+            if (first) {
+                get().fitAll();
+            }
+        },
         viewCamera() {
+            // Kept, it would win from the fit the next time the view opens with something on it.
+            if (neverPlaced()) {
+                return null;
+            }
+
             const { camera, viewport, pendingCamera } = get();
             return pendingCamera?.kind === 'view' ? pendingCamera.view : viewCameraOf(camera, viewport);
         }

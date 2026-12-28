@@ -4,6 +4,7 @@ import { LOCAL_ENDPOINT_ID, endpointById, type Endpoint } from '@/state/endpoint
 import { pool } from '@/transport';
 import { TransportError, type ConnectionState, type TransportStatus } from '@/transport-api/transport';
 import type { PooledTransport } from '@/transport/pool';
+import { dropMachine } from '@/workspace/connections';
 
 const OPEN: ConnectionState = { status: 'open', attempts: 0, retryAt: null, features: Object.keys(REQUEST_SCHEMAS) };
 
@@ -196,10 +197,6 @@ export class FakeMachine implements PooledTransport {
         }
     }
 
-    switchTo(): void {}
-
-    retarget(): void {}
-
     reconnect(): void {
         this.reconnects += 1;
     }
@@ -223,6 +220,8 @@ export function connectFakeMachine(machine: FakeMachine, endpointId: string = LO
     door ??= spyOn(pool as unknown as { open: (row: Endpoint) => PooledTransport }, 'open').mockImplementation((row) => fakes.get(row.id) ?? machine);
     const release = pool.hold(endpoint);
     return () => {
+        // Test files share a process, and clients left on this row would send their watches to the next file's fake.
+        dropMachine(endpointId);
         release();
         pool.drop(endpointId);
         fakes.delete(endpointId);

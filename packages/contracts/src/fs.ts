@@ -1,5 +1,6 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
+import { BYTES_CHUNK_MAX, BytesEncodingSchema, BytesReadResultSchema } from './bytes.ts';
 import { ProjectIdSchema } from './project.ts';
 
 // What the person typed so far; `~` and a relative path are resolved on the daemon's machine.
@@ -114,6 +115,69 @@ export const FsGrepResultSchema = z.object({
 });
 export type FsGrepResult = z.infer<typeof FsGrepResultSchema>;
 
+// How much of a file one `fs.lineIndex` or `fs.findInFile` goes through, so each answers well within a request's time.
+export const FS_SCAN_MAX_BYTES = 64 * 1024 * 1024;
+
+/*
+ * Where the lines of a text file start, for a client that shows a file of any size and reads only the
+ * part in sight. A machine answers for a piece of the file and holds nothing: the client asks again
+ * from `next` until that is the file's size, and later goes on from there when a log has grown.
+ */
+export const FsLineIndexPayloadSchema = z.object({
+    path: z.string().min(1),
+    offset: z.number().int().nonnegative(),
+    // The offset of the last mark so far, which the next one stands at least `stride` bytes past.
+    mark: z.number().int().nonnegative(),
+    stride: z.number().int().min(1024),
+    // What the answer before this one gave, so a file whose earlier part changed is refused as `changed`.
+    check: z.string().max(64).optional()
+});
+export type FsLineIndexPayload = z.infer<typeof FsLineIndexPayloadSchema>;
+
+export const FsLineIndexResultSchema = z.object({
+    size: z.number().int().nonnegative(),
+    next: z.number().int().nonnegative(),
+    // Line breaks from `offset` up to `next`.
+    breaks: z.number().int().nonnegative(),
+    // Starts of lines, as byte offsets, and beside each the line breaks between `offset` and it.
+    offsets: z.array(z.number().int().nonnegative()),
+    lines: z.array(z.number().int().nonnegative()),
+    check: z.string()
+});
+export type FsLineIndexResult = z.infer<typeof FsLineIndexResultSchema>;
+
+export const FS_FIND_MAX_MATCHES = 2000;
+
+// The hits in one file, asked piece by piece like `fs.lineIndex`. Every offset is the start of a line.
+export const FsFindInFilePayloadSchema = z.object({
+    path: z.string().min(1),
+    query: z.string().min(1).max(512),
+    regex: z.boolean().optional(),
+    caseSensitive: z.boolean().optional(),
+    wholeWord: z.boolean().optional(),
+    offset: z.number().int().nonnegative(),
+    limit: z.number().int().positive().max(FS_FIND_MAX_MATCHES)
+});
+export type FsFindInFilePayload = z.infer<typeof FsFindInFilePayloadSchema>;
+
+export const FsFindInFileMatchSchema = z.object({
+    // Line breaks between the request's `offset` and the line of this hit.
+    line: z.number().int().nonnegative(),
+    // In the line, in UTF-16 code units.
+    column: z.number().int().nonnegative(),
+    length: z.number().int().positive()
+});
+export type FsFindInFileMatch = z.infer<typeof FsFindInFileMatchSchema>;
+
+export const FsFindInFileResultSchema = z.object({
+    size: z.number().int().nonnegative(),
+    matches: z.array(FsFindInFileMatchSchema),
+    // Where the next piece starts, the file's size once it was searched to its end. The limit stops a search only between two lines.
+    next: z.number().int().nonnegative(),
+    breaks: z.number().int().nonnegative()
+});
+export type FsFindInFileResult = z.infer<typeof FsFindInFileResultSchema>;
+
 // A directory longer than this is one nobody scrolls; the rest is a "more" row in the tree.
 export const FS_LIST_MAX_ENTRIES = 2000;
 // Past three levels a prefill costs more than the expand it saves.
@@ -220,7 +284,6 @@ export const FsReadUnchangedSchema = z.object({
     size: z.number(),
     mtime: z.number()
 });
-export type FsReadUnchanged = z.infer<typeof FsReadUnchangedSchema>;
 
 export const FsReadResultSchema = z.discriminatedUnion('kind', [FsReadTextSchema, FsReadBinarySchema, FsReadTooLargeSchema, FsReadUnchangedSchema]);
 export type FsReadResult = z.infer<typeof FsReadResultSchema>;
@@ -265,6 +328,37 @@ export const FsWritePiecePayloadSchema = z.object({
 });
 
 export const FsWriteUploadPayloadSchema = z.object({ uploadId: z.string().min(1) });
+
+/*
+ * Bytes of a file in a folder a client names, for an extension's own project: the real path, past every symlink, stays in
+ * the real `within`, which itself lies in a project open here, with `.git` and `.ruimte` closed. Answered as a `bytes.read`
+ * piece is, binary where the request sets `binary`. A file past `BYTES_READ_MAX_BYTES` is `too-large`, and a piece asked
+ * with the `version` of an earlier one is `conflict` once the file is another, so a file read in pieces is one file.
+ */
+export const FsReadBytesPayloadSchema = z.object({
+    path: z.string().min(1),
+    within: z.string().min(1),
+    offset: z.number().int().nonnegative(),
+    length: z.number().int().positive().max(BYTES_CHUNK_MAX),
+    version: z.string().min(1).optional(),
+    binary: z.boolean().optional(),
+    acceptEncoding: BytesEncodingSchema.optional()
+});
+export type FsReadBytesPayload = z.infer<typeof FsReadBytesPayloadSchema>;
+
+/*
+ * Starts bytes on their way to a file under the boundary of `fs.readBytes`, sent with `fs.writePiece` and published by
+ * `fs.writeCommit` from a file beside the target, never decoded as text. Without `replace` only a new file is made and a
+ * name that is there is `exists`; with it a regular file there is swapped whole, and one that changed after this start
+ * is `conflict`. Missing folders are made. An upload ends with its client and after a while without a piece.
+ */
+export const FsWriteBytesStartPayloadSchema = z.object({
+    path: z.string().min(1),
+    within: z.string().min(1),
+    size: z.number().int().nonnegative().max(FS_WRITE_MAX_BYTES),
+    replace: z.boolean().optional()
+});
+export type FsWriteBytesStartPayload = z.infer<typeof FsWriteBytesStartPayloadSchema>;
 
 /* Makes missing parent folders. An existing path is refused as `exists`, unless `overwrite` makes a file of `text`
    over a file that is there (a folder, or a folder over a file, is still `exists`). Held to the boundary of
@@ -365,6 +459,13 @@ export function isPdfMime(mime: string): boolean {
     return mime === 'application/pdf';
 }
 
+// The text types without a `text/` name that a machine gives a file whose bytes read as UTF-8. An SVG is an image first.
+const APPLICATION_TEXT_MIMES: ReadonlySet<string> = new Set(['application/json', 'application/xml', 'application/yaml']);
+
+export function isTextMime(mime: string): boolean {
+    return mime.startsWith('text/') || APPLICATION_TEXT_MIMES.has(mime);
+}
+
 // Models that hold themselves whole: a `.gltf` is JSON whose buffers and textures may sit beside it, so it reads as text.
 export const FS_MODEL_MIMES = ['model/gltf-binary', 'model/vnd.usdz+zip', 'model/stl'] as const;
 
@@ -384,6 +485,8 @@ export const FS_REQUEST_SCHEMAS = {
     'fs.reveal': { payload: FsRevealPayloadSchema, result: EmptySchema },
     'fs.search': { payload: FsSearchPayloadSchema, result: FsSearchResultSchema },
     'fs.grep': { payload: FsGrepPayloadSchema, result: FsGrepResultSchema },
+    'fs.lineIndex': { payload: FsLineIndexPayloadSchema, result: FsLineIndexResultSchema },
+    'fs.findInFile': { payload: FsFindInFilePayloadSchema, result: FsFindInFileResultSchema },
     'fs.locate': { payload: FsLocatePayloadSchema, result: FsLocateResultSchema },
     'fs.list': { payload: FsListPayloadSchema, result: FsListResultSchema },
     'fs.read': { payload: FsReadPayloadSchema, result: FsReadResultSchema },
@@ -395,6 +498,8 @@ export const FS_REQUEST_SCHEMAS = {
     'fs.writePiece': { payload: FsWritePiecePayloadSchema, result: EmptySchema },
     'fs.writeCommit': { payload: FsWriteUploadPayloadSchema, result: FsWriteResultSchema },
     'fs.writeAbort': { payload: FsWriteUploadPayloadSchema, result: EmptySchema },
+    'fs.readBytes': { payload: FsReadBytesPayloadSchema, result: BytesReadResultSchema },
+    'fs.writeBytesStart': { payload: FsWriteBytesStartPayloadSchema, result: FsWriteStartResultSchema },
     'fs.watch': { payload: FsWatchPayloadSchema, result: EmptySchema },
     'fs.unwatch': { payload: FsWatchPayloadSchema, result: EmptySchema }
 } as const;

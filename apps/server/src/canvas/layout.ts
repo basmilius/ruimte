@@ -1,4 +1,5 @@
 import { ToolRefusal } from '@adecore/agents/context';
+import type { Rect } from '@adecore/utils/geometry';
 import {
     NODE_SIZE_MAX,
     NODE_SIZE_MIN,
@@ -21,7 +22,7 @@ import {
 } from '@ruimte/contracts';
 import { refuseMissingNodes } from '../views/own-view.ts';
 import { nodeLines } from './nodes.ts';
-import { containersOf, type Rect } from './placement.ts';
+import { containersOf } from './placement.ts';
 
 const SIZE_LINES: readonly string[] = [`w\t${NODE_SIZE_MIN.w} to ${NODE_SIZE_MAX}`, `h\t${NODE_SIZE_MIN.h} to ${NODE_SIZE_MAX}`];
 
@@ -56,11 +57,6 @@ export function resized(node: ProjectNode, w: number | null | undefined, h: numb
     return folded ? { ...node, w: size.w, ...(h == null ? {} : { expandedHeight: size.h }) } : { ...node, ...size };
 }
 
-/* What moves when these nodes do: the nodes themselves and everything the groups among them hold. */
-export function carriedBy(canvas: ProjectCanvasView, ids: readonly string[]): Set<string> {
-    return withHeldIds(canvas, ids);
-}
-
 /* The canvas with a node at a new corner. A group takes along the nodes, texts and drawn lines it holds. */
 export function movedTo(canvas: ProjectCanvasView, id: string, x: number, y: number): ProjectCanvasView {
     const node = canvas.nodes.find((candidate) => candidate.id === id);
@@ -69,7 +65,7 @@ export function movedTo(canvas: ProjectCanvasView, id: string, x: number, y: num
         return canvas;
     }
 
-    const moving = carriedBy(canvas, [id]);
+    const moving = withHeldIds(canvas, [id]);
     const shift = { x: x - node.x, y: y - node.y };
 
     return {
@@ -159,14 +155,15 @@ export function sideSpot(
             return spot;
         }
 
+        // Rounded away from what is in the way, since a fractional edge rounded toward it leaves the spot blocked by the same node.
         if (side === 'right') {
-            spot.x = Math.round(Math.max(...blocking.map((node) => node.x + node.w)) + gap);
+            spot.x = Math.ceil(Math.max(...blocking.map((node) => node.x + node.w)) + gap);
         } else if (side === 'left') {
-            spot.x = Math.round(Math.min(...blocking.map((node) => node.x)) - gap - size.w);
+            spot.x = Math.floor(Math.floor(Math.min(...blocking.map((node) => node.x))) - gap - size.w);
         } else if (side === 'below') {
-            spot.y = Math.round(Math.max(...blocking.map((node) => node.y + node.h)) + gap);
+            spot.y = Math.ceil(Math.max(...blocking.map((node) => node.y + node.h)) + gap);
         } else {
-            spot.y = Math.round(Math.min(...blocking.map((node) => node.y)) - gap - size.h);
+            spot.y = Math.floor(Math.floor(Math.min(...blocking.map((node) => node.y))) - gap - size.h);
         }
     }
 }
@@ -239,7 +236,7 @@ export function settled(before: ProjectCanvasView, canvas: ProjectCanvasView, se
 export function overlapsOf(canvas: ProjectCanvasView, ids: readonly string[]): { nodeId: string; other: string }[] {
     const hidden = hiddenIds(canvas.nodes, canvasGroupItems(canvas));
     const seen = canvas.nodes.filter((node) => node.kind !== 'group' && !hidden.has(node.id));
-    const changed = carriedBy(canvas, ids);
+    const changed = withHeldIds(canvas, ids);
     const pairs: { nodeId: string; other: string }[] = [];
 
     for (const [index, node] of seen.entries()) {

@@ -1,5 +1,6 @@
 import type {
     BytesReadPayload,
+    FsReadBytesPayload,
     EndpointInfo,
     EventType,
     FromMachine,
@@ -43,6 +44,8 @@ export interface Transport {
     request<T extends RequestType>(type: T, payload: ReadRequestMap[T]['payload']): Promise<ReadRequestMap[T]['result']>;
     /* `bytes.read` answered as a binary reply, by a transport that reads those; see `readPiece`. */
     readBytes?(payload: BytesReadPayload): Promise<BytesPiece>;
+    /* `fs.readBytes` answered the same way; see `readFilePiece`. */
+    readFileBytes?(payload: FsReadBytesPayload): Promise<BytesPiece>;
     on<E extends EventType>(event: E, handler: (payload: ReadEventMap[E]) => void): () => void;
     /* The frames of a stream opened with `binary`, by a transport that reads those; without it a client asks for JSON. */
     onLiveFrame?<E extends LiveFrameEvent>(event: E, handler: LiveFrameHandler<E>): () => void;
@@ -113,17 +116,28 @@ export function orNull<T>(what: string, request: PromiseLike<T> | undefined): Pr
 
 /*
  * Runs `read` now if the link is open and again on every open after, since what changed while it was
- * closed was told to nobody. `onStatus` runs first on every change of status.
+ * closed was told to nobody. An open link tells its status again when only its path moved. That is no
+ * change, and a read under way still gets its answer. `onStatus` runs first on every change of status.
  */
 export function readOnEveryOpen(transport: Transport, read: () => void, onStatus?: () => void): () => void {
+    let open = transport.status === 'open';
+
     const off = transport.subscribeStatus((status) => {
+        if (open && status === 'open') {
+            return;
+        }
+
         onStatus?.();
-        if (status === 'open') {
+        open = status === 'open';
+
+        if (open) {
             read();
         }
     });
-    if (transport.status === 'open') {
+
+    if (open) {
         read();
     }
+
     return off;
 }

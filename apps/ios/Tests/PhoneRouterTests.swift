@@ -112,16 +112,11 @@ final class PhoneRouterTests: XCTestCase {
     }
 
     @MainActor func testOpeningAProjectGoesToProjectsWithItsView() {
-        let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
-        let runtime = AppRuntime(connections: connections)
-        let machine = Machine(
-            id: "router-\(UUID().uuidString)", name: "MacBook Pro", icon: nil,
-            publicKey: DeviceKey().publicKey, brokerUrl: nil, lastSeenAt: nil)
-        runtime.machines = [machine]
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PhoneRouter()
         router.showRecentProjects()
-        router.openProject(MobileWorkspace(session: runtime.session(for: machine), projectID: "app"), view: "chat")
+        router.openProject(mac.workspace(), view: "chat")
         XCTAssertEqual(router.tab, .projects)
         XCTAssertEqual(router.path.count, 1)
         XCTAssertEqual(router.project?.workspace.projectID, "app")

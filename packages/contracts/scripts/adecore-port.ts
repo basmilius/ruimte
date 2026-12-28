@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 
@@ -10,11 +9,6 @@ const fromClient = createRequire(resolve(import.meta.dir, '../../../apps/client/
 
 export function adecore<T>(name: string): Promise<T> {
     return import(fromClient.resolve(name)) as Promise<T>;
-}
-
-/** The folder a package sits in, for a package whose entry is a bundle in a subfolder. */
-export function adecoreEntry(name: string): string {
-    return dirname(fromClient.resolve(name));
 }
 
 export function seeded(seed: number): () => number {
@@ -42,16 +36,6 @@ export function compactFixture(groups: Record<string, readonly unknown[]>): stri
 export function adecoreDependency<T>(name: string, of: string): Promise<T> {
     // Resolved the way an `import` does, since the package would otherwise load a second copy in its CommonJS form.
     return import(Bun.resolveSync(name, dirname(fromClient.resolve(of)))) as Promise<T>;
-}
-
-export function adecorePackageRoot(name: string): string {
-    let folder = dirname(fromClient.resolve(name));
-
-    while (!existsSync(resolve(folder, 'package.json'))) {
-        folder = dirname(folder);
-    }
-
-    return folder;
 }
 
 /** A function that picks an element of a list by the given random source, so a seeded fixture stays repeatable. */

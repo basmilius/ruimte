@@ -35,6 +35,7 @@ export interface ComputerMachine {
     /* What the last step that failed said; the machine's own `problem` stands beside it. */
     error: string | null;
     setEnabled(enabled: boolean): void;
+    setAgentScreen(enabled: boolean): void;
     /* Asks the helper for the grant first, which lists it in that pane of System Settings, then opens the pane. */
     openGrant(grant: ComputerGrant): void;
     /* Starts the helper again, which is the only way it sees a Screen Recording grant. */
@@ -118,6 +119,7 @@ export function useComputerMachine(endpointId: string): ComputerMachine {
         busy,
         error,
         setEnabled: (enabled) => void run((link) => link.request('computer.setEnabled', { enabled, language: activeLanguage() })),
+        setAgentScreen: (enabled) => void run((link) => link.request('computer.setAgentScreen', { enabled })),
         openGrant: (grant) => void openGrant(grant),
         checkAgain: () => void run((link) => link.request('computer.restart', {})),
         // The list itself comes back as `computer.grants`, to this window and every other.

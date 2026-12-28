@@ -11,8 +11,8 @@ function down(probe: ReachProbe): ReachProbe {
     return { ...probe, outcome: 'unreachable', error: 'No answer in time' };
 }
 
-function refused(probe: ReachProbe): ReachProbe {
-    return { ...probe, outcome: 'refused', error: 'Allocate answered 401' };
+function refused(probe: ReachProbe, code = 401): ReachProbe {
+    return { ...probe, outcome: 'refused', code, error: `Allocate answered ${code}` };
 }
 
 function facts(patch: Partial<ReachFacts> = {}): ReachFacts {
@@ -66,6 +66,22 @@ describe('classifying how others reach a machine', () => {
 
     test('a TURN server that answers with a refusal still proves UDP gets out', () => {
         expect(classifyReach(facts({ probes: [down(STUN_OK), refused(TURN_UDP), refused(TURN_TCP)] }))).toEqual({ cause: 'turn-refused', severity: 'limited' });
+    });
+
+    test('a relay that is full is told apart from one that does not take the credentials', () => {
+        expect(classifyReach(facts({ probes: [STUN_OK, refused(TURN_UDP, 486), refused(TURN_TCP, 508)] }))).toEqual({
+            cause: 'turn-full',
+            severity: 'limited'
+        });
+        expect(classifyReach(facts({ probes: [down(STUN_OK), down(TURN_UDP), refused(TURN_TCP, 486)] }))).toEqual({
+            cause: 'turn-full',
+            severity: 'unreachable'
+        });
+        expect(classifyReach(facts({ probes: [STUN_OK, refused(TURN_UDP, 486), refused(TURN_TCP)] })).cause).toBe('turn-refused');
+
+        const { problem, fix } = reachAdvice('turn-full', facts());
+        expect(problem).toStartWith('The relay is full right now');
+        expect(`${problem} ${fix}`).not.toMatch(/credentials|secret/);
     });
 
     test('a relay that does not answer while UDP gets out is TURN unreachable', () => {

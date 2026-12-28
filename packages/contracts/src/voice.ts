@@ -1,6 +1,6 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
-import { LIVE_VOICES, VOICE_LANGUAGES, type VoiceLanguage } from './voice-languages.ts';
+import { LIVE_VOICES, SPEECH_EAGERNESS, VOICE_LANGUAGES, type VoiceLanguage } from './voice-languages.ts';
 
 /*
  * Voice run by the daemon: a phone opens its own media peer to OpenAI and carries only audio and
@@ -18,6 +18,7 @@ const id = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 
 export const VoiceLanguageSchema = z.enum(VOICE_LANGUAGES.map((language) => language.id) as [VoiceLanguage, ...VoiceLanguage[]]);
 export const LiveVoiceSchema = z.enum(LIVE_VOICES);
+export const SpeechEagernessSchema = z.enum(SPEECH_EAGERNESS);
 
 /* Where a daemon Voice session stands. `closed` and `failed` are the end; a session never comes back from either. */
 export const VoicePhaseSchema = z.enum(['starting', 'active', 'stopping', 'closed', 'failed']);
@@ -34,7 +35,9 @@ export type VoiceError = z.infer<typeof VoiceErrorSchema>;
 
 export const VoiceKeyStatusSchema = z.object({
     // Whether the machine holds an OpenAI key for Voice; the key itself never leaves the machine.
-    present: z.boolean()
+    present: z.boolean(),
+    // Whether `voice.start` takes `outlivesLink`; absent on a machine that ends a session with its link.
+    outlivesLink: z.boolean().optional()
 });
 
 export const VoiceSetKeyPayloadSchema = z.object({
@@ -44,17 +47,21 @@ export const VoiceSetKeyPayloadSchema = z.object({
 /* How Voice on this machine talks, the machine's own and the same for every client that starts it. */
 export const VoicePreferencesSchema = z.object({
     language: VoiceLanguageSchema,
-    voice: LiveVoiceSchema
+    voice: LiveVoiceSchema,
+    // Absent in a set from an older client, which leaves the stored choice alone, and in an answer from a machine that keeps none.
+    speechEagerness: SpeechEagernessSchema.optional()
 });
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>;
 
-/* What a machine speaks while no client set anything. */
-export const DEFAULT_VOICE_PREFERENCES: VoicePreferences = { language: 'en', voice: 'marin' };
+/* How a machine talks while no client set anything. */
+export const DEFAULT_VOICE_PREFERENCES: Required<VoicePreferences> = { language: 'en', voice: 'marin', speechEagerness: 'medium' };
 
 /* The answer to `voice.preferences` and `voice.setPreferences`, and the `voice.preferences` event every client hears on a change. */
 export const VoicePreferencesStateSchema = z.object({
     // Null while the machine stores none, so a client may offer its own first choice.
-    preferences: VoicePreferencesSchema.nullable()
+    preferences: VoicePreferencesSchema.nullable(),
+    // With no saved choice, a phone cannot infer support from the preferences themselves.
+    supportsSpeechEagerness: z.boolean().optional()
 });
 
 /* The project a session works in now; Voice moves between the projects of its machine. */
@@ -121,7 +128,9 @@ export const VoiceStartPayloadSchema = z.object({
     voice: LiveVoiceSchema.optional(),
     // IANA, for the clock the daemon gives the model.
     timeZone: z.string().min(1).max(64),
-    viewId: z.string().min(1).optional()
+    viewId: z.string().min(1).optional(),
+    // For a watch, whose iPhone links only to start and stop: the session goes on once this link is gone, for a while.
+    outlivesLink: z.boolean().optional()
 });
 export type VoiceStartPayload = z.infer<typeof VoiceStartPayloadSchema>;
 

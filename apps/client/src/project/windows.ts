@@ -6,7 +6,7 @@ import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
@@ -18,8 +18,8 @@ export function canOpenWindows(shell: Pick<DesktopBridge, 'openWindow'> | null =
     return typeof shell?.openWindow === 'function';
 }
 
-export function canMoveToNewWindow(shell: Pick<DesktopBridge, 'moveToNewWindow'> | null = desktop()): boolean {
-    return typeof shell?.moveToNewWindow === 'function';
+export function canMoveToNewWindow(): boolean {
+    return typeof desktop()?.moveToNewWindow === 'function';
 }
 
 export function openNewWindow(): void {
@@ -42,7 +42,7 @@ async function closeShownProject(): Promise<void> {
 
     const workspace = windowWorkspace();
 
-    if (!workspace || !(await confirmLeavingConflict())) {
+    if (!workspace) {
         return;
     }
 
@@ -53,26 +53,34 @@ async function closeShownProject(): Promise<void> {
     }
 }
 
-// The daemon can close a background project without switching the window to it.
-export async function closeProjectOn(endpointId: string, summary: ProjectSummary): Promise<void> {
-    if (isOpenHere(endpointId, summary.projectId)) {
-        const key = endpointKey(endpointId, summary.projectId);
-        const next = tabAfterClosing(key);
+/*
+ * The daemon can close a background project without switching the window to it. Answers false when the
+ * project stays open: the person kept an open conflict, or the tab beside it did not open. `letGo`
+ * runs once nothing can keep it open any more, before the machine hears of the close.
+ */
+export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
+    const key = endpointKey(endpointId, summary.projectId);
+    const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
 
-        if (next === null) {
-            // The switcher gives each project the whole window.
-            const tabs = useSettings.getState().projectNavigation === 'tabs';
-            await (!tabs || isOnlyTab(key) ? closeShownProject() : closeProject());
-
-            return;
-        }
-
+    if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
         const { endpointId: nextEndpointId, id: nextProjectId } = splitKey(next);
 
         if ((await openProject(nextEndpointId, nextProjectId)) !== 'done' || isOpenHere(endpointId, summary.projectId)) {
-            return;
+            return false;
         }
+    } else if (isOpenHere(endpointId, summary.projectId) && !(await confirmLeavingConflict())) {
+        return false;
+    }
+
+    await letGo();
+
+    if (isOpenHere(endpointId, summary.projectId)) {
+        // The switcher gives each project the whole window.
+        const tabs = useSettings.getState().projectNavigation === 'tabs';
+        await (!tabs || isOnlyTab(key) ? closeShownProject() : closeProject());
+
+        return true;
     }
 
     const transport = transportFor(endpointId);
@@ -83,6 +91,8 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
 
     // This client can close its copy even while the machine is offline.
     closeListedProjectLocally(endpointId, summary);
+
+    return true;
 }
 
 /* Cmd-click on macOS, Ctrl-click elsewhere: a project opens in a window of its own, the way a link opens in a new tab. */
@@ -115,18 +125,14 @@ async function flushWorkspace(): Promise<void> {
     await projects.flush();
 }
 
-// Reached through a call each: the connections reach this module through the actions, so their exports are not in yet when it loads.
 const REAL_MOVE: MoveDeps = {
     shell: null,
     hasProject: () => windowWorkspace() !== null,
-    confirm: () => confirmLeavingConflict(),
-    flush: () => flushWorkspace(),
-    leave: () => leaveWorkspace(),
-    toStart: () => showStart(),
-    shownKey: () => {
-        const { current, currentEndpointId } = useProject.getState();
-        return current !== null && currentEndpointId !== null ? endpointKey(currentEndpointId, current.projectId) : null;
-    },
+    confirm: confirmLeavingConflict,
+    flush: flushWorkspace,
+    leave: leaveWorkspace,
+    toStart: showStart,
+    shownKey: currentProjectKey,
     showTab: async (key) => {
         const { endpointId, id } = splitKey(key);
         await openProject(endpointId, id);
@@ -180,8 +186,8 @@ export async function tearOffTab(key: string, at: WindowPoint): Promise<void> {
     openInNewWindow(endpointId, id, at);
 }
 
-export function canDragTabs(shell: Pick<DesktopBridge, 'tabDrag'> | null = desktop()): boolean {
-    return typeof shell?.tabDrag === 'function';
+export function canDragTabs(): boolean {
+    return typeof desktop()?.tabDrag === 'function';
 }
 
 /* The start of the drag under way, which its end waits for: a quick release can come before the start is through. */

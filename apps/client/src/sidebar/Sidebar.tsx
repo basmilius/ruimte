@@ -1,37 +1,22 @@
-import { useDrafts } from '@adecore/agents-react/chat';
-import { useChats } from '@adecore/agents-react/state';
-import { Icon, Menu, ScrollArea, SectionLabel, SlidingColumn, useWindowControlsInset } from '@adecore/ui';
-import {
-    designNodeChats,
-    isDesignView,
-    isDrawnChatView,
-    isExtensionView,
-    isUnlistedView,
-    projectSidebarRowHead,
-    projectSidebarSelf,
-    viewChats,
-    type AgentKind
-} from '@ruimte/contracts';
+import { Icon, Menu, ScrollArea, SectionLabel, SlidingColumn } from '@adecore/ui';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { moveViewAction } from '@/action-port/person-actions';
-import { useCardWaits } from '@/attention/card-waits';
-import { useChatDrawers } from '@/extensions/drawn-chats';
 import { SidebarCards } from '@/extensions/SidebarCards';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { addArtifactToSidebar, carriesArtifact, droppedArtifact } from '@/output/artifact-drag';
 import { newChat } from '@/project/new-chat';
 import { useProjectMenu } from '@/project/project-menu-model';
-import { useProjectSource } from '@/project/project-source';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
 import { foldedProjects, movableKeys, separatorKey, useSidebarProjects, type SeparatorPlaces, type SidebarSeparator } from '@/project/sidebar-projects';
 import { askDeleteView, newFileViewsAfter, promoteLooseDatabase, promoteLooseFile, revealNode } from '@/project/views';
+import { HeldRoutines } from '@/routines/HeldRoutines';
 import { SIDEBAR_BOUNDS, useSidebarWidth } from '@/sidebar/sidebar-width';
-import { SidebarGlow } from '@/sidebar/SidebarGlow';
 import {
+    AgentRow,
     BackgroundRow,
     InsetProjectRows,
     NewViewRow,
@@ -39,45 +24,32 @@ import {
     ProjectHeading,
     ProjectSeparatorRow,
     SeparatorRow,
+    SubagentRow,
     SubheaderRow,
     UnknownViewRow,
     ViewRow
 } from '@/sidebar/SidebarListRows';
-import { SidebarToggle } from '@/sidebar/SidebarToggle';
-import { nodeWork } from '@/state/agent-work';
-import { isUnseen, useAttention } from '@/state/attention';
 import { useEndpointId } from '@/state/current-endpoint';
-import { childWaitOf } from '@/state/delegation';
 import { useDocument } from '@/state/document';
-import { useEndpoints } from '@/state/endpoints';
 import { isDatabaseTab, isPromotableTab, useFiles } from '@/state/files';
-import { endpointOfNodeIn } from '@/state/keys';
-import { activityOf, useNodeActivity } from '@/state/node-activity';
-import { useProcessWarnings } from '@/state/processes';
+import { endpointKey } from '@/state/keys';
 import { isScratchProject, useProject } from '@/state/project';
-import { nodeProvider, nodeStatus, useSessions, type StatusOf } from '@/state/sessions';
+import { showRoutineRun } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
-import { snoozeOf, useSnoozes } from '@/state/snooze';
-import { childTask, useTasks } from '@/state/tasks';
 import { useUi } from '@/state/ui';
-import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { carriesFiles, carriesPaths, dropEffectFor, droppedPaths } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
 import { dragStartOrigin } from '@/surface/drag-chip';
-import { usePanelGap } from '@/surface/panel-layout';
 import {
     buildCombinedSidebar,
     buildSidebar,
     buildSidebarEverywhere,
     gapIndex,
-    isSessionKind,
     nodePositions,
     rowAfterArrow,
     rowOrder,
-    withChats,
+    type NodePositions,
     type SidebarGroup,
-    type SidebarNode,
-    type SidebarProject,
     type SidebarRow,
     type SidebarSection
 } from '@/surface/sidebar-rows';
@@ -91,9 +63,11 @@ import {
     setDragging as setDraggedView,
     writeViewDrag
 } from '@/surface/view-drag';
-import { Brand } from '@/ui/Brand';
 import { NewViewItems } from '@/views/NewViewMenu';
 import { NeedsYouCard } from '../attention/NeedsYouCard';
+import { useActiveProject } from './active-project';
+import { useAgentStores } from './agent-node';
+import { IncompleteSources } from './IncompleteSources';
 import { useSidebarGroups } from './sidebar-groups';
 
 const NO_SEPARATORS: SeparatorPlaces = { before: {}, trailing: [] };
@@ -104,10 +78,6 @@ const FOOTER_BUTTON =
 /* Where a dragged row would land. It sits in the gap, so the rows around it do not move while
    the pointer travels. */
 const INSERT_LINE = 'pointer-events-none -my-px h-0.5 shrink-0 rounded-full bg-accent';
-
-/* Without traffic lights the 18px logo centers on the 16px row icons below it (8px list padding plus
-   8px row padding), which also lines the wordmark up with the row labels. */
-const BRAND_PADDING_PX = 15;
 
 function insertionIndex(list: HTMLElement, clientY: number, viewCount: number): number {
     const rows = [...list.querySelectorAll<HTMLElement>('[data-view-index]')].map((row) => {
@@ -134,37 +104,20 @@ function sidebarRowOrder(sections: readonly SidebarSection[], separators: Separa
     ];
 }
 
-/* `brandMenu` replaces the wordmark with the menu the shell draws there, where the window has one. */
-export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
-    const gap = usePanelGap();
+export function Sidebar() {
     const width = useSidebarWidth();
     const { t } = useTranslation('shell');
-    const source = useProjectSource();
-    const draws = useChatDrawers();
     const combined = useSettings((s) => s.sidebarScope === 'all-open');
     const everywhere = useSettings((s) => s.needsYouAllProjects);
+    const foldChat = useSidebarProjects((s) => s.foldChat);
     const nodeSort = useSettings((s) => s.sidebarNodeSort);
     const nodeSortThen = useSettings((s) => s.sidebarNodeSortThen);
     const currentProject = useProject((s) => s.current);
-    const shared = useDocument(useShallow((state) => state.shared));
-    const flags = useDocument((state) => state.flags);
     const endpointId = useEndpointId();
-    const endpoints = useEndpoints((s) => s.endpoints);
     const projectMenu = useProjectMenu();
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.activityByKey);
-    const drafts = useDrafts((s) => s.ids);
-    const warnings = useProcessWarnings((s) => s.byEndpoint);
-    const unseen = useAttention((s) => s.unseen);
-    const tasks = useTasks((s) => s.byEndpoint);
-    const snoozes = useSnoozes((s) => s.byKey);
-    const activities = useNodeActivity((s) => s.byKey);
-    const waitingSince = useWaitingSince((state) => state.byKey);
-    const cardWaits = useCardWaits();
     const open = useUi((s) => s.sidebarOpen);
     const expanded = useUi(useShallow((s) => s.sidebarExpanded));
     const instant = useInstantWidth();
-    const inset = useWindowControlsInset();
     const listRef = useRef<HTMLDivElement>(null);
     const listHadFocus = useRef(false);
     const [rovingId, setRovingId] = useState<string | null>(null);
@@ -174,76 +127,10 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
     const [projectDrag, setProjectDrag] = useState<string | null>(null);
     const [projectInsert, setProjectInsert] = useState<{ key: string; after: boolean } | null>(null);
     /* Where the node rows stood when the pointer came in; a picked order moves nothing under it until it leaves. */
-    const [heldPositions, setHeldPositions] = useState<ReadonlyMap<string, number> | null>(null);
+    const [heldPositions, setHeldPositions] = useState<NodePositions | null>(null);
 
-    const project: SidebarProject = {
-        activeViewId: source.activeViewId,
-        openViewIds: source.openViewIds,
-        views: source.views.map((view) => {
-            const live = source.nodesOf(view);
-            const asRow = (
-                node: StatusOf & { title: string; titleSource?: SidebarNode['titleSource']; provider?: AgentKind },
-                chatOf?: string
-            ): SidebarNode => {
-                // A node that runs on another machine is that machine's to report on.
-                const machine = endpointOfNodeIn(endpoints, node, endpointId);
-                return {
-                    id: node.id,
-                    title: node.title,
-                    titleSource: node.titleSource,
-                    kind: node.kind,
-                    provider: nodeProvider(node, chats, endpointId) ?? null,
-                    status: nodeStatus(node, sessions, chats, endpointId) ?? null,
-                    wait: waitDetailsOf(node, sessions, chats, waitingSince, endpointId, cardWaits),
-                    work: nodeWork(node, sessions, chats, endpointId, tasks[machine]),
-                    childWait: childWaitOf(node.id, tasks[machine], sessions, chats, machine),
-                    draft: (node.kind === 'chat' || node.kind === 'design') && drafts.includes(node.id),
-                    alert: (warnings[machine] ?? []).some((alert) => alert.nodeId === node.id),
-                    finished: isUnseen(unseen, machine, node.id),
-                    task: childTask(tasks[machine], node.id),
-                    snoozedUntil: snoozeOf(snoozes, machine, node.id),
-                    activity: activityOf(activities, machine, node.id),
-                    ...(chatOf === undefined ? {} : { chatOf })
-                };
-            };
-            const nodeRow = (node: (typeof live)[number]): SidebarNode => {
-                const own = asRow(node);
-                const later = node.kind === 'design' ? designNodeChats(node) : [];
-                if (later.length === 0) {
-                    return own;
-                }
-                return withChats(own, [
-                    asRow({ id: node.id, kind: 'chat', title: node.title, provider: node.provider, machine: node.machine }, node.id),
-                    // Under "Needs you", among the other nodes of its canvas, a later chat says which design it belongs to.
-                    ...later.map((chat) =>
-                        asRow(
-                            { id: chat.id, kind: 'chat', title: `${node.title} · ${chat.name}`, provider: chat.node.provider, machine: node.machine },
-                            node.id
-                        )
-                    )
-                ]);
-            };
-            const designChats = isDesignView(view) ? viewChats(view) : [];
-            const self = projectSidebarSelf(view);
-            const own = self === null ? null : asRow({ ...self, provider: self.provider ?? undefined });
-            return {
-                ...projectSidebarRowHead(view, shared, flags),
-                kind: view.kind,
-                nodes: live.filter((node) => isSessionKind(node.kind)).map(nodeRow),
-                // Only a session view is a node of its own; a divider and a drawing have no status.
-                self:
-                    own && designChats.length > 1
-                        ? withChats(
-                              own,
-                              designChats.map((chat) => asRow({ id: chat.id, kind: 'chat', title: chat.name, provider: chat.node.provider }, view.id))
-                          )
-                        : own,
-                hidden: isUnlistedView(view, draws),
-                ...(isDrawnChatView(view) && draws(view.drawnBy) ? { drawnBy: view.drawnBy } : {}),
-                ...(isExtensionView(view) ? { extension: true } : {})
-            };
-        })
-    };
+    const stores = useAgentStores();
+    const project = useActiveProject(stores);
 
     const activeViewId = project.activeViewId;
     const expandedIds = new Set(expanded ?? (activeViewId === null ? [] : [activeViewId]));
@@ -255,7 +142,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
             useUi.getState().setSidebarExpanded([activeViewId]);
         }
     }, [expanded, activeViewId]);
-    const { groups, incomplete, separators: placed } = useSidebarGroups(combined || everywhere, project, expandedIds);
+    const { groups, incomplete, separators: placed } = useSidebarGroups(combined || everywhere, project, expandedIds, stores);
     const separators = combined ? placed : NO_SEPARATORS;
     /* The projects and separators a person can move, in the order they show; the Chats project leads and stays. */
     const movable = movableKeys(
@@ -426,17 +313,28 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
         if (row.type !== 'node') {
             return null;
         }
-        const target = row.target;
+        const { target, node } = row;
+        const { run } = node;
         const owner = ownerOf(row);
         const common = { row, snoozable: true, tabbable: row.rowId === roving };
+        const open = (): void => {
+            if (target) {
+                void openSidebarTarget(target);
+            } else if (run) {
+                showRoutineRun(run);
+            } else {
+                revealNode(node.id);
+            }
+        };
         return (
-            <NeedsYouCard
-                key={row.rowId}
-                endpointId={target?.endpointId ?? endpointId}
-                node={row.node}
-                onOpen={() => (target ? void openSidebarTarget(target) : revealNode(row.node.id))}
-            >
-                {owner && !owner.active ? <BackgroundRow {...common} group={owner} /> : <NodeRow {...common} />}
+            <NeedsYouCard key={row.rowId} endpointId={target?.endpointId ?? endpointId} node={node} onOpen={open}>
+                {run ? (
+                    <AgentRow {...common} endpointId={target?.endpointId ?? endpointId} onOpen={open} />
+                ) : owner && !owner.active ? (
+                    <BackgroundRow {...common} group={owner} />
+                ) : (
+                    <NodeRow {...common} />
+                )}
             </NeedsYouCard>
         );
     };
@@ -461,7 +359,8 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                 }}
                 side="left"
                 open={open}
-                gap={gap}
+                // The line beside it is the edge of the sheet.
+                edge={false}
                 width={width}
                 bounds={SIDEBAR_BOUNDS}
                 instant={instant}
@@ -473,15 +372,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                     onPointerEnter={() => setHeldPositions(nodeSort === 'canvas' ? null : nodePositions(sections))}
                     onPointerLeave={() => setHeldPositions(null)}
                 >
-                    <SidebarGlow />
-                    <div
-                        className="app-drag relative flex h-12 shrink-0 items-center justify-between pr-2"
-                        style={{ paddingLeft: inset === undefined ? BRAND_PADDING_PX : inset + 8 }}
-                    >
-                        {brandMenu ?? <Brand className="pointer-events-none" />}
-                        <SidebarToggle />
-                    </div>
-
+                    <HeldRoutines endpointIds={[endpointId, ...groups.map((group) => group.endpointId)]} />
                     <ScrollArea
                         viewportRef={listRef}
                         className="mt-2 grow"
@@ -506,16 +397,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                             listHadFocus.current = event.currentTarget.contains(event.relatedTarget as Node | null);
                         }}
                     >
-                        {(combined || everywhere) && incomplete.length > 0 && (
-                            <div className="mb-3 px-2 text-xs text-text-muted" role="status">
-                                <p>{t('sidebar.incomplete')}</p>
-                                {incomplete.map(({ label, state }) => (
-                                    <p key={label}>
-                                        {label}: {t(`sidebar.source.${state}`)}
-                                    </p>
-                                ))}
-                            </div>
-                        )}
+                        {(combined || everywhere) && <IncompleteSources className="mb-3 px-2" sources={incomplete} />}
                         {empty ? (
                             <p className="px-2 py-4 text-center text-xs text-text-muted">
                                 {t(isScratchProject(currentProject) ? 'sidebar.noChats' : 'sidebar.noViews')}
@@ -659,6 +541,9 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                                                               </Fragment>
                                                           ))
                                                         : section.rows.map((row) => {
+                                                              if (row.type === 'subagent') {
+                                                                  return <SubagentRow key={row.rowId} row={row} tabbable={row.rowId === roving} />;
+                                                              }
                                                               const owner = ownerOf(row);
                                                               if (owner && !owner.active) {
                                                                   return (
@@ -696,6 +581,10 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                                                                           <ViewRow
                                                                               {...shared}
                                                                               onToggle={() => {
+                                                                                  if (row.view.subagents) {
+                                                                                      foldChat(endpointKey(endpointId, row.view.id), row.expanded);
+                                                                                      return;
+                                                                                  }
                                                                                   const next = new Set(expandedIds);
                                                                                   if (row.expanded) {
                                                                                       next.delete(row.view.id);

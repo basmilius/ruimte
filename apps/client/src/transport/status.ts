@@ -10,16 +10,8 @@ function read(): TransportStatus {
     return transport.status;
 }
 
-// A transport without a reconnect loop still needs one object per status, or the snapshot
-// would be a new object on every render and React would never stop re-rendering.
-const PLAIN: Record<TransportStatus, ConnectionState> = {
-    open: { status: 'open', attempts: 0, retryAt: null },
-    connecting: { status: 'connecting', attempts: 0, retryAt: null },
-    closed: { status: 'closed', attempts: 0, retryAt: null }
-};
-
 function readConnection(): ConnectionState {
-    return transport.connection ?? PLAIN[transport.status];
+    return transport.connection;
 }
 
 function subscribePool(onChange: () => void): () => void {
@@ -46,9 +38,9 @@ export function useEndpointConnection(endpointId: string): ConnectionState {
 
 /*
  * Keeps one machine's link up for as long as this is on screen, opening it when there is none. Only
- * for a surface that is an explicit look at that machine (its detail in settings) or the start screen's
- * hold on this machine: a list, a dot or a page about every machine never holds, or opening settings
- * would connect to all of them.
+ * for a surface that is an explicit look at that machine (its detail in settings, a section about the
+ * picked machine) or the start screen's hold on this machine: a list, a dot or a page about every machine
+ * never holds, or opening settings would connect to all of them.
  */
 export function useMachineHold(endpoint: Endpoint | null): void {
     useEffect(() => (endpoint === null ? undefined : pool.hold(endpoint)), [endpoint]);

@@ -9,5 +9,5 @@ import { loadOf, registerExtension } from '../src/extensions/host/loads';
 try {
     loadOf(petsManifest.id);
 } catch {
-    registerExtension({ manifest: petsManifest as ExtensionManifest, base: '', disposers: [], settings: null, builtIn: true });
+    registerExtension({ manifest: petsManifest as ExtensionManifest, base: '', disposers: [], builtIn: true });
 }

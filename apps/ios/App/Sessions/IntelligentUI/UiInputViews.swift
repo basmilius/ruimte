@@ -70,13 +70,7 @@ struct UiItemView: View {
         }
         .padding(.horizontal, UiTileStyle.padding).padding(.vertical, 8)
         .frame(minHeight: 44)
-        .uiTile(horizontal: 0, vertical: 0)
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.accent, lineWidth: 2)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
+        .uiPickTile(picked: selected)
         .onTapGesture { if enabled { toggle() } }
     }
 }
@@ -272,13 +266,7 @@ struct UiRadioView: View {
             }
             .padding(.horizontal, UiTileStyle.padding).padding(.vertical, 8)
             .frame(minHeight: 44)
-            .uiTile(horizontal: 0, vertical: 0)
-            .overlay {
-                if checked {
-                    RoundedRectangle(cornerRadius: UiTileStyle.radius).strokeBorder(MobileStyle.accent, lineWidth: 2)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
+            .uiPickTile(picked: checked)
         }
         .buttonStyle(.plain)
         // Not disabled, which would dim the tiles of an answered block; a change is refused there anyway.

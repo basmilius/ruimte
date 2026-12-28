@@ -25,7 +25,7 @@ export function BrowserPlate({ id, kind = 'node' }: { id: string; kind?: 'node' 
     const title = useBrowserRow(id, (row) => row?.title ?? '');
     const url = useBrowserRow(id, (row) => row?.url ?? '');
     const failure = useBrowserRow(id, (row) => row?.error ?? null);
-    const error = failure === null || failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description);
+    const error = failure === null || failure.ownerRoute ? null : classifyLoadError(failure.code, failure.description, failure.crashed);
 
     const picture =
         imageUrl !== null && failure === null ? (

@@ -2,8 +2,10 @@ import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
 import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner, TextMenu } from '@adecore/ui';
 import {
+    RUIMTE_BUNDLE_IDS,
     secretLifetimesOf,
     secretPageUrl,
+    type LaunchApproval,
     type MergeProposal,
     type ProjectProposal,
     type SecretLifetime,
@@ -14,21 +16,29 @@ import type { TFunction } from 'i18next';
 import { ExternalLink, Eye, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isRuimteApp } from '@/computer/ruimte-app';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { moveChatDialog } from '@/project/dialogs';
 import {
     computerButtons,
+    launchApprovalHeading,
     mergeProposalHeading,
     PROPOSAL_CONFIRM,
     SECRET_ANSWER_FIELD,
     SECRET_DECLINE,
     SECRET_LIFETIME_ANSWER,
     tunnelProposalHeading,
+    waitingHeading,
     type RuimtePrompt
 } from '@/prompts/ruimte-prompts';
+import { useFiles } from '@/state/files';
+import { startsGroup } from '@/state/launch-approvals';
+import { useSettings } from '@/state/settings';
+import { HeldCommands } from '@/surface/HeldCommand';
+import { LineCounts, WorktreeTestsLine } from '@/surface/WorktreeTests';
+import { diffTabSince } from '@/worktree-rules/worktree-rows';
+import { testsFailed } from '@/worktree-rules/worktree-tests';
 
-/* A card of Ruimte's own, drawn the way a chat draws its prompts: a waiting terminal, the machine asking to let an agent into an app, or an agent asking for a launch's secret. */
+/* A card of Ruimte's own, drawn the way a chat draws its prompts. */
 export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
     const { t } = useTranslation('prompts');
     const { onAction, disabled, sending, error, top, onReveal } = props;
@@ -38,7 +48,7 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
         return (
             <PromptCard
                 kind="waiting"
-                heading={data.request ? t(`waiting.${data.request.kind}`, { tool: data.request.toolName }) : t('waiting.heading')}
+                heading={waitingHeading(data.request)}
                 top={top}
                 busy={false}
                 notice={null}
@@ -81,6 +91,10 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
         return <MergeProposalCard proposal={data.proposal} props={props} />;
     }
 
+    if (data.kind === 'launch-approval') {
+        return <LaunchApprovalCard approval={data.approval} props={props} />;
+    }
+
     const { request } = data;
     const locked = sending || disabled;
     const buttons = computerButtons().map(({ action, ...button }) => ({ ...button, onPress: () => onAction(action) }));
@@ -98,7 +112,7 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
             <p className="text-sm text-text">{request.projectName === null ? t('computer.bodyNoProject', words) : t('computer.body', words)}</p>
             <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{request.app.bundleId}</TextMenu>
             <p className="text-xs text-text-muted">{t('computer.scope', { app: request.app.name })}</p>
-            {isRuimteApp(request.app.bundleId) && <p className="text-xs text-text-muted">{t('computer.ruimte')}</p>}
+            {RUIMTE_BUNDLE_IDS.has(request.app.bundleId) && <p className="text-xs text-text-muted">{t('computer.ruimte')}</p>}
         </PromptCard>
     );
 }
@@ -121,8 +135,8 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
     const page = request.url === undefined ? null : secretPageUrl(request.url);
     const words = { launch: request.launchName ?? '', variable: request.variable ?? '' };
 
-    const save = (event?: FormEvent): void => {
-        event?.preventDefault();
+    const save = (event: FormEvent): void => {
+        event.preventDefault();
 
         if (locked || !complete) {
             return;
@@ -373,8 +387,19 @@ function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; pro
  * read the hooks again and start the merge; a card whose hooks changed since can only be declined.
  */
 function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props: PromptViewProps }) {
-    const { t } = useTranslation('prompts');
+    const { t } = useTranslation(['prompts', 'panels']);
     const { onAction, sending } = props;
+    // A machine from before the results names no worktree on the card.
+    const { worktree } = proposal;
+
+    const viewChanges = (): void => {
+        if (worktree === undefined) {
+            return;
+        }
+
+        const tab = diffTabSince(worktree.path, worktree.base);
+        useFiles.getState().open(tab.path, useSettings.getState().filesTabLimit, tab.view);
+    };
 
     return (
         <QuestionCard
@@ -382,13 +407,21 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
             heading={mergeProposalHeading(proposal)}
             decline={t('mergeProposal.decline')}
             primary={{
-                label: sending ? t('mergeProposal.confirming') : t('mergeProposal.confirm'),
+                label: sending ? t('mergeProposal.confirming') : testsFailed(worktree?.tests) ? t('mergeProposal.anyway') : t('mergeProposal.confirm'),
                 disabled: proposal.stale,
                 busy: sending,
                 onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
             }}
+            {...(worktree === undefined || proposal.stale ? {} : { secondary: { label: t('mergeProposal.viewChanges'), onClick: viewChanges } })}
         >
             <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{proposal.target}</TextMenu>
+            {worktree?.size !== undefined && (
+                <span className="flex items-center gap-3 text-sm text-text">
+                    {t('panels:worktree.size.files', { count: worktree.size.files })}
+                    <LineCounts size={worktree.size} />
+                </span>
+            )}
+            {worktree?.tests !== undefined && <WorktreeTestsLine tests={worktree.tests} detailed />}
             <p className="text-sm text-text">{t('mergeProposal.hooks', { count: proposal.hooks.length })}</p>
             <ul className="flex min-w-0 flex-col gap-1.5">
                 {proposal.hooks.map((hook) => (
@@ -417,16 +450,51 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
     );
 }
 
+/*
+ * Shows all a yes covers (command, folder and variables), since a change to any of them asks again. A card whose launch
+ * changed can only be declined.
+ */
+function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; props: PromptViewProps }) {
+    const { t } = useTranslation('prompts');
+    const { onAction, sending } = props;
+    const group = startsGroup(approval.launchId, approval.held);
+    const idle = approval.restart ? t('launchApproval.confirmRestart') : t('launchApproval.confirm');
+
+    return (
+        <QuestionCard
+            props={props}
+            heading={launchApprovalHeading(approval)}
+            decline={t('launchApproval.decline')}
+            primary={{
+                label: sending ? t('launchApproval.confirming') : idle,
+                disabled: approval.changed,
+                busy: sending,
+                onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
+            }}
+        >
+            <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
+            <HeldCommands held={approval.held} group={group} />
+            {approval.changed ? (
+                <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>
+            ) : (
+                <p className="text-xs text-text-muted">{approval.worktree === undefined ? t('launchApproval.again') : t('launchApproval.everyWorktree')}</p>
+            )}
+        </QuestionCard>
+    );
+}
+
 interface QuestionCardProps {
     props: PromptViewProps;
     heading: string;
     decline: string;
     primary: { label: string; disabled: boolean; busy?: boolean; onClick(): void };
+    /* A look at what is asked, which answers nothing and so works while the card is locked too. */
+    secondary?: { label: string; onClick(): void };
     children: ReactNode;
 }
 
 /* A question of Ruimte's own: Decline goes to the machine, the primary is the card's own answer. */
-function QuestionCard({ props, heading, decline, primary, children }: QuestionCardProps) {
+function QuestionCard({ props, heading, decline, primary, secondary, children }: QuestionCardProps) {
     const { t } = useTranslation('prompts');
     const { onAction, disabled, sending, error, top } = props;
     const locked = sending || disabled;
@@ -444,6 +512,11 @@ function QuestionCard({ props, heading, decline, primary, children }: QuestionCa
                         {decline}
                     </Button>
                     <span className="grow" />
+                    {secondary !== undefined && (
+                        <Button size="sm" onClick={secondary.onClick}>
+                            {secondary.label}
+                        </Button>
+                    )}
                     <PromptPrimary disabled={locked || primary.disabled} onClick={primary.onClick}>
                         {primary.busy === true && <Spinner size={14} />}
                         {primary.label}

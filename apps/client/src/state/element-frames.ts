@@ -5,25 +5,13 @@ import type { CanvasState } from '@/state/canvas';
 export function gapFrames(state: Pick<CanvasState, 'nodes' | 'lines' | 'hidden'>): Record<string, GapNode> {
     const frames: Record<string, GapNode> = {};
 
-    for (const id in state.nodes) {
-        if (!Object.hasOwn(state.nodes, id)) {
-            continue;
-        }
-
-        const node = state.nodes[id]!;
-
+    for (const node of Object.values(state.nodes)) {
         if (!state.hidden.has(node.id)) {
             putFrame(frames, node.id, node);
         }
     }
 
-    for (const id in state.lines) {
-        if (!Object.hasOwn(state.lines, id)) {
-            continue;
-        }
-
-        const line = state.lines[id]!;
-
+    for (const line of Object.values(state.lines)) {
         if (!state.hidden.has(line.id)) {
             putFrame(frames, line.id, { ...lineBounds(line), id: line.id, kind: 'line' });
         }
@@ -33,7 +21,7 @@ export function gapFrames(state: Pick<CanvasState, 'nodes' | 'lines' | 'hidden'>
 }
 
 function putFrame(frames: Record<string, GapNode>, id: string, frame: GapNode): void {
-    // Keep Object.fromEntries' own-property behavior for an arbitrary stored id.
+    // A stored id is any string, and assigning this one would set the prototype instead of a property.
     if (id === '__proto__') {
         Object.defineProperty(frames, id, { value: frame, enumerable: true, configurable: true, writable: true });
     } else {

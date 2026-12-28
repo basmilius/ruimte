@@ -80,7 +80,9 @@ export const EndpointInfoSchema = z.object({
     // instead of catching `unknown-request`. Only `endpoint.info` carries it; a machine without it is refused as older.
     features: z.array(z.string()).optional(),
     // True on a machine that resolves `references` on `chat.send`; without it a client sends only `chats`.
-    viewReferences: z.boolean().optional()
+    viewReferences: z.boolean().optional(),
+    // True on a machine that also resolves an `artifactReferenceId` among them.
+    outputReferences: z.boolean().optional()
 });
 export type EndpointInfo = z.infer<typeof EndpointInfoSchema>;
 
@@ -99,6 +101,8 @@ export const EndpointInfoPayloadSchema = z.object({
     clientOs: z.string().max(64).optional(),
     clientOsVersion: z.string().max(64).optional(),
     clientDevice: z.string().max(64).optional(),
+    /* Set by an app that connects while nobody looks at it, such as a phone that refreshes a widget. */
+    clientInBackground: z.boolean().optional(),
     /*
      * What the app reads beyond the wire it shipped with, the reverse of `features`. `tolerantWire`: it keeps a chat
      * item, union member, list element or state word it does not know in its place instead of refusing the answer.
@@ -191,7 +195,6 @@ export const PairingOriginSchema = z.enum(['link', 'statement']);
 export const AuthSessionSchema = z.object({
     id: z.string().min(1),
     label: z.string(),
-    // Optional: a daemon from before statements answers without one, and all of its clients came in on a link.
     origin: PairingOriginSchema.optional(),
     // Set when this session is another machine of the account that works here (a peer) rather than a client.
     machineId: z.string().min(1).optional(),
@@ -240,7 +243,7 @@ export const AuthRevokePayloadSchema = z.object({
     id: z.string().min(1)
 });
 
-// `POST /auth/challenge`. The daemon's signature over the nonce makes its id a proof, not a string off the wire.
+// The daemon's signature over the nonce makes its id a proof, not a string off the wire.
 export const AuthChallengeResultSchema = z.object({
     challenge: z.string().min(1),
     daemon: z.object({
@@ -251,7 +254,7 @@ export const AuthChallengeResultSchema = z.object({
 });
 export type AuthChallengeResult = z.infer<typeof AuthChallengeResultSchema>;
 
-// `POST /auth/ticket`: a signed challenge, for a short-lived credential this one connection uses.
+// A signed challenge, for a short-lived credential this one connection uses.
 export const AuthTicketPayloadSchema = z.object({
     publicKey: z.string().min(1),
     challenge: z.string().min(1),

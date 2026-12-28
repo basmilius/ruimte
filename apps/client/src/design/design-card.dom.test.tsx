@@ -1,13 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ChatSubagentItem, FsEntry, ProjectCanvasView, ProjectView } from '@ruimte/contracts';
+import {
+    REQUEST_SCHEMAS,
+    type ChatSubagentItem,
+    type FsEntry,
+    type ProjectCanvasView,
+    type ProjectSummary,
+    type ProjectView,
+    type RequestType
+} from '@ruimte/contracts';
 import { act } from 'react';
 import { agentDesignDialog } from '@/design/agent-design-dialog';
 import { useDesignAgents } from '@/design/design-agent';
 import { DESIGN_METHODS } from '@/design/design-protocol';
 import { useDesignChat } from '@/state/design-chat';
+import { useDocument } from '@/state/document';
 import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -49,9 +59,9 @@ let restoreLayout: () => void;
 // What the design agent's folder holds; null is a folder that is not there.
 let listing: FsEntry[] | null;
 
-async function open(rows: ChatSubagentItem[]): Promise<void> {
+async function open(rows: ChatSubagentItem[], summary: Partial<ProjectSummary> = {}): Promise<void> {
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === LEAD.id ? rows : [], seq: 0 }) as never);
-    workspace = await openFakeWorkspace(machine, { views: [LEAD] }, { activeViewId: LEAD.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [LEAD] }, { activeViewId: LEAD.id, views: {} }, summary);
     mounted = mount();
     await mounted.renderApp();
 }
@@ -60,7 +70,7 @@ function card(): HTMLElement | null {
     return mounted.host.querySelector<HTMLElement>('[data-design-card]');
 }
 
-/* Whether a person sees the element: the thread under an open design stays mounted, hidden. */
+/* Whether neither the element nor anything around it is `display: none`. */
 function inView(element: HTMLElement | null): boolean {
     for (let node = element; node !== null; node = node.parentElement) {
         if (node.style.display === 'none') {
@@ -79,18 +89,14 @@ function button(label: string): HTMLElement | null {
     );
 }
 
-function overlay(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]');
-}
-
 async function openDesign(): Promise<void> {
     await clickOn(button('Open design'));
-    await until(() => overlay() !== null);
+    await until(() => dialog() !== null);
 }
 
 /* The overlay is gone and the keyboard is back on the button it was opened from. */
 async function closedOnCard(): Promise<void> {
-    await until(() => overlay() === null);
+    await until(() => dialog() === null);
     await until(() => document.activeElement === button('Open design'));
 }
 
@@ -106,13 +112,13 @@ const ELEMENT = {
 
 /* The real frame waits for a measured width, which this DOM never has; a stand-in in the stage speaks for the page. */
 async function standInFrame(): Promise<(method: string, params: object) => Promise<void>> {
-    await until(() => overlay()?.querySelector('[aria-label^="Page: "]') != null);
+    await until(() => dialog()?.querySelector('[aria-label^="Page: "]') != null);
 
     const frame = { postMessage: () => undefined };
     const stand = document.createElement('iframe');
 
     Object.defineProperty(stand, 'contentWindow', { value: frame });
-    overlay()!.querySelector('[aria-label^="Page: "]')!.parentElement!.nextElementSibling!.prepend(stand);
+    dialog()!.querySelector('[aria-label^="Page: "]')!.parentElement!.nextElementSibling!.prepend(stand);
 
     return (method, params) =>
         act(async () => {
@@ -124,7 +130,7 @@ beforeEach(() => {
     localStorage.clear();
     useDesignAgents.setState({ folders: {} });
     useDesignChat.setState({ pages: {}, pickedPages: {} });
-    agentDesignDialog.close();
+    agentDesignDialog.set(null);
     restoreLayout = layOutChat();
     listing = [];
     machine = new FakeMachine();
@@ -150,8 +156,9 @@ describe("a design agent's card in its parent's thread", () => {
         await until(() => card() !== null);
 
         expect(card()!.textContent).toContain('Design the sign in pages');
-        expect(card()!.textContent).toContain('The design shows here once its first page is written.');
+        expect(card()!.textContent).toContain('The design appears here once its first page is ready.');
         expect(card()!.querySelector('[role="img"][aria-label^="Preview of"]')).toBeNull();
+        expect(card()!.querySelector('.design-shine')).not.toBeNull();
         expect(button('Open design')).toBeNull();
     });
 
@@ -203,9 +210,24 @@ describe("a design agent's card in its parent's thread", () => {
         await until(() => button('Page: Checkout') !== null);
     });
 
-    test('says plainly that an agent stopped before it wrote a page', async () => {
+    test('says plainly that an agent stopped before it wrote a page, with no light over the frame any more', async () => {
         await open([taskRow('designer', 'failed')]);
         await until(() => card()?.textContent?.includes('The agent stopped before it wrote a page.') === true);
+
+        expect(card()!.querySelector('.design-shine')).toBeNull();
+    });
+
+    test('stands there once the link is back after it dropped on the question whether the agent makes a design', async () => {
+        machine.answer('design.agent', () => {
+            throw new TransportError('disconnected', 'The link dropped');
+        });
+        await open([taskRow('designer', 'running')]);
+        await until(() => machine.requests('design.agent').length === 1);
+
+        machine.answer('design.agent', () => ({ folder: FOLDER }));
+        await act(async () => machine.blink());
+        await act(async () => machine.reopen());
+        await until(() => card() !== null);
     });
 
     test('leaves the row of any other task as it is', async () => {
@@ -226,12 +248,12 @@ describe('opening the design from the card', () => {
         await openDesign();
 
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === 'designer'));
-        await until(() => overlay()?.querySelector('[aria-label="Page: Sign up"]') != null);
-        expect(overlay()!.textContent).toContain('Design the sign in pages');
-        expect(overlay()!.querySelector('[data-chat-body="designer"]')).not.toBeNull();
+        await until(() => dialog()?.querySelector('[aria-label="Page: Sign up"]') != null);
+        expect(dialog()!.textContent).toContain('Design the sign in pages');
+        expect(dialog()!.querySelector('[data-chat-body="designer"]')).not.toBeNull();
         expect(inView(card())).toBe(true);
 
-        await clickOn([...overlay()!.querySelectorAll<HTMLElement>('button')].find((each) => each.textContent?.trim() === 'Close') ?? null);
+        await clickOn(buttonWithText('Close', dialog()!));
         await closedOnCard();
 
         expect(machine.requests('project.save')).toEqual([]);
@@ -242,9 +264,9 @@ describe('opening the design from the card', () => {
         await open([taskRow('designer', 'done')]);
         await until(() => button('Open design') !== null);
         await openDesign();
-        await until(() => overlay()?.querySelector('[data-chat-body="designer"] .cm-content') != null);
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"] .cm-content') != null);
 
-        await pressKey(overlay()!.querySelector('[data-chat-body="designer"] .cm-content')!, 'Escape');
+        await pressKey(dialog()!.querySelector('[data-chat-body="designer"] .cm-content')!, 'Escape');
         await closedOnCard();
 
         expect(machine.requests('project.save')).toEqual([]);
@@ -257,13 +279,13 @@ describe('opening the design from the card', () => {
         await openDesign();
         const say = await standInFrame();
 
-        await clickOn(overlay()!.querySelector('[aria-label="Comment"]'));
+        await clickOn(dialog()!.querySelector('[aria-label="Comment"]'));
         await say(DESIGN_METHODS.pick, { tool: 'comment', element: ELEMENT });
-        await until(() => overlay()?.querySelector('textarea') != null);
+        await until(() => dialog()?.querySelector('textarea') != null);
 
         await say(DESIGN_METHODS.escape, {});
-        await until(() => overlay()?.querySelector('textarea') == null);
-        expect(overlay()).not.toBeNull();
+        await until(() => dialog()?.querySelector('textarea') == null);
+        expect(dialog()).not.toBeNull();
 
         await say(DESIGN_METHODS.escape, {});
         await closedOnCard();
@@ -274,15 +296,15 @@ describe('opening the design from the card', () => {
         await open([taskRow('designer', 'done')]);
         await until(() => button('Open design') !== null);
         await openDesign();
-        await until(() => overlay()?.querySelector('[aria-label="Page: Sign up"]') != null);
+        await until(() => dialog()?.querySelector('[aria-label="Page: Sign up"]') != null);
 
-        await clickOn(overlay()!.querySelector('[aria-label="Page: Sign up"]'));
+        await clickOn(dialog()!.querySelector('[aria-label="Page: Sign up"]'));
         await until(() => document.querySelector('[role="menu"]') !== null);
         await pressKey(document.querySelector('[role="menu"]')!, 'Escape');
         await until(() => document.querySelector('[role="menu"]') === null);
-        expect(overlay()).not.toBeNull();
+        expect(dialog()).not.toBeNull();
 
-        await pressKey(overlay()!, 'Escape');
+        await pressKey(dialog()!, 'Escape');
         await closedOnCard();
     });
 
@@ -320,8 +342,129 @@ describe('opening the design from the card', () => {
         await clickOn(button('Open design'));
         await until(() => document.body.textContent?.includes("The design's folder is gone.") === true);
 
-        expect(overlay()).toBeNull();
+        expect(dialog()).toBeNull();
         expect(card()).not.toBeNull();
+    });
+});
+
+describe('keeping the design', () => {
+    const KEPT: ProjectView = { kind: 'design', id: 'designer', name: 'Design the sign in pages', path: 'sign-in', node: { provider: 'claude' } };
+
+    /* The machine writes the view and tells every client, as a write of the daemon does. */
+    function keepsOnMachine(): void {
+        machine.answer('design.keep', ({ agentId }) => {
+            queueMicrotask(() =>
+                machine.emit('project.changed', {
+                    projectId: 'project-atlas',
+                    document: { version: 3, rev: 2, name: 'Atlas', color: '#000', views: [LEAD, KEPT] }
+                })
+            );
+
+            return { designId: agentId };
+        });
+    }
+
+    test("from the card makes a view named after the task, opens it on the agent's own chat, and leaves the card working", async () => {
+        listing = [page('Sign in.html', 100)];
+        keepsOnMachine();
+        await open([taskRow('designer', 'running')]);
+        await until(() => button('Keep as design') !== null);
+
+        await clickOn(button('Keep as design'));
+        await until(() => useDocument.getState().activeViewId === 'designer');
+        await until(() => mounted.host.querySelector('[data-chat-body="designer"]') !== null);
+
+        expect(machine.requests('design.keep')).toEqual([{ projectId: 'project-atlas', agentId: 'designer', name: 'Design the sign in pages' }]);
+
+        await act(async () => useDocument.getState().setActiveView(LEAD.id));
+        await until(() => button('Go to view') !== null);
+        expect(button('Keep as design')).toBeNull();
+
+        await openDesign();
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"]') != null);
+        await clickOn(buttonWithText('Go to view', dialog()!));
+        await until(() => dialog() === null);
+        await until(() => useDocument.getState().activeViewId === 'designer');
+
+        expect(machine.requests('design.keep')).toHaveLength(1);
+    });
+
+    test('from the open design closes it and goes to the view', async () => {
+        listing = [page('Sign in.html', 100)];
+        keepsOnMachine();
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Open design') !== null);
+        await openDesign();
+
+        await clickOn(buttonWithText('Keep as design', dialog()!));
+        await until(() => dialog() === null);
+        await until(() => useDocument.getState().activeViewId === 'designer');
+    });
+
+    test('that the machine refuses says why and stays where it is', async () => {
+        listing = [page('Sign in.html', 100)];
+        machine.answer('design.keep', () => {
+            throw new TransportError('no-design-agent', 'That agent has no design in this project any more');
+        });
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Keep as design') !== null);
+
+        await clickOn(button('Keep as design'));
+        await until(() => document.body.textContent?.includes('That agent has no design in this project any more') === true);
+
+        expect(useDocument.getState().activeViewId).toBe(LEAD.id);
+        expect(button('Keep as design')).not.toBeNull();
+    });
+
+    test('leaves the card on the pages where the design went once a person shares its view', async () => {
+        const shared = '/work/atlas/.ruimte/designs/sign-in';
+
+        listing = [page('Sign in.html', 100)];
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Keep as design') !== null);
+
+        machine.answer('fs.list', ({ path }) => ({
+            path,
+            entries:
+                path === shared
+                    ? [
+                          { ...page('Sign in.html', 100), path: `${shared}/Sign in.html` },
+                          { ...page('Sign up.html', 200), path: `${shared}/Sign up.html` }
+                      ]
+                    : [],
+            truncated: false
+        }));
+        await act(async () =>
+            machine.emit('project.changed', {
+                projectId: 'project-atlas',
+                document: { version: 3, rev: 2, name: 'Atlas', color: '#000', views: [LEAD, KEPT], shared: ['designer'] }
+            })
+        );
+
+        await until(() => card()?.textContent?.includes('Done · 2 pages') === true);
+        expect(button('Go to view')).not.toBeNull();
+    });
+
+    test('is not offered in a chat outside a project', async () => {
+        listing = [page('Sign in.html', 100)];
+        await open([taskRow('designer', 'done')], { scratch: true });
+        await until(() => button('Open design') !== null);
+
+        expect(button('Keep as design')).toBeNull();
+    });
+
+    test('is not offered by a machine that cannot, or before there is a page', async () => {
+        await open([taskRow('designer', 'running')]);
+        await until(() => card() !== null);
+        expect(button('Keep as design')).toBeNull();
+        await mounted.unmount();
+        workspace.close();
+
+        listing = [page('Sign in.html', 100)];
+        machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'design.keep'));
+        await open([taskRow('designer', 'done')]);
+        await until(() => button('Open design') !== null);
+        expect(button('Keep as design')).toBeNull();
     });
 });
 
@@ -348,7 +491,7 @@ describe('opening the design from the card of a chat node on a canvas', () => {
         expect(card()!.closest('[data-chat-body="lead-node"]')).not.toBeNull();
 
         await openDesign();
-        await until(() => overlay()?.querySelector('[data-chat-body="designer"]') != null);
+        await until(() => dialog()?.querySelector('[data-chat-body="designer"]') != null);
         const say = await standInFrame();
 
         await say(DESIGN_METHODS.escape, {});

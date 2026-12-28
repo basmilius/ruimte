@@ -83,6 +83,5 @@ final class ChatUiDeltaTests: XCTestCase {
         let newer = try decode(future)
         XCTAssertEqual(newer, older)
         XCTAssertEqual(newer.blocks["block"]?.fallback, "Utrecht")
-        XCTAssertNil(newer.blocks["block"]?.places)
     }
 }

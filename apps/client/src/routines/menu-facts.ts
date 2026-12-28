@@ -1,4 +1,4 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { pool } from '@/transport';
 import { machineAnswers } from '@/transport/features';
@@ -11,6 +11,10 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function routineFacts(_host: MenuHost): Pick<MenuFacts, 'routines'> {
-    return { routines: windowWorkspace() !== null && machineAnswers(pool.statusOf(currentEndpointId()), 'routine.list') };
+export function machineHasRoutines(): boolean {
+    return machineAnswers(pool.statusOf(currentEndpointId()), 'routine.list');
+}
+
+export function routineFacts(): Pick<MenuFacts, 'routines'> {
+    return { routines: windowWorkspace() !== null && machineHasRoutines() };
 }

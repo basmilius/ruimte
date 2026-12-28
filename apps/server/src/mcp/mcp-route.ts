@@ -2,7 +2,7 @@ import { ToolRefusal } from '@adecore/agents/context';
 import { Server, WebStandardStreamableHTTPServerTransport, type CallToolResult } from '@modelcontextprotocol/server';
 import type { ServerActions } from '../actions/server-actions.ts';
 import { browserAccessRefusal } from '../agent-calls/browser-access.ts';
-import type { AgentHost } from '../agent-calls/host.ts';
+import { locatedPlace, type AgentHost } from '../agent-calls/host.ts';
 import { callerKind } from '../agent-calls/tasks.ts';
 import { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
@@ -10,11 +10,9 @@ import { errorText } from '../error-text.ts';
 import { ProjectError } from '../projects/project-error.ts';
 import { MCP_MAX_IMAGE_BYTES } from '../ruimte-mcp.ts';
 import { VERSION } from '../version.ts';
-import { callerOf, type Caller } from './caller.ts';
+import { callerOf, type NodeCaller } from './caller.ts';
 import type { Tool, ToolContext } from './catalog.ts';
 import { MCP_INSTRUCTIONS } from './instructions.ts';
-
-export { MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../ruimte-mcp.ts';
 
 interface McpDeps {
     targetForToken(token: string): string | null;
@@ -110,16 +108,12 @@ export async function callTool(
     }
 }
 
-function toolContext(identity: Extract<Caller, { kind: 'node' }>, deps: McpDeps): ToolContext {
+function toolContext(identity: NodeCaller, deps: McpDeps): ToolContext {
     const caller = identity.id;
     let files: Promise<AgentFiles> | null = null;
 
     const folders = async (): Promise<AgentFiles> => {
-        const place = deps.host.projects.locate(caller);
-
-        if (place === null) {
-            throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
-        }
+        const place = locatedPlace(deps.host.projects, caller);
 
         return AgentFiles.of(place.folder, await deps.host.checkouts.paths(place.folder), deps.callerFolders?.(caller) ?? [], deps.shotFolders);
     };

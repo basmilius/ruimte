@@ -56,11 +56,11 @@ export const CANVAS_ACTIONS = {
         effect: 'local',
         domain: 'canvas',
         actors: CLIENT_ACTORS,
-        input: z.object({ viewId, nodeId: z.string().min(1) }),
+        input: z.object({ viewId, nodeId }),
         output: z.object({
             viewId,
             view: viewName,
-            nodeId: z.string().min(1),
+            nodeId,
             node: z.string(),
             kind: ActionCanvasNodeKindSchema
         })
@@ -68,14 +68,13 @@ export const CANVAS_ACTIONS = {
     'node.rename': {
         title: 'Rename canvas node',
         description: 'Changes the shared visible title of a node on the active canvas.',
-        agentDescription: 'Renames one node; nothing the node hosts renames over it again.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
-        input: z.object({ viewId, nodeId: z.string().min(1), name: givenName }),
+        input: z.object({ viewId, nodeId, name: givenName }),
         output: z.object({
             viewId,
-            nodeId: z.string().min(1),
+            nodeId,
             kind: ActionCanvasNodeKindSchema,
             previousName: z.string(),
             name: viewName,
@@ -86,28 +85,24 @@ export const CANVAS_ACTIONS = {
         title: 'Rename canvas nodes',
         description:
             'Renames several nodes of one canvas in one write, each the way node.rename renames one. Every node is checked before any is renamed, so a refusal renames none.',
-        agentDescription: 'Renames several nodes in one write; nothing a node hosts renames over its new title again.',
         effect: 'shared',
         domain: 'canvas',
         actors: AGENT,
         input: z.object({
             viewId,
             nodes: z
-                .array(z.object({ nodeId: z.string().min(1), name: givenName }))
+                .array(z.object({ nodeId, name: givenName }))
                 .min(1)
                 .max(MAX_PER_CALL)
         }),
         output: z.object({
             viewId,
-            nodes: z.array(
-                z.object({ nodeId: z.string().min(1), kind: ActionCanvasNodeKindSchema, previousName: z.string(), name: viewName, changed: z.boolean() })
-            )
+            nodes: z.array(z.object({ nodeId, kind: ActionCanvasNodeKindSchema, previousName: z.string(), name: viewName, changed: z.boolean() }))
         })
     },
     'node.setColor': {
         title: 'Color canvas node',
         description: 'Gives a node on a canvas one of the colors, or takes its color off with null. A note takes its paper from it.',
-        agentDescription: 'Colors one node you made or have a line with; a note takes its paper from the color.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AND_AGENT,
@@ -130,7 +125,6 @@ export const CANVAS_ACTIONS = {
         title: 'Create canvas node',
         description:
             'Creates a node on the active canvas, centered on a world position or in free space near the middle of the screen. A chat or terminal can run a specific agent CLI; a file node shows the file at a path, relative to the project folder or absolute, read-only.',
-        agentDescription: 'Adds one node to a canvas, with a line from you into it.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
@@ -177,7 +171,7 @@ export const CANVAS_ACTIONS = {
         output: z.object({
             viewId,
             view: viewName,
-            nodeId: z.string().min(1),
+            nodeId,
             node: z.string(),
             kind: ActionCanvasNodeKindSchema,
             // The line drawn from the agent into what it made.
@@ -188,7 +182,6 @@ export const CANVAS_ACTIONS = {
         title: 'Create canvas nodes',
         description:
             'Creates several nodes on one canvas in one write, each the way node.create makes one, with a line from the caller into each. Every node is checked before any is made, so a refusal makes none.',
-        agentDescription: 'Adds several nodes to a canvas in one write, with a line from you into each.',
         effect: 'shared',
         domain: 'canvas',
         actors: AGENT,
@@ -222,7 +215,7 @@ export const CANVAS_ACTIONS = {
             view: viewName,
             nodes: z.array(
                 z.object({
-                    nodeId: z.string().min(1),
+                    nodeId,
                     node: z.string(),
                     kind: ActionCanvasNodeKindSchema,
                     edge: drawnLine.nullable()
@@ -236,12 +229,12 @@ export const CANVAS_ACTIONS = {
         effect: 'shared',
         domain: 'canvas',
         actors: CLIENT_ACTORS,
-        input: z.object({ viewId, nodeId: z.string().min(1) }),
+        input: z.object({ viewId, nodeId }),
         output: z.object({
             viewId,
             view: viewName,
-            sourceNodeId: z.string().min(1),
-            nodeId: z.string().min(1),
+            sourceNodeId: nodeId,
+            nodeId,
             node: z.string(),
             kind: ActionCanvasNodeKindSchema
         })
@@ -258,7 +251,6 @@ export const CANVAS_ACTIONS = {
     'node.delete': {
         title: 'Delete canvas nodes',
         description: 'Deletes one or more nodes from the active canvas after confirmation.',
-        agentDescription: 'Removes a node you made, with the session it holds and the lines that ran into it.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
@@ -283,21 +275,20 @@ export const CANVAS_ACTIONS = {
     'group.create': {
         title: 'Group canvas nodes',
         description: 'Creates a group frame around one or more nodes on the active canvas.',
-        agentDescription: 'Draws a frame around nodes that already stand together; your own lines into them become one line into the group.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_VOICE_AGENT_AND_AUTOMATION,
         input: z.object({
             viewId,
-            nodeIds: z.array(z.string().min(1)).min(1),
+            nodeIds: z.array(nodeId).min(1),
             label: agentField(givenName).describe('The name of the group'),
             color: agentField(z.string().min(1)).describe("The color of the frame; without one it is drawn in the faint gray a person's own grouping gives it")
         }),
         output: z.object({
             viewId,
             view: viewName,
-            groupId: z.string().min(1),
-            members: z.array(z.string().min(1)),
+            groupId: nodeId,
+            members: z.array(nodeId),
             label: z.string().optional(),
             // Nodes nobody named that the frame ended up around.
             also: z.array(z.object({ nodeId, kind: ActionCanvasNodeKindSchema, title: z.string() })).optional(),
@@ -365,8 +356,8 @@ export const CANVAS_ACTIONS = {
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_AND_VOICE,
-        input: z.object({ viewId, nodeId: z.string().min(1) }),
-        output: z.object({ viewId, nodeId: z.string().min(1), view: z.string(), kind: ActionViewKindSchema })
+        input: z.object({ viewId, nodeId }),
+        output: z.object({ viewId, nodeId, view: z.string(), kind: ActionViewKindSchema })
     },
     'node.moveToView': {
         title: 'Move canvas node to view',
@@ -375,8 +366,8 @@ export const CANVAS_ACTIONS = {
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_AND_VOICE,
-        input: z.object({ viewId, nodeId: z.string().min(1), targetViewId: viewId }),
-        output: z.object({ viewId, nodeId: z.string().min(1), node: z.string(), targetViewId: viewId, target: viewName })
+        input: z.object({ viewId, nodeId, targetViewId: viewId }),
+        output: z.object({ viewId, nodeId, node: z.string(), targetViewId: viewId, target: viewName })
     },
     'canvas.moveToView': {
         title: 'Move canvas items to view',
@@ -559,19 +550,9 @@ export const CANVAS_ACTIONS = {
             )
         })
     },
-    'link.delete': {
-        title: 'Remove canvas line',
-        description: 'Removes one line whose ends are both yours.',
-        effect: 'shared',
-        domain: 'canvas',
-        actors: PERSON_AND_AGENT,
-        input: z.object({ viewId, edgeId: z.string().min(1) }),
-        output: z.object({ viewId, ...canvasLine.shape })
-    },
     'link.deleteMany': {
         title: 'Remove canvas lines',
-        description:
-            'Removes several lines of one canvas in one write, each the way link.delete removes one. Every line is checked before any goes, so a refusal removes none.',
+        description: 'Removes lines of one canvas whose ends are both yours, in one write. Every line is checked before any goes, so a refusal removes none.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_AND_AGENT,

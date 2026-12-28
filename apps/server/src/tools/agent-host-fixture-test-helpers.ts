@@ -9,6 +9,7 @@ import {
     type AgentKind,
     type BrowserDriveAction,
     type BrowserPageState,
+    type PageErrorCounts,
     type GitRepo,
     type ModelSelection,
     type NodeSizes,
@@ -19,10 +20,14 @@ import {
     type ProjectNode,
     type ProjectView,
     type RuntimeMode,
-    type Worktree
+    type StandaloneNode,
+    type Worktree,
+    type UncopiedFile,
+    type WorktreeSet
 } from '@ruimte/contracts';
 import { agentBrowserAccess } from '../agent-calls/browser-access.ts';
 import type { AgentStart, AgentHost, NoticeDelivery } from '../agent-calls/host.ts';
+import { projectReach } from '../agent-calls/reach.ts';
 import { StartClaims } from '../agent-calls/start-claims.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
 import type { BrowserControlRecipient } from '../browser/control.ts';
@@ -31,9 +36,8 @@ import { DatabaseAccessStore } from '../database/agent-access.ts';
 import { AgentDatabases } from '../database/agent-databases.ts';
 import { DatabasePasswords } from '../database/agent-passwords.ts';
 import { DeviceDriver } from '../devices/agent-driver.ts';
-import { RecordingBackend } from '../devices/device-test-helpers.ts';
+import { OPEN_GATE, RecordingBackend } from '../devices/device-test-helpers.ts';
 import { DeviceManager } from '../devices/manager.ts';
-import type { WorktreeSet } from '../git/worktree-sets.ts';
 import { freeBranch } from '../git/worktrees.ts';
 import { DiagramStore } from '../projects/diagram-store.ts';
 import { DrawingStore } from '../projects/drawing-store.ts';
@@ -47,10 +51,11 @@ import { composeHost, type HostSource } from '../wiring/agent-host.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 /* What a test turns between the fakes and the machine, fresh for every fixture. */
-export interface Knobs {
+interface Knobs {
     deleteAnyView: boolean;
-    /* Whether any client on this machine has the page open, which is what a driver answers null without. */
+    /* The page with an active approval and a live recipient. */
     approvedBrowser: string | null;
+    pageErrors?: PageErrorCounts;
     breakWrites: boolean;
     terminalPreference: RuntimeMode | undefined;
     delivery: NoticeDelivery;
@@ -64,16 +69,22 @@ export interface Knobs {
     providers: Partial<Record<AgentKind, ChatProvider>>;
     modes: Record<string, RuntimeMode>;
     worktrees: string[];
+    /* What a new worktree says it missed of the ignored files of the project. */
+    uncopied: UncopiedFile[];
+    /* Whether the caller works for another machine. */
+    fromPeer: boolean;
     /* The repositories of the project folder, as the git panel lists them. */
     repos: GitRepo[];
     /* The checkouts a folder can be in, the deepest first: its top, and the main checkout of its repository. */
     checkouts: Array<{ root: string; main: string }>;
     /* The worktree sets a folder can be in. */
     sets: WorktreeSet[];
+    /* Whether a person lets agents reach the other open projects, which only the host of `reaching` reads. */
+    reachOpenProjects: boolean;
 }
 
 /* A change the store's own check refuses after the tool had its say: `note-1` a second time, on the board. */
-export function withRepeatedId(current: ProjectContent): ProjectContent {
+function withRepeatedId(current: ProjectContent): ProjectContent {
     return {
         ...current,
         views: current.views.map((view) =>
@@ -114,7 +125,7 @@ export function content(): ProjectContent {
 }
 
 /* Where the fake page stands: enough for a test to read every column the tool prints. */
-export function pageStand(browserId: string): BrowserPageState {
+function pageStand(browserId: string): BrowserPageState {
     return {
         browserId,
         url: 'https://example.com/two',
@@ -126,7 +137,7 @@ export function pageStand(browserId: string): BrowserPageState {
     };
 }
 
-export function unusedPlans(): Promise<never> {
+function unusedPlans(): Promise<never> {
     return Promise.reject(new Error('no plans in these tests'));
 }
 
@@ -159,8 +170,28 @@ export const CANVAS_LINES = ['canvas\tmain\tCanvas', 'canvas\tboard\tBoard'];
  * every other service. A test makes one in `beforeEach`, reads what the fakes recorded from its fields,
  * and ends it in `afterEach`. The host is composed from `PARTS`, one fake per agent feature.
  */
-export class CanvasFixture {
-    readonly knobs = {} as Knobs;
+class CanvasFixture {
+    readonly knobs: Knobs = {
+        deleteAnyView: false,
+        approvedBrowser: null,
+        breakWrites: false,
+        terminalPreference: undefined,
+        delivery: { at: 'waiting', wake: false, detail: 'nothing runs in that node yet; it reads the message when it starts (1 waiting)' },
+        onStart: null,
+        branches: null,
+        nodeSizes: {},
+        installed: ['claude', 'codex', 'antigravity', 'copilot'],
+        preferredSelections: {},
+        providers: {},
+        modes: {},
+        worktrees: [],
+        uncopied: [],
+        fromPeer: false,
+        repos: [],
+        checkouts: [],
+        sets: [],
+        reachOpenProjects: true
+    };
     readonly alerts: { nodeId: string; text: string }[] = [];
     readonly diagramEvents: SessionEvent[] = [];
     readonly drawingEvents: SessionEvent[] = [];
@@ -174,6 +205,7 @@ export class CanvasFixture {
     readonly removedWorktrees: string[] = [];
     /* Each add, remove and claim of a worktree, with the repository it was asked of. */
     readonly worktreeCalls: string[] = [];
+    readonly worktreeUntrusted: boolean[] = [];
     /* The checkout each new branch was asked to start from, undefined for the folder it was made of. */
     readonly worktreeFroms: Array<string | undefined> = [];
     /* When a person's snooze on a node ends, by node. */
@@ -196,7 +228,7 @@ export class CanvasFixture {
     databases!: AgentDatabases;
     projectId!: string;
 
-    private constructor(root: string) {
+    constructor(root: string) {
         this.root = root;
         this.folder = join(root, 'repo');
         this.outside = join(root, 'elsewhere');
@@ -205,37 +237,13 @@ export class CanvasFixture {
         this.devices = new DeviceDriver({
             home: root,
             manager: new DeviceManager([new RecordingBackend()]),
+            gate: OPEN_GATE,
             timers: new ManualTimers(),
             sleep: async () => undefined
         });
-        Object.assign(this.knobs, {
-            deleteAnyView: false,
-            approvedBrowser: null,
-            breakWrites: false,
-            terminalPreference: undefined,
-            delivery: { at: 'waiting', wake: false, detail: 'nothing runs in that node yet; it reads the message when it starts (1 waiting)' },
-            onStart: null,
-            branches: null,
-            nodeSizes: {},
-            installed: ['claude', 'codex', 'antigravity', 'copilot'],
-            preferredSelections: {},
-            providers: {},
-            modes: {},
-            worktrees: [],
-            repos: [],
-            checkouts: [],
-            sets: []
-        } satisfies Knobs);
     }
 
-    static async create(): Promise<CanvasFixture> {
-        const fixture = new CanvasFixture(await mkdtemp(join(tmpdir(), 'ruimte-canvas-tools-')));
-        await fixture.open();
-
-        return fixture;
-    }
-
-    private async open(): Promise<void> {
+    async open(): Promise<void> {
         const home = join(this.root, 'home');
         await mkdir(join(this.folder, 'src'), { recursive: true });
         await mkdir(this.outside);
@@ -300,6 +308,39 @@ export class CanvasFixture {
         return composeHost(PARTS, this);
     }
 
+    /* The host as `host` makes it, whose tools reach the other open projects while the knob is on. */
+    reaching(): AgentHost {
+        return { ...this.host(), reach: projectReach(this.store, () => this.knobs.reachOpenProjects) };
+    }
+
+    /* A second open project that nobody holds any more, with a note on a canvas and a chat. */
+    async openOther(): Promise<{ folder: string; projectId: string }> {
+        const folder = join(this.root, 'other');
+        await mkdir(folder);
+        const { summary, document } = await this.store.openProject({ folder });
+        const { projectId } = summary;
+        await this.store.save(projectId, document.rev, {
+            name: 'other',
+            color: '#654321',
+            views: [
+                {
+                    kind: 'canvas',
+                    id: 'work',
+                    name: 'Work',
+                    nodes: [{ id: 'note-b', kind: 'note', title: 'Their plan', x: 0, y: 0, w: 320, h: 240, body: 'ship it' }],
+                    texts: [],
+                    edges: [],
+                    layouts: []
+                },
+                { kind: 'chat', id: 'chat-b', name: 'Their chat', node: {} }
+            ]
+        });
+        this.store.hold('client-1', projectId);
+        this.store.letGo('client-1', projectId);
+
+        return { folder, projectId };
+    }
+
     /* Points the caller at these ids as the project stands now, the way a message with `#` would. */
     async pointAt(caller: string, ids: string[]): Promise<void> {
         const views = (await this.store.read(this.projectId)).views;
@@ -307,7 +348,7 @@ export class CanvasFixture {
     }
 
     /* A design node on main that holds a later chat, `later-1`, with these lines drawn beside the ones there. */
-    async withDesignNode(edges: ProjectEdge[]): Promise<void> {
+    async withDesignNode(edges: ProjectEdge[], later: StandaloneNode = {}): Promise<void> {
         const current = await this.store.read(this.projectId);
         await this.replaceContent({
             ...current,
@@ -326,7 +367,7 @@ export class CanvasFixture {
                                   y: 900,
                                   w: 480,
                                   h: 640,
-                                  chats: [{ id: 'later-1', name: 'Header', node: {} }]
+                                  chats: [{ id: 'later-1', name: 'Header', node: later }]
                               }
                           ],
                           edges: [...view.edges, ...edges]
@@ -457,9 +498,15 @@ export class CanvasFixture {
     }
 }
 
+// Only the type, so a test gets a fixture that is open from `agentHostFixture` and never makes one itself.
+export type { CanvasFixture };
+
 /* One fixture, for a test to make in `beforeEach` and `dispose` in `afterEach`. */
-export function agentHostFixture(): Promise<CanvasFixture> {
-    return CanvasFixture.create();
+export async function agentHostFixture(): Promise<CanvasFixture> {
+    const fixture = new CanvasFixture(await mkdtemp(join(tmpdir(), 'ruimte-canvas-tools-')));
+    await fixture.open();
+
+    return fixture;
 }
 
 /*
@@ -473,6 +520,7 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
             hiddenAgents: fixture.store.hiddenAgents,
             startClaims: fixture.startClaims,
             snoozes: { until: (nodeId) => fixture.snoozed[nodeId] ?? null },
+            untrusted: { node: () => fixture.knobs.fromPeer, inFolder: () => false, fromPeer: () => false },
             projects: {
                 locate: (id) => fixture.store.locate(id),
                 read: (id) => fixture.store.read(id),
@@ -500,8 +548,9 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                     const made = { path: join(fixture.worktree, branch), branch };
                     fixture.madeWorktrees.push(made);
                     fixture.worktreeFroms.push(want.from);
+                    fixture.worktreeUntrusted.push(want.untrusted === true);
                     fixture.worktreeCalls.push(`add\t${repo}\t${made.path}`);
-                    return { worktree: made, created: true };
+                    return { worktree: made, created: true, uncopied: fixture.knobs.uncopied };
                 },
                 remove: async (repo, path) => {
                     fixture.removedWorktrees.push(path);
@@ -516,6 +565,7 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                     const path = join(fixture.worktree, 'sets', branch, 'repo');
                     fixture.madeWorktrees.push({ path, branch });
                     fixture.worktreeFroms.push(want.from === undefined ? undefined : JSON.stringify(want.from));
+                    fixture.worktreeUntrusted.push(want.untrusted === true);
                     fixture.worktreeCalls.push(`addSet\t${folder}\t${path}`);
                     return { path, branch, members: [], skipped: [] };
                 },
@@ -612,7 +662,7 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                     drive: async (target, action) => {
                         fixture.driven.push({ browserId: target.id, action });
                         return {
-                            state: pageStand(target.id),
+                            state: { ...pageStand(target.id), pageErrors: fixture.knobs.pageErrors },
                             ...(action.kind === 'shot'
                                 ? {
                                       image: Buffer.from(

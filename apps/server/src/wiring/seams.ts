@@ -17,6 +17,7 @@ import type { ProjectOverlays } from '../projects/overlays.ts';
 import type { ProjectLinks, ProjectStore } from '../projects/project-store.ts';
 import type { refreshAgentModels } from '../providers/model-refresh.ts';
 import type { PtyAdapter } from '../pty/pty.ts';
+import type { SourceAddressLookup } from '../pulsar/ipv6-routes.ts';
 import type { SkillDisk } from '../skills/skill-disk.ts';
 import type { ProjectSource } from '../telemetry/reporter.ts';
 import type { RenderLauncher } from '../visuals/renderer.ts';
@@ -62,8 +63,6 @@ interface ProjectStoreInput {
     home: string;
     links: ProjectLinks;
     overlays: ProjectOverlays;
-    // The daemon's clock, which decides how long a view image nobody wears is kept.
-    now(): number;
 }
 
 /*
@@ -93,6 +92,8 @@ export interface DaemonSeams {
         checkpoints(home: string, machineHome: MachineHome): Checkpoints;
         /* The repository a file is in, for who wrote which lines. */
         repositoryOf(directory: string): Promise<string | null>;
+        /* Whether a program on this machine answers on a port. */
+        portAnswers(port: number): Promise<boolean>;
         /* Runs the person's own `gh`, through which every read of GitHub goes. */
         gh: GhRunner;
     };
@@ -120,6 +121,10 @@ export interface DaemonSeams {
         /* The hardware's name in a person's words. */
         model(): Promise<string | null>;
         sessionFs(): Promise<SessionFs>;
+    };
+    network: {
+        /* Which address of this machine the system sends from, which decides the routes a direct connection offers. */
+        sourceAddress: SourceAddressLookup;
     };
     /* The links to other machines, which a test replaces by one it controls. */
     remote: {

@@ -1,16 +1,18 @@
+import { openFromMain, useSubagentView, type SubagentStep } from '@adecore/agents-react/chat';
 import { isDrawnChatView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { revealNode, showView } from '@/project/views';
 import { useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
+import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { showRoutineRun } from '@/state/routines-stage';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
 import { sidebarNavigator } from '@/surface/sidebar-target';
 import { sidebarProjectKey, useSidebarProjects } from './sidebar-projects';
-export type { SidebarTarget } from '@/surface/sidebar-target';
 
 async function openProject(endpointId: string, projectId: string): Promise<'done' | 'failed'> {
     return (await perform('project.switch', { endpointId, projectId }).catch(ignoreRefusal)) === null ? 'failed' : 'done';
@@ -29,10 +31,20 @@ export async function showSidebarProject(endpointId: string, projectId: string):
     return current.endpointId === endpointId && current.projectId === projectId;
 }
 
+/* Puts the conversation of a sub-agent in front in its chat, or with null the chat's own. */
+export function showInChat(endpointId: string, chatId: string, subagent: SubagentStep | null): void {
+    useSubagentView.getState().show(endpointKey(endpointId, chatId), subagent === null ? [] : openFromMain(subagent));
+}
+
 export const openSidebarTarget = sidebarNavigator({
     open: openProject,
     current: currentProject,
     reveal(target) {
+        if (target.run) {
+            showRoutineRun(target.run);
+            return;
+        }
+
         const view = useDocument.getState().views.find((view) => view.id === target.viewId);
         // A later chat of a design is found where its design is.
         const found = view && (!target.nodeId || viewOfNode([view], nodesOfView, target.nodeId) !== null);
@@ -44,6 +56,9 @@ export const openSidebarTarget = sidebarNavigator({
             return;
         }
         showView(target.viewId);
+        if (target.subagent) {
+            showInChat(target.endpointId, target.viewId, target.subagent);
+        }
         if (target.nodeId) {
             useSidebarProjects.getState().collapse(sidebarProjectKey(target.endpointId, target.projectId), false);
             const expanded = useUi.getState().sidebarExpanded ?? [];

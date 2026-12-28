@@ -9,14 +9,14 @@
         "./verify-web": "./src/verify-web.ts"
     },
     "scripts": {
-        "typecheck": "bun check --no-script"
+        "typecheck": "bun check --no-script --incremental"
     },
     "dependencies": {
         "@adecore/agent-contracts": "catalog:",
         "zod": "^4.6.7"
     },
     "devDependencies": {
-        "@types/bun": "^1.4.5",
+        "@types/bun": "^1.5.0",
         "typescript": "^7.1.2"
     }
 }

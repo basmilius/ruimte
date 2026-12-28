@@ -5,6 +5,7 @@ import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { useSnoozes } from '@/state/snooze';
 import { useViewPins } from '@/state/view-pins';
+import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { menuItem } from '../../testing/dom-helpers';
@@ -48,10 +49,7 @@ function chatCell(): Element | null {
 
 async function openMenuOf(element: HTMLElement | null): Promise<void> {
     expect(element).not.toBeNull();
-    await act(async () => {
-        element!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
+    await openContextMenu(element!);
 }
 
 function selected(id: string): boolean {
@@ -163,7 +161,9 @@ describe('the tabs of a host', () => {
     test('a shift-click on a tab with edits nobody submitted asks before it closes', async () => {
         await act(async () => useFiles.getState().setUnsubmitted(FILE, true));
         await shiftClick(FILE);
-        await until(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('You never submitted these edits.')));
+        await until(() =>
+            [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('You did not submit these changes.'))
+        );
         expect(tab(FILE)).not.toBeNull();
     });
 });

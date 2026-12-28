@@ -1,8 +1,9 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { narrowerMode } from '@adecore/agents/providers';
-import { MAX_PROMPT_LENGTH } from '@ruimte/actions';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { AgentKindSchema, type AgentKind, type RuntimeMode } from '@ruimte/contracts';
 import { z } from 'zod';
+import { escapeRegExp } from '../escape-reg-exp.ts';
 import { DEFAULT_RUNTIME_MODE } from '../providers/launch.ts';
 import { shippedProviders, tableKinds } from '../providers/table.ts';
 import type { AgentStartHost, AgentHost, AgentCall } from './host.ts';
@@ -37,22 +38,35 @@ function inheritedAccount(call: AgentCall, kind: AgentKind, projectId: string): 
     return account !== undefined && call.host.starts.accountsOff?.(projectId, kind).includes(account) ? undefined : account;
 }
 
-/*
- * The composer's `@account:<cli>/<id>`, and the account of its `@model:<cli>:<id>/<model>`, with the id as
- * `ProviderAccountIdSchema` spells it, so punctuation after it is no part of it.
- */
-const ACCOUNT_TOKEN =
-    /(?<=^|[\s([{"'“‘])@(?:account:([a-z0-9][a-z0-9-]*)\/([a-z][a-z0-9_-]{0,63})(?![a-z0-9_-])|model:([a-z0-9][a-z0-9-]*):([a-z][a-z0-9_-]{0,63})\/)/g;
+const CLI = '([a-z0-9][a-z0-9-]*)';
+// As `ProviderAccountIdSchema` spells it, so punctuation after it is no part of it.
+const ACCOUNT_ID = '([a-z][a-z0-9_-]{0,63})';
+
+/* The composer's `@account:<cli>/<id>`, and the account of its `@model:<cli>:<id>/<model>`, anywhere in a message. */
+const ACCOUNT_TOKEN = new RegExp(`(?<=^|[\\s([{"'“‘])@(?:account:${CLI}/${ACCOUNT_ID}(?![a-z0-9_-])|model:${CLI}:${ACCOUNT_ID}/)`, 'g');
+
+/* The same tokens as the whole of an `account` field. */
+const ACCOUNT_FIELD = new RegExp(`^@(?:account:${CLI}/${ACCOUNT_ID}|model:${CLI}:${ACCOUNT_ID}/\\S+)$`);
 
 /* The label of an account as a whole phrase in any case, so "Claude Two" names it and "Claude Twofold" does not. */
 function labelPattern(label: string): RegExp {
-    const escaped = label.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu');
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(label.trim())}(?![\\p{L}\\p{N}_])`, 'iu');
 }
 
-/* The id of the account a call means: its id as given, else the one account of the child's CLI with that label in any case. */
+/* The id of the account a call means: the one its token holds, its id as given, else the one account of the child's CLI with that label in any case. */
 function accountId(call: AgentCall, kind: AgentKind, account: string): string {
+    const token = ACCOUNT_FIELD.exec(account.trim());
+
+    if (token !== null) {
+        const cli = token[1] ?? token[3];
+
+        if (cli !== kind) {
+            throw new ToolRefusal('account-other-cli', `${account.trim()} names an account of ${cli}, and the agent runs ${kind}`);
+        }
+
+        return (token[2] ?? token[4])!;
+    }
+
     const entries = call.host.starts.accounts?.() ?? [];
 
     if (entries.some((entry) => entry.id === account)) {
@@ -140,7 +154,7 @@ export function terminalMode(call: AgentCall, requested: RuntimeMode | undefined
 
 /*
  * A kind this machine's registry does not know is refused before anything else is judged, also for a start on
- * another machine, in the words the tool's input check used: `cli` for one agent, the role's index for a team.
+ * another machine. The refusal names `cli` for one agent and the role's index for a team.
  */
 export function requireOfferedKind(starts: Pick<AgentStartHost, 'offeredKinds'>, kind: AgentKind, role?: number): void {
     const offered = starts.offeredKinds();
@@ -169,8 +183,11 @@ export function requireInstalled(starts: Pick<AgentStartHost, 'provider'>, insta
     );
 }
 
-/* The first prompt, from whichever field carried it, checked against the one length a line into a shell survives. */
-export async function startPrompt(prompt: string | null, promptFile: string | null, host: AgentHost, folder: string): Promise<string | null> {
+/*
+ * The first prompt, from whichever field carried it. `onLine` is a prompt that has to fit the line a CLI
+ * is started with, or the wire to another machine, which takes no more.
+ */
+export async function startPrompt(prompt: string | null, promptFile: string | null, host: AgentHost, folder: string, onLine: boolean): Promise<string | null> {
     if (prompt !== null && promptFile !== null) {
         throw new ToolRefusal('prompt-twice', 'prompt and promptFile both say what to start on; give one of them');
     }
@@ -185,10 +202,11 @@ export async function startPrompt(prompt: string | null, promptFile: string | nu
     if (text === '') {
         throw new ToolRefusal('empty-prompt', 'The prompt is empty; leave prompt out to open an agent that waits for its person');
     }
-    if (text.length > MAX_PROMPT_LENGTH) {
+    const limit = onLine ? MAX_PROMPT_LENGTH : MAX_CHAT_PROMPT_LENGTH;
+    if (text.length > limit) {
         throw new ToolRefusal(
             'prompt-too-long',
-            `The prompt is ${text.length} characters and at most ${MAX_PROMPT_LENGTH} fit on the line a CLI is started with; put the rest in a file and tell the agent to read it`
+            `The prompt is ${text.length} characters and at most ${limit} fit${onLine ? ' for a terminal or another machine' : ''}; put the rest in a file and tell the agent to read it`
         );
     }
     return text;

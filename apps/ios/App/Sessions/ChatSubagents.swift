@@ -21,14 +21,9 @@ struct SubagentCrumb: Hashable, Identifiable {
     }
 }
 
-struct SubagentListRoute: Hashable, Identifiable {
-    let chatID: String
-    var id: String { chatID }
-}
-
 /// The state a sub-agent's entry shows in front of its title: the words of the wire, plus the cancelled and the paused
 /// that only a task's own record still tells apart from a failure and a run.
-enum SubagentStatusWord: String, CaseIterable {
+enum SubagentStatusWord: String {
     case running, paused, done, failed, cancelled
 
     /// Every word the wire has, so a status added to `ChatSubagentStatusSchema` stops compiling here.
@@ -47,6 +42,16 @@ enum SubagentStatusWord: String, CaseIterable {
         case .done: String(localized: "Done")
         case .failed: String(localized: "Failed")
         case .cancelled: String(localized: "Canceled")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .running: "loader-circle"
+        case .paused: "circle-pause"
+        case .done: "circle-check"
+        case .failed: "circle-x"
+        case .cancelled: "circle-slash"
         }
     }
 
@@ -171,6 +176,20 @@ enum ChatSubagents {
         if agent.status == .failed, task?.status == .cancelled { return .cancelled }
         if agent.status == .running, task?.status == .open, task?.paused != nil { return .paused }
         return SubagentStatusWord(agent.status)
+    }
+
+    /// Whether a row of the chip's menu stands for a child that waits on the person's answer, which the row opens.
+    static func asksPerson(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool) -> Bool {
+        agent.childId != nil && taskRowState(agent, task: task, childWaiting: waiting) == .waiting
+    }
+
+    /// What a row of the chip's menu says under its title: its state, which names a child that waits on the person,
+    /// and for a settled one when it ended.
+    static func menuDetail(_ agent: ChatSubagentItem, task: AgentTask?, waiting: Bool, time: String?) -> String {
+        let state =
+            asksPerson(agent, task: task, waiting: waiting)
+            ? String(localized: "Waiting for you") : statusWord(agent, task: task).title
+        return [state, time].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func taskRowState(_ agent: ChatSubagentItem, task: AgentTask?, childWaiting: Bool) -> TaskRowState {
@@ -413,31 +432,37 @@ enum ChatSubagents {
         return facts
     }
 
-    static func stopsTaskWarning(_ agents: Int) -> String {
+    static func stopsTaskWarning(_ agents: Int?) -> String {
         let warning = String(
             localized:
-                "Ends the agent and cancels the task. The chat that gave it hears nothing. Its node stays on the canvas."
+                "Stops the agent and its task, without telling the chat that gave it. The node stays on the canvas."
         )
         return agents == 0 ? warning : "\(warning) \(endsAgentsWarning(agents))"
     }
 
-    static func stopsSubagentsWarning(_ agents: Int) -> String {
+    static func stopsSubagentsWarning(_ agents: Int?) -> String {
         let warning = String(localized: "Stops the turn and marks the chat's own sub-agents as stopped.")
         return "\(warning) \(endsAgentsWarning(agents))"
     }
 
-    static func endsAgentsWarning(_ agents: Int) -> String {
-        String(
+    static func endsAgentsWarning(_ agents: Int?) -> String {
+        guard let agents else {
+            return String(
+                localized: "Also stops the agents it started. Their nodes and work stay on the canvas.")
+        }
+        return String(
             localized:
                 "Also ends the \(agents) agents it opened. Their nodes and work so far stay on the canvas.")
     }
 
-    /// The live agents these nodes opened, counted once. A machine that does not know the question counts none.
-    @MainActor static func agentsEnded(with nodeIDs: [String], client: any MachineRequesting) async -> Int {
+    /// The live agents these nodes opened, counted once; nil when the machine did not answer for one of them.
+    @MainActor static func agentsEnded(with nodeIDs: [String], client: any MachineRequesting) async -> Int? {
         var ended = Set<String>()
         for nodeID in nodeIDs {
-            let result = try? await client.request(.agentChildren, payload: .object(["nodeId": .string(nodeID)]))
-            for id in result?.list("nodeIds").compactMap(\.stringValue) ?? [] { ended.insert(id) }
+            guard
+                let result = try? await client.request(.agentChildren, payload: .object(["nodeId": .string(nodeID)]))
+            else { return nil }
+            ended.formUnion(result.list("nodeIds").compactMap(\.stringValue))
         }
         return ended.subtracting(nodeIDs).count
     }
@@ -545,6 +570,8 @@ final class SubagentConversation {
     func stop() {
         feed.stop()
         queue?.cancel()
+        // A cancelled read never runs, so it does not clear its own flag.
+        refreshWaiting = false
         earlierWaiting = false
         guard holding else { return }
         holding = false

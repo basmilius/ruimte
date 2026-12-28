@@ -119,20 +119,7 @@ export function builtInSprite(set: PetSet, agent: AgentKind | undefined, nodeId:
         return providerFigure(set, agent);
     }
 
-    const figures = packFigures(set);
-    let best = figures[0];
-    let bestScore = -1;
-
-    for (const figure of figures) {
-        const each = score(`${figure.id}\n${nodeId}`);
-
-        if (each > bestScore) {
-            best = figure;
-            bestScore = each;
-        }
-    }
-
-    return best;
+    return highestFor(packFigures(set), (figure) => figure.id, nodeId);
 }
 
 export type PetChoice = { kind: 'built-in'; set: PetSet } | { kind: 'figure'; id: string } | { kind: 'custom'; id: string };
@@ -205,22 +192,29 @@ function score(text: string): number {
     return (hash ^ (hash >>> 16)) >>> 0;
 }
 
+function highestFor<T>(items: readonly T[], keyOf: (item: T) => string, nodeId: string): T {
+    let best = items[0];
+    let bestScore = -1;
+
+    for (const item of items) {
+        const each = score(`${keyOf(item)}\n${nodeId}`);
+
+        if (each > bestScore) {
+            best = item;
+            bestScore = each;
+        }
+    }
+
+    return best;
+}
+
 /*
  * The set of the pool a node's pet comes from: the one that scores highest for the node. The same node
  * gets the same set every time and in every window, whatever order the sets were picked in, and a set
  * that joins or leaves changes only the pets it takes or gave up.
  */
 export function petChoiceFor(pool: readonly PetChoice[], nodeId: string): PetChoice {
-    let best = pool[0];
-    let bestScore = -1;
-    for (const choice of pool) {
-        const each = score(`${petChoiceKey(choice)}\n${nodeId}`);
-        if (each > bestScore) {
-            best = choice;
-            bestScore = each;
-        }
-    }
-    return best;
+    return highestFor(pool, petChoiceKey, nodeId);
 }
 
 /* The pool's sets with one picked or left out, as the setting holds them. The last one stays: a pet always comes from somewhere. */

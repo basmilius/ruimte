@@ -6,8 +6,12 @@ import { readFileSync } from 'node:fs';
  * turned off or moved without touching it. `apps/client/src/extensions/built-in.ts` is the one file that names one.
  */
 const CLIENT = 'apps/client/src';
-const BUILT_IN = /@extensions\//;
+const BUILT_IN = '@extensions/';
 const offenders: string[] = [];
+
+function specifiersIn(path: string): string[] {
+    return [...readFileSync(path, 'utf8').matchAll(/(?:\bfrom |\bimport |\bimport\(\s*)'([^']+)'/g)].map((match) => match[1]);
+}
 
 for (const found of new Glob('**/*.{ts,tsx}').scanSync(CLIENT)) {
     // Windows hands back backslashes.
@@ -18,9 +22,7 @@ for (const found of new Glob('**/*.{ts,tsx}').scanSync(CLIENT)) {
         continue;
     }
 
-    const imports = readFileSync(`${CLIENT}/${path}`, 'utf8').match(/from '[^']+'|import '[^']+'/g) ?? [];
-
-    if (imports.some((line) => BUILT_IN.test(line))) {
+    if (specifiersIn(`${CLIENT}/${path}`).some((specifier) => specifier.startsWith(BUILT_IN))) {
         offenders.push(path);
     }
 }
@@ -49,11 +51,10 @@ for (const folder of BUILT_IN_SOURCES) {
         }
 
         const test = /\.test\.tsx?$/.test(path) || path.startsWith('test/');
-        const specifiers = [...readFileSync(`${folder}/${path}`, 'utf8').matchAll(/(?:from|import) '([^']+)'/g)].map((match) => match[1] ?? '');
         const allowed = (specifier: string) =>
             specifier.startsWith('.') || PUBLIC.includes(specifier) || LIBRARIES.includes(specifier) || (test && IN_TESTS.includes(specifier));
 
-        for (const specifier of specifiers.filter((each) => !allowed(each))) {
+        for (const specifier of specifiersIn(`${folder}/${path}`).filter((each) => !allowed(each))) {
             reaches.push(`  ${folder}/${path}: ${specifier}`);
         }
     }

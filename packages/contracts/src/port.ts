@@ -41,14 +41,17 @@ export const PortOpenResultSchema = z.object({
     window: z.number().int().positive()
 });
 
-/* `data` is base64 of at most `PORT_CHUNK_BYTES`; `offset` is where its first byte sits in the stream, so a gap or a replay fails the stream. */
+/* Base64 of at most `PORT_CHUNK_BYTES`. */
+const PortChunkDataSchema = z
+    .string()
+    .min(1)
+    .max(Math.ceil(PORT_CHUNK_BYTES / 3) * 4);
+
+/* `offset` is where the first byte of `data` sits in the stream, so a gap or a replay fails the stream. */
 export const PortWritePayloadSchema = z.object({
     streamId: PortStreamIdSchema,
     offset: z.number().int().nonnegative(),
-    data: z
-        .string()
-        .min(1)
-        .max(Math.ceil(PORT_CHUNK_BYTES / 3) * 4)
+    data: PortChunkDataSchema
 });
 
 /* The bytes the machine wrote to the service so far, which frees window for the next write. */
@@ -63,10 +66,7 @@ export const PortClosePayloadSchema = z.object({ streamId: PortStreamIdSchema, h
 export const PortDataEventSchema = z.object({
     streamId: PortStreamIdSchema,
     offset: z.number().int().nonnegative(),
-    data: z
-        .string()
-        .min(1)
-        .max(Math.ceil(PORT_CHUNK_BYTES / 3) * 4)
+    data: PortChunkDataSchema
 });
 
 export const PORT_END_REASONS = ['eof', 'closed', 'error', 'revoked', 'overload'] as const;

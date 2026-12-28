@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { settle } from '@adecore/editor-react/testing';
 import { FakeEditorEngine } from '@adecore/editor/fake';
-import { FakeLanguageTransport } from './fake-daemon';
+import { FakeLanguageTransport, readOnlyFiles } from './fake-daemon';
 import { acquireProject, RuimteProject } from './ruimte-project';
 
 const folder = '/work/app';
@@ -10,7 +10,7 @@ const uri = 'file:///work/app/src/a.ts';
 describe('one editor', () => {
     test('opens its document with its text and sends each edit as a range against the version it leaves', async () => {
         const transport = new FakeLanguageTransport();
-        const language = new RuimteProject(transport, 'p1', folder).language;
+        const language = new RuimteProject(transport, 'p1', folder, readOnlyFiles()).language;
         const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: 'let a = 1;\nlet b = 2;', theme: 'light' });
         const handle = language.acquire(uri, 'typescript', editor);
         await handle.ready;
@@ -29,13 +29,13 @@ describe('one editor', () => {
 describe('acquireProject', () => {
     test('is one per project on a machine and ends with its last release', async () => {
         const transport = new FakeLanguageTransport();
-        const first = acquireProject(transport, 'p1', folder);
-        const second = acquireProject(transport, 'p1', folder);
+        const first = acquireProject(transport, 'p1', folder, readOnlyFiles());
+        const second = acquireProject(transport, 'p1', folder, readOnlyFiles());
         expect(second.project).toBe(first.project);
         const partitions = [
-            acquireProject(new FakeLanguageTransport(), 'p1', folder),
-            acquireProject(transport, 'p2', folder),
-            acquireProject(transport, 'p1', '/work/other')
+            acquireProject(new FakeLanguageTransport(), 'p1', folder, readOnlyFiles()),
+            acquireProject(transport, 'p2', folder, readOnlyFiles()),
+            acquireProject(transport, 'p1', '/work/other', readOnlyFiles())
         ];
         expect(new Set([first.project, ...partitions.map((entry) => entry.project)]).size).toBe(4);
         first.release();
@@ -47,7 +47,7 @@ describe('acquireProject', () => {
         expect(transport.documents.get('src/a.ts')?.text).toBe('still usable');
         document.release();
         second.release();
-        const replacement = acquireProject(transport, 'p1', folder);
+        const replacement = acquireProject(transport, 'p1', folder, readOnlyFiles());
         expect(replacement.project).not.toBe(first.project);
         replacement.release();
         for (const entry of partitions) {

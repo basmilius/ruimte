@@ -60,6 +60,14 @@ describe('gitTarget', () => {
         expect(gitTarget(nodes(collapsed, outside), ['n2'], '/repo').cwd).toBe('/wt/feature');
     });
 
+    test('of two bound groups around a node the smallest one decides, however they are folded', () => {
+        const outer = { ...group, memberIds: ['inner', 'n1'] };
+        const inner = node('inner', { kind: 'group', x: -20, y: -20, w: 200, h: 200, worktree: { path: '/wt/inner', branch: 'inner' }, memberIds: ['n1'] });
+        expect(gitTarget(nodes(outer, inner, inside), ['n1'], '/repo').cwd).toBe('/wt/inner');
+        const folded = { ...outer, collapsed: true, h: 39, expandedHeight: 600 };
+        expect(gitTarget(nodes(folded, inner, inside), ['n1'], '/repo').cwd).toBe('/wt/inner');
+    });
+
     test('a node outside every bound group, or in a group without a worktree, leaves the panel on the folder', () => {
         expect(gitTarget(nodes(group, outside), ['n2'], '/repo').kind).toBe('project');
         expect(gitTarget(nodes(plain, inside), ['g2', 'n1'], '/repo').kind).toBe('project');

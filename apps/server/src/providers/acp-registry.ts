@@ -123,7 +123,7 @@ function distributionOf(agent: z.infer<typeof AgentSchema>, platform: string | n
 export function readRegistry(document: unknown, platform: string | null): RegistryEntry[] {
     const parsed = RegistrySchema.safeParse(document);
     if (!parsed.success) {
-        throw new Error('The list of agents came back unreadable');
+        throw new Error('Could not read the list of agents. Try again');
     }
     return parsed.data.agents.flatMap((raw) => {
         const agent = AgentSchema.safeParse(raw);

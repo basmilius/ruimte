@@ -78,8 +78,8 @@ describe('address book', () => {
         const v2 = { ...statement, machinePublicKey: otherKey, accountId: 'account-1', accountSignature: signature };
         expect(roundTrip(AccessStatementSchema, statement)).toEqual(statement);
         expect(roundTrip(AccessStatementSchema, v2)).toEqual(v2);
-        const offer = { connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0', access: { statement: v2, label: 'Laptop' } } };
-        expect(roundTrip(SignalEnvelopeSchema, offer as never)).toEqual(offer as never);
+        const offer = { connectionId: 'attempt-1', signal: { kind: 'offer' as const, sdp: 'v=0', access: { statement: v2, label: 'Laptop' } } };
+        expect(roundTrip(SignalEnvelopeSchema, offer)).toEqual(offer);
         expect(AccessStatementSchema.safeParse({ ...v2, machinePublicKey: 'not-a-key' }).success).toBe(false);
     });
 

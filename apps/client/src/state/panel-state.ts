@@ -8,18 +8,7 @@ import {
 } from '@ruimte/contracts';
 import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { databaseTabId, databaseTabKey } from '@/state/database-tabs';
-import {
-    artifactTabKey,
-    isArtifactTab,
-    isDatabaseTab,
-    isFileTab,
-    isSessionTab,
-    tabKey,
-    type DatabaseTab,
-    type FileTab,
-    type SessionTab,
-    type Tab
-} from '@/state/files';
+import { artifactTabKey, isArtifactTab, isDatabaseTab, isSessionTab, tabKey, type DatabaseTab, type FileTab, type SessionTab, type Tab } from '@/state/files';
 import { DEFAULT_LOG_HEIGHT, DEFAULT_SCOPE } from '@/state/git';
 import { kindOfStoredFlag, panelTraits } from '@/state/panel-traits';
 import type { PanelDefaults, PanelKind } from '@/state/ui';
@@ -49,7 +38,7 @@ function width(stored: number | undefined, fallback: number | null): number | nu
 /* The kind of the panel, from the flags a kind an older client does not know is stored in. */
 function storedPanelKind(stored: ProjectPanels, kind: ProjectPanelKind): PanelKind {
     if (stored.extensionPanel?.startsWith('extension:')) {
-        return stored.extensionPanel as `extension:${string}`;
+        return stored.extensionPanel;
     }
 
     return kindOfStoredFlag(stored) ?? kind;
@@ -156,7 +145,7 @@ export function stripOf(stored: ProjectPanels | undefined): LooseStrip {
  * What the project's local file says, with the app's defaults filling in for whatever it leaves
  * out. A file written before the panels lived here says nothing, so it opens on the defaults.
  */
-export function parsePanels(stored: ProjectPanels | undefined, defaults: PanelsState): PanelsState {
+export function parsePanels(stored: ProjectPanels | undefined, defaults: PanelDefaults): PanelsState {
     const tabs = tabsOf(stored);
     const active = activeOf(tabs, stored);
     return {
@@ -205,8 +194,6 @@ export function serializePanels(state: PanelsState): ProjectPanels {
         ...(state.panelWidth === null ? {} : { panelWidth: Math.round(state.panelWidth) }),
         ...(state.planAnchor === null ? {} : { plan: state.planAnchor }),
         ...(state.planWidth === null ? {} : { planWidth: Math.round(state.planWidth) }),
-        // A client from before the strip reads the file tabs alone.
-        tabs: tabs.filter(isFileTab).map(storedFileTab),
         activeTab: active,
         strip: tabs.map(storedTab),
         expandedDirs: state.expandedDirs,

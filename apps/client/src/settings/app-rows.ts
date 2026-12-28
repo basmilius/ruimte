@@ -1,5 +1,6 @@
 import { sortHasGroups } from '@/canvas-model/node-sort';
-import { canSwipeBetweenPages } from '@/desktop/bridge';
+import { canRecord, canTakeScreenshots } from '@/capture/availability';
+import { canSwipeBetweenPages, desktop } from '@/desktop/bridge';
 import { settingsRow as row, type SettingsSearchRow } from '@/registry/settings-sections';
 import { FOLDING_GROUPS } from '@/settings/folding-rows';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
@@ -13,6 +14,7 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('general.projects'),
     row('general.sidebar'),
     row('general.needsYou'),
+    row('general.subagents'),
     row('general.dock'),
     row('appearance.theme'),
     row('appearance.palette'),
@@ -57,15 +59,14 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('editor.templates.live'),
     row('editor.templates.postfix'),
     row('editor.templates.postfixInCompletion'),
-    { id: 'editor.servers', section: 'editor', label: 'settings:editor.servers.title', description: 'settings:editor.servers.description' },
-    { id: 'editor.servers.own', section: 'editor', label: 'settings:editor.servers.own.title', description: 'settings:editor.servers.own.description' },
+    { id: 'editor.servers', label: 'settings:editor.servers.title', description: 'settings:editor.servers.description' },
+    { id: 'editor.servers.own', label: 'settings:editor.servers.own.title', description: 'settings:editor.servers.own.description' },
     row('terminal.font.family'),
     row('terminal.font.size'),
     row('terminal.font.lineHeight'),
     row('terminal.links'),
     {
         id: 'views.nodeSizes',
-        section: 'views',
         label: 'settings:views.nodeSizes.searchLabel',
         description: 'settings:views.nodeSizes.description',
         available: () => Object.keys(useServers.getState().byEndpoint).length > 0
@@ -76,25 +77,28 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('views.canvas.renderDistance'),
     row('views.drawing.snap'),
     row('views.browser.swipe', canSwipeBetweenPages),
+    row('views.capture.opensOn', () => canRecord() && canTakeScreenshots()),
+    row('views.capture.folder', () => desktop()?.captureFiles !== undefined),
+    row('views.capture.fps', canRecord),
+    row('views.capture.scale', canRecord),
+    row('views.capture.copyAfter', () => canRecord() || canTakeScreenshots()),
     row('files.files.openFiles'),
     row('files.files.hidden'),
     row('files.git.layout'),
     row('files.git.whitespace'),
     {
         id: 'files.worktreeFolder',
-        section: 'files',
         label: 'settings:machine.worktreeFolder.label',
         description: 'settings:machine.worktreeFolder.description',
         available: hasLocalMachine
     },
     {
         id: 'terminal.shell',
-        section: 'terminal',
         label: 'settings:machine.terminalShell.label',
         description: 'settings:machine.terminalShell.description',
         available: () => hasLocalMachine() && serverInfoOf(LOCAL_ENDPOINT_ID).platform === 'win32'
     },
     row('about.updates.auto'),
     row('about.updates.track'),
-    { id: 'about.onboarding', section: 'about', label: 'onboarding:about.label', description: 'onboarding:about.description', available: hasLocalMachine }
+    { id: 'about.onboarding', label: 'onboarding:about.label', description: 'onboarding:about.description', available: hasLocalMachine }
 ];

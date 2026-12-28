@@ -4,10 +4,12 @@ import {
     type BrowserControlTarget,
     type BrowserDriveEvent,
     type BrowserDriveResult,
-    type BrowserPageState
+    type BrowserPageState,
+    type PageErrors
 } from '@ruimte/contracts';
 import { base64Of } from '@/base64';
 import { pageSnapshots } from '@/browser/page-snapshots';
+import { readPageErrors, usePageErrors } from '@/clients/browser/page-errors';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';
 import { desktop } from '@/desktop/bridge';
 import { useDocument } from '@/state/document';
@@ -21,8 +23,11 @@ import { machineAnswers } from '@/transport/features';
 import { watchPool } from '@/transport/pool-watch';
 import { controlBridge, relayPageControl } from './page-control-transport';
 
+/* What an agent reads while a page waits for a name and password, which only the person at this client can give. */
+const WAITS_FOR_SIGN_IN = 'The page asks for a user name and password, and only the person can fill those in';
+
 /* What the daemon is told about a page this client holds; the icon and the stream are the client's own. */
-export function pageStateOf(browserId: string, row: BrowserState): BrowserPageState {
+export function pageStateOf(browserId: string, row: BrowserState, pageErrors?: PageErrors): BrowserPageState {
     return {
         browserId,
         url: row.url,
@@ -30,7 +35,8 @@ export function pageStateOf(browserId: string, row: BrowserState): BrowserPageSt
         loading: row.loading,
         canGoBack: row.canGoBack,
         canGoForward: row.canGoForward,
-        error: row.error === null ? row.streamError : `${row.error.description} (${row.error.code})`
+        error: row.signIn !== null ? WAITS_FOR_SIGN_IN : row.error === null ? row.streamError : `${row.error.description} (${row.error.code})`,
+        ...(pageErrors === undefined ? {} : { pageErrors: { since: pageErrors.since, errors: pageErrors.errors, warnings: pageErrors.warnings } })
     };
 }
 
@@ -49,7 +55,8 @@ function settled(key: string): Promise<void> {
         };
         off = useBrowser.subscribe((state) => {
             const row = state.byKey[key];
-            if (!row) {
+            // A page that waits for the person comes to rest only when they answer.
+            if (!row || row.signIn !== null) {
                 done();
                 return;
             }
@@ -78,7 +85,7 @@ async function answer(endpointId: string, event: BrowserDriveEvent, current: () 
     }
     const state = (): BrowserPageState | undefined => {
         const row = useBrowser.getState().byKey[key];
-        return row === undefined ? undefined : pageStateOf(event.browserId, row);
+        return row === undefined ? undefined : pageStateOf(event.browserId, row, readPageErrors(key));
     };
     const action = event.action;
     if (action.kind === 'shot') {
@@ -90,9 +97,9 @@ async function answer(endpointId: string, event: BrowserDriveEvent, current: () 
     }
     if (action.kind === 'text') {
         const text = await browserRegistry.text(key);
-        return text === null
-            ? { askId: event.askId, state: state(), error: 'This client could not read the text of the page' }
-            : { askId: event.askId, state: state(), text };
+        const pageErrors = readPageErrors(key);
+        const answered = { askId: event.askId, state: state(), ...(pageErrors === undefined ? {} : { pageErrors }) };
+        return text === null ? { ...answered, error: 'This client could not read the text of the page' } : { ...answered, text };
     }
     if ((action.kind === 'back' || action.kind === 'forward' || action.kind === 'reload' || action.kind === 'stop') && !browserRegistry.attached(key)) {
         return { askId: event.askId, state: state(), error: 'The page has not finished opening yet' };
@@ -185,7 +192,7 @@ function targetOf(endpointId: string, browserId: string): BrowserControlTarget |
 
 export function startPageHolds(): () => void {
     return watchPool((link: Transport, endpointId: string) => {
-        const told = new Map<string, BrowserState>();
+        const told = new Map<string, { row: BrowserState; pageErrors: PageErrors | undefined }>();
         const held = new Map<string, HeldControlPage>();
         const shell = desktop();
         const bridge = endpointId === LOCAL_ENDPOINT_ID && shell?.bindBrowserRoute && shell.onBrowserRouteBlocked ? controlBridge(shell) : null;
@@ -214,6 +221,7 @@ export function startPageHolds(): () => void {
                 return;
             }
             const rows = useBrowser.getState().byKey;
+            const errorsByKey = usePageErrors.getState().byKey;
             for (const [key, row] of Object.entries(rows)) {
                 if (!isOfEndpoint(key, endpointId) || !browserRegistry.has(key)) {
                     continue;
@@ -255,11 +263,13 @@ export function startPageHolds(): () => void {
                         held.set(key, page);
                     }
                 }
-                if (page?.pending || (told.get(key) === row && previous === page && !(refresh && page))) {
+                const pageErrors = errorsByKey[key];
+                const last = told.get(key);
+                if (page?.pending || (last?.row === row && last.pageErrors === pageErrors && previous === page && !(refresh && page))) {
                     continue;
                 }
-                told.set(key, row);
-                const state = pageStateOf(id, row);
+                told.set(key, { row, pageErrors });
+                const state = pageStateOf(id, row, pageErrors);
                 if (!page) {
                     void fireAndForget('browser.hold', link.request('browser.hold', { state }));
                     continue;
@@ -289,7 +299,7 @@ export function startPageHolds(): () => void {
                             controlPages.set(key, candidate);
                             publishControlPages();
                         }
-                        if (useBrowser.getState().byKey[key] !== row) {
+                        if (useBrowser.getState().byKey[key] !== row || usePageErrors.getState().byKey[key] !== pageErrors) {
                             report();
                         }
                     }
@@ -324,6 +334,7 @@ export function startPageHolds(): () => void {
                     }
                 }),
                 useBrowser.subscribe(() => report()),
+                usePageErrors.subscribe(() => report()),
                 useProject.subscribe(() => report()),
                 subscribeViewNodes(() => report()),
                 link.on('browser.drive', (payload) => {

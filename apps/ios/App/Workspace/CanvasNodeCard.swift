@@ -6,7 +6,7 @@ import UIKit
 /// its chat, its screen, its paper or its page.
 struct CanvasNodeFace: Equatable {
     enum Mark: Equatable {
-        case waiting, working, done, error
+        case waiting, working, done, error, failed, paused
     }
 
     struct Line: Equatable {
@@ -42,12 +42,12 @@ struct CanvasFaceSources {
     var statuses: [String: AgentStatus] = [:]
     var needingYou = Set<String>()
     var unseen = Set<String>()
+    var stops: [String: NodeStop] = [:]
     var waits: [String: ChatWait] = [:]
     var activity: [String: ChatActivity] = [:]
     var providers: [String: String] = [:]
     var tasks: [String: AgentTask] = [:]
     var screens: [String: [String]] = [:]
-    var running = Set<String>()
 }
 
 @MainActor enum CanvasNodeFaces {
@@ -121,13 +121,18 @@ struct CanvasFaceSources {
         return face
     }
 
-    /// What waits on a person first, then what runs, then what ended while nobody looked.
+    /// What waits on a person first, then what runs, then why it stands still, then what ended while nobody looked.
     static func mark(_ id: String, sources: CanvasFaceSources) -> CanvasNodeFace.Mark? {
         if sources.needingYou.contains(id) { return .waiting }
         switch sources.statuses[id] {
         case .running: return .working
         case .error: return .error
-        default: return sources.unseen.contains(id) ? .done : nil
+        default: break
+        }
+        switch sources.stops[id] {
+        case .failed: return .failed
+        case .paused: return .paused
+        case nil: return sources.unseen.contains(id) ? .done : nil
         }
     }
 
@@ -162,12 +167,10 @@ struct CanvasFaceSources {
         return .lines(lines)
     }
 
-    /// The host and port a page is on, as the address bar of a phone shortens it.
+    /// The host, port and path a page is on, without the scheme.
     static func address(_ url: String) -> String {
-        guard let parsed = URL(string: url), let host = parsed.host() else { return url }
-        let port = parsed.port.map { ":\($0)" } ?? ""
-        let path = parsed.path() == "/" ? "" : parsed.path()
-        return host + port + path
+        guard let parsed = URL(string: url), let address = parsed.hostAndPort else { return url }
+        return parsed.path() == "/" ? address : address + parsed.path()
     }
 
     private static func tone(_ look: AgentWorkLook) -> CanvasNodeFace.Line.Tone {
@@ -216,7 +219,7 @@ struct CanvasFaceSources {
         if let task = face?.task {
             body.origin.y += drawText(task.text, in: body, font: bodyFont, color: color(task.tone), lines: 1) + 4
         }
-        if let face { drawBody(face.body, in: body, note: note) }
+        if let face { drawBody(face.body, in: body) }
         context.restoreGState()
 
         // A note wears its color as paper; any other node on its edge, as the desktop draws it.
@@ -242,13 +245,13 @@ struct CanvasFaceSources {
         let title = CGRect(
             x: x, y: rect.midY - titleFont.lineHeight / 2, width: max(0, rect.maxX - inset - markWidth - x),
             height: titleFont.lineHeight)
-        _ = drawText(node.title, in: title, font: titleFont, color: MobileStyle.textColor, lines: 1)
+        drawText(node.title, in: title, font: titleFont, color: MobileStyle.textColor, lines: 1)
         if let mark = face?.mark {
             drawMark(mark, at: CGPoint(x: rect.maxX - inset - 7, y: rect.midY))
         }
     }
 
-    private static func drawBody(_ body: CanvasNodeFace.Body, in rect: CGRect, note: Bool) {
+    private static func drawBody(_ body: CanvasNodeFace.Body, in rect: CGRect) {
         switch body {
         case .lines(let lines):
             var y = rect.minY
@@ -264,24 +267,23 @@ struct CanvasFaceSources {
             guard box.maxY <= rect.maxY + 10 else { return }
             MobileStyle.insetColor.setFill()
             UIBezierPath(roundedRect: box, cornerRadius: 8).fill()
-            _ = drawText(code, in: box.insetBy(dx: 8, dy: 6), font: codeFont, color: MobileStyle.textColor, lines: 1)
+            drawText(code, in: box.insetBy(dx: 8, dy: 6), font: codeFont, color: MobileStyle.textColor, lines: 1)
         case .terminal(let lines):
             let lineHeight = codeFont.lineHeight + 3
             let fits = max(0, Int(rect.height / lineHeight))
             for (index, line) in lines.suffix(fits).enumerated() {
                 let row = CGRect(
                     x: rect.minX, y: rect.minY + CGFloat(index) * lineHeight, width: rect.width, height: lineHeight)
-                _ = drawText(
+                drawText(
                     line, in: row, font: codeFont, color: MobileStyle.textColor.withAlphaComponent(0.85), lines: 1)
             }
         case .note(let text):
-            let color = note ? UIColor.label.withAlphaComponent(0.8) : MobileStyle.mutedColor
-            _ = drawText(text, in: rect, font: bodyFont, color: color, lines: 0)
+            drawText(text, in: rect, font: bodyFont, color: .label.withAlphaComponent(0.8), lines: 0)
         case .page(let address):
             let bar = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bodyFont.lineHeight + 10)
             UIColor.label.withAlphaComponent(0.06).setFill()
             UIBezierPath(roundedRect: bar, cornerRadius: 8).fill()
-            _ = drawText(
+            drawText(
                 address, in: bar.insetBy(dx: 8, dy: 5), font: bodyFont, color: MobileStyle.mutedColor, lines: 1)
             let page = CGRect(x: rect.minX, y: bar.maxY + 8, width: rect.width, height: rect.maxY - bar.maxY - 8)
             guard page.height > 24 else { return }
@@ -308,6 +310,11 @@ struct CanvasFaceSources {
             arc.lineCapStyle = .round
             MobileStyle.statusRunningColor.setStroke()
             arc.stroke()
+        case .failed, .paused:
+            let tone = mark == .failed ? MobileTone.failed : .paused
+            drawIcon(
+                tone.symbol, in: CGRect(x: center.x - 7, y: center.y - 7, width: 14, height: 14),
+                color: mark == .failed ? MobileStyle.statusErrorColor : MobileStyle.mutedColor)
         case .waiting, .done, .error:
             let color =
                 mark == .waiting
@@ -319,7 +326,7 @@ struct CanvasFaceSources {
     }
 
     static func drawIcon(_ name: String, in rect: CGRect, color: UIColor) {
-        guard let icon = LucideIcon.icon(named: name) else { return }
+        guard let icon = LucideNames.icon(named: name) else { return }
         let path = UIBezierPath(cgPath: icon.shape.path(in: rect).cgPath)
         path.lineWidth = rect.width / 12
         path.lineCapStyle = .round

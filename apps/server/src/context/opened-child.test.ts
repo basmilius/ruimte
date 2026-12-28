@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { AgentLineageStore } from '@adecore/agents/coordination';
 import type { ChatItem, ProjectCanvasView } from '@ruimte/contracts';
-import { ProjectIndex } from '../projects/project-index.ts';
+import { emptyIndex } from '../projects/project-file-test-helpers.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { ContextRefusal, ContextStore } from './context-store.ts';
+import { storeWith } from './context-store-test-helpers.ts';
+import { ContextRefusal, type ContextStore } from './context-store.ts';
 import { openedChildSource } from './opened-child.ts';
 
 /* Two parents side by side, each with a child, and a grandchild the first child opened; no line anywhere. */
@@ -48,16 +49,12 @@ beforeEach(async () => {
     await lineage.put({ projectId: 'p', nodeId: 'memo', openedBy: 'parent', depth: 1, agent: false });
     // An empty terminal the parent made with node new, which a person may use for anything later.
     await lineage.put({ projectId: 'p', nodeId: 'shell', openedBy: 'parent', depth: 1, agent: false });
-    const index = new ProjectIndex();
+    const index = emptyIndex();
     index.set('p', '/work/p', { views: [canvas] });
     // The daemon's own wiring, over a real lineage and index.
-    store = new ContextStore({
-        sources: () => [],
-        extensionNode: async () => null,
+    store = storeWith({
         opened: (targetId, sourceId) =>
             openedChildSource(targetId, sourceId, { startedBy: (id) => lineage.startedBy(id), agentSource: (id) => index.agentSource(id) }),
-        drawingElements: async () => null,
-        diagramDocument: async () => null,
         terminalText: async (id) => (id === 'others-child' || id === 'shell' ? `${id} screen` : null),
         chat: (id) => ({ items: thread(`the thread of ${id}`) }),
         subagentItems: async (chatId, toolUseId) => thread(`${toolUseId} of ${chatId}`),

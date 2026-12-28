@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { ARCHIVE_LIST_MAX_ENTRIES, BYTES_READ_MAX_BYTES } from '@ruimte/contracts';
+import { buildTar, buildZip } from '../disk/test-archives.ts';
 import { listArchive, openArchive, readArchiveEntry } from './archive.ts';
-import { buildTar, buildZip } from './test-archives.ts';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 

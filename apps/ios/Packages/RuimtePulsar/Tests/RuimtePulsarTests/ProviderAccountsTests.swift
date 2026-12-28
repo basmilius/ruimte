@@ -16,9 +16,9 @@ private let twoClaudes = """
             "old": { "kind": "claude", "label": "Old", "enabled": false }
         },
         "statuses": [
-            { "id": "claude", "kind": "claude", "state": "ready", "transcripts": "/home/.claude/projects" },
-            { "id": "old", "kind": "claude", "state": "ready", "transcripts": "/home/.claude/projects" },
-            { "id": "work", "kind": "claude", "state": "signed-out", "transcripts": "/ruimte/accounts/work/projects" },
+            { "id": "claude", "kind": "claude", "state": "ready" },
+            { "id": "old", "kind": "claude", "state": "ready" },
+            { "id": "work", "kind": "claude", "state": "signed-out" },
             { "id": "codex", "kind": "codex", "state": "ready" }
         ]
     }
@@ -33,7 +33,6 @@ private let twoClaudes = """
     #expect(accounts.accounts(of: "claude").map(\.id) == ["claude", "old", "work"])
     #expect(accounts.accounts(of: "codex").map(\.id) == ["codex"])
     #expect(accounts.entries.first { $0.id == "work" }?.state == "signed-out")
-    #expect(accounts.startingAccount(of: "claude")?.id == "claude")
 }
 
 @Test func accountsFollowTheirPlaces() {
@@ -43,7 +42,6 @@ private let twoClaudes = """
         ProviderAccountEntry(id: "home", kind: "claude", order: 1),
     ])
     #expect(accounts.accounts(of: "claude").map(\.id) == ["work", "home", "claude"])
-    #expect(accounts.startingAccount(of: "claude")?.id == "work")
 }
 
 @Test func aPlacedAccountGoesAboveTheDefaultAndTheUnplacedFollowIt() throws {
@@ -61,7 +59,6 @@ private let twoClaudes = """
         }
         """)
     #expect(accounts.accounts(of: "claude").map(\.id) == ["work", "home", "claude", "a", "b"])
-    #expect(accounts.startingAccount(of: "claude")?.id == "home")
 }
 
 @Test func aDefaultAccountNobodyNamedGoesByItsCLIsName() throws {
@@ -85,25 +82,6 @@ private let twoClaudes = """
     let accounts = try list(twoClaudes)
     #expect(accounts.offered("claude", current: nil).map(\.id) == ["claude", "work"])
     #expect(accounts.offered("claude", current: "old").map(\.id) == ["claude", "old", "work"])
-}
-
-@Test func aChatGoesOnOnlyUnderAnAccountThatReadsItsConversation() throws {
-    let accounts = try list(twoClaudes)
-    #expect(accounts.canContinue("claude", from: nil, to: "claude"))
-    #expect(accounts.canContinue("claude", from: nil, to: "old"))
-    #expect(!accounts.canContinue("claude", from: nil, to: "work"))
-    #expect(!accounts.canContinue("claude", from: "work", to: nil))
-    #expect(!accounts.canContinue("codex", from: nil, to: "claude"))
-    let crossKind = ProviderAccountList(entries: [
-        ProviderAccountEntry(id: "codex", kind: "codex", transcripts: "/shared/conversations"),
-        ProviderAccountEntry(id: "claude", kind: "claude", transcripts: "/shared/conversations"),
-    ])
-    #expect(!crossKind.canContinue("codex", from: nil, to: "claude"))
-    #expect(!crossKind.canContinue("codex", from: "claude", to: nil))
-    let silent = ProviderAccountList(entries: [
-        ProviderAccountEntry(id: "codex", kind: "codex"), ProviderAccountEntry(id: "second", kind: "codex"),
-    ])
-    #expect(!silent.canContinue("codex", from: nil, to: "second"))
 }
 
 @Test func aChatHasStartedWhileItHoldsASessionOrATurn() {

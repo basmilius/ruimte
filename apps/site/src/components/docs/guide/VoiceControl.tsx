@@ -1,6 +1,7 @@
 'use client';
 
 import { Check, Hash, MicOff, StickyNote } from 'lucide-react';
+import { NoteText } from '../../app/bodies.tsx';
 import { CanvasNode } from '../../app/canvas.tsx';
 import { Button } from '../../app/primitives.tsx';
 import { Stage } from '../../film/Stage.tsx';
@@ -83,7 +84,7 @@ export function VoiceControl() {
             >
                 <div className="canvas-dots absolute inset-0">
                     <CanvasNode rect={NOTE} kind="note" title="Saved carts">
-                        <div className="px-3 py-2.5 text-[14px] leading-[21px] text-text">A saved cart stays for 30 days.</div>
+                        <NoteText>A saved cart stays for 30 days.</NoteText>
                     </CanvasNode>
                 </div>
             </GuideWindow>

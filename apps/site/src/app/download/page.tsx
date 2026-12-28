@@ -1,4 +1,4 @@
-import { availablePlatforms, fetchLatestRelease, isPlatform, PLATFORMS, RELEASES_URL } from '@/lib/release';
+import { availablePlatforms, fetchLatestRelease, isPlatform, PLATFORMS, RELEASES_URL, STATION_URL } from '@/lib/release';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +35,7 @@ export default async function Downloads({ searchParams }: { searchParams: Promis
             <div className="flex flex-wrap gap-4 text-text underline underline-offset-4">
                 <a href="/download">Check again</a>
                 <a href={RELEASES_URL}>GitHub releases</a>
-                <a href="https://station.ruimte.app">Open the web app</a>
+                <a href={STATION_URL}>Open the web app</a>
             </div>
         </main>
     );

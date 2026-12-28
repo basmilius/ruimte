@@ -1,13 +1,14 @@
-import { offerDraft } from '@adecore/agents-react/chat';
 import { useProviders } from '@adecore/agents-react/state';
 import type { Editor } from '@adecore/editor';
 import { createHolder } from '@adecore/editor-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { chooserChats, writableChats, type ChooserChat } from '@/chat-offer/chat-chooser';
+import { offerToChat } from '@/chat-offer/selection-to-chat';
 import { useGitSignal } from '@/controllers/git-watch';
-import { chooserChats } from '@/language/chat-chooser';
 import { focusChat } from '@/plan/plan-actions';
 import { useProjectSource } from '@/project/project-source';
 import { useEndpointId } from '@/state/current-endpoint';
+import { chatWrittenTo, hiddenAgents } from '@/state/hidden-agents';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { useGitRoot } from '@/surface/panels/use-git-root';
@@ -46,9 +47,9 @@ export function useAgentChanges(editor: Editor | null, path: string, language: s
     const source = useProjectSource();
     // What the review reads when it is asked, not when it is mounted: chats come and go and the folder may change.
     const folder = useProject((s) => s.current?.folder ?? null);
-    const app = useRef({ chats: new Set<string>(), folder, language: language ?? null });
+    const app = useRef({ chats: [] as ChooserChat[], folder, language: language ?? null });
     useEffect(() => {
-        app.current = { chats: new Set(chooserChats(source.views, source.nodesOf).map((chat) => chat.id)), folder, language: language ?? null };
+        app.current = { chats: chooserChats(source.views, source.nodesOf), folder, language: language ?? null };
     }, [source, folder, language]);
     const providers = useProviders((s) => s.providers);
     const providersNow = useRef(providers);
@@ -61,9 +62,10 @@ export function useAgentChanges(editor: Editor | null, path: string, language: s
             return;
         }
         const mounted = mountAgentChanges(editor, transport, { endpointId, projectId, path }, () => providersNow.current, {
-            offer: offerDraft,
-            focusChat,
-            chatExists: (chatId) => app.current.chats.has(chatId),
+            offer: offerToChat,
+            // After a comment, so the chat whose draft got it comes into view.
+            focusChat: (chatId) => focusChat(chatWrittenTo(chatId, hiddenAgents())),
+            chatExists: (chatId) => writableChats(app.current.chats, hiddenAgents()).some((chat) => chat.id === chatId),
             language: () => app.current.language,
             folder: () => app.current.folder
         });

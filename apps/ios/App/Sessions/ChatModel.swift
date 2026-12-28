@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RuimteIntelligentUI
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 
 @MainActor @Observable
@@ -48,8 +49,6 @@ final class ChatModel {
     /// The machine's plan windows per account, `usage.limits`; nil until something on screen asked for them.
     var limits: UsageLimits?
     var continuing = false
-    /// When the chat's snooze runs out, epoch ms; nil while it has none.
-    var snoozedUntil: Double?
     @ObservationIgnored private let activity = ChatActivityDerivation()
     /// The sub-agents the composer's chip speaks for, derived again only when a subagent row or the thread's length
     /// moves, so a reader does not observe every streamed word.
@@ -75,6 +74,8 @@ final class ChatModel {
     @ObservationIgnored var referenceSource = ChatReferenceSource()
     /// The skills the chat's machine ships, offered after `$` above the CLI's own.
     @ObservationIgnored var ruimteSkills: () -> [RuimteSkill] = { [] }
+    /// The machine's `steerMessages`: what a plain send does while a turn runs.
+    @ObservationIgnored var steersByDefault: () -> Bool = { false }
     /// The other open projects a `#` may point at, while the machine lets agents reach them.
     var reachedProjects: [JSONValue] = []
     var referables: [ChatReferable] { referenceSource.items() }
@@ -108,11 +109,10 @@ final class ChatModel {
             .apply(
                 .chatEvent,
                 raw: { [weak self] payload in
-                    guard let self, !self.loading, let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
-                        envelope.chatId == self.chatID
+                    guard let self, self.isAttached,
+                        let envelope = try? payload.decoded(as: ChatEventEnvelope.self),
+                        envelope.chatId == self.chatID, self.follows(envelope.seq.map { Int($0) })
                     else { return }
-                    // Before applying, so an event that reloads the thread whole clears it again.
-                    if let seq = envelope.seq { self.lastSeq = Int(seq) }
                     self.apply(envelope.event)
                 }),
             .apply(.accountsChanged, as: AccountsSnapshot.self) { [weak self] snapshot in
@@ -130,18 +130,14 @@ final class ChatModel {
                     guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
                     self.presentation.setVisuals(ChatVisuals.parse(payload.list("visuals")))
                 }),
-            .apply(
-                .snoozeChanged,
-                raw: { [weak self] payload in
-                    guard let self else { return }
-                    self.snoozedUntil = ChatSnooze.until(of: self.chatID, in: payload)
-                }),
             .apply(.usageLimitsChanged, as: UsageLimits.self) { [weak self] limits in
                 guard let self, self.limits != nil else { return }
                 self.limits = limits
             },
             .rejected(.chatEvent) { [weak self] payload in
-                guard let self, payload["chatId"]?.stringValue == self.chatID, !self.loading else { return }
+                guard let self, payload["chatId"]?.stringValue == self.chatID, self.isAttached,
+                    self.follows(payload["seq"]?.numberValue.map { Int($0) })
+                else { return }
                 self.reloadOverUnreadEvent()
             },
         ],
@@ -156,6 +152,7 @@ final class ChatModel {
                 self.generation += 1
                 self.attachTask?.cancel()
                 self.loading = false
+                self.isAttached = false
                 error = nil
             }
         })
@@ -169,6 +166,9 @@ final class ChatModel {
     /// The place of the last event applied here in the chat's stream, offered as `since` on the next attach so the
     /// machine answers only what came after it.
     @ObservationIgnored private(set) var lastSeq: Int?
+    /// Whether the machine answered the last attach on this link. Until then the thread here may miss events, and one
+    /// applied over that gap would move `lastSeq` past it for good.
+    @ObservationIgnored private(set) var isAttached = false
     @ObservationIgnored private var generation = 0
     /// One reattach per connection is enough, since the snapshot brings the thread up to date. A machine that keeps
     /// sending unreadable events would otherwise cause a reattach on every one.
@@ -190,6 +190,7 @@ final class ChatModel {
             })
         self.machineID = machineID
         composition = ChatComposition(machineID: machineID, chatID: chatID, root: draftRoot)
+        composition.referenceName = { [weak self] id in self?.referables.first { $0.id == id }?.name }
         if composition.deliveryUncertain { sendProblem = Self.uncertainSendMessage }
         presentation.forkable = true
         presentation.machine = client
@@ -217,12 +218,8 @@ final class ChatModel {
     }
 
     func compactionOffer(now: Date) -> ChatCompactionOffer? {
-        guard let info, let turn = compactionTurn,
-            now.timeIntervalSince1970 * 1000 >= ChatResume.dueAt(info: info, endedAt: turn.endedAt)
-        else { return nil }
-        return ChatCompactionOffer(
-            turnID: turn.id, tokens: info.usage.contextTokens,
-            reason: info.usage.cacheExpiresAt == nil ? .idle : .cacheExpired)
+        guard let info, let turn = compactionTurn else { return nil }
+        return ChatResume.compactionOffer(info: info, turn: turn, now: now.timeIntervalSince1970 * 1000)
     }
 
     func keepFullHistory(_ turnID: String) {
@@ -293,6 +290,7 @@ final class ChatModel {
         guard !live.isStarted else { return }
         attachment = client.acquireAttachment(.chat, id: chatID)
         output.start()
+        presentation.projectOutput?.start(gated: true)
         live.start()
     }
 
@@ -302,8 +300,10 @@ final class ChatModel {
         attachTask?.cancel()
         uiModels.imageSave.stop()
         output.stop()
+        presentation.projectOutput?.stop()
         live.stop()
         loading = false
+        isAttached = false
         let held = attachment
         attachment = nil
         Task { await held?.release() }
@@ -313,6 +313,7 @@ final class ChatModel {
         generation += 1
         let current = generation
         attachTask?.cancel()
+        isAttached = false
         loading = true
         attachTask = Task { [weak self] in
             guard let self else { return }
@@ -336,7 +337,6 @@ final class ChatModel {
                 refreshResume()
                 accounts = await accountResult.map(ProviderAccountList.init)
                 await refreshForks()
-                await readSnoozes()
             } catch is CancellationError {} catch {
                 guard generation == current else { return }
                 loading = false
@@ -386,7 +386,22 @@ final class ChatModel {
                 subagents: snapshot.subagents ?? [], workflows: snapshot.workflows ?? [], bookmarks: bookmarks,
                 visuals: visuals)
         }
+        isAttached = true
         lastSeq = snapshot.seq.map { Int($0) }
+    }
+
+    /// Takes an event's place in the stream. The machine numbers every event it logs one after the other, so another
+    /// number than the next means the thread here misses something, and it loads again whole.
+    private func follows(_ seq: Int?) -> Bool {
+        // A preview or a passing status has no number.
+        guard let seq else { return true }
+        if let lastSeq, seq != lastSeq + 1 {
+            self.lastSeq = nil
+            attach()
+            return false
+        }
+        lastSeq = seq
+        return true
     }
 
     /// A machine without bookmarks or visuals sends none, and then this chat has none.
@@ -412,13 +427,7 @@ final class ChatModel {
         revision += 1
     }
 
-    /// An event that is not one the contracts know is dropped; a machine never sends one, since each is validated.
-    func receive(_ event: JSONValue) {
-        guard let typed = try? event.decoded(as: ChatEvent.self) else { return }
-        apply(typed)
-    }
-
-    private func apply(_ event: ChatEvent) {
+    func apply(_ event: ChatEvent) {
         switch event {
         case .reset(let reset):
             replace(info: reset.info, items: reset.items, history: nil, pending: [], bookmarks: [], visuals: [])
@@ -556,6 +565,9 @@ final class ChatModel {
     var capabilities: ProviderCapabilities? { providerEntry?.capabilities }
     var canAttach: Bool { capabilities?.attachments != false }
     var canMention: Bool { capabilities?.mentions != false }
+    /// Whether a message sent while a turn runs may join it; false until the machine listed its CLIs.
+    var canSteer: Bool { capabilities?.steer == true }
+    var sendDelivery: ChatDelivery { canSteer && steersByDefault() ? .steer : .queue }
 
     /// The `@`, `$`, `/` or `#` word the caret is in, unless it is already a chip or `#` has nothing to offer.
     var draftQuery: ChatDraftQuery? {
@@ -610,42 +622,40 @@ final class ChatModel {
             "attachments": .array(payloads),
         ]
         if !references.isEmpty { values["references"] = .array(references.map(JSONValue.string)) }
+        if let quote = snapshot.quote {
+            values["text"] = .string(ChatQuote.with(quote, text: wire.text))
+            if let source = snapshot.quoteSource { values["quoteSource"] = .object(["itemId": .string(source)]) }
+        }
         return values
     }
 
-    func send() async {
+    /// Sends the draft. While a turn runs, `delivery` says whether it joins that turn or waits for the next one; nil
+    /// follows the machine's setting.
+    func send(_ delivery: ChatDelivery? = nil) async {
         guard canSend else { return }
         if let editing = composition.editing {
             await saveQueueEdit(editing.messageID)
             return
         }
+        let delivery = canSteer ? delivery ?? sendDelivery : .queue
         sending = true
         sendProblem = nil
         defer { sending = false }
-        let snapshot = composition.record
-        let uploads = attachments
+        // Taken out before the first wait, so what a person types meanwhile is a message of its own.
+        let (message, uploads) = composition.takeOut()
         do {
-            let values = try await outgoing(snapshot, uploads: uploads)
+            var values = try await outgoing(message, uploads: uploads)
+            values["delivery"] = .string(delivery.rawValue)
             // An interrupted or killed client cannot know whether the machine accepted this request.
             sendUncertain = true
             await composition.flush()
             _ = try await client.request(.chatSend, payload: target(values))
             AppUsage.count(.messageSent)
             sendUncertain = false
-            if draft == snapshot.text && mentions == snapshot.mentions && skills == snapshot.skills
-                && composition.chats == snapshot.chats && composition.references == (snapshot.references ?? [])
-            {
-                draft = ""
-                mentions = []
-                skills = []
-                composition.chats = []
-                composition.references = []
-                composition.selection = NSRange(location: 0, length: 0)
-            }
-            attachments.removeAll { upload in uploads.contains { $0.id == upload.id } }
-            composition.dismissRemoval()
+            composition.sent()
             await composition.flush()
         } catch {
+            composition.putBack()
             if Self.mayHaveArrived(error) {
                 sendUncertain = true
                 sendProblem = Self.uncertainSendMessage
@@ -669,7 +679,7 @@ final class ChatModel {
     static let uncertainSendMessage =
         String(
             localized:
-                "Sending was interrupted. The machine may already have it, so check the chat before you send again."
+                "This message may already be sent. Check the chat before you send it again."
         )
 
     func addAttachment(data: Data, name: String, mime: String) async {
@@ -706,7 +716,7 @@ final class ChatModel {
         do {
             if edit {
                 recovered = try await stageAttachments(of: message)
-                if let problem = ChatDraftLimits.attachmentProblem(
+                if let problem = MessageLimits.attachmentProblem(
                     count: attachments.count + recovered.count,
                     bytes: (attachments + recovered).reduce(0) { $0 + $1.size })
                 {
@@ -724,6 +734,7 @@ final class ChatModel {
                 await composition.flush()
             }
         } catch {
+            var problem = error.localizedDescription
             if edit, requestedRemoval, Self.mayHaveArrived(error) {
                 do {
                     try composition.takeBack(incoming, uploads: recovered)
@@ -734,15 +745,15 @@ final class ChatModel {
                     await composition.flush()
                     if connected { attach() }
                     return
-                } catch { queueProblem = error.localizedDescription }
+                } catch { problem = error.localizedDescription }
             }
             for upload in recovered { await composition.files.discard(upload) }
-            queueProblem = error.localizedDescription
+            queueProblem = problem
         }
     }
 
     /// Whether Edit on a queued message changes it where it stands; an older machine takes it back into the draft.
-    var canEditQueued: Bool { (client as? MachineFeatures)?.answers(.chatEditQueued) == true }
+    var canEditQueued: Bool { client.machineAnswers(.chatEditQueued) }
 
     /// The queued message the composer holds while a person edits it.
     var editingQueued: String? { composition.editing?.messageID }
@@ -812,7 +823,7 @@ final class ChatModel {
         do {
             for stored in message.attachments ?? [] {
                 let resource = try await client.readResource(
-                    .chatAttachment(chatID: chatID, id: stored.id), maxBytes: ChatDraftLimits.bytes)
+                    .chatAttachment(chatID: chatID, id: stored.id), maxBytes: MessageLimits.bytes)
                 staged.append(
                     try await composition.files.stage(data: resource.data, name: stored.name, mime: stored.mime))
             }
@@ -825,7 +836,7 @@ final class ChatModel {
 
     /// What the machine offers of its other open projects; none when it cannot tell or does not answer.
     func refreshReachedProjects() async {
-        guard (client as? MachineFeatures)?.answers(.projectReferables) == true else { return }
+        guard client.machineAnswers(.projectReferables) else { return }
         reachedProjects = (try? await client.request(.projectReferables))?.list("projects") ?? []
     }
 
@@ -971,12 +982,13 @@ struct ChatSuggestion: Identifiable {
     static func heading(_ kind: String) -> String {
         switch kind {
         case "@": String(localized: "Files")
-        case "#": String(localized: "Views and nodes")
+        case "#": String(localized: "Views, nodes and Output")
         case "$": String(localized: "Skills")
         default: String(localized: "Commands")
         }
     }
     var id: String { kind + value }
+    var isOutput: Bool { referable?.group == .output }
     /// The image a view it offers wears over `icon`.
     var artwork: ViewArtworkReference? { referable?.artwork }
     var icon: String {

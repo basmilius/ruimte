@@ -18,7 +18,8 @@ final class NavigationRowTests: XCTestCase {
         if machines.exists {
             machines.tap()
             XCTAssertTrue(app.navigationBars["Machines"].waitForExistence(timeout: 5))
-            app.buttons["sidebar.projects"].tap()
+            // In a window of one column the page covers the sidebar the projects stand in.
+            if !project.exists { app.navigationBars["Machines"].buttons.firstMatch.tap() }
             XCTAssertTrue(project.waitForExistence(timeout: 5))
         }
 

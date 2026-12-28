@@ -33,7 +33,6 @@ import { viewShortcut } from '@/surface/canvas/shortcuts';
 import { viewGlyphOf } from '@/surface/cell-view';
 import { useOpenEndpoints } from '@/transport/status';
 
-const OPENING_RECENTS = 5;
 const OPENING_JUMPS = 8;
 
 const VIRTUAL_CATALOG_THRESHOLD = 200;
@@ -44,7 +43,7 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
     const nodesByView = useViewNodes((all, nodesOf) => new Map(all.map((view) => [view.id, nodesOf(view)])), shallow);
     const views = useDocument((s) => s.views);
     const activeViewId = useDocument((s) => s.activeViewId);
-    // The same for what extensions add, so a command that came or went while the palette is open shows at once.
+    // Read here so a command an extension adds or removes while the palette is open shows at once.
     const extensionCommands = useContributions((s) => s.commands);
     const extensionActions = useContributions((s) => s.slotEntries);
     const projects = useProjectList((s) => s.projects);
@@ -56,7 +55,7 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
     const pages = useBrowser((s) => (enabled ? s.byKey : null));
     const [recents, setRecents] = useState<string[]>(readRecents);
 
-    const catalog = (() => {
+    const buildCatalog = () => {
         if (!enabled) {
             return null;
         }
@@ -118,7 +117,8 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
             });
         const commands = appCommands({ commands: extensionCommands, slotEntries: extensionActions });
         return { jumps, viewSwitches, switches, commands };
-    })();
+    };
+    const catalog = buildCatalog();
 
     const hits = usePaletteHits(query, enabled);
     const fromExtensions: readonly Entry[] = hits.map((hit) => ({
@@ -136,9 +136,9 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
         }
     }));
 
-    const entries: Entry[] = (() => {
+    const listEntries = (): Entry[] => {
         if (catalog === null) {
-            return [...fromExtensions];
+            return [];
         }
         const { jumps, viewSwitches, switches, commands } = catalog;
         const asEntry = (command: Command, section: Entry['section']): Entry => ({
@@ -152,7 +152,7 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
             const split = sortByRecency(commands, recents);
             const featured = split.rest.filter((command) => OPENING_COMMAND_IDS.includes(command.id));
             return [
-                ...split.recent.slice(0, OPENING_RECENTS).map((command) => asEntry(command, 'recent')),
+                ...split.recent.map((command) => asEntry(command, 'recent')),
                 ...jumps.filter((entry) => entry.here === true).slice(0, OPENING_JUMPS),
                 ...viewSwitches,
                 ...featured.map((command) => asEntry(command, 'actions'))
@@ -179,7 +179,8 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
             ...orderBelowJumps({ named, settings, files, rest: switches.filter(keep) }),
             ...fromExtensions
         ];
-    })();
+    };
+    const entries = listEntries();
 
     const run = (entry: Entry, newWindow: boolean): void => {
         if (entry.section === 'actions' || entry.section === 'recent') {

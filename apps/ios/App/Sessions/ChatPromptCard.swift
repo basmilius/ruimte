@@ -52,14 +52,7 @@ struct ChatPromptCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 header
                 if isApproval { approvalContent } else { questionContent }
-                if let error = prompts.error {
-                    Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
-                        .accessibilityLabel("Could not send. \(error)")
-                }
-                if !connected {
-                    Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption).foregroundStyle(
-                        MobileStyle.muted)
-                }
+                MobileRequestProblem(error: prompts.error, connected: connected, font: .subheadline)
             }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) {
@@ -119,7 +112,7 @@ struct ChatPromptCard: View {
             HStack(spacing: 8) {
                 if let source {
                     HStack(spacing: 4) {
-                        ChatProviderMark(provider: source.provider ?? "", size: 12)
+                        ProviderMark(provider: source.provider ?? "", size: 12)
                         Text(source.label).lineLimit(1)
                     }
                     .foregroundStyle(MobileStyle.text)
@@ -145,6 +138,9 @@ struct ChatPromptCard: View {
         VStack(alignment: .leading, spacing: 12) {
             if let description = approval?.shownDescription {
                 Text(description).font(.subheadline).foregroundStyle(MobileStyle.muted)
+            }
+            if let reason = approval?.reason, !reason.isEmpty {
+                Text(verbatim: reason).font(.subheadline).foregroundStyle(MobileStyle.text)
             }
             if !changes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -179,7 +175,7 @@ struct ChatPromptCard: View {
                 if prompts.draft.showingReason {
                     TextField("Reason, optional", text: $prompts.draft.denialReason, axis: .vertical)
                         .lineLimit(2...6).focused($reasonFocused)
-                        .onAppear { reasonFocused = true }
+                        .onAppear { reasonFocused = prompts.draft.denialReason.isEmpty }
                         .font(.subheadline).padding(12).background(
                             MobileStyle.inset, in: RoundedRectangle(cornerRadius: 12))
                 } else {
@@ -370,7 +366,11 @@ struct ChatPromptCard: View {
     private func submit(_ action: WireRequest, _ values: [String: JSONValue]) {
         Task {
             await prompts.submit(item, connected: connected) {
-                try await perform(action, values)
+                do { try await perform(action, values) } catch {
+                    AnswerFeedback.play(.error)
+                    throw error
+                }
+                AnswerFeedback.play(.success)
                 UsageCounter.answering(action).map(AppUsage.count)
             }
         }

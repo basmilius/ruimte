@@ -287,7 +287,8 @@
                         "type": "string"
                     },
                     "prompt": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Terminal: max 2000"
                     },
                     "cwd": {
                         "type": "string"
@@ -297,7 +298,8 @@
                         "description": "Node ids it reads from the start"
                     },
                     "view": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "A canvas, or a design for a new chat in it"
                     },
                     "beside": {
                         "type": "string",
@@ -476,7 +478,7 @@
         },
         {
             "name": "artifact_publish",
-            "description": "Publishes files as a new artifact version in this project's Output.",
+            "description": "On request: saves files as a new artifact version in Output.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1226,7 +1228,12 @@
             "description": "Lists what a person linked to this session.",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "find": {
+                        "type": "string",
+                        "description": "Instead searches your project's other chats"
+                    }
+                }
             },
             "annotations": {
                 "readOnlyHint": true
@@ -1235,20 +1242,23 @@
         },
         {
             "name": "context_read",
-            "description": "Prints one linked source, whole or its last lines.",
+            "description": "Prints a linked source, in parts when long.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "From context_list, an agent you opened, or a # reference"
+                        "description": "From context_list, an opened agent or a # reference"
                     },
                     "tail": {
                         "type": "integer"
                     },
+                    "from": {
+                        "type": "integer"
+                    },
                     "view": {
                         "type": "string",
-                        "description": "In a chat view, the canvas the source is on"
+                        "description": "In a chat view, its canvas"
                     },
                     "project": {
                         "type": "string"
@@ -2609,21 +2619,6 @@
                         "type": "string",
                         "description": "For a terminal or chat"
                     },
-                    "artifact": {
-                        "type": "string",
-                        "description": "For an artifact"
-                    },
-                    "version": {
-                        "type": "string",
-                        "description": "For an artifact, a version to stay on"
-                    },
-                    "routine": {
-                        "type": "string",
-                        "description": "For a routine"
-                    },
-                    "view": {
-                        "type": "string"
-                    },
                     "beside": {
                         "type": "string",
                         "description": "The node it goes beside"
@@ -2650,6 +2645,21 @@
                     },
                     "h": {
                         "type": "number"
+                    },
+                    "artifact": {
+                        "type": "string",
+                        "description": "For an artifact"
+                    },
+                    "version": {
+                        "type": "string",
+                        "description": "For an artifact, a version to stay on"
+                    },
+                    "routine": {
+                        "type": "string",
+                        "description": "For a routine"
+                    },
+                    "view": {
+                        "type": "string"
                     },
                     "color": {
                         "type": "string"
@@ -2705,7 +2715,7 @@
         },
         {
             "name": "notify",
-            "description": "Messages the agent in a node your line runs into, waking a chat between turns.",
+            "description": "Messages a terminal or chat, or corrects a task its agent is working on.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2732,13 +2742,13 @@
         },
         {
             "name": "operation_cancel",
-            "description": "Stops the turns of an agent or team you started; nothing rolls back.",
+            "description": "Stops turns of agents you started and cancels their tasks; no rollback.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -2758,7 +2768,7 @@
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "As agent_start or agent_team answered it"
+                        "description": "A node id, or team.start:<id>,<id>"
                     }
                 },
                 "required": [
@@ -3219,7 +3229,7 @@
         },
         {
             "name": "routine_edit",
-            "description": "Changes a routine.",
+            "description": "Changes a routine; read it with routine_list first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3249,6 +3259,9 @@
                         "description": "The CLI, such as claude"
                     },
                     "model": {
+                        "type": "string"
+                    },
+                    "effort": {
                         "type": "string"
                     },
                     "mode": {
@@ -3294,10 +3307,14 @@
         },
         {
             "name": "routine_list",
-            "description": "Lists the routines of the project.",
+            "description": "Lists the routines of the project, or reads one whole.",
             "inputSchema": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                    "routine": {
+                        "type": "string"
+                    }
+                }
             },
             "annotations": {
                 "readOnlyHint": true
@@ -3335,8 +3352,12 @@
                     "model": {
                         "type": "string"
                     },
+                    "effort": {
+                        "type": "string"
+                    },
                     "mode": {
                         "type": "string",
+                        "description": "supervised when left out",
                         "enum": [
                             "supervised",
                             "auto-accept-edits",
@@ -3534,7 +3555,7 @@
         },
         {
             "name": "task_new",
-            "description": "Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.",
+            "description": "Gives a chat agent you opened another task once its last settled; same chat, its result wakes you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -3744,7 +3765,6 @@
                             "data",
                             "structure",
                             "content",
-                            "places",
                             "links",
                             "inputs",
                             "choices"
@@ -4155,7 +4175,7 @@
         },
         {
             "name": "worktree_list",
-            "description": "Lists the worktrees of every repository.",
+            "description": "Lists the worktrees of every repository, each with how the tests in it went.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}

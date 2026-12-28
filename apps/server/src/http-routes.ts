@@ -33,7 +33,7 @@ export async function answerRoute<Data>(
     routes: readonly Route<Data>[],
     request: Request,
     server: Server<Data>,
-    bodyBytes = Number.POSITIVE_INFINITY
+    bodyBytes: number
 ): Promise<Response | undefined> {
     const url = new URL(request.url);
     const route = routeFor(routes, url.pathname);

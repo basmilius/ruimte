@@ -12,24 +12,28 @@ struct RoutineAgendaRun: Identifiable {
 }
 
 enum RoutineAgenda {
-    /// The runs of the last week and the next run of every routine, a section per day in the order of the days.
-    static func days(_ items: [ScheduledItem], now: Date, calendar: Calendar = .current) -> [(Date, [RoutineAgendaRun])]
-    {
-        let since = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
+    /// The runs and the next run of every routine, a section per day in the order of the days: those of `week`, or
+    /// without one the last seven days and everything ahead.
+    static func days(
+        _ items: [ScheduledItem], week: DateInterval?, now: Date, calendar: Calendar = .current
+    ) -> [(Date, [RoutineAgendaRun])] {
+        let since = week?.start ?? calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)) ?? now
+        let until = week?.end ?? .distantFuture
         var runs: [RoutineAgendaRun] = []
         for item in items {
-            for run in item.entry.runs where run.dueDate >= since {
+            for run in item.entry.runs {
                 runs.append(RoutineAgendaRun(item: item, run: run, at: run.dueDate))
             }
             if let next = item.entry.nextDate, item.entry.pausedAt == nil {
                 runs.append(RoutineAgendaRun(item: item, run: nil, at: next))
             }
         }
+        runs.removeAll { $0.at < since || $0.at >= until }
         let grouped = Dictionary(grouping: runs) { calendar.startOfDay(for: $0.at) }
         return grouped.keys.sorted().map { day in (day, grouped[day, default: []].sorted { $0.at < $1.at }) }
     }
 
-    /// The glyph a run's state wears; its color is the whole of what it says.
+    /// The glyph and color of a run's state.
     static func glyph(_ run: RoutineRun?) -> (icon: String, color: Color, tone: MobileTone?) {
         guard let run else { return ("clock", MobileStyle.muted, nil) }
         switch run.state {
@@ -42,7 +46,7 @@ enum RoutineAgenda {
     }
 }
 
-/// Every routine's runs as rows, a section per day. The state stands only in the color of the glyph.
+/// Every routine's runs as rows, a section per day.
 struct RoutineAgendaList: View {
     let board: ScheduledBoard
     let date: Date
@@ -59,7 +63,7 @@ struct RoutineAgendaList: View {
 
     private var all: [ScheduledItem] {
         var seen = Set<String>()
-        return (board.needsYou.map(\.item) + board.today + board.overnight + board.later + board.held)
+        return (board.needsYou.map(\.item) + board.today + board.overnight + board.later + board.held + board.ended)
             .filter { seen.insert($0.id).inserted }
     }
 
@@ -72,32 +76,57 @@ struct RoutineAgendaList: View {
     var body: some View {
         let items = all.filter { shown?.holds($0) ?? true }
         header(all)
+        let waiting = items.filter(\.entry.waitsForApproval)
+        if !waiting.isEmpty {
+            PageGroup(String(localized: "Needs approval")) {
+                ForEach(waiting) { item in
+                    still(item, icon: "hand", color: MobileStyle.statusNeedsYou)
+                }
+            }
+        }
         let start = weekStart
         let end = Calendar.current.date(byAdding: .day, value: 7, to: start) ?? start
-        ForEach(
-            RoutineAgenda.days(items, now: date).filter { !byWeek || ($0.0 >= start && $0.0 < end) }, id: \.0
-        ) { day, runs in
+        let span = byWeek ? DateInterval(start: start, end: end) : nil
+        ForEach(RoutineAgenda.days(items, week: span, now: date), id: \.0) { day, runs in
             PageGroup(heading(day)) {
                 ForEach(runs) { agendaRun in
                     row(agendaRun)
                 }
             }
         }
-        let paused = items.filter { $0.entry.isHeld }
+        let paused = items.filter { $0.entry.isHeld && !$0.entry.waitsForApproval && !$0.entry.isDeclined }
         if !paused.isEmpty {
             PageGroup(String(localized: "Paused")) {
-                ForEach(paused) { item in
-                    Button {
-                        open(.routine(item.target))
-                    } label: {
-                        PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
-                            PageGlyph(icon: "pause", color: MobileStyle.faint)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(paused) { item in still(item, icon: "pause", color: MobileStyle.faint) }
             }
         }
+        let ended = board.ended.filter { shown?.holds($0) ?? true }
+        if !ended.isEmpty {
+            PageGroup(String(localized: "Not scheduled")) {
+                ForEach(ended) { item in still(item, icon: "calendar-check", color: MobileStyle.faint) }
+            }
+        }
+        let declined = items.filter(\.entry.isDeclined)
+        if !declined.isEmpty {
+            PageGroup(String(localized: "Declined")) {
+                ForEach(declined) { item in still(item, icon: "ban", color: MobileStyle.faint) }
+            }
+        }
+    }
+
+    /// A routine that has no next run, which leads to its page.
+    private func still(_ item: ScheduledItem, icon: String, color: Color) -> some View {
+        Button {
+            open(.routine(item.target))
+        } label: {
+            PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
+                PageGlyph(icon: icon, color: color)
+            } trailing: {
+                PageChevron()
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routines.held.\(item.entry.id)")
     }
 
     /// Week or List, the week shown, and which project's routines.
@@ -162,10 +191,7 @@ struct RoutineAgendaList: View {
                     Button(project.name) { picked = project }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Text("All projects")
-                    LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
-                }
+                MenuPillLabel { Text("All projects") }
             }
             .buttonStyle(MobileCapsuleButtonStyle(size: .small))
         }

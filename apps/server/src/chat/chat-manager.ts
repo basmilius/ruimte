@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { ChatCore, type ChatCoreOptions, type ChatSidecar, claudeProjectSlug, limitedTurn, type VisualStore } from '@adecore/agents/chat';
+import { ChatCore, type ChatCoreOptions, type ChatSidecar, findClaudeSession, limitedTurn, type VisualStore } from '@adecore/agents/chat';
 import type { ChatReferences, ChatSession, LostWork, PromptNotes, ResumeWords, ChatRecord } from '@adecore/agents/chat';
 import { storedAccount, narrowerMode, type AccountUnusable } from '@adecore/agents/providers';
 import type {
@@ -29,6 +28,7 @@ import {
     VISUAL_RESUME_NOTE
 } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
+import { isPathSegment } from '../disk/path-segment.ts';
 import { realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import { passedOverNote, type ProjectAccountChooser } from '../projects/project-accounts.ts';
@@ -44,10 +44,9 @@ import { ChatError } from './errors.ts';
 import { InlineEditNotes } from './inline-edit.ts';
 import { fileTranscript } from './move-chat.ts';
 
-export type { InterruptedRun } from '@adecore/agents/chat';
-
 // What a resumed CLI is told: its transcript ends where the process did, and a tool call that was out is lost to it.
-export const RESUME_PROMPT = 'The machine restarted while you were working on the previous message. Continue where you left off.';
+export const RESUME_PROMPT =
+    'The machine restarted while you were working on the previous message. Continue where you left off. Your last step may already have gone through: check that before you repeat one that must not happen twice, such as a push or a migration.';
 
 // Said in front of a resume when the chat keeps a plan with steps left.
 export const PLAN_RESUME_PREAMBLE = 'You keep a plan in this chat: plan_read shows where you were.';
@@ -70,6 +69,8 @@ export interface ChatFacts {
     visualReplies(): boolean;
     // Whether a chat a person drives shows the next prompt its CLI predicts, read when a chat's CLI starts.
     promptSuggestions(): boolean;
+    // The folder a Claude chat keeps its memory in, asked before every turn; undefined leaves it to the CLI.
+    memoryFolder(chatId: string): string | undefined;
     // Whether the chat's project has database connections, read when a chat's CLI starts.
     databases(chatId: string): boolean;
     // A client may open an agent before its outbox start; the planned configuration wins over client defaults.
@@ -82,6 +83,8 @@ export interface ChatFacts {
     messageNotes(chatId: string): PromptNotes | null;
     // The same messages, as the lines a person reads in the thread; asked once, when the chat is loaded.
     unshownMessages(chatId: string): Promise<{ text: string; message: ChatNoteMessage }[]>;
+    // Holds the first turn of a chat that opens in a new worktree until the task that prepares that worktree ended.
+    holdForWorktree(session: ChatSession): Promise<void>;
     // The prompt an agent node was made with, taken once; it becomes the thread's first message, and its brief is heard beside it.
     firstPrompt(chatId: string): Promise<FirstPrompt | null>;
     // When stopping the agent that opened a chat ended it too; a turn from before that is never resumed.
@@ -90,6 +93,8 @@ export interface ChatFacts {
     inlineChat(chatId: string): boolean;
     // The folder a chat works on as a design and whether that design stands on a canvas, which it hears about when its CLI starts; null for any other chat.
     design(chatId: string): { folder: string; onCanvas: boolean } | null;
+    // The same folder, also for a hidden design agent, whose design a person may keep and then share while its CLI runs on.
+    designFolder(chatId: string): string | null;
     // Told each time a turn of a chat ends, so a design folder that moved during it takes in what the turn still wrote to the old one.
     turnEnded(chatId: string, state: 'done' | 'aborted' | 'error'): void;
     // The tasks a chat gave, so a chat loaded from disk shows a row for each even when a crash lost the write of one.
@@ -229,6 +234,8 @@ export class ChatManager {
                 resumeInstructionsFor: (chatId) => this.resumeInstructionsFor(chatId),
                 foldersFor: (chatId) => this.foldersFor(chatId),
                 projectConfigFor: (chatId) => !facts.peerChat(chatId),
+                // The Claude API runs in the same CLI, in a configuration folder that keeps what is the person's out.
+                memoryFolderFor: (chatId) => (this.core.get(chatId)?.info.provider === 'claude' ? facts.memoryFolder(chatId) : undefined),
                 // Only a person reads a suggestion, so a chat an agent or another machine drives spends nothing on one.
                 promptSuggestionsFor: (chatId) =>
                     facts.promptSuggestions() && facts.depthOf(chatId) === 0 && !facts.peerChat(chatId) && !facts.inlineChat(chatId),
@@ -264,6 +271,7 @@ export class ChatManager {
                 },
                 cleared: (chatId) => facts.dropWakes(chatId),
                 forgotten: (chatId) => this.forgotten(chatId),
+                deleted: async (chatId) => this.forgotten(chatId),
                 removed: (_chatId, chat) => this.dropForkCopy(chat),
                 broadcasted: (chatId, event) => this.broadcasted(chatId, event),
                 endedAt: (chatId) => facts.endedAt(chatId),
@@ -355,7 +363,7 @@ export class ChatManager {
         this.facts.projectAccount(chatId, kind, account);
         this.core.requireAccount(kind, account);
         if (session.info.activeTurnId !== null) {
-            throw new ChatError('chat-busy', 'The chat is working on a turn; go on under another account once it ends');
+            throw new ChatError('chat-busy', 'The chat is working. Switch accounts when this turn ends');
         }
         const turn = limitedTurn(session.thread.list());
         if (turn === null) {
@@ -383,7 +391,7 @@ export class ChatManager {
         }
         // Another account needs another CLI, and the one there is still runs work or waits on a request.
         if (session.replacementWouldWait) {
-            throw new ChatError('chat-busy', 'This chat still runs work in the background or waits on a request; go on under another account once that ends');
+            throw new ChatError('chat-busy', 'This chat still has background work or a question open. Switch accounts when that is done');
         }
         this.core.switchAccount(session, account);
         const { provider: kind, account: to } = session.info;
@@ -492,7 +500,7 @@ export class ChatManager {
         const notes = new ContextNotes(
             () => this.facts.contextSources(chatId),
             this.facts.messageNotes(chatId),
-            () => this.facts.design(chatId)?.folder ?? null
+            () => this.facts.designFolder(chatId)
         );
         return this.facts.inlineChat(chatId) ? new InlineEditNotes(notes) : notes;
     }
@@ -518,11 +526,12 @@ export class ChatManager {
         return (attached) => attachedReferences(attached, (id: string): Reference | null => this.facts.reference(chatId, id));
     }
 
-    /* A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer. */
+    /* A token per load of the chat, which the CLI presents to the daemon's MCP server as its bearer. The one of an earlier load ends here. */
     private envFor(chatId: string, base: Record<string, string>): Record<string, string> {
         if (this.contextUrl === null) {
             return base;
         }
+        this.dropTokens(chatId);
         const token = randomBytes(24).toString('base64url');
         this.tokens.set(token, chatId);
         return { ...base, RUIMTE_CONTEXT_URL: this.contextUrl, [MCP_URL_VARIABLE]: mcpUrlOf(this.contextUrl), [CHAT_TOKEN_VARIABLE]: token };
@@ -536,14 +545,13 @@ export class ChatManager {
     /* The project's account for a new chat, remembering a default it passed over so the chat can say so once it opens. */
     private openingAccountOf(chatId: string, kind: AgentKind, named: string | undefined): string | undefined {
         const chosen = this.facts.projectAccount(chatId, kind, named);
-        if (chosen === null) {
-            return undefined;
-        }
+        // A start that was refused never told its note, so what it passed over goes with the next choice.
+        this.passedOver.delete(chatId);
         // A chat that is already open asks for another start of its own, such as a fork, which gets no note.
-        if (chosen.passedOver && !this.core.get(chatId)) {
+        if (chosen?.passedOver && !this.core.get(chatId)) {
             this.passedOver.set(chatId, chosen.passedOver);
         }
-        return chosen.account;
+        return chosen?.account;
     }
 
     private openingNotes(session: ChatSession, stored: ChatRecord | null): void {
@@ -574,29 +582,54 @@ export class ChatManager {
             // The messages wait in the queue either way, and a chat must open regardless.
             console.error(`Showing the messages left for chat ${chatId} failed:`, errorText(e));
         }
-        // Send before returning info so attach includes the initial prompt as the thread's first message.
-        const first = await this.facts.firstPrompt(chatId);
-        if (first !== null) {
-            try {
-                session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
-            } catch (e) {
-                // A CLI that will not start must not take chat.create down with it: the node is there either way.
-                console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
-            }
+        // An inline edit is one quick answer in a file, which no setup of the folder should hold up.
+        if (!this.facts.inlineChat(chatId)) {
+            await this.facts.holdForWorktree(session);
+        }
+
+        // A held chat takes it once the hold ends.
+        if (!session.isRelocating) {
+            // Send before returning info so attach includes the initial prompt as the thread's first message.
+            await this.sendFirstPrompt(chatId);
         }
     }
 
-    private forgotten(chatId: string): void {
+    /* Sends the prompt an agent node was made with, once. In a chat that is held it goes ahead of what was sent since, since a task ends on the first turn. */
+    async sendFirstPrompt(chatId: string): Promise<void> {
+        const session = this.core.get(chatId);
+        const first = session === undefined ? null : await this.facts.firstPrompt(chatId);
+
+        if (session === undefined || first === null) {
+            return;
+        }
+
+        try {
+            const { turnId } = session.send(first.prompt, { ...first.picked, ...(first.brief === undefined ? {} : { brief: first.brief }) });
+            const queued = session.isRelocating ? session.info.queue?.find((message) => message.turnId === turnId) : undefined;
+
+            if (queued !== undefined) {
+                session.sendNow(queued.id);
+            }
+        } catch (e) {
+            // A CLI that will not start must not take chat.create down with it: the node is there either way.
+            console.error(`The first prompt of chat ${chatId} failed:`, errorText(e));
+        }
+    }
+
+    private dropTokens(chatId: string): void {
         for (const [token, id] of this.tokens) {
             if (id === chatId) {
                 this.tokens.delete(token);
             }
         }
+    }
+
+    private forgotten(chatId: string): void {
+        this.dropTokens(chatId);
         this.instructed.delete(chatId);
         this.turnUsage.forget(chatId);
     }
 
-    /* A client following a task's node hears whenever an item of that node's thread lands; a delta alone does not. */
     private broadcasted(chatId: string, event: ChatEvent): void {
         const info = this.core.get(chatId)?.info;
         if (event.type === 'delta') {
@@ -613,12 +646,18 @@ export class ChatManager {
         }
     }
 
-    /* A resumed agent that keeps a plan hears where to find it, since the restart may have cut it off in the middle of one. */
-    private async resumeWords(chatId: string): Promise<ResumeWords> {
-        const open = await (this.plans?.hasOpenSteps(chatId) ?? Promise.resolve(false)).catch((e: unknown) => {
+    /* False as well when its plans cannot be read, since neither a resume nor a fork stops on that. */
+    async keepsOpenPlan(chatId: string): Promise<boolean> {
+        return (this.plans?.hasOpenSteps(chatId) ?? Promise.resolve(false)).catch((e: unknown) => {
             console.error(`Reading the plans of chat ${chatId} failed:`, errorText(e));
             return false;
         });
+    }
+
+    /* A resumed agent that keeps a plan hears where to find it, since the restart may have cut it off in the middle of one. */
+    private async resumeWords(chatId: string): Promise<ResumeWords> {
+        const open = await this.keepsOpenPlan(chatId);
+
         return { prompt: RESUME_PROMPT, note: 'Resumed after the machine restarted', preamble: open ? PLAN_RESUME_PREAMBLE : null };
     }
 
@@ -630,10 +669,13 @@ export class ChatManager {
         if (info.agentSessionId === null || projectsDir === '' || !unspokenFork(chat.items, info)) {
             return;
         }
-        if (/[/\\]|\.\./.test(info.agentSessionId)) {
+        if (!isPathSegment(info.agentSessionId)) {
             return;
         }
-        await rm(join(projectsDir, claudeProjectSlug(info.cwd), `${info.agentSessionId}.jsonl`), { force: true });
+        const copy = await findClaudeSession(projectsDir, info.agentSessionId, info.cwd);
+        if (copy !== null) {
+            await rm(copy, { force: true });
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 # Windows
 
-Windows 11 x64 runs but is not supported. Rick's [#64](https://github.com/basmilius/ruimte/pull/64) is the base: daemon and desktop app build, install and start, a terminal runs in Git Bash and an agent reaches the daemon's MCP server. The npm launcher refuses Windows (`packages/npm/src/launcher.ts`) until the list below is done. Release mechanics: [RELEASE.md](RELEASE.md), "Windows".
+Windows 11 x64 ships with every release, as an installer and through `npx ruimte`. For 1.0 it has to be a full platform (Bas, 2026-12-27): everything under "Open" is built or left out on purpose, and everything under "Test list for 1.0" is seen on a PC. The installer stays unsigned until there is more usage. Release mechanics: [RELEASE.md](RELEASE.md), "Windows".
 
 ## Decisions
 
@@ -8,12 +8,12 @@ Do not reverse one without asking Bas.
 
 - Git for Windows is required (2026-10-20, replacing PowerShell as default). The daemon finds `bash.exe` beside `git` on the PATH, then under Program Files and LocalAppData (`apps/server/src/pty/pty.ts`). Without it the app says so and names where to get it.
 - Every line the daemon types runs in Git Bash: an agent's start, a resume with `||`, a long line through `eval`, a launch, an `exec` session. The daemon never quotes for a second dialect. Routines and launches stay in it too, since a team shares them across platforms (2026-10-30).
-- What a person sees defaults to PowerShell, with a setting to override it (2026-10-30, not built yet). Windows ships 5.1, which has no `&&` or `||`, so nothing the daemon types relies on it.
+- What a person sees defaults to PowerShell, with a setting to override it (2026-10-30). Windows ships 5.1, which has no `&&` or `||`, so nothing the daemon types relies on it.
 - WSL: a terminal profile (`wsl.exe`) is fine. A project on `\\wsl$\` under a Windows daemon is not supported. Whoever works in WSL runs a Linux daemon there, as another machine, after the Windows version (2026-10-30).
 - Status hooks keep the sh line from `agents/install.ts`, since Claude Code runs hooks in Git Bash. No `ruimte hook` subcommand until a CLI runs hooks outside a POSIX shell.
 - An interrupt is Ctrl+C (`\x03` through ConPTY). Every other stop ends the tree with `taskkill /PID <pid> /T /F` (`apps/server/src/pty/bun-pty.ts`); chats do the same (`killProcessTree`, `@adecore/agents`).
 - The background service is a per-user scheduled task, created without admin, that starts at logon and restarts after a crash, in the person's session (files, Credential Manager, CLI logins). Running with nobody logged on is a later opt-in. A Windows service was rejected: as LocalSystem every agent runs as SYSTEM, as the user it needs their password. A packaged app and `ruimte service install` register the task; the dev app runs the daemon as its child.
-- A window has the system's title bar and no menu bar. The logo at the top of the sidebar opens the application menu, as in the web client (2026-10-30). macOS and Linux keep their windows.
+- A window has the system's title bar and no menu bar. The logo at the left of the top row opens the application menu, as in the web client (2026-10-30). macOS and Linux keep their windows.
 
 ## Done
 
@@ -49,14 +49,14 @@ On the PC, 2026-10-30: `check:types`, `lint` and `format:check` pass. `bun run t
   - `pty/bun-pty`, the resize in Git Bash: its `stty` reads no size from a ConPTY. A test of its own holds the resize in PowerShell.
   - `git/run`, the timeout that ends a background job, and `git/identity`, a fake `git` script. The hook tests in `git/actions-cancel` and `git/worktree-merge-cancel` do hold the process tree.
   - `sessions/shell-editor`, `shell-editor-review`, `background-cwd`, `shell-integration` and `prepare-terminal`: POSIX shells, with zsh among them.
-  - `peer/worker/one-shot-place`, `providers/acp-providers` (a fake CLI as a shell script) and `devices/helper-source` (Bun answers `EMFILE`). Apple's model and the launcher, which refuses Windows until the release.
+  - `peer/worker/one-shot-place`, `providers/acp-providers` (a fake CLI as a shell script) and `devices/helper-source` (Bun answers `EMFILE`). Apple's model.
   - Bun's watcher hears no edit through a junction, so a daemon on a linked ADE CORE may not restart for a source edit.
-- `unit (Windows)` in `ci.yml` runs on two workers and only with `WINDOWS_RELEASE` set to `true`, outside the final check, and may fail without failing the run. It stays off until everything works on the PC. `canvas/worktree-verb.test.ts` and `git/worktree-merge.test.ts` (now an integration test) passed in the baseline, but did time out on the runner, leaving a folder Windows holds (`EBUSY`).
+- `unit (Windows)` in `ci.yml` runs on two workers while `WINDOWS_RELEASE` is `true`, and a failure fails `CI checks`. `canvas/worktree-verb.test.ts` and `git/worktree-merge.test.ts` (now an integration test) passed in the baseline, but did time out on the runner, leaving a folder Windows holds (`EBUSY`).
 - On build 26300 an elevated process refuses a junction a non-elevated process made ("untrusted mount point"); a non-elevated process reads it fine, and a junction an elevated process made works for both. So run `bun install` on the PC over SSH: one from a person's PowerShell crashed every test in the elevated SSH session. Whether this reaches an elevated Ruimte, or other Windows builds, is not known.
 
 ### 2. Daemon start and stop
 
-- Require Git for Windows at start with a clear message; `pty.ts` still falls back to `pwsh`, `powershell` and cmd.
+- Without Git for Windows only Settings, Terminal and a refused session say so (`gitBashMissing`, `git-bash-missing`). Say it at the start too, with where to get it.
 - `POST /machine/shutdown` on the local secret stops a daemon the way a signal does. The shell asks for it on Windows before a quit or a restart ends a daemon, waits up to 10 seconds, and then ends it the hard way. Proven against a real daemon on the PC; the quit in the app and the scheduled task without elevation are not checked yet.
 - Secrets (`auth/local-secret.ts`, `auth/auth-store.ts`, `secrets/secret-store.ts`, `endpoint-id.ts`, `agents/integrations.ts`) rely on mode bits Windows ignores. The profile ACL covers them; an explicit ACL is hardening, not a blocker.
 
@@ -75,7 +75,7 @@ Done, to confirm on the PC:
 
 Open:
 
-- The logo menu leaves out the rows only the shell can run (cut, copy, paste, full screen, quit, DevTools), which stay on their keys, and the start screen has no logo menu.
+- The logo menu leaves out the rows only the shell can run (cut, copy, paste, full screen, DevTools), which stay on their keys, and the start screen has no logo menu. Quit and Stop Machine and Quit are there (`shell/menu/StationMenu.tsx`).
 - Prepare in terminal needs the zsh editor channel ([TERMINAL-PREPARE.md](TERMINAL-PREPARE.md)), so no Windows terminal qualifies.
 
 ### 4. Agents
@@ -94,9 +94,8 @@ Done, unit tested with Windows paths, untried on the PC.
 
 ### 6. Packaging and the service
 
-- Code signing. The npm placeholder is published with Trusted Publishing, `WINDOWS_RELEASE` is on, `unit (Windows)` counts in the final check and the launcher takes Windows.
+- Code signing waits for more usage and is no part of 1.0 (Bas, 2026-12-27). The download page has to explain the SmartScreen warning until then.
 - The firewall's question comes at the first start, since the LAN door listens on every interface. A client learns the door over a connection it already has (`endpoint.info`), so the door could open later, but a machine on no account also lets a client in on a statement, so "once on an account" is not enough. Not decided: open it when the machine joins an account or first lets a client in.
-- The site offers the installer once a release has one.
 
 ## Not on Windows
 
@@ -110,8 +109,16 @@ Confirmed on the PC, 2026-10-30, in a dev app started without elevation: `bash -
 
 SSH is elevated, so what must run without elevation goes through a scheduled task with `RunLevel` limited and `LogonType` interactive, for the logged-on person: `whoami /groups` there shows `S-1-16-8192` (medium). Confirmed that way, 2026-10-30: `ruimte service install`, a restart for changed flags, `status` and `uninstall`; a silent install, update and uninstall; the packaged app registering the task and starting its daemon as the service (`/health` says `service: true`); electron-updater's own `NsisUpdater` against a local feed, downloading an unsigned build and running it through `quitAndInstall(true)`, the new daemon up 29 seconds later on the re-enabled task.
 
-Open questions for the next PC session:
+### Test list for 1.0
 
+Each item waits for a look on the PC, unless it says what was confirmed. Move it up to the confirmed ones once it was seen, with the date.
+
+- Before every stable release: `bun run test:windows` and `bun run test:integration` on the PC, since no CI job runs git or worktrees on Windows.
+- Git and worktrees in the app: status, diff, a commit, a worktree for an agent and its merge, in a folder with a space in its path.
+- A file dropped from the Explorer into a terminal, in PowerShell and in Git Bash.
+- A resume in a running PowerShell and in cmd, through the app.
+- A Codex chat with `workspace-write` in a person's own session: its sandbox starts and a command can write.
+- A terminal in WSL as the chosen shell.
 - Packaging, in a window. A person at the PC confirmed on 2026-10-31 that the setup installs and that updates work from 0.29.0-beta.3 through beta.5, on the installer's old, visible path:
   - The first silent update, from a build with `silentInstall` (0.29.0-beta.6 or later): no installer window, the app starts again by itself, and the task is back on. A failed stop brings the old version back, which is compiled but has not run.
   - With a machine that will not stop, Retry and Cancel in the setup: the task it disabled is on again afterwards. Not confirmed separately.

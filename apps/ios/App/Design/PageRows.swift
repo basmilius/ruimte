@@ -4,12 +4,12 @@ import SwiftUI
 /// a margin of 20, a hairline between two rows from where the title starts, and a card only for something a person
 /// answers.
 enum PageMetrics {
-    static let margin: CGFloat = 20
+    static let margin = MobileSpacing.margin
     static let compactRow = MobileMetrics.compactRow
     static let row = MobileMetrics.rowHeight
     /// Where the title of a row under another row starts, as the views under an unfolded project.
     static let indent: CGFloat = 64
-    static let glyph: CGFloat = 20
+    static let glyph = MobileMetrics.statusColumn
 }
 
 /// A list of flat rows on the page's surface. Each row draws its own margin, so a swipe or a long press lifts the row
@@ -104,7 +104,7 @@ struct PageGlyph: View {
     }
 }
 
-/// A section's title in small muted capitals of weight, with an optional value on the right.
+/// A section's title, small, muted and semibold, with an optional value on the right.
 struct PageSection<Trailing: View>: View {
     let title: String
     var topSpace: CGFloat = 18
@@ -179,12 +179,6 @@ extension PageSection where Trailing == EmptyView {
     }
 }
 
-extension PageSection where Trailing == Text {
-    init(_ title: String, value: String) {
-        self.init(title: title) { Text(verbatim: value) }
-    }
-}
-
 /// The amber count of what waits, in a row or the sidebar.
 struct PageCount: View {
     let count: Int
@@ -202,14 +196,11 @@ struct PageCount: View {
 /// A muted value with a chevron, the trailing part of a row that opens a choice.
 struct PageValue: View {
     let value: String
-    var chevron = true
 
     var body: some View {
         HStack(spacing: 6) {
             Text(verbatim: value).lineLimit(1)
-            if chevron {
-                PageChevron()
-            }
+            PageChevron()
         }
     }
 }
@@ -382,22 +373,5 @@ private struct PageGlassLabelStyle: LabelStyle {
             configuration.title
         }
         .padding(.horizontal, MobileSpacing.large)
-    }
-}
-
-/// A project's tile: its picture, or its first letter on a ground of its own.
-struct PageLetterTile: View {
-    let letter: String
-    var small = false
-    var ground: Color = Color(white: 0.24)
-
-    var body: some View {
-        let side: CGFloat = small ? 24 : 32
-        Text(verbatim: letter.prefix(1).uppercased())
-            .font(small ? .caption.weight(.bold) : .subheadline.weight(.bold))
-            .foregroundStyle(.white)
-            .frame(width: side, height: side)
-            .background(ground, in: RoundedRectangle(cornerRadius: small ? 7 : 9))
-            .accessibilityHidden(true)
     }
 }

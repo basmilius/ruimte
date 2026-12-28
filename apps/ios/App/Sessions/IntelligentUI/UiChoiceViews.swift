@@ -3,8 +3,8 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// Buttons side by side, wrapping where the row runs out, the primary one first and in the accent. In a block of 420
-/// points or more a choice takes at most half the row, so two long ones end on one edge.
+/// Buttons side by side, wrapping where the row runs out, the primary one first and in the accent. In a block
+/// wide enough for two columns a choice takes at most half the row, so two long ones end on one edge.
 struct UiChoicesView: View {
     let node: UiNode
     let context: UiRenderContext
@@ -12,7 +12,7 @@ struct UiChoicesView: View {
     var body: some View {
         let choices = node.children.filter { !$0.isText }
         let ordered = choices.filter { $0.bool("primary") == true } + choices.filter { $0.bool("primary") != true }
-        UiFlowLayout(spacing: 8, halvesFrom: 420) {
+        UiFlowLayout(spacing: 8, halvesFrom: UiBlockWidth.two) {
             ForEach(ordered) { choice in UiNodeView(node: choice, parent: node.type, context: context) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,8 +174,6 @@ private struct UiChoiceStyle: ButtonStyle {
     }
 }
 
-/// The line above a person's message that a choice sent: which choice it was, and for an older reply, which one.
-/// The label stays out of the message itself, which holds exactly what the agent read.
 struct UiChoiceJump: Equatable {
     let itemID: String
     let blockID: String
@@ -192,6 +190,8 @@ struct UiChoiceJump: Equatable {
     }
 }
 
+/// The line above a person's message that a choice sent: which choice it was, and for an older reply, which one.
+/// The label stays out of the message itself, which holds exactly what the agent read.
 struct UiChoiceLine: View {
     let origin: ChatUserItemUiChoice
     var reveal: (() -> Void)?

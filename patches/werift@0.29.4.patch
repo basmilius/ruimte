@@ -1,0 +1,205 @@
+diff --git a/lib/index.mjs b/lib/index.mjs
+index 871a105..3578f79 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -34639,7 +34639,7 @@ var SCTP_MAX_INIT_RETRANS = 8;
+ var SCTP_RTO_ALPHA = 1 / 8;
+ var SCTP_RTO_BETA = 1 / 4;
+ var SCTP_RTO_INITIAL = 3;
+-var SCTP_RTO_MIN = 1;
++var SCTP_RTO_MIN = 0.4; // Ruimte: a lost tail is sent again within half a second. A peer holds an acknowledgement back for at most 200 ms.
+ var SCTP_RTO_MAX = 60;
+ var SCTP_TSN_MODULO = 2 ** 32;
+ var SCTP_SACK_DELAY_MS = 200;
+@@ -35374,6 +35374,8 @@ var SCTP = class _SCTP {
+     this.lastSackedTsn = chunk.cumulativeTsn;
+     const cwndFullyUtilized = this.flightSize >= this.cwnd;
+     let done = 0, doneBytes = 0;
++    // Ruimte: what `congestion`, a policy the owner of this association may set, learns from this acknowledgement.
++    let newestRtt = null, lostChunks = 0;
+     while (this.sentQueue.length > 0 && uint32Gte(this.lastSackedTsn, this.sentQueue.peek().tsn)) {
+       const sChunk = this.sentQueue.shift();
+       done++;
+@@ -35385,6 +35387,9 @@ var SCTP = class _SCTP {
+         doneBytes += sChunk.bookSize;
+       }
+       this.flightSizeDecrease(sChunk);
++      if (sChunk.sentCount === 1 && !sChunk.acked) {
++        newestRtt = receivedTime - sChunk.sentTime;
++      }
+       if (done === 1 && sChunk.sentCount === 1) {
+         this.updateRto(receivedTime - sChunk.sentTime);
+       }
+@@ -35414,6 +35419,9 @@ var SCTP = class _SCTP {
+           this.setRetransmitPending(sChunk, false);
+           this.flightSizeDecrease(sChunk);
+           highestNewlyAcked = sChunk.tsn;
++          if (sChunk.sentCount === 1) {
++            newestRtt = receivedTime - sChunk.sentTime;
++          }
+         }
+       }
+     }
+@@ -35429,7 +35437,7 @@ var SCTP = class _SCTP {
+         if (!sChunk.reneged) continue;
+         reneged = true;
+         if (!sChunk.retransmit && (chunk.gaps.length === 0 || uint32Gt(sChunk.tsn, highestNewlyAcked))) {
+-          loss = this.strikeChunk(sChunk) || loss;
++          if (this.strikeChunk(sChunk)) { loss = true; lostChunks++; }
+         }
+       }
+     }
+@@ -35439,11 +35447,28 @@ var SCTP = class _SCTP {
+           break;
+         }
+         if (!seen.has(sChunk.tsn)) {
+-          loss = this.strikeChunk(sChunk) || loss;
++          if (this.strikeChunk(sChunk)) { loss = true; lostChunks++; }
+         }
+       }
+     }
+-    if (this.fastRecoveryExit === void 0) {
++    if (this.congestion) {
++      this.congestion.acknowledged({
++        nowMs: receivedTime * 1e3,
++        rttMs: newestRtt === null ? null : newestRtt * 1e3,
++        ackedBytes: doneBytes,
++        lostChunks,
++        windowFull: cwndFullyUtilized
++      });
++      this.cwnd = this.congestion.window;
++      if (this.fastRecoveryExit === void 0) {
++        if (loss) {
++          this.fastRecoveryExit = this.sentQueue.last().tsn;
++          this.fastRecoveryTransmit = this.retransmitCount > 0;
++        }
++      } else if (uint32Gte(chunk.cumulativeTsn, this.fastRecoveryExit)) {
++        this.fastRecoveryExit = void 0;
++      }
++    } else if (this.fastRecoveryExit === void 0) {
+       if (done && cwndFullyUtilized) {
+         if (this.cwnd <= this.ssthresh) {
+           this.cwnd += Math.min(doneBytes, this.maxPayloadSize);
+@@ -35671,7 +35696,7 @@ var SCTP = class _SCTP {
+         this.timer3Start();
+       }
+     }
+-    const burstSize = this.fastRecoveryExit != void 0 ? 2 * this.maxPayloadSize : 4 * this.maxPayloadSize;
++    const burstSize = this.congestion ? 10 * this.maxPayloadSize : this.fastRecoveryExit != void 0 ? 2 * this.maxPayloadSize : 4 * this.maxPayloadSize;
+     const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);
+     let abandoned = false;
+     let retransmitEarliest = true;
+@@ -35895,6 +35920,10 @@ var SCTP = class _SCTP {
+       4 * this.maxPayloadSize
+     );
+     this.cwnd = this.maxPayloadSize;
++    if (this.congestion) {
++      this.congestion.timedOut();
++      this.cwnd = this.congestion.window;
++    }
+     this.transmit();
+   };
+   /** Arms the outbound expiry timer for `expiry` unless an earlier one is armed. */
+diff --git a/lib/sctp/src/sctp.js b/lib/sctp/src/sctp.js
+index 5dba55b..a966698 100644
+--- a/lib/sctp/src/sctp.js
++++ b/lib/sctp/src/sctp.js
+@@ -57,7 +57,7 @@ const SCTP_RTO_ALPHA = 1 / 8;
+ const SCTP_RTO_BETA = 1 / 4;
+ // RFC 9260 RTO.Initial/RTO.Min/RTO.Max defaults and bounds are in seconds.
+ const SCTP_RTO_INITIAL = 3;
+-const SCTP_RTO_MIN = 1;
++const SCTP_RTO_MIN = 0.4; // Ruimte: a lost tail is sent again within half a second. A peer holds an acknowledgement back for at most 200 ms.
+ const SCTP_RTO_MAX = 60;
+ const SCTP_TSN_MODULO = 2 ** 32;
+ // RFC 9260 delayed ACK guidance: send SACK within 200ms at the latest.
+@@ -838,6 +838,10 @@ class SCTP {
+                 this.partialBytesAcked = 0;
+                 this.ssthresh = Math.max(Math.floor(this.cwnd / 2), 4 * this.maxPayloadSize);
+                 this.cwnd = this.maxPayloadSize;
++        if (this.congestion) {
++            this.congestion.timedOut();
++            this.cwnd = this.congestion.window;
++        }
+                 this.transmit();
+             }
+         });
+@@ -1559,6 +1563,8 @@ class SCTP {
+         this.lastSackedTsn = chunk.cumulativeTsn;
+         const cwndFullyUtilized = this.flightSize >= this.cwnd;
+         let done = 0, doneBytes = 0;
++        // Ruimte: what `congestion`, a policy the owner of this association may set, learns from this acknowledgement.
++        let newestRtt = null, lostChunks = 0;
+         // # handle acknowledged data
+         while (this.sentQueue.length > 0 &&
+             (0, common_1.uint32Gte)(this.lastSackedTsn, this.sentQueue.peek().tsn)) {
+@@ -1572,6 +1578,9 @@ class SCTP {
+                 doneBytes += sChunk.bookSize;
+             }
+             this.flightSizeDecrease(sChunk);
++            if (sChunk.sentCount === 1 && !sChunk.acked) {
++                newestRtt = receivedTime - sChunk.sentTime;
++            }
+             if (done === 1 && sChunk.sentCount === 1) {
+                 this.updateRto(receivedTime - sChunk.sentTime);
+             }
+@@ -1603,6 +1612,9 @@ class SCTP {
+                     this.setRetransmitPending(sChunk, false);
+                     this.flightSizeDecrease(sChunk);
+                     highestNewlyAcked = sChunk.tsn;
++                    if (sChunk.sentCount === 1) {
++                        newestRtt = receivedTime - sChunk.sentTime;
++                    }
+                 }
+             }
+         }
+@@ -1628,7 +1640,7 @@ class SCTP {
+                 reneged = true;
+                 if (!sChunk.retransmit &&
+                     (chunk.gaps.length === 0 || (0, common_1.uint32Gt)(sChunk.tsn, highestNewlyAcked))) {
+-                    loss = this.strikeChunk(sChunk) || loss;
++                    if (this.strikeChunk(sChunk)) { loss = true; lostChunks++; }
+                 }
+             }
+         }
+@@ -1639,12 +1651,29 @@ class SCTP {
+                     break;
+                 }
+                 if (!seen.has(sChunk.tsn)) {
+-                    loss = this.strikeChunk(sChunk) || loss;
++                    if (this.strikeChunk(sChunk)) { loss = true; lostChunks++; }
+                 }
+             }
+         }
+         // # adjust congestion window
+-        if (this.fastRecoveryExit === undefined) {
++        if (this.congestion) {
++            this.congestion.acknowledged({
++                nowMs: receivedTime * 1e3,
++                rttMs: newestRtt === null ? null : newestRtt * 1e3,
++                ackedBytes: doneBytes,
++                lostChunks,
++                windowFull: cwndFullyUtilized
++            });
++            this.cwnd = this.congestion.window;
++            if (this.fastRecoveryExit === undefined) {
++                if (loss) {
++                    this.fastRecoveryExit = this.sentQueue.last().tsn;
++                    this.fastRecoveryTransmit = this.retransmitCount > 0;
++                }
++            } else if ((0, common_1.uint32Gte)(chunk.cumulativeTsn, this.fastRecoveryExit)) {
++                this.fastRecoveryExit = undefined;
++            }
++        } else if (this.fastRecoveryExit === undefined) {
+             if (done && cwndFullyUtilized) {
+                 if (this.cwnd <= this.ssthresh) {
+                     this.cwnd += Math.min(doneBytes, this.maxPayloadSize);
+@@ -1843,7 +1872,7 @@ class SCTP {
+                 this.timer3Start();
+             }
+         }
+-        const burstSize = this.fastRecoveryExit != undefined
++        const burstSize = this.congestion ? 10 * this.maxPayloadSize : this.fastRecoveryExit != undefined
+             ? 2 * this.maxPayloadSize
+             : 4 * this.maxPayloadSize;
+         const cwnd = Math.min(this.flightSize + burstSize, this.cwnd);

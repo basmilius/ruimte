@@ -19,18 +19,19 @@ import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { stripOf } from '@/state/panel-state';
-import { browserStorage } from '@/state/stored-json';
+import { same } from '@/state/same';
+import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { forgetClosedProject, rememberClosedProject } from '../../state/closed-projects';
 import { isConnectionError, TransportError, type Transport, type TransportStatus } from '../../transport-api/transport';
 import { localIdOf, overlayLocal, readClientLocal, withoutClientBrowserState, writeClientLocal } from './client-local';
-import { readDeletedViews, writeDeletedViews } from './deleted-views';
+import { goneAuxWithDeletions, readDeletedViews, writeDeletedViews } from './deleted-views';
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
-import { rememberProject, type LastProjectStorage } from './last-project';
-import { mergeProject, same } from './merge';
+import { rememberProject } from './last-project';
+import { mergeProject } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, readProjectDraft, writeProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
@@ -43,6 +44,12 @@ interface SaveWait {
     offlineMs: number;
     offlineSince: number | null;
     conflicts: number;
+}
+
+/* What a save sent, and which of its views it named as shared. */
+interface SentSave {
+    content: ProjectContent;
+    shared: string[];
 }
 
 /* An edit that lands later than this is logged with what held it up, so a report of slow saving comes with its cause. */
@@ -158,7 +165,7 @@ interface DrawingsAccess {
 interface ProjectClientOptions {
     saveDelayMs?: number;
     localDelayMs?: number;
-    storage?: LastProjectStorage;
+    storage?: KeyValueStorage;
     /* An auxiliary window keeps its grid on this client only, so the machine's copy stays the one of the window that has the project. Null is that window. */
     aux?: string | null;
     /* Which daemon the client is talking to; what it remembers about a project is that daemon's. */
@@ -175,7 +182,7 @@ interface ProjectClientOptions {
     afterResume?: () => Promise<void>;
     /* The copy of this project's remote nodes on the machines they run on, which is let go of with the project. */
     remote?: { close(): Promise<void>; release(): void };
-    /* Left out in tests, where there is no window to listen on. */
+    /* What tells the client that the page goes; the global window when left out, and null listens to nothing. */
     window?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null;
     /* When a held `project.changed` is taken in; null takes every one in as it comes, which is what a test without a window gets. */
     nextFrame?: ((run: () => void) => () => void) | null;
@@ -207,6 +214,17 @@ function contentOf(document: ProjectDocument): ProjectContent {
     return content;
 }
 
+/* Whether two documents say the same, whatever a machine or a screen keeps beside what a save carries. */
+function sameContent(left: ProjectContent, right: ProjectContent): boolean {
+    return (
+        left.name === right.name &&
+        left.color === right.color &&
+        same(left.icon, right.icon) &&
+        same(left.views, right.views) &&
+        same(left.flags ?? {}, right.flags ?? {})
+    );
+}
+
 /*
  * Synchronizes one workspace with its project file. Shared edits debounce to the daemon, local view
  * state saves separately, and incoming revisions merge unless both sides changed the same field.
@@ -216,7 +234,7 @@ export class ProjectClient {
     private readonly documents: DocumentAccess;
     private readonly panels: PanelsPort;
     private readonly sink: ProjectSink;
-    private readonly storage: LastProjectStorage | null;
+    private readonly storage: KeyValueStorage | null;
     private readonly aux: string | null;
     private readonly endpointId: () => string;
     private readonly saveDelayMs: number;
@@ -252,6 +270,8 @@ export class ProjectClient {
     private heldChange: { projectId: string; document: ProjectDocument } | null = null;
     /* A change saved whole whose answer was lost: the file says whether it stays, once it can be asked. */
     private unverified: WholeChange | null = null;
+    /* What an ordinary save sent whose answer ran out of time, until the file showed what became of it. */
+    private lostSave: SentSave | null = null;
     private cancelHeld: (() => void) | null = null;
     private saveWait: SaveWait | null = null;
 
@@ -388,7 +408,7 @@ export class ProjectClient {
         this.opened = false;
         this.base = null;
         this.documents.getState().load(null, null);
-        this.panels.load(null, undefined);
+        this.panels.load(undefined);
         this.sink.setCurrent(null, 0);
     }
 
@@ -397,7 +417,7 @@ export class ProjectClient {
         if (!current) {
             return;
         }
-        this.sink.setCurrent({ ...current, name, color: color ?? current.color }, this.sink.getState().rev);
+        this.sink.setSummary({ ...current, name, color: color ?? current.color });
         this.markEdited();
         this.scheduleSave();
     }
@@ -469,21 +489,24 @@ export class ProjectClient {
             if (!(e instanceof TransportError && e.code === 'rev-conflict')) {
                 throw e;
             }
-            await this.catchUp(projectId, this.sink.getState().rev);
+            await this.takeInRev(projectId, this.sink.getState().rev + 1);
             result = await send();
         }
         await this.takeInRev(projectId, result.rev);
         return result;
     }
 
-    /* The document a request of this client had the machine write, from its event when that came already, else off the file. */
+    /*
+     * Takes in the document at `rev` or past it: from its event when that came already, else off the file. A file whose
+     * rev went down counts too, since a save against the higher one would meet a rev-conflict every time.
+     */
     private async takeInRev(projectId: string, rev: number): Promise<void> {
         this.takeHeldChange();
         if (this.sink.getState().rev >= rev) {
             return;
         }
         const read = await orNull('project.open', this.transport.request('project.open', { projectId }));
-        if (read !== null && read.document.rev > this.sink.getState().rev) {
+        if (read !== null && read.document.rev !== this.sink.getState().rev) {
             this.onChanged(projectId, read.document);
         }
     }
@@ -499,6 +522,7 @@ export class ProjectClient {
             this.documents.getState().reload(conflict, this.localOfScreen());
             this.sink.setChosenIcon(conflict.icon ?? null);
             this.sink.setCurrent({ ...current, name: conflict.name, color: conflict.color, icon: conflict.icon ?? current.icon }, conflict.rev);
+            this.forgetDraft(current.projectId);
             return;
         }
         this.sink.setRev(conflict.rev);
@@ -507,10 +531,7 @@ export class ProjectClient {
     }
 
     async flush(): Promise<void> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         if (!this.opened) {
             return;
         }
@@ -544,10 +565,7 @@ export class ProjectClient {
             off();
         }
         this.unsubscribe.length = 0;
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         if (this.localTimer) {
             clearTimeout(this.localTimer);
             this.localTimer = null;
@@ -580,11 +598,12 @@ export class ProjectClient {
         rememberProject(this.endpointId(), projectId, this.storage);
     }
 
-    private async open(payload: { projectId?: string; folder?: string; name?: string; createFolder?: boolean }): Promise<void> {
+    private async open(payload: { projectId?: string; folder?: string; createFolder?: boolean }): Promise<void> {
         if (this.opened) {
             await this.leave();
         }
         this.saveWait = null;
+        this.lostSave = null;
         this.sink.setSwitching(true);
         try {
             const result = await this.transport.request('project.open', payload);
@@ -601,7 +620,7 @@ export class ProjectClient {
             this.opened = true;
             this.documents.getState().load(draft?.document ?? result.document, local, stripOf(local.panels));
             // In the same tick as the canvas, so the panels never paint the project that just left.
-            this.panels.load(result.summary.projectId, local.panels);
+            this.panels.load(local.panels);
             this.sink.setChosenIcon(draft?.document.icon ?? result.document.icon ?? null);
             this.sink.setCurrent(result.summary, this.baseRev);
             if (draft) {
@@ -614,7 +633,12 @@ export class ProjectClient {
                 this.scheduleSave();
             }
             this.remember(result.summary.projectId);
-            this.finishDeletions(result.summary.projectId, result.document);
+            this.purging = new Set();
+            this.finishDeletions(
+                result.summary.projectId,
+                readDeletedViews(this.endpointId(), result.summary.projectId, this.aux, this.storage),
+                result.document.views
+            );
             // The open reply carries the fresh summary, and the full list already loads when the link opens.
             this.sink.patchProject(result.summary);
         } finally {
@@ -674,18 +698,30 @@ export class ProjectClient {
 
     private rememberDeletions(projectId: string): void {
         const viewIds = new Set([...this.documents.getState().trashed.map((entry) => entry.view.id), ...this.purging]);
-        writeDeletedViews(this.endpointId(), projectId, [...viewIds], this.storage);
+        writeDeletedViews(this.endpointId(), projectId, this.aux, [...viewIds], this.storage);
     }
 
-    /* A page that went while a deletion waited on its undo or its save leaves it here, to be done now. */
-    private finishDeletions(projectId: string, document: ProjectDocument): void {
-        this.purging = new Set(
-            readDeletedViews(this.endpointId(), projectId, this.storage).filter((viewId) => document.views.some((view) => view.id === viewId))
-        );
-        for (const viewId of this.purging) {
+    /* A page that went while a deletion waited on its undo or its save leaves it in the storage, to be done now. */
+    private finishDeletions(projectId: string, left: readonly string[], views: readonly ProjectView[]): void {
+        for (const viewId of left.filter((id) => views.some((view) => view.id === id))) {
+            this.purging.add(viewId);
             this.documents.getState().deleteView(viewId);
         }
         this.rememberDeletions(projectId);
+    }
+
+    /* Finishes what the auxiliary windows that are not in `alive` deleted, for the window that has the project. */
+    finishAuxDeletions(alive: readonly string[]): void {
+        const current = this.sink.getState().current;
+        if (!this.opened || !current || this.aux !== null) {
+            return;
+        }
+        const { projectId } = current;
+        for (const aux of goneAuxWithDeletions(this.endpointId(), projectId, alive, this.storage)) {
+            // A view that waits on an undo in this window is not in the list, and keeps it.
+            this.finishDeletions(projectId, readDeletedViews(this.endpointId(), projectId, aux, this.storage), this.documents.getState().views);
+            writeDeletedViews(this.endpointId(), projectId, aux, [], this.storage);
+        }
     }
 
     // A drag edits on every move, so the wait runs from where it was let go.
@@ -730,10 +766,16 @@ export class ProjectClient {
         }
     }
 
-    private scheduleSave(): void {
+    /* A timer that is set reads as an edit still to be saved (`wholeSaveBlock`), so stopping it clears it too. */
+    private stopSaveTimer(): void {
         if (this.saveTimer) {
             clearTimeout(this.saveTimer);
+            this.saveTimer = null;
         }
+    }
+
+    private scheduleSave(): void {
+        this.stopSaveTimer();
         this.saveTimer = setTimeout(() => {
             this.saveTimer = null;
             void this.save();
@@ -761,12 +803,9 @@ export class ProjectClient {
 
     /* Writes what is pending now, so a project that is on its way out takes its own state with it. */
     private flushLocal(): void {
-        if (!this.localTimer) {
-            return;
+        if (this.localTimer) {
+            this.keepLocal();
         }
-        clearTimeout(this.localTimer);
-        this.localTimer = null;
-        this.saveLocal();
     }
 
     private saveLocal(): void {
@@ -804,6 +843,11 @@ export class ProjectClient {
         this.locallyDrafted = true;
     }
 
+    private forgetDraft(projectId: string): void {
+        dropProjectDraft(this.storage, this.endpointId(), projectId);
+        this.locallyDrafted = false;
+    }
+
     private save(): Promise<SaveOutcome> {
         // A save goes against the newest rev this client heard of, never one a held change already moved past.
         this.takeHeldChange();
@@ -826,11 +870,10 @@ export class ProjectClient {
         const shared = [...this.documents.getState().shared];
 
         // An edit taken back before its save went out, as a drag that left its canvas is, leaves nothing to write.
-        if (this.base !== null && rev === this.baseRev && this.isFile(content, shared, this.base)) {
+        if (this.base !== null && rev === this.baseRev && sameContent(content, this.base) && same(shared, this.baseShared)) {
             this.sink.setDirty(false);
             this.sink.setError(null);
-            dropProjectDraft(this.storage, this.endpointId(), current.projectId);
-            this.locallyDrafted = false;
+            this.forgetDraft(current.projectId);
             this.saveWait = null;
 
             return Promise.resolve('saved');
@@ -843,21 +886,31 @@ export class ProjectClient {
                 this.tookSave(current.projectId, content, shared, result.rev);
                 return 'saved' as const;
             })
-            .catch((e: unknown) => {
+            .catch(async (e: unknown) => {
                 this.sink.setDirty(true);
-                if (e instanceof TransportError && e.code === 'rev-conflict') {
-                    if (this.saveWait !== null) {
+                const conflicted = e instanceof TransportError && e.code === 'rev-conflict';
+                const timedOut = e instanceof TransportError && e.code === 'timeout';
+                if (timedOut) {
+                    this.lostSave = { content, shared };
+                }
+                if (conflicted || timedOut) {
+                    if (conflicted && this.saveWait !== null) {
                         this.saveWait.conflicts += 1;
                     }
                     this.takeHeldChange();
+                    if (this.lostSave !== null && this.sink.getState().rev === rev) {
+                        await this.findLostSave(current.projectId, this.lostSave);
+                    }
                     /* A change that landed while this save was on its way has already been merged in,
                        rev and all, so the write only has to be made again against it. If the rev has
                        not moved the watcher's event is still coming, and carries what to merge with. */
-                    if (this.sink.getState().rev === rev) {
+                    if (this.sink.getState().rev !== rev) {
+                        this.scheduleSave();
+                        return 'saved' as const;
+                    }
+                    if (conflicted) {
                         return 'failed' as const;
                     }
-                    this.scheduleSave();
-                    return 'saved' as const;
                 }
                 if (isConnectionError(e)) {
                     return 'offline' as const;
@@ -882,6 +935,23 @@ export class ProjectClient {
         return this.saving;
     }
 
+    /*
+     * A save whose answer ran out of time may have landed, and the machine tells every client of a write
+     * but the one that made it. So the file is asked, or each later save meets a rev-conflict nothing resolves.
+     */
+    private async findLostSave(projectId: string, lost: SentSave): Promise<void> {
+        const result = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        this.takeHeldChange();
+        if (result === null || result.document.rev === this.sink.getState().rev) {
+            return;
+        }
+        if (sameContent(contentOf(result.document), lost.content) && same(result.document.shared ?? [], lost.shared)) {
+            this.tookSave(projectId, lost.content, lost.shared, result.document.rev);
+        } else {
+            this.onChanged(projectId, result.document);
+        }
+    }
+
     /* The file now holds what went out, which is what the next merge measures against. */
     private tookSave(projectId: string, content: ProjectContent, shared: string[], rev: number): void {
         this.base = content;
@@ -889,8 +959,8 @@ export class ProjectClient {
         this.baseShared = shared;
         this.sink.setRev(rev);
         this.sink.setError(null);
-        dropProjectDraft(this.storage, this.endpointId(), projectId);
-        this.locallyDrafted = false;
+        this.lostSave = null;
+        this.forgetDraft(projectId);
         const landed = [...this.purging].filter((viewId) => !content.views.some((view) => view.id === viewId));
         if (landed.length > 0) {
             for (const viewId of landed) {
@@ -932,10 +1002,7 @@ export class ProjectClient {
      * cannot be taken back, since what it touched was edited meanwhile, stays on screen as a conflict to answer.
      */
     async saveWhole(change: WholeChange): Promise<WholeSaveOutcome> {
-        if (this.saveTimer) {
-            clearTimeout(this.saveTimer);
-            this.saveTimer = null;
-        }
+        this.stopSaveTimer();
         const { current, rev } = this.sink.getState();
         if (!this.opened || !current || this.saving !== null || this.transport.status !== 'open') {
             this.takeBack(change);
@@ -981,7 +1048,7 @@ export class ProjectClient {
         this.saving = saving;
         await saving;
         if (outcome.status === 'conflict') {
-            await this.catchUp(current.projectId, rev);
+            await this.takeInRev(current.projectId, rev + 1);
         }
         if (timedOut) {
             // The link never went down, so no status will wake the check: the file is asked now.
@@ -1013,42 +1080,9 @@ export class ProjectClient {
             }
             return;
         }
-        if (this.base !== null && this.screenIsBase(this.base)) {
-            if (this.saveTimer) {
-                clearTimeout(this.saveTimer);
-                this.saveTimer = null;
-            }
+        if (this.base !== null && sameContent(this.contentOfScreen(), this.base) && same(this.documents.getState().shared, this.baseShared)) {
+            this.stopSaveTimer();
             this.sink.setDirty(false);
-        }
-    }
-
-    /* Whether the screen holds what the file does, so nothing is left to save; the name and color are saved apart. */
-    private screenIsBase(base: ProjectContent): boolean {
-        const screen = this.contentOfScreen();
-        return same(screen.views, base.views) && same(screen.flags ?? {}, base.flags ?? {}) && same([...this.documents.getState().shared], this.baseShared);
-    }
-
-    /* Whether a save of `content` would write the file as it already is, its name, color and icon included. */
-    private isFile(content: ProjectContent, shared: readonly string[], base: ProjectContent): boolean {
-        return (
-            content.name === base.name &&
-            content.color === base.color &&
-            content.icon === base.icon &&
-            same(content.views, base.views) &&
-            same(content.flags ?? {}, base.flags ?? {}) &&
-            same(shared, this.baseShared)
-        );
-    }
-
-    /* The other writer's change, taken in after a rev-conflict: held already, or read off the file when its event is still coming. */
-    private async catchUp(projectId: string, rev: number): Promise<void> {
-        this.takeHeldChange();
-        if (this.sink.getState().rev !== rev) {
-            return;
-        }
-        const result = await orNull('project.open', this.transport.request('project.open', { projectId }));
-        if (result !== null && result.document.rev !== this.sink.getState().rev) {
-            this.onChanged(projectId, result.document);
         }
     }
 
@@ -1112,7 +1146,8 @@ export class ProjectClient {
      * dialog (or, on a clean screen, the whole document).
      */
     private adopt(document: ProjectDocument): boolean {
-        if (!this.base) {
+        const { current, chosenIcon } = this.sink.getState();
+        if (!this.base || !current) {
             return false;
         }
         const merge = mergeProject(this.base, this.contentOfScreen(), contentOf(document), this.documents.getState().heldNodeIds());
@@ -1122,6 +1157,11 @@ export class ProjectClient {
         }
         this.setBase(document);
         this.sink.setRev(document.rev);
+        const { name, color, icon } = merge.content;
+        if (name !== current.name || color !== current.color || !same(icon, chosenIcon ?? undefined)) {
+            this.sink.setChosenIcon(icon ?? null);
+            this.sink.setSummary({ ...current, name, color, icon: icon ?? current.icon });
+        }
         /* Which file a view is in is the folder's answer and not this screen's. A colleague's pull
            can share one, and nothing here may argue with what the daemon just read off disk. */
         this.documents.getState().applyMerge(merge.content.views, merge.changes.canvases, document.shared ?? [], merge.content.flags ?? {});
@@ -1142,12 +1182,16 @@ export class ProjectClient {
         };
     }
 
-    /* The daemon saw a project's icon, name or color change; only the breadcrumb has to follow. */
+    /* The daemon saw a project's icon, name or color change; only the breadcrumb has to follow. A name or color picked here that the file does not have yet stays. */
     private applySummary(summary: ProjectSummary): void {
         const { current } = this.sink.getState();
         this.sink.patchProject(summary);
         if (this.opened && current?.projectId === summary.projectId) {
-            this.sink.setSummary(summary);
+            this.sink.setSummary({
+                ...summary,
+                ...(this.base !== null && current.name !== this.base.name ? { name: current.name } : {}),
+                ...(this.base !== null && current.color !== this.base.color ? { color: current.color } : {})
+            });
         }
     }
 

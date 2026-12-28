@@ -1,4 +1,4 @@
-import type { HostChange, HostChangeSummary, HostCheck, HostIssue, HostIssueSummary, HostRepoStatus } from '@ruimte/contracts';
+import type { HostBranchChange, HostChange, HostChangeSummary, HostCheck, HostIssue, HostIssueSummary, HostRepoStatus } from '@ruimte/contracts';
 import {
     HostError,
     type HostChangeQuery,
@@ -84,6 +84,18 @@ export class FakeHostProvider implements HostProvider {
         return this.branches.get(branch) ?? null;
     }
 
+    async changesOfBranches(repo: HostCheckout, branches: readonly string[]): Promise<ReadonlyMap<string, HostBranchChange>> {
+        this.answer(`branches ${repo.locator} ${branches.join(',')}`);
+
+        return new Map(
+            branches.flatMap((branch) => {
+                const number = this.branches.get(branch);
+
+                return number === undefined ? [] : [[branch, summaryOf(this.found(this.changeList, repo, number))] as const];
+            })
+        );
+    }
+
     async checkLog(repo: HostCheckout, check: HostCheck, tail?: number): Promise<HostCheckLog> {
         this.answer(`log ${repo.locator} ${check.name}`);
 
@@ -143,6 +155,16 @@ export function fakeIssue(locator: string, number: number, fields: Partial<HostI
         thread: [],
         ...fields
     };
+}
+
+function summaryOf({ ref, number, title, state, draft, url, review, checks, threads }: HostChange): HostBranchChange {
+    const counts = { pending: 0, success: 0, failure: 0, neutral: 0, skipped: 0 };
+
+    for (const check of checks) {
+        counts[check.state] += 1;
+    }
+
+    return { ref, number, title, state, draft, url, ...(review === undefined ? {} : { review }), checks: counts, openThreads: threads.length };
 }
 
 export function fakeChange(locator: string, number: number, fields: Partial<HostChange> = {}): HostChange {

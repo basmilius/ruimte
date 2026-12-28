@@ -28,9 +28,6 @@ public enum WireVocabulary {
     /// `DeviceToggleSettingSchema`.
     public static let deviceToggleSettings: [String] = ["reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver"]
 
-    /// `IOS_SIMULATOR_TOOLS`: what a simulator that announces no tools can do.
-    public static let iosSimulatorTools: [String] = ["openUrl", "launchApp", "terminateApp", "appearance", "textSize", "liquidGlass", "colorFilter", "reduceMotion", "increaseContrast", "reduceTransparency", "showBorders", "voiceOver", "location", "clearLocation", "permissions", "push"]
-
     /// `DevicePermissionSchema`.
     public static let devicePermissions: [String] = ["camera", "microphone", "photos", "contacts", "calendar", "reminders", "location", "motion", "media-library", "faceid"]
 
@@ -105,6 +102,7 @@ public enum WireVocabulary {
     /// `DEFAULT_VOICE_PREFERENCES`: what a machine speaks while no client set anything.
     public static let voiceDefaultLanguage: String = "en"
     public static let voiceDefaultVoice: String = "marin"
+    public static let voiceDefaultSpeechEagerness: String = "medium"
 }
 
 /// `SIGNING_PURPOSES`: the first line of every message the app signs, MACs or derives a key under.
@@ -122,10 +120,6 @@ public enum SigningPurposes {
     public static let pushRouting: String = "pulsar-push-routing-v1"
     public static let pushEncryption: String = "pulsar-push-encryption-v1"
     public static let lanDoor: String = "pulsar-lan-door-v1"
-    public static let mapsTicketMac: String = "pulsar-maps-ticket-mac-v1"
-    public static let mapsTicketSubject: String = "pulsar-maps-ticket-subject-v1"
-    public static let mapsPathKey: String = "pulsar-maps-path-key-v1"
-    public static let mapsPath: String = "pulsar-maps-path-v1"
     public static let peerAccessRequest: String = "pulsar-peer-access-request-v1"
     public static let peerStatement: String = "pulsar-peer-statement-v1"
     public static let extensionStore: String = "ruimte-extension-store-v1"
@@ -151,10 +145,6 @@ public enum SigningPurposes {
         "pushRouting": pushRouting,
         "pushEncryption": pushEncryption,
         "lanDoor": lanDoor,
-        "mapsTicketMac": mapsTicketMac,
-        "mapsTicketSubject": mapsTicketSubject,
-        "mapsPathKey": mapsPathKey,
-        "mapsPath": mapsPath,
         "peerAccessRequest": peerAccessRequest,
         "peerStatement": peerStatement,
         "extensionStore": extensionStore,

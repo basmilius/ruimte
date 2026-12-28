@@ -4,7 +4,9 @@ import { act } from 'react';
 import { focusedCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { startSessionLifecycle } from '@/workspace/session-lifecycle';
+import { openContextMenu } from '../../testing/canvas-page';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { menuItemNamed } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -28,19 +30,39 @@ function mainNodeIds(): string[] {
     return main?.kind === 'canvas' ? main.nodes.map((node) => node.id) : [];
 }
 
+/* The chat and the canvas in two cells beside each other, with the sessions followed as the workspace does. */
+async function openBeside(): Promise<{ machine: FakeMachine; stopLifecycle: () => void }> {
+    const machine = new FakeMachine();
+    workspace = await openFakeWorkspace(
+        machine,
+        { views: [MAIN, NOTES] },
+        {
+            activeViewId: NOTES.id,
+            views: {},
+            layout: {
+                columns: [
+                    { cells: [{ viewId: NOTES.id, size: 1 }], size: 1 },
+                    { cells: [{ viewId: MAIN.id, size: 1 }], size: 1 }
+                ],
+                focus: { column: 0, cell: 0 }
+            }
+        }
+    );
+    page = mount();
+    await page.renderApp();
+    await until(() => page.host.querySelector(`[data-sidebar-row="view:${NOTES.id}"]`) !== null);
+
+    return { machine, stopLifecycle: startSessionLifecycle() };
+}
+
 test('the first action of a window that starts in a project runs in the turn it is asked', async () => {
     workspace = await openFakeWorkspace(new FakeMachine(), { views: [MAIN, NOTES] }, { activeViewId: NOTES.id, views: {} });
     page = mount();
     await page.renderApp();
     await until(() => page.host.querySelector(`[data-sidebar-row="view:${NOTES.id}"]`) !== null);
-    await act(async () => {
-        page.host
-            .querySelector(`[data-sidebar-row="view:${NOTES.id}"]`)!
-            .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40, button: 2 }));
-    });
-    await until(() => document.querySelector('[role="menu"]') !== null);
+    await openContextMenu(page.host.querySelector(`[data-sidebar-row="view:${NOTES.id}"]`)!);
 
-    const show = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Show on canvas') ?? null;
+    const show = menuItemNamed('Show on canvas');
 
     expect(show).not.toBeNull();
 
@@ -53,26 +75,7 @@ test('the first action of a window that starts in a project runs in the turn it 
 });
 
 test('a chat shown on a canvas that is on screen beside it keeps running on the machine', async () => {
-    const machine = new FakeMachine();
-    workspace = await openFakeWorkspace(
-        machine,
-        { views: [MAIN, NOTES] },
-        {
-            activeViewId: NOTES.id,
-            views: {},
-            layout: {
-                columns: [
-                    { cells: [{ viewId: NOTES.id, size: 1 }], size: 1 },
-                    { cells: [{ viewId: MAIN.id, size: 1 }], size: 1 }
-                ],
-                focus: { column: 0, cell: 0 }
-            }
-        }
-    );
-    page = mount();
-    await page.renderApp();
-    await until(() => page.host.querySelector(`[data-sidebar-row="view:${NOTES.id}"]`) !== null);
-    const stopLifecycle = startSessionLifecycle();
+    const { machine, stopLifecycle } = await openBeside();
 
     await act(async () => {
         useDocument.getState().putOnCanvas(NOTES.id, MAIN.id);
@@ -84,26 +87,7 @@ test('a chat shown on a canvas that is on screen beside it keeps running on the 
 });
 
 test('a chat that stands in no view for a moment of one change keeps running on the machine', async () => {
-    const machine = new FakeMachine();
-    workspace = await openFakeWorkspace(
-        machine,
-        { views: [MAIN, NOTES] },
-        {
-            activeViewId: NOTES.id,
-            views: {},
-            layout: {
-                columns: [
-                    { cells: [{ viewId: NOTES.id, size: 1 }], size: 1 },
-                    { cells: [{ viewId: MAIN.id, size: 1 }], size: 1 }
-                ],
-                focus: { column: 0, cell: 0 }
-            }
-        }
-    );
-    page = mount();
-    await page.renderApp();
-    await until(() => page.host.querySelector(`[data-sidebar-row="view:${NOTES.id}"]`) !== null);
-    const stopLifecycle = startSessionLifecycle();
+    const { machine, stopLifecycle } = await openBeside();
 
     // The order `putOnCanvas` had before: the chat's view goes first, and the canvas takes the node after.
     await act(async () => {

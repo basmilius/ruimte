@@ -1,6 +1,7 @@
 import { cliExecutable, type CliMcpServer, type ChatProvider } from '@adecore/agents/providers';
 import { resumeCommandFor, type AgentKind, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
 import { MCP_SERVER } from '../ruimte-mcp.ts';
+import { shellQuoteAlways } from '../shell-quote.ts';
 
 /* Where a line is built from: the provider of each kind, which says how its CLI takes a mode, a model and a server. */
 export interface LaunchProviders {
@@ -22,22 +23,23 @@ export function launchedMode(launch: AgentLaunch | null): RuntimeMode {
     return launch.runtimeMode ?? (launch.resume ? 'supervised' : DEFAULT_RUNTIME_MODE);
 }
 
-export function quote(value: string): string {
-    return `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /* A `-c` stays a bare word; every value is quoted. */
 function quoted(args: readonly string[]): string[] {
-    return args.map((arg) => (arg === '-c' ? arg : quote(arg)));
+    return args.map((arg) => (arg === '-c' ? arg : shellQuoteAlways(arg)));
 }
 
 /*
  * What a CLI gets on every line, fresh or resumed, whatever the mode: Ruimte's MCP server, which no CLI keeps from
- * one start to the next, and leave to use it, then what the CLI itself says it needs now (Codex's `--no-daemon`).
+ * one start to the next, and leave to use it, the folder Claude Code keeps its memory in where Ruimte names one, then
+ * what the CLI itself says it needs now (Codex's `--no-daemon`).
  */
-function alwaysFlags(provider: ChatProvider, mcp: CliMcpServer | undefined): string[] {
+function alwaysFlags(provider: ChatProvider, mcp: CliMcpServer | undefined, memoryFolder: string | undefined): string[] {
     const terminal = provider.terminal;
-    const flags = quoted([...(mcp === undefined ? [] : (terminal?.mcpArgs?.(mcp) ?? [])), ...(terminal?.mcpAllowArgs?.(MCP_SERVER) ?? [])]);
+    const flags = quoted([
+        ...(mcp === undefined ? [] : (terminal?.mcpArgs?.(mcp) ?? [])),
+        ...(terminal?.mcpAllowArgs?.(MCP_SERVER) ?? []),
+        ...(memoryFolder === undefined || provider.kind !== 'claude' ? [] : [`--settings=${JSON.stringify({ autoMemoryDirectory: memoryFolder })}`])
+    ]);
 
     return [...flags, ...(terminal?.extraArgs?.() ?? [])];
 }
@@ -66,12 +68,18 @@ export function hookTellsTools(provider: ChatProvider, launch: AgentLaunch | nul
  * otherwise be handed full access. A CLI or mode without flags launches bare, which leaves that CLI's own
  * default in place: a missing flag is always the safer of the two mistakes.
  */
-function launchFlags(provider: ChatProvider, launch: AgentLaunch, runtimeMode: RuntimeMode | undefined, mcp: CliMcpServer | undefined): string[] {
+function launchFlags(
+    provider: ChatProvider,
+    launch: AgentLaunch,
+    runtimeMode: RuntimeMode | undefined,
+    mcp: CliMcpServer | undefined,
+    memoryFolder: string | undefined
+): string[] {
     const terminal = provider.terminal;
-    const flags = [...alwaysFlags(provider, mcp), ...(runtimeMode === undefined ? [] : (terminal?.modeArgs?.[runtimeMode] ?? []))];
+    const flags = [...alwaysFlags(provider, mcp, memoryFolder), ...(runtimeMode === undefined ? [] : (terminal?.modeArgs?.[runtimeMode] ?? []))];
 
     if (launch.model && terminal?.modelFlag) {
-        flags.push(terminal.modelFlag, quote(launch.model));
+        flags.push(terminal.modelFlag, shellQuoteAlways(launch.model));
     }
 
     return flags;
@@ -81,7 +89,14 @@ function launchFlags(provider: ChatProvider, launch: AgentLaunch, runtimeMode: R
  * Put the first prompt on the launch command because CLIs expose no reliable ready-for-input signal.
  * Building the line in the daemon also keeps flags out of the wire protocol.
  */
-export function terminalCommand(providers: LaunchProviders, launch: AgentLaunch, firstPrompt?: string, note?: string, mcp?: CliMcpServer): string {
+export function terminalCommand(
+    providers: LaunchProviders,
+    launch: AgentLaunch,
+    firstPrompt?: string,
+    note?: string,
+    mcp?: CliMcpServer,
+    memoryFolder?: string
+): string {
     const provider = providers.get(launch.kind);
 
     if (!provider.capabilities.terminal) {
@@ -89,18 +104,18 @@ export function terminalCommand(providers: LaunchProviders, launch: AgentLaunch,
     }
 
     if (launch.resume) {
-        return resumeCommand(providers, launch, launch.resume, mcp);
+        return resumeCommand(providers, launch, launch.resume, mcp, memoryFolder);
     }
 
     // Only the executable: the arguments on a provider are the ones its chat backend needs.
-    const parts = [cliExecutable(provider), ...launchFlags(provider, launch, launch.runtimeMode ?? DEFAULT_RUNTIME_MODE, mcp)];
+    const parts = [cliExecutable(provider), ...launchFlags(provider, launch, launch.runtimeMode ?? DEFAULT_RUNTIME_MODE, mcp, memoryFolder)];
 
     if (note && provider.terminal?.noteArgs) {
         parts.push(...quoted(provider.terminal.noteArgs(note)));
     }
 
     if (firstPrompt) {
-        parts.push(...provider.firstPromptArgs(firstPrompt).map(quote));
+        parts.push(...provider.firstPromptArgs(firstPrompt).map(shellQuoteAlways));
     }
 
     return parts.join(' ');
@@ -113,21 +128,28 @@ export function terminalCommand(providers: LaunchProviders, launch: AgentLaunch,
  * then told the same thing twice; Codex takes its sandbox and its approval policy from the line
  * alone, so without this a `full-access` node would come back sandboxed.
  */
-export function resumeCommand(providers: LaunchProviders, launch: AgentLaunch, agentSessionId: string, mcp?: CliMcpServer): string {
+export function resumeCommand(providers: LaunchProviders, launch: AgentLaunch, agentSessionId: string, mcp?: CliMcpServer, memoryFolder?: string): string {
     const provider = providers.get(launch.kind);
 
-    return resumeCommandFor(provider.resumeCommand, agentSessionId, launchFlags(provider, launch, launch.runtimeMode, mcp));
+    return resumeCommandFor(provider.resumeCommand, agentSessionId, launchFlags(provider, launch, launch.runtimeMode, mcp, memoryFolder));
 }
 
 /* The line a CLI starts fresh with, whatever the launch it was recorded with asked to resume. */
-export function freshCommand(providers: LaunchProviders, launch: AgentLaunch, note?: string, mcp?: CliMcpServer): string {
-    return terminalCommand(providers, { ...launch, resume: undefined }, undefined, note, mcp);
+export function freshCommand(providers: LaunchProviders, launch: AgentLaunch, note?: string, mcp?: CliMcpServer, memoryFolder?: string): string {
+    return terminalCommand(providers, { ...launch, resume: undefined }, undefined, note, mcp, memoryFolder);
 }
 
 /*
  * A resume the daemon has no evidence for, in one line. The CLI exits non-zero when the session it
  * was handed is not there, so the shell then starts a fresh one itself.
  */
-export function resumeOrFreshCommand(providers: LaunchProviders, launch: AgentLaunch, agentSessionId: string, note?: string, mcp?: CliMcpServer): string {
-    return `${resumeCommand(providers, launch, agentSessionId, mcp)} || ${freshCommand(providers, launch, note, mcp)}`;
+export function resumeOrFreshCommand(
+    providers: LaunchProviders,
+    launch: AgentLaunch,
+    agentSessionId: string,
+    note?: string,
+    mcp?: CliMcpServer,
+    memoryFolder?: string
+): string {
+    return `${resumeCommand(providers, launch, agentSessionId, mcp, memoryFolder)} || ${freshCommand(providers, launch, note, mcp, memoryFolder)}`;
 }

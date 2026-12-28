@@ -5,8 +5,9 @@ import { NOTIFICATION_SETTINGS_ROWS } from '@/agents/settings-rows';
 import type { SettingsSectionDefinition } from '@/registry/settings-sections';
 import { APP_SETTINGS_ROWS } from '@/settings/app-rows';
 
+/* The id of an app row starts with the section that draws it. */
 function rowsOf(section: string) {
-    return APP_SETTINGS_ROWS.filter((row) => row.section === section);
+    return APP_SETTINGS_ROWS.filter((row) => row.id.startsWith(`${section}.`));
 }
 
 /* The preferences of the app itself and of the surfaces you work in; each other section comes from the feature it is about. */

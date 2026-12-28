@@ -7,6 +7,7 @@ import { BrokerSwitch } from '../pulsar/broker-switch.ts';
 import { authenticateChannel } from '../pulsar/channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS } from '../pulsar/data-channel.ts';
 import { readTunnel } from '../pulsar/default-route.ts';
+import { ipv6Routes } from '../pulsar/ipv6-routes.ts';
 import { lanAddresses } from '../pulsar/lan-addresses.ts';
 import { LanDoor } from '../pulsar/lan-door.ts';
 import { DirectPeers } from '../pulsar/peers.ts';
@@ -16,6 +17,7 @@ import { StatementGate, TEST_STATEMENT_KEY_VARIABLE, trustedStatementKeys } from
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
 import type { MachineBundle } from './machine.ts';
+import type { DaemonSeams } from './seams.ts';
 
 type LanDoorDescription = Pick<SettingDescription, 'lan' | 'lanDoorFixed'>;
 
@@ -36,6 +38,7 @@ export function wireNetwork(
     config: ServerConfig,
     compiled: boolean,
     machine: MachineBundle,
+    { network, clock }: Pick<DaemonSeams, 'network' | 'clock'>,
     later: Later<Pick<DaemonBundles, 'clients' | 'tunnels'>>
 ): NetworkBundle {
     const { identity, auth, handshake, access } = machine;
@@ -45,6 +48,7 @@ export function wireNetwork(
         iceServers: () => [...config.stun.map((urls) => ({ urls })), ...brokerSwitch.iceServers()],
         portRange: config.directPorts,
         hostAddresses: config.directHostAddresses,
+        ipv6Routes: () => ipv6Routes(network.sourceAddress),
         authenticate: (channel, binding, remoteAddress) =>
             authenticateChannel({
                 channel,
@@ -77,7 +81,8 @@ export function wireNetwork(
         publicKey: identity.publicKey,
         isPaired: async (publicKey) => (await auth.sessionForPublicKey(publicKey)) !== null,
         admitStatement: (publicKey, statementAccess) => statements.admit(publicKey, statementAccess),
-        receive: (envelope, reply) => peers.receive(envelope, reply)
+        receive: (envelope, reply) => peers.receive(envelope, reply),
+        isOpen: (connectionId) => peers.isOpen(connectionId)
     });
     // The switch follows the machine's setting, so a client that changes it needs no restart here.
     const brokerSwitch = new BrokerSwitch({
@@ -119,16 +124,18 @@ export function wireNetwork(
             port: lanDoor.port ?? (config.lanPort === 0 ? null : config.lanPort),
             addresses: lanAddresses().length
         }),
-        tunnel: () => readTunnel()
+        tunnel: () => readTunnel(),
+        clock
     });
     return { peers, brokerSwitch, lanDoor, lanDoorWanted, describeLanDoor, reach };
 }
 
 /* The direct channels close with `handlers/direct.ts`; the door and the broker are left after them. */
-export function networkLifecycle({ lanDoor, brokerSwitch }: NetworkBundle): Area {
+export function networkLifecycle({ lanDoor, brokerSwitch, reach }: NetworkBundle): Area {
     return {
         name: 'door and broker',
         stop: [
+            { phase: 'halt', label: 'Stopping the reach check', run: () => reach.stop() },
             { phase: 'last', label: 'Stopping the local network door', run: () => lanDoor.stop() },
             { phase: 'last', label: 'Leaving the broker', run: () => brokerSwitch.stop() }
         ]

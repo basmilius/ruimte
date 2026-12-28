@@ -87,7 +87,7 @@ export class SessionPortWatch {
                 this.stop();
                 return;
             }
-            if (elapsed < 0 || elapsed >= Math.min(result.validForMs, SESSION_PORT_VERIFY_MAX_AGE_MS)) {
+            if (elapsed >= result.validForMs) {
                 this.options.changed({ status: 'unknown' });
                 return;
             }

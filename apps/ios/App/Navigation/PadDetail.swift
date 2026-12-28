@@ -8,7 +8,7 @@ struct PadDetailColumn: View {
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
-    @Bindable var router: PadRouter
+    let router: PadRouter
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
@@ -27,8 +27,12 @@ struct PadDetailColumn: View {
         case .now:
             NavigationStack {
                 PadNowPage(
-                    runtime: runtime, now: now, scheduled: scheduled, open: open, openProject: openProject,
-                    addMachine: addMachine
+                    runtime: runtime, now: now, scheduled: scheduled, open: open,
+                    openRoutine: { route in
+                        scheduledPath = [route]
+                        router.detail = .scheduled
+                    },
+                    openProject: openProject, addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
                 .toolbar { toolbar }
@@ -36,8 +40,7 @@ struct PadDetailColumn: View {
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
                 ScheduledPage(
-                    runtime: runtime, now: now, model: scheduled, open: { scheduledPath.append($0) },
-                    addMachine: addMachine
+                    runtime: runtime, model: scheduled, open: { scheduledPath.append($0) }, addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
                 .navigationTitle(String(localized: "Routines"))
@@ -83,7 +86,8 @@ struct PadDetailColumn: View {
     /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if !router.sidebarShown {
+        // In a window with one column the system's back button leads to the sidebar.
+        if !router.sidebarShown && !router.compact {
             ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
         }
         if router.detail != .now {
@@ -192,25 +196,28 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
             shown
                 .modifier(MobilePageSurface())
                 .toolbar(content: toolbar)
+                .toolbarTitleMenu { OpenInNewWindowButton(place: router.place) }
         }
         .id(shownKey)
         .environment(\.projectNavigator, router)
-        .opacity(machineLost ? 0.3 : 1)
-        .allowsHitTesting(!machineLost)
+        .opacity(workspace.session.lost ? 0.3 : 1)
+        .allowsHitTesting(!workspace.session.lost)
         .overlay {
-            if machineLost {
+            if workspace.session.lost {
                 MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
             }
         }
         // A view opened from the sidebar's projects, the Inbox or a notification leaves the project's page unpushed, so
         // the content opens the project and the view itself.
         .task { workspace.start() }
-        .task(id: workspace.ready) {
-            if workspace.ready, let id = navigation.pendingViewID {
-                navigation.pendingViewID = nil
-                if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
-            }
-            router.adoptActiveView()
+        // Not a task with an id: in a window with one column that one does not start again once the project is there.
+        .onChange(of: workspace.ready, initial: true) { _, ready in
+            guard ready else { return }
+            Task { await router.openPending(in: navigation) }
+        }
+        .onChange(of: navigation.pendingViewID) { _, pending in
+            guard workspace.ready, pending != nil else { return }
+            Task { await router.openPending(in: navigation) }
         }
         .onChange(of: workspace.views.map(\.stableID)) { _, _ in
             guard workspace.ready else { return }
@@ -250,12 +257,6 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
             workspace: workspace, failure: String(localized: "Could not open project"),
             opening: String(localized: "Opening project"))
     }
-
-    private var machineLost: Bool {
-        MachineLost.isLost(
-            connected: workspace.session.connected, failedAttempts: workspace.session.failedAttempts,
-            problem: workspace.session.problem)
-    }
 }
 
 /// A sub-agent opened as a view of its own: its conversation, holding its chat while it shows.
@@ -285,6 +286,8 @@ private struct PadSubagentPage: View {
         .task {
             guard model == nil else { return }
             if let chat = workspace.item(subagent.chatID) { try? await workspace.ensureSession(chat) }
+            // The page went while its chat started, and nothing would release the chat after that.
+            guard !Task.isCancelled else { return }
             let session = workspace.session
             model = session.retainChat(
                 ChatModel(client: workspace.client, chatID: subagent.chatID, machineID: session.machine.id))

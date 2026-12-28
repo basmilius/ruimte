@@ -100,7 +100,7 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
         _ = try await response("DELETE", path: "/v1/machines/\(id)", token: accessToken)
     }
 
-    public func requestStatement(accessToken: String, payload: AccessRequestPayload) async throws -> AccessStatement {
+    private func requestStatement(accessToken: String, payload: AccessRequestPayload) async throws -> AccessStatement {
         try await call("POST", path: "/v1/statements", token: accessToken, body: JSONEncoder().encode(payload))
     }
 

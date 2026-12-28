@@ -4,6 +4,7 @@ import {
     TEMPLATE_LANGUAGES,
     TEMPLATE_LIMITS,
     TEMPLATE_PLACES,
+    TemplateKindSchema,
     LaunchConfigEntrySchema,
     LaunchConfigKindSchema,
     LaunchStateSchema,
@@ -27,7 +28,10 @@ import {
     GitResolveAiResultSchema,
     GitResolveResultSchema,
     GitStatusSchema,
-    WorktreeSchema
+    WorktreeMergeStrategySchema,
+    WorktreeSchema,
+    WorktreeSizeSchema,
+    WorktreeTestsSchema
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import {
@@ -36,12 +40,14 @@ import {
     PERSON_AND_AGENT,
     PERSON,
     databaseConnection,
+    databaseFile,
     databaseSchema,
     languagePath,
     languageLine,
     languageColumn,
     languageSpan,
     languageType,
+    languageDiagnostic,
     languageHead,
     DATABASE_QUERY_ROWS,
     DATABASE_QUERY_MAX_ROWS,
@@ -53,6 +59,7 @@ import {
     optionalFields,
     launchName,
     launchStarted,
+    outsideWorktree,
     launchFields,
     launchFieldName,
     launchRunFields,
@@ -63,6 +70,7 @@ import {
     routineSchedule,
     routineRunFields,
     routineNamed,
+    uncopied,
     worktreeBranch,
     worktreeRepo,
     repository,
@@ -81,8 +89,6 @@ export const DEVELOPER_ACTIONS = {
         title: 'Cancel an operation',
         description:
             'Stops an operation of your own that still runs: a git run, or the turns an agent or team start set going. Nothing is rolled back; each line says what is left.',
-        agentDescription:
-            'Stops the turns an agent or team you started is working on. The chats and their tasks stay, a terminal agent is left running, and nothing is rolled back; each line says what is left.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -463,8 +469,6 @@ export const DEVELOPER_ACTIONS = {
         title: 'List worktrees',
         description:
             'Lists the worktrees of the project repository: the branch, the path, the nodes working in it, the branch it was made from and the work it holds.',
-        agentDescription:
-            'Lists the worktrees of every repository: branch, path, nodes, from, changed, new, commits, and the repository when there are several',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -482,7 +486,10 @@ export const DEVELOPER_ACTIONS = {
                     from: z.string().nullable(),
                     changed: z.number().int(),
                     untracked: z.number().int(),
-                    ahead: z.number().int()
+                    ahead: z.number().int(),
+                    // How the launch after a chat there went; absent without a folder or from an older machine.
+                    tests: WorktreeTestsSchema.optional(),
+                    size: WorktreeSizeSchema.optional()
                 })
             )
         })
@@ -490,7 +497,6 @@ export const DEVELOPER_ACTIONS = {
     'worktree.diff': {
         title: 'Read what a worktree changed',
         description: 'Reads what a worktree changed since the branch it was made from, uncommitted and new files included',
-        agentDescription: 'Prints what a worktree changed since the branch it was made from, uncommitted and new files included',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -518,16 +524,16 @@ export const DEVELOPER_ACTIONS = {
         actors: PERSON_AND_VOICE,
         input: z.object({
             branch: z.string().trim().min(1).describe('The branch of the worktree; made when it does not exist'),
-            base: forActors(PERSON, z.string().trim().min(1)).describe('The branch, tag or commit a new branch starts at instead of HEAD')
+            base: forActors(PERSON, z.string().trim().min(1)).describe('The branch, tag or commit a new branch starts at instead of HEAD'),
+            port: forActors(PERSON, z.number().int().min(1).max(65_535)).describe('The port of a new worktree instead of one the machine chooses')
         }),
         // False when the branch already had a worktree and that one was answered.
-        output: z.object({ worktree: WorktreeSchema, created: z.boolean() })
+        output: z.object({ worktree: WorktreeSchema, created: z.boolean(), uncopied: uncopied.optional() })
     },
     'worktree.merge': {
         title: 'Merge a worktree',
         description:
             'Merges a worktree into the branch it was made from after confirmation, committing its uncommitted files first. Conflicts stop it halfway for the user to resolve in the app; the worktree stays.',
-        agentDescription: 'Merges the worktree of an agent you opened into the branch it was made from; the worktree and its branch stay',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -557,8 +563,10 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             branch: z.string(),
             into: z.string().nullable(),
-            strategy: z.enum(['merge', 'squash', 'rebase']),
+            strategy: WorktreeMergeStrategySchema,
             summary: z.string(),
+            // How the tests in each merged worktree went, as they stood before the merge; only from the daemon.
+            tests: z.array(z.object({ repo: z.string(), tests: WorktreeTestsSchema.optional() })).optional(),
             // What only the client's merge answers; the daemon's own merge refuses a conflict instead.
             output: z.string().optional(),
             cwd: z.string().optional(),
@@ -583,7 +591,9 @@ export const DEVELOPER_ACTIONS = {
         // Nothing removes a worktree on its own, and Voice is not a person's hand there.
         actors: PERSON,
         input: z.object({
-            branch: worktreeBranch,
+            // The branch alone does not name one, since every detached worktree is listed under the same name.
+            path: z.string().min(1).describe('The folder of the worktree'),
+            branch: z.string().min(1).describe('The branch it was on when the person was asked; refused when that changed'),
             force: forActors(PERSON, z.boolean()).describe('Removes a worktree that holds work, and a branch with commits the target lacks'),
             stopAgent: forActors(PERSON, z.boolean()).describe('Stops the agents working in the worktree first instead of refusing')
         }),
@@ -595,7 +605,7 @@ export const DEVELOPER_ACTIONS = {
         description: 'Saves every launch of a project at once, against the revision it was read at; the save approves on this machine what it adds or changes.',
         effect: 'shared',
         domain: 'developer',
-        // Saving approves, which is a person's alone; an agent adds and edits through launch.create and launch.edit, which approve nothing.
+        // Saving the whole list approves what it sets, which is a person's alone; an agent adds and edits through launch.create and launch.edit.
         actors: PERSON,
         input: z.object({
             projectId: z.string().min(1),
@@ -607,8 +617,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.list': {
         title: 'List launches',
-        description: 'Lists the launches of the project with what runs of each on this machine and whether a person approved it here.',
-        agentDescription: 'Lists the launches of the project: id, name, kind, state, approved, port, url',
+        description:
+            'Lists the launches of the project with what runs of each on this machine and whether a person approved it here. An agent in a worktree reads what runs and is approved there.',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -626,9 +636,14 @@ export const DEVELOPER_ACTIONS = {
                     port: z.number().int().nullable(),
                     url: z.string().nullable(),
                     // The launches a group starts; empty for any other kind.
-                    members: z.array(z.string())
+                    members: z.array(z.string()),
+                    // The worktree its last run was in; null for a run anywhere else.
+                    worktree: z.string().nullable()
                 })
-            )
+            ),
+            // For an agent in a worktree: where its launches run, and the port they get there in a variable.
+            ownWorktree: z.object({ path: z.string(), port: z.object({ port: z.number().int(), variable: z.string() }).nullable() }).optional(),
+            outsideWorktree
         })
     },
     'launch.read': {
@@ -642,15 +657,15 @@ export const DEVELOPER_ACTIONS = {
             tail: z.number().int().min(1).nullable().describe('Only the last this many lines; without it the whole output')
         }),
         // Null when it has not run since the machine started.
-        output: z.object({ launchId: z.string(), name: z.string(), text: z.string().nullable() })
+        output: z.object({ launchId: z.string(), name: z.string(), text: z.string().nullable(), worktree: z.string().nullable(), outsideWorktree })
     },
     'launch.create': {
         title: 'Add a launch',
         description:
-            'Adds a launch to the project: a service, a task or a group of launches. It never starts until a person approves it on this machine as it stands.',
+            'Adds a launch to the project: a service, a task or a group of launches. It starts only once approved on this machine as it stands. An agent in Full access approves its own save.',
         effect: 'shared',
         domain: 'developer',
-        // An agent's launch is never approved by its save; a person approves it from the launch chip.
+        // Only an agent of this machine in Full access approves what it saves; anyone else's launch waits on a person's card.
         actors: PERSON_AND_AGENT,
         input: z.object({
             name: launchFieldName,
@@ -662,7 +677,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.edit': {
         title: 'Change a launch',
-        description: 'Changes fields of a launch of the project; a change to what it runs waits on a person to approve it again before it starts.',
+        description:
+            'Changes fields of a launch of the project. A change to what it runs waits on a person to approve it again, unless an agent in Full access saved it.',
         effect: 'shared',
         domain: 'developer',
         actors: PERSON_AND_AGENT,
@@ -671,7 +687,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.start': {
         title: 'Start a launch',
-        description: 'Starts a launch a person approved on this machine as it stands now; one that already runs is left running.',
+        description:
+            'Starts a launch approved on this machine as it stands now, for an agent in a worktree in that worktree. One that already runs is left running, and one held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -680,7 +697,8 @@ export const DEVELOPER_ACTIONS = {
     },
     'launch.restart': {
         title: 'Restart a launch',
-        description: 'Stops a launch a person approved on this machine and starts it again, or starts it when it did not run.',
+        description:
+            'Stops a launch approved on this machine and starts it again, or starts it when it did not run. One held for approval raises a card that asks a person.',
         effect: 'external',
         domain: 'developer',
         actors: PERSON_AGENT_AND_EXTENSION,
@@ -766,9 +784,6 @@ export const DEVELOPER_ACTIONS = {
         domain: 'developer',
         actors: AGENT,
         input: z.object({
-            delivery: SecretDeliverySchema.nullish().describe(
-                'launch binds the value to a variable of a launch; file writes it to a private file. Without it, launch when `launch` is given'
-            ),
             launch: launchName.nullish(),
             variable: z
                 .string()
@@ -850,7 +865,8 @@ export const DEVELOPER_ACTIONS = {
                     engine: z.string(),
                     target: z.string(),
                     access: DatabaseAgentAccessSchema,
-                    outsideProject: z.boolean()
+                    outsideProject: z.boolean(),
+                    file: databaseFile
                 })
             )
         })
@@ -868,7 +884,8 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             connection: z.string(),
             schemas: z.array(z.string()),
-            tables: z.array(z.object({ schema: z.string(), name: z.string(), kind: z.string(), rowEstimate: z.number().nullable() }))
+            tables: z.array(z.object({ schema: z.string(), name: z.string(), kind: z.string(), rowEstimate: z.number().nullable() })),
+            file: databaseFile
         })
     },
     'database.describe': {
@@ -908,7 +925,8 @@ export const DEVELOPER_ACTIONS = {
                     onUpdate: z.string().nullable(),
                     onDelete: z.string().nullable()
                 })
-            )
+            ),
+            file: databaseFile
         })
     },
     /* A query that shows its rows publishes a visual the way `visual.show` does, under the same rules. */
@@ -932,6 +950,7 @@ export const DEVELOPER_ACTIONS = {
             rows: z.array(z.array(z.unknown())),
             hasMore: z.boolean(),
             elapsedMs: z.number(),
+            file: databaseFile,
             // What became of `show`: the visual, or why the table was not shown; null without `show`.
             shown: z.union([z.object({ visual: ChatVisualSchema }), z.object({ reason: z.string() })]).nullable()
         })
@@ -951,7 +970,8 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             connection: z.string(),
             results: z.array(z.looseObject({ kind: z.enum(['rows', 'done', 'error']), sql: z.string(), elapsedMs: z.number() })),
-            inTransaction: z.boolean()
+            inTransaction: z.boolean(),
+            file: databaseFile
         })
     },
     'language.diagnostics': {
@@ -964,15 +984,7 @@ export const DEVELOPER_ACTIONS = {
         input: z.object({ path: languagePath }),
         output: z.object({
             ...languageHead,
-            diagnostics: z.array(
-                languageSpan.extend({
-                    severity: z.enum(['error', 'warning', 'information', 'hint']),
-                    server: z.string(),
-                    source: z.string().nullable(),
-                    code: z.string().nullable(),
-                    message: z.string()
-                })
-            )
+            diagnostics: z.array(languageDiagnostic)
         })
     },
     'language.hover': {
@@ -1038,15 +1050,7 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             servers: z.array(z.object({ kind: z.string(), process: z.string() })),
             files: z.number().int(),
-            diagnostics: z.array(
-                languageSpan.extend({
-                    severity: z.enum(['error', 'warning', 'information', 'hint']),
-                    server: z.string(),
-                    source: z.string().nullable(),
-                    code: z.string().nullable(),
-                    message: z.string()
-                })
-            ),
+            diagnostics: z.array(languageDiagnostic),
             truncated: z.boolean(),
             withheld: z.number().int(),
             pulled: z.boolean().optional().describe('False while no whole-project pull ran yet, which only a person starts')
@@ -1103,7 +1107,7 @@ export const DEVELOPER_ACTIONS = {
             templates: z.array(
                 z.object({
                     id: z.string(),
-                    kind: z.enum(['live', 'postfix']),
+                    kind: TemplateKindSchema,
                     key: z.string(),
                     languages: z.array(z.string()),
                     source: z.enum(['built-in', 'personal', 'project']),
@@ -1121,7 +1125,7 @@ export const DEVELOPER_ACTIONS = {
         domain: 'developer',
         actors: AGENT,
         input: z.object({
-            kind: z.enum(['live', 'postfix']).describe('A live template expands on Tab after its key; a postfix template wraps the expression before a dot'),
+            kind: TemplateKindSchema.describe('A live template expands on Tab after its key; a postfix template wraps the expression before a dot'),
             key: z
                 .string()
                 .min(1)
@@ -1140,6 +1144,6 @@ export const DEVELOPER_ACTIONS = {
             places: z.array(z.enum(TEMPLATE_PLACES)).nullish().describe('Where a live template applies; code without it'),
             expression: z.enum(['any', 'statement']).nullish().describe('What a postfix template wraps; any without it')
         }),
-        output: z.object({ id: z.string(), kind: z.enum(['live', 'postfix']), key: z.string() })
+        output: z.object({ id: z.string(), kind: TemplateKindSchema, key: z.string() })
     }
 } as const;

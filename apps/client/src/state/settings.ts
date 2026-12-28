@@ -6,14 +6,18 @@ import {
     EditorAssistAgentSchema,
     type EditorAssistAgent,
     isLiveVoice,
+    isSpeechEagerness,
     isVoiceLanguage,
+    KeepAwakeModeSchema,
     WorktreeMergeStrategySchema,
+    type KeepAwakeMode,
     type LiveVoice,
+    type SpeechEagerness,
     type VoiceLanguage,
     type WorktreeMergeStrategy
 } from '@ruimte/contracts';
 import type { UpdateTrack } from '@ruimte/desktop-bridge';
-import { DEFAULT_STUN_SERVER } from '@ruimte/pulsar';
+import { DEFAULT_STUN_SERVER, FORMER_STUN_SERVER } from '@ruimte/pulsar';
 import { bundledThemesInfo } from 'shiki/themes';
 import { z } from 'zod';
 import { create } from 'zustand';
@@ -35,7 +39,7 @@ import {
 } from '@/state/ai-settings';
 import { type CodeFolding, codeFoldingFrom, DEFAULT_CODE_FOLDING } from '@/state/code-folding';
 import { useExtensionTheme } from '@/state/extension-theme';
-import { LANGUAGE_SYSTEM, languageFrom } from '@/state/languages';
+import { LANGUAGE_SYSTEM, languageFrom, type LanguageChoice } from '@/state/languages';
 import { applyPalette, isHexColor, type PaletteSide, type PaletteSideInput } from '@/state/palette';
 import { palettePresetFrom, presetTokens, type PalettePreset } from '@/state/palette-presets';
 import {
@@ -75,11 +79,26 @@ const DEFAULT_SMART_KEYS: EditorSmartKeys = {
     camelHumps: false
 };
 
+export const PANEL_LAYOUTS = ['standard', 'roomy'] as const;
+
+export const PROJECT_GLOWS = ['off', 'subtle', 'normal'] as const;
+
+type ProjectGlow = (typeof PROJECT_GLOWS)[number];
+
 export const FOLD_OUTLINES: readonly EditorFoldOutline[] = ['off', 'hover', 'always'];
 
 export const TRAILING_WHITESPACE_MODES = ['off', 'modified', 'all'] as const;
 
-export type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
+type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
+
+/* The frame rates a recording of Ruimte offers, and its scales: `screen` the device pixels, `standard` one per CSS pixel. */
+export const CAPTURE_FPS_CHOICES = [24, 30, 60] as const;
+export type CaptureFpsChoice = (typeof CAPTURE_FPS_CHOICES)[number];
+export const CAPTURE_SCALES = ['screen', 'standard'] as const;
+export type CaptureScaleChoice = (typeof CAPTURE_SCALES)[number];
+/* What the picker for a screenshot or a recording opens on. */
+export const CAPTURE_OPENS_ON = ['last', 'video', 'screenshot'] as const;
+type CaptureOpensOn = (typeof CAPTURE_OPENS_ON)[number];
 
 export const MONO_FONTS = [
     { id: 'system', label: 'System', stack: 'ui-monospace, "SF Mono", Menlo, monospace' },
@@ -117,9 +136,9 @@ const WORKTREE_MERGE_STRATEGIES: readonly WorktreeMergeStrategy[] = WorktreeMerg
  * How a reply appears while it is written: a word at a time, a block at a time once each block is
  * closed, or whole once it is done.
  */
-type ChatStreamingMode = 'words' | 'blocks' | 'whole';
+export const CHAT_STREAMING_MODES = ['words', 'blocks', 'whole'] as const;
 
-const CHAT_STREAMING_MODES: readonly ChatStreamingMode[] = ['words', 'blocks', 'whole'];
+type ChatStreamingMode = (typeof CHAT_STREAMING_MODES)[number];
 
 /* A stored mode, or the switch it used to be: on was a word at a time, off was whole. */
 function chatStreamingFrom(stored: unknown): ChatStreamingMode {
@@ -129,13 +148,14 @@ function chatStreamingFrom(stored: unknown): ChatStreamingMode {
     return CHAT_STREAMING_MODES.find((mode) => mode === stored) ?? 'words';
 }
 
-export type KeepAwakeMode = 'off' | 'working' | 'always';
-
-const KEEP_AWAKE_MODES: readonly KeepAwakeMode[] = ['off', 'working', 'always'];
+/* It used to be a switch, so a client that turned the glow off keeps it off. */
+function projectGlowFrom(stored: unknown): ProjectGlow {
+    return stored === false ? 'off' : (PROJECT_GLOWS.find((glow) => glow === stored) ?? DEFAULT_SETTINGS.projectGlow);
+}
 
 /* A stored mode, or the switch before it under `agentsKeepAwake`, whose on was while an agent works. */
 function keepAwakeFrom(stored: unknown, legacy: unknown): KeepAwakeMode {
-    const mode = KEEP_AWAKE_MODES.find((entry) => entry === stored);
+    const mode = KeepAwakeModeSchema.options.find((entry) => entry === stored);
     if (mode) {
         return mode;
     }
@@ -175,18 +195,20 @@ export function codeLineHeight(size: number, ratio: number): number {
 
 export interface Settings {
     sidebarScope: 'current' | 'all-open';
-    panelLayout: 'standard' | 'roomy';
+    panelLayout: (typeof PANEL_LAYOUTS)[number];
     projectNavigation: 'switcher' | 'tabs';
     /* "Needs you" lists what waits in every open project, not only the one on screen. The combined sidebar always does. */
     needsYouAllProjects: boolean;
+    /* A chat view lists its sub-agents under it, at work or settled since the last message. */
+    sidebarSubagents: boolean;
     /* One of the node accents. Blue is the brand's own and the one a fresh client starts on. */
     accent: AccentId;
     /* Each workspace window wears the color of its project as the accent, with the chosen accent for a project on the default color and for the start screen. */
     accentFollowsProject: boolean;
     /* The tint of the grounds, surfaces and text on both sides; the default keeps the theme's own grays. */
     palette: PalettePreset;
-    /* The glow at the top of the sidebar, and of the toolbar while the sidebar is closed, in the color of the project. */
-    projectGlow: boolean;
+    /* The glow behind the project in the title bar, in the color of the project. */
+    projectGlow: ProjectGlow;
     scrollBounce: boolean;
     interfaceFont: InterfaceFontId;
     font: MonoFontId;
@@ -262,6 +284,8 @@ export interface Settings {
     /* Speech to Text's own; Voice speaks these two only on a machine that keeps no preferences of its own (`voice.preferences`). */
     voiceLanguage: VoiceLanguage;
     liveVoice: LiveVoice;
+    /* Stands in for a machine that keeps no speech eagerness of its own. */
+    voiceSpeechEagerness: SpeechEagerness;
     voiceInputDeviceId: string;
     /* Whether Voice pauses before deleting project data. */
     voiceConfirmDestructiveActions: boolean;
@@ -272,8 +296,6 @@ export interface Settings {
     /* Whether a view an agent asks for takes the place of the one you work in. Off, the request waits
        in the banner: moving someone's eyes is the one thing an agent asks rather than does. */
     agentsShowViews: boolean;
-    /* Whether the maps in chats load their tiles through Ruimte's map service. On to start with; off, a map is the outline of the world and the list of its places. */
-    chatMapTiles: boolean;
     /* About the computer this window runs on, so it sits with the client. Off to start with: a laptop
        that never sleeps is not something to arrange behind someone. */
     keepAwake: KeepAwakeMode;
@@ -308,12 +330,19 @@ export interface Settings {
     browserSwipe: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
+    /* What a recording of Ruimte uses. Copying when done holds for a screenshot too. */
+    captureFps: CaptureFpsChoice;
+    captureScale: CaptureScaleChoice;
+    captureCopyAfter: boolean;
+    captureOpensOn: CaptureOpensOn;
+    /* What a person last chose in the picker, which `captureOpensOn` follows on `last`; no row shows it. */
+    captureLastKind: 'video' | 'screenshot';
     /* The STUN servers a direct connection asks for this client's public address, separated by spaces.
        Empty offers the addresses of this machine's own interfaces only, which is enough on one network. */
     directStunServers: string;
     /* Which language the interface is written in. `system` is whatever the operating system asks
        for, and one of `APP_LANGUAGES` overrules it. */
-    language: string;
+    language: LanguageChoice;
     /* Which region writes the numbers, dates and times: `language`, `system` or a tag from
        `FORMAT_REGIONS`. Apart from `language`, since a person can read one language in another
        country's notation. */
@@ -342,8 +371,6 @@ export function iceServersFrom(value: string): RTCIceServer[] {
 }
 
 interface SettingsStore extends Settings {
-    /* Bumped on every change, so a terminal knows to read the tokens again. */
-    version: number;
     update(patch: Partial<Settings>): void;
     /* Reads what another window wrote, which that window already applied to itself. */
     reload(): void;
@@ -354,10 +381,11 @@ const DEFAULT_SETTINGS: Settings = {
     panelLayout: 'standard',
     projectNavigation: 'switcher',
     needsYouAllProjects: true,
+    sidebarSubagents: false,
     accent: 'blue',
     accentFollowsProject: false,
     palette: 'default',
-    projectGlow: true,
+    projectGlow: 'normal',
     scrollBounce: true,
     interfaceFont: 'system',
     font: 'system',
@@ -400,12 +428,12 @@ const DEFAULT_SETTINGS: Settings = {
     chatHideToolCalls: false,
     voiceLanguage: 'nl',
     liveVoice: DEFAULT_VOICE_PREFERENCES.voice,
+    voiceSpeechEagerness: DEFAULT_VOICE_PREFERENCES.speechEagerness,
     voiceInputDeviceId: 'default',
     voiceConfirmDestructiveActions: true,
     updatesAutoDownload: true,
     updatesTrack: null,
     agentsShowViews: false,
-    chatMapTiles: true,
     keepAwake: 'off',
     keepAwakeOnBattery: false,
     keepAwakeDisplay: false,
@@ -421,6 +449,11 @@ const DEFAULT_SETTINGS: Settings = {
     breakReminderMinutes: DEFAULT_BREAK_STRETCH,
     browserSwipe: true,
     canvasMinimap: false,
+    captureFps: 60,
+    captureScale: 'screen',
+    captureCopyAfter: true,
+    captureOpensOn: 'last',
+    captureLastKind: 'video',
     directStunServers: DEFAULT_STUN_SERVER,
     language: LANGUAGE_SYSTEM,
     formatRegion: FORMAT_LANGUAGE,
@@ -451,7 +484,7 @@ function measuresFrom(
     values: Partial<Settings>
 ): Pick<Settings, 'panelLayout' | 'fontSize' | 'interfaceFontSize' | 'codeFontSize' | 'codeLineHeight' | 'terminalLineHeight' | 'filesTabLimit'> {
     return {
-        panelLayout: values.panelLayout === 'roomy' ? 'roomy' : 'standard',
+        panelLayout: PANEL_LAYOUTS.find((layout) => layout === values.panelLayout) ?? DEFAULT_SETTINGS.panelLayout,
         fontSize: clampSize(values.fontSize, FONT_SIZE_RANGE, DEFAULT_SETTINGS.fontSize),
         interfaceFontSize: clampSize(values.interfaceFontSize, INTERFACE_FONT_SIZE_RANGE, DEFAULT_SETTINGS.interfaceFontSize),
         codeFontSize: clampSize(values.codeFontSize, FONT_SIZE_RANGE, DEFAULT_SETTINGS.codeFontSize),
@@ -459,6 +492,11 @@ function measuresFrom(
         terminalLineHeight: clampRatio(values.terminalLineHeight, TERMINAL_LINE_HEIGHT_RANGE, DEFAULT_SETTINGS.terminalLineHeight),
         filesTabLimit: clampSize(values.filesTabLimit, FILES_TAB_LIMIT_RANGE, DEFAULT_SETTINGS.filesTabLimit)
     };
+}
+
+/* Every save writes all settings, so a stored former default is nobody's choice and follows the new one. */
+function stunServersFrom(stored: unknown): string {
+    return typeof stored === 'string' && stored !== FORMER_STUN_SERVER ? stored : DEFAULT_SETTINGS.directStunServers;
 }
 
 function settingsOf(state: Settings): Settings {
@@ -482,6 +520,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         sidebarScope: stored.sidebarScope === 'all-open' ? 'all-open' : 'current',
         projectNavigation: stored.projectNavigation === 'tabs' ? 'tabs' : 'switcher',
         needsYouAllProjects: stored.needsYouAllProjects !== false,
+        sidebarSubagents: stored.sidebarSubagents === true,
         terminalLinkDestination: stored.terminalLinkDestination === 'ruimte' ? 'ruimte' : 'external',
         // A path is typed by hand and read back as one; anything else in the blob is no folder.
         browseStartFolder: typeof stored.browseStartFolder === 'string' ? stored.browseStartFolder : DEFAULT_SETTINGS.browseStartFolder,
@@ -511,24 +550,24 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         // A window changes color only when a person said so, so only a stored `true` turns it on.
         accentFollowsProject: stored.accentFollowsProject === true,
         palette: palettePresetFrom(stored.palette),
-        projectGlow: stored.projectGlow !== false,
+        projectGlow: projectGlowFrom(stored.projectGlow),
         scrollBounce: stored.scrollBounce !== false,
         // Nothing moves a person's eyes unless that person said so, so only a stored `true` turns it on.
         agentsShowViews: stored.agentsShowViews === true,
         // On unless a person turned it off, so a client that stored nothing yet draws maps.
-        chatMapTiles: stored.chatMapTiles !== false,
         keepAwake: keepAwakeFrom(stored.keepAwake, (stored as Partial<Settings> & { agentsKeepAwake?: unknown }).agentsKeepAwake),
         keepAwakeOnBattery: stored.keepAwakeOnBattery === true,
         keepAwakeDisplay: stored.keepAwakeDisplay === true,
         chatStreaming: chatStreamingFrom(stored.chatStreaming),
         chatSteerByDefault: stored.chatSteerByDefault === true,
         chatHideToolCalls: stored.chatHideToolCalls === true,
-        voiceLanguage: isVoiceLanguage(stored.voiceLanguage) ? stored.voiceLanguage : 'nl',
+        voiceLanguage: isVoiceLanguage(stored.voiceLanguage) ? stored.voiceLanguage : DEFAULT_SETTINGS.voiceLanguage,
         liveVoice: isLiveVoice(stored.liveVoice)
             ? stored.liveVoice
             : (stored as Partial<Settings> & { voiceGender?: unknown }).voiceGender === 'male'
               ? 'cedar'
               : DEFAULT_SETTINGS.liveVoice,
+        voiceSpeechEagerness: isSpeechEagerness(stored.voiceSpeechEagerness) ? stored.voiceSpeechEagerness : DEFAULT_SETTINGS.voiceSpeechEagerness,
         voiceInputDeviceId:
             typeof stored.voiceInputDeviceId === 'string' && stored.voiceInputDeviceId.trim() !== ''
                 ? stored.voiceInputDeviceId
@@ -545,9 +584,14 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         breakReminderMinutes: breakStretchFrom(stored.breakReminderMinutes),
         browserSwipe: stored.browserSwipe !== false,
         canvasMinimap: stored.canvasMinimap === true,
+        captureFps: CAPTURE_FPS_CHOICES.find((fps) => fps === stored.captureFps) ?? DEFAULT_SETTINGS.captureFps,
+        captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,
+        captureCopyAfter: stored.captureCopyAfter !== false,
+        captureOpensOn: CAPTURE_OPENS_ON.find((kind) => kind === stored.captureOpensOn) ?? DEFAULT_SETTINGS.captureOpensOn,
+        captureLastKind: stored.captureLastKind === 'screenshot' ? 'screenshot' : 'video',
         worktreeMergeStrategy:
             WORKTREE_MERGE_STRATEGIES.find((strategy) => strategy === stored.worktreeMergeStrategy) ?? DEFAULT_SETTINGS.worktreeMergeStrategy,
-        directStunServers: typeof stored.directStunServers === 'string' ? stored.directStunServers : DEFAULT_SETTINGS.directStunServers,
+        directStunServers: stunServersFrom(stored.directStunServers),
         language: languageFrom(stored.language),
         formatRegion: formatRegionFrom(stored.formatRegion),
         onboardingSeen: stored.onboardingSeen === true,
@@ -569,20 +613,16 @@ const storedSettings = storedJson<Partial<Settings>, Settings>(
 );
 
 function read(): Settings {
-    try {
-        const stored = storedSettings.read() ?? {};
-        const settings = settingsFrom(stored);
+    const stored = storedSettings.read() ?? {};
+    const settings = settingsFrom(stored);
 
-        // Written back once, so from then on the blob holds its own answer and no later rule decides it again. Keys this
-        // store no longer knows stay, since a key that moved elsewhere may still be read from here once.
-        if (needsCodeHelpMigration(stored)) {
-            storedSettings.write({ ...stored, ...settingsOf(settings) });
-        }
-
-        return settings;
-    } catch {
-        return DEFAULT_SETTINGS;
+    // Written back once, so from then on the blob holds its own answer and no later rule decides it again. Keys this
+    // store no longer knows stay, since a key that moved elsewhere may still be read from here once.
+    if (needsCodeHelpMigration(stored)) {
+        storedSettings.write({ ...stored, ...settingsOf(settings) });
     }
+
+    return settings;
 }
 
 /* The color of the project this window shows, kept in memory: windows share the settings but each shows its own project. */
@@ -665,8 +705,6 @@ export function setProjectAccent(color: string | null): void {
     }
 }
 
-/* The few tokens a person may change are set over the theme's own values: the type on the root, the
-   colors in the palette's stylesheet, which knows the two sides apart. */
 /* Counts the stacks that went on the root once their face arrived, for an editor that measures its face itself. */
 export const useLoadedFaces = create<{ count: number }>(() => ({ count: 0 }));
 
@@ -703,6 +741,8 @@ function setFontStack(property: string, stack: string | null): void {
         });
 }
 
+/* The few tokens a person may change are set over the theme's own values: the type on the root, the
+   colors in the palette's stylesheet, which knows the two sides apart. */
 function apply(settings: Settings): void {
     // The tokens are written on the document, and a test that reads this module for its defaults has none.
     if (typeof document === 'undefined') {
@@ -734,7 +774,6 @@ export const useSettings = create<SettingsStore>((set, get) => {
     apply(initial);
     return {
         ...initial,
-        version: 0,
         update(patch) {
             const next: Settings = { ...settingsOf(get()), ...patch };
             Object.assign(next, measuresFrom(next));
@@ -742,12 +781,12 @@ export const useSettings = create<SettingsStore>((set, get) => {
             // built-in does on its first run. Storage that refuses still leaves the setting on for this session.
             storedSettings.write({ ...storedSettings.read(), ...next });
             apply(next);
-            set({ ...next, version: get().version + 1 });
+            set(next);
         },
         reload() {
             const next = read();
             apply(next);
-            set({ ...next, version: get().version + 1 });
+            set(next);
         }
     };
 });

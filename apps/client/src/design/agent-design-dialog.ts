@@ -12,5 +12,5 @@ export interface AgentDesign {
     taskId: string;
 }
 
-/* A look at the agent's work rather than a place, like a sub-agent's conversation: one window's, never saved. */
+/* A look at the agent's work rather than a place, like a sub-agent's conversation: one window's, and never saved unless the person keeps it as a Design view. */
 export const agentDesignDialog = createDialogState<AgentDesign>();

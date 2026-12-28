@@ -57,6 +57,39 @@ describe('the diagram store', () => {
         expect(store.getState().camera).toBe(camera);
     });
 
+    test('the first content of an empty diagram is fitted, and what lands after it moves nothing', () => {
+        const empty = { ...document, nodes: [], edges: [] };
+        const store = createDiagramStore();
+        store.getState().load('view-1', empty, null);
+        store.getState().setViewport({ w: 800, h: 600 });
+        // Nothing to come back to, or the camera of an empty diagram would win from the fit at the next open.
+        expect(store.getState().viewCamera()).toBeNull();
+
+        store.getState().applyDocument({ ...empty, rev: 4 });
+        store.getState().applyDocument({ ...document, rev: 5 });
+        const fitted = store.getState().camera;
+        const opened = createDiagramStore();
+        opened.getState().setViewport({ w: 800, h: 600 });
+        opened.getState().load('view-1', document, null);
+        expect(fitted).toEqual(opened.getState().camera);
+        expect(store.getState().viewCamera()).not.toBeNull();
+
+        store.getState().applyDocument({ ...document, rev: 6, nodes: [...document.nodes, { id: 'c', label: 'C' }] });
+        expect(store.getState().camera).toBe(fitted);
+        store.getState().applyDocument({ ...empty, rev: 7 });
+        store.getState().applyDocument({ ...document, rev: 8 });
+        expect(store.getState().camera).toBe(fitted);
+    });
+
+    test('a person who moved the camera of an empty diagram keeps it there', () => {
+        const store = createDiagramStore();
+        store.getState().load('view-1', { ...document, nodes: [], edges: [] }, null);
+        store.getState().setViewport({ w: 800, h: 600 });
+        store.getState().panBy(30, 40);
+        store.getState().applyDocument({ ...document, rev: 4 });
+        expect(store.getState().camera).toEqual({ x: 30, y: 40, zoom: 1 });
+    });
+
     test('replacing the content counts an edit and lays it out again', () => {
         const store = createDiagramStore();
         store.getState().load('view-1', document, null);
@@ -78,7 +111,7 @@ function doc(rev: number, ...nodes: DiagramNode[]): DiagramDocument {
 }
 
 function loaded() {
-    const store = createDiagramStore();
+    const store = createDiagramStore((callback) => callback());
     store.getState().load('view-1', doc(3, { id: 'a', label: 'Client' }, { id: 'b', label: 'Daemon' }), null);
     return store;
 }

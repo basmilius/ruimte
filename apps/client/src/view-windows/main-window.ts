@@ -3,15 +3,18 @@ import { dropAuxLocals } from '@/clients/project/client-local';
 import { runMenuCommand } from '@/commands/run';
 import { desktop } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
+import { offerViewUndo } from '@/project/view-trash';
 import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { browserStorage } from '@/state/stored-json';
 import { provideViewHomes } from '@/state/view-homes';
 import { fireAndForget } from '@/transport-api/transport';
-import { postToWindow, projectKey, readWindowMessage, tellWindow } from './messages';
+import { windowWorkspace } from '@/workspace/window';
+import { dropHandedDeletion, followHandedDeletions, readHandedDeletions } from './handed-deletions';
+import { readWindowMessage, tellWindow } from './messages';
 import { awayViewsOf, followAuxViews, pruneAuxViews } from './registry';
-import { answerWindow, isGranted, isOfProject, resetWindows, ungrant } from './windows';
+import { answerWindow, isGranted, isOfProject, moveToNewWindow, resetWindows, takeFromWindow, ungrant } from './windows';
 
 /* How long a closing project waits for its auxiliary windows to let go of it. */
 const LEAVE_WAIT_MS = 3000;
@@ -32,7 +35,7 @@ interface MainWindowState {
 
 const state: MainWindowState = { project: null, alive: [], away: new Map() };
 
-export function awayWindowOf(viewId: string): string | null {
+function awayWindowOf(viewId: string): string | null {
     return isGranted(viewId) ? null : (state.away.get(viewId) ?? null);
 }
 
@@ -65,6 +68,7 @@ function prune(project: string, alive: readonly string[]): void {
     const { endpointId, id } = splitKey(project);
     dropAuxLocals(browserStorage(), endpointId, id, alive);
     pruneAuxViews(project, alive);
+    windowWorkspace()?.connection.projects.finishAuxDeletions(alive);
 }
 
 async function refresh(opened: boolean): Promise<void> {
@@ -87,13 +91,71 @@ async function refresh(opened: boolean): Promise<void> {
 
     if (opened) {
         prune(project, alive);
+
+        for (const aux of alive) {
+            tellWindow(auxWindowKey(project, aux), { type: 'ready' });
+        }
     }
 
     recompute();
+
+    if (opened) {
+        takeDeletions(true);
+    }
+}
+
+/* The auxiliary window each deletion below came from, by the view, until its Undo stands no more. */
+const reopenIn = new Map<string, string>();
+
+/*
+ * An auxiliary window went with its last view, which a person deleted there. The trash and the Undo are this
+ * window's, and the view stands in no grid here. A view made a moment ago may not be in this document yet, so
+ * its deletion waits for it, but not past `opened`: a project that just opened has every view there is.
+ */
+function takeDeletions(opened: boolean): void {
+    const { project } = state;
+
+    if (project === null) {
+        return;
+    }
+
+    for (const { viewId, aux } of readHandedDeletions(project)) {
+        const view = useDocument.getState().views.find((candidate) => candidate.id === viewId);
+
+        if (view === undefined) {
+            if (opened) {
+                dropHandedDeletion(project, viewId);
+            }
+
+            continue;
+        }
+
+        reopenIn.set(viewId, aux);
+        useDocument.getState().trashView(viewId);
+        dropHandedDeletion(project, viewId);
+        offerViewUndo(useDocument, viewId, view.name ?? viewId);
+    }
+}
+
+/* A view an Undo brought back is in the list again, and goes to a window of its own as it had one. */
+function reopenRestored(): void {
+    const { trashed, views } = useDocument.getState();
+
+    for (const [viewId, aux] of reopenIn) {
+        if (trashed.some((entry) => entry.view.id === viewId)) {
+            continue;
+        }
+
+        reopenIn.delete(viewId);
+
+        if (views.some((view) => view.id === viewId)) {
+            void fireAndForget('moveToNewWindow', moveToNewWindow([viewId], undefined, aux));
+        }
+    }
 }
 
 function follow(): void {
-    const project = projectKey();
+    const project = currentProjectKey();
 
     if (project === state.project) {
         return;
@@ -111,6 +173,8 @@ function follow(): void {
  * views can be shown here again. A project that is not on screen loses the record the next time it opens.
  */
 function forget(key: string): void {
+    held = held.filter(({ from }) => from !== key);
+
     const aux = splitAuxWindowKey(key);
 
     if (aux === null || aux.project !== state.project) {
@@ -123,7 +187,10 @@ function forget(key: string): void {
 }
 
 /* Messages for a project this window keeps as a tab in the back, until the window shows that project. */
-const held: { from: string; text: string }[] = [];
+let held: { from: string; text: string }[] = [];
+
+/* The commands that ran here. An auxiliary window asks again when this one says it is `ready`, also while the first ask is still on its way or held. */
+const ran = new Set<string>();
 
 function take(from: string, text: string): void {
     if (!isOfProject(from)) {
@@ -136,20 +203,37 @@ function take(from: string, text: string): void {
 
     const message = readWindowMessage(text);
 
+    if (message?.type === 'give') {
+        takeFromWindow(from, message.items, null);
+
+        return;
+    }
+
     if (message === null || answerWindow(from, message)) {
         return;
     }
 
     if (message.type === 'run') {
-        runMenuCommand(message.command);
+        tellWindow(from, { type: 'ran', id: message.id });
+
+        if (!ran.has(message.id)) {
+            ran.add(message.id);
+            runMenuCommand(message.command);
+        }
     }
 }
 
 function takeHeld(): void {
-    for (const { from, text } of held.splice(0)) {
-        if (isOfProject(from)) {
-            take(from, text);
-        }
+    const due = held.filter(({ from }) => isOfProject(from));
+
+    if (due.length === 0) {
+        return;
+    }
+
+    held = held.filter((message) => !due.includes(message));
+
+    for (const { from, text } of due) {
+        take(from, text);
     }
 }
 
@@ -180,7 +264,18 @@ export function startMainWindow(): () => void {
             follow();
             takeHeld();
         }),
+        useDocument.subscribe((document, before) => {
+            if (document.trashed !== before.trashed) {
+                reopenRestored();
+            }
+
+            // Never halfway a merge, which still reads the list it just wrote.
+            if (!document.loading && !document.merging && (document.views !== before.views || before.merging)) {
+                takeDeletions(false);
+            }
+        }),
         followAuxViews(recompute),
+        followHandedDeletions(() => takeDeletions(false)),
         shell?.onAuxWindows?.(() => void fireAndForget('refresh', refresh(false))),
         shell?.onAuxWindowClosed?.(forget),
         shell?.onWindowMessage?.(take)
@@ -195,6 +290,8 @@ export function startMainWindow(): () => void {
         state.project = null;
         state.alive = [];
         state.away = new Map();
+        ran.clear();
+        reopenIn.clear();
         resetWindows();
     };
 }
@@ -239,7 +336,7 @@ export async function closeAuxWindowsOf(project: string): Promise<void> {
         });
 
         for (const aux of alive) {
-            void fireAndForget('postToWindow', postToWindow(auxWindowKey(project, aux), { type: 'leave' }));
+            tellWindow(auxWindowKey(project, aux), { type: 'leave' });
         }
     });
 

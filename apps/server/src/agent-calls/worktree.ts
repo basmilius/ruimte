@@ -1,12 +1,14 @@
 import { mkdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
-import { isCanvasView, slugOf, type GitRepo } from '@ruimte/contracts';
-import { realOrNull } from '../disk/real-path.ts';
+import { slugOf, type GitRepo, type UncopiedFile } from '@ruimte/contracts';
+import { realOfNearest, realOrNull } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { WorktreeWant } from '../git/worktree-host.ts';
+import { worktreePlaceOf, type WorktreePlace } from '../git/worktree-place.ts';
 import { makesSet } from '../git/worktree-sets.ts';
-import { field, type AgentCall } from './host.ts';
+import { field, type AgentCall, type AgentHost } from './host.ts';
+import { storedCwd } from './project-paths.ts';
 
 export function branchSlug(title: string): string {
     return slugOf(title, 'agent');
@@ -85,17 +87,48 @@ export function refuseSetFields(source: WorktreeSource, fields: { machine: boole
     }
 }
 
+/* The folder a caller works in: the one stored for it, else the project folder. */
+async function callerFolder(host: AgentHost, caller: string, place: { folder: string; projectId: string }): Promise<string> {
+    const content = await host.projects.read(place.projectId).catch(() => null);
+    const stored = storedCwd(content, caller, host.hiddenAgents);
+
+    return stored === undefined ? place.folder : resolve(place.folder, stored);
+}
+
+/* The worktree, or the folder of the worktree set, a caller works in; null for one that works in a main checkout or outside git. */
+export async function callerWorktree(host: AgentHost, caller: string, place: { folder: string; projectId: string }): Promise<string | null> {
+    const cwd = await callerFolder(host, caller, place);
+
+    if (cwd === place.folder) {
+        return null;
+    }
+
+    const set = await host.checkouts.setOf(cwd);
+
+    if (set !== null) {
+        return set.path;
+    }
+
+    const checkout = await host.checkouts.checkoutOf(cwd);
+
+    return checkout === null || (await realOfNearest(checkout.root)) === (await realOfNearest(checkout.main)) ? null : checkout.root;
+}
+
+/* The caller's worktree beside the project it was made of, which finds a file or a folder of the project in it; null where `callerWorktree` is. */
+export async function callerPlace(host: AgentHost, caller: string, place: { folder: string; projectId: string }): Promise<WorktreePlace | null> {
+    const cwd = await callerFolder(host, caller, place);
+
+    return cwd === place.folder ? null : worktreePlaceOf(host.checkouts, place.folder, cwd);
+}
+
 /*
  * The checkouts the caller works in, by the main checkout of their repository: a child's new branch starts from the one
  * of its repository (Bas, December 15, 2026). The members of the caller's worktree set, else the checkout its folder is
  * in. A repository the caller does not work in starts at HEAD of its own checkout.
  */
-export async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
+async function callerCheckouts(call: AgentCall, place: { folder: string; projectId: string }): Promise<Record<string, string>> {
     const { host } = call;
-    const content = await host.projects.read(place.projectId).catch(() => null);
-    const node = content?.views.flatMap((view) => (isCanvasView(view) ? view.nodes : [])).find((candidate) => candidate.id === call.caller);
-    const stored = node?.cwd ?? host.hiddenAgents?.get(call.caller)?.node.cwd;
-    const cwd = stored === undefined ? place.folder : resolve(place.folder, stored);
+    const cwd = await callerFolder(host, call.caller, place);
     const set = await host.checkouts.setOf(cwd);
 
     if (set !== null) {
@@ -130,6 +163,8 @@ export interface StartWorktree {
     path: string;
     branch: string;
     cwd: string;
+    /* The ignored files of the project that did not arrive in it. */
+    uncopied: UncopiedFile[];
     claim(nodeId: string): Promise<void>;
 }
 
@@ -179,7 +214,11 @@ async function makeOne(
 ): Promise<StartWorktree> {
     const { checkouts } = call.host;
     const from = want.base === undefined ? await callerCheckoutOf(call, parent, source.repo) : undefined;
-    const { worktree, created } = await checkouts.add(source.repo, from === undefined ? want : { ...want, from }, projectId);
+    const {
+        worktree,
+        created,
+        uncopied = []
+    } = await checkouts.add(source.repo, { ...want, ...(from === undefined ? {} : { from }), untrusted: call.host.untrusted.node(call.caller) }, projectId);
 
     if (created) {
         undos.push(() => checkouts.remove(source.repo, worktree.path));
@@ -192,7 +231,7 @@ async function makeOne(
         await mkdir(cwd, { recursive: true });
     }
 
-    return { path: worktree.path, branch: worktree.branch, cwd, claim: (nodeId) => checkouts.claim(source.repo, worktree.path, nodeId) };
+    return { path: worktree.path, branch: worktree.branch, cwd, uncopied, claim: (nodeId) => checkouts.claim(source.repo, worktree.path, nodeId) };
 }
 
 async function makeSet(
@@ -205,8 +244,8 @@ async function makeSet(
 ): Promise<StartWorktree> {
     const { checkouts } = call.host;
     const named = 'branch' in want ? { branch: want.branch } : { fresh: want.fresh };
-    const set = await checkouts.addSet(folder, { ...named, from: parent }, projectId);
+    const set = await checkouts.addSet(folder, { ...named, from: parent, untrusted: call.host.untrusted.node(call.caller) }, projectId);
     undos.push(() => checkouts.removeSet(folder, set.path));
 
-    return { path: set.path, branch: set.branch, cwd: set.path, claim: (nodeId) => checkouts.claimSet(folder, set.path, nodeId) };
+    return { path: set.path, branch: set.branch, cwd: set.path, uncopied: set.uncopied ?? [], claim: (nodeId) => checkouts.claimSet(folder, set.path, nodeId) };
 }

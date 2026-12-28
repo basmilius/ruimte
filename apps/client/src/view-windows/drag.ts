@@ -2,13 +2,14 @@ import { z } from 'zod';
 import type { WindowPoint } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
 import { useDocument } from '@/state/document';
+import { currentProjectKey } from '@/state/project';
 import { isElsewhere } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import type { TabDragKind } from '@/surface/tab-drags';
 import { dragging } from '@/surface/view-drag';
 import { fireAndForget } from '@/transport-api/transport';
 import { cellIdsOf, idOf, itemsOf } from './items';
-import { canMoveViews, ItemSchema, ownWindowKey, projectKey, type WindowItem } from './messages';
+import { canMoveViews, ItemSchema, ownWindowKey, type WindowItem } from './messages';
 import { endFollowing, isFollowing, isWholeWindow, moveToNewWindow, startFollowing, takeFromWindow } from './windows';
 
 const WINDOW_DRAG_PREFIX = 'application/x-ruimte-window-views-';
@@ -39,7 +40,7 @@ function isOurs(viewId: string): boolean {
 export function carryToWindows(transfer: DataTransfer, viewId: string, whole: boolean): void {
     outgoing = null;
 
-    const project = projectKey();
+    const project = currentProjectKey();
     const from = ownWindowKey();
 
     if (project === null || from === null || !canMoveViews()) {
@@ -59,7 +60,7 @@ export function carryToWindows(transfer: DataTransfer, viewId: string, whole: bo
 }
 
 function carriesWindowDrag(transfer: Pick<DataTransfer, 'types'>): boolean {
-    const project = projectKey();
+    const project = currentProjectKey();
 
     // While `dragging()` names a view the drag started here, and this window's own grid handles it.
     return project !== null && dragging() === null && transfer.types.includes(windowDragType(project));
@@ -68,8 +69,8 @@ function carriesWindowDrag(transfer: Pick<DataTransfer, 'types'>): boolean {
 export const WINDOW_VIEW_TAB_DRAG: TabDragKind = {
     id: 'window-views',
     carries: carriesWindowDrag,
-    drop(transfer, at, zone, indexFor) {
-        const project = projectKey();
+    drop(transfer, at, zone, index) {
+        const project = currentProjectKey();
 
         if (project === null) {
             return false;
@@ -83,13 +84,11 @@ export const WINDOW_VIEW_TAB_DRAG: TabDragKind = {
             return false;
         }
 
-        const [first] = payload.items;
-
-        if (first === undefined) {
+        if (payload.items.length === 0) {
             return false;
         }
 
-        takeFromWindow(payload.from, payload.items, { at, zone, index: zone === 'center' ? indexFor(idOf(first)) : null });
+        takeFromWindow(payload.from, payload.items, { at, zone, index: zone === 'center' ? index : null });
 
         return true;
     }
@@ -145,12 +144,20 @@ export function watchDragOut(host: Window = window): () => void {
         }
     };
 
+    // A tab dropped in another cell leaves the page before its `dragend`, which then never reaches the window.
+    const onDrop = (): void => {
+        outgoing = null;
+        void fireAndForget('endFollowing', endFollowing(false));
+    };
+
     // In the capture phase, since a source may stop the event before it reaches the window.
     host.addEventListener('dragleave', onLeave, true);
     host.addEventListener('dragend', onEnd, true);
+    host.addEventListener('drop', onDrop, true);
 
     return () => {
         host.removeEventListener('dragleave', onLeave, true);
         host.removeEventListener('dragend', onEnd, true);
+        host.removeEventListener('drop', onDrop, true);
     };
 }

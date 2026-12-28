@@ -88,7 +88,7 @@ export async function listProjects(endpointId: string): Promise<ProjectRow[]> {
 /* Re-asks every machine whose socket is up and folds the answers in. A machine that is not there keeps its remembered list. */
 async function refreshAllLists(): Promise<void> {
     const open = openEndpointIds();
-    await Promise.all(open.map((endpointId) => listProjects(endpointId).catch(() => [])));
+    await Promise.all(open.map((endpointId) => orNull('listProjects', listProjects(endpointId))));
 }
 
 export function primeCachedLists(storage?: KeyValueStorage | null): void {
@@ -104,8 +104,8 @@ export function primeCachedLists(storage?: KeyValueStorage | null): void {
     }
 }
 
-function openEndpointIds(): string[] {
-    return pool.ids().filter((endpointId) => pool.statusOf(endpointId).status === 'open');
+function openEndpointIds(source: Pick<OpenListSource, 'ids' | 'statusOf'> = pool): string[] {
+    return source.ids().filter((endpointId) => source.statusOf(endpointId).status === 'open');
 }
 
 export interface ProjectMenuRow {
@@ -186,11 +186,7 @@ export interface OpenListSource {
  * link keeps the list it last answered, and gets asked the moment its link opens for any other reason.
  */
 export function watchOpenLists(source: OpenListSource, refresh: () => void): () => void {
-    const openOf = (): string =>
-        source
-            .ids()
-            .filter((endpointId) => source.statusOf(endpointId).status === 'open')
-            .join(',');
+    const openOf = (): string => openEndpointIds(source).join(',');
     let open = openOf();
     refresh();
     return source.subscribe(() => {

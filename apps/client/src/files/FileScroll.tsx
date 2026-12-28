@@ -1,4 +1,4 @@
-import { ScrollArea, TextMenu } from '@adecore/ui';
+import { ScrollArea, TextMenu, type ScrollAreaProps } from '@adecore/ui';
 import clsx from 'clsx';
 import type { ComponentProps } from 'react';
 
@@ -8,7 +8,7 @@ import type { ComponentProps } from 'react';
  * selectable thing on the page, and what puts Copy behind a right-click in it. `className` and the
  * other props land on the element that scrolls.
  */
-export function FileScroll({ className, children, ...rest }: Omit<ComponentProps<'div'>, 'ref'>) {
+export function FileScroll({ className, children, ...rest }: Omit<ComponentProps<'div'>, 'ref'> & Pick<ScrollAreaProps, 'viewportRef'>) {
     return (
         <ScrollArea {...rest} axis="both" render={<TextMenu />} tabIndex={-1} className="grow" viewportClassName={clsx('outline-none select-text', className)}>
             {children}

@@ -1,10 +1,9 @@
 import { ActionRefusal, type ActionActor, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
 import { isCanvasView, isOpenableView, type ProjectNode } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { browserLabel, kindOf, kindOfNode, requireBrowserPerson, unknownView } from '@/actions/action-reach';
+import { browserLabel, requireBrowserPerson, unknownView } from '@/actions/action-reach';
 import { projectPathOf } from '@/actions/files-actions';
 import { canDropAsTab, canSplit, cellAt, cellViewIds, focusedViewId, freeViewFor, isSameCell, locateView } from '@/layout/split';
-import { positionAfterLifting } from '@/layout/tab-drop';
 import { sightOf, visibleNodes } from '@/state/attention';
 import { focusedCanvas } from '@/state/canvas';
 import { closeCellGuarded } from '@/state/cell-close';
@@ -52,13 +51,13 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                         ? {
                               id: active.id,
                               name: browserLabel(actor, active.kind, active.name ?? active.id),
-                              kind: kindOf(active)
+                              kind: active.kind
                           }
                         : null,
                     views: state.views.filter(isOpenableView).map((view) => ({
                         id: view.id,
                         name: browserLabel(actor, view.kind, view.name ?? view.id),
-                        kind: kindOf(view)
+                        kind: view.kind
                     })),
                     cells: cellsOf(state, actor),
                     canvas:
@@ -70,7 +69,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                                       .map((node) => ({
                                           id: node.id,
                                           title: browserLabel(actor, node.kind, node.title),
-                                          kind: kindOfNode(node),
+                                          kind: node.kind,
                                           visible: inSight.has(node.id)
                                       })),
                                   selected: current.selection
@@ -79,7 +78,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                                       .map((node) => ({
                                           id: node.id,
                                           title: browserLabel(actor, node.kind, node.title),
-                                          kind: kindOfNode(node)
+                                          kind: node.kind
                                       }))
                               }
                             : null
@@ -174,7 +173,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             for (const path of absolute) {
                 const files = useFiles.getState();
                 const cell = cellAt(document.getState().layout!, fileAt)!;
-                const index = gap === null || cell.tabs === undefined ? null : positionAfterLifting(cell.tabs, gap, path);
+                const index = cell.tabs === undefined ? null : gap;
                 const id = asTab
                     ? files.dropTab(openTab(files, path), useSettings.getState().filesTabLimit, fileAt, 'center', index)
                         ? path
@@ -190,8 +189,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             const target = viewId ?? created[0] ?? standing.viewId;
             if (viewId !== null) {
                 if (asTab) {
-                    const index = tabGap == null || standing.tabs === undefined ? null : positionAfterLifting(standing.tabs, tabGap, viewId);
-                    document.getState().dropViewAsTab(target, at, index);
+                    document.getState().dropViewAsTab(target, at, standing.tabs === undefined ? null : (tabGap ?? null));
                 } else {
                     document.getState().dropViewAt(target, at, zone);
                 }

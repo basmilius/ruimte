@@ -1,6 +1,7 @@
 import { useProvidersStore } from '@adecore/agents-react/state';
 import i18next from 'i18next';
 import { useEffect } from 'react';
+import { subscribeRecording } from '@/capture/controls';
 import { runMenuCommand } from '@/commands/run';
 import { desktop } from '@/desktop/bridge';
 import { subscribeFocusedLanguages } from '@/language/focused-language';
@@ -72,6 +73,8 @@ export function useNativeMenu(): void {
             subscribeFocusedEditors(schedule),
             subscribeFocusedLanguages(schedule),
             subscribeCanvases(schedule),
+            // Stop recording is on only while one runs.
+            subscribeRecording(schedule),
             bridge.onMenuCommand?.(runMenuCommand) ?? (() => undefined)
         ];
         i18next.on('languageChanged', schedule);

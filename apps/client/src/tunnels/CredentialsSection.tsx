@@ -1,10 +1,11 @@
-import { Button, cameThroughPortal, ContextMenu, Icon, IconButton, Menu, Pill, RelativeTime, Switch, Table, useNow } from '@adecore/ui';
+import { Button, ContextMenu, Icon, IconButton, Menu, Pill, RelativeTime, Switch, Table, useNow } from '@adecore/ui';
 import { ConfirmDialog, SettingsRow } from '@adecore/ui/settings';
 import type { Credential as MachineCredential, FromMachine, TunnelState } from '@ruimte/contracts';
 import { MoreHorizontal, Trash } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SettingsSection } from '@/machines/SettingsSection';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { transportFor } from '@/transport';
 import { NewCredentialDialog } from '@/tunnels/NewCredentialDialog';
 import type { TunnelChange } from '@/tunnels/use-tunnels';
@@ -104,22 +105,20 @@ export function CredentialsSection({
                         <Table.Column>{t('tunnels.clients.lastUsed')}</Table.Column>
                         <Table.Column />
                     </Table.Head>
-                    {credentials === null || credentials.length === 0 ? (
-                        <Table.Empty>{t('tunnels.clients.empty')}</Table.Empty>
-                    ) : (
-                        credentials.map((credential) => (
-                            <CredentialRow
-                                key={credential.id}
-                                credential={credential}
-                                onRevoke={() => {
-                                    setTarget(credential);
-                                    setRevoking(true);
-                                }}
-                            />
-                        ))
-                    )}
+                    {credentials === null && <Table.Loading rows={2} />}
+                    {credentials?.length === 0 && <Table.Empty>{t('tunnels.clients.empty')}</Table.Empty>}
+                    {credentials?.map((credential) => (
+                        <CredentialRow
+                            key={credential.id}
+                            credential={credential}
+                            onRevoke={() => {
+                                setTarget(credential);
+                                setRevoking(true);
+                            }}
+                        />
+                    ))}
                 </Table.Root>
-                <NewCredentialDialog open={creating} endpointId={endpointId} port={state.mcp.port} onOpenChange={setCreating} onCreated={reload} />
+                <NewCredentialDialog open={creating} endpointId={endpointId} address={address} onOpenChange={setCreating} onCreated={reload} />
                 <ConfirmDialog
                     open={revoking}
                     onOpenChange={setRevoking}
@@ -162,15 +161,7 @@ function CredentialRow({ credential, onRevoke }: { credential: Credential; onRev
 
     return (
         <ContextMenu.Root>
-            <ContextMenu.Trigger
-                render={<Table.Row />}
-                onContextMenu={(event) => {
-                    // The "…" menu is a child here as well, and a right-click in it is not one on the row.
-                    if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
-                    }
-                }}
-            >
+            <ContextMenu.Trigger render={<Table.Row />} onContextMenu={ignorePortalContextMenu}>
                 <Table.Cell>
                     <div className="min-w-0">
                         <div className="truncate">{credential.label}</div>

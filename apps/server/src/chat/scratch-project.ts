@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { isEmptyChatView, type ProjectChatView, type ProjectNewChatPayload, type ProjectNewChatResult, type ProjectView } from '@ruimte/contracts';
-import { git } from '../git/run.ts';
+import { repositoryRoot } from '../git/run.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { newChatId } from '../projects/scratch-folder.ts';
 
@@ -19,7 +19,7 @@ type ChatWritten = (chatId: string) => Promise<boolean>;
 type CheckoutProbe = (folder: string) => Promise<boolean>;
 
 async function insideGitCheckout(folder: string): Promise<boolean> {
-    return (await git(['rev-parse', '--show-toplevel'], folder)) !== null;
+    return (await repositoryRoot(folder)) !== null;
 }
 
 export interface ScratchChatOptions {

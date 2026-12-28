@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { DESKTOP_APP_ORIGIN, MAPS_ERROR_STATUS, allowedOrigin, corsHeaders, failureOf, json, type MapsErrorCode } from './index.ts';
+import { DESKTOP_APP_ORIGIN, allowedOrigin, corsHeaders, failureOf, json } from './index.ts';
 
 function requestFrom(origin: string | null): Request {
     return new Request('https://worker.test/', origin === null ? {} : { headers: { origin } });
@@ -29,8 +29,8 @@ describe('json', () => {
 
 describe('failureOf', () => {
     test('writes the code and the message in an error body, with the status of the code in its vocabulary', async () => {
-        const maps = failureOf<MapsErrorCode>(MAPS_ERROR_STATUS);
-        const response = maps('bad-ticket', 'Ask for a new ticket', { vary: 'Origin' });
+        const refuse = failureOf({ 'bad-ticket': 401, internal: 500 });
+        const response = refuse('bad-ticket', 'Ask for a new ticket', { vary: 'Origin' });
         expect(response.status).toBe(401);
         expect(response.headers.get('vary')).toBe('Origin');
         expect(response.headers.get('cache-control')).toBe('no-store');

@@ -11,14 +11,14 @@ struct ChatScreen: View {
     @State private var openedShared = false
     @State private var showingClear = false
     @State private var clearDraft: String?
-    @State private var subagentList: SubagentListRoute?
+    @State private var showingSubagents = false
     @State private var showingPlans = false
     @State private var renaming = false
     @State private var renameText = ""
     @State private var endingAgents: EndingAgents?
     @State private var activityFailure: ChatActivityFailure?
     @State private var backgroundOutput: ChatBackgroundRoute?
-    @State private var prompts = ChatPromptState()
+    @State private var prompts: ChatPromptState
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
     @State private var composerFocused = false
@@ -56,9 +56,9 @@ struct ChatScreen: View {
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
         workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil, subtitle: String? = nil
     ) {
-        _model = State(
-            initialValue: ChatModel(
-                client: client, chatID: chatID, machineID: (session ?? workspace?.session)?.machine.id ?? "local"))
+        let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
+        _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
+        _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
         self.title = title
         self.isPrepared = isPrepared
         self.workspace = workspace
@@ -116,23 +116,8 @@ struct ChatScreen: View {
                 feed: promptFeed, prompts: prompts, model: model, attention: machineSession?.attention,
                 visible: visible)
         )
-        .task(id: promptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-            guard promptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: model.chatID, gap: promptGap, now: .now)
-        }
-        .task(id: childPromptGap) {
-            let reporter = ChatPromptGapReporter.shared
-            let key = "\(model.chatID)/children"
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-            guard childPromptGap != nil else { return }
-            try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
-            guard !Task.isCancelled else { return }
-            reporter.observe(chatID: key, gap: childPromptGap, now: .now)
-        }
+        .task(id: promptGap) { await reportGap(model.chatID) { promptGap } }
+        .task(id: childPromptGap) { await reportGap("\(model.chatID)/children") { childPromptGap } }
         .onChange(of: prompts.activeID) { previous, next in
             if let focus = draftFocus.focus(from: previous, to: next, focused: composerFocused, visible: visible) {
                 composerFocused = focus
@@ -157,6 +142,7 @@ struct ChatScreen: View {
                 .accessibilityIdentifier("chat.menu")
             }
         }
+        .modifier(ChatStateToolbar(model: model, alerts: machineSession?.alerts))
         // Kept off the toolbar item: presentations inside it went with the item's host whenever the menu opened.
         .popover(isPresented: $showingIndex, attachmentAnchor: .point(.topTrailing), arrowEdge: .top) {
             ChatMessageIndex(
@@ -272,7 +258,7 @@ struct ChatScreen: View {
         .mobileSheet(item: $backgroundOutput) { route in
             ChatBackgroundOutputSheet(model: model, task: route.task)
         }
-        .navigationDestination(item: $subagentList) { _ in
+        .navigationDestination(isPresented: $showingSubagents) {
             SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession, chatTitle: title)
         }
         .navigationDestination(
@@ -340,7 +326,7 @@ struct ChatScreen: View {
                 }
             }
         } message: {
-            Text("This removes the conversation history and stops any active turn on every device.")
+            Text("Deletes the conversation on every device and stops the current turn.")
         }
         .onAppear { AppUsage.screen(.screenChat) }
     }
@@ -384,22 +370,30 @@ struct ChatScreen: View {
             chat?.providers.first { $0.kind == provider }?.models ?? []
         }
         model.presentation.agentSources?.workspace = workspace
+        model.presentation.computer = machineSession?.computer
         model.presentation.chatModels = { [weak chat] in chat?.models ?? [] }
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
         if let workspace {
             let chatID = model.chatID
             let session = machineSession
+            let output =
+                model.presentation.projectOutput ?? ProjectOutput(client: model.client, projectID: workspace.projectID)
+            model.presentation.projectOutput = output
+            output.start(gated: true)
             model.referenceSource = ChatReferenceSource(
-                items: { [weak workspace, weak chat] in
+                items: { [weak workspace, weak chat, weak session, weak output] in
                     guard let workspace else { return [] }
                     return ChatReferables.withReached(
                         ChatReferables.project(
-                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place),
+                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place)
+                            + (session?.icons.outputReferences == true
+                                ? ChatReferables.output(output?.items ?? []) : []),
                         ownID: workspace.projectID, ownName: workspace.summary?.name ?? "",
                         reached: chat?.reachedProjects ?? [])
                 },
                 viewReferences: { [weak session] in session?.icons.viewReferences ?? false })
+            chat.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
             // Up front as well as at a `#`, so a chip of a message already sent shows where it points.
             Task { await chat.refreshReachedProjects() }
             model.presentation.places = ChatPlaces(
@@ -460,7 +454,7 @@ struct ChatScreen: View {
             }
             if model.hasSubagentRows {
                 Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
-                    subagentList = SubagentListRoute(chatID: model.chatID)
+                    showingSubagents = true
                 }
                 .accessibilityIdentifier("chat.subagents")
             }
@@ -506,33 +500,27 @@ struct ChatScreen: View {
 
     /// Snooze while the chat has none, and Unsnooze with its time once it has, as the desktop sidebar offers them.
     @ViewBuilder private var snoozeItems: some View {
-        if let until = model.snoozedUntil, model.isSnoozed() {
-            Button {
-                Task { await model.unsnooze() }
-            } label: {
-                Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
-                Text("Snoozed until \(ChatLimits.moment(until))")
-            }
-        } else {
-            Menu {
-                ForEach(ChatSnoozeChoice.allCases, id: \.self) { choice in
-                    Button {
-                        Task { await model.snooze(choice) }
-                    } label: {
-                        Text(choice.label)
-                        Text(ChatLimits.moment(ChatSnooze.until(choice, now: .now).timeIntervalSince1970 * 1000))
-                    }
+        if let snoozes = machineSession?.snoozes {
+            if let until = snoozes.until(model.chatID) {
+                Button {
+                    snoozes.clear(model.chatID)
+                } label: {
+                    Label(String(localized: "Unsnooze"), lucideIcon: "alarm-clock-off")
+                    Text("Snoozed until \(SnoozeChoice.moment(until, from: .now))")
                 }
-            } label: {
-                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            } else {
+                Menu {
+                    SnoozeChoices { snoozes.snooze(model.chatID, until: $0) }
+                } label: {
+                    Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                }
             }
         }
     }
 
     private func rename() {
-        guard let workspace, let views = ChatRename.renamed(workspace.views, chatID: model.chatID, to: renameText)
-        else { return }
-        Task { await workspace.edit { $0.setting("views", .array(views)) } }
+        guard let workspace else { return }
+        Task { await workspace.rename(model.chatID, to: renameText) }
     }
 
     /// "Fork conversation" after the last turn that ended.
@@ -601,10 +589,6 @@ struct ChatScreen: View {
         sizeClass == .regular ? binding : .constant(false)
     }
 
-    private var hasDraft: Bool {
-        !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !model.attachments.isEmpty
-    }
-
     private var showScrollButton: Bool { messagesBelow && !model.loading }
 
     private var outputContext: OutputContext? {
@@ -647,7 +631,7 @@ struct ChatScreen: View {
                         model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
-                        openList: { subagentList = SubagentListRoute(chatID: model.chatID) },
+                        openList: { showingSubagents = true },
                         failure: $activityFailure,
                         opened: $backgroundOutput,
                         plans: machineSession?.plans,
@@ -686,6 +670,16 @@ struct ChatScreen: View {
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
         .coordinateSpace(.named(Self.composerDockSpace))
+    }
+
+    /// Reports a gap that is still there after the reporter's delay; `gap` is read again then.
+    private func reportGap(_ key: String, _ gap: () -> ChatPromptGap?) async {
+        let reporter = ChatPromptGapReporter.shared
+        reporter.observe(chatID: key, gap: gap(), now: .now)
+        guard gap() != nil else { return }
+        try? await Task.sleep(for: .seconds(ChatPromptGapReporter.delay))
+        guard !Task.isCancelled else { return }
+        reporter.observe(chatID: key, gap: gap(), now: .now)
     }
 
     /// A request the thread shows as waiting on a person that the composer has no card for, while the chat is in
@@ -738,8 +732,8 @@ struct ChatScreen: View {
             let subject = prompts.subjects.first { $0.item == pending }
             ChatPromptCard(
                 prompts: prompts, item: pending,
-                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model, hasDraft: hasDraft,
-                availableHeight: viewportHeight, source: subject?.source)
+                model: subject?.chatID.flatMap(promptFeed.model(for:)) ?? model,
+                hasDraft: model.composition.hasContent, availableHeight: viewportHeight, source: subject?.source)
         }
     }
 
@@ -759,8 +753,8 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.stop")
     }
 
-    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first only
-    /// when that ends agents.
+    /// Stops the turn, ends every agent the chat opened and marks its CLI's own sub-agents stopped; asks first unless
+    /// the machine says that ends no agents.
     private func stopWithSubagents() {
         let model = model
         Task {
@@ -777,7 +771,7 @@ struct ChatScreen: View {
         }
     }
 
-    private func send() {
+    private func send(_ delivery: ChatDelivery?) {
         guard model.canSend else { return }
         if model.editingQueued != nil {
             Task { await model.send() }
@@ -800,7 +794,7 @@ struct ChatScreen: View {
                 let action: WireRequest = command == "/stop" ? .chatCancel : .chatCompact
                 if await model.perform(action), model.draft == snapshot { model.draft = "" }
             }
-        default: Task { await model.send() }
+        default: Task { await model.send(delivery) }
         }
     }
 }
@@ -849,6 +843,45 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
             // The composer's own morph runs this long, so the width settles with the height.
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { stopShown = next }
         }
+    }
+}
+
+/// Puts the mark in the bar, before the chat's menu.
+private struct ChatStateToolbar: ViewModifier {
+    let model: ChatModel
+    let alerts: ProcessAlertStore?
+
+    func body(content: Content) -> some View {
+        let mark = model.info.flatMap { ChatStateMark($0, silent: alerts?.silentSince[model.chatID] != nil) }
+        content.toolbar {
+            if let mark {
+                ToolbarItem(id: "chat.state", placement: .topBarTrailing) { mark }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        }
+    }
+}
+
+/// How the chat stands, with the mark its rows wear in the lists.
+struct ChatStateMark: View {
+    let tone: MobileTone
+    let stop: NodeStop?
+
+    /// Nil for a chat at rest, which wears no mark.
+    init?(_ info: ChatInfo, silent: Bool) {
+        stop = NodeStop(info)
+        switch AgentStatus(rawValue: info.status) {
+        case .needsYou: tone = .waiting
+        case .running: tone = silent ? .silent : .working
+        case .error where stop == nil: tone = .failed
+        default:
+            guard let stop else { return nil }
+            tone = stop.hasFailed ? .failed : .paused
+        }
+    }
+
+    var body: some View {
+        MobileStateMark(tone: tone, label: stop?.label(now: .now))
     }
 }
 

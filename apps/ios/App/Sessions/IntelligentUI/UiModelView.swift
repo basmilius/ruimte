@@ -54,7 +54,8 @@ enum UiModelFormat: Equatable {
         let nameLength = Int(header[26]) | Int(header[27]) << 8
         let name = [UInt8](data.dropFirst(30).prefix(nameLength))
         guard nameLength > 0, name.count == nameLength else { return false }
-        return String(decoding: name, as: UTF8.self).lowercased().range(of: #"\.usd[ac]?$"#, options: .regularExpression)
+        return String(decoding: name, as: UTF8.self).lowercased().range(
+            of: #"\.usd[ac]?$"#, options: .regularExpression)
             != nil
     }
 
@@ -231,23 +232,30 @@ final class UiModelScene: @unchecked Sendable {
 
 enum UiModelPhase {
     case waiting
-    case ready(UiModelScene)
-    /// A binary glTF, for the web viewer.
-    case page(Data)
-    case row(problem: String)
+    case drawn(FileModel)
+    /// The bytes could not be read this time, which the next appearance tries again.
+    case unavailable
+    /// The bytes of this attachment are no model the app opens, which reading them again does not change.
+    case unopenable(attachment: String?)
+
+    var problem: String? {
+        switch self {
+        case .waiting, .drawn: nil
+        case .unavailable: String(localized: "Model unavailable")
+        case .unopenable: String(localized: "Could not open the model")
+        }
+    }
 
     @MainActor static func load(attachment: String, chat: ChatContentContext) async -> Self {
         guard
             let bytes = try? await chat.client.readResource(
                 .chatAttachment(chatID: chat.chatID, id: attachment), maxBytes: WireConstants.chatModelMaxBytes)
-        else { return .row(problem: String(localized: "Model unavailable")) }
-        guard let format = UiModelFormat.of(bytes.data) else {
-            return .row(problem: String(localized: "Could not open the model"))
-        }
-        guard format.opens else { return .page(bytes.data) }
+        else { return .unavailable }
+        guard let format = UiModelFormat.of(bytes.data) else { return .unopenable(attachment: attachment) }
+        guard format.opens else { return .drawn(.page(bytes.data)) }
         let data = bytes.data
         let scene = await Task.detached(priority: .userInitiated) { UiModelScene.open(data, format: format) }.value
-        return scene.map { .ready($0) } ?? .row(problem: String(localized: "Could not open the model"))
+        return scene.map { .drawn(.scene($0)) } ?? .unopenable(attachment: attachment)
     }
 }
 
@@ -256,12 +264,7 @@ enum UiModelPhase {
 struct UiModelView: View {
     let node: UiNode
     @Environment(\.chatContent) private var chat
-    @Environment(\.colorScheme) private var colorScheme
     @State private var phase: UiModelPhase = .waiting
-    @State private var resets = 0
-    @State private var drawn = false
-    @State private var animated = false
-    @State private var playing = false
 
     static let height: CGFloat = 320
 
@@ -272,61 +275,35 @@ struct UiModelView: View {
         let label = node.altLabel(fallback: String(localized: "3D model"))
         VStack(alignment: .leading, spacing: 6) {
             switch phase {
-            case .ready(let model):
-                tile {
-                    UiSceneView(model: model, label: label, dark: colorScheme == .dark, resets: resets)
+            case .drawn(let model):
+                FileModelView(model: model, name: label, toolSize: 14, toolInset: 0) {
+                    phase = .unopenable(attachment: attachment)
                 }
-                .overlay(alignment: .topTrailing) { UiModelTools(iconSize: 14) { resets += 1 } }
-            case .page(let data):
-                tile {
-                    UiModelWebView(
-                        model: data, label: label, dark: colorScheme == .dark, resets: resets, playing: playing
-                    ) { report in
-                        switch report {
-                        case .ready(let moves):
-                            drawn = true
-                            animated = moves
-                        case .failed:
-                            phase = .row(problem: String(localized: "Could not open the model"))
-                        }
-                    }
-                }
-                .overlay { if !drawn { Spinner(size: 16).foregroundStyle(MobileStyle.faint) } }
-                .overlay(alignment: .topTrailing) {
-                    if drawn { UiModelTools(iconSize: 14, playing: animated ? $playing : nil) { resets += 1 } }
-                }
+                .frame(height: Self.height)
+                .background(UiTileStyle.tile)
+                .clipShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
             case .waiting:
                 UiModelRow(name: alt ?? attachment ?? label, loading: true, problem: nil)
-            case .row(let problem):
-                UiModelRow(name: alt ?? attachment ?? label, loading: false, problem: problem)
+            case .unavailable, .unopenable:
+                UiModelRow(name: alt ?? attachment ?? label, loading: false, problem: phase.problem)
             }
             if !caption.isEmpty {
                 Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
             }
         }
         .task(id: attachment) {
-            if case .row = phase { return }
+            if case .unopenable(let refused) = phase, refused == attachment { return }
             guard let attachment, let chat else {
-                phase = .row(problem: String(localized: "Model unavailable"))
+                phase = .unavailable
                 return
             }
             let loaded = await UiModelPhase.load(attachment: attachment, chat: chat)
             if !Task.isCancelled { phase = loaded }
         }
         .onDisappear {
-            if case .row = phase { return }
+            if case .unopenable = phase { return }
             phase = .waiting
-            drawn = false
-            animated = false
-            playing = false
         }
-    }
-
-    private func tile(@ViewBuilder _ model: () -> some View) -> some View {
-        model()
-            .frame(maxWidth: .infinity).frame(height: Self.height)
-            .background(UiTileStyle.tile)
-            .clipShape(RoundedRectangle(cornerRadius: UiTileStyle.radius))
     }
 }
 

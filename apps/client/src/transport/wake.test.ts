@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ConnectionState } from '../transport-api/transport';
-import { reconnectStale, startWakeReconnect, type WakePool } from './wake';
+import { startWakeReconnect, type WakePool } from './wake';
 
 function fakePool(states: Record<string, ConnectionState>): WakePool & { reconnected: string[] } {
     const reconnected: string[] = [];
@@ -17,18 +17,12 @@ function fakePool(states: Record<string, ConnectionState>): WakePool & { reconne
 const STATES: Record<string, ConnectionState> = {
     open: { status: 'open', attempts: 0, retryAt: null },
     trying: { status: 'connecting', attempts: 1, retryAt: null },
-    waiting: { status: 'connecting', attempts: 3, retryAt: 1_000 },
+    waiting: { status: 'closed', attempts: 3, retryAt: 1_000 },
     closed: { status: 'closed', attempts: 0, retryAt: null }
 };
 
 describe('waking up', () => {
-    test('a machine that is closed or waiting out a backoff tries again, one that is open or trying is left alone', () => {
-        const pool = fakePool(STATES);
-        expect(reconnectStale(pool)).toEqual(['waiting', 'closed']);
-        expect(pool.reconnected).toEqual(['waiting', 'closed']);
-    });
-
-    test('only a page that turns visible reconnects', () => {
+    test('a page that turns visible reconnects a machine that is closed or waits out a backoff, and leaves an open or trying one alone', () => {
         const pool = fakePool(STATES);
         const listeners = new Set<() => void>();
         const doc = {

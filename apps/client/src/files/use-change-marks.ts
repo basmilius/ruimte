@@ -13,7 +13,8 @@ export function useChangeMarks(editor: Editor | null, base: string | null): void
         const mark = (): void => editor.setChangeMarks(changeMarksOf(base, editor.getText()), 'git');
         mark();
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const off = editor.onChange(() => {
+        // With a reload, which `onChange` leaves out.
+        const off = editor.onTextChange(() => {
             clearTimeout(timer);
             timer = setTimeout(mark, MARK_DELAY_MS);
         });

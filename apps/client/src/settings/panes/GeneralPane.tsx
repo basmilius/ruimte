@@ -121,6 +121,7 @@ export function GeneralPane() {
                     }
                 />
                 {sidebarScope === 'current' && <SettingSwitchRow id="general.needsYou" setting="needsYouAllProjects" />}
+                <SettingSwitchRow id="general.subagents" setting="sidebarSubagents" />
                 <SettingsRow
                     searchId="general.dock"
                     label={t('general.dock.label')}

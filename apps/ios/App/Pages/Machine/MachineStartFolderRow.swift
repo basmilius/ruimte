@@ -14,7 +14,7 @@ struct MachineStartFolderRow: View {
         VStack(alignment: .leading, spacing: MobileSpacing.xSmall) {
             MachineSettingLabel(
                 title: String(localized: "Start browsing in"),
-                detail: String(localized: "Where files and Open folder start on this machine. Empty means its home folder."))
+                detail: String(localized: "Where Files and Open folder start. Leave it empty for the home folder."))
             TextField(MachinePath(platform: endpoint.platform).example, text: $draft)
                 .font(.system(.subheadline, design: .monospaced))
                 .textInputAutocapitalization(.never)

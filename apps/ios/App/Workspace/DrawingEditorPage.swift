@@ -163,40 +163,36 @@ struct DrawingEditorPage: View {
         NavigationStack {
             MobileForm {
                 MobileSection("Color") {
-                    colorPicker(String(localized: "Stroke"), selection: binding(\.stroke, "stroke"))
-                    colorPicker(String(localized: "Fill"), selection: binding(\.fillColor, "fillColor"))
-                    colorPicker(String(localized: "Sticky note"), selection: binding(\.noteColor, "noteColor"))
+                    colorPicker(String(localized: "Stroke"), selection: model.binding(\.stroke, "stroke"))
+                    colorPicker(String(localized: "Fill"), selection: model.binding(\.fillColor, "fillColor"))
+                    colorPicker(String(localized: "Sticky note"), selection: model.binding(\.noteColor, "noteColor"))
                 }
                 MobileSection("Stroke and fill") {
-                    Picker("Width", selection: binding(\.strokeWidth, "strokeWidth")) {
-                        Text("Thin").tag(1)
-                        Text("Medium").tag(2)
-                        Text("Bold").tag(4)
-                    }
-                    Picker("Stroke", selection: binding(\.strokeStyle, "strokeStyle")) {
+                    DrawingWidthPicker(model: model)
+                    Picker("Stroke", selection: model.binding(\.strokeStyle, "strokeStyle")) {
                         Text("Solid").tag("solid")
                         Text("Dashed").tag("dashed")
                         Text("Dotted").tag("dotted")
                     }
-                    Picker("Fill", selection: binding(\.fill, "fill")) {
+                    Picker("Fill", selection: model.binding(\.fill, "fill")) {
                         Text("None").tag("none")
                         Text("Hachure").tag("hachure")
                         Text("Solid").tag("solid")
                     }
-                    Picker("Drawing style", selection: binding(\.roughness, "roughness")) {
+                    Picker("Drawing style", selection: model.binding(\.roughness, "roughness")) {
                         Text("Architect").tag(0)
                         Text("Artist").tag(1)
                         Text("Cartoonist").tag(2)
                     }
                 }
                 MobileSection("Text") {
-                    Picker("Font", selection: binding(\.font, "font")) {
+                    Picker("Font", selection: model.binding(\.font, "font")) {
                         Text("Hand").tag("hand")
                         Text("Sans").tag("sans")
                         Text("Mono").tag("mono")
                     }
-                    Stepper("Size: \(model.style.textSize)", value: binding(\.textSize, "textSize"), in: 12...96)
-                    Picker("Alignment", selection: binding(\.align, "align")) {
+                    Stepper("Size: \(model.style.textSize)", value: model.binding(\.textSize, "textSize"), in: 12...96)
+                    Picker("Alignment", selection: model.binding(\.align, "align")) {
                         Text("Left").tag("left")
                         Text("Center").tag("center")
                         Text("Right").tag("right")
@@ -228,14 +224,6 @@ struct DrawingEditorPage: View {
                 get: { model.selected.first { $0.text("kind") == "line" }?[key] == .bool(true) },
                 set: { model.setArrow(key, value: $0) })
         ) { title }
-    }
-    private func binding<Value>(_ path: WritableKeyPath<DrawingStyle, Value>, _ key: String) -> Binding<Value> {
-        Binding(
-            get: { model.style[keyPath: path] },
-            set: { value in
-                model.style[keyPath: path] = value
-                model.updateStyle([key])
-            })
     }
     private func colorPicker(_ title: String, selection: Binding<String>) -> some View {
         Picker(title, selection: selection) {

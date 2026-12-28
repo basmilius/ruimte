@@ -2,7 +2,6 @@ import { setApplePlatform, setWindowControlsSource } from '@adecore/ui';
 import { type DesktopBridge, type MachineMode, windowControlsOf } from '@ruimte/desktop-bridge';
 
 export type {
-    BrowserRouteBinding,
     BackgroundServiceBridge,
     BackgroundServiceState,
     BrowserContextAction,
@@ -11,11 +10,11 @@ export type {
     DesktopBridge,
     EditMenuAction,
     EditMenuParams,
-    KeepAwakeRequest,
     MachineMode,
     MachineStopPreview,
     OpenAiCredentialStatus,
     OpenAiLivePreferences,
+    OpenedFile,
     Release,
     ReleaseNotesState,
     SaveFileStreamBridge,
@@ -56,8 +55,7 @@ export function machineMode(): MachineMode | null {
 
 /* The desktop app on macOS for now; a browser is not offered the setting at all. */
 export function canKeepAwake(): boolean {
-    const bridge = desktop();
-    return bridge?.platform === 'darwin' && (typeof bridge.requestKeepAwake === 'function' || typeof bridge.setKeepAwake === 'function');
+    return desktop()?.platform === 'darwin';
 }
 
 /* A two-finger swipe goes back and forward in a page; elsewhere a mouse's side buttons do that. */
@@ -111,7 +109,7 @@ export function connectPlatform(): void {
     });
 }
 
-/* Windows hides its menu bar, so the logo at the top of the sidebar opens the application menu. */
+/* Windows hides its menu bar, so the logo in the title bar opens the application menu. */
 export function hasLogoMenu(): boolean {
     return desktop()?.platform === 'win32';
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
@@ -12,8 +12,15 @@ let env: Record<string, string>;
 let accountHomes: string[];
 
 async function loaded(fixed = false): Promise<AgentIntegrations> {
-    const subject = new AgentIntegrations({ home, fixed, env, accountHomes: (kind) => (kind === 'claude' ? accountHomes : []) });
+    const subject = new AgentIntegrations({
+        home,
+        fixed,
+        env,
+        accountHomes: (kind) => (kind === 'claude' ? accountHomes : []),
+        installed: async () => true
+    });
     await subject.load();
+    await subject.refreshInstalled();
     return subject;
 }
 
@@ -154,6 +161,18 @@ describe('AgentIntegrations', () => {
         expect(await readFile(settingsPath(), 'utf8')).toContain('RUIMTE_HOOK_URL');
     });
 
+    test('a file that could not be cleaned keeps its place in the ledger, so the next off still deletes what Ruimte created', async () => {
+        const subject = await loaded();
+        await subject.set('claude', true);
+        const whole = await readFile(settingsPath(), 'utf8');
+        await writeFile(settingsPath(), whole.slice(0, 20));
+
+        expect(await subject.set('claude', false)).toEqual([{ path: settingsPath(), kind: 'hooks', outcome: 'refused' }]);
+
+        await writeFile(settingsPath(), whole);
+        expect(await (await loaded()).set('claude', false)).toEqual([{ path: settingsPath(), kind: 'hooks', outcome: 'deleted' }]);
+    });
+
     test('installing the Codex hooks removes the rules file an earlier release wrote, and writes none', async () => {
         const rules = join(env.CODEX_HOME!, 'rules', 'ruimte.rules');
         await mkdir(dirname(rules));
@@ -251,6 +270,14 @@ describe('AgentIntegrations', () => {
 
         expect(await fileExists(settings)).toBe(false);
         expect(await fileExists(join(env.GEMINI_HOME!, 'config', 'hooks.json'))).toBe(true);
+    });
+
+    test('turning Antigravity off finds nothing in the empty hooks file agy leaves behind', async () => {
+        const hooks = join(env.GEMINI_HOME!, 'config', 'hooks.json');
+        await mkdir(dirname(hooks), { recursive: true });
+        await writeFile(hooks, '');
+
+        expect(await (await loaded()).set('antigravity', false)).toEqual([{ path: hooks, kind: 'hooks', outcome: 'none' }]);
     });
 
     test("Antigravity's hook joins a person's hooks under a name of its own, and an edited one stays", async () => {
@@ -361,6 +388,23 @@ describe('AgentIntegrations', () => {
         await subject.installFolder('claude', account);
 
         expect(await fileExists(join(account, 'settings.json'))).toBe(true);
+    });
+
+    test('an account folder whose settings are refused says so in the log', async () => {
+        const account = join(root, 'account-claude');
+        await mkdir(account);
+        await writeFile(join(account, 'settings.json'), '[]');
+        const subject = await loaded();
+        await subject.set('claude', true);
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            await subject.installFolder('claude', account);
+
+            expect(error.mock.calls).toEqual([[expect.stringMatching(/^Could not install the claude hooks: .*account-claude/)]]);
+        } finally {
+            error.mockRestore();
+        }
     });
 
     test('a settings file that is not an object is refused and left alone', async () => {

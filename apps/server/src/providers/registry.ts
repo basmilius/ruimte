@@ -28,7 +28,7 @@ interface ProviderRegistryOptions {
     commands?: ProviderCommands;
 }
 
-/* What the daemon knows about each agent CLI: the chat CLIs, the ones it only starts in a terminal and the API providers. */
+/* What the daemon knows about each agent CLI and API provider. */
 export class ProviderRegistry extends AgentProviderRegistry {
     // The services behind the API providers, which keep a key and its models in the daemon's home.
     readonly nanogpt: NanoGptService;

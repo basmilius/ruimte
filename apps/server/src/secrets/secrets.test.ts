@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { LAUNCH_SECRET_REFERENCE, type LaunchConfigEntry } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { LaunchRunner, type LaunchSessions } from '../launches/runner.ts';
-import { LaunchStore } from '../launches/store.ts';
+import type { LaunchStore } from '../launches/store.ts';
+import { launchStoreFor } from '../launches/test-helpers.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { SECRET_LIFETIME_MS, SecretFiles, sweepSecretFiles } from './secret-files.ts';
 import { SecretStore } from './secret-store.ts';
 
 const VALUE = 'sk-live-0123456789abcdef';
 
-let root: string;
 let home: string;
 let folder: string;
 let secrets: SecretStore;
@@ -32,8 +32,10 @@ function sharedPath(): string {
     return join(folder, '.ruimte', 'launches.json');
 }
 
+const newHome = tempHomes('ruimte-secrets-');
+
 beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), 'ruimte-secrets-'));
+    const root = await newHome();
     home = join(root, 'home');
     folder = join(root, 'repo');
     await mkdir(folder, { recursive: true });
@@ -41,17 +43,11 @@ beforeEach(async () => {
     watch = new FakeWatch();
     approvals = new CommandApprovals(home);
     await approvals.load();
-    store = new LaunchStore({
-        projects: { folderOf: (projectId) => (projectId === 'p1' ? folder : null), worktreePaths: () => Promise.resolve([]) },
-        approvals,
-        secrets,
-        seams: watch
-    });
+    store = launchStoreFor(folder, approvals, watch, { secrets });
 });
 
-afterEach(async () => {
+afterEach(() => {
     store.closeAll();
-    await rm(root, { recursive: true, force: true });
 });
 
 describe('SecretStore', () => {
@@ -213,6 +209,26 @@ describe('binding a secret to a launch', () => {
         await store.save('p1', rev + 1, kept);
         expect(await secrets.has('p1', { launchId: 'worker', variable: 'TOKEN' })).toBe(false);
         expect((await store.resolve('p1', 'worker')).approved).toBe(true);
+    });
+
+    test('the secret of a shared launch outlives a save on a branch without that launch', async () => {
+        await store.save('p1', 0, [shared, own]);
+        await store.bindSecret('p1', 'api', 'TOKEN');
+        await secrets.write('p1', { launchId: 'api', variable: 'TOKEN' }, VALUE);
+        const file = await readFile(sharedPath(), 'utf8');
+        await writeFile(sharedPath(), JSON.stringify({ version: 1, launches: [] }));
+        await store.approveTogether('p1', () => null);
+        const { rev, launches } = await store.read('p1');
+        await store.save(
+            'p1',
+            rev,
+            launches.map((launch) => ({ ...launch, name: 'Renamed' }))
+        );
+        await writeFile(sharedPath(), file);
+        await store.approveTogether('p1', () => null);
+
+        expect((await store.resolve('p1', 'api')).env.TOKEN).toBe(LAUNCH_SECRET_REFERENCE);
+        expect(await secrets.has('p1', { launchId: 'api', variable: 'TOKEN' })).toBe(true);
     });
 
     test('a group has no environment to bind', async () => {

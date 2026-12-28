@@ -6,7 +6,7 @@ public struct KeychainError: Error, Sendable {
 }
 
 public struct KeychainStore: SessionStore {
-    public let service: String
+    private let service: String
 
     public init(service: String = "app.ruimte.mobile") {
         self.service = service
@@ -31,7 +31,10 @@ public struct KeychainStore: SessionStore {
         if try insertData(data, account: "session") {
             return
         }
-        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
         let status = SecItemUpdate(query(account: "session") as CFDictionary, attributes as CFDictionary)
         guard status == errSecSuccess else {
             throw KeychainError(status: status)
@@ -69,9 +72,11 @@ public struct KeychainStore: SessionStore {
     }
 
     private func query(account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account,
-         kSecAttrSynchronizable as String: false]
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: false,
+        ]
     }
 }

@@ -3,7 +3,7 @@
 import { Download } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { downloadPlatform } from '@/lib/download-platform';
-import { PLATFORMS, type Platform } from '@/lib/release.ts';
+import { PLATFORMS, type Platform, STATION_URL } from '@/lib/release.ts';
 
 interface LatestRelease {
     readonly version: string;
@@ -70,7 +70,7 @@ export function DownloadButton() {
                 </a>
             </div>
             {!available && (
-                <a href="https://station.ruimte.app" className="text-[14px] text-text underline underline-offset-4">
+                <a href={STATION_URL} className="text-[14px] text-text underline underline-offset-4">
                     Open the web app
                 </a>
             )}

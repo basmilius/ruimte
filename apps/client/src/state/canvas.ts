@@ -16,6 +16,7 @@ import { createCanvasLinesSlice } from '@/state/canvas-lines-slice';
 import {
     boundsOfElement,
     maximizedNodeOf,
+    zoomNodeTargetOf,
     type AddNodeOptions,
     type CanvasNode,
     type Edge,
@@ -38,22 +39,18 @@ import type { EditorHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
 export type { AgentStatus, NodeKind } from '@ruimte/contracts';
-export type { CameraRequest, Viewport } from '@/canvas-model/camera-slice';
 export { setCameraClock } from '@/state/canvas-camera-history';
 export {
     carriedByGroups,
     GROUP_HEADER_PX,
     maximizedNodeOf,
-    membersOf,
     nextId,
     patchSnapshot,
     zoomNodeTargetOf,
     type AddNodeOptions,
     type CanvasNode,
     type Edge,
-    type EdgeSides,
     type Locks,
-    type Snapshot,
     type TextElement
 } from '@/state/canvas-model';
 
@@ -92,8 +89,11 @@ export interface CanvasState extends CameraSlice {
     locks: Locks;
     /* Node currently under a resize handle, so it can show its size, or the id of a resizable card. Transient. */
     resizing: string | null;
-    /* The nodes a resize changes and the group each node stood in when the handle went down, for the frames that grow on release. Transient. */
-    resizeHomes: { ids: readonly string[]; containers: ReadonlyMap<string, string> } | null;
+    /*
+     * The nodes a resize changes and the group each node stood in when the handle went down, for the frames that grow
+     * on release. `started` once a size changed, which is when the resize gets its step: a press alone makes none. Transient.
+     */
+    resizeHomes: { ids: readonly string[]; containers: ReadonlyMap<string, string>; started: boolean } | null;
     /*
      * The cards drawn beside a node, by an id no node has. Transient. One is a stop when moving with the
      * keys: it is then `navigationId` with nothing selected, since nothing moves or removes it, and a
@@ -130,7 +130,7 @@ export interface CanvasState extends CameraSlice {
     /* `additive` is shift: what is already selected stays, and something clicked again drops out. */
     select(ids: string[], additive?: boolean): void;
     clearSelection(): void;
-    /* A box only ever adds, since dragging one across what is selected must not clear it. */
+    /* `additive` is shift: the box then only adds, since dragging one across what is selected must not clear it. */
     selectInRect(rect: Rect, additive?: boolean): void;
     /* Puts a node on top, selects it and hands its content the keyboard: what a click in a body does. */
     activateNode(id: string): void;
@@ -147,6 +147,7 @@ export interface CanvasState extends CameraSlice {
      * history it emptied comes back, unless another edit made a step after it.
      */
     takeBackMove(): void;
+    /* Part of the step of the resize under way, and a change without a step for a node no handle holds. */
     resizeNode(id: string, rect: Rect): void;
     /* Several nodes at once, as one change. */
     resizeNodes(rects: Readonly<Record<string, Rect>>): void;
@@ -190,12 +191,14 @@ export interface CanvasState extends CameraSlice {
     groupSelection(ids?: readonly string[]): string | null;
     /* Tidies the members that stand directly in a group into a grid, as one undo step; the ids of what moved, or why not. */
     arrangeGroup(id: string): { moved: string[] } | { refused: ArrangeRefusal };
+    /* Places a text and opens it. What there was to redo stays until it gets its first words, for a text left without any. */
     addText(at: Point): string;
     updateText(id: string, text: string): void;
+    /* Ends the editing of a text with the words in its field. Without words it goes, and a text just placed goes without a trace. */
+    commitText(id: string, text: string): void;
     styleText(
         id: string,
-        patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>,
-        undoable?: boolean
+        patch: Partial<Pick<TextElement, 'font' | 'bold' | 'italic' | 'size' | 'underline' | 'strikethrough' | 'align' | 'maxWidth' | 'color'>>
     ): void;
     resizeText(id: string, x: number, maxWidth: number, undoable?: boolean): void;
     setEditingText(id: string | null): void;
@@ -211,7 +214,8 @@ export interface CanvasState extends CameraSlice {
      * of the one that was asked for.
      */
     addEdge(from: string, to: string, sides?: EdgeSides): string | null;
-    removeEdge(id: string): void;
+    /* One undo step for all of `ids`, since a line between two agents is an edge each way. */
+    removeEdges(ids: readonly string[]): void;
     setEdgeLabel(id: string, label: string): void;
     setLinkDraft(draft: LinkDraft | null): void;
     /* "Connect to…" from a menu: the line follows the pointer until a click lands on a target. */
@@ -228,7 +232,8 @@ export interface CanvasState extends CameraSlice {
      * What another writer (an agent or a second client) changed on this canvas, put in beside what
      * the person is doing: no history step and no camera move, so a drag in progress and an undo
      * stack both survive it. What it adds or deletes goes into every step of that stack as well
-     * (`patchSnapshot`). Only what was deleted leaves the selection.
+     * (`patchSnapshot`), and what it changes into the steps that hold the value it replaced
+     * (`writePatcher`). Only what was deleted leaves the selection.
      */
     applyExternal(patch: CanvasPatch): void;
     /* The nodes a gesture is moving or resizing right now, which a merge leaves where the person has them. */
@@ -296,7 +301,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
             ...createCanvasSelectionSlice(set, get),
             ...createCanvasGestureSlice(set, get),
             ...createCanvasNodesSlice(set, get),
-            ...createCanvasTextsSlice(set),
+            ...createCanvasTextsSlice(set, get),
             ...createCanvasLinesSlice(set, get),
             ...createCanvasEdgesSlice(set, get),
             ...createCanvasLayoutsSlice(set, get),
@@ -308,7 +313,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
 }
 
 /* The blank canvas of the window: what a view that is not a canvas reads, and what a unit test reads. */
-export const defaultCanvasStore = createCanvasStore();
+const defaultCanvasStore = createCanvasStore();
 
 export const defaultCanvases = createEditorRegistry(createCanvasStore, defaultCanvasStore);
 
@@ -323,6 +328,13 @@ export const {
     live: liveCanvas,
     subscribe: subscribeCanvases
 } = editorBindings(defaultCanvases);
+
+/* What the editor of a view on screen holds. An editor made for a cell holds nothing until its view is loaded into it, so before that this is null too. */
+export function loadedCanvas(viewId: string): CanvasState | null {
+    const canvas = liveCanvas(viewId);
+
+    return canvas?.viewId === viewId ? canvas : null;
+}
 
 const quietStores = new WeakMap<StoreApi<CanvasState>, StoreApi<CanvasState>>();
 
@@ -433,9 +445,8 @@ export function maximizeTargetOf(s: Pick<CanvasState, 'maximizedId' | 'nodes' | 
     if (maximized !== null) {
         return maximized;
     }
-    const id = s.bodyFocusId ?? (s.selection.length === 1 ? s.selection[0]! : null);
-    const node = id === null ? undefined : s.nodes[id];
-    return node !== undefined && node.kind !== 'group' && !s.hidden.has(node.id) ? node.id : null;
+    const id = zoomNodeTargetOf(s);
+    return id !== null && s.nodes[id]!.kind !== 'group' ? id : null;
 }
 
 /* A node's content has the keyboard, which is what a page, a terminal and the wheel all read. */

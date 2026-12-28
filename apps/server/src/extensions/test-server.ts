@@ -2,14 +2,14 @@
  * `createTestServer` of `@ruimte/extension/testing`: an extension's `server/index.ts` in the test's own process, on the
  * same `createServerApi` and policy as the machine, with memory for files, a clock the test turns and answers it scripts.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { askRefusal, eventRefusal, permissionsOf, SendLimit, type Refusal } from './policy.ts';
-import { callHandler, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
+import { callHandler, createServerApi, errorMessage, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
 import { loadFresh } from './test-loader.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
@@ -30,6 +30,21 @@ export class TestRefusal extends Error {
 
 export function refusal(code: PublicServer.ExtensionErrorCode, message: string): Error {
     return new TestRefusal(code, message);
+}
+
+/* A JSON file of the author's project, or null when there is none. A broken one fails the test by its name. */
+export function projectJson(folder: string, path: string): unknown {
+    const file = join(folder, path);
+
+    if (!existsSync(file)) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(readFileSync(file, 'utf8'));
+    } catch (e) {
+        throw new Error(`${path} could not be read: ${errorMessage(e)}`);
+    }
 }
 
 /* As it crosses the pipe to the machine and back, so a value JSON cannot carry fails here and not only in Ruimte. */
@@ -55,12 +70,8 @@ function durationMs(duration: string | number): number {
     return Number(match[1]) * (DURATION_UNITS[match[2] as string] as number);
 }
 
-function manifestIn(folder: string): { id?: string; permissions?: Record<string, string> } {
-    try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { id?: string; permissions?: Record<string, string> };
-    } catch {
-        return {};
-    }
+export function manifestIn(folder: string): { id?: string; name?: string; permissions?: Record<string, string> } {
+    return projectJson(folder, 'manifest.json') ?? {};
 }
 
 function memory(values: Record<string, unknown>, changed: () => void = () => undefined): KeyValues {
@@ -177,8 +188,7 @@ class TestMachine {
             secrets: memory(this.secrets),
             log: {
                 info: (message) => void this.logs.push(message),
-                error: (message, error) =>
-                    void this.logs.push(error === undefined ? message : `${message} ${error instanceof Error ? error.message : String(error)}`)
+                error: (message, error) => void this.logs.push(error === undefined ? message : `${message} ${errorMessage(error)}`)
             }
         });
     }
@@ -324,7 +334,7 @@ class TestMachine {
                 return this.refused(method, { code: e.code, message: e.message });
             }
 
-            return this.refused(method, { code: 'failed', message: e instanceof Error ? e.message : String(e) });
+            return this.refused(method, { code: 'failed', message: errorMessage(e) });
         }
     }
 
@@ -375,7 +385,7 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         try {
             return { ok: true, value: wire(await callHandler(handlers, method, wire(args))) };
         } catch (e) {
-            return failure(e instanceof MissingHandler ? 'not-found' : 'failed', e instanceof Error ? e.message : String(e));
+            return failure(e instanceof MissingHandler ? 'not-found' : 'failed', errorMessage(e));
         }
     };
 

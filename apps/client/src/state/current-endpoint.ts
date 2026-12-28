@@ -1,12 +1,12 @@
 import { createContext, useContext } from 'react';
 import { useEndpoints } from '@/state/endpoints';
 
-/* The daemon of the workspace the code on screen is rendered in, provided by `transport/ConnectionProvider`. */
+/* The daemon of the workspace the code on screen is rendered in, provided by `workspace/ConnectionProvider`. */
 export const WorkspaceEndpointContext = createContext<string | null>(null);
 
 let workspaceEndpointId: string | null = null;
 
-/* Kept by `transport/window.ts` for as long as the window shows a workspace. */
+/* Kept by `workspace/window.ts` for as long as the window shows a workspace. */
 export function setWorkspaceEndpointId(endpointId: string | null): void {
     workspaceEndpointId = endpointId;
 }

@@ -2,11 +2,17 @@ import { join } from 'node:path';
 import type { AuthStore } from '../auth/auth-store.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
 import { errorText } from '../error-text.ts';
+import type { MergeProposals } from '../git/merge-proposals.ts';
+import type { LaunchApprovalRequests } from '../launches/approval-requests.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { LimitContext } from '../push/limit-alert.ts';
 import { pushNodeTitle } from '../push/node-title.ts';
 import { PushService } from '../push/service.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
+import type { WaitCard } from '../push/wait-text.ts';
+import type { SecretService } from '../secrets/secret-service.ts';
+import type { TunnelProposals } from '../tunnels/tunnel-proposals.ts';
+import { limitsOfAccount } from '../usage/account-limits.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { UsageBundle } from './usage.ts';
 
@@ -18,7 +24,13 @@ export function wirePush(
     agents: AgentsBundle,
     projects: ProjectStore,
     snoozes: SnoozeStore,
-    usage: UsageBundle
+    usage: UsageBundle,
+    cards: {
+        merges: Pick<MergeProposals, 'list'>;
+        launches: Pick<LaunchApprovalRequests, 'list'>;
+        secrets: Pick<SecretService, 'list'>;
+        tunnels: Pick<TunnelProposals, 'list'>;
+    }
 ): PushService {
     const { sessions, chats } = agents;
     const limitContext = (chatId: string): LimitContext | null => {
@@ -28,8 +40,7 @@ export function wirePush(
             return null;
         }
 
-        const account = info.account ?? info.provider;
-        const plan = usage.limits.snapshot().providers.find((entry) => (entry.account?.id ?? entry.kind) === account);
+        const plan = limitsOfAccount(usage.limits.snapshot(), info.provider, info.account);
 
         return {
             providerName: chats.accountLabel(info.provider, undefined),
@@ -39,6 +50,18 @@ export function wirePush(
             resumes: identity.resumeAtReset && info.resumeAtReset !== false && info.limit?.resetsAt !== undefined
         };
     };
+
+    const cardsOf = (chatId: string): WaitCard[] => [
+        ...cards.merges
+            .list()
+            .flatMap((card) => (card.chatId === chatId ? [{ kind: 'merge' as const, hooks: card.hooks.length, createdAt: card.createdAt }] : [])),
+        ...cards.launches.list().flatMap((card) => (card.chatId === chatId ? [{ kind: 'launch' as const, createdAt: card.createdAt }] : [])),
+        ...cards.secrets.list().flatMap((card) => (card.nodeId === chatId ? [{ kind: 'secret' as const, createdAt: card.createdAt }] : [])),
+        ...cards.tunnels
+            .list()
+            .flatMap((card) => (card.chatId === chatId ? [{ kind: 'tunnel' as const, action: card.action, createdAt: card.createdAt }] : [])),
+        ...agents.proposals.list().flatMap((card) => (card.chatId === chatId ? [{ kind: 'project' as const, createdAt: card.createdAt }] : []))
+    ];
 
     return new PushService({
         auth,
@@ -74,6 +97,7 @@ export function wirePush(
         ],
         onError: (error) => console.error('Push delivery failed:', errorText(error)),
         snoozes,
-        limitContext
+        limitContext,
+        cardsOf
     });
 }

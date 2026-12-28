@@ -1,18 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeviceInfo } from '@ruimte/contracts';
 import { useToasts } from '@/state/toasts';
+import { PLAIN_SIMULATOR as phone } from '../../testing/fake-devices';
 import { controlDevice, eraseDevice } from './control';
-
-const phone: DeviceInfo = {
-    deviceId: 'phone-1',
-    backendId: 'simctl',
-    platform: 'ios',
-    kind: 'simulator',
-    name: 'iPhone 18 Pro',
-    runtime: 'iOS 27.0',
-    state: 'booted',
-    capabilities: { boot: true, shutdown: true, stream: true, input: true, screenshot: true }
-};
 
 const refusing = {
     boot: async (): Promise<DeviceInfo> => phone,

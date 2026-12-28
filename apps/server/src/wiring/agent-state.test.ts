@@ -19,18 +19,20 @@ function sources(
             },
             lastTurn: async (id: string) => (turns[id] === undefined ? null : { kind: 'turn', state: turns[id] })
         },
-        sessions: { get: () => undefined }
+        sessions: { get: () => undefined },
+        tasks: { openFor: () => undefined },
+        now: () => 0
     } as unknown as AgentStateSources;
 }
 
 describe('agentStates', () => {
-    test('cancels the turn of a chat that works or waits on a person, and nothing else', () => {
+    test('cancels the turn of a chat that works or waits on a person, and nothing else', async () => {
         const cancelled: string[] = [];
         const host = agentStates(sources({ busy: 'running', asking: 'needs-you', resting: 'idle' }, cancelled));
-        expect(host.cancelTurn('busy')).toBe(true);
-        expect(host.cancelTurn('asking')).toBe(true);
-        expect(host.cancelTurn('resting')).toBe(false);
-        expect(host.cancelTurn('terminal')).toBe(false);
+        expect(await host.cancelTurn('busy', 'lead')).toBe('turn');
+        expect(await host.cancelTurn('asking', 'lead')).toBe('turn');
+        expect(await host.cancelTurn('resting', 'lead')).toBe('none');
+        expect(await host.cancelTurn('terminal', 'lead')).toBe('none');
         expect(cancelled).toEqual(['busy', 'asking']);
     });
 
@@ -44,5 +46,12 @@ describe('agentStates', () => {
         expect(await host.stateOf('resting')).toBe('stopped');
         expect(await host.stateOf('finished')).toBe('idle');
         expect(await host.stateOf('busy')).toBe('running');
+    });
+
+    test('a chat that waits for the task that prepares its worktree still owes its start', async () => {
+        const quiet = sources({ waiting: 'idle' }, []);
+        const host = agentStates({ ...quiet, outbox: { owes: (kind) => kind === 'run-before-start' } });
+
+        expect(await host.stateOf('waiting')).toBe('owed');
     });
 });

@@ -1,5 +1,4 @@
-import { Icon, IconButton, Spinner, type IconButtonSize } from '@adecore/ui';
-import { isSecretReference, type LaunchHeld } from '@ruimte/contracts';
+import { Icon, IconButton, Spinner } from '@adecore/ui';
 import clsx from 'clsx';
 import { Circle, CircleAlert, CircleCheck, CircleDot, CircleX, type LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -33,45 +32,28 @@ function dotClass(view: LaunchView): string {
     }
 }
 
-/* One launch waiting on approval, with every variable the approval covers, since a change to those alone asks again. */
-export function HeldCommand({ held }: { held: LaunchHeld }) {
-    const { t } = useTranslation('launches');
-    return (
-        <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all text-text">
-            {Object.entries(held.env ?? {}).map(([key, value]) => (
-                <span key={key} className="block">
-                    <span className="text-text-faint">{key}=</span>
-                    {isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : value}
-                </span>
-            ))}
-            <span className="text-text-faint">{held.cwd} $ </span>
-            {held.command}
-        </code>
-    );
-}
-
 export function LaunchDot({ view, className }: { view: LaunchView; className?: string }) {
     const { t } = useTranslation('launches');
     return <span role="img" aria-label={t(`phase.${view.phase}`)} className={clsx('inline-block h-2 w-2 shrink-0 rounded-full', dotClass(view), className)} />;
 }
 
-export function LaunchStatusIcon({ view, size = 12, className }: { view: LaunchView; size?: number; className?: string }) {
+export function LaunchStatusIcon({ view }: { view: LaunchView }) {
     const { t } = useTranslation('launches');
     const label = t(`phase.${view.phase}`);
     if (view.phase === 'starting' || view.phase === 'stopping') {
-        return <Spinner size={size} label={label} className={clsx('shrink-0 text-status-running', className)} />;
+        return <Spinner size={14} label={label} className="shrink-0 text-status-running" />;
     }
-    const { icon, className: color } = STATUS_ICON[view.phase];
+    const { icon, className } = STATUS_ICON[view.phase];
     return (
-        <span role="img" aria-label={label} className={clsx('inline-flex shrink-0', color, className)}>
-            <Icon icon={icon} size={size} />
+        <span role="img" aria-label={label} className={clsx('inline-flex shrink-0', className)}>
+            <Icon icon={icon} size={14} />
         </span>
     );
 }
 
-export function LaunchButtons({ view, size = 'sm' }: { view: LaunchView; size?: IconButtonSize }) {
+export function LaunchButtons({ view }: { view: LaunchView }) {
     const { t } = useTranslation('launches');
     return launchActions(view, t).map((action) => (
-        <IconButton key={action.key} icon={action.icon} size={size} iconClassName={action.iconClassName} label={action.label} onClick={action.run} />
+        <IconButton key={action.key} icon={action.icon} size="xs" iconClassName={action.iconClassName} label={action.label} onClick={action.run} />
     ));
 }

@@ -9,9 +9,10 @@ import { showView } from '@/project/views';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
-import { cancelNodeDrag, lookUpElementsWith, NODE_DROP_ATTRIBUTE, nodeDragging } from '@/surface/node-drag';
-import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
+import { cancelNodeDrag, NODE_DROP_ATTRIBUTE } from '@/surface/node-drag';
+import { openCanvasPage, savedNodes, type CanvasPage } from '../../testing/canvas-page';
 import { clickOn, pressKey, until } from '../../testing/dom';
+import { buttonWithText, dialog } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 
 function note(id: string, x: number): ProjectNode {
@@ -83,9 +84,16 @@ async function dragOff(nodeId: string): Promise<void> {
     });
 }
 
+const pageElementFromPoint = document.elementFromPoint;
+
+/* What the pointer is over from here on, named by the test since its page has no layout. */
+function standOver(find: () => Element | null): void {
+    document.elementFromPoint = find;
+}
+
 /* The pointer moves over `element` and lets go there. */
 async function releaseOver(element: Element | null, at = { x: 300, y: 8 }): Promise<void> {
-    lookUpElementsWith(() => element);
+    standOver(() => element);
     await act(async () => {
         window.dispatchEvent(pointer('pointermove', at.x, at.y));
         window.dispatchEvent(pointer('pointerup', at.x, at.y));
@@ -103,15 +111,11 @@ function idsOn(save: Save | undefined, viewId: string): string[] {
 }
 
 function savedNode(viewId: string, nodeId: string): ProjectNode | undefined {
-    const view = machine
-        .requests('project.save')
-        .at(-1)
-        ?.content.views.find((candidate) => candidate.id === viewId);
-    return view?.kind === 'canvas' ? (view.nodes ?? []).find((node) => node.id === nodeId) : undefined;
+    return savedNodes(machine, viewId).find((node) => node.id === nodeId);
 }
 
 function savedIdsOn(viewId: string): string[] {
-    return idsOn(machine.requests('project.save').at(-1), viewId);
+    return savedNodes(machine, viewId).map((node) => node.id);
 }
 
 /*
@@ -126,33 +130,24 @@ function toast(title: string) {
     return useToasts.getState().toasts.find((each) => each.title === title);
 }
 
-function button(text: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((each) => each.textContent?.trim() === text) ?? null;
-}
-
-function dialog(): HTMLElement | null {
-    return document.querySelector('[role="dialog"]');
-}
-
 beforeEach(() => {
     machine = new FakeMachine();
 });
 
 afterEach(async () => {
     cancelNodeDrag();
-    lookUpElementsWith(null);
+    document.elementFromPoint = pageElementFromPoint;
     await canvas.close();
-    moveToDialog.close();
+    moveToDialog.set(null);
     useToasts.setState({ toasts: [] });
 });
 
 describe('a node dragged off its canvas', () => {
     test('is carried as a chip, and stands on its canvas where it stood', async () => {
         await open();
-        lookUpElementsWith(() => null);
+        standOver(() => null);
         await dragOff('b');
 
-        expect(nodeDragging()).toBe(true);
         expect(chip()?.textContent).toBe('Note b');
         expect(chip()?.hasAttribute('data-refused')).toBe(true);
         expect(document.body.hasAttribute('data-dragging')).toBe(true);
@@ -164,7 +159,7 @@ describe('a node dragged off its canvas', () => {
 
     test('onto the tab of another canvas is one save with the node on that canvas', async () => {
         await open();
-        lookUpElementsWith(() => tabOf('other'));
+        standOver(() => tabOf('other'));
         await dragOff('b');
         expect(tabOf('other')!.hasAttribute(NODE_DROP_ATTRIBUTE)).toBe(true);
         expect(chip()?.hasAttribute('data-refused')).toBe(false);
@@ -176,7 +171,6 @@ describe('a node dragged off its canvas', () => {
         expect(savedIdsOn('other')).toEqual(['o', 'b']);
         expect(savedIdsOn('main')).toEqual(['a']);
         expect(chip()).toBeNull();
-        expect(nodeDragging()).toBe(false);
         expect(tabOf('other')!.hasAttribute(NODE_DROP_ATTRIBUTE)).toBe(false);
         expect(document.body.hasAttribute('data-dragging')).toBe(false);
     });
@@ -191,7 +185,7 @@ describe('a node dragged off its canvas', () => {
         expect(movesOf('b')).toHaveLength(0);
         expect(defaultCanvases.peek('main')!.getState().nodes.b).toBeDefined();
 
-        await clickOn(button('Move'));
+        await clickOn(buttonWithText('Move'));
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
         expect(movesOf('b')).toHaveLength(1);
         expect(savedIdsOn('other')).toEqual(['o', 'b']);
@@ -201,7 +195,7 @@ describe('a node dragged off its canvas', () => {
         await open();
         await dragOff('b');
         await releaseOver(tabOf('main'));
-        expect(nodeDragging()).toBe(false);
+        expect(chip()).toBeNull();
 
         await dragOff('b');
         await releaseOver(null);
@@ -212,11 +206,10 @@ describe('a node dragged off its canvas', () => {
 
     test('ends on Escape with nothing moved', async () => {
         await open();
-        lookUpElementsWith(() => tabOf('other'));
+        standOver(() => tabOf('other'));
         await dragOff('b');
         await pressKey(document.body, 'Escape');
 
-        expect(nodeDragging()).toBe(false);
         expect(chip()).toBeNull();
         expect(tabOf('other')!.hasAttribute(NODE_DROP_ATTRIBUTE)).toBe(false);
         // A release after it is nobody's.
@@ -231,12 +224,11 @@ describe('a node dragged off its canvas', () => {
         await openBeside();
         await dragOff('b');
         // No release was heard out there; the pointer comes back over its own canvas with no button down.
-        lookUpElementsWith(() => cellOf('main'));
+        standOver(() => cellOf('main'));
         await act(async () => {
             window.dispatchEvent(pointer('pointermove', CORNER.x, CORNER.y, 0));
         });
 
-        expect(nodeDragging()).toBe(false);
         expect(chip()).toBeNull();
         expect(defaultCanvases.peek('main')!.getState().nodes.b).toMatchObject({ x: B_X, y: 0 });
         expect(defaultCanvases.peek('main')!.getState().past).toHaveLength(0);
@@ -245,24 +237,24 @@ describe('a node dragged off its canvas', () => {
 
     test('goes on while the keyboard leaves what had it, and ends once the window loses it', async () => {
         await open();
-        lookUpElementsWith(() => tabOf('other'));
+        standOver(() => tabOf('other'));
         await dragOff('b');
         await act(async () => {
             header('a')!.dispatchEvent(new FocusEvent('blur'));
         });
-        expect(nodeDragging()).toBe(true);
+        expect(chip()).not.toBeNull();
 
         await act(async () => {
             window.dispatchEvent(new FocusEvent('blur'));
         });
-        expect(nodeDragging()).toBe(false);
+        expect(chip()).toBeNull();
         expect(movesOf('b')).toHaveLength(0);
     });
 
     test('onto a canvas that took the place of its own while it was carried lands there', async () => {
         canvas = await openCanvasPage(machine, [MAIN, OTHER], 'a');
         await until(() => rowOf('other') !== null && header('b') !== null);
-        lookUpElementsWith(() => rowOf('other'));
+        standOver(() => rowOf('other'));
         await dragOff('b');
         expect(rowOf('other')!.hasAttribute(NODE_DROP_ATTRIBUTE)).toBe(true);
 
@@ -273,7 +265,7 @@ describe('a node dragged off its canvas', () => {
             had.dispatchEvent(new FocusEvent('blur'));
         });
         await until(() => cellOf('other')?.querySelector('[data-canvas-surface]') != null);
-        expect(nodeDragging()).toBe(true);
+        expect(chip()).not.toBeNull();
 
         await releaseOver(cellOf('other'), CORNER);
         await until(() => toast('Moved 1 item to "Other"') !== undefined);
@@ -285,7 +277,7 @@ describe('a node dragged off its canvas', () => {
     test('onto the sidebar row of another canvas goes beside what that canvas has', async () => {
         canvas = await openCanvasPage(machine, [MAIN, OTHER], 'a');
         await until(() => rowOf('other') !== null && header('b') !== null);
-        lookUpElementsWith(() => rowOf('other'));
+        standOver(() => rowOf('other'));
         await dragOff('b');
 
         await releaseOver(rowOf('other'));
@@ -318,14 +310,13 @@ describe('a node dragged into a cell', () => {
         const under = toWorld(main.getState().camera, CORNER);
         const surface = cellOf('main')!.querySelector('[data-canvas-surface]')!;
         await dragOff('b');
-        expect(nodeDragging()).toBe(true);
+        expect(chip()).not.toBeNull();
 
         // Back over its canvas the chip goes and the node follows the pointer again, before any release.
-        lookUpElementsWith(() => cellOf('main'));
+        standOver(() => cellOf('main'));
         await act(async () => {
             surface.dispatchEvent(pointer('pointermove', CORNER.x, CORNER.y));
         });
-        expect(nodeDragging()).toBe(false);
         expect(chip()).toBeNull();
         expect(main.getState().nodes.b).toMatchObject({ x: B_X + snapToGrid(under.x - grabbed.x), y: snapToGrid(under.y - grabbed.y) });
 
@@ -359,10 +350,10 @@ describe('a drawn line dragged off its canvas', () => {
     test('is carried like a node, and lands on the canvas whose tab it is dropped on', async () => {
         await open(LINED);
         await until(() => cellOf('main')?.querySelector('[data-canvas-line="l1"]') != null);
-        lookUpElementsWith(() => tabOf('other'));
+        standOver(() => tabOf('other'));
         await dragLineOff();
 
-        expect(nodeDragging()).toBe(true);
+        expect(chip()).not.toBeNull();
         expect(defaultCanvases.peek('main')!.getState().lines.l1).toMatchObject({ x: 0, y: 400, endX: 200, endY: 400 });
         expect(defaultCanvases.peek('main')!.getState().past).toHaveLength(0);
 
@@ -385,14 +376,14 @@ describe('a drawn line dragged off its canvas', () => {
         const offset = snapPoint({ x: under.x - grabbed.x, y: under.y - grabbed.y }, LINE_GRID);
         const line = drawn();
         await dragLineOff();
-        expect(nodeDragging()).toBe(true);
+        expect(chip()).not.toBeNull();
 
         // The canvas hears nothing of this move itself: the line took the pointer back while the window heard it.
-        lookUpElementsWith(() => cellOf('main'));
+        standOver(() => cellOf('main'));
         await act(async () => {
             window.dispatchEvent(pointer('pointermove', CORNER.x, CORNER.y));
         });
-        expect(nodeDragging()).toBe(false);
+        expect(chip()).toBeNull();
         expect(main.getState().lines.l1).toMatchObject({ x: offset.x, y: 400 + offset.y, endX: 200 + offset.x });
 
         await act(async () => {
@@ -410,7 +401,6 @@ describe('a node dragged past the edge of the only canvas', () => {
         await until(() => header('b') !== null);
         await dragOff('b');
 
-        expect(nodeDragging()).toBe(false);
         expect(chip()).toBeNull();
         const main = defaultCanvases.peek('main')!.getState();
         expect(main.nodes.b!.x).toBeGreaterThan(B_X);

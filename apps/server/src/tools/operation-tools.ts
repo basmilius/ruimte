@@ -3,7 +3,7 @@ import { field, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineToolkit } from './tool.ts';
 
-const ID_TEXT = 'As agent_start or agent_team answered it';
+const ID_TEXT = 'A node id, or team.start:<id>,<id>';
 
 const operationGet = defineActionTool('operation', {
     name: 'operation_get',
@@ -24,7 +24,7 @@ const operationGet = defineActionTool('operation', {
 const operationCancel = defineActionTool('operation', {
     name: 'operation_cancel',
     action: 'operation.cancel',
-    description: 'Stops the turns of an agent or team you started; nothing rolls back.',
+    description: 'Stops turns of agents you started and cancels their tasks; no rollback.',
     annotations: { destructive: true },
     input: z.object({ id: requiredField('operation_cancel needs id, an operation such as agent.start:<id>').describe(ID_TEXT) }),
     async run(input, call) {

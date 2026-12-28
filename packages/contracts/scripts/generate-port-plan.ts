@@ -154,6 +154,16 @@ plan(
         summary: ''
     }
 );
+plan(
+    'steps',
+    [
+        leaf('a', 'open', { title: 'Two\nlines', description: '  indented\nplain' }),
+        { type: 'text', id: 't', title: 'Text over \r\n two', description: '    indented\nplain' },
+        { type: 'section', id: 's', title: 'Section\n\nover', description: '\n \n\t indented\n- ', items: [leaf('b', 'failed', { title: 'Failed\nover two' })] }
+    ],
+    { title: 'Plan\nover two', summary: '    indented code\n--- ' }
+);
+
 plan('steps', [{ type: 'step', id: 'a', title: '日本語 \u{1f600} café', description: 'café\r\nwindows', note: 'tab\there' }], { title: 'Ångström' });
 
 const random = seeded(77);

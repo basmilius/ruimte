@@ -112,10 +112,13 @@ struct ChatVisualContent: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: visual.id) {
+            // The task runs again each time the view reappears, and the frame keeps the page it opened with.
+            guard page == nil else { return }
             do {
                 let loaded = try await read()
                 board?.isBoard = DesignBoard.isBoard(loaded)
                 page = loaded
+                failed = false
             } catch is CancellationError {
             } catch {
                 failed = true

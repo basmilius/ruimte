@@ -5,6 +5,7 @@ import {
     BUNDLE_MAX_BYTES,
     BYTES_CHUNK_MAX,
     PEER_MAX_OPEN_TASKS,
+    slugOf,
     type GitBundlePayload,
     type GitBundleResult,
     type GitFetchBundlePayload,
@@ -28,10 +29,10 @@ const MAX_MADE_PER_CLIENT = 4;
 const MAX_MADE = 16;
 
 // What one machine that works here may have sent to this disk at once, finished transfers that were not taken in yet included.
-export const PEER_MAX_BUNDLES = 2;
-export const PEER_MAX_BUNDLE_BYTES = 512 * 1024 * 1024;
+const PEER_MAX_BUNDLES = 2;
+const PEER_MAX_BUNDLE_BYTES = 512 * 1024 * 1024;
 // Results written for that machine and not read to the end yet: a place for every task it may have open, twice, so three fetched together all arrive.
-export const PEER_MAX_RESULT_BUNDLES = PEER_MAX_OPEN_TASKS * 2;
+const PEER_MAX_RESULT_BUNDLES = PEER_MAX_OPEN_TASKS * 2;
 
 /* How much of this disk the bundles of one machine may hold. */
 interface BundleLimits {
@@ -42,7 +43,7 @@ interface BundleLimits {
     results?: number;
 }
 
-const TOO_BIG = `The work to send is larger than ${BUNDLE_MAX_BYTES / 1024 / 1024} MiB. Push the branch to origin and fetch it there instead.`;
+const TOO_BIG = `This work is larger than ${BUNDLE_MAX_BYTES / 1024 / 1024} MiB. Push the branch to origin and fetch it there instead.`;
 
 const NO_HOOKS = ['-c', 'core.hooksPath=/dev/null'];
 
@@ -123,6 +124,15 @@ export class BundleStore {
         }
     }
 
+    /* Removes what was written for a client that is gone; one still being made is its maker's to discard. */
+    async letGo(clientId: string): Promise<void> {
+        for (const [id, held] of [...this.madeFor]) {
+            if (held.clientId === clientId && held.state !== 'making') {
+                await this.discard(id);
+            }
+        }
+    }
+
     /* Removes a bundle written here, once its last piece was read or it is not wanted. */
     async discard(id: string): Promise<void> {
         this.madeFor.delete(id);
@@ -188,10 +198,7 @@ export class BundleStore {
                 await this.admitting.run('peer', async () => {
                     const held = await this.stored(id);
                     if (held.count >= limits.bundles || held.bytes + (total ?? bytes.byteLength) > limits.bytes) {
-                        throw new GitError(
-                            'peer-bundle-limit',
-                            `This machine already keeps ${limits.bundles} transfers for that machine. Try again once they are taken in.`
-                        );
+                        throw new GitError('peer-bundle-limit', `Too many transfers are waiting on this machine. Try again in a moment.`);
                     }
                     await writeFile(path, new Uint8Array(0), { mode: 0o600 });
                 });
@@ -328,15 +335,6 @@ export async function makeBundle(
     return { bundleId: id, size, sha256: await sha256Of(path), commit, base };
 }
 
-function slug(text: string): string {
-    return (
-        text
-            .toLowerCase()
-            .replace(/[^a-z0-9._-]+/g, '-')
-            .replace(/^[-.]+|[-.]+$/g, '') || 'machine'
-    );
-}
-
 async function refIsValid(top: string, ref: string): Promise<boolean> {
     return (await runGit(['check-ref-format', ref], top)).code === 0;
 }
@@ -374,7 +372,7 @@ async function takeIn(
         throw new GitError('bundle-missing', 'The transfer did not arrive. Send it again.');
     }
     if ((await sha256Of(file)) !== payload.sha256) {
-        throw new GitError('bundle-corrupt', 'What arrived is not what was sent. Send it again.');
+        throw new GitError('bundle-corrupt', 'The transfer did not arrive intact. Send it again.');
     }
     const top = await toplevel(folder);
     const verified = await runGit(['bundle', 'verify', file], top);
@@ -395,7 +393,7 @@ async function takeIn(
             throw new GitError('git-failed', `${payload.branch} is not a usable branch name.`);
         }
         if (payload.into === 'remote-ref') {
-            const remoteRef = `refs/remotes/ruimte-${slug(payload.machine ?? 'machine')}/${payload.branch}`;
+            const remoteRef = `refs/remotes/ruimte-${slugOf(payload.machine ?? '', 'machine')}/${payload.branch}`;
             if (!(await refIsValid(top, remoteRef))) {
                 throw new GitError('git-failed', `${payload.branch} is not a usable branch name.`);
             }
@@ -403,7 +401,7 @@ async function takeIn(
             const before = (await verifyRev(remoteRef, top)) ?? '';
             await gitOrThrow([...NO_HOOKS, 'update-ref', remoteRef, commit, before], top);
         }
-        const made = await worktrees.addFresh(
+        const { worktree, uncopied } = await worktrees.addFresh(
             top,
             `ruimte/${name}`,
             { madeBy: 'client', projectId: payload.projectId },
@@ -413,7 +411,7 @@ async function takeIn(
                 ...(beforeWorktree === undefined ? {} : { beforeAdd: beforeWorktree })
             }
         );
-        return { path: made.path, branch: made.branch, commit };
+        return { path: worktree.path, branch: worktree.branch, commit, ...(uncopied === undefined ? {} : { uncopied }) };
     } finally {
         // The worktree and the remote ref hold the commit now, or the take-in failed; either way the staging ref is done.
         await runGit([...NO_HOOKS, 'update-ref', '-d', kept], top);

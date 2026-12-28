@@ -16,7 +16,7 @@ export function ExtensionDiffViewer({ path, view, children }: { path: string; vi
     const signal = useGitSignal(viewer === undefined ? null : view.cwd);
     const relative = relativeTo(view.cwd, path);
     const [own, setOwn] = useState(false);
-    const [diff, setDiff] = useState('');
+    const [diff, setDiff] = useState<string | null>('');
 
     useEffect(() => {
         if (viewer === undefined) {
@@ -39,7 +39,11 @@ export function ExtensionDiffViewer({ path, view, children }: { path: string; vi
                     setDiff(answer.diff);
                 }
             },
-            () => undefined
+            () => {
+                if (current) {
+                    setDiff(null);
+                }
+            }
         );
 
         return () => {
@@ -47,13 +51,14 @@ export function ExtensionDiffViewer({ path, view, children }: { path: string; vi
         };
     }, [viewer, transport, signal, relative, view.cwd, view.scope, view.staged, view.base]);
 
-    if (viewer === undefined) {
+    // An extension takes any text for the diff, so Ruimte's own view is the one that says why a read failed.
+    if (viewer === undefined || (diff === null && !own)) {
         return children;
     }
 
     return (
         <ExtensionViewerFrame title={viewer.title} own={own} onToggle={() => setOwn(!own)}>
-            {own ? children : createElement(viewer.component, { file: info, diff })}
+            {own || diff === null ? children : createElement(viewer.component, { file: info, diff })}
         </ExtensionViewerFrame>
     );
 }

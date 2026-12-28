@@ -1,5 +1,5 @@
-// A connector's route as `apps/client/src/canvas/edge-route.ts` draws it without obstacles: out of the
-// middle of the facing sides, a straight stub, one rail between them, and every corner rounded.
+// A connector's route as `apps/client/src/surface/canvas/edge-route.ts` draws it without obstacles: out of
+// the middle of the facing sides, a straight stub, one rail between them, and every corner rounded.
 
 export interface Rect {
     readonly x: number;
@@ -10,7 +10,7 @@ export interface Rect {
 
 type Point = readonly [number, number];
 
-export interface Route {
+interface Route {
     readonly d: string;
     readonly start: Point;
     readonly end: Point;
@@ -69,7 +69,7 @@ export function routeBetween(from: Rect, to: Rect): Route {
 }
 
 /** A marker's path at an end, in `marker-path.ts`'s terms: `b` along the normal, `s` across it. */
-export function markerPath(kind: 'dot' | 'point' | 'chevron' | 'arrow', at: Point, along: Point): string {
+export function markerPath(kind: 'dot' | 'point' | 'chevron', at: Point, along: Point): string {
     const perp: Point = [-along[1], along[0]];
     const c = (b: number, s: number): string => `${at[0] + along[0] * b + perp[0] * s} ${at[1] + along[1] * b + perp[1] * s}`;
     switch (kind) {
@@ -79,7 +79,5 @@ export function markerPath(kind: 'dot' | 'point' | 'chevron' | 'arrow', at: Poin
             return `M ${c(-2, 0)} A 2 2 0 1 0 ${c(2, 0)} A 2 2 0 1 0 ${c(-2, 0)} Z`;
         case 'chevron':
             return `M ${c(6, 6)} L ${c(0, 0)} L ${c(6, -6)}`;
-        case 'arrow':
-            return `M ${c(0, 0)} L ${c(10, 5)} L ${c(10, -5)} Z`;
     }
 }

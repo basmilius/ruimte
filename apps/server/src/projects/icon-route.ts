@@ -1,5 +1,5 @@
 import type { AccessOptions } from '../auth/access.ts';
-import { bytesResponse, guardBytesRequest } from '../bytes/byte-route.ts';
+import { bytesResponse, decodedSegment, guardBytesRequest } from '../bytes/byte-route.ts';
 import type { ProjectStore } from './project-store.ts';
 
 export const PROJECTS_PATH = '/projects';
@@ -27,11 +27,16 @@ export async function handleProjectRequest(
     if (refused) {
         return refused;
     }
-    const theme = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
-    if (viewIcon) {
-        return viewIconResponse(projects, decodeURIComponent(parts[0]!), decodeURIComponent(parts[2]!), theme, url.searchParams.get('v') ?? '');
+    const projectId = decodedSegment(parts[0]!);
+    const viewId = viewIcon ? decodedSegment(parts[2]!) : null;
+    if (projectId === null || (viewIcon && viewId === null)) {
+        return new Response('No icon', { status: 404 });
     }
-    const file = await projects.iconFile(decodeURIComponent(parts[0]!), theme);
+    const theme = url.searchParams.get('theme') === 'dark' ? 'dark' : 'light';
+    if (viewId !== null) {
+        return viewIconResponse(projects, projectId, viewId, theme, url.searchParams.get('v') ?? '');
+    }
+    const file = await projects.iconFile(projectId, theme);
     if (!file) {
         return new Response('No icon', { status: 404 });
     }

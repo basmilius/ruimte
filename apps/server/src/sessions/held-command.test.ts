@@ -6,14 +6,17 @@ import { FakeWatch } from '@adecore/agents/testing';
 import { emptyCanvasView, type ProjectContent, type ProjectView, type ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from '../dispatcher.ts';
 import { sessionArea } from '../handlers/session.ts';
-import { sessionDepsWith } from '../handlers/test-helpers.ts';
+import { askOnce, sessionDepsWith } from '../handlers/test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore, type ProjectLinks } from '../projects/project-store.ts';
+import { tempHomes } from '../temp-home-test-helpers.ts';
 import { CommandApprovals, commandsSet } from './command-approvals.ts';
 import { Recorder, makeHarness, type Harness } from './test-helpers.ts';
 
 const FOLDER = '/work/repo';
+
+const newHome = tempHomes('ruimte-unbound-');
 
 let harness: Harness;
 let approvals: CommandApprovals;
@@ -54,9 +57,7 @@ function typed(sessionId: string): string {
 async function request(type: string, payload: unknown): Promise<ServerFrame> {
     const dispatcher = new Dispatcher();
     sessionArea(sessionDepsWith(harness.manager)).handlers?.(dispatcher);
-    const frames: ServerFrame[] = [];
-    await dispatcher.handle({ id: 'c1', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'request', type, payload }));
-    return frames[0]!;
+    return askOnce(dispatcher, { id: 'c1' }, type, payload);
 }
 
 describe('a command from a project file', () => {
@@ -130,154 +131,159 @@ describe('a command from a project file', () => {
     });
 
     test('approved before the cwd was bound, holds once more for the cwd the node has at its first start after the update', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
+        const home = await newHome();
         const web = join(FOLDER, 'web');
 
-        try {
-            // What a version that did not bind the cwd wrote: an approval for the node and command alone.
-            await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
-            await new CommandApprovals(home).approve(FOLDER, 'term-root', 'bun dev');
-            const updated = new CommandApprovals(home);
-            await updated.load();
+        // What a version that did not bind the cwd wrote: an approval for the node and command alone.
+        await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
+        await new CommandApprovals(home).approve(FOLDER, 'term-root', 'bun dev');
+        const updated = new CommandApprovals(home);
+        await updated.load();
 
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
-            // The approval moved to that folder, so the project folder is asked for again.
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
-            // A node still in the project folder keeps its approval there, and a cwd a commit sets later is asked for.
-            expect(await updated.admit(FOLDER, 'term-root', 'bun dev', FOLDER)).toBe(true);
-            expect(await updated.admit(FOLDER, 'term-root', 'bun dev', web)).toBe(false);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
+        // The approval moved to that folder, so the project folder is asked for again.
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
+        // A node still in the project folder keeps its approval there, and a cwd a commit sets later is asked for.
+        expect(await updated.admit(FOLDER, 'term-root', 'bun dev', FOLDER)).toBe(true);
+        expect(await updated.admit(FOLDER, 'term-root', 'bun dev', web)).toBe(false);
 
-            await updated.approve(FOLDER, 'term-new', 'bun dev');
+        await updated.approve(FOLDER, 'term-new', 'bun dev');
 
-            expect(await updated.admit(FOLDER, 'term-new', 'bun dev', web)).toBe(false);
+        expect(await updated.admit(FOLDER, 'term-new', 'bun dev', web)).toBe(false);
 
-            const restarted = new CommandApprovals(home);
-            await restarted.load();
+        const restarted = new CommandApprovals(home);
+        await restarted.load();
 
-            expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
-            expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
-            expect(await restarted.admit(FOLDER, 'term-root', 'bun dev', FOLDER)).toBe(true);
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(true);
+        expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
+        expect(await restarted.admit(FOLDER, 'term-root', 'bun dev', FOLDER)).toBe(true);
     });
 
     test('a carried approval lets its command start only once the move is on disk', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
+        const home = await newHome();
 
         let diskFull = true;
 
-        try {
-            await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
-            await new CommandApprovals(home).load();
-            const updated = new CommandApprovals(home, {
-                writeDocument: async (path, text) => {
-                    if (diskFull) {
-                        throw new Error('disk full');
-                    }
-
-                    await writeFile(path, text);
+        await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
+        await new CommandApprovals(home).load();
+        const updated = new CommandApprovals(home, {
+            writeDocument: async (path, text) => {
+                if (diskFull) {
+                    throw new Error('disk full');
                 }
-            });
-            await updated.load();
 
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(false);
+                await writeFile(path, text);
+            }
+        });
+        await updated.load();
 
-            diskFull = false;
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(false);
 
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(true);
-            expect(JSON.parse(await readFile(join(home, 'command-approvals-unbound.json'), 'utf8'))).toEqual({ hashes: [] });
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        diskFull = false;
+
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(true);
+        expect(JSON.parse(await readFile(join(home, 'command-approvals-unbound.json'), 'utf8'))).toEqual({ hashes: [] });
     });
 
     test('a yes for one cwd spends the approval from before the cwd was bound, so another cwd is asked for', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
+        const home = await newHome();
 
-        try {
-            await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
-            await new CommandApprovals(home).load();
-            const updated = new CommandApprovals(home);
-            await updated.load();
+        await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
+        await new CommandApprovals(home).load();
+        const updated = new CommandApprovals(home);
+        await updated.load();
 
-            await updated.approve(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'));
+        await updated.approve(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'));
 
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(true);
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'web'))).toBe(true);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', FOLDER)).toBe(false);
 
-            const restarted = new CommandApprovals(home);
-            await restarted.load();
+        const restarted = new CommandApprovals(home);
+        await restarted.load();
 
-            expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', join(FOLDER, 'api'))).toBe(false);
     });
 
     test('a carried approval whose new record fails to write is asked for again, before and after a restart', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
+        const home = await newHome();
         const web = join(FOLDER, 'web');
 
-        try {
-            await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
-            await new CommandApprovals(home).load();
-            const updated = new CommandApprovals(home, {
-                writeRecord: async () => {
+        await new CommandApprovals(home).approve(FOLDER, 'term-web', 'bun dev');
+        await new CommandApprovals(home).load();
+        const updated = new CommandApprovals(home, {
+            writeRecord: async () => {
+                throw new Error('disk full');
+            }
+        });
+        await updated.load();
+
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
+        expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
+
+        const restarted = new CommandApprovals(home);
+        await restarted.load();
+
+        expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
+    });
+
+    test('a yes that failed to write is not one, and giving it again writes it', async () => {
+        const home = await newHome();
+        let diskFull = true;
+
+        const failing = new CommandApprovals(home, {
+            writeRecord: async (path, text) => {
+                if (diskFull) {
                     throw new Error('disk full');
                 }
-            });
-            await updated.load();
 
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
-            expect(await updated.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
+                await writeFile(path, text);
+            }
+        });
 
-            const restarted = new CommandApprovals(home);
-            await restarted.load();
+        await expect(failing.approve(FOLDER, 'term-web', 'bun dev')).rejects.toThrow('disk full');
+        expect(await failing.admit(FOLDER, 'term-web', 'bun dev')).toBe(false);
 
-            expect(await restarted.admit(FOLDER, 'term-web', 'bun dev', web)).toBe(false);
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        diskFull = false;
+        await failing.approve(FOLDER, 'term-web', 'bun dev');
+        const restarted = new CommandApprovals(home);
+        await restarted.load();
+
+        expect(restarted.has(FOLDER, 'term-web', 'bun dev')).toBe(true);
     });
 
     test('two first starts at once write the ledger one after the other, so a spent approval never comes back', async () => {
-        const home = await mkdtemp(join(tmpdir(), 'ruimte-unbound-'));
+        const home = await newHome();
         const written: string[] = [];
         const writes = [Promise.withResolvers<() => void>(), Promise.withResolvers<() => void>()];
 
-        try {
-            await new CommandApprovals(home).approve(FOLDER, 'term-a', 'bun dev');
-            await new CommandApprovals(home).approve(FOLDER, 'term-b', 'bun dev');
-            await new CommandApprovals(home).load();
-            const updated = new CommandApprovals(home, {
-                writeDocument: async (_path, text) => {
-                    const done = Promise.withResolvers<void>();
-                    writes[written.length]?.resolve(done.resolve);
-                    written.push(text);
-                    await done.promise;
-                }
-            });
-            await updated.load();
-            const first = updated.admit(FOLDER, 'term-a', 'bun dev', join(FOLDER, 'web'));
-            const second = updated.admit(FOLDER, 'term-b', 'bun dev', join(FOLDER, 'api'));
-            const releaseFirst = await writes[0]!.promise;
-            await Promise.resolve();
+        await new CommandApprovals(home).approve(FOLDER, 'term-a', 'bun dev');
+        await new CommandApprovals(home).approve(FOLDER, 'term-b', 'bun dev');
+        await new CommandApprovals(home).load();
+        const updated = new CommandApprovals(home, {
+            writeDocument: async (_path, text) => {
+                const done = Promise.withResolvers<void>();
+                writes[written.length]?.resolve(done.resolve);
+                written.push(text);
+                await done.promise;
+            }
+        });
+        await updated.load();
+        const first = updated.admit(FOLDER, 'term-a', 'bun dev', join(FOLDER, 'web'));
+        const second = updated.admit(FOLDER, 'term-b', 'bun dev', join(FOLDER, 'api'));
+        const releaseFirst = await writes[0]!.promise;
+        await Promise.resolve();
 
-            expect(written).toHaveLength(1);
+        expect(written).toHaveLength(1);
 
-            releaseFirst();
-            (await writes[1]!.promise)();
+        releaseFirst();
+        (await writes[1]!.promise)();
 
-            expect(await first).toBe(true);
-            expect(await second).toBe(true);
-            expect(JSON.parse(written.at(-1)!)).toEqual({ hashes: [] });
-        } finally {
-            await rm(home, { recursive: true, force: true });
-        }
+        expect(await first).toBe(true);
+        expect(await second).toBe(true);
+        expect(JSON.parse(written.at(-1)!)).toEqual({ hashes: [] });
     });
 });
 

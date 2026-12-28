@@ -1,4 +1,4 @@
-import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH, MAX_TITLE_LENGTH, type ActionInput } from '../index.ts';
+import { MAX_CHAT_PROMPT_LENGTH, MAX_OPENED_PER_CALLER, MAX_TITLE_LENGTH, type ActionInput } from '../index.ts';
 import { without, type WriteCases } from './case.ts';
 
 // What every actor of agent.start may give; the fields only an agent gives are below, in restricted.
@@ -98,7 +98,7 @@ export const cases: WriteCases = {
         refused: {
             'nobody in it': { ...team, roles: [] },
             'more roles than one caller may open': { ...team, roles: Array.from({ length: MAX_OPENED_PER_CALLER + 1 }, () => role) },
-            'a prompt past what a shell takes': { ...team, roles: [{ ...role, prompt: 'x'.repeat(MAX_PROMPT_LENGTH + 1) }] },
+            'a prompt past the cap': { ...team, roles: [{ ...role, prompt: 'x'.repeat(MAX_CHAT_PROMPT_LENGTH + 1) }] },
             'a blank label': { ...team, label: ' ' },
             'a role with a blank effort': { ...team, roles: [{ ...role, effort: ' ' }] }
         }

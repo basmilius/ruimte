@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { GatedHost, turnOver, type Plan } from './lifecycle-harness.ts';
+import { describeSeeded, pick, random } from '../testing/seeded.ts';
+import { turnOver } from '../testing/settle.ts';
+import { GatedHost, type Plan } from './lifecycle-harness.ts';
 
 /*
  * Hundreds of seeded runs of what can happen to extensions at once, each step of the store, the files, the language servers
@@ -31,31 +32,12 @@ const PLANS: Plan[] = [
     }
 ];
 
-/* mulberry32: small, and the same numbers for the same seed everywhere. */
-function random(seed: number): () => number {
-    let state = seed >>> 0;
-
-    return () => {
-        state = (state + 0x6d2b79f5) >>> 0;
-
-        let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-
-        mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-
-        return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-    };
-}
-
 interface Run {
     gated: GatedHost;
     log: string[];
     open: Set<Promise<unknown>>;
     writes: Map<string, number>;
     problems: string[];
-}
-
-function pick<Value>(next: () => number, values: readonly Value[]): Value {
-    return values[Math.floor(next() * values.length)] as Value;
 }
 
 function launch(run: Run, label: string, operation: () => Promise<unknown>): void {
@@ -219,17 +201,4 @@ async function sequence(seed: number): Promise<string[]> {
     return run.problems.length === 0 ? [] : [`seed ${seed}: ${run.problems.join('; ')}\n  after ${run.log.join(', ')}`];
 }
 
-const only = process.env.RUIMTE_SEED === undefined ? null : Number(process.env.RUIMTE_SEED);
-const batches = only === null ? Array.from({ length: SEQUENCES / BATCH }, (_, batch) => batch * BATCH) : [only];
-
-describe('ExtensionHost under seeded interleavings', () => {
-    test.each(batches)('keeps its invariants from seed %i on', async (first) => {
-        const failures: string[] = [];
-
-        for (let seed = first; seed < first + (only === null ? BATCH : 1); seed++) {
-            failures.push(...(await sequence(seed)));
-        }
-
-        expect(failures).toEqual([]);
-    });
-});
+describeSeeded('ExtensionHost under seeded interleavings', SEQUENCES, BATCH, sequence);

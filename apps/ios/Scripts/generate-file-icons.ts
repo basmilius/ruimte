@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { packageDirectory, root, writeGenerated } from './generated.ts';
+import { packageDirectory, root, swiftString, writeGenerated } from './generated.ts';
 
 // The set the desktop's `FileIcon` draws, from the `@adecore/ui` the client pins, so a file wears the same glyph and hue.
 const ui = packageDirectory('@adecore/ui', resolve(root, '../client/package.json'));
@@ -36,10 +36,6 @@ for (const hue of hues) {
     if (hueValues.get(hue)?.length !== 2) {
         throw new Error(`theme.css no longer has a light and a dark --file-icon-${hue}`);
     }
-}
-
-function swiftString(value: string): string {
-    return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 }
 
 function hex(value: string): string {

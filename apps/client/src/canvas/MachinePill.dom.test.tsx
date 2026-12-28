@@ -5,6 +5,7 @@ import { usePeerLapse } from '@/clients/project/peer-lapse';
 import { swapPeerLinker } from '@/clients/project/peer-linker';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -33,15 +34,7 @@ beforeEach(async () => {
     restoreLinker = swapPeerLinker(async (machineId) => void linked.push(machineId));
     here = new FakeMachine();
     there = new FakeMachine();
-    useEndpoints.getState().add({
-        id: ROW,
-        label: 'Mac Studio',
-        httpBaseUrl: 'http://127.0.0.1:2',
-        wsBaseUrl: 'ws://127.0.0.1:2',
-        reachability: 'lan',
-        daemonId: DAEMON,
-        daemonPublicKey: null
-    });
+    useEndpoints.getState().add({ ...remoteEndpoint(ROW, 'Mac Studio'), daemonId: DAEMON });
     disconnectThere = connectFakeMachine(there, ROW);
     workspace = await openFakeWorkspace(here, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();

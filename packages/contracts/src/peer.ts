@@ -131,15 +131,14 @@ export const PeerBundlePutPayloadSchema = GitBundlePutPayloadSchema;
 export type PeerBundlePutPayload = z.infer<typeof PeerBundlePutPayloadSchema>;
 export const PeerBundlePutResultSchema = GitBundlePutResultSchema;
 
+// The most `peer.bundleRead` and `peer.artifactRead` answer at a time; one decoder reads both.
+export const PEER_ARTIFACT_PIECE_BYTES = 256 * 1024;
+
 // A piece of a bundle `peer.result` offered.
 export const PeerBundleReadPayloadSchema = z.object({
     bundleId: z.string().min(1).max(64),
     offset: z.number().int().nonnegative(),
-    length: z
-        .number()
-        .int()
-        .positive()
-        .max(256 * 1024),
+    length: z.number().int().positive().max(PEER_ARTIFACT_PIECE_BYTES),
     // Asks for the piece as a binary reply (`encodePeerPieceReply`); an older peer or one without binary framing answers with base64 JSON.
     binary: z.boolean().optional()
 });
@@ -165,9 +164,6 @@ export const PeerTaskSettledEventSchema = z.object({ nodeId: ProjectNodeSchema.s
 export const PeerArtifactListPayloadSchema = z.object({ projectId: PeerLinkSchema.shape.projectId });
 
 export const PeerArtifactGetPayloadSchema = z.object({ projectId: PeerLinkSchema.shape.projectId, artifactId: ArtifactIdSchema });
-
-// The most `peer.artifactRead` answers at a time, as `peer.bundleRead` does.
-export const PEER_ARTIFACT_PIECE_BYTES = 256 * 1024;
 
 export const PeerArtifactReadPayloadSchema = z.object({
     projectId: PeerLinkSchema.shape.projectId,

@@ -20,8 +20,8 @@ describe('forgetInheritedSession', () => {
 });
 
 describe('parseServerArgs', () => {
-    test('asks the coturn Ruimte runs for STUN unless --stun or --no-stun says otherwise', () => {
-        expect(parseServerArgs([], {}).stun).toEqual(['stun:turn.ruimte.app:3478']);
+    test('asks the default server for STUN unless --stun or --no-stun says otherwise', () => {
+        expect(parseServerArgs([], {}).stun).toEqual(['stun:stun.cloudflare.com:3478']);
         expect(parseServerArgs(['--stun', 'stun:a.example.com:3478'], {}).stun).toEqual(['stun:a.example.com:3478']);
         expect(parseServerArgs(['--no-stun'], {}).stun).toEqual([]);
     });
@@ -74,6 +74,12 @@ describe('parseServerArgs', () => {
         expect(parseServerArgs(['--no-lan'], {}).lanDoorOff).toBe(true);
         expect(() => parseServerArgs(['--lan-port', '4210'], {})).toThrow('Invalid --lan-port');
         expect(() => parseServerArgs(['--lan-port', 'door'], {})).toThrow('Invalid --lan-port');
+    });
+
+    test('the listener for external clients listens twenty ports above the daemon, and lets the system pick where the door took that port', () => {
+        expect(parseServerArgs([], {}).externalPort).toBe(4230);
+        expect(parseServerArgs(['--lan-port', '4230'], {})).toMatchObject({ lanPort: 4230, externalPort: 0 });
+        expect(() => parseServerArgs(['--lan-port', '4230', '--external-port', '4230'], {})).toThrow('Invalid --external-port: 4230');
     });
 
     test('no broker flag leaves it to the machine, and the flag or the environment forces one', () => {

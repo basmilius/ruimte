@@ -2,6 +2,7 @@ import { PromptDialog } from '@adecore/ui';
 import { GitBranch } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
+import { toastUncopied } from '@/controllers/uncopied-toast';
 import { focusedCanvas, useCanvas } from '@/state/canvas';
 import { useProject } from '@/state/project';
 import { worktreeBindDialog } from '@/worktrees/dialogs';
@@ -10,7 +11,7 @@ import { branchFromTitle } from '@/worktrees/new-worktree-chat';
 /* Binds a group to a git worktree of the project's repository; every node made inside it starts there. */
 export function WorktreeDialog() {
     const { t } = useTranslation('shell');
-    const groupId = worktreeBindDialog.useRequest((request) => request);
+    const groupId = worktreeBindDialog.useRequest();
     const close = worktreeBindDialog.set;
     const group = useCanvas((s) => (groupId ? s.nodes[groupId] : undefined));
     const folder = useProject((s) => s.current?.folder ?? null);
@@ -21,6 +22,7 @@ export function WorktreeDialog() {
         }
         const result = await perform('worktree.create', { branch });
         focusedCanvas().getState().setGroupWorktree(groupId, result.worktree);
+        toastUncopied(result.uncopied);
         close(null);
     };
 

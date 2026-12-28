@@ -1,11 +1,14 @@
 /* A branch name git accepts out of free text; never empty. */
 export function branchFromTitle(title: string): string {
-    return (
-        title
-            .toLowerCase()
-            .replace(/[^a-z0-9._/-]+/g, '-')
-            .replace(/^-+|-+$/g, '') || 'work'
-    );
+    const parts = title
+        .toLowerCase()
+        .replace(/[^a-z0-9._/-]+/g, '-')
+        .replace(/\.{2,}/g, '.')
+        .split('/')
+        .map((part) => part.replace(/^[.-]+|[.-]+$/g, '').replace(/\.lock$/, '-lock'))
+        .filter((part) => part !== '');
+
+    return parts.join('/') || 'work';
 }
 
 /* The branch a chat in a new worktree proposes, clear of the branches that exist and not a name a person would guess for something else. */

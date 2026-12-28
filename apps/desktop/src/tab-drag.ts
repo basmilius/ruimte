@@ -160,9 +160,6 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
             };
             return true;
         },
-        end,
-        dragging(): boolean {
-            return drag !== null;
-        }
+        end
     };
 }

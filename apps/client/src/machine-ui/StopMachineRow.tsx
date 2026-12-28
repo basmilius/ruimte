@@ -67,6 +67,13 @@ export function StopMachineRow() {
         if (machine === undefined) {
             throw new Error(t('backgroundService.confirmStopRunning.failed'));
         }
+        // Before the machine leaves the account, which a restart that is called off would not take back.
+        if ((await machine.settleCaptures?.()) === false) {
+            close(false);
+
+            return;
+        }
+
         if (leave && reachable && !left.current) {
             await leaveAccount(LOCAL_ENDPOINT_ID, local?.daemonId ?? LOCAL_ENDPOINT_ID);
             left.current = true;

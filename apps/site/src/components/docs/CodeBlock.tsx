@@ -8,7 +8,6 @@ const GRAMMARS: Readonly<Record<string, string>> = {
     ts: 'typescript',
     tsx: 'tsx',
     json: 'json',
-    jsonc: 'jsonc',
     css: 'css',
     bash: 'shellscript',
     sh: 'shellscript'
@@ -24,7 +23,6 @@ function highlighterOnce(): Promise<HighlighterCore> {
             import('shiki/langs/tsx.mjs'),
             import('shiki/langs/typescript.mjs'),
             import('shiki/langs/json.mjs'),
-            import('shiki/langs/jsonc.mjs'),
             import('shiki/langs/css.mjs'),
             import('shiki/langs/shellscript.mjs')
         ],

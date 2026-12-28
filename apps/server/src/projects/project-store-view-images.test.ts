@@ -13,11 +13,11 @@ import {
     type ViewImage
 } from '@ruimte/contracts';
 import { projectOverlays } from './overlays.ts';
-import { documentOnDisk, projectLinks } from './project-file-test-helpers.ts';
+import { documentOnDisk, projectLinks, viewIconPathOf } from './project-file-test-helpers.ts';
 import { documentPathInFolder, privatePathOf, serializePrivateFile, serializeSharedFile } from './project-files.ts';
 import { ProjectStore } from './project-store.ts';
 import { PROJECT_WRITE_IO, pendingWritePathOf, type ProjectWriteIO } from './project-write.ts';
-import { VIEW_ICON_RETENTION_MS, digestOf, viewIconPathOf, viewIconsDirOf } from './view-icons.ts';
+import { VIEW_ICON_RETENTION_MS, digestOf, viewIconsDirOf } from './view-icons.ts';
 
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,6 +29,17 @@ let documentPath: string;
 let clock: number;
 let store: ProjectStore;
 let projectId: string;
+
+/* A disk with no room for the intent every project write begins with. */
+const FULL_DISK_IO: ProjectWriteIO = {
+    ...PROJECT_WRITE_IO,
+    write: async (path, ...rest) => {
+        if (path === pendingWritePathOf(documentPath)) {
+            throw new Error('the disk is full');
+        }
+        return PROJECT_WRITE_IO.write(path, ...rest);
+    }
+};
 
 function png(fill: number): Buffer {
     const bytes = Buffer.alloc(48, fill);
@@ -45,7 +56,7 @@ function variantOf(bytes: Uint8Array) {
 }
 
 function newStore(writeIO: ProjectWriteIO = PROJECT_WRITE_IO): ProjectStore {
-    return new ProjectStore(home, projectLinks(), projectOverlays(home), new FakeWatch(), writeIO, () => clock);
+    return new ProjectStore(home, projectLinks({ now: () => clock }), projectOverlays(home), new FakeWatch(), writeIO);
 }
 
 function canvasView(id: string, extra: Partial<ProjectCanvasView> = {}): ProjectCanvasView {
@@ -260,16 +271,7 @@ describe('sides', () => {
         await setImage(upload(png(1)));
         const views = (await store.read(projectId)).views;
         store.closeAll();
-        const failing: ProjectWriteIO = {
-            ...PROJECT_WRITE_IO,
-            write: async (path, ...rest) => {
-                if (path === pendingWritePathOf(documentPath)) {
-                    throw new Error('the disk is full');
-                }
-                return PROJECT_WRITE_IO.write(path, ...rest);
-            }
-        };
-        store = newStore(failing);
+        store = newStore(FULL_DISK_IO);
         await store.openProject({ projectId });
         await expect(store.save(projectId, await revision(), content(views), ['main'])).rejects.toThrow('the disk is full');
         expect((await documentOnDisk(folder)).shared).toEqual([]);
@@ -380,15 +382,7 @@ describe('an image kept through undo, copies, failed writes and a reopen', () =>
         await store.save(projectId, await revision(), content((await store.read(projectId)).views), ['main']);
         expect(await filesIn('private')).toEqual([]);
         store.closeAll();
-        store = newStore({
-            ...PROJECT_WRITE_IO,
-            write: async (path, ...rest) => {
-                if (path === pendingWritePathOf(documentPath)) {
-                    throw new Error('the disk is full');
-                }
-                return PROJECT_WRITE_IO.write(path, ...rest);
-            }
-        });
+        store = newStore(FULL_DISK_IO);
         await store.openProject({ projectId });
         // A private duplicate of the shared view gets the file on its own side before the write, which then fails.
         await expect(
@@ -403,15 +397,7 @@ describe('an image kept through undo, copies, failed writes and a reopen', () =>
 
     test('an upload whose write fails takes its new file away', async () => {
         store.closeAll();
-        store = newStore({
-            ...PROJECT_WRITE_IO,
-            write: async (path, ...rest) => {
-                if (path === pendingWritePathOf(documentPath)) {
-                    throw new Error('the disk is full');
-                }
-                return PROJECT_WRITE_IO.write(path, ...rest);
-            }
-        });
+        store = newStore(FULL_DISK_IO);
         await store.openProject({ projectId });
         await expect(setImage(upload(png(1)))).rejects.toThrow('the disk is full');
         expect(await filesIn('private')).toEqual([]);

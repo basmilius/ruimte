@@ -3,17 +3,18 @@ import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
 import { useDocument } from '@/state/document';
-import { useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
 import { leaveWorkspace } from '@/workspace/connections';
 import { AUX_COMMAND_RELAY } from './aux-commands';
+import { addHandedDeletion } from './handed-deletions';
 import { idOf, placeItems } from './items';
-import { ownWindowKey, postToWindow, projectKey, readWindowMessage } from './messages';
+import { ownWindowKey, postToWindow, readWindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { writeAuxViews } from './registry';
-import { answerWindow, grant, isGranted, isOfProject, resetWindows, ungrant } from './windows';
+import { answerWindow, grant, isGranted, isOfProject, isWholeWindow, resetWindows, ungrant } from './windows';
 
 interface AuxWindowDeps {
     /* Replaced in a test, which has no window to lose. */
@@ -36,7 +37,7 @@ function ownViewIds(): string[] {
 export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => void {
     const deps = { ...REAL_DEPS, ...overrides };
     const shell = desktop();
-    const project = projectKey();
+    const project = currentProjectKey();
     const own = ownWindowKey();
     const aux = auxWindowId();
 
@@ -60,12 +61,25 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     provideViewHomes({
         elsewhere: (viewId) => !isGranted(viewId),
         // The window that has the project shows the view, or raises the auxiliary window that has it.
-        reach: (viewId) => shell?.openWindow?.(project, viewId)
+        reach: (viewId) => shell?.openWindow?.(project, viewId),
+        handDeletion: (viewId) => {
+            if (!isWholeWindow([viewId])) {
+                return false;
+            }
+
+            addHandedDeletion(project, { viewId, aux });
+            // The Undo stands there, so a person has to see that window.
+            shell?.openWindow?.(project);
+            close();
+
+            return true;
+        }
     });
 
     const first = useDocument.getState().layout;
     let standing = first === null ? [] : viewIdsIn(first);
     let filled = standing.length > 0;
+    let undoable: string[] = [];
     // A view made a moment ago lands only once the project's change does, and the grid is empty until then.
     let expecting = false;
     /*
@@ -76,20 +90,28 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     let waiting = 0;
 
     const follow = (): void => {
-        const { layout, loading } = useDocument.getState();
+        const { layout, loading, trashed, views } = useDocument.getState();
 
         if (loading || useProject.getState().current === null) {
             return;
         }
 
         const now = layout === null ? [] : viewIdsIn(layout);
+        const restored = undoable.filter((id) => views.some((view) => view.id === id) && !now.includes(id));
+        undoable = trashed.map((entry) => entry.view.id);
+
+        // An Undo puts the view back in the list first and in the grid right after, and until then this window still has it.
+        if (restored.length > 0) {
+            return;
+        }
+
+        // A view deleted here stays this window's while its Undo stands, so that puts it back in this grid.
+        const kept = [...now, ...undoable];
+        grant(undoable);
         // A view that left this grid needs a new grant to come back.
-        ungrant(standing.filter((id) => !now.includes(id)));
-        standing = now;
-        writeAuxViews(
-            own,
-            ownViewIds().filter((id) => !previewing.has(id))
-        );
+        ungrant(standing.filter((id) => !kept.includes(id)));
+        standing = kept;
+        writeAuxViews(own, [...ownViewIds().filter((id) => !previewing.has(id)), ...undoable]);
 
         if (now.length > 0) {
             filled = true;

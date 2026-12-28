@@ -5,7 +5,7 @@ import { isWithin } from '@adecore/utils/path';
 import { realOrNull, realOrSelf } from '../disk/real-path.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
-import type { AgentHost } from './host.ts';
+import { locatedPlace, type AgentHost } from './host.ts';
 
 /* A project another project's agents may reach: in use on this machine, outside Recent. */
 export interface ReachableProject {
@@ -65,7 +65,7 @@ export function projectReach(
 }
 
 export const SETTING_LINE =
-    "setting\treachOpenProjects in this machine's endpoint.json lets agents reach the other open projects; a person turns it on under Agents in the settings";
+    "setting\treachOpenProjects in this machine's endpoint.json lets agents reach the other open projects and read the chats of their own; a person turns it on under Agents in the settings";
 
 export function reachableLines(projects: readonly ReachableProject[]): string[] {
     return projects.map((project) => `project\t${project.projectId}\t${field(project.name)}`);
@@ -105,7 +105,7 @@ export async function reachedProject(
     projectId: string,
     name: string,
     withRecent: boolean
-): Promise<{ ownProjectId: string; target: ReachableProject; recent: boolean }> {
+): Promise<{ reach: ReachHost; ownProjectId: string; target: ReachableProject; recent: boolean }> {
     const { reach, own } = reachingFrom(host, caller, name);
     const others = (await reach.open()).filter((project) => project.projectId !== own.projectId);
     const recent = withRecent ? await reach.recent() : [];
@@ -116,11 +116,11 @@ export async function reachedProject(
     }
     const open = others.find((project) => project.projectId === projectId);
     if (open !== undefined) {
-        return { ownProjectId: own.projectId, target: open, recent: false };
+        return { reach, ownProjectId: own.projectId, target: open, recent: false };
     }
     const closed = recent.find((project) => project.projectId === projectId);
     if (closed !== undefined) {
-        return { ownProjectId: own.projectId, target: closed, recent: true };
+        return { reach, ownProjectId: own.projectId, target: closed, recent: true };
     }
 
     throw new ToolRefusal(
@@ -140,13 +140,35 @@ function reachingFrom(host: Pick<AgentHost, 'reach' | 'projects'>, caller: strin
         ]);
     }
 
-    const own = host.projects.locate(caller);
+    return { reach: host.reach, own: locatedPlace(host.projects, caller) };
+}
 
-    if (own === null) {
-        throw new ToolRefusal('not-in-project', 'This session is not a node or a view of any project on this machine');
+/*
+ * Why the caller may not read the other chats of its own project, or null when it may: the switch that opens the
+ * other projects opens these too. The conversations in Chats are no project's, and an agent another machine
+ * started answers to that machine. Checked again at every call.
+ */
+export async function ownChatsRefusal(host: Pick<AgentHost, 'reach' | 'projects' | 'untrusted'>, caller: string): Promise<ToolRefusal | null> {
+    if (host.reach?.enabled() !== true) {
+        return new ToolRefusal(
+            'chats-not-reachable',
+            'Agents on this machine read only the chats linked to them; the others need the switch a person turns on',
+            [SETTING_LINE]
+        );
     }
 
-    return { reach: host.reach, own };
+    if (host.untrusted.fromPeer(caller)) {
+        return new ToolRefusal('chats-not-reachable', 'You work for another machine, so you read only the chats linked to you');
+    }
+
+    const own = locatedPlace(host.projects, caller);
+    const projects = [...(await host.reach.open()), ...(await host.reach.recent())];
+
+    if (!projects.some((project) => project.projectId === own.projectId)) {
+        return new ToolRefusal('chats-not-reachable', 'The conversations in Chats belong to no project, so you read only the ones linked to you');
+    }
+
+    return null;
 }
 
 /* A folder that `project_open` may open, as it really is on disk, and whether a project file is already in it. */

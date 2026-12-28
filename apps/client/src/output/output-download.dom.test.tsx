@@ -6,7 +6,7 @@ import { useFiles } from '@/state/files';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
+import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
@@ -92,10 +92,6 @@ function downloadButton(): HTMLElement | null {
     return page.host.querySelector<HTMLElement>('button[aria-label="Download"]');
 }
 
-function toastButton(label: string): HTMLElement | null {
-    return ([...document.querySelectorAll('button')] as HTMLElement[]).find((button) => button.textContent?.trim() === label) ?? null;
-}
-
 function toastTitles(): string[] {
     return useToasts.getState().toasts.map((toast) => toast.title);
 }
@@ -160,7 +156,7 @@ describe('downloading an Output file larger than one read', () => {
         await clickOn(downloadButton());
         await until(() => toastTitles().includes('Downloading app.zip') && stream.written.length === 2);
 
-        await clickOn(toastButton('Cancel'));
+        await clickOn(buttonWithText('Cancel'));
         stream.release();
         await until(() => stream.aborted);
 

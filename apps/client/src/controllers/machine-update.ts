@@ -29,7 +29,7 @@ export function machineReportOf(state: UpdateState): MachineUpdateReport | null 
 type InstallStep = 'install' | 'download' | 'wait' | 'none';
 
 /* What a requested install does now: a ready update installs, one not yet fetched downloads first. */
-export function installStep(status: UpdateState['status']): InstallStep {
+function installStep(status: UpdateState['status']): InstallStep {
     switch (status) {
         case 'ready':
             return 'install';

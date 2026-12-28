@@ -1,6 +1,5 @@
 import Foundation
 import RuimtePulsar
-import RuimteTransport
 import XCTest
 
 @testable import Ruimte
@@ -108,7 +107,7 @@ import XCTest
         let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(json.utf8)))
         let place = ViewArtworkPlace(machineID: "mac", projectID: "app")
         let offered = ChatReferables.project(views: views, chatID: "chat-lead", place: place)
-        let expected = ViewImage(light: .init(digest: digest, ext: "png"))
+        let expected = ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)
         let byID = Dictionary(uniqueKeysWithValues: offered.map { ($0.id, $0) })
         XCTAssertEqual(
             byID["chat-plan"]?.artwork,
@@ -136,7 +135,7 @@ import XCTest
 
     func testAReferenceSentFromTheIPhoneCarriesWhatTheDesktopSends() async throws {
         let fixture = try fixture()
-        let client = ReferenceClientFake()
+        let client = ScriptedMachine()
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
@@ -152,16 +151,76 @@ import XCTest
             model.chooseSuggestion(suggestion)
         }
         await model.send()
-        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
         XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), fixture.send.text)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), fixture.send.chats)
         XCTAssertEqual(payload.list("references").compactMap(\.stringValue), fixture.send.references)
         await model.composition.flush()
     }
 
+    private func artifacts() throws -> [ArtifactSummary] {
+        try [OutputWire.summary("a1", title: "Weekly report"), OutputWire.summary("a2", title: "Screens")].map {
+            try $0.decoded(as: ArtifactSummary.self)
+        }
+    }
+
+    func testOutputIsOfferedUnderItsOwnHeadingAndSentAtItsLatestVersion() async throws {
+        let output = ChatReferables.output(try artifacts())
+        let version = try artifacts()[0].latest.versionId
+        let items =
+            output + [
+                ChatReferable(id: "sketch", name: "Sketch", kind: "drawing", group: .views),
+                ChatReferable(
+                    id: "far", name: "Far", kind: "drawing", group: .views,
+                    section: ChatReferenceSection(id: "other", name: "Other")),
+            ]
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "", exclude: []).map(\.name),
+            ["Sketch", "Weekly report", "Screens", "Far"])
+        XCTAssertTrue(ChatReferables.suggestions(output, chatsOnly: true, query: "", exclude: []).isEmpty)
+
+        let client = ScriptedMachine()
+        let model = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
+        model.connected = true
+        model.referenceSource = ChatReferenceSource(items: { items }, viewReferences: { true })
+        await model.search("#", query: "week")
+        let suggestion = try XCTUnwrap(model.suggestions.first)
+        XCTAssertEqual(ChatPickerGroup.groups(model.suggestions).map(\.title), ["Output"])
+        XCTAssertEqual(suggestion.icon, "package")
+        model.chooseSuggestion(suggestion)
+        XCTAssertEqual(model.composition.tokens.map(\.value), ["artifact:a1:\(version)"])
+        await model.send()
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
+        XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), "#Weekly report")
+        XCTAssertEqual(payload.list("references"), [.string("artifact:a1:\(version)")])
+        await model.composition.flush()
+    }
+
+    func testAMessageShowsAnArtifactAlsoAtAnEarlierVersionAndOpensThatOne() throws {
+        let artifacts = try artifacts()
+        let latest = artifacts[0].latest.versionId
+        let lookup = ChatReferenceLookup(items: ChatReferables.output(artifacts), known: true, knowsOutput: true)
+        let earlier = ChatReferenceChip.look("artifact:a1:v0", chat: false, lookup: lookup, lastName: "Old name")
+        XCTAssertEqual(earlier.title, "Weekly report")
+        XCTAssertEqual(earlier.icon, "package")
+        XCTAssertTrue(ChatReferenceChip.look("artifact:gone:v0", chat: false, lookup: lookup).gone)
+        XCTAssertEqual(
+            ChatReferables.outputDestination("artifact:a1:v0", artifacts: artifacts),
+            ChatOutputOpen(artifactID: "a1", title: "Weekly report", versionID: "v0"))
+        XCTAssertNil(ChatReferables.outputDestination("artifact:a1:\(latest)", artifacts: artifacts)?.versionID)
+        XCTAssertNil(ChatReferables.outputDestination("sketch", artifacts: artifacts))
+    }
+
+    func testAnArtifactIsNotCalledGoneBeforeTheMachineListedItsOutput() {
+        let look = ChatReferenceChip.look(
+            "artifact:a1:v1", chat: false, lookup: ChatReferenceLookup(known: true), lastName: "Weekly report")
+        XCTAssertFalse(look.gone)
+        XCTAssertEqual(look.title, "Weekly report")
+    }
+
     func testAMachineWithoutViewReferencesIsOfferedChatsAndSentNoReferences() async throws {
         let fixture = try fixture()
-        let client = ReferenceClientFake()
+        let client = ScriptedMachine()
         let model = ChatModel(client: client, chatID: fixture.chatId, machineID: "machine", draftRoot: root)
         model.connected = true
         model.referenceSource = ChatReferenceSource(
@@ -173,7 +232,7 @@ import XCTest
         model.composition.chats = [ChatDraftReference(id: "standalone", title: "Release notes")]
         model.composition.references = [ChatDraftReference(id: "research", title: "Research")]
         await model.send()
-        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        let payload = try XCTUnwrap(client.sent.first { $0.type == .chatSend }?.payload)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), ["standalone"])
         XCTAssertNil(payload["references"])
         await model.composition.flush()
@@ -184,7 +243,9 @@ import XCTest
     ).providerInfo
 
     func testModelSuggestionsStayWhenTheFileSearchFails() async throws {
-        let model = ChatModel(client: ReferenceClientFake(files: nil), chatID: "chat", draftRoot: root)
+        let machine = ScriptedMachine()
+        machine.refusals[.fsSearch] = "not-readable"
+        let model = ChatModel(client: machine, chatID: "chat", draftRoot: root)
         model.providers = [grok]
         await model.search("@", query: "Grok")
         XCTAssertEqual(model.suggestions.map(\.title), ["Grok 4"])
@@ -193,7 +254,10 @@ import XCTest
     }
 
     func testFilesFollowTheModelsWhenTheFileSearchAnswers() async throws {
-        let model = ChatModel(client: ReferenceClientFake(files: ["docs/grok.md"]), chatID: "chat", draftRoot: root)
+        let machine = ScriptedMachine([
+            .fsSearch: { _ in .object(["files": .array([.string("docs/grok.md")]), "truncated": .bool(false)]) }
+        ])
+        let model = ChatModel(client: machine, chatID: "chat", draftRoot: root)
         model.providers = [grok]
         await model.search("@", query: "Grok")
         XCTAssertEqual(model.suggestions.map(\.title), ["Grok 4", "grok.md"])
@@ -210,7 +274,7 @@ import XCTest
         XCTAssertNil(query("Issue #123"))
         XCTAssertNil(query("See #Admin?"))
         XCTAssertNil(query("color#fff"))
-        let model = ChatModel(client: ReferenceClientFake(), chatID: "asker", machineID: "machine", draftRoot: root)
+        let model = ChatModel(client: ScriptedMachine(), chatID: "asker", machineID: "machine", draftRoot: root)
         model.referenceSource = ChatReferenceSource(
             items: { [ChatReferable(id: "sketch", name: "Sketch", kind: "drawing", group: .views)] },
             viewReferences: { true })
@@ -240,29 +304,6 @@ import XCTest
     }
 }
 
-@MainActor private final class ReferenceClientFake: MachineRequesting {
-    var requests: [(WireRequest, JSONValue)] = []
-    /// What `fs.search` finds; nil makes it fail the way a timed-out search does.
-    let files: [String]?
-
-    init(files: [String]? = []) {
-        self.files = files
-    }
-
-    func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
-        requests.append((type, payload))
-        if type == .fsSearch {
-            guard let files else {
-                throw MachineClientError.server(code: "not-readable", message: "Cannot search the working folder")
-            }
-            return .object(["files": .array(files.map { .string($0) }), "truncated": .bool(false)])
-        }
-        return .object([:])
-    }
-
-    func subscribe(_ event: WireEvent, handler: @escaping @MainActor @Sendable (JSONValue) -> Void) -> () -> Void { {} }
-}
-
 final class ChatReferenceTrailTests: XCTestCase {
     private let canvas: JSONValue = .object([
         "kind": .string("canvas"), "id": .string("board"), "name": .string("Board"),
@@ -276,6 +317,71 @@ final class ChatReferenceTrailTests: XCTestCase {
         let items = ChatReferables.project(views: ProjectWire.stored([chat, canvas]), chatID: "lead")
         XCTAssertEqual(items.map(\.id), ["board", "runner"])
         XCTAssertEqual(items[1].trail.map(\.name), ["Board"])
+    }
+
+    static let designs = """
+        [
+            {"kind": "canvas", "id": "board", "name": "Board", "nodes": [
+                {"id": "chat-here", "kind": "chat", "title": "Lead"},
+                {"id": "site", "kind": "design", "title": "Site", "chats": [{"id": "site-later", "name": "Second pass"}]},
+                {"id": "research", "kind": "note", "title": "Research"}
+            ]},
+            {"kind": "design", "id": "desktop", "name": "Desktop", "path": "desktop", "node": {}, "chats": [
+                {"id": "later", "name": "Darker", "node": {}}, {"id": "latest", "name": "Lighter", "node": {}}
+            ]},
+            {"kind": "chat", "id": "lead", "name": "Lead", "node": {}}
+        ]
+        """
+
+    /// Each row as its id behind a dot for every row it stands under.
+    private func menu(_ chatID: String, query: String = "", exclude: [String] = []) throws -> [String] {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        let shown = ChatReferables.suggestions(
+            ChatReferables.project(views: views, chatID: chatID), chatsOnly: false, query: query, exclude: exclude)
+        return shown.map { String(repeating: ".", count: ChatReferables.depth($0, in: shown)) + $0.id }
+    }
+
+    func testTheLaterChatsOfADesignStandUnderIt() throws {
+        XCTAssertEqual(
+            try menu("lead"),
+            ["board", ".chat-here", ".site", "..site-later", ".research", "desktop", ".later", ".latest"])
+        XCTAssertEqual(
+            try menu("chat-here"),
+            ["site", ".site-later", "research", "board", "desktop", ".later", ".latest", "lead"])
+    }
+
+    func testAChipOfALaterChatOpensItsDesign() throws {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        XCTAssertEqual(ChatReferables.destination("later", views: views)?.nodeID, "desktop")
+        XCTAssertEqual(ChatReferables.destination("site-later", views: views)?.viewID, "board")
+        XCTAssertEqual(ChatReferables.destination("site-later", views: views)?.nodeID, "site")
+    }
+
+    func testADesignThatAsksIsLeftOutAndIndentsNothing() throws {
+        XCTAssertEqual(
+            try menu("desktop"),
+            ["board", ".chat-here", ".site", "..site-later", ".research", "later", "latest", "lead"])
+        XCTAssertEqual(
+            try menu("site"),
+            ["chat-here", "site-later", "research", "board", "desktop", ".later", ".latest", "lead"])
+        XCTAssertEqual(
+            try menu("site-later"), ["chat-here", "site", "research", "board", "desktop", ".later", ".latest", "lead"])
+    }
+
+    func testADesignStaysAboveAChatThatMatchesAlone() throws {
+        XCTAssertEqual(try menu("lead", query: "darker"), ["desktop", ".later"])
+        XCTAssertEqual(try menu("lead", query: "second"), ["board", ".site", "..site-later"])
+        XCTAssertEqual(try menu("lead", query: "darker", exclude: ["desktop"]), ["desktop", ".later"])
+    }
+
+    func testThePickerSheetIndentsAChatUnderItsDesign() throws {
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(Self.designs.utf8)))
+        let suggestions = ChatReferables.project(views: views, chatID: "lead").map {
+            ChatSuggestion(kind: "#", value: $0.id, title: $0.name, detail: "", referable: $0)
+        }
+        let groups = ChatPickerGroup.groups(suggestions)
+        XCTAssertEqual(groups.map(\.title), [String(localized: "Views"), "Board", String(localized: "Views")])
+        XCTAssertEqual(groups.map { group in group.items.map(group.depth) }, [[0], [1, 1, 2, 1], [0, 1, 1]])
     }
 
     func testAnotherProjectComesBehindTheChatsOwn() {

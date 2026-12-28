@@ -1,4 +1,4 @@
-import { endpointKey } from '@/state/keys';
+import { isRecord } from '@adecore/utils/record';
 
 /* What a session can announce, in the order the settings list them. */
 export const SOUND_EVENTS = ['question', 'alert', 'limit', 'error', 'finished'] as const;
@@ -65,16 +65,12 @@ export function newCustomPackId(): string {
     return `${CUSTOM_PREFIX}${crypto.randomUUID()}`;
 }
 
-export function projectSoundKey(endpointId: string, projectId: string): string {
-    return endpointKey(endpointId, projectId);
-}
-
 function record(value: unknown): Record<string, unknown> | null {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+    return isRecord(value) ? value : null;
 }
 
 /* What a blob may hold about notifications: today's keys, and the two a switch per event was a sound switch under. */
-export interface StoredAnnouncements {
+interface StoredAnnouncements {
     notifyEvents?: unknown;
     soundPack?: unknown;
     soundEvents?: unknown;
@@ -138,7 +134,7 @@ function knownPack(id: unknown, custom: readonly CustomSoundPack[]): id is strin
     return typeof id === 'string' && (id === NO_SOUND_PACK || isBuiltInPack(id) || custom.some((pack) => pack.id === id));
 }
 
-export function soundPackFrom(stored: unknown, custom: readonly CustomSoundPack[]): string {
+function soundPackFrom(stored: unknown, custom: readonly CustomSoundPack[]): string {
     return knownPack(stored, custom) ? stored : DEFAULT_SOUND_PACK;
 }
 

@@ -10,6 +10,8 @@ struct NowRequest: Hashable, Identifiable {
         let toolName: String
         let subject: String
         let description: String?
+        /// Why it asks, such as where a path that leaves the chat's folders leads. The path and the diff do not say so.
+        let reason: String?
         let path: String?
         let files: Int
         /// Only the lines the change takes out and puts in, each with its `-` or `+`.
@@ -17,17 +19,20 @@ struct NowRequest: Hashable, Identifiable {
         let command: String?
         /// The diff or the command was cut short; the whole call is in the chat.
         let truncated: Bool
-        let allowAlways: AllowAlways?
-    }
+        /// The label of the rule Always allow remembers, nil where the CLI cannot remember one.
+        let allowAlways: String?
 
-    struct AllowAlways: Hashable {
-        let label: String
-        let description: String
+        /// What the diff or the command does not show, in words. The machine sends the diff of the first file alone.
+        var missing: String? {
+            if files > 1, diff != nil {
+                return String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+            }
+            return truncated ? String(localized: "This is shortened. The rest is in the chat.") : nil
+        }
     }
 
     struct Question: Hashable {
         let id: String
-        let header: String
         let text: String
         let choices: [Choice]
         let multiSelect: Bool
@@ -58,22 +63,20 @@ struct NowRequest: Hashable, Identifiable {
         switch value.kind {
         case "approval":
             guard let approval = value.approval else { return nil }
-            let rule = approval.allowAlways
             kind = .approval(
                 Approval(
                     toolName: approval.toolName, subject: approval.subject,
                     description: approval.description.flatMap { $0.isEmpty ? nil : $0 },
+                    reason: approval.reason.flatMap { $0.isEmpty ? nil : $0 },
                     path: approval.path, files: Int(approval.files ?? 1),
                     diff: approval.diff.flatMap { $0.isEmpty ? nil : $0 }, command: approval.command,
                     truncated: approval.truncated == true,
                     allowAlways: approval.canAllowAlways
-                        ? AllowAlways(
-                            label: rule?.label ?? String(localized: "Always allow"), description: rule?.description ?? "")
-                        : nil))
+                        ? approval.allowAlways?.label ?? String(localized: "Always allow") : nil))
         case "question":
             let questions = (value.question?.questions ?? []).map { question in
                 Question(
-                    id: question.id, header: question.header, text: question.question,
+                    id: question.id, text: question.question,
                     choices: question.choices.map { Choice(label: $0.label, description: $0.description) },
                     multiSelect: question.multiSelect)
             }
@@ -113,8 +116,19 @@ struct NowRequest: Hashable, Identifiable {
     /// What a card leads with: the agent's own words for an approval where it gave them, such as "Run the runtime
     /// tests", otherwise the headline.
     var wants: String {
-        if let description = approval?.description, !description.isEmpty { return description }
+        if let description = approval?.description { return description }
         return headline
+    }
+
+    /// What stands above the code of an approval: the file a diff lands in, which the diff itself does not name, or the
+    /// agent's words where there is no code. Nil for a command, which says itself.
+    var lead: String? {
+        guard let approval else { return wants }
+        if approval.diff != nil {
+            guard approval.files > 1, let path = approval.path else { return headline }
+            return "\(headline)\n\(path)"
+        }
+        return approval.command == nil ? wants : nil
     }
 
     /// What a row says of the request where only one line fits, such as a widget.
@@ -145,12 +159,6 @@ struct NowRequest: Hashable, Identifiable {
             "answers": .object(answers.mapValues(JSONValue.string)),
         ])
     }
-}
-
-enum ApprovalDecision: String {
-    case allow
-    case allowAlways = "allow-always"
-    case deny
 }
 
 /// What a person has started on a card and not sent yet.
@@ -192,6 +200,11 @@ final class NowAnswers {
     private(set) var sending: Set<String> = []
     private(set) var problems: [String: String] = [:]
     private(set) var answered: Set<String> = []
+    @ObservationIgnored private let feedback: @MainActor (AnswerFeedback) -> Void
+
+    init(feedback: @escaping @MainActor (AnswerFeedback) -> Void = AnswerFeedback.play) {
+        self.feedback = feedback
+    }
 
     static func key(machineID: String, requestID: String) -> String { "\(machineID):\(requestID)" }
 
@@ -204,11 +217,14 @@ final class NowAnswers {
             _ = try await client.request(type, payload: payload)
             UsageCounter.answering(type).map(AppUsage.count)
             settle(key)
+            feedback(.success)
         } catch let error as MachineClientError where error.code == .requestNotFound {
             // Someone else answered first, on the desktop or as the parent agent.
             settle(key)
+            feedback(.error)
         } catch {
             problems[key] = error.localizedDescription
+            feedback(.error)
         }
     }
 

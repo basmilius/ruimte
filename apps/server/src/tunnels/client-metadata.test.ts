@@ -80,12 +80,23 @@ describe('addresses that are not public', () => {
         '::127.0.0.1',
         '::8.8.8.8',
         '0:0:0:0:0:0:7f00:1',
-        '2002:7f00:1::1'
+        '2002:7f00:1::1',
+        // Reserved ranges, IPv6 outside global unicast and a Teredo address.
+        '192.0.2.1',
+        '192.0.66.2',
+        '198.18.0.1',
+        '203.0.113.9',
+        '2001:db8::1',
+        'fec0::1',
+        'ff02::1',
+        '100::1',
+        '1::1',
+        '2001:0:5db8:d822::1'
     ])('%s is blocked', (address) => {
         expect(isBlockedAddress(address)).toBe(true);
     });
 
-    test.each(['93.184.216.34', '172.32.0.1', '2606:4700:4700::1111', '1::1'])('%s is public', (address) => {
+    test.each(['93.184.216.34', '172.32.0.1', '2606:4700:4700::1111'])('%s is public', (address) => {
         expect(isBlockedAddress(address)).toBe(false);
     });
 });

@@ -1,8 +1,7 @@
 import { ACTION_DOMAINS, type ActionDomain } from '@ruimte/actions';
-import type { ProjectNode, ProjectView } from '@ruimte/contracts';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
-import { nodesOfView, type NodesOfView } from '@/state/view-nodes';
+import { nodesOfView } from '@/state/view-nodes';
 import { windowWorkspace } from '@/workspace/window';
 
 /* What a project holds, as far as the tools Voice gets are concerned. */
@@ -36,14 +35,10 @@ export function voiceDomainsFor(facts: VoiceProjectFacts): ActionDomain[] {
     if (facts.folder) {
         wanted.add('files');
     }
-    if (facts.folder && facts.repository) {
+    if (facts.repository) {
         wanted.add('developer');
     }
     return ACTION_DOMAINS.filter((domain) => wanted.has(domain));
-}
-
-export function kindsIn(views: readonly ProjectView[], nodesOf: NodesOfView<Pick<ProjectNode, 'kind'>>): Set<string> {
-    return new Set(views.flatMap((view) => [view.kind, ...nodesOf(view).map((node) => node.kind)]));
 }
 
 /* A question the machine cannot answer offers the repository tools anyway; each of them refuses by itself. */
@@ -60,7 +55,7 @@ async function hasRepository(folder: string): Promise<boolean> {
 
 /* The domains for a session that starts now; the list stays as it is for the whole session. */
 export async function currentVoiceDomains(): Promise<ActionDomain[]> {
-    const kinds = kindsIn(useDocument.getState().views, nodesOfView);
+    const kinds = new Set<string>(useDocument.getState().views.flatMap((view) => [view.kind, ...nodesOfView(view).map((node) => node.kind)]));
     const folder = useProject.getState().current?.folder ?? null;
     return voiceDomainsFor({
         sessions: kinds.has('chat') || kinds.has('terminal'),

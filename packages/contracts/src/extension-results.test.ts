@@ -10,7 +10,8 @@ describe('the error codes of an extension', () => {
         ['outside-folder', 'outside-project'],
         ['internal', 'failed'],
         ['confirmation-declined', 'refused'],
-        ['limit', 'limit']
+        ['limit', 'limit'],
+        ['too-large', 'limit']
     ])('read %s as %s', (code, expected) => {
         expect(extensionErrorCodeOf(code)).toBe(expected as ExtensionErrorCode);
     });

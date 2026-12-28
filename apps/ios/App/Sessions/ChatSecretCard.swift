@@ -76,12 +76,12 @@ extension SecretRequest {
             // With a picker beside it the line leaves the time to the picker; an older machine keeps a day.
             if !offeredLifetimes.isEmpty {
                 return severalFields == nil
-                    ? String(localized: "Kept out of chat, in a private file this agent's commands can read")
-                    : String(localized: "Kept out of chat, in private files this agent's commands can read")
+                    ? String(localized: "Never shown in the chat. This agent's commands can read it")
+                    : String(localized: "Never shown in the chat. This agent's commands can read them")
             }
             return severalFields == nil
-                ? String(localized: "Kept out of chat, in a private file this agent's commands can read for 24 hours")
-                : String(localized: "Kept out of chat, in private files this agent's commands can read for 24 hours")
+                ? String(localized: "Never shown in the chat. This agent's commands can read it for 24 hours")
+                : String(localized: "Never shown in the chat. This agent's commands can read them for 24 hours")
         }
         guard let variable, let launchName, !launchName.isEmpty else {
             return String(localized: "Saved on this machine. Only its launch gets it, never the agent.")
@@ -99,63 +99,25 @@ enum SecretAnswer {
     case save, decline
 }
 
-/// The secret cards of one chat and the person's answers to them. It holds no value: `save` takes the values for the
-/// one request that carries them.
-@MainActor @Observable
-final class ChatSecretAnswers {
-    private var live: [SecretRequest] = []
-    private var answered: Set<String> = []
-    private(set) var sending: (id: String, answer: SecretAnswer)?
-    private(set) var errors: [String: String] = [:]
+extension SecretRequest: ChatAnswerCard {
+    var id: String { requestId }
+}
 
-    var cards: [SecretRequest] { live.filter { !answered.contains($0.requestId) } }
+typealias ChatSecretAnswers = ChatCardAnswers<SecretRequest, SecretAnswer>
 
-    func update(_ cards: [SecretRequest]) {
-        live = cards
-        let ids = Set(cards.map(\.requestId))
-        answered.formIntersection(ids)
-        errors = errors.filter { ids.contains($0.key) }
-    }
-
+extension ChatSecretAnswers {
     /// True once the machine took the values.
     func save(
         _ request: SecretRequest, values: [String: String], lifetime: String? = nil, client: any MachineRequesting
     ) async -> Bool {
         guard let payload = request.savePayload(values, lifetime: lifetime) else { return false }
-        return await send(request, .save, .secretSave, payload, client: client)
+        return await send(request, .save, .secretSave, payload, client: client) != nil
     }
 
     func decline(_ request: SecretRequest, client: any MachineRequesting) async {
         _ = await send(
             request, .decline, .secretDecline, .object(["requestId": .string(request.requestId)]), client: client)
     }
-
-    private func send(
-        _ request: SecretRequest, _ answer: SecretAnswer, _ type: WireRequest, _ payload: JSONValue,
-        client: any MachineRequesting
-    ) async -> Bool {
-        guard sending == nil else { return false }
-        let id = request.requestId
-        sending = (id, answer)
-        errors[id] = nil
-        defer { sending = nil }
-        let failure: String
-        do {
-            let result = try await client.request(type, payload: payload)
-            if result["accepted"]?.boolValue == true {
-                // Hidden only while the machine still lists it, so a card that comes back shows again.
-                if isLive(id) { answered.insert(id) }
-                return true
-            }
-            failure = String(localized: "Already answered or expired")
-        } catch {
-            failure = error.localizedDescription
-        }
-        if isLive(id) { errors[id] = failure }
-        return false
-    }
-
-    private func isLive(_ id: String) -> Bool { live.contains { $0.requestId == id } }
 }
 
 /// The cards in which an agent of this chat asks for a secret, above its composer.
@@ -164,24 +126,35 @@ struct ChatSecretDock: View {
     let chatID: String
     let client: any MachineRequesting
     let connected: Bool
-    @State private var answers = ChatSecretAnswers()
 
     var body: some View {
-        let features = client as? MachineFeatures
-        let canAnswer = features?.answers(.secretSave) == true && features?.answers(.secretDecline) == true
         VStack(spacing: 0) {
-            ForEach(answers.cards, id: \.requestId) { request in
-                ChatSecretCard(
-                    request: request, canAnswer: canAnswer,
-                    sending: answers.sending?.id == request.requestId ? answers.sending?.answer : nil,
-                    locked: answers.sending != nil, error: answers.errors[request.requestId], connected: connected,
-                    save: { values, lifetime in
-                        await answers.save(request, values: values, lifetime: lifetime, client: client)
-                    },
-                    decline: { Task { await answers.decline(request, client: client) } })
+            ForEach(store.secretCards(for: chatID), id: \.requestId) { request in
+                SecretAnswerCard(store: store, request: request, client: client, connected: connected)
+                    .chatDockCard(vertical: 12)
             }
         }
-        .onChange(of: store.secretCards(for: chatID), initial: true) { _, cards in answers.update(cards) }
+    }
+}
+
+/// A secret card with its answers, above a chat's composer and in the Inbox alike.
+struct SecretAnswerCard: View {
+    let store: ProposalStore
+    let request: SecretRequest
+    let client: any MachineRequesting
+    let connected: Bool
+
+    var body: some View {
+        let answers = store.secretAnswers
+        ChatSecretCard(
+            request: request,
+            canAnswer: client.machineAnswers(.secretSave) && client.machineAnswers(.secretDecline),
+            sending: answers.sending[request.requestId], error: answers.errors[request.requestId],
+            connected: connected,
+            save: { values, lifetime in
+                await answers.save(request, values: values, lifetime: lifetime, client: client)
+            },
+            decline: { Task { await answers.decline(request, client: client) } })
     }
 }
 
@@ -189,7 +162,6 @@ private struct ChatSecretCard: View {
     let request: SecretRequest
     let canAnswer: Bool
     let sending: SecretAnswer?
-    let locked: Bool
     let error: String?
     let connected: Bool
     let save: ([String: String], String?) async -> Bool
@@ -201,6 +173,7 @@ private struct ChatSecretCard: View {
     @State private var revealed: Set<String> = []
     @Environment(\.openURL) private var openURL
 
+    private var locked: Bool { sending != nil }
     private var disabled: Bool { locked || !connected || !canAnswer }
     private var lifetime: String? { picked ?? request.offeredLifetimes.first }
     private var ready: Bool { request.savePayload(values) != nil }
@@ -239,18 +212,10 @@ private struct ChatSecretCard: View {
                 Text("Answer this in Ruimte on the machine, or update Ruimte to answer here.")
                     .font(.caption).foregroundStyle(MobileStyle.muted)
             }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(MobileStyle.statusError)
-                    .accessibilityLabel("Could not send. \(error)")
-            }
-            if !connected {
-                Label(String(localized: "Not connected"), lucideIcon: "wifi-off").font(.caption)
-                    .foregroundStyle(MobileStyle.muted)
-            }
+            MobileRequestProblem(error: error, connected: connected, font: .footnote)
             footer
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .chatDockCard(vertical: 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.secret")
     }

@@ -37,6 +37,10 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'timeout';
     }
 
+    if (code === 'too-large') {
+        return 'limit';
+    }
+
     if (code.startsWith('outside')) {
         return 'outside-project';
     }

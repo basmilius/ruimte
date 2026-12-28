@@ -78,7 +78,8 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
     let imageView = UIImageView()
     var onTap: (() -> Void)?
     var onDrag: ((ChatLightboxDrag) -> Void)?
-    private var shown: UIImage?
+    /// How large what it shows is, in points at a scale of one.
+    private var shown = CGSize.zero
     private var fittedBounds = CGSize.zero
     private let dragDelegate = RestingDragDelegate()
 
@@ -108,25 +109,41 @@ final class ZoomingImageView: UIScrollView, UIScrollViewDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func show(_ image: UIImage) {
-        guard image !== shown else { return }
-        shown = image
+        guard image !== imageView.image else { return }
         imageView.image = image
+        fit(image.size)
+    }
+
+    /// A view that draws itself, such as live video, in place of a picture.
+    func show(_ content: UIView, size: CGSize) {
+        if content.superview !== imageView {
+            content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            content.frame = imageView.bounds
+            imageView.addSubview(content)
+        }
+        fit(size)
+    }
+
+    private func fit(_ size: CGSize) {
+        // The next picture of a live view, under the zoom the person has.
+        guard size != shown else { return }
+        shown = size
         zoomScale = 1
-        imageView.frame = CGRect(origin: .zero, size: image.size)
-        contentSize = image.size
+        imageView.frame = CGRect(origin: .zero, size: size)
+        contentSize = size
         fittedBounds = .zero
         setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let shown, bounds.width > 0, bounds.height > 0, shown.size.width > 0, shown.size.height > 0 else {
+        guard bounds.width > 0, bounds.height > 0, shown.width > 0, shown.height > 0 else {
             return
         }
         if fittedBounds != bounds.size {
             let atRest = fittedBounds == .zero || zoomScale <= minimumZoomScale
             // A small picture keeps one point per pixel instead of growing into a blur.
-            let fit = min(bounds.width / shown.size.width, bounds.height / shown.size.height, 1)
+            let fit = min(bounds.width / shown.width, bounds.height / shown.height, 1)
             minimumZoomScale = fit
             maximumZoomScale = max(fit * 8, 2)
             fittedBounds = bounds.size

@@ -118,7 +118,7 @@ describe('a settings file seeded from the default account', () => {
         const path = join(dir, 'settings.json');
         await writeFile(path, `${JSON.stringify(seeded, null, 2)}\n`);
 
-        const [first] = await installInFolder('claude', dir);
+        const first = await installInFolder('claude', dir);
         const written = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
         const stop = (written.hooks as Record<string, Array<{ hooks: unknown[] }>>).Stop;
 
@@ -128,7 +128,7 @@ describe('a settings file seeded from the default account', () => {
         for (const event of HOOK_EVENTS.claude ?? []) {
             expect(countOurs(written, event)).toBe(1);
         }
-        const [second] = await installInFolder('claude', dir);
+        const second = await installInFolder('claude', dir);
         expect(second?.result).toBe('unchanged');
     });
 
@@ -138,7 +138,7 @@ describe('a settings file seeded from the default account', () => {
         const path = join(dir, 'settings.json');
         await writeFile(path, JSON.stringify({ model: 'opus', hooks }));
 
-        const [first] = await installInFolder('claude', dir);
+        const first = await installInFolder('claude', dir);
         const written = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
 
         expect(first?.result).toBe('written');
@@ -146,7 +146,7 @@ describe('a settings file seeded from the default account', () => {
         for (const event of HOOK_EVENTS.claude ?? []) {
             expect(countOurs(written, event)).toBe(1);
         }
-        const [second] = await installInFolder('claude', dir);
+        const second = await installInFolder('claude', dir);
         expect(second?.result).toBe('unchanged');
     });
 });
@@ -228,37 +228,34 @@ describe('installHooks', () => {
 
 describe('installInFolder', () => {
     test('puts the hooks of Claude Code in the settings of that folder', async () => {
-        expect(await installInFolder('claude', dir)).toEqual([
-            { path: join(dir, 'settings.json'), kind: 'hooks', result: 'written', createdFile: true, createdHooksKey: true }
-        ]);
+        expect(await installInFolder('claude', dir)).toEqual({ path: join(dir, 'settings.json'), result: 'written', createdFile: true, createdHooksKey: true });
         expect(await readFile(join(dir, 'settings.json'), 'utf8')).toContain(HOOK_MARKER);
-        expect(await installInFolder('claude', dir)).toEqual([
-            { path: join(dir, 'settings.json'), kind: 'hooks', result: 'unchanged', createdFile: false, createdHooksKey: false }
-        ]);
+        expect(await installInFolder('claude', dir)).toEqual({
+            path: join(dir, 'settings.json'),
+            result: 'unchanged',
+            createdFile: false,
+            createdHooksKey: false
+        });
     });
 
     test('gives a Codex folder its hooks and no rules file', async () => {
-        expect(await installInFolder('codex', dir)).toEqual([
-            { path: join(dir, 'hooks.json'), kind: 'hooks', result: 'written', createdFile: true, createdHooksKey: true }
-        ]);
+        expect(await installInFolder('codex', dir)).toEqual({ path: join(dir, 'hooks.json'), result: 'written', createdFile: true, createdHooksKey: true });
         expect(await fileExists(join(dir, 'rules', 'ruimte.rules'))).toBe(false);
     });
 
     test("gives an Antigravity folder its Stop hook in a hook of its own and leaves agy's settings alone", async () => {
         const hooks = join(dir, 'config', 'hooks.json');
-        expect(await installInFolder('antigravity', dir)).toEqual([
-            { path: hooks, kind: 'hooks', result: 'written', createdFile: true, createdHooksKey: true }
-        ]);
+        expect(await installInFolder('antigravity', dir)).toEqual({ path: hooks, result: 'written', createdFile: true, createdHooksKey: true });
         expect(JSON.parse(await readFile(hooks, 'utf8'))).toEqual({
             [NAMED_HOOK]: { Stop: [{ type: 'command', command: hookCommand('antigravity'), timeout: 3 }] }
         });
         expect(await fileExists(join(dir, 'antigravity-cli', 'settings.json'))).toBe(false);
-        expect((await installInFolder('antigravity', dir)).map((install) => install.result)).toEqual(['unchanged']);
+        expect((await installInFolder('antigravity', dir))?.result).toBe('unchanged');
     });
 
     test("gives Grok a hooks file of Ruimte's own in the shape of Claude Code's settings", async () => {
         const path = join(dir, 'hooks', 'ruimte.json');
-        expect(await installInFolder('grok', dir)).toEqual([{ path, kind: 'hooks', result: 'written', createdFile: true, createdHooksKey: true }]);
+        expect(await installInFolder('grok', dir)).toEqual({ path, result: 'written', createdFile: true, createdHooksKey: true });
         const hooks = JSON.parse(await readFile(path, 'utf8')).hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>;
         expect(Object.keys(hooks).sort()).toEqual([...(HOOK_EVENTS.grok ?? [])].sort());
         expect(hooks.Notification?.[0]?.hooks[0]?.command).toBe(hookCommand('grok'));
@@ -266,15 +263,15 @@ describe('installInFolder', () => {
 
     test("gives Copilot a hooks file of Ruimte's own, one bash entry per PascalCase event", async () => {
         const path = join(dir, 'hooks', 'ruimte.json');
-        expect(await installInFolder('copilot', dir)).toEqual([{ path, kind: 'hooks', result: 'written', createdFile: true, createdHooksKey: true }]);
+        expect(await installInFolder('copilot', dir)).toEqual({ path, result: 'written', createdFile: true, createdHooksKey: true });
         const file = JSON.parse(await readFile(path, 'utf8')) as { version: number; hooks: Record<string, unknown[]> };
         expect(file.version).toBe(1);
         expect(Object.keys(file.hooks).sort()).toEqual([...(HOOK_EVENTS.copilot ?? [])].sort());
         expect(file.hooks.PermissionRequest).toEqual([{ type: 'command', bash: hookCommand('copilot'), timeoutSec: 3 }]);
-        expect(await installInFolder('copilot', dir)).toEqual([{ path, kind: 'hooks', result: 'unchanged', createdFile: false, createdHooksKey: false }]);
+        expect(await installInFolder('copilot', dir)).toEqual({ path, result: 'unchanged', createdFile: false, createdHooksKey: false });
     });
 
     test('writes nothing for a CLI whose settings the daemon cannot wire', async () => {
-        expect(await installInFolder('nanogpt', dir)).toEqual([]);
+        expect(await installInFolder('nanogpt', dir)).toBeNull();
     });
 });

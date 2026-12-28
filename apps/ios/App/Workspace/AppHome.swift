@@ -5,7 +5,7 @@ import UIKit
 
 struct AppHome: View {
     @Bindable var runtime: AppRuntime
-    @State private var projects = UnifiedProjects()
+    @State private var projects: UnifiedProjects
     @State private var window: UIWindow?
     @State private var settings = false
     @State private var addingMachine = false
@@ -17,9 +17,12 @@ struct AppHome: View {
     @State private var voiceScene: VoiceScene
     @Environment(\.scenePhase) private var phase
     @AppStorage(Settings.appearance) private var appearance
+    /// Where a window a person asked for starts.
+    private let opening: ScenePlace?
 
-    init(runtime: AppRuntime, projects: UnifiedProjects = UnifiedProjects()) {
+    init(runtime: AppRuntime, projects: UnifiedProjects = UnifiedProjects(), opening: ScenePlace? = nil) {
         self.runtime = runtime
+        self.opening = opening
         _projects = State(initialValue: projects)
         let sceneID = UUID().uuidString
         _sceneID = State(initialValue: sceneID)
@@ -81,14 +84,18 @@ struct AppHome: View {
             projects.reconcile(runtime: runtime)
             now.reconcile(runtime: runtime)
         }
-        .onChange(of: now.entries) { _, entries in
-            if now.loaded {
-                ProjectWidgetRecorder.record(entries)
-                NotificationSounds.recordNodes(
-                    entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
+        .onChange(of: now.entries) { recordNow() }
+        // A machine whose last project closed while this phone was away answers without changing the entries.
+        .onChange(of: now.unheard) { recordNow() }
+        .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
+        .modifier(
+            AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
+                settings = false
+                addingMachine = false
             }
-        }
-        .task(id: runtime.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) }
+        )
+        .environment(\.machineSessions, MachineSessions(runtime: runtime))
+        .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
         .onOpenURL { url in
             if url == VoiceLiveAttributes.url {
                 voiceScene.showPanel()
@@ -96,7 +103,7 @@ struct AppHome: View {
                 runtime.notifications.openActivityURL(url)
             }
         }
-        .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
+        .preferredColorScheme(appearance.colorScheme)
         .onChange(of: runtime.account?.id) { _, _ in
             router = PhoneRouter()
             padRouter = PadRouter()
@@ -105,7 +112,8 @@ struct AppHome: View {
             if enabled { onboarding.finish() }
         }
         .onChange(of: runtime.notifications.destination) { _, destination in
-            guard let destination else { return }
+            // Every window hears of it, and the first one takes it.
+            guard let destination, runtime.notifications.destination == destination else { return }
             settings = false
             addingMachine = false
             if MobileDevice.isPad {
@@ -120,15 +128,28 @@ struct AppHome: View {
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)
-            if current == .active { Task { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) } }
+            if current == .active {
+                Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
+                // A quiet board changes nothing, and its widget would look older than it is.
+                if now.loaded { NeedsYouWidgetRecorder.record(now) }
+            }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
         .onDisappear {
             projects.stop()
             now.stop()
-            runtime.voice.sceneClosed(sceneID)
+            runtime.voice.stop(scene: sceneID)
             runtime.connections.setScene(sceneID, foreground: false)
         }
+    }
+
+    private func recordNow() {
+        guard now.loaded else { return }
+        ProjectWidgetRecorder.record(now)
+        NeedsYouWidgetRecorder.record(now)
+        ChatTargetRecorder.record(now)
+        NotificationSounds.recordNodes(
+            now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)
     }
 
     private var voicePanel: Binding<Bool> {
@@ -256,16 +277,13 @@ private struct ProjectMachineGlyph: View {
 
 private struct ProjectHomeGlyph: View {
     let summary: ProjectSummary
-    private var initial: String {
-        if case .initial(let icon) = summary.icon { return icon.value }
-        return String(summary.name.prefix(1)).uppercased()
-    }
+
     var body: some View {
         Group {
             if case .lucide(let icon) = summary.icon {
                 LucideIcon(name: icon.value, size: 20).foregroundStyle(MobileStyle.accent)
             } else {
-                Text(initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
+                Text(summary.initial).font(.title3.weight(.semibold)).foregroundStyle(MobileStyle.accent)
             }
         }
         .frame(width: 32, height: 32)
@@ -273,7 +291,8 @@ private struct ProjectHomeGlyph: View {
     }
 }
 
-private struct PresentationWindow: UIViewRepresentable {
+/// Reports the window it stands in, which SwiftUI does not name.
+struct PresentationWindow: UIViewRepresentable {
     let found: (UIWindow?) -> Void
     func makeUIView(context: Context) -> Reader {
         let view = Reader()

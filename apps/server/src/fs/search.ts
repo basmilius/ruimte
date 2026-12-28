@@ -1,11 +1,13 @@
 import { readdir } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
 import { FS_SEARCH_MAX_RESULTS, type FsSearchResult } from '@ruimte/contracts';
 import { NO_MACHINE_HOME, type MachineHomePolicy } from '../disk/machine-home.ts';
+import { toPosix } from '../disk/posix-path.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
-import { firstInOrder, inOrder } from './ordered.ts';
-import { isOpenName, isOpenPath, searchRoot } from './searchable.ts';
+import { git } from '../git/run.ts';
+import { inOrder } from './ordered.ts';
+import { isOpenName, isOpenPath, meetsMachineHome, searchRoot } from './searchable.ts';
 import { classifyEntry } from './visibility.ts';
 
 // A walk outside a git repo cannot read .gitignore cheaply; it stops here and skips the usual weight.
@@ -42,15 +44,35 @@ function wordsOf(query: string): string[] {
     return composed(query.toLowerCase()).split(/\s+/).filter(Boolean);
 }
 
-function scorePath(words: readonly string[], path: string): number | null {
+/* A path as the words are looked for in it. */
+interface Haystack {
+    text: string;
+    // As the disk spells it, only when that is another text.
+    decomposed: string | null;
+}
+
+// Every keystroke scores the same listing, so its paths are lowered once. It goes with the listing.
+const haystacks = new WeakMap<readonly string[], Haystack[]>();
+
+function haystacksOf(paths: readonly string[]): Haystack[] {
+    let found = haystacks.get(paths);
+    if (found === undefined) {
+        found = paths.map((path) => {
+            const lowered = path.toLowerCase();
+            const text = composed(lowered);
+            return { text, decomposed: text === lowered ? null : lowered };
+        });
+        haystacks.set(paths, found);
+    }
+    return found;
+}
+
+function scorePath(words: readonly string[], { text, decomposed }: Haystack): number | null {
     if (words.length === 0) {
         return 0;
     }
-    const lowered = path.toLowerCase();
-    const haystack = composed(lowered);
-
     // A plain "cafe" should still find a decomposed café, which the composed form no longer holds an e for.
-    return scoreWords(words, haystack) ?? (haystack === lowered ? null : scoreWords(words, lowered));
+    return scoreWords(words, text) ?? (decomposed === null ? null : scoreWords(words, decomposed));
 }
 
 function scoreWords(words: readonly string[], haystack: string): number | null {
@@ -116,8 +138,9 @@ function scoreFiles(files: string[], query: string, ignored: string[]): ScoredFi
     const scored: ScoredFile[] = [];
     const words = wordsOf(query);
     const add = (paths: string[], isIgnored: boolean): void => {
-        for (const path of paths) {
-            const score = scorePath(words, path);
+        const texts = haystacksOf(paths);
+        for (const [index, path] of paths.entries()) {
+            const score = scorePath(words, texts[index]!);
             if (score !== null) {
                 scored.push({ path, score, ignored: isIgnored, index: scored.length });
             }
@@ -128,29 +151,16 @@ function scoreFiles(files: string[], query: string, ignored: string[]): ScoredFi
     return scored;
 }
 
-/* The best `limit` matches, best first; ties go to a file the repository keeps, then the shorter path, then alphabetical. */
-export function rankFiles(files: string[], query: string, limit: number, ignored: string[] = []): string[] {
-    const scored = scoreFiles(files, query, ignored);
-    const ranked = !Number.isFinite(limit) || limit < 0 ? scored.sort(compareFiles).slice(0, limit) : firstInOrder(scored, compareFiles, Math.trunc(limit));
-    return ranked.map((entry) => entry.path);
-}
-
-function toPosix(path: string): string {
-    return sep === '/' ? path : path.split(sep).join('/');
+/* The matches, best first; ties go to a file the repository keeps, then the shorter path, then alphabetical. */
+export function rankFiles(files: string[], query: string, ignored: string[]): Generator<ScoredFile> {
+    return inOrder(scoreFiles(files, query, ignored), compareFiles);
 }
 
 // Null when `cwd` is not in a repo.
 async function gitLsFiles(cwd: string, args: string[]): Promise<string[] | null> {
-    try {
-        const proc = Bun.spawn(['git', 'ls-files', ...args, '-z'], { cwd, stdout: 'pipe', stderr: 'ignore' });
-        const output = await new Response(proc.stdout).text();
-        if ((await proc.exited) !== 0) {
-            return null;
-        }
-        return output.split('\0').filter((entry) => entry !== '');
-    } catch {
-        return null;
-    }
+    const output = await git(['ls-files', ...args, '-z'], cwd);
+    // `--cached` names a file in a merge conflict once per stage.
+    return output === null ? null : [...new Set(output.split('\0').filter((entry) => entry !== ''))];
 }
 
 /* Paths come back relative to `root`; `from` is where the walk starts below it. */
@@ -285,11 +295,13 @@ function listIgnoredFiles(cwd: string): Promise<Listing> {
 export async function searchFiles(cwd: string, query: string, limit = 20, policy: MachineHomePolicy = NO_MACHINE_HOME): Promise<FsSearchResult> {
     const root = await searchRoot(cwd, policy);
     const [tracked, ignored] = await Promise.all([listSearchableFiles(root.cwd), listIgnoredFiles(root.cwd)]);
-    const open = (paths: string[]): string[] => paths.filter((path) => isOpenName(root, path));
+    // Away from the machine's home no name can lead into it, and the listing goes in as it is.
+    const judged = meetsMachineHome(root);
+    const open = (paths: string[]): string[] => (judged ? paths.filter((path) => isOpenName(root, path)) : paths);
     const files: string[] = [];
     const wanted = Math.min(limit, FS_SEARCH_MAX_RESULTS);
     // A path that no longer passes gives way to the next match, without sorting every match for an eight-row picker.
-    for (const { path } of inOrder(scoreFiles(open(tracked.files), query.trim(), open(ignored.files)), compareFiles)) {
+    for (const { path } of rankFiles(open(tracked.files), query.trim(), open(ignored.files))) {
         if (files.length >= wanted) {
             break;
         }

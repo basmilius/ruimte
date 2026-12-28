@@ -1,5 +1,5 @@
 import { ImageThumb } from '@adecore/agents-react/chat/ui';
-import { Button, Icon } from '@adecore/ui';
+import { Button, Icon, messageOf } from '@adecore/ui';
 import { isImageMime, type FsReadResult } from '@ruimte/contracts';
 import { CornerUpRight, ImageOff, PackagePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -9,7 +9,8 @@ import { saveToOutput, useOutputProject } from '@/output/save';
 import { useEndpointId } from '@/state/current-endpoint';
 import { fileManagerName, useServer } from '@/state/server';
 import { drawsImageMime, imageFormatName } from '@/surface/panels/file-kind';
-import { fireAndForget } from '@/transport-api/transport';
+import { revealFile } from '@/surface/reveal-file';
+import { readOnEveryOpen, TransportError } from '@/transport-api/transport';
 import { useMachineUrl } from '@/transport/machine-url';
 import { useTransport } from '@/workspace/context';
 
@@ -17,6 +18,20 @@ const PLACES = {
     tool: { box: 'mb-1 ml-8', image: 'max-h-48 max-w-full object-contain' },
     reply: { box: 'my-2', image: 'max-h-70 max-w-full object-contain' }
 };
+
+type ImageRead = Extract<FsReadResult, { kind: 'binary' }>;
+
+const MAX_LAST_READS = 500;
+
+// What each file was the last time, so an image that mounts again as the thread scrolls takes its place at once.
+const lastReads = new Map<string, ImageRead>();
+
+function rememberRead(key: string, read: ImageRead): void {
+    lastReads.set(key, read);
+    if (lastReads.size > MAX_LAST_READS) {
+        lastReads.delete(lastReads.keys().next().value!);
+    }
+}
 
 /*
  * The image an agent looked at with `Read`. The thread only carries the path, so the daemon is
@@ -36,10 +51,11 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     const chatId = useOutputChat();
     const [saving, setSaving] = useState(false);
     const platform = useServer((s) => s.platform);
-    const [read, setRead] = useState<FsReadResult | null>(null);
-    const [failed, setFailed] = useState(false);
+    const [failure, setFailure] = useState<Error | null>(null);
     const transport = useTransport();
     const endpointId = useEndpointId();
+    const readKey = `${endpointId}\n${path}`;
+    const [read, setRead] = useState<FsReadResult | null>(() => lastReads.get(readKey) ?? null);
     const outputProject = useOutputProject(endpointId);
     const binary = read?.kind === 'binary' && isImageMime(read.mime) ? read : null;
     const drawable = binary !== null && drawsImageMime(binary.mime);
@@ -50,27 +66,38 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
 
     useEffect(() => {
         let cancelled = false;
-        transport
-            .request('fs.read', { path })
-            .then((result) => {
-                if (!cancelled) {
+        const stop = readOnEveryOpen(transport, () => {
+            transport
+                .request('fs.read', { path })
+                .then((result) => {
+                    if (cancelled) {
+                        return;
+                    }
+                    if (result.kind === 'binary') {
+                        rememberRead(readKey, result);
+                    }
+                    setFailure(null);
                     setRead(result);
-                }
-            })
-            .catch(() => {
-                if (!cancelled) {
-                    setFailed(true);
-                }
-            });
+                })
+                .catch((e: Error) => {
+                    // A link that dropped says nothing about the file, and the next open asks again.
+                    if (!cancelled && transport.status === 'open') {
+                        setFailure(e);
+                    }
+                });
+        });
+
         return () => {
             cancelled = true;
+            stop();
         };
-    }, [transport, path]);
+    }, [transport, path, readKey]);
 
-    if (failed) {
+    if (failure !== null) {
+        const gone = failure instanceof TransportError && failure.code === 'not-found';
         return (
             <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
-                <Icon icon={ImageOff} size={12} /> {t('image.gone')}
+                <Icon icon={ImageOff} size={12} /> {gone ? t('image.gone') : messageOf(failure)}
             </span>
         );
     }
@@ -81,7 +108,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
         return (
             <span className={`${PLACES[place].box} flex items-center gap-1.5 text-xs text-text-faint`}>
                 <Icon icon={ImageOff} size={12} /> {t('image.notShown', { format: imageFormatName(binary.mime) })}
-                <Button size="sm" onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path }))}>
+                <Button size="sm" onClick={() => revealFile(transport, path)}>
                     <Icon icon={CornerUpRight} size={14} /> {t('panels:file.revealIn', { app: fileManagerName(platform) })}
                 </Button>
             </span>
@@ -97,7 +124,7 @@ function MachineImage({ path, alt, place, saves = false }: { path: string; alt: 
     };
     return (
         <span className={`${PLACES[place].box} flex items-start gap-2`}>
-            <ImageThumb source={source} alt={alt} className={PLACES[place].image} />
+            <ImageThumb source={{ ...source, key: readKey }} alt={alt} className={PLACES[place].image} />
             {projectId !== null && (
                 <Button size="xs" disabled={saving} onClick={save}>
                     <Icon icon={PackagePlus} size={12} /> {t('output:chat.save')}

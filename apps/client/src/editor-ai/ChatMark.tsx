@@ -9,3 +9,16 @@ export function ChatMark({ provider, color, size }: { provider: AgentKind | null
         </span>
     );
 }
+
+/* The mark of a chat something came from, in a dashed ring while that is a guess. */
+export function ChatOriginMark({ provider, color, certain }: { provider: AgentKind | null | undefined; color: string; certain: boolean }) {
+    if (certain) {
+        return <ChatMark provider={provider} color={color} size={14} />;
+    }
+
+    return (
+        <span className="grid size-4 shrink-0 place-items-center rounded-full border border-dashed" style={{ borderColor: `var(${color})` }}>
+            <ChatMark provider={provider} color={color} size={10} />
+        </span>
+    );
+}

@@ -1,44 +1,29 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The open projects of every machine, with New chat, each machine's Chats and Recently closed under them. On the
-/// iPhone and in the iPad's sidebar they stand under the machine each is on, with the counts Now reads beside them.
+/// The project list of the iPad's sidebar: each machine's open projects and its Chats under its name, then Recent.
 struct ProjectsPage<Notice: View>: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
-    /// Without a search field or an updating mark of its own: on the iPhone's Projects tab the tabs around it hold
-    /// those, in the iPad's sidebar the palette searches.
-    var embedded = false
-    var now: NowModel? = nil
-    var gitLines: ProjectGitLines? = nil
-    var cards = false
+    let now: NowModel
+    let gitLines: ProjectGitLines
     /// The view in the iPad's content, which its project's rows list and mark.
     var shown: SidebarShownView?
     let showRecent: () -> Void
     @ViewBuilder let notice: () -> Notice
-    @State private var search = ""
-    @State private var newChat: NewChatTarget?
     @Environment(\.openMobileWorkspace) private var openWorkspace
 
     var body: some View {
         MobileSidebarPage {
             notice()
-            if grouped {
-                ProjectGroupsList(runtime: runtime, groups: groups, cards: cards, board: now?.board, shown: shown)
-            } else if !visibleProjects.isEmpty {
-                Section {
-                    ProjectLinks(runtime: runtime, rows: visibleProjects)
-                }
-                .listSectionSeparator(.hidden, edges: .top)
+            if !projects.open.isEmpty {
+                ProjectGroupsList(runtime: runtime, groups: groups, board: now.board, shown: shown)
             } else if loadingProjects {
                 Section {
                     MobileLoadingRow(String(localized: "Loading projects"))
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .accessibilityIdentifier("projects.loading")
                 }.listRowBackground(Color.clear).listRowSeparator(.hidden)
-            } else if !search.isEmpty {
-                ContentUnavailableView.search(for: search)
-                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
             } else {
                 Section {
                     ContentUnavailableView {
@@ -51,11 +36,7 @@ struct ProjectsPage<Notice: View>: View {
                     }
                 }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
-            if cards {
-                cardActions
-            } else {
-                sidebarActions
-            }
+            sidebarActions
             if !connectionProblems.isEmpty {
                 MobileSection("Connections") {
                     ForEach(connectionProblems, id: \.id) { machine in
@@ -72,47 +53,19 @@ struct ProjectsPage<Notice: View>: View {
             }
         }
         .modifier(ProjectListWidth())
-        .mobileSheet(item: $newChat) { target in
-            if let session = runtime.session(machineID: target.machineID) {
-                NewChatSheet(session: session) { place in
-                    openWorkspace(MobileWorkspace(session: session, projectID: place.projectID), view: place.viewID)
-                }
-            }
-        }
-        .modifier(ProjectsSearch(enabled: !embedded, text: $search))
-        .toolbar {
-            if !embedded && (runtime.loading || projects.loading) && !visibleProjects.isEmpty {
-                ProjectsUpdatingItem()
-            }
-        }
-        .task(id: gitRequestKey) { await refreshGitLines() }
+        .task(id: projects.gitLinesKey) { await refreshGitLines() }
         .refreshable {
             await runtime.refreshMachines()
             projects.reconcile(runtime: runtime)
             await projects.refresh()
-            await now?.refresh()
+            await now.refresh()
             await refreshGitLines()
         }
         .onAppear { AppUsage.screen(.screenProjects) }
     }
 
     private var connectionProblems: [Machine] {
-        let carded = cards && grouped ? Set(groups.map(\.machine.id)) : []
-        return runtime.machines.filter { projects.problems[$0.id] != nil && !carded.contains($0.id) }
-    }
-
-    @ViewBuilder private var cardActions: some View {
-        if !grouped && !projects.chats.isEmpty {
-            ProjectCardRows(
-                rows: projects.chats.map { ProjectOverviewRow(row: $0, activity: now?.activity[$0.id]) },
-                session: runtime.session(for:)
-            ) { overview in
-                openWorkspace(overview.row.workspace(runtime))
-            }
-        }
-        ProjectsCapsuleActions(
-            machines: runtime.machines, newChat: { newChat = NewChatTarget(machineID: $0.id) },
-            showRecent: showRecent)
+        runtime.machines.filter { projects.problems[$0.id] != nil }
     }
 
     private var sidebarActions: some View {
@@ -120,7 +73,8 @@ struct ProjectsPage<Notice: View>: View {
             MobileStyle.border.frame(height: 1).padding(.vertical, 10)
                 .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
                 .accessibilityHidden(true)
-            ForEach(grouped ? [] : projects.chats) { row in
+            // Once a project is open, Chats stands in its machine's group.
+            ForEach(projects.open.isEmpty ? projects.chats : []) { row in
                 Button {
                     openWorkspace(row.workspace(runtime))
                 } label: {
@@ -147,68 +101,22 @@ struct ProjectsPage<Notice: View>: View {
         }
     }
 
-    /// Only once a project is open, so the empty and loading states keep their place; Chats then stands in its group.
-    private var grouped: Bool { !visibleProjects.isEmpty && !groups.isEmpty }
-
     private var groups: [ProjectMachineGroup] {
-        guard let now, let gitLines else { return [] }
         let activity = now.activity
         return ProjectOverview.groups(
-            open: visibleProjects, chats: projects.chats,
-            reach: { machine in
-                let session = runtime.session(for: machine)
-                return MachineLinkState(
-                    connected: session.connected, route: session.route, failedAttempts: session.failedAttempts,
-                    problem: session.problem)
-            },
+            open: projects.open, chats: projects.chats,
+            reach: { runtime.session(for: $0).linkState },
             activity: { activity[$0] }, git: { gitLines.line($0) })
     }
 
-    private var gitRequestKey: String {
-        projects.open.filter(\.connected).map { "\($0.id.machineID)/\($0.id.projectID)" }.joined(separator: "|")
-    }
-
     private func refreshGitLines() async {
-        guard let gitLines else { return }
         await gitLines.refresh(projects.open, session: runtime.session(for:))
     }
 
-    private var visibleProjects: [UnifiedProjectRow] { projects.open.filter { $0.matches(search) } }
     private var loadingProjects: Bool {
         runtime.loading || projects.loading
             || (projects.open.isEmpty && projects.recent.isEmpty && !runtime.machines.isEmpty
                 && !projects.hasConnectedMachine && runtime.problem == nil && projects.problems.isEmpty)
-    }
-}
-
-struct ProjectsCapsuleActions: View {
-    let machines: [Machine]
-    let newChat: (Machine) -> Void
-    let showRecent: () -> Void
-
-    var body: some View {
-        HStack(spacing: MobileSpacing.small) {
-            NewChatRow(machines: machines, capsule: true, start: newChat)
-            Button(action: showRecent) {
-                ProjectsCapsuleLabel(title: String(localized: "Recent"), icon: "clock-arrow-left")
-            }
-            .buttonStyle(.mobileCapsule)
-            .accessibilityIdentifier("projects.recent")
-        }
-        .listRowInsets(
-            EdgeInsets(
-                top: MobileSpacing.large, leading: MobileSpacing.margin, bottom: MobileSpacing.large,
-                trailing: MobileSpacing.margin))
-    }
-}
-
-/// The Search tab finds projects on the iPhone, and a tab's own field would not reach the bar above the tabs.
-private struct ProjectsSearch: ViewModifier {
-    let enabled: Bool
-    @Binding var text: String
-
-    func body(content: Content) -> some View {
-        if enabled { content.searchable(text: $text, prompt: "Search projects or machines") } else { content }
     }
 }
 

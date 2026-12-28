@@ -1,8 +1,10 @@
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
-import { isNotFound } from '@adecore/utils/errors';
+import { hasErrorCode } from '@adecore/utils/errors';
 import { writeAtomic } from '@adecore/utils/fs';
 import { digestStream, type FileDigest } from '../disk/hash.ts';
+import { unlessMissing } from '../disk/unless-missing.ts';
+import { writeWhole } from '../disk/write-whole.ts';
 
 /*
  * Everything the store does to a disk, so a test can stop it between two steps or fill the disk
@@ -23,8 +25,6 @@ export interface ArtifactFs {
     /* Copies a file from outside the store, flushed, and answers what it wrote. */
     copyIn(from: string, to: string): Promise<FileDigest>;
     digest(path: string): Promise<FileDigest>;
-    /* At most `length` bytes from the start of a file. */
-    readHead(path: string, length: number): Promise<Uint8Array>;
     /* At most `length` bytes from `offset` on; fewer at the end of the file. */
     readRange(path: string, offset: number, length: number): Promise<Uint8Array>;
     syncFile(path: string): Promise<void>;
@@ -35,36 +35,13 @@ export interface ArtifactFs {
     volume(path: string): Promise<{ free: number; size: number } | null>;
 }
 
-async function syncPath(path: string): Promise<void> {
-    // Windows cannot open a directory to flush it, and NTFS journals the rename itself.
-    if (process.platform === 'win32') {
-        return;
-    }
-    const handle = await open(path, 'r');
+async function syncPath(path: string, flags: 'r' | 'r+'): Promise<void> {
+    const handle = await open(path, flags);
     try {
         await handle.sync();
     } finally {
         await handle.close();
     }
-}
-
-async function unlessMissing<T>(read: Promise<T>, missing: T): Promise<T> {
-    try {
-        return await read;
-    } catch (e) {
-        if (isNotFound(e)) {
-            return missing;
-        }
-        throw e;
-    }
-}
-
-async function readSlice(path: string, offset: number, length: number): Promise<Uint8Array> {
-    return new Uint8Array(
-        await Bun.file(path)
-            .slice(offset, offset + length)
-            .arrayBuffer()
-    );
 }
 
 export const NODE_ARTIFACT_FS: ArtifactFs = {
@@ -77,7 +54,7 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
     async append(path, bytes) {
         const handle = await open(path, 'a', 0o600);
         try {
-            await handle.write(bytes);
+            await writeWhole(handle, bytes);
         } finally {
             await handle.close();
         }
@@ -91,7 +68,7 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
         const handle = await open(to, 'wx', 0o600);
         try {
             const digest = await digestStream(createReadStream(from), async (chunk) => {
-                await handle.write(chunk);
+                await writeWhole(handle, chunk);
             });
             await handle.sync();
             return digest;
@@ -100,10 +77,21 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
         }
     },
     digest: (path) => digestStream(createReadStream(path)),
-    readHead: (path, length) => readSlice(path, 0, length),
-    readRange: readSlice,
-    syncFile: syncPath,
-    syncDir: syncPath,
+    async readRange(path, offset, length) {
+        return new Uint8Array(
+            await Bun.file(path)
+                .slice(offset, offset + length)
+                .arrayBuffer()
+        );
+    },
+    // Windows flushes a file only through a handle that may write to it.
+    syncFile: (path) => syncPath(path, 'r+'),
+    async syncDir(path) {
+        // Windows cannot open a directory to flush it, and NTFS journals the rename itself.
+        if (process.platform !== 'win32') {
+            await syncPath(path, 'r');
+        }
+    },
     rename: (from, to) => rename(from, to),
     remove: (path) => rm(path, { recursive: true, force: true }),
     async volume(path) {
@@ -118,5 +106,5 @@ export const NODE_ARTIFACT_FS: ArtifactFs = {
 
 /* Whether a failure is the disk running full, which the store answers as `disk-full` and never as a broken write. */
 export function isDiskFull(e: unknown): boolean {
-    return typeof e === 'object' && e !== null && 'code' in e && (e.code === 'ENOSPC' || e.code === 'EDQUOT');
+    return hasErrorCode(e, 'ENOSPC', 'EDQUOT');
 }

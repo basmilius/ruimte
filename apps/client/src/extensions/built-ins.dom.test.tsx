@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ExtensionManifest } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { createElement } from 'react';
+import { base64Of } from '@/base64';
 import { defineBuiltIn } from '@/extensions/built-ins';
 import { settingsGroupsWith } from '@/settings/sections';
 import { startSharedStorage } from '@/shared-storage';
 import { useContributions } from '@/state/extension-registry';
-import { until } from '../../testing/dom';
+import { useProject } from '@/state/project';
+import { Caught } from '../../testing/caught';
+import { mount, until } from '../../testing/dom';
+import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { projectSummary } from '../../testing/project-fixtures';
 
 const DISABLED_KEY = 'ruimte.builtIns.disabled';
+const PROJECT = projectSummary('project-a', 'A', '/work/a');
 const BUILT_IN_API = new URL('./host/built-in-api.ts', import.meta.url).pathname;
 const address = window.location.href;
 const takeOuts: (() => void)[] = [];
@@ -80,9 +87,42 @@ describe('a built-in', () => {
 
     test('reaches every name of the API an installed extension reaches', async () => {
         const { clientApiFor } = await import('./host/client-api');
-        const installed = clientApiFor({ manifest: manifest('acme.names'), base: '/', disposers: [], settings: null });
+        const installed = clientApiFor({ manifest: manifest('acme.names'), base: '/', disposers: [] });
 
         expect(Object.keys(await apiOf('acme.names')).sort()).toEqual(Object.keys(installed).sort());
+    });
+
+    test('draws a file of the project with FileDocument under the files.read of its own manifest', async () => {
+        const machine = new FakeMachine();
+
+        machine.answer('fs.readBytes', ({ path, offset }) => {
+            const bytes = new TextEncoder().encode(path === '/work/a/notes.md' ? '# Notes\n\nShip on Friday.' : '');
+
+            return { mime: 'text/markdown', size: bytes.byteLength, version: 'v1', offset, data: base64Of(bytes.subarray(offset)) };
+        });
+        takeOuts.push(connectFakeMachine(machine), () => useProject.setState({ current: null }));
+        useProject.setState({ current: PROJECT });
+        counted('acme.reader', { 'files.read': 'Reads notes' });
+        counted('acme.blind');
+        await until(() => commandOf('acme.reader') && commandOf('acme.blind'));
+
+        const reader = await apiOf('acme.reader');
+        const blind = await apiOf('acme.blind');
+        const caught: string[] = [];
+        const page = mount();
+
+        await page.render(
+            createElement(
+                'div',
+                null,
+                createElement(reader.FileDocument, { path: 'notes.md' }),
+                createElement(Caught, { caught }, createElement(blind.FileDocument, { path: 'notes.md' }))
+            )
+        );
+        await until(() => page.host.textContent?.includes('Ship on Friday.') && caught.length > 0);
+        expect(caught).toEqual(['acme.blind did not ask for the permission files.read in its manifest']);
+        expect(machine.requests('fs.readBytes').map((request) => request.path)).toEqual(['/work/a/notes.md']);
+        await page.unmount();
     });
 
     test('gets a section of its own in the settings, where an installed extension keeps its page under Extensions', async () => {
@@ -102,7 +142,7 @@ describe('a built-in', () => {
         );
 
         const { clientApiFor } = await import('./host/client-api');
-        const installed = clientApiFor({ manifest: manifest('acme.installed'), base: '/', disposers: [], settings: null });
+        const installed = clientApiFor({ manifest: manifest('acme.installed'), base: '/', disposers: [] });
 
         installed.defineExtensionSettings({ component: async () => ({ default: () => null }), section });
         await until(() => useContributions.getState().settingsSections.some((each) => each.id === 'acme.section'));
@@ -116,7 +156,11 @@ describe('a built-in', () => {
     test('runs nothing in safe mode', async () => {
         window.history.replaceState(null, '', '?safe-mode');
         const count = counted('acme.safe');
-        await Promise.resolve();
+
+        // Started after it on the same path, so once this one ran, the first would have too.
+        window.history.replaceState(null, '', address);
+        counted('acme.unsafe');
+        await until(() => commandOf('acme.unsafe'));
 
         expect(count.runs).toBe(0);
     });

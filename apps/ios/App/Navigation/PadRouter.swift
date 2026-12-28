@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import RuimtePulsar
 import SwiftUI
 
 /// What the iPad's content column shows beside the sidebar.
@@ -22,15 +23,25 @@ enum PadInspector: Hashable {
 }
 
 /// Where the iPad stands. The sidebar lists the Inbox, the machines, the routines and the open projects with what moves
-/// in them; a view opened from anywhere stands beside it, and a project opened itself is pushed in it with its views.
+/// in them. A view opened from anywhere stands beside it and leaves the list as it is; only a project opened itself is
+/// pushed in it with its views.
 @MainActor @Observable
 final class PadRouter {
     private(set) var project: WorkspaceNavigation?
     /// Whether the sidebar shows `project` pushed with all its views, as opening the project itself does. A view opened
     /// from the sidebar's projects, the Inbox or Search leaves them standing.
     var browsing = false
-    var detail = PadDetail.now
+    /// Whatever opens stands on top in a window with room for one column, also when it was the page already.
+    var detail = PadDetail.now {
+        didSet { column = .detail }
+    }
+    /// The column on top while the window has room for one.
+    var column = NavigationSplitViewColumn.detail
+    /// Whether the window has room for one column only.
+    var compact = false
     var inspector: PadInspector?
+    /// Whether the inspector is a sheet over the content, since the two do not fit beside each other.
+    var inspectorCovers = false
     /// The machine shown beside the list of machines.
     var machineID: String?
     /// A file the palette or the Files inspector opened in the content column, by its absolute path.
@@ -44,10 +55,24 @@ final class PadRouter {
     /// by an iPad held upright. Read from the content's own frame, which says it without doubt while the sidebar's own
     /// appearances overlap as it is built again.
     var contentAtEdge = false
-    /// Whether the sidebar stands beside the content; the content offers to show it while it does not.
-    var sidebarShown: Bool { sidebar != .detailOnly && !contentAtEdge }
+    /// Whether the sidebar shows, beside the content or in its place; the content offers to show it while it does not.
+    var sidebarShown: Bool { compact ? column == .sidebar : sidebar != .detailOnly && !contentAtEdge }
+
+    func showSidebar() {
+        if compact { column = .sidebar } else { sidebar = .all }
+    }
+
+    func hideSidebar() {
+        if compact { column = .detail } else { sidebar = .detailOnly }
+    }
+
+    func toggleSidebar() {
+        if sidebarShown { hideSidebar() } else { showSidebar() }
+    }
     /// A project whose close a person asked for from its row's menu, until they confirm.
     var closingProject: UnifiedProjectRow?
+    /// Why the machine did not close a project, until the person saw it.
+    var closeProblem: String?
     var palette = false
     var paletteQuery = ""
     /// New chat under its button at the top of the sidebar.
@@ -58,8 +83,9 @@ final class PadRouter {
     /// The view or node in the content, which its row in the sidebar marks.
     var shownID: String? { file == nil && subagent == nil ? project?.selectedViewID : nil }
 
-    /// Pushes a project in the sidebar, and with `view` opens that view once the project holds it. The project already
-    /// there keeps its state, so opening one of its views from Now or a notification does not open it again.
+    /// Pushes a project in the sidebar, or with `view` leaves the sidebar's list and opens that view once the project
+    /// holds it. The project already there keeps its state, so opening one of its views from Now or a notification does
+    /// not open it again.
     @discardableResult func openProject(_ workspace: MobileWorkspace, view: String? = nil) -> WorkspaceNavigation {
         let navigation: WorkspaceNavigation
         if let project, project.workspace.session === workspace.session,
@@ -95,30 +121,99 @@ final class PadRouter {
         }
     }
 
+    /// Closes a project on its machine and only then leaves it here, so one that stays open there stays in view.
+    func close(_ row: UnifiedProjectRow, runtime: AppRuntime) async {
+        do {
+            _ = try await runtime.session(for: row.machine).rpc.request(
+                .projectClose, payload: .object(["projectId": .string(row.id.projectID)]))
+        } catch {
+            closeProblem = error.localizedDescription
+            return
+        }
+        guard let open = project?.workspace, open.session.machine.id == row.id.machineID,
+            open.projectID == row.id.projectID
+        else { return }
+        closeProject()
+    }
+
     /// Leaves the project, for one that was closed or a machine that went.
     func closeProject() {
         project = nil
         browsing = false
         leaveProject()
-        if detail == .project { detail = .now }
+        guard detail == .project else { return }
+        detail = .now
+        if compact { column = .sidebar }
     }
 
     func show(view id: String) {
         guard let project else { return }
-        closeSubagentPane()
+        uncoverContent()
         project.workspace.select(project.workspace.rememberedView(opening: id))
         project.selectedViewID = id
+        project.pendingViewID = nil
         file = nil
         subagent = nil
         detail = .project
     }
 
-    /// A project that opened without a view to show shows the one it had open last, as the desktop reopens it.
+    /// Opens the view asked for once the project holds it, unless the person left the project's content meanwhile.
+    func openPending(in navigation: WorkspaceNavigation) async {
+        if let id = await navigation.takePendingView(), detail == .project {
+            open(view: id, in: navigation, animation: nil)
+        }
+        adoptActiveView()
+    }
+
+    /// A project that opened without a view to show shows the one it had open last, as the desktop reopens it. Without
+    /// one, a window with a single column goes back to the list that has something to pick.
     func adoptActiveView() {
-        guard let project, project.workspace.ready, project.selectedViewID == nil, project.pendingViewID == nil,
-            let id = project.workspace.selectedID, project.workspace.item(id) != nil
-        else { return }
-        project.selectedViewID = id
+        guard let project, project.workspace.ready, project.selectedViewID == nil, project.pendingViewID == nil else {
+            return
+        }
+        if let id = project.workspace.selectedID, project.workspace.item(id) != nil {
+            project.selectedViewID = id
+        } else if compact, detail == .project, file == nil, subagent == nil {
+            column = .sidebar
+        }
+    }
+
+    /// The views the project's list shows, in its order, which the next and the previous view step through.
+    private var steppable: [String] {
+        guard let project else { return [] }
+        return project.workspace.items
+            .filter { !$0.isDivider && WorkspaceViewSections.isListed($0, selectedID: project.selectedViewID) }
+            .map(\.id)
+    }
+
+    var canStep: Bool { steppable.count > 1 }
+
+    /// The view `offset` places on, past the last one back at the first, as on the desktop. A node counts as the canvas
+    /// it stands on.
+    func step(_ offset: Int) {
+        let views = steppable
+        guard canStep, let project else { return }
+        let shown = project.selectedViewID.map(project.workspace.rememberedView(opening:))
+        let index = shown.flatMap(views.firstIndex(of:)).map { $0 + offset } ?? (offset > 0 ? 0 : views.count - 1)
+        show(view: views[(index % views.count + views.count) % views.count])
+    }
+
+    /// Needs you hangs under a button in the content's bar, which the Inbox and Machines leave out and which goes when
+    /// nothing waits elsewhere. Without that button the Inbox answers.
+    func showNeedsYou(waiting: [String]) {
+        if detail != .now, detail != .machines, waiting.contains(where: { $0 != shownID }) {
+            if compact { column = .detail }
+            needsYou = true
+        } else {
+            detail = .now
+        }
+    }
+
+    /// Where a sheet of the project comes from its list of views, that list has to be on screen to put it up.
+    func openForSheet(_ workspace: MobileWorkspace) -> WorkspaceNavigation {
+        let navigation = openProject(workspace)
+        if compact { column = .sidebar }
+        return navigation
     }
 
     /// A view the project lost leaves the content.
@@ -127,7 +222,8 @@ final class PadRouter {
     }
 
     func show(file path: String, line: Int? = nil) {
-        closeSubagentPane()
+        uncoverContent()
+        project?.pendingViewID = nil
         file = path
         fileLine = line
         subagent = nil
@@ -135,7 +231,8 @@ final class PadRouter {
     }
 
     func show(subagent: PadSubagent) {
-        closeSubagentPane()
+        uncoverContent()
+        project?.pendingViewID = nil
         self.subagent = subagent
         file = nil
         detail = .project
@@ -165,14 +262,26 @@ final class PadRouter {
         subagent = nil
     }
 
-    /// A sub-agent belongs to the chat it ran in, so it leaves the inspector with that chat.
-    private func closeSubagentPane() {
+    /// A sub-agent belongs to the chat it ran in, so it leaves the inspector with that chat. As a sheet
+    /// over the content the inspector goes whatever it shows.
+    private func uncoverContent() {
         if case .subagent = inspector { inspector = nil }
+        if inspectorCovers { inspector = nil }
     }
 
     func toggle(_ panel: PadInspector) {
         guard offersFilesAndGit else { return }
-        inspector = inspector == panel ? nil : panel
+        // Only a project's content has an inspector, so from another page the project comes back with it.
+        let shown = showsInspector && inspector == panel
+        if detail != .project || compact { detail = .project }
+        inspector = shown ? nil : panel
+    }
+
+    /// New chat opens under its button in the sidebar, so the sidebar has to stand there.
+    func startNewChat() {
+        palette = false
+        if !sidebarShown { showSidebar() }
+        newChat = true
     }
 
     /// A notification's node opens in its project once Now says which one holds it.

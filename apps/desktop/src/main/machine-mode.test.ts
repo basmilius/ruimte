@@ -6,11 +6,11 @@ import { installMachineMode } from './machine-mode';
 
 interface Rig {
     events: string[];
-    choose(next: unknown): unknown;
+    choose(next: unknown): Promise<unknown>;
     runLater(): void;
 }
 
-function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean } = {}): Rig {
+function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean; keepsRecording?: boolean } = {}): Rig {
     const events: string[] = [];
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
     const later: Array<() => void> = [];
@@ -37,34 +37,35 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
                 }
             }
         },
+        settleCaptures: async () => options.keepsRecording !== true,
         relaunch: () => void events.push('relaunch'),
         later: (run) => void later.push(run)
     });
     return {
         events,
-        choose: (next) => handlers.get('machine:choose')!({}, next),
+        choose: (next) => handlers.get('machine:choose')!({}, next) as Promise<unknown>,
         runLater: () => later.splice(0).forEach((run) => run())
     };
 }
 
 describe('machine:choose', () => {
-    test('refuses a mode it does not know and touches nothing', () => {
+    test('refuses a mode it does not know and touches nothing', async () => {
         const shell = rig('local');
         for (const next of ['ask', 'remote', null]) {
-            expect(() => shell.choose(next)).toThrow('Unknown machine mode');
+            await expect(shell.choose(next)).rejects.toThrow('Unknown machine mode');
         }
         expect(shell.events).toEqual([]);
     });
 
-    test('writes the choice before anything stops, and relaunches only after the reply', () => {
+    test('writes the choice before anything stops, and relaunches only after the reply', async () => {
         const shell = rig('local');
-        shell.choose('none');
+        await shell.choose('none');
         expect(shell.events).toEqual(['write none', 'removeOwnService', 'stopOnQuit true']);
         shell.runLater();
         expect(shell.events.at(-1)).toBe('relaunch');
     });
 
-    test('choosing without stopping a machine still writes the choice and defers relaunch', () => {
+    test('choosing without stopping a machine still writes the choice and defers relaunch', async () => {
         const choices: Array<[MachineMode, 'local' | 'none']> = [
             ['ask', 'none'],
             ['none', 'local'],
@@ -72,33 +73,43 @@ describe('machine:choose', () => {
         ];
         for (const [current, next] of choices) {
             const shell = rig(current);
-            shell.choose(next);
+            await shell.choose(next);
             expect(shell.events).toEqual([`write ${next}`, 'stopOnQuit false']);
             shell.runLater();
             expect(shell.events).toEqual([`write ${next}`, 'stopOnQuit false', 'relaunch']);
         }
     });
 
-    test('a write that fails rejects before anything stopped, and the choice can be made again', () => {
+    test('a write that fails rejects before anything stopped, and the choice can be made again', async () => {
         const shell = rig('local', { writeFails: true });
-        expect(() => shell.choose('none')).toThrow('disk full');
+        await expect(shell.choose('none')).rejects.toThrow('disk full');
         expect(shell.events).toEqual(['write none']);
         shell.runLater();
         expect(shell.events).toEqual(['write none']);
-        expect(() => shell.choose('none')).toThrow('disk full');
+        await expect(shell.choose('none')).rejects.toThrow('disk full');
     });
 
-    test('a definition that cannot be removed puts the old mode back and rejects', () => {
+    test('a definition that cannot be removed puts the old mode back and rejects', async () => {
         const shell = rig('local', { removeFails: true });
-        expect(() => shell.choose('none')).toThrow('launchctl failed');
+        await expect(shell.choose('none')).rejects.toThrow('launchctl failed');
         expect(shell.events).toEqual(['write none', 'removeOwnService', 'write local']);
     });
 
-    test('once a choice is on its way every later one is refused', () => {
+    test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
+        const shell = rig('local', { keepsRecording: true });
+
+        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
+        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
+        shell.runLater();
+        expect(shell.events).toEqual([]);
+    });
+
+    test('once a choice is on its way every later one is refused', async () => {
         const shell = rig('local');
-        shell.choose('none');
-        expect(() => shell.choose('local')).toThrow('already switching');
-        expect(() => shell.choose('none')).toThrow('already switching');
+        const first = shell.choose('none');
+        await expect(shell.choose('local')).rejects.toThrow('already switching');
+        await first;
+        await expect(shell.choose('none')).rejects.toThrow('already switching');
         shell.runLater();
         expect(shell.events.filter((event) => event.startsWith('write'))).toEqual(['write none']);
         expect(shell.events.filter((event) => event === 'relaunch')).toHaveLength(1);

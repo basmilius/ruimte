@@ -23,15 +23,11 @@ final class ChatDiffViewTests: XCTestCase {
 
     /// Lays the view out in a window and finds the first scroll view that scrolls sideways.
     @MainActor static func horizontalScrollView(in view: some View) async throws -> UIScrollView {
+        // Run first in a fresh host, this test can come before the host app's scene connects.
+        for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
         let host = UIHostingController(rootView: view)
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
-            throw XCTSkip("Needs an active window scene")
-        }
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        let window = UIWindow.showing(host, size: CGSize(width: 400, height: 400))
+        defer { window.close() }
         for _ in 0..<5 {
             await Task.yield()
             window.layoutIfNeeded()

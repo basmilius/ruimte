@@ -7,6 +7,7 @@ import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/proje
 import { deleteProject } from '@/project/open';
 import { canOpenWindows, moveToNewWindow, openInNewWindow } from '@/project/windows';
 import { fileManagerName } from '@/state/server';
+import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
 
@@ -20,6 +21,41 @@ function removeFromRecent(row: ProjectMenuRow): void {
     void fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false));
 }
 
+/* The folder of a project on the machine it sits on, which shows it in its own file manager. */
+export function ProjectFolderActions({
+    endpointId,
+    folder,
+    platform,
+    connected
+}: {
+    endpointId: string;
+    folder: string;
+    platform: string | null;
+    connected: boolean;
+}) {
+    const { t } = useTranslation('shell');
+
+    return (
+        <>
+            <Menu.Item
+                disabled={!connected}
+                onClick={() => {
+                    const transport = transportFor(endpointId);
+
+                    if (transport !== null) {
+                        revealFile(transport, folder);
+                    }
+                }}
+            >
+                <Icon icon={CornerUpRight} size={14} /> {t('projectMenu.openIn', { app: fileManagerName(platform) })}
+            </Menu.Item>
+            <Menu.Item onClick={() => copyText(folder)}>
+                <Icon icon={Copy} size={14} /> {t('projectMenu.copyPath')}
+            </Menu.Item>
+        </>
+    );
+}
+
 /*
  * What a row offers for its window and its folder; a recent project offers only these. The Chats
  * project names no folder a person reads, so it offers its window alone.
@@ -28,13 +64,6 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
     const { t } = useTranslation('shell');
     const { summary } = row;
     const folder = summary.scratch === true ? null : summary.folder || null;
-
-    const reveal = async (): Promise<void> => {
-        if (folder === null) {
-            return;
-        }
-        await fireAndForget('fs.reveal', transportFor(row.endpointId)?.request('fs.reveal', { path: folder }));
-    };
 
     return (
         <>
@@ -46,16 +75,7 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
                     <Icon icon={AppWindow} size={14} /> {t(current ? 'projectMenu.moveToNewWindow' : 'projectMenu.openInNewWindow')}
                 </Menu.Item>
             )}
-            {folder !== null && (
-                <>
-                    <Menu.Item disabled={!row.connected} onClick={() => void reveal()}>
-                        <Icon icon={CornerUpRight} size={14} /> {t('projectMenu.openIn', { app: fileManagerName(platform) })}
-                    </Menu.Item>
-                    <Menu.Item onClick={() => copyText(folder)}>
-                        <Icon icon={Copy} size={14} /> {t('projectMenu.copyPath')}
-                    </Menu.Item>
-                </>
-            )}
+            {folder !== null && <ProjectFolderActions endpointId={row.endpointId} folder={folder} platform={platform} connected={row.connected} />}
             {!current && isRecentProject(summary) && summary.scratch !== true && (
                 <>
                     <Menu.Separator />

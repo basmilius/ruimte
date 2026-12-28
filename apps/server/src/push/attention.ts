@@ -38,9 +38,28 @@ export class PushAttention {
         return [...this.entries.values()];
     }
 
-    notify(nodeId: string): PushAttentionEntry {
+    notify(nodeId: string, turnEnded = false): PushAttentionEntry {
         const previous = this.entries.get(nodeId);
-        const entry = { nodeId, issuedAt: Math.max(this.now(), (previous?.issuedAt ?? 0) + 1), readThrough: previous?.readThrough ?? 0 };
+        const issuedAt = Math.max(this.now(), (previous?.issuedAt ?? 0) + 1);
+        const finishedAt = turnEnded ? issuedAt : previous?.finishedAt;
+        const entry = {
+            nodeId,
+            issuedAt,
+            readThrough: previous?.readThrough ?? 0,
+            ...(finishedAt === undefined ? {} : { finishedAt })
+        };
+        this.entries.set(nodeId, entry);
+        this.save();
+        return entry;
+    }
+
+    /* Stamps the end of a turn that raises no mark of its own, on a node the ledger already holds. */
+    finish(nodeId: string): PushAttentionEntry | null {
+        const previous = this.entries.get(nodeId);
+        if (!previous) {
+            return null;
+        }
+        const entry = { ...previous, finishedAt: this.now() };
         this.entries.set(nodeId, entry);
         this.save();
         return entry;
@@ -60,6 +79,12 @@ export class PushAttention {
 
     isRead(nodeId: string, issuedAt: number): boolean {
         return (this.entries.get(nodeId)?.readThrough ?? 0) >= issuedAt;
+    }
+
+    isUnread(nodeId: string): boolean {
+        const entry = this.entries.get(nodeId);
+
+        return entry !== undefined && entry.readThrough < entry.issuedAt;
     }
 
     private prune(): void {

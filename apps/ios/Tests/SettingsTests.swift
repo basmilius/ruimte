@@ -169,6 +169,30 @@ final class NotificationPreferencesTests: XCTestCase {
         preferences.save(defaults)
         XCTAssertEqual(NotificationPreferences.load(defaults), preferences)
     }
+
+    func testADeletedSoundPackIsNoLongerTheChoiceOfThisPhoneOrAProject() {
+        let packs = NotificationSounds.customPacks
+        let chosen = NotificationSounds.pack
+        let deleted = NotificationSounds.CustomPack(id: "custom-\(UUID().uuidString)", name: "Mine")
+        let kept = NotificationSounds.CustomPack(id: "custom-\(UUID().uuidString)", name: "Other")
+        let machine = UUID().uuidString
+        defer {
+            NotificationSounds.customPacks = packs
+            NotificationSounds.pack = chosen
+            NotificationSounds.setPack(nil, machineID: machine, projectID: "other")
+        }
+        NotificationSounds.customPacks = [deleted, kept]
+        NotificationSounds.pack = deleted.id
+        NotificationSounds.setPack(deleted.id, machineID: machine, projectID: "app")
+        NotificationSounds.setPack(kept.id, machineID: machine, projectID: "other")
+
+        NotificationSounds.delete(deleted)
+
+        XCTAssertEqual(NotificationSounds.customPacks, [kept])
+        XCTAssertEqual(NotificationSounds.pack, NotificationSounds.defaultPack)
+        XCTAssertNil(NotificationSounds.pack(machineID: machine, projectID: "app"))
+        XCTAssertEqual(NotificationSounds.pack(machineID: machine, projectID: "other"), kept.id)
+    }
 }
 
 private actor FakeAccountAPI: AccountAPI {
@@ -341,6 +365,46 @@ private actor FakeAccountAPI: AccountAPI {
         XCTAssertEqual(agents[0].accounts.map(\.name), ["Claude Code", "Work"])
         XCTAssertEqual(agents[0].accounts[1].state, "signed-out")
     }
+
+    @MainActor func testAnAccountListThatFailedSaysSoAndLeavesTheAgents() async {
+        let machine = ScriptedMachine([
+            .providerList: { _ in ProviderWire.list([ProviderWire.provider("claude")]) },
+            .accountsList: { _ in
+                .object(["accounts": .object(["claude": .object(["kind": .string("claude")])]), "statuses": .array([])])
+            },
+            .endpointInfo: { _ in Self.endpoint },
+        ])
+        machine.refusals[.accountsList] = "failed"
+        let model = MachineAgentsModel(client: machine)
+        await model.load()
+        XCTAssertEqual(model.agents.map(\.kind), ["claude"])
+        XCTAssertNotNil(model.state.problem)
+        machine.refusals = [:]
+        await model.load()
+        XCTAssertNil(model.state.problem)
+        XCTAssertEqual(model.agents.first?.accounts.map(\.id), ["claude"])
+    }
+
+    @MainActor func testAnEndpointReadThatFailedSaysSoAndKeepsTheSwitches() async {
+        let machine = ScriptedMachine([
+            .providerList: { _ in ProviderWire.list([ProviderWire.provider("claude")]) },
+            .accountsList: { _ in .object(["accounts": .object([:]), "statuses": .array([])]) },
+            .endpointInfo: { _ in Self.endpoint },
+        ])
+        let model = MachineAgentsModel(client: machine)
+        await model.load()
+        XCTAssertNil(model.state.problem)
+        machine.refusals[.endpointInfo] = "failed"
+        await model.load()
+        XCTAssertNotNil(model.state.problem)
+        XCTAssertEqual(model.endpoint?.visualReplies, true)
+    }
+
+    private static let endpoint = JSONValue.object([
+        "id": .string("studio"), "label": .string("Studio"), "nameSource": .string("default"),
+        "platform": .string("darwin"), "version": .string("0.42.1"), "reachability": .string("lan"),
+        "authenticated": .bool(true), "icon": .null, "visualReplies": .bool(true),
+    ])
 
     @MainActor func testTheAgentsSettingsFollowTheMachineOrder() {
         let providers = [ProviderWire.provider("claude").providerInfo]

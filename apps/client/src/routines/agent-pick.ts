@@ -1,7 +1,7 @@
 import { defaultProvider, readChatPreferences, startingSelection } from '@adecore/agents-react/chat';
 import { useProviders } from '@adecore/agents-react/state';
 import type { AgentKind, ModelSelection } from '@ruimte/contracts';
-import { availableAgents } from '@/state/agent-availability';
+import { availableAgents, startingAgent } from '@/state/agent-availability';
 
 export type AgentPick = { provider: AgentKind; selection: ModelSelection | undefined };
 
@@ -15,7 +15,7 @@ export function useAgentPick(pick: AgentPick | null) {
     const providers = useProviders((s) => s.providers);
     const pickable = availableAgents(providers, 'chat');
     const preferences = readChatPreferences();
-    const provider = pick?.provider ?? pickable.find((entry) => entry.kind === defaultProvider(preferences))?.kind ?? pickable[0]?.kind ?? null;
+    const provider = pick?.provider ?? startingAgent(pickable, defaultProvider(preferences));
     const providerInfo = pickable.find((entry) => entry.kind === provider);
     const selection = pick?.selection ?? (providerInfo ? (startingSelection(preferences, providerInfo) ?? undefined) : undefined);
     return { pickable, provider, selection };

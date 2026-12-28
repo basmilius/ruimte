@@ -9,13 +9,10 @@ final class ProjectOverviewTests: XCTestCase {
         Machine(id: id, name: id.capitalized, icon: nil, publicKey: "key-\(id)", brokerUrl: nil, lastSeenAt: nil)
     }
 
-    private func row(_ machine: Machine, _ id: String, scratch: Bool = false, available: Bool = true)
-        -> UnifiedProjectRow
-    {
+    private func row(_ machine: Machine, _ id: String, scratch: Bool = false) -> UnifiedProjectRow {
         UnifiedProjectRow(
             machine: machine,
-            summary: ProjectRowWire.summary(id, name: id.capitalized, available: available, scratch: scratch)
-                .projectSummary,
+            summary: ProjectRowWire.summary(id, name: id.capitalized, scratch: scratch).projectSummary,
             connected: true)
     }
 
@@ -46,10 +43,17 @@ final class ProjectOverviewTests: XCTestCase {
         let views = [view("lead", kind: "chat"), view("other", kind: "chat"), view("asks", kind: "chat")]
         let attention = NowAttention(
             statuses: ["lead": .idle, "other": .idle, "asks": .needsYou],
-            waitingChildren: ["lead": "limited", "other": "asks"])
+            waitingChildren: [
+                "lead": WaitingChild(id: "hidden", title: "Notes", reason: .person),
+                "other": WaitingChild(id: "asks", title: "Changelog", reason: .person),
+            ])
         let activity = ProjectOverview.activity(views: views, attention: attention, snoozed: [])
         XCTAssertEqual(activity.needsYou, 2)
         XCTAssertEqual(ProjectOverview.activity(views: views, attention: attention, snoozed: ["lead"]).needsYou, 1)
+        // A child paused on a limit waits on no answer, so its parent counts no wait.
+        var paused = attention
+        paused.waitingChildren["lead"] = WaitingChild(id: "limited", title: "Suite", reason: .limit)
+        XCTAssertEqual(ProjectOverview.activity(views: views, attention: paused, snoozed: []).needsYou, 1)
     }
 
     func testGroupsFollowTheProjectOpenedLastAndPutChatsAfterTheProjects() {
@@ -117,17 +121,17 @@ final class ProjectOverviewTests: XCTestCase {
         }
         let line = ProjectGitLine(status: GitWire.status(["files": .array([file("a"), file("b")])]))
         XCTAssertEqual(line, ProjectGitLine(branch: "main", changed: 2, added: 2, deleted: 0))
-        XCTAssertEqual(line?.changedText, "2 changed")
         XCTAssertEqual(line?.diff, "+2 \u{2212}0")
         XCTAssertEqual(ProjectGitLine(branch: nil, changed: 0).branchName, "Detached")
-        XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).changedText)
         XCTAssertNil(ProjectGitLine(branch: nil, changed: 0).diff)
     }
 
     func testTheMachineHeadingSaysTheRoundTripOrSinceWhenItIsGone() {
-        XCTAssertEqual(ProjectMachineHeading.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
         XCTAssertEqual(
-            ProjectMachineHeading.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil), "via relay · 40 ms")
+            ProjectMachineHeading.state(reach: .connected(relayed: false), latency: 12, lastSeen: nil), "12 ms")
+        XCTAssertEqual(
+            ProjectMachineHeading.state(reach: .connected(relayed: true), latency: 40, lastSeen: nil),
+            "via relay · 40 ms")
         XCTAssertEqual(
             ProjectMachineHeading.state(reach: .connected(relayed: false), latency: nil, lastSeen: nil), "Connected")
         XCTAssertEqual(ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: nil), "Offline")

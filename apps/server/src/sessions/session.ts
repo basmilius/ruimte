@@ -1,9 +1,17 @@
-import { trackTerminalCwd, terminalCwdScreenSize, type TerminalCwd, type AgentInfo, type AgentLaunch, type RuntimeMode } from '@ruimte/contracts';
-import { SerializeAddon } from '@xterm/addon-serialize';
+import {
+    keepTerminalRows,
+    trackTerminalCwd,
+    terminalCwdScreenSize,
+    type TerminalCwd,
+    type AgentInfo,
+    type AgentLaunch,
+    type RuntimeMode
+} from '@ruimte/contracts';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { Terminal } from '@xterm/headless';
 import { shellName, type PtyAdapter, type PtyProcess } from '../pty/pty.ts';
 import { fitScreen } from './fit-screen.ts';
+import { ScreenSerializer } from './screen-serializer.ts';
 import { openShellEditor } from './shell-editor.ts';
 import { ShellPrompt } from './shell-prompt.ts';
 
@@ -60,7 +68,7 @@ interface SessionOptions {
     hookToken: string;
     deliver(clientId: string, data: string): void;
     /* A screen was taken for this client, so whatever it still holds back of this session's output is in it. */
-    screenTaken?(clientId: string): void;
+    screenTaken(clientId: string): void;
     onExit(exitCode: number): void;
 }
 
@@ -104,7 +112,7 @@ export class Session {
     // On Windows: a line typed in Git Bash ended in the shell of the person, so this session no longer reads POSIX.
     handedBack = false;
     private readonly terminal: Terminal;
-    private readonly serializer: SerializeAddon;
+    private readonly serializer: ScreenSerializer;
     private readonly outputCwd: TerminalCwd;
     private readonly pty: PtyProcess;
     private readonly deliver: (clientId: string, data: string) => void;
@@ -141,7 +149,7 @@ export class Session {
         this.rows = options.rows;
         this.createdAt = Date.now();
         this.deliver = options.deliver;
-        this.screenTaken = options.screenTaken ?? (() => undefined);
+        this.screenTaken = options.screenTaken;
         this.onExit = options.onExit;
         this.hookToken = options.hookToken;
         this.launch = options.launch ?? null;
@@ -158,9 +166,9 @@ export class Session {
         // The clients measure with Unicode 11 too (`matchDaemonWidths`), so a screen lands on the cells of the live stream.
         this.terminal.loadAddon(new Unicode11Addon());
         this.terminal.unicode.activeVersion = '11';
+        keepTerminalRows(this.terminal);
+        this.serializer = new ScreenSerializer(this.terminal);
         this.outputCwd = trackTerminalCwd(this.terminal, process.platform);
-        this.serializer = new SerializeAddon();
-        this.terminal.loadAddon(this.serializer);
         if (options.restoredScreen !== undefined) {
             this.terminal.write(options.restoredScreen + '\r\n\x1b]7;unknown\x07' + RESTORED_MARKER, () => {
                 this.restoring = false;
@@ -300,8 +308,7 @@ export class Session {
 
     attach(clientId: string, cols?: number, rows?: number): Promise<string> {
         if (cols !== undefined && rows !== undefined) {
-            this.claims.set(clientId, { cols, rows });
-            this.resize(cols, rows);
+            this.atWork(clientId, { cols, rows });
         }
         return new Promise((resolve) => this.snapshotFor(clientId, resolve));
     }
@@ -312,7 +319,7 @@ export class Session {
             return;
         }
         this.clients.delete(clientId);
-        this.claims.delete(clientId);
+        this.releaseGrid(clientId);
         // Output held for a snapshot belongs after a screen this client is no longer streamed from.
         if (stream.snapshot === null && stream.buffered !== '') {
             this.deliver(clientId, stream.buffered);
@@ -368,17 +375,38 @@ export class Session {
     /* A client's fit. A new grid is that client at work and sizes the PTY; a refit to the grid it had is not. */
     claim(clientId: string, cols: number, rows: number): void {
         const previous = this.claims.get(clientId);
-        this.claims.set(clientId, { cols, rows });
-        if (previous?.cols !== cols || previous.rows !== rows) {
-            this.resize(cols, rows);
+        if (previous?.cols === cols && previous.rows === rows) {
+            return;
         }
+        this.atWork(clientId, { cols, rows });
     }
 
     /* A keystroke hands the PTY to the client it came from, at the grid that client fits; a follower claims none. */
     activate(clientId: string): void {
         const claim = this.claims.get(clientId);
         if (claim) {
-            this.resize(claim.cols, claim.rows);
+            this.atWork(clientId, claim);
+        }
+    }
+
+    /* The claims stay in the order their clients were last at work. */
+    private atWork(clientId: string, claim: { cols: number; rows: number }): void {
+        this.claims.delete(clientId);
+        this.claims.set(clientId, claim);
+        this.resize(claim.cols, claim.rows);
+    }
+
+    /* A grid held for a client that left goes to the one last at work among those that stay, unless one of them fits it. */
+    private releaseGrid(clientId: string): void {
+        const left = this.claims.get(clientId);
+        this.claims.delete(clientId);
+        if (left?.cols !== this.cols || left.rows !== this.rows) {
+            return;
+        }
+        const staying = [...this.claims].filter(([id]) => this.clients.has(id)).map(([, claim]) => claim);
+        const next = staying.at(-1);
+        if (next !== undefined && !staying.some((claim) => claim.cols === this.cols && claim.rows === this.rows)) {
+            this.resize(next.cols, next.rows);
         }
     }
 
@@ -420,7 +448,7 @@ export class Session {
     }
 
     killSettled(): Promise<void> {
-        return this.pty.killSettled?.() ?? Promise.resolve();
+        return this.pty.killSettled();
     }
 
     dispose(): void {
@@ -466,7 +494,7 @@ export class Session {
     }
 
     private serialize(): string {
-        return fitScreen((scrollback) => this.serializer.serialize({ scrollback }) + this.outputCwd.snapshot(scrollback), SCROLLBACK_LINES);
+        return fitScreen((scrollback) => this.serializer.serialize(scrollback) + this.outputCwd.snapshot(scrollback), SCROLLBACK_LINES);
     }
 
     /*

@@ -1,23 +1,11 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { RemoteStatusEvent, Task } from '@ruimte/contracts';
 import { waitingMachinesOf } from '@/canvas/remote-wait';
+import { taskOf } from '../../testing/task';
 import { isUnstarted, isUntaken, useRemoteStatus } from './remote-status';
 
 function task(id: string, patch: Partial<Task> = {}): Task {
-    return {
-        id,
-        projectId: 'project',
-        parentId: 'parent',
-        childId: `child-${id}`,
-        title: id,
-        prompt: id,
-        status: 'open',
-        result: null,
-        createdAt: 1,
-        settledAt: null,
-        wake: 'pending',
-        ...patch
-    };
+    return taskOf(id, { parentId: 'parent', childId: `child-${id}`, ...patch });
 }
 
 const WAITING: RemoteStatusEvent = { machineId: 'machine-b', state: 'waiting', owed: 1, nextAttemptAt: 5, unstartedNodeIds: ['child-one'] };

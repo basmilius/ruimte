@@ -1,19 +1,8 @@
 import type { GitActionPayload, GitActionPhase, GitActionResult } from '@ruimte/contracts';
-import { conflictedFiles } from './conflict.ts';
+import { conflictedFiles, conflictSummary } from './conflict.ts';
 import { readMergeHooks } from './merge-hooks.ts';
-import {
-    LEAVE_NOTHING_OUT,
-    READ_ONLY_GIT,
-    git,
-    leavingOut,
-    runGit,
-    streamCommand,
-    toplevel,
-    verifyRev,
-    GitError,
-    type GitErrorCode,
-    type LeftOut
-} from './run.ts';
+import { localBranch } from './refs.ts';
+import { LEAVE_NOTHING_OUT, git, leavingOut, streamCommand, toplevel, verifyRev, GitError, type GitErrorCode, type LeftOut } from './run.ts';
 import { stashStamp } from './stage.ts';
 
 // A push over a slow link is allowed to take this long before the daemon gives up on it, a pre-push hook included.
@@ -59,7 +48,7 @@ interface StepOptions {
 type Step = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<string>;
 
 /* A step whose failure is an outcome rather than the end of the action, such as a merge that conflicts. */
-type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string; timedOut: boolean }>;
+type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string; timedOut: boolean; canceled: boolean }>;
 
 type Fail = (text: string, args: string[], code?: GitErrorCode) => never;
 
@@ -154,7 +143,7 @@ export class GitActions {
                 output.push(text);
                 const ended = timedOut && result.code !== 0;
 
-                return { code: result.code, text: ended ? timeoutText(args[0] ?? 'git', text) : text, timedOut: ended };
+                return { code: result.code, text: ended ? timeoutText(args[0] ?? 'git', text) : text, timedOut: ended, canceled: job.canceled };
             } finally {
                 if (timer !== null) {
                     clearTimeout(timer);
@@ -191,15 +180,16 @@ export class GitActions {
             if (conflicts.length === 0) {
                 return fail(text, args);
             }
-            return done(conflicts.length === 1 ? '1 file conflicts.' : `${conflicts.length} files conflict.`, { conflicts });
+            return done(conflictSummary(conflicts.length), { conflicts });
         };
         const steps: Steps = { step, attempt, fail, joining, done };
 
         const [head, tracking] = await Promise.all([
-            git(['rev-parse', '--abbrev-ref', 'HEAD'], top),
+            // In full, since a tag of the same name makes git shorten the branch to `heads/<name>`.
+            git(['symbolic-ref', '--quiet', 'HEAD'], top),
             git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], top)
         ]);
-        const branch = head?.trim() ?? '';
+        const branch = head?.trim().replace(/^refs\/heads\//, '') ?? 'HEAD';
         const upstream = tracking?.trim() || null;
 
         switch (payload.kind) {
@@ -228,12 +218,14 @@ export class GitActions {
             }
             case 'checkout': {
                 const ref = operand(payload.ref, 'a branch to check out');
+                const local = await localBranch(top, ref);
+
                 if (payload.stash === true) {
                     const args = ['stash', 'push', '--include-untracked', '--message', `ruimte-switch-${stashStamp()}`];
                     await step('stash', [...args, ...leavingOut(await this.leftOut(top))]);
                 }
-                await step('branch', await checkoutArgs(top, ref));
-                return done(`Now on ${ref}.`);
+                await step('branch', local === null ? await checkoutArgs(top, ref) : ['checkout', '--end-of-options', local]);
+                return done(`Now on ${local ?? ref}.`);
             }
             case 'create-branch': {
                 const name = operand(payload.name, 'a name for the branch');
@@ -247,7 +239,8 @@ export class GitActions {
                 return done(`${branch} is now ${name}.`);
             }
             case 'delete-branch': {
-                const ref = operand(payload.ref, 'a branch to delete');
+                const named = operand(payload.ref, 'a branch to delete');
+                const ref = (await localBranch(top, named)) ?? named;
                 const args = ['branch', '--delete', ...(payload.force === true ? ['--force'] : []), '--end-of-options', ref];
                 const deleted = await attempt('branch', args);
                 if (deleted.code !== 0) {
@@ -296,14 +289,16 @@ export class GitActions {
     private async pull(payload: GitActionPayload, steps: Steps, branch: string, top: string): Promise<GitActionResult> {
         const summary = (text: string): string => (text.includes('Already up to date') ? 'Already up to date.' : `Pulled into ${branch}.`);
         if (payload.strategy === undefined) {
-            const { code, text, timedOut } = await steps.attempt('pull', ['pull', '--ff-only', '--progress'], { network: true });
+            const args = ['pull', '--ff-only', '--progress'];
+            const { code, text, canceled } = await steps.attempt('pull', args, { network: true });
             if (code === 0) {
                 return steps.done(summary(text));
             }
-            if (!timedOut && (await diverged(top))) {
+            // A pull that ended early, canceled or out of time, says nothing about how the two sides stand.
+            if (!canceled && (await diverged(top))) {
                 throw new GitError('diverged', `${branch} and the remote have both moved on.`);
             }
-            throw new GitError('git-failed', text || 'git pull failed');
+            return steps.fail(text, args);
         }
         const args = ['pull', payload.strategy === 'rebase' ? '--rebase' : '--no-rebase', '--no-edit', '--progress'];
         return await steps.joining('pull', args, summary, { network: true });
@@ -314,8 +309,10 @@ export class GitActions {
         if (payload.kind === 'force-push') {
             args.push('--force-with-lease');
         }
-        if (upstream === null) {
-            args.push('--set-upstream', 'origin', branch);
+        const remote = await publishRemote(top, branch, upstream);
+        if (remote !== null) {
+            // Both sides in full: git sends a name on its own to the upstream while `push.default` is `upstream`.
+            args.push('--set-upstream', remote, branch === 'HEAD' ? branch : `refs/heads/${branch}:refs/heads/${branch}`);
         }
         const { code, text, timedOut } = await steps.attempt('push', args, { network: true });
 
@@ -326,11 +323,27 @@ export class GitActions {
         if (text.includes('Everything up-to-date')) {
             return 'Everything was already pushed.';
         }
-        return upstream === null ? `Published ${branch} to origin.` : `Pushed ${branch}.`;
+        if (remote === null) {
+            return `Pushed ${branch}.`;
+        }
+        // The configuration may hold an address here, which can carry a token.
+        return `Published ${branch} to ${/[:/\\]/.test(remote) ? 'its remote' : remote}.`;
     }
 
     private async commit(payload: GitActionPayload, step: Step, top: string): Promise<{ hash: string; subject: string }> {
         if (payload.stageAll === true) {
+            // Git takes an added file for a resolved one, conflict markers and all.
+            const [first, ...others] = await conflictedFiles(top);
+
+            if (first !== undefined) {
+                throw new GitError(
+                    'merge-conflict',
+                    others.length === 0
+                        ? `${first} still conflicts. Resolve it before you commit.`
+                        : `${others.length + 1} files still conflict. Resolve them before you commit.`
+                );
+            }
+
             await step('stage', ['add', '--all', ...leavingOut(await this.leftOut(top))]);
         }
         const subject = required(payload.subject?.trim(), 'a commit message');
@@ -366,13 +379,62 @@ function operand(value: string | undefined, what: string): string {
 }
 
 /*
+ * The remote to publish a branch to under its own name, or null when a plain `git push` goes to the right place.
+ * An upstream of another name, which a rename and a branch cut from `origin/main` both leave, is not that place:
+ * git refuses the push. That refusal is only a slip under `simple`, git's own default. Any other `push.default` is a
+ * choice of the person, such as `upstream` for that other branch or `nothing` for no push without a named branch.
+ *
+ * A branch that tracks another local one has `.` for a remote. Git would push it into this repository, which a person
+ * only means with `upstream`; the values that push under the branch's own name publish it.
+ */
+async function publishRemote(top: string, branch: string, upstream: string | null): Promise<string | null> {
+    const config = async (key: string): Promise<string | null> => (await git(['config', '--get', key], top))?.trim() || null;
+    const tracked = await config(`branch.${branch}.remote`);
+    const chosen = (await config(`branch.${branch}.pushRemote`)) ?? (await config('remote.pushDefault'));
+
+    // Pulling from one remote and pushing to another is set up on purpose, and git then pushes under the branch's own name.
+    if (upstream !== null && chosen !== null && chosen !== tracked) {
+        return null;
+    }
+
+    if (upstream !== null) {
+        const pushDefault = (await config('push.default')) ?? 'simple';
+        const settled =
+            tracked === '.'
+                ? ['nothing', 'upstream', 'tracking'].includes(pushDefault)
+                : (await config(`branch.${branch}.merge`)) === `refs/heads/${branch}` ||
+                  pushDefault !== 'simple' ||
+                  (await config(`remote.${tracked}.push`)) !== null;
+
+        if (settled) {
+            return null;
+        }
+    }
+
+    return chosen ?? (tracked === '.' ? null : tracked) ?? (await defaultRemote(top));
+}
+
+async function defaultRemote(top: string): Promise<string> {
+    const remotes = (await git(['remote'], top))?.split('\n').filter((name) => name !== '') ?? [];
+    const remote = remotes.length === 1 ? remotes[0] : remotes.find((name) => name === 'origin');
+
+    if (remote === undefined) {
+        throw new GitError(
+            'git-failed',
+            remotes.length === 0
+                ? 'This repository has no remote to publish to.'
+                : 'This repository has several remotes and none is set to push to. Name one in remote.pushDefault of its git configuration.'
+        );
+    }
+
+    return remote;
+}
+
+/*
  * Checking out a remote branch means making the local one that follows it, unless a local branch of
  * that name is already there, in which case that is the branch the person means.
  */
 async function checkoutArgs(top: string, ref: string): Promise<string[]> {
-    if ((await verifyRev(`refs/heads/${ref}`, top)) !== null) {
-        return ['checkout', '--end-of-options', ref];
-    }
     const short = ref.slice(ref.indexOf('/') + 1);
     if ((await verifyRev(`refs/remotes/${ref}`, top)) !== null) {
         return (await verifyRev(`refs/heads/${short}`, top)) !== null
@@ -420,9 +482,4 @@ export function pushFailure(text: string, timedOut: boolean, prePushHook: boolea
 async function diverged(cwd: string): Promise<boolean> {
     const counts = (await git(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'], cwd))?.trim().split(/\s+/);
     return Number.parseInt(counts?.[0] ?? '', 10) > 0 && Number.parseInt(counts?.[1] ?? '', 10) > 0;
-}
-
-export async function isDirty(cwd: string): Promise<boolean> {
-    const { code, stdout } = await runGit(['status', '--porcelain'], cwd, { env: READ_ONLY_GIT });
-    return code === 0 && stdout.trim() !== '';
 }

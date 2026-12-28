@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { desktop } from '@/desktop/bridge';
 import type { CellAt, SplitZone } from '@/layout/split';
 import type { Tab } from '@/state/files';
-import { endpointKey } from '@/state/keys';
-import { useProject } from '@/state/project';
+import { currentProjectKey } from '@/state/project';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
 
@@ -16,12 +15,6 @@ export const ItemSchema = z.discriminatedUnion('kind', [
 ]);
 export type WindowItem = z.infer<typeof ItemSchema>;
 
-const PlaceSchema = z.object({
-    at: z.object({ column: z.number().int().nonnegative(), cell: z.number().int().nonnegative() }),
-    zone: z.enum(['left', 'right', 'up', 'down', 'center']),
-    index: z.number().int().nonnegative().nullable()
-});
-
 export interface WindowPlace {
     at: CellAt;
     zone: SplitZone;
@@ -29,19 +22,27 @@ export interface WindowPlace {
 }
 
 const MessageSchema = z.discriminatedUnion('type', [
-    /* A new auxiliary window asks whoever opened it for its views. */
+    /*
+     * A new auxiliary window asks whoever opened it for its views. The window that has the project says it to each
+     * auxiliary window when the project opens, which then sends again what a page that was still loading never heard.
+     */
     z.object({ type: z.literal('ready') }),
     /* The answer to `ready` while the drag that opened the window is still under way. The views come when it ends, unless something else takes them. */
     z.object({ type: z.literal('wait'), items: z.array(ItemSchema).min(1) }),
     /* The answer to `ready` of a window that opened none. */
     z.object({ type: z.literal('none') }),
-    /* The sender already let go of the views. Without a place they join the tabs of the receiver's focused cell. */
-    z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1), place: PlaceSchema.nullable() }),
-    /* The sender took these out of a drag, so the receiver lets go of them. */
+    /*
+     * The views join the tabs of the receiver's focused cell. The sender already let go of them, except when they go to
+     * the window that has the project, which answers with `took`.
+     */
+    z.object({ type: z.literal('give'), items: z.array(ItemSchema).min(1) }),
+    /* The sender has these now, out of a drag or a `give`, so the receiver lets go of them. */
     z.object({ type: z.literal('took'), ids: z.array(z.string().min(1)).min(1) }),
     z.object({ type: z.literal('show'), viewId: z.string().min(1) }),
-    /* A command an auxiliary window leaves to the window that has the project. */
-    z.object({ type: z.literal('run'), command: z.string().min(1) }),
+    /* A command an auxiliary window leaves to the window that has the project. It may arrive twice, and the id says it is the same one. */
+    z.object({ type: z.literal('run'), id: z.string().min(1), command: z.string().min(1) }),
+    /* The answer to `run`. */
+    z.object({ type: z.literal('ran'), id: z.string().min(1) }),
     /* The project closed, and its auxiliary windows go with it. */
     z.object({ type: z.literal('leave') })
 ]);
@@ -57,16 +58,9 @@ export function readWindowMessage(text: string): WindowMessage | null {
     }
 }
 
-/* The key the shell knows the project on screen by, or null on the start screen. */
-export function projectKey(): string | null {
-    const { current, currentEndpointId } = useProject.getState();
-
-    return current !== null && currentEndpointId !== null ? endpointKey(currentEndpointId, current.projectId) : null;
-}
-
 /* The key this window claimed for the project on screen. */
 export function ownWindowKey(): string | null {
-    const project = projectKey();
+    const project = currentProjectKey();
     const aux = auxWindowId();
 
     return project === null || aux === null ? project : auxWindowKey(project, aux);

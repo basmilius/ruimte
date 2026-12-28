@@ -1,4 +1,4 @@
-import type { MenuFacts, MenuHost } from '@/commands/menu-context';
+import type { MenuFacts } from '@/commands/menu-context';
 import { diffInFront } from '@/files/diff-caret';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { fileManagerName, serverInfoOf } from '@/state/server';
@@ -11,6 +11,6 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function fileFacts(_host: MenuHost): Pick<MenuFacts, 'diff' | 'fileManager'> {
+export function fileFacts(): Pick<MenuFacts, 'diff' | 'fileManager'> {
     return { diff: diffInFront(), fileManager: fileManagerName(serverInfoOf(currentEndpointId()).platform) };
 }

@@ -50,16 +50,16 @@ interface ClientActionMachine {
     /* The project file, for a change saved whole or not at all. */
     saving: WholeSaving;
     viewImages: ViewImages;
-    developer: Partial<DeveloperMachine>;
-    sessions: Partial<SessionMachine>;
-    content: Partial<ContentMachine>;
-    files: Partial<FilesMachine>;
-    database: Partial<DatabaseMachine>;
-    chatSearch: Partial<ChatSearchMachine>;
-    pages: Partial<PageMachine>;
-    projects: Partial<ProjectMachine>;
-    machine: Partial<MachineReach>;
-    launches: Partial<LaunchReach>;
+    developer?: Partial<DeveloperMachine>;
+    sessions?: Partial<SessionMachine>;
+    content?: Partial<ContentMachine>;
+    files?: Partial<FilesMachine>;
+    database?: Partial<DatabaseMachine>;
+    chatSearch?: Partial<ChatSearchMachine>;
+    pages?: Partial<PageMachine>;
+    projects?: Partial<ProjectMachine>;
+    machine?: Partial<MachineReach>;
+    launches?: Partial<LaunchReach>;
 }
 
 const LIVE_MACHINE: ClientActionMachine = {
@@ -72,17 +72,7 @@ const LIVE_MACHINE: ClientActionMachine = {
     designFolders: () => designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current)),
     viewDeletion: liveViewDeletion,
     saving: projectClient,
-    viewImages: projectClient,
-    developer: {},
-    sessions: {},
-    content: {},
-    files: {},
-    database: {},
-    chatSearch: {},
-    pages: {},
-    projects: {},
-    machine: {},
-    launches: {}
+    viewImages: projectClient
 };
 
 export function createClientActionRegistry(document: StoreApi<DocumentState>, machine: Partial<ClientActionMachine> = {}): ActionRegistry<void> {
@@ -111,6 +101,15 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...LIVE_MACHINE,
         ...machine
     };
+
+    const chatTitled = (chatId: string): string => {
+        const chat = sessionTitle(document, chatId, 'chat');
+        if (!chat) {
+            throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
+        }
+        return chat;
+    };
+
     const handlers: ActionHandlers<void> = {
         ...terminalPrepareActions(),
         ...extensionVoiceActions(),
@@ -146,10 +145,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             return { output: { terminalId, terminal } };
         },
         'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quoteSource, attachments, references }, call) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
-            }
+            const chat = chatTitled(chatId);
             const text = call.actor.kind === 'person' ? prompt : prompt.trim();
             if (text.trim() === '' && (attachments ?? []).length === 0) {
                 throw new ActionRefusal('empty-prompt', 'A message needs text or an attachment.');
@@ -168,10 +164,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             return { output: { chatId, chat, ...submitted } };
         },
         'chat.clear': async ({ chatId, force }, call) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', 'This AI Chat no longer exists in the current project.');
-            }
+            const chat = chatTitled(chatId);
             if (asksFirst(call)) {
                 return {
                     confirmation: {
@@ -188,12 +181,10 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             return { output: { chatId, chat } };
         },
         'chat.read': async ({ chatId, limit }) => {
-            const chat = sessionTitle(document, chatId, 'chat');
-            if (!chat) {
-                throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
-            }
+            const chat = chatTitled(chatId);
             const state = useChats.getState().byKey[endpointKey(endpointOfNodeId(chatId), chatId)];
-            if (state) {
+            // A chat nobody opened here has a row too, with its status alone.
+            if (state && !state.historyPending) {
                 return { output: { chatId, chat, ...recentChatMessages(state.items, state.order, limit ?? 20) } };
             }
             // Voice says the rest of a long answer is a read away, also of a chat on a view nobody opened.

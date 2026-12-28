@@ -1,4 +1,12 @@
-import { COARSE_POINTS, FINE_POINTS, type ProcessAlert, type ProcessPoint, type ProcessesSampleEvent, type ProcessesSubscribeResult } from '@ruimte/contracts';
+import {
+    COARSE_POINTS,
+    FINE_POINTS,
+    type ProcessAlert,
+    type ProcessPoint,
+    type ProcessesSampleEvent,
+    type ProcessesSubscribeResult,
+    type VolumeAlert
+} from '@ruimte/contracts';
 import { create } from 'zustand';
 
 interface ProcessesRow {
@@ -18,8 +26,7 @@ function capped(points: readonly ProcessPoint[], point: ProcessPoint | null, cap
 interface ProcessesStore {
     byEndpoint: Record<string, ProcessesRow>;
     receive(endpointId: string, result: ProcessesSubscribeResult): void;
-    /* `current` is false for a sample of a scope the panel does not list. Its points count, its rows do not. */
-    applySample(endpointId: string, sample: ProcessesSampleEvent, current: boolean): void;
+    applySample(endpointId: string, sample: ProcessesSampleEvent): void;
     forget(endpointId: string): void;
 }
 
@@ -33,9 +40,9 @@ export const useProcesses = create<ProcessesStore>((set, get) => {
         receive(endpointId, { supported, fine, coarse, sample }) {
             patch(endpointId, () => ({ supported, fine, coarse, sample }));
         },
-        applySample(endpointId, sample, current) {
+        applySample(endpointId, sample) {
             patch(endpointId, (row) => ({
-                sample: current ? sample : row.sample,
+                sample,
                 // A sleep started the series over on the daemon; what is here is from before it.
                 fine: capped(sample.reset ? [] : row.fine, sample.fine, FINE_POINTS),
                 coarse: capped(sample.reset ? [] : row.coarse, sample.coarse, COARSE_POINTS)
@@ -50,7 +57,8 @@ export const useProcesses = create<ProcessesStore>((set, get) => {
 
 interface WarningsStore {
     byEndpoint: Record<string, ProcessAlert[]>;
-    setAlerts(endpointId: string, alerts: ProcessAlert[]): void;
+    volumesByEndpoint: Record<string, VolumeAlert[]>;
+    setAlerts(endpointId: string, alerts: ProcessAlert[], volumes: VolumeAlert[]): void;
     forget(endpointId: string): void;
 }
 
@@ -60,18 +68,28 @@ interface WarningsStore {
  */
 export const useProcessWarnings = create<WarningsStore>((set, get) => ({
     byEndpoint: {},
-    setAlerts(endpointId, alerts) {
-        set({ byEndpoint: { ...get().byEndpoint, [endpointId]: alerts } });
+    volumesByEndpoint: {},
+    setAlerts(endpointId, alerts, volumes) {
+        set({
+            byEndpoint: { ...get().byEndpoint, [endpointId]: alerts },
+            volumesByEndpoint: { ...get().volumesByEndpoint, [endpointId]: volumes }
+        });
     },
     forget(endpointId) {
         const { [endpointId]: _gone, ...rest } = get().byEndpoint;
-        set({ byEndpoint: rest });
+        const { [endpointId]: _goneVolumes, ...volumes } = get().volumesByEndpoint;
+        set({ byEndpoint: rest, volumesByEndpoint: volumes });
     }
 }));
 
 const NO_ALERTS: ProcessAlert[] = [];
+const NO_VOLUMES: VolumeAlert[] = [];
 
 /* The warnings of one machine, as a stable array while there are none. */
 export function useProcessAlerts(endpointId: string): ProcessAlert[] {
     return useProcessWarnings((s) => s.byEndpoint[endpointId] ?? NO_ALERTS);
+}
+
+export function useVolumeAlerts(endpointId: string): VolumeAlert[] {
+    return useProcessWarnings((s) => s.volumesByEndpoint[endpointId] ?? NO_VOLUMES);
 }

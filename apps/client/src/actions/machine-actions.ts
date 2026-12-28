@@ -16,7 +16,8 @@ import {
     type UsageLimitsSnapshot,
     type UsageProvider,
     type UsageSummaryPayload,
-    type UsageSummaryResult
+    type UsageSummaryResult,
+    type VolumeAlert
 } from '@ruimte/contracts';
 import { refusing, type Requester } from '@/actions/refusal';
 import { useComputer } from '@/computer/computer';
@@ -36,6 +37,8 @@ export interface MachineReach {
     /* The last sample of the machine, which exists only while its processes panel measures. */
     sample(): ProcessesSampleEvent | null;
     alerts(): readonly ProcessAlert[];
+    /* The volumes of the machine that are nearly full. */
+    volumes(): readonly VolumeAlert[];
     /* The plan windows this window already holds for the machine, or null before any read. */
     limits(): UsageLimitsSnapshot | null;
     /* Node titles by id, for a group or a warning that names a node. */
@@ -55,6 +58,7 @@ const LIVE_MACHINE: MachineReach = {
     transport: () => machineFor(currentEndpointId())?.transport ?? null,
     sample: () => useProcesses.getState().byEndpoint[currentEndpointId()]?.sample ?? null,
     alerts: () => useProcessWarnings.getState().byEndpoint[currentEndpointId()] ?? [],
+    volumes: () => useProcessWarnings.getState().volumesByEndpoint[currentEndpointId()] ?? [],
     limits: () => useUsageStore.getState().byScope[currentEndpointId()]?.limits ?? null,
     titles: () => new Map(projectNodes().map((node) => [node.id, node.title])),
     now: () => new Date(),
@@ -82,8 +86,6 @@ const GROUP_NAMES: Record<ProcessGroup['kind'], string> = {
     other: 'Everything else'
 };
 
-type UsageOutput = ActionOutput<'usage.summary'>;
-
 /* Cost adds up only over what has a price, so a sum of unknowns stays unknown rather than zero. */
 function addCost(total: number | null, cost: number | null): number | null {
     return cost === null ? total : (total ?? 0) + cost;
@@ -94,8 +96,8 @@ function isUsageProvider(word: string): word is UsageProvider {
 }
 
 // A provider of a newer machine has no name in what an action answers, so its rows stay out.
-function usageOf(summary: FromMachine<UsageSummaryResult>): UsageOutput {
-    const providers = new Map<string, { tokens: number; costUsd: number | null }>();
+function usageOf(summary: FromMachine<UsageSummaryResult>): ActionOutput<'usage.summary'> {
+    const providers = new Map<UsageProvider, { tokens: number; costUsd: number | null }>();
     const known = summary.models.filter((model): model is typeof model & { provider: UsageProvider } => isUsageProvider(model.provider));
     for (const model of known) {
         const sum = providers.get(model.provider) ?? { tokens: 0, costUsd: null };
@@ -110,7 +112,7 @@ function usageOf(summary: FromMachine<UsageSummaryResult>): UsageOutput {
         tokens: models.reduce((sum, model) => sum + model.tokens, 0),
         costUsd: models.reduce<number | null>((sum, model) => addCost(sum, model.costUsd), null),
         sessions: summary.sessions,
-        providers: [...providers].map(([provider, totals]) => ({ provider: provider as UsageOutput['providers'][number]['provider'], ...totals })),
+        providers: [...providers].map(([provider, totals]) => ({ provider, ...totals })),
         models: models.slice(0, TOP_ROWS),
         projects: [...summary.projects]
             .sort((left, right) => right.costUsd - left.costUsd)
@@ -212,9 +214,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
             };
         },
         'process.dismissAlert': async ({ alertId }) => {
-            const alert = alertNamed(alertId);
-            await ask((transport) => transport.request('processes.dismiss', { id: alert.id }));
-            return { output: { alertId, kind: alert.kind } };
+            const kind = machine.volumes().some((volume) => volume.id === alertId) ? 'disk' : alertNamed(alertId).kind;
+            await ask((transport) => transport.request('processes.dismiss', { id: alertId }));
+            return { output: { alertId, kind } };
         },
         'process.signal': async ({ pid, startTime, name, signal }, { confirmed }) => {
             if (signal === 'SIGKILL' && !confirmed) {
@@ -248,9 +250,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
             await askOn(endpointId, (link) => link.request('auth.revoke', { id: sessionId }));
             return { output: { endpointId, sessionId } };
         },
-        'computer.control': async ({ endpointId, action }) => {
-            machine.adoptComputer(endpointId, await askOn(endpointId, (link) => link.request('computer.control', { action })));
-            return { output: { endpointId, action } };
+        'computer.control': async ({ endpointId, ...press }) => {
+            machine.adoptComputer(endpointId, await askOn(endpointId, (link) => link.request('computer.control', press)));
+            return { output: { endpointId, ...press } };
         },
         'device.control': async ({ endpointId, ...device }) => {
             machine.adoptDevice(endpointId, await askOn(endpointId, (link) => link.request('device.control', device)));
@@ -258,8 +260,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
         },
         'usage.summary': async ({ from, to }) => {
             const now = machine.now();
+            const last = to === null ? now : new Date(`${to}T00:00`);
             const payload: UsageSummaryPayload = {
-                from: from ?? dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DEFAULT_DAYS - 1))),
+                from: from ?? dayOf(new Date(last.getFullYear(), last.getMonth(), last.getDate() - (DEFAULT_DAYS - 1))),
                 to: to ?? dayOf(now),
                 resolution: 'day',
                 timeZone: machine.timeZone()

@@ -1,21 +1,11 @@
 import Foundation
 import RuimtePulsar
-import RuimteShared
 
 /// One launch of a project as the machine hands it over. `raw` keeps the entry whole, so a field a newer release
 /// writes survives a save; every read goes through `config`.
 struct LaunchEntry: Equatable, Identifiable {
     let raw: JSONValue
     let config: LaunchConfigEntry
-
-    init(raw: JSONValue, config: LaunchConfigEntry) {
-        self.raw = raw
-        self.config = config
-    }
-
-    init(raw: JSONValue) throws {
-        self.init(raw: raw, config: try raw.decoded(as: LaunchConfigEntry.self))
-    }
 
     var id: String { config.id }
     var name: String { config.name }
@@ -90,7 +80,8 @@ enum LaunchPhase: String, Equatable {
 
     var label: String {
         switch self {
-        case .idle: String(localized: "launch.phase.idle", defaultValue: "Idle", comment: "A launch that is not running")
+        case .idle:
+            String(localized: "launch.phase.idle", defaultValue: "Idle", comment: "A launch that is not running")
         case .held: String(localized: "needs approval")
         case .starting: String(localized: "starting")
         case .running: String(localized: "Running")
@@ -125,12 +116,67 @@ extension LaunchHeld: Identifiable {
     public var id: String { launchId }
 }
 
+extension LaunchHeld {
+    /// The value that stands for a secret the machine keeps, as `LAUNCH_SECRET_REFERENCE` in the contracts.
+    static let secretReference = "ruimte:secret"
+
+    var label: String { name ?? launchId }
+
+    /// Its variables as a card shows them. The port of the worktree comes first and names the value it replaces, which
+    /// the approval covers and the port itself does not.
+    var shownVariables: [LaunchHeldVariable] {
+        let env = env ?? [:]
+        let variables = env.filter { $0.key != worktreePort?.variable }.sorted { $0.key < $1.key }
+            .map { LaunchHeldVariable(name: $0.key, value: Self.shown($0.value)) }
+        guard let worktreePort else { return variables }
+
+        let note =
+            if let replaced = env[worktreePort.variable] {
+                String(localized: "the port of this worktree, instead of \(Self.shown(replaced))")
+            } else {
+                String(localized: "the port of this worktree")
+            }
+        return [LaunchHeldVariable(name: worktreePort.variable, value: String(worktreePort.port), note: note)]
+            + variables
+    }
+
+    private static func shown(_ value: String) -> String {
+        value == secretReference ? String(localized: "Secret, kept on this machine") : VisibleText.of(value)
+    }
+}
+
+/// A variable of a held launch: its value ready to read, and what Ruimte adds about it.
+struct LaunchHeldVariable: Equatable {
+    let name: String
+    let value: String
+    var note: String?
+}
+
+extension LaunchApproval: Identifiable {
+    public var id: String { requestId }
+
+    var heading: String { String(localized: "Run \(VisibleText.of(name)) on this machine?") }
+    var isGroup: Bool { LaunchLogic.startsGroup(launchId, held: held) }
+    var answerPayload: JSONValue { .object(["requestId": .string(requestId)]) }
+}
+
+extension LaunchApprovals {
+    /// A card this app cannot read stays out alone, so it never blanks the others.
+    var cards: [LaunchApproval] {
+        (approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: LaunchApproval.self) }
+    }
+}
+
 enum LaunchAsk: Equatable, Identifiable {
+    /// The card a held start raised, which a yes answers.
+    case card(LaunchApproval)
+    /// A machine from before the cards: a yes sends the start again with `approve`.
     case held(launchID: String, restart: Bool, held: [LaunchHeld], replace: Bool)
     case busy(launchID: String, restart: Bool, holder: String, port: Int, approve: Bool)
 
     var id: String {
         switch self {
+        case .card(let card): "card:\(card.requestId)"
         case .held(let launchID, _, _, _): "held:\(launchID)"
         case .busy(let launchID, _, _, _, _): "busy:\(launchID)"
         }
@@ -141,7 +187,8 @@ enum LaunchLogic {
     static func views(document: LaunchBook, statuses: [String: LaunchStatus]) -> [String: LaunchView] {
         var views: [String: LaunchView] = [:]
         for launch in document.launches where !launch.isGroup {
-            views[launch.id] = single(launch, status: statuses[launch.id], approved: document.approved.contains(launch.id))
+            views[launch.id] = single(
+                launch, status: statuses[launch.id], approved: document.approved.contains(launch.id))
         }
         for launch in document.launches where launch.isGroup {
             let members = launch.members.compactMap { views[$0] }
@@ -199,6 +246,11 @@ enum LaunchLogic {
         return ids.contains { statuses[$0]?.live == true }
     }
 
+    /// Whether a start runs other launches than the one it names, so each needs its own name.
+    static func startsGroup(_ launchID: String, held: [LaunchHeld]) -> Bool {
+        held.count > 1 || held.contains { $0.launchId != launchID }
+    }
+
     private static func trimmingSlashes(_ path: String) -> String {
         var path = path
         while path.hasSuffix("/") { path.removeLast() }
@@ -228,7 +280,9 @@ enum LaunchLogic {
         var sections: [LaunchSection] = []
         if !loose.isEmpty { sections.append(LaunchSection(label: nil, launches: loose)) }
         for repo in repos {
-            if let found = byRepo[repo.path] { sections.append(LaunchSection(label: repo.name ?? repo.label, launches: found)) }
+            if let found = byRepo[repo.path] {
+                sections.append(LaunchSection(label: repo.name ?? repo.label, launches: found))
+            }
         }
         if sections.count == 1 { return [LaunchSection(label: nil, launches: sections[0].launches)] }
         return sections
@@ -241,29 +295,5 @@ enum LaunchLogic {
         }
         if text.hasSuffix("/") { text.removeLast() }
         return text
-    }
-
-    /// The line under a launch's command in the list: its state, and the port it holds or when it ended. `now` is in
-    /// milliseconds.
-    static func stateLine(_ view: LaunchView, now: Double) -> String {
-        let ago = { (ended: Double) in Format.ago(milliseconds: now - ended) }
-        switch view.phase {
-        case .held: return String(localized: "Needs approval")
-        case .starting: return String(localized: "Starting…")
-        case .stopping: return String(localized: "Stopping…")
-        case .running:
-            return ([String(localized: "Running")] + (view.port.map { [":\($0)"] } ?? [])).joined(separator: " · ")
-        case .passed:
-            return view.status?.endedAt.map {
-                String(localized: "Passed \(ago($0))", comment: "%@ is a relative time, like 5 minutes ago")
-            } ?? String(localized: "Passed", comment: "A task that ended successfully")
-        case .failed:
-            let code = view.status?.exit.map(String.init) ?? "?"
-            return String(localized: "Failed · exit \(code)", comment: "%@ is the exit code of a process")
-        case .idle:
-            return view.status?.endedAt.map {
-                String(localized: "Stopped \(ago($0))", comment: "%@ is a relative time, like 5 minutes ago")
-            } ?? String(localized: "Not running")
-        }
     }
 }

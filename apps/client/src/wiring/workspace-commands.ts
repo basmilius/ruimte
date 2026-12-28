@@ -3,6 +3,7 @@ import { ATTENTION_BEHAVIORS } from '@/attention/commands';
 import { BROWSER_KEY_HANDLERS } from '@/browser/browser-keys';
 import { CANVAS_BEHAVIORS, layoutPaletteRows, nodeMovePaletteRows } from '@/canvas/commands';
 import { CANVAS_KEY_HANDLERS, canvasKeys, gapKeys } from '@/canvas/workspace-keys';
+import { CAPTURE_BEHAVIORS } from '@/capture/commands';
 import { CHAT_BEHAVIORS, CHAT_KEY_HANDLERS } from '@/chat/commands';
 import { chatKeys } from '@/chat/workspace-keys';
 import { clearKeyHandlers, registerBehaviors, registerCanvasKeyHandlers, registerKeyHandlers } from '@/commands/behavior';
@@ -18,7 +19,7 @@ import { FIND_BEHAVIORS } from '@/find/commands';
 import { GIT_BEHAVIORS } from '@/git/commands';
 import { languagePaletteRows } from '@/language/commands';
 import { PROBLEMS_BEHAVIORS } from '@/language/problems-commands';
-import { afterSettlePaletteRows, LAUNCH_BEHAVIORS, launchPaletteRows } from '@/launches/commands';
+import { afterSettlePaletteRows, beforeStartPaletteRows, LAUNCH_BEHAVIORS, launchPaletteRows } from '@/launches/commands';
 import { OUTPUT_BEHAVIORS } from '@/output/commands';
 import { PROCESS_BEHAVIORS } from '@/processes/commands';
 import { ROUTINE_BEHAVIORS } from '@/routines/commands';
@@ -47,6 +48,7 @@ export function installWorkspaceCommands(replacing: boolean = import.meta.hot !=
     for (const table of [
         ATTENTION_BEHAVIORS,
         CANVAS_BEHAVIORS,
+        CAPTURE_BEHAVIORS,
         CHAT_BEHAVIORS,
         DATABASE_BEHAVIORS,
         DEVICE_BEHAVIORS,
@@ -75,6 +77,7 @@ export function installWorkspaceCommands(replacing: boolean = import.meta.hot !=
         'node-moves': nodeMovePaletteRows,
         layouts: layoutPaletteRows,
         launches: launchPaletteRows,
+        'before-start': beforeStartPaletteRows,
         'after-settle': afterSettlePaletteRows
     });
     registerKeyHandlers(...VIEW_KEY_HANDLERS, ...BROWSER_KEY_HANDLERS, ...CHAT_KEY_HANDLERS);

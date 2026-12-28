@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contracts';
+import type { RequestType } from '@ruimte/contracts';
 import type { Transport } from '@/transport-api/transport';
+import { FakeLink } from '../../testing/fake-link';
 import { COUNTS_QUIET_MS, WorktreeLists } from './worktrees';
 
 type Call = { type: RequestType; payload: unknown };
@@ -8,17 +9,10 @@ type Call = { type: RequestType; payload: unknown };
 /* A transport that records every request and answers a worktree list with no worktrees. */
 function fakeTransport(): { transport: Transport; calls: Call[] } {
     const calls: Call[] = [];
-    const transport: Transport = {
-        status: 'open',
-        request: <T extends RequestType>(type: T, payload: RequestMap[T]['payload']) => {
-            calls.push({ type, payload });
-            return Promise.resolve({ worktrees: [] } as unknown as RequestMap[T]['result']);
-        },
-        on:
-            <E extends EventType>(_event: E, _handler: (payload: EventMap[E]) => void) =>
-            () =>
-                undefined,
-        subscribeStatus: () => () => undefined
+    const transport = new FakeLink();
+    transport.request = async (type, payload) => {
+        calls.push({ type: type!, payload });
+        return { worktrees: [] } as never;
     };
     return { transport, calls };
 }

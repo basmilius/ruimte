@@ -290,7 +290,8 @@ describe('controlled browser delivery', () => {
         const manager = {
             drive: mock(async () => state),
             capture: mock(async () => new Uint8Array([1, 2, 3])),
-            text: mock(async () => 'Private text')
+            text: mock(async () => 'Private text'),
+            pageErrors: mock(() => null)
         };
         const driver = new BrowserDriver('/unused', manager, pages, control, new BrowserControlChannel(control, () => []));
         for (const client of [direct, holder]) {
@@ -311,6 +312,7 @@ describe('controlled browser delivery', () => {
         expect(manager.drive).not.toHaveBeenCalled();
         expect(manager.capture).not.toHaveBeenCalled();
         expect(manager.text).not.toHaveBeenCalled();
+        expect(manager.pageErrors).not.toHaveBeenCalled();
     });
 
     test('reserves one holder, rejects forged replies and withdraws pending actions on revocation', async () => {
@@ -326,7 +328,7 @@ describe('controlled browser delivery', () => {
         control.onRevoked((recipient) => pages.revoke(recipient));
         let currentPorts = [4210];
         const channel = new BrowserControlChannel(control, () => currentPorts);
-        const manager = { drive: mock(async () => null), capture: mock(async () => null), text: mock(async () => null) };
+        const manager = { drive: mock(async () => null), capture: mock(async () => null), text: mock(async () => null), pageErrors: mock(() => null) };
         const driver = new BrowserDriver('/unused', manager, pages, control, channel);
         await control.hold(holder, target.id, hold);
         await control.set(holder, enable);

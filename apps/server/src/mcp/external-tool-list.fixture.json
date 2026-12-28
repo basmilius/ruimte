@@ -94,6 +94,13 @@
                     "required": false
                 },
                 {
+                    "key": "from",
+                    "type": "integer",
+                    "items": null,
+                    "enum": null,
+                    "required": false
+                },
+                {
                     "key": "id",
                     "type": "string",
                     "items": null,
@@ -786,6 +793,13 @@
                         "elements",
                         "image"
                     ],
+                    "required": false
+                },
+                {
+                    "key": "from",
+                    "type": "integer",
+                    "items": null,
+                    "enum": null,
                     "required": false
                 },
                 {
@@ -3198,6 +3212,13 @@
                     "required": false
                 },
                 {
+                    "key": "from",
+                    "type": "integer",
+                    "items": null,
+                    "enum": null,
+                    "required": false
+                },
+                {
                     "key": "id",
                     "type": "string",
                     "items": null,
@@ -5098,6 +5119,13 @@
                     "required": false
                 },
                 {
+                    "key": "effort",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
+                },
+                {
                     "key": "key",
                     "type": "string",
                     "items": null,
@@ -5194,6 +5222,13 @@
                     "items": null,
                     "enum": null,
                     "required": true
+                },
+                {
+                    "key": "routine",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
                 }
             ]
         },
@@ -5227,6 +5262,13 @@
                 },
                 {
                     "key": "cwd",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
+                },
+                {
+                    "key": "effort",
                     "type": "string",
                     "items": null,
                     "enum": null,

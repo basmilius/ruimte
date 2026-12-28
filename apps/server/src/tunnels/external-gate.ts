@@ -14,7 +14,7 @@ function hasTunnelHeaders(headers: Headers): boolean {
 
 /*
  * The answer of the API port to a request that came through a tunnel: the API is never a tunnel target, so a request that
- * carries the headers Cloudflare's edge adds is refused. The headers prove nothing and only ever refuse. Null for any other request.
+ * carries the headers Cloudflare's edge adds is refused. Null for any other request.
  */
 export function refuseTunnelled(request: Request): Response | null {
     return hasTunnelHeaders(request.headers) ? new Response('The API does not answer through a tunnel', { status: 403 }) : null;
@@ -35,6 +35,16 @@ function isLoopbackHost(host: string | null, port: number | null): boolean {
 /* Which door a request came in by, for the credential that is only allowed on one of them. */
 export function doorOf(request: Request, port: number | null): 'loopback' | 'hostname' {
     return hasTunnelHeaders(request.headers) || !isLoopbackHost(request.headers.get('host'), port) ? 'hostname' : 'loopback';
+}
+
+/* Where a request says it came from. The MCP route, `/token` and the consent caps count by it, and it proves nothing. */
+export function sourceOf(request: Request): string {
+    return request.headers.get('cf-connecting-ip') ?? 'direct';
+}
+
+/* The answer to a source `FailureLimiter` blocks. */
+export function tooManyFailures(): Response {
+    return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
 }
 
 /* The failures of one source in the last minute, so a guessed token costs time. The source is a hint for the limit and never proof. */
@@ -115,10 +125,10 @@ export function gateRequest(
         return { ok: false, response: new Response('Origin not allowed', { status: 403 }) };
     }
 
-    const source = request.headers.get('cf-connecting-ip') ?? 'direct';
+    const source = sourceOf(request);
 
     if (limiter.blocked(source)) {
-        return { ok: false, response: new Response(null, { status: 429, headers: { 'retry-after': '60' } }) };
+        return { ok: false, response: tooManyFailures() };
     }
 
     const token = bearerToken(request);

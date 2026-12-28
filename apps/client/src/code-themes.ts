@@ -322,6 +322,7 @@ const SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
         'support.type',
         'support.class',
         'support.class.component',
+        'storage.type.numeric.rust',
         'storage.type.numeric.go',
         'storage.type.string.go',
         'storage.type.boolean.go',

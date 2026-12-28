@@ -5,20 +5,16 @@ import { FoldPanelMonitor, panelOfAngle, panelOfLine, type FoldPanel, type LogPr
 const COVER = '2026-10-15 09:41:00.120 Df SpringBoard[812:5521] [com.apple.SpringBoard:DisplayContentMode] modes changed: <main.cover:pri>';
 const INNER = '2026-10-15 09:41:02.884 Df SpringBoard[812:5521] [com.apple.SpringBoard:DisplayContentMode] modes changed: <main.inner:pri>';
 
-function logOf(lines: readonly string[]): LogProcess & { killed: boolean } {
+function logOf(lines: readonly string[]): LogProcess {
     let exit: (code: number) => void = () => undefined;
     const process = {
-        killed: false,
         lines: (async function* () {
             yield* lines;
         })(),
         exited: new Promise<number>((resolve) => {
             exit = resolve;
         }),
-        kill: () => {
-            process.killed = true;
-            exit(143);
-        }
+        kill: () => exit(143)
     };
     // A log command ends by itself once its lines are out, as `log show` does and a stream that died does.
     queueMicrotask(() => exit(0));

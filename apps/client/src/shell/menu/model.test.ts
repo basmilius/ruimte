@@ -4,11 +4,10 @@ import { CHAT_MOVE_PREFIX } from '@/chat/menu-extras';
 import { behaviorOf } from '@/commands/behavior';
 import { generatedOf } from '@/commands/generated';
 import { commandIds as tableIds, commandKey, commandSpec, isCommandId, menuPlacesOf } from '@/commands/registry';
-import { isPaletteId } from '@/commands/run';
 import { LANGUAGE_COMMAND_IDS } from '@/language/command-table';
 import { EDITOR_COMMAND_IDS, editorCommandRows } from '@/language/editor-commands';
 import { languageCommandRows } from '@/language/language-commands';
-import { AFTER_SETTLE_PREFIX, LAUNCH_CHOOSE_PREFIX } from '@/launches/menu-extras';
+import { AFTER_SETTLE_PREFIX, BEFORE_START_PREFIX, LAUNCH_CHOOSE_PREFIX } from '@/launches/menu-extras';
 import { DEFAULT_KEYS } from '@/surface/default-keys';
 import { GO_VIEW_PREFIX } from '@/views/menu-extras';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
@@ -72,7 +71,9 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         agents: [{ kind: 'claude', name: 'Claude Code', chat: true, terminal: true }],
         launches: [],
         chosenLaunch: null,
+        beforeStart: { tasks: [], chosen: null },
         afterSettle: { tasks: [], chosen: null },
+        capture: { screenshot: false, video: false, recording: false },
         releaseNotes: true,
         safeModeRestart: false,
         fullscreen: false,
@@ -143,6 +144,7 @@ const EVERY_CONTEXT: MenuContext[] = [
                     view,
                     apple,
                     host,
+                    editorAvailable: view === 'file',
                     offers: {
                         ...NO_OFFERS,
                         duplicate: true,
@@ -161,6 +163,7 @@ const EVERY_CONTEXT: MenuContext[] = [
                     cells: 2,
                     launches: [{ id: 'dev', name: 'Dev', live: true }],
                     chosenLaunch: 'dev',
+                    beforeStart: { tasks: [{ id: 'dev', name: 'Dev' }], chosen: 'dev' },
                     afterSettle: { tasks: [{ id: 'dev', name: 'Dev' }], chosen: 'dev' }
                 })
             )
@@ -532,6 +535,13 @@ describe('the menus', () => {
         expect(find(spec, 'launches-after-settle-off')).toMatchObject({ label: 'Run Nothing', checked: false });
     });
 
+    test('Run offers the tasks that may prepare a new worktree, with the one that does checked', () => {
+        const spec = menuModel(context({ beforeStart: { tasks: [{ id: 'install', name: 'Install' }], chosen: 'install' } }));
+
+        expect(find(spec, `${BEFORE_START_PREFIX}install`)).toMatchObject({ label: 'Install', checked: true, radio: true });
+        expect(find(spec, 'launches-before-start-off')).toMatchObject({ label: 'Run Nothing', checked: false });
+    });
+
     test('without launches Run only offers to add one', () => {
         const ids = menu(menuModel(context()), 'Run').flatMap((node) => (node.kind === 'command' ? [node.id] : []));
         expect(ids).toEqual(['launches-edit']);
@@ -575,8 +585,6 @@ describe('the commands behind the menu', () => {
         }
         expect(languageCommandRows().map((row) => row.id)).toEqual([...LANGUAGE_COMMAND_IDS]);
         expect(editorCommandRows().map((row) => row.id)).toEqual([...EDITOR_COMMAND_IDS]);
-        expect(isPaletteId('layout-apply-Review')).toBe(true);
-        expect(isPaletteId('go-view-2')).toBe(false);
     });
 });
 

@@ -1,24 +1,19 @@
-import { clampColumnSize, CloseButton, ErrorBoundary, SlidingColumn, PanelHeader, SectionLabel, Separator, LazyBoundary } from '@adecore/ui';
+import { clampColumnSize, CloseButton, ErrorBoundary, SlidingColumn, PanelHeader, Separator, LazyBoundary } from '@adecore/ui';
 import clsx from 'clsx';
 import { createElement, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { hasOverlayControls } from '@/desktop/bridge';
 import { SlotRow } from '@/extensions/SlotSurfaces';
-import { closesFromRail, usePanelEntries } from '@/shell/panels';
+import { closesFromRail, panelLabel, usePanelEntries } from '@/shell/panels';
 import { useShownPanel, useUi } from '@/state/ui';
-import { usePanelGap } from '@/surface/panel-layout';
 import { PanelHeaderProvider } from '@/surface/PanelHeaderSlot';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { useInstantWidth } from '@/surface/useInstantWidth';
-import { useWindowWidth } from '@/surface/useWindowWidth';
+import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
 
 const DEFAULT_WIDTH = 540;
-// A drag stops here instead of squeezing the canvas away.
-const MIN_CANVAS_WIDTH = 360;
 
 /* Keep the inner column at its stored width while the outer split animates, avoiding content reflow. */
 export function Panel() {
-    const gap = usePanelGap();
     const { t } = useTranslation('shell');
     const panel = useShownPanel();
     const togglePanelKey = useKeyOf('panel-toggle');
@@ -37,14 +32,13 @@ export function Panel() {
 
     const instant = useInstantWidth();
 
-    const label = entry === undefined ? t('panel.fallback') : entry.label !== undefined ? entry.label() : t(`panel.names.${entry.kind}`);
+    const label = entry === undefined ? t('panel.fallback') : panelLabel(entry);
 
     return (
         <SlidingColumn
             // SlidingColumn draws the element, so a theme's hook is set on it from here.
             ref={(element) => element?.setAttribute('data-surface', 'panel')}
             open={open}
-            gap={gap}
             // Beside the sheet its edge is the sheet's; beside an open plan it draws its own line.
             edge={planOpen}
             width={width}
@@ -52,12 +46,11 @@ export function Panel() {
             instant={instant}
             onWidthChange={(next) => useUi.getState().setPanelWidth(next)}
         >
-            {/* An open panel is the rightmost column, so on Windows and Linux the close button would
-                land under the native window controls; the inset keeps their width free. */}
-            <PanelHeader className={clsx('app-drag', open && hasOverlayControls() && 'toolbar-overlay-inset')}>
+            {/* The column's own line stands there already beside an open plan. */}
+            <PanelHeader variant="title-bar" className={clsx('app-drag', planOpen && 'after:hidden')}>
                 <div ref={setLeadingHeaderSlot} className="contents" />
                 <div ref={setTitleSignal} className="panel-title-signal hidden" />
-                <SectionLabel className="panel-title shrink-0">{label}</SectionLabel>
+                <span className="panel-title shrink-0 text-xs font-medium text-text">{label}</span>
                 {/* The panel's own controls, between its name and the close button. */}
                 <SlotRow place="panelHeader" context={{ panel: panel.kind }} />
                 <div ref={setHeaderSlot} className="peer flex grow shrink-0 items-center gap-2" />

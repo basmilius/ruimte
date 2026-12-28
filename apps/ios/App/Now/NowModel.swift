@@ -18,6 +18,9 @@ final class NowModel {
     @ObservationIgnored private lazy var entriesMemo = ObservedMemo { [unowned self] in
         NowBoard.entries(inputsMemo.value)
     }
+    @ObservationIgnored private lazy var attentionKeysMemo = ObservedMemo { [unowned self] in
+        NowBoard.attentionKeys(inputsMemo.value, entries: entriesMemo.value)
+    }
     @ObservationIgnored private lazy var activityMemo = ObservedMemo { [unowned self] in buildActivity() }
 
     func reconcile(runtime: AppRuntime) {
@@ -29,10 +32,24 @@ final class NowModel {
         feeds.removeAll()
     }
 
+    /// Reads every machine again, and tries the ones that are away.
     func refresh() async {
         await withTaskGroup(of: Void.self) { group in
-            for feed in feeds.values { group.addTask { await feed.refresh() } }
+            for feed in feeds.values { group.addTask { await feed.retry() } }
         }
+    }
+
+    func reconnect(_ machineID: String) async { await feeds[machineID]?.retry() }
+
+    /// Whether no machine answered yet and at least one failed to, so the Inbox names them instead of waiting on.
+    var unanswered: Bool {
+        !loaded && feeds.values.contains { $0.session.lost || $0.problem != nil }
+    }
+
+    /// Why a connected machine gave no answer.
+    func problem(on machineID: String) -> String? {
+        guard let feed = feeds[machineID], feed.session.connected else { return nil }
+        return feed.problem
     }
 
     /// Reads again only the machines that cannot say when a project changed, which is what a clock is for.
@@ -49,17 +66,21 @@ final class NowModel {
             let attention = feed.session.attention
             let machineID = feed.session.machine.id
             let requests = attention.waits.mapValues { unanswered($0.requests, machineID: machineID) }
+            let cards = feed.session.proposals.waiting
             return NowMachineInput(
                 machineID: machineID, machineName: feed.session.machine.name, projects: feed.projects,
                 attention: NowAttention(
                     statuses: attention.statuses, unseen: attention.unseen, requests: requests,
+                    cards: Dictionary(grouping: cards.filter { $0.chatID != nil }) { $0.chatID ?? "" },
                     providers: attention.waits.mapValues(\.provider),
                     delegating: attention.delegating.union(feed.session.tasks.parentsWithOpenTasks),
                     waitingChildren: feed.session.tasks.waitingChildren {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
-                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt),
-                snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason)
+                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
+                    stops: attention.stops, silentSince: feed.session.alerts.silentSince),
+                snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
+                launches: feed.session.proposals.launchCards)
         }
     }
 
@@ -79,14 +100,14 @@ final class NowModel {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await answers.send(
             .chatApprove,
-            payload: request.approvePayload(chatID: entry.target.itemID, decision: decision, message: message),
+            payload: request.approvePayload(chatID: entry.requestChatID, decision: decision, message: message),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
     func answer(_ entry: ProjectViewEntry, _ request: NowRequest, with answers: [String: String]) async {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await self.answers.send(
-            .chatAnswer, payload: request.answerPayload(chatID: entry.target.itemID, answers: answers),
+            .chatAnswer, payload: request.answerPayload(chatID: entry.requestChatID, answers: answers),
             key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
     }
 
@@ -96,13 +117,24 @@ final class NowModel {
         guard let chatID = wait.run.chatId else { return nil }
         let machineID = wait.item.machineID
         let chat = feeds[machineID]?.session.attention.waits[chatID]
-        let requests = unanswered(chat?.requests ?? [], machineID: machineID)
-        return ProjectViewEntry(
-            target: ProjectViewTarget(
-                machineID: machineID, projectID: wait.item.entry.projectId, viewID: chatID, itemID: chatID),
-            machineName: wait.item.machineName, projectName: wait.item.entry.projectName,
-            title: wait.item.entry.title, kind: "chat", iconName: "workflow", status: .needsYou, requests: requests,
-            repliesWithMessage: chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false)
+        var entry = ProjectViewEntry(run: wait.run, of: wait.item)
+        entry.requests = unanswered(chat?.requests ?? [], machineID: machineID)
+        entry.cards = feeds[machineID]?.session.proposals.waiting.filter { $0.chatID == chatID } ?? []
+        entry.repliesWithMessage = chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false
+        return entry
+    }
+
+    /// The board with the runs of routines a person still has something to do with: what waits, goes on or stands
+    /// still, and what failed while nobody looked at it.
+    func board(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> NowBoard {
+        let runs = routines.items.compactMap { item -> ProjectViewEntry? in
+            guard let run = failures.openRun(machineID: item.machineID, entry: item.entry) else { return nil }
+            if run.state == .needsYou { return entry(for: ScheduledWait(item: item, run: run)) }
+            var entry = ProjectViewEntry(run: run, of: item)
+            entry.silentSince = run.chatId.flatMap { feeds[item.machineID]?.session.alerts.silentSince[$0] }
+            return entry
+        }
+        return board.adding(runs)
     }
 
     /// A request answered from this device leaves its card before the machine says it settled.
@@ -113,6 +145,8 @@ final class NowModel {
     }
 
     func snoozes(for machineID: String) -> MachineSnoozes? { feeds[machineID]?.session.snoozes }
+
+    func session(_ machineID: String) -> SharedMachineSession? { feeds[machineID]?.session }
 
     func connected(_ machineID: String) -> Bool { feeds[machineID]?.session.connected == true }
 
@@ -155,8 +189,11 @@ final class NowModel {
     }
 
     var entries: [ProjectViewEntry] { entriesMemo.value }
+    var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
+    /// The machines that did not answer yet. The app group keeps what it held of them.
+    var unheard: Set<String> { Set(feeds.filter { !$0.value.loaded }.keys) }
 
     /// Where a node stands, reading the machine again when the last answer does not hold it yet: a notification can
     /// arrive before Now ever asked, or name a chat made a moment ago.
@@ -186,7 +223,9 @@ final class ObservedMemo<Value> {
     var value: Value {
         _ = revision
         if let cached { return cached }
-        let built = withObservationTracking { build() } onChange: { [weak self] in
+        let built = withObservationTracking {
+            build()
+        } onChange: { [weak self] in
             // Called from the `willSet` of what changed, on the thread that changes it.
             if Thread.isMainThread {
                 MainActor.assumeIsolated { self?.invalidate() }
@@ -272,6 +311,11 @@ final class NowFeed: MachineFeed {
 
     func refresh() async { await live.refresh() }
 
+    /// A new link reads by itself once it is open, so a machine that is away is only tried again.
+    func retry() async {
+        if session.lost { session.tryAgain() } else { await refresh() }
+    }
+
     /// Whether the machine took `project.watch` on this link, so it says by itself when a project changed.
     var watching: Bool { live.isWatching }
 
@@ -286,6 +330,7 @@ final class NowFeed: MachineFeed {
             loaded = true
             problem = nil
             watchTasks()
+            await session.proposals.readAgainIfFailed()
             await loadProviders(generation: generation)
         } catch {
             guard !Task.isCancelled, generation == session.generation else { return }

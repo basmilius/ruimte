@@ -1,12 +1,10 @@
-import { ActionRefusal, type ActionActor, type ActionInput, type ActionOutput } from '@ruimte/actions';
+import { ActionRefusal, type ActionActor, type ActionInput } from '@ruimte/actions';
 import {
     isCanvasView,
     isChatHostView,
     isChatNode,
     isDesignView,
     isOpenableView,
-    isUnknownNode,
-    isUnknownView,
     nodeChats,
     viewChats,
     type ProjectDesignView,
@@ -14,7 +12,18 @@ import {
     type ProjectView,
     type ViewChat
 } from '@ruimte/contracts';
-import { matchName, resolveNames, type VoiceNameMatch } from '@ruimte/voice';
+import {
+    agentTarget,
+    currentTargets,
+    matchAgent,
+    matchName,
+    namedTargets,
+    nodeTarget,
+    viewTarget,
+    type VoiceNameMatch,
+    type VoiceTarget,
+    type VoiceTargets
+} from '@ruimte/voice';
 import type { StoreApi } from 'zustand';
 import { browserLabel } from '@/actions/action-reach';
 import { projectAgents } from '@/actions/inspection-actions';
@@ -25,48 +34,23 @@ import { activeDesignChat, placeOfView, shownChatOfNode, useDesignChat } from '@
 import { activeViewOf, type DocumentState } from '@/state/document';
 import { nodesOfView } from '@/state/view-nodes';
 
-type Resolved = ActionOutput<'target.resolve'>;
-type Target = Resolved['found'][number];
 type Scope = NonNullable<ActionInput<'target.resolve'>['scope']>;
-type Match = VoiceNameMatch<Target>;
 
-function byName(target: Resolved['target'], names: readonly string[], match: (name: string) => Match): Resolved {
-    return { target, ...resolveNames(names, match) };
+function visibleViewTarget(view: ProjectView, actor?: ActionActor): VoiceTarget {
+    const target = viewTarget(view);
+    return actor === undefined ? target : { ...target, name: browserLabel(actor, view.kind, target.name) };
 }
 
-function current(target: Resolved['target'], found: Target[]): Resolved {
-    return { target, found, ambiguous: [], missing: [] };
+function visibleNodeTarget(node: ProjectNode, view: ProjectView, actor?: ActionActor): VoiceTarget {
+    const target = nodeTarget(node, view);
+    return actor === undefined ? target : { ...target, name: browserLabel(actor, node.kind, target.name) };
 }
 
-const placed = { endpointId: null, machine: null };
-
-function designChatTarget(view: ProjectDesignView, chat: ViewChat): Target {
+function designChatTarget(view: ProjectDesignView, chat: ViewChat): VoiceTarget {
     return { ...viewTarget(view), id: chat.id, name: chat.name, kind: 'chat', viewId: view.id, view: view.name };
 }
 
-function viewTarget(view: ProjectView, actor?: ActionActor): Target {
-    return {
-        id: view.id,
-        name: actor === undefined ? (view.name ?? view.id) : browserLabel(actor, view.kind, view.name ?? view.id),
-        kind: isUnknownView(view) ? 'unknown' : view.kind,
-        viewId: null,
-        view: null,
-        ...placed
-    };
-}
-
-function nodeTarget(node: ProjectNode, view: ProjectView, actor?: ActionActor): Target {
-    return {
-        id: node.id,
-        name: actor === undefined ? node.title : browserLabel(actor, node.kind, node.title),
-        kind: isUnknownNode(node) ? 'unknown' : node.kind,
-        viewId: view.id,
-        view: view.name ?? view.id,
-        ...placed
-    };
-}
-
-function nodeChatTarget(node: ProjectNode, chatId: string, view: ProjectView): Target {
+function nodeChatTarget(node: ProjectNode, chatId: string, view: ProjectView): VoiceTarget {
     const chat = nodeChats(node).find((candidate) => candidate.id === chatId);
     return { ...nodeTarget(node, view), id: chatId, name: chat?.name ?? node.title, kind: 'chat' };
 }
@@ -83,17 +67,17 @@ function nodesInScope(canvas: CanvasState, scope: Scope): ProjectNode[] {
     return shown.filter((node) => inSight.has(node.id));
 }
 
-export function resolveTarget(document: StoreApi<DocumentState>, input: ActionInput<'target.resolve'>, actor?: ActionActor): Resolved {
+export function resolveTarget(document: StoreApi<DocumentState>, input: ActionInput<'target.resolve'>, actor?: ActionActor): VoiceTargets {
     const { target, names, nodeKind, scope, machine } = input;
     const state = document.getState();
     const active = activeViewOf(state);
     const canvas = active && isCanvasView(active) ? focusedCanvas().getState() : null;
     if (target === 'view') {
         if (names === null) {
-            return current(target, active ? [viewTarget(active, actor)] : []);
+            return currentTargets(target, active ? [visibleViewTarget(active, actor)] : []);
         }
-        const views = state.views.filter(isOpenableView).map((view) => viewTarget(view, actor));
-        return byName(target, names, (name) => matchName(name, views));
+        const views = state.views.filter(isOpenableView).map((view) => visibleViewTarget(view, actor));
+        return namedTargets(target, names, (name) => matchName(name, views));
     }
     if (target === 'node') {
         if (!active || !canvas) {
@@ -101,14 +85,14 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
         }
         const nodes = nodesInScope(canvas, scope ?? (names === null ? 'selected' : 'all'))
             .filter((node) => nodeKind === null || node.kind === nodeKind)
-            .map((node) => nodeTarget(node, active, actor));
-        return names === null ? current(target, nodes) : byName(target, names, (name) => matchName(name, nodes));
+            .map((node) => visibleNodeTarget(node, active, actor));
+        return names === null ? currentTargets(target, nodes) : namedTargets(target, names, (name) => matchName(name, nodes));
     }
     if (target === 'chat') {
         if (names === null) {
             if (active && isDesignView(active)) {
                 const chatId = activeDesignChat(placeOfView(active), useDesignChat.getState().picked);
-                return current(target, [
+                return currentTargets(target, [
                     designChatTarget(
                         active,
                         viewChats(active).find((chat) => chat.id === chatId)!
@@ -116,10 +100,10 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
                 ]);
             }
             if (active && isChatHostView(active)) {
-                return current(target, [viewTarget(active)]);
+                return currentTargets(target, [viewTarget(active)]);
             }
             const selected = canvas && active ? nodesInScope(canvas, 'selected').filter(isChatNode) : [];
-            return current(target, active ? selected.map((node) => nodeChatTarget(node, shownChatOfNode(node)!, active)) : []);
+            return currentTargets(target, active ? selected.map((node) => nodeChatTarget(node, shownChatOfNode(node)!, active)) : []);
         }
         const chats = state.views.flatMap((view) => {
             if (isDesignView(view)) {
@@ -133,33 +117,18 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
             }
             return nodesOfView(view).flatMap((node) => nodeChats(node).map((chat) => nodeChatTarget(node, chat.id, view)));
         });
-        return byName(target, names, (name) => matchName(name, chats));
+        return namedTargets(target, names, (name) => matchName(name, chats));
     }
     if (target === 'agent') {
         const agents = projectAgents(document);
-        const agentTarget = (agent: (typeof agents)[number]): Target => ({
-            id: agent.id,
-            name: agent.name,
-            kind: agent.kind,
-            viewId: agent.viewId,
-            view: agent.view,
-            ...placed
-        });
-        const targets = agents.map(agentTarget);
         if (names === null) {
-            return current(target, agents.filter((agent) => agent.selected).map(agentTarget));
+            return currentTargets(target, agents.filter((agent) => agent.selected).map(agentTarget));
         }
-        return byName(target, names, (name) => {
-            const exact = targets.find((agent) => agent.id === name);
-            if (exact) {
-                return { status: 'found', value: exact };
-            }
-            const qualified = matchName(name, targets, (agent) => `${agent.name} (${agent.view})`);
-            return qualified.status === 'found' ? qualified : matchName(name, targets);
-        });
+        const targets = agents.map(agentTarget);
+        return namedTargets(target, names, (name) => matchAgent(name, targets));
     }
     const projects = listedProjects();
-    const projectTargets = (rows: typeof projects): Target[] =>
+    const projectTargets = (rows: typeof projects): VoiceTarget[] =>
         rows.map((row) => ({ id: row.projectId, name: row.name, kind: 'project', viewId: null, view: null, endpointId: row.endpointId, machine: row.machine }));
     // A project in use wins over one under Recent that shares its name.
     const inUseFirst = (rows: typeof projects) => (name: string) => {
@@ -167,12 +136,12 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
         return open.status === 'missing' ? matchName(name, projectTargets(rows)) : open;
     };
     if (names === null) {
-        return current(target, projectTargets(projects.filter((row) => row.active)));
+        return currentTargets(target, projectTargets(projects.filter((row) => row.active)));
     }
     if (machine === null) {
-        return byName(target, names, inUseFirst(projects));
+        return namedTargets(target, names, inUseFirst(projects));
     }
-    const machines: Target[] = [...new Map(projects.map((row) => [row.endpointId, row.machine])).entries()].map(([endpointId, label]) => ({
+    const machines: VoiceTarget[] = [...new Map(projects.map((row) => [row.endpointId, row.machine])).entries()].map(([endpointId, label]) => ({
         id: endpointId,
         name: label,
         kind: 'machine',
@@ -182,7 +151,7 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
         machine: label
     }));
     const onMachine = machines.find((row) => row.id === machine) ?? null;
-    const matched: Match = onMachine ? { status: 'found', value: onMachine } : matchName(machine, machines);
+    const matched: VoiceNameMatch<VoiceTarget> = onMachine ? { status: 'found', value: onMachine } : matchName(machine, machines);
     if (matched.status !== 'found') {
         return {
             target,
@@ -191,5 +160,5 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
             missing: matched.status === 'missing' ? [machine] : []
         };
     }
-    return byName(target, names, inUseFirst(projects.filter((row) => row.endpointId === matched.value.id)));
+    return namedTargets(target, names, inUseFirst(projects.filter((row) => row.endpointId === matched.value.id)));
 }

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { ICON_MAX_BYTES } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { deriveIdentity, faviconHref, readIdeaName, sniffIconMime, IdentityCache, ICON_MAX_BYTES } from './project-identity.ts';
+import { deriveIdentity, faviconHref, readIdeaName, sniffIconMime, IdentityCache } from './project-identity.ts';
 
 let root: string;
 let folder: string;
@@ -53,6 +54,10 @@ describe('faviconHref', () => {
     test('takes the first local icon link and leaves the rest alone', () => {
         expect(faviconHref('<head><link rel="stylesheet" href="a.css"><link rel="icon" href="/logo.svg"></head>')).toBe('/logo.svg');
         expect(faviconHref('<link rel="shortcut icon" href="favicon.ico">')).toBe('favicon.ico');
+        expect(faviconHref('<link rel="alternate icon" href="/brand.png">')).toBe('/brand.png');
+        expect(faviconHref("<link rel='alternate icon' href='/brand.png'>")).toBe('/brand.png');
+        expect(faviconHref('<link rel=icon href="/brand.png">')).toBe('/brand.png');
+        expect(faviconHref('<link rel="alternate stylesheet" href="dark.css">')).toBeNull();
         expect(faviconHref('<link rel="icon" href="data:image/png;base64,AAA">')).toBeNull();
         expect(faviconHref('<link rel="icon" href="https://cdn.example.com/logo.png">')).toBeNull();
         expect(faviconHref('<link rel="apple-touch-startup-image" href="x.png">')).toBeNull();

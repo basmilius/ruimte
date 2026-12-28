@@ -4,16 +4,13 @@ import { act } from 'react';
 import { canvasOfNode } from '@/state/canvas';
 import { useDesignChat } from '@/state/design-chat';
 import { TransportError } from '@/transport-api/transport';
+import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
+import { FOLDER, page } from '../../testing/design-folder';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
+import { menuLabels } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-
-const FOLDER = '/work/atlas/.ruimte/private/designs/pricing';
-
-function page(name: string, mtime: number): FsEntry {
-    return { name, path: `${FOLDER}/${name}`, kind: 'file', size: 10, mtime, hidden: false, ignored: false };
-}
 
 const BOARD: ProjectNode = {
     id: 'board',
@@ -223,11 +220,8 @@ describe('a design node', () => {
 describe('adding a design', () => {
     async function canvasMenuLabels(): Promise<string[]> {
         const surface = mounted.host.querySelector('[data-canvas-surface]')!;
-        await act(async () => {
-            surface.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 900, clientY: 300, button: 2 }));
-        });
-        await until(() => document.querySelector('[role="menu"]') !== null);
-        return [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim() ?? '');
+        await openContextMenu(surface, { x: 900, y: 300 });
+        return menuLabels();
     }
 
     test('is offered on a machine that knows designs', async () => {

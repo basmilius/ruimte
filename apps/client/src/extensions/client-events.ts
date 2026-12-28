@@ -147,10 +147,10 @@ export function onClientEvent<Name extends keyof ClientEvents>(name: Name, liste
 
     const group = listeners.get(name) ?? new Set<Listener>();
 
-    group.add(listener as Listener);
+    group.add(listener);
     listeners.set(name, group);
 
     return () => {
-        group.delete(listener as Listener);
+        group.delete(listener);
     };
 }

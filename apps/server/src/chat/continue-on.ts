@@ -19,7 +19,7 @@ interface ContinueOnDeps {
  */
 export async function continueOn(deps: ContinueOnDeps, payload: ChatContinueOnPayload): Promise<ChatContinueOnResult> {
     if (deps.chats.core.isRelocating(payload.chatId)) {
-        throw new ChatError('chat-busy', 'The chat is being moved to a project; go on under another account once that is done');
+        throw new ChatError('chat-busy', 'The chat is moving to a project. Switch accounts when that is done');
     }
     const { turnId, limit, inPlace } = await deps.chats.limitedTurnFor(payload.chatId, payload.account);
     if (inPlace) {

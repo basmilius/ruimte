@@ -1,12 +1,19 @@
-import { createGestureGate, isExternalLink } from '@adecore/shell';
-import type { EditMenuAction } from '@ruimte/desktop-bridge';
+import { createGestureGate, isExternalLink, isWebLink } from '@adecore/shell';
+import {
+    BROWSER_PARTITION,
+    PREVIEW_PARTITION,
+    type BrowserContextAction,
+    type CaptureGrant,
+    type CaptureTarget,
+    type EditMenuAction
+} from '@ruimte/desktop-bridge';
 import { electron } from '../electron';
 import { editFrameOf, runGuestEdit } from '../guest-edit';
-import { contextMenuPayload, editableMenuTemplate, editMenuPayload, guestActionAllowed, type BrowserContextAction, type GuestKind } from '../guest-menu';
+import { contextMenuPayload, editableMenuTemplate, editMenuPayload, guestActionAllowed, type GuestKind } from '../guest-menu';
 import { openInspectorWindow } from '../inspector-window';
 import { isMachineSession } from '../machine-ports/sessions';
-import { BROWSER_PARTITION, PREVIEW_PARTITION } from '../web-guards';
-import type { DesktopIpc } from './ipc';
+import { CAPTURE_GRANT_MS, CaptureGrants, guestOfAsker, parseCaptureRect, parseCaptureTarget, POINTER_SAMPLE_MS, PointerTrack } from '../page-capture';
+import { askingWindow, type DesktopIpc } from './ipc';
 
 const { BrowserWindow, Menu, session, shell, webContents } = electron;
 
@@ -15,6 +22,26 @@ const LOCAL_SCHEMES = ['file:', 'data:', 'blob:', 'about:'];
 interface GuestsOptions {
     beforeInspect?(guest: Electron.WebContents): void;
     windowOf(contents: Electron.WebContents): Electron.BrowserWindow | null;
+    /* The window whose own page this is, or null for any other page (a guest, a preview, a window of another kind). */
+    windowOfPage(contents: Electron.WebContents): Electron.BrowserWindow | null;
+}
+
+/* What a dialog about a guest needs: the language it is in and the window it hangs on. */
+export interface GuestDialogOptions {
+    language(): string | undefined;
+    windowOf(contents: Electron.WebContents): Electron.BrowserWindow | null;
+}
+
+/* The shell's half of recording a window or a guest (`page-capture.ts`). */
+interface PageCapture {
+    /* Whether this page's window holds a grant it has not used, for Electron's permission check. */
+    armed(page: Electron.WebContents | null): boolean;
+
+    /* The answer to a window's `getDisplayMedia()`: the target of its grant, once, or nothing. */
+    answer(request: Electron.DisplayMediaRequestHandlerHandlerRequest): Electron.Streams | null;
+
+    /* A window navigated or closed. */
+    drop(windowId: number): void;
 }
 
 interface Guests {
@@ -23,6 +50,8 @@ interface Guests {
 
     /* The client's own page: a field it types in gets the menu a guest's field gets, and the client draws the rest. */
     pageContextMenu(contents: Electron.WebContents, params: Electron.ContextMenuParams): void;
+
+    capture: PageCapture;
 }
 
 function isGuestOf(contents: Electron.WebContents, partition: string): boolean {
@@ -41,6 +70,17 @@ function isMachineGuest(contents: Electron.WebContents): boolean {
 
 export function isPreviewGuest(contents: Electron.WebContents): boolean {
     return isGuestOf(contents, PREVIEW_PARTITION);
+}
+
+/* The browser guest with this id that the asking window hosts, or null for a guest of another window or no guest at all. */
+export function guestOf(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, id: unknown): Electron.WebContents | null {
+    const guest = typeof id === 'number' ? webContents.fromId(id) : undefined;
+
+    if (!guest || guest.isDestroyed() || !isBrowserGuest(guest)) {
+        return null;
+    }
+
+    return event.senderFrame === event.sender.mainFrame && guest.hostWebContents === event.sender ? guest : null;
 }
 
 /* A previewed file may load adjacent assets, but cannot use its scripts to reach a server or, without a press of the person, the system browser. */
@@ -188,7 +228,7 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
                 }
                 return;
             case 'open-external':
-                if (payload.url && /^https?:\/\//.test(payload.url)) {
+                if (payload.url && isWebLink(payload.url)) {
                     void shell.openExternal(payload.url);
                 }
                 return;
@@ -202,12 +242,20 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
         }
     });
 
-    // For an agent that asked what the page it drives looks like. A guest's own preload has none of this.
-    ipc.handle('browser:capture', async (_event, id: number) => {
+    // For an agent that asked what the page it drives looks like, a file preview's snapshot and a person's
+    // screenshot of a node. Only a guest the asking window hosts; a guest's own preload has none of this.
+    ipc.handle('browser:capture', async (event, id: number) => {
         const guest = webContents.fromId(id);
+        const asker = { sender: event.sender, senderWindow: ipc.senderWindow(event), mainFrame: event.senderFrame === event.sender.mainFrame };
 
-        return guest ? (await guest.capturePage()).toPNG() : null;
+        if (!guestOfAsker(guest, asker, options.windowOf, (contents) => isBrowserGuest(contents) || isPreviewGuest(contents))) {
+            return null;
+        }
+
+        return (await guest.capturePage()).toPNG();
     });
+
+    const capture = installPageCapture(ipc, options);
 
     return {
         isInspecting: (guest) => devtoolsWindows.has(guest.id),
@@ -241,6 +289,156 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
             }
 
             contents.send('page:edit-menu', editMenuPayload(params, process.platform));
+        },
+        capture
+    };
+}
+
+/*
+ * Recording this window or a guest it hosts, and a screenshot of the window. A grant is taken by the
+ * window's next `getDisplayMedia()`, which the session's display media handler answers. A tab source id
+ * for `getUserMedia` is never handed out: Chromium asks the camera's permission for it, which stays
+ * refused (`web-guards.ts`).
+ * The pointer of a recorded guest goes to its window while the grant is in use, read here because a
+ * frame of another origin inside the page reports too.
+ */
+function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCapture {
+    const pointers = new Map<number, () => void>();
+    const watched = new WeakSet<Electron.WebContents>();
+
+    const startPointer = (windowId: number, target: CaptureTarget): void => {
+        const window = BrowserWindow.fromId(windowId);
+        const guest = target.kind === 'guest' ? webContents.fromId(target.webContentsId) : undefined;
+
+        if (!window || !guest || guest.isDestroyed()) {
+            return;
         }
+
+        const track = new PointerTrack(
+            guest.id,
+            (sample) => {
+                if (!window.isDestroyed()) {
+                    window.webContents.send('capture:pointer', sample);
+                }
+            },
+            (run) => {
+                const timer = setTimeout(run, POINTER_SAMPLE_MS);
+
+                return () => clearTimeout(timer);
+            }
+        );
+
+        const onInput = (_event: Electron.Event, input: Electron.InputEvent): void => track.input(input as Electron.MouseInputEvent);
+        const onCursor = (_event: Electron.Event, type: string): void => track.cursor(type);
+        guest.on('input-event', onInput);
+        guest.on('cursor-changed', onCursor);
+
+        pointers.set(windowId, () => {
+            track.stop();
+
+            if (!guest.isDestroyed()) {
+                guest.off('input-event', onInput);
+                guest.off('cursor-changed', onCursor);
+            }
+        });
+    };
+
+    const grants = new CaptureGrants({
+        now: () => Date.now(),
+        onUse: startPointer,
+        onEnd: (windowId) => {
+            pointers.get(windowId)?.();
+            pointers.delete(windowId);
+        }
+    });
+
+    /* The guest a window may record, checked again when the grant is taken: it may have moved or gone. */
+    const recordableGuest = (window: Electron.BrowserWindow, id: number): Electron.WebContents | null => {
+        const guest = webContents.fromId(id);
+        const asker = { sender: window.webContents, senderWindow: window, mainFrame: true };
+
+        return guestOfAsker(guest, asker, options.windowOf, isBrowserGuest) ? guest : null;
+    };
+
+    ipc.handle('capture:arm', (event, value: unknown): CaptureGrant | null => {
+        const window = askingWindow(ipc, event);
+        const target = parseCaptureTarget(value);
+
+        if (window === null || target === null) {
+            return null;
+        }
+
+        const guest = target.kind === 'guest' ? recordableGuest(window, target.webContentsId) : null;
+
+        if (target.kind === 'guest' && guest === null) {
+            return null;
+        }
+
+        if (guest !== null && !watched.has(guest)) {
+            watched.add(guest);
+            const guestId = guest.id;
+            guest.once('destroyed', () => grants.dropGuest(guestId));
+        }
+
+        return { route: 'display-media', id: grants.arm(window.id, target), expiresInMs: CAPTURE_GRANT_MS };
+    });
+
+    ipc.on('capture:end', (event, value: unknown) => {
+        const window = askingWindow(ipc, event);
+
+        if (window !== null && typeof value === 'number') {
+            grants.end(window.id, value);
+        }
+    });
+
+    // A screenshot of the window as it is drawn, guests included, or of one rectangle of it.
+    ipc.handle('capture:window', async (event, value?: unknown) => {
+        const window = askingWindow(ipc, event);
+        const rect = value === undefined ? undefined : parseCaptureRect(value);
+
+        if (window === null || rect === null) {
+            return null;
+        }
+        const image = await window.webContents.capturePage(rect);
+
+        return image.isEmpty() ? null : image.toPNG();
+    });
+
+    return {
+        armed: (page) => {
+            const window = page === null ? null : options.windowOfPage(page);
+
+            return window !== null && grants.armed(window.id) !== null;
+        },
+        answer: (request) => {
+            const frame = request.frame;
+            const page = frame === null || frame.parent !== null ? undefined : webContents.fromFrame(frame);
+            const window = page === undefined || page.isDestroyed() ? null : options.windowOfPage(page);
+
+            if (!request.videoRequested || window === null || window.webContents !== page || frame !== page.mainFrame) {
+                return null;
+            }
+
+            const target = grants.take(window.id);
+
+            if (target === null) {
+                return null;
+            }
+
+            if (target.kind === 'window') {
+                return { video: page.mainFrame };
+            }
+
+            const guest = recordableGuest(window, target.webContentsId);
+
+            if (guest === null) {
+                grants.drop(window.id);
+
+                return null;
+            }
+
+            return { video: guest.mainFrame };
+        },
+        drop: (windowId) => grants.drop(windowId)
     };
 }

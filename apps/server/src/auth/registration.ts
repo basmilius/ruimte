@@ -27,7 +27,7 @@ function describe(identity: SigningIdentity) {
 }
 
 /* The machine agreeing to be listed on one account: `endpoint.signRegistration`, and the last step of `ruimte login`. */
-export function signRegistration(identity: SigningIdentity, brokerUrl: string | null, accountId: string, issuedAt = Date.now()): RegisterMachinePayload {
+function signRegistration(identity: SigningIdentity, brokerUrl: string | null, accountId: string, issuedAt = Date.now()): RegisterMachinePayload {
     const machine = describe(identity);
     return {
         ...machine,
@@ -66,7 +66,7 @@ export async function signForAccount(
 ): Promise<RegisterMachinePayload> {
     const change = await store.bindAccount(accountId);
     if (!change.bound) {
-        throw new MachineAccountError('machine-has-account', 'This machine is on another account. Take it off that account on this machine first.');
+        throw new MachineAccountError('machine-has-account', 'This machine is on another account. Remove it there first, on the machine itself.');
     }
     change.revoked.forEach(disconnect);
     return signRegistration(identity, brokerUrl, accountId);

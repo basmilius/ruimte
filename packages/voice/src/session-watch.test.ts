@@ -96,7 +96,7 @@ describe('what Voice is told', () => {
     });
 
     test('a chat whose thread is not here points at chat.inspect', () => {
-        expect(waitingPrompt(chat, chatWaits(undefined))).toBe(
+        expect(waitingPrompt(chat, chatWaits([]))).toBe(
             'Ruimte status event. The AI Chat “Research” you set to work in project Atlas now waits for the user. What it waits on is not known here; chat.inspect reads it.'
         );
     });

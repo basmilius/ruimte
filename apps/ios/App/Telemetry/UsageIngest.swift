@@ -29,20 +29,10 @@ enum UsageIngest {
     /// A day older than this, counted back from today, is skipped by the ingest.
     static let maxAgeDays = 8
     static let maxCount = 100_000
-    static let maxCounters = 500
     // A DSN only lets a client send, so it is no secret; this is the usage ingest of the iOS app's DSN.
     static let url = URL(string: "https://ingest.bmnw.nl/api/6/usage/?sentry_key=48ef3786734e40099009e3cf2bf9ffae")!
 
     private static let counters = Set(UsageCounter.allCases.map(\.rawValue))
-
-    static func isName(_ name: String) -> Bool {
-        guard let first = name.unicodeScalars.first, first.isASCII, CharacterSet.letters.contains(first),
-            name.utf8.count <= 64
-        else { return false }
-        return name.unicodeScalars.allSatisfy {
-            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "_.".unicodeScalars.contains($0))
-        }
-    }
 
     /// What the ingest takes as a version, a platform, an architecture or a launcher.
     static func isToken(_ text: String) -> Bool {
@@ -56,8 +46,7 @@ enum UsageIngest {
     /// know is left out, as are zeros.
     static func day(_ record: UsageDayRecord, cohortWeek: String, platform: String, arch: String) -> UsageIngestDay? {
         let counts = record.counts.filter { counters.contains($0.key) && $0.value > 0 }.mapValues { min($0, maxCount) }
-        guard isToken(record.version), counts.count <= maxCounters, let week = UsageCalendar.isoWeek(of: record.date),
-            cohortWeek <= week
+        guard isToken(record.version), let week = UsageCalendar.isoWeek(of: record.date), cohortWeek <= week
         else { return nil }
         return UsageIngestDay(
             date: record.date, version: record.version, platform: platform, arch: arch, launcher: "ios",

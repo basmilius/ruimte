@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { runProcess } from '@adecore/agents';
 import { fraction, type ProbeEnv, type ProbeResult } from '@adecore/agents/usage';
 import { isRecord } from '@adecore/utils/record';
-import type { UsageWindow } from '@ruimte/contracts';
+import { slugOf, type UsageWindow } from '@ruimte/contracts';
+import { jsonOrNull } from '../json-or-null.ts';
 
 export const ANTIGRAVITY_USAGE_COMMAND: readonly string[] = ['agy', 'usage', '--json'];
 
@@ -20,21 +21,6 @@ const WINDOWS = new Map<string, { kind: UsageWindow['kind']; label: string; dura
     ['5h', { kind: 'session', label: 'Session', durationMs: 5 * 60 * 60_000 }],
     ['weekly', { kind: 'weekly', label: 'Weekly', durationMs: 7 * 24 * 60 * 60_000 }]
 ]);
-
-function jsonOf(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
-}
-
-function slug(value: string): string {
-    return value
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-}
 
 /* agy names a group after its models ("Gemini Models"); the label of a window needs only whose they are. */
 function groupName(group: Record<string, unknown>): string {
@@ -57,7 +43,7 @@ function windowOf(group: string, bucket: unknown): UsageWindow | null {
     const resetsAt = typeof bucket.reset_time === 'string' ? Date.parse(bucket.reset_time) : Number.NaN;
 
     return {
-        id: group === '' ? id : `${slug(group)}/${id}`,
+        id: group === '' ? id : `${slugOf(group, '')}/${id}`,
         kind: known.kind,
         label: group === '' ? known.label : `${known.label} · ${group}`,
         used: fraction(1 - bucket.remaining_fraction),
@@ -89,7 +75,7 @@ export function readAntigravityUsage(output: unknown): ProbeResult {
 /* The kind of sign-in agy keeps in the settings of an account's home; null where it names none. */
 async function signInOf(home: string): Promise<string | null> {
     // Missing until the first sign-in. A file that does not read decides nothing, and the command answers instead.
-    const settings = jsonOf(await readFile(join(home, 'antigravity-acp', 'settings.json'), 'utf8').catch(() => ''));
+    const settings = jsonOrNull(await readFile(join(home, 'antigravity-acp', 'settings.json'), 'utf8').catch(() => ''));
     const auth = isRecord(settings) && isRecord(settings.auth) ? settings.auth : null;
 
     return auth !== null && typeof auth.type === 'string' ? auth.type : null;
@@ -129,5 +115,5 @@ export async function readAntigravityPlan(env: ProbeEnv, run: typeof runProcess 
         throw new Error(`agy usage ended with ${exitCode === null ? 'a signal' : `exit code ${exitCode}`}`);
     }
 
-    return readAntigravityUsage(jsonOf(stdout));
+    return readAntigravityUsage(jsonOrNull(stdout));
 }

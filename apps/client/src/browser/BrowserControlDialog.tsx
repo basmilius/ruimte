@@ -10,11 +10,11 @@ import { TransportError } from '@/transport-api/transport';
 
 export function BrowserControlDialog() {
     const { t } = useTranslation('browser');
-    const request = controlDialog.useRequest((value) => value);
+    const request = controlDialog.useRequest();
     const { control } = useBrowserControl();
     useEffect(() => {
         if (request !== null && request.control !== control && controlDialog.get() === request) {
-            controlDialog.close();
+            controlDialog.set(null);
         }
     }, [control, request]);
     if (request === null || request.control !== control) {
@@ -22,7 +22,7 @@ export function BrowserControlDialog() {
     }
     const close = (): void => {
         if (controlDialog.get() === request) {
-            controlDialog.close();
+            controlDialog.set(null);
         }
     };
     if (request.kind === 'overview') {

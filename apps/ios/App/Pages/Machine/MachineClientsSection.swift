@@ -147,7 +147,7 @@ final class MachineClients {
         client: client, events: [.reread(.clientChanged)], watch: .area(.clientWatch, gated: true),
         prepare: { [weak self] in
             guard let self else { return }
-            answers = (client as? MachineFeatures)?.answers(.clientList) == true
+            answers = client.machineAnswers(.clientList)
             if answers != true { groups = [] }
         }, read: { [weak self] in await self?.load() })
 

@@ -15,14 +15,9 @@ public struct SharedPushStore: Sendable {
     public static let group = "group.app.ruimte.mobile"
     private let accessGroup: String
     private let suiteName: String
-    public init(accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "RuimtePushKeychainGroup") as? String)
-        throws
-    {
-        try self.init(accessGroup: accessGroup, suiteName: Self.group)
-    }
     public init(
         accessGroup: String? = Bundle.main.object(forInfoDictionaryKey: "RuimtePushKeychainGroup") as? String,
-        suiteName: String
+        suiteName: String = SharedPushStore.group
     )
         throws
     {
@@ -67,7 +62,7 @@ public struct SharedPushStore: Sendable {
     }
     public func clear() throws {
         try save(nil)
-        _ = try? clearAttention()
+        try? ledger().forget()
         let status = SecItemDelete(keyQuery as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
     }
@@ -112,15 +107,24 @@ public struct PushReplayLedger: Sendable {
             var receipts = try read("push-receipts").filter { $0.value > now }
             guard receipts[id] == nil else { throw PushCryptoError.replay }
             receipts[id] = expiresAt
-            var nodes = try read("push-attention").filter { $0.value > now - 30 * 24 * 60 * 60 * 1000 }
+            let oldest = now - 30 * 24 * 60 * 60 * 1000
+            var nodes = try read("push-attention").filter { $0.value > oldest }
             let timestamp = issuedAt ?? now
-            let readThrough = try read("push-read")
-            if let unseenNode, timestamp > (readThrough[unseenNode] ?? 0) {
+            let reads = try read("push-read").filter { $0.value > oldest }
+            if let unseenNode, timestamp > (reads[unseenNode] ?? 0) {
                 nodes[unseenNode] = max(nodes[unseenNode] ?? 0, timestamp)
             }
             try write(receipts, name: "push-receipts")
             try write(nodes, name: "push-attention")
+            try write(reads, name: "push-read")
             return nodes.count
+        }
+    }
+    /// Drops what it knows of every node. The receipts stay, since a push of before must still not count twice.
+    public func forget() throws {
+        try locked {
+            try write([:], name: "push-attention")
+            try write([:], name: "push-read")
         }
     }
     @discardableResult public func clearAttention(node: String? = nil) throws -> Int {
