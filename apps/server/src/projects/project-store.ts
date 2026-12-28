@@ -345,7 +345,7 @@ export class ProjectStore {
         this.peers = overlays.peers;
         this.index = new ProjectIndex(this.hiddenAgents);
         this.scratchFolder = scratchFolderOf(home);
-        this.registry = new ProjectRegistry(home);
+        this.registry = new ProjectRegistry(home, writeIO.write);
         this.registry.onUpdate(() => void this.watchFolders());
         this.folderWatch = new ProjectFolderWatch(seams, (projectId, change) => void this.heardOutside(projectId, change));
         this.machineHome = overlays.machineHome;

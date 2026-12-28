@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listDirectory, listFailure } from './list.ts';
+import { listCapped, listDirectory, listFailure } from './list.ts';
 
 let root: string;
 let outside: string;
@@ -85,18 +85,19 @@ describe('listDirectory', () => {
     });
 
     test('caps a long directory and says so', async () => {
+        // Past ten, so the cap also shows that f2 comes before f10.
         const limit = 12;
         const parent = join(root, 'outer');
         const wide = join(parent, 'wide');
         await mkdir(wide, { recursive: true });
         await Promise.all(Array.from({ length: limit + 5 }, (_value, index) => writeFile(join(wide, `f${index}.txt`), '')));
-        const result = await listDirectory(wide, { limit });
+        const result = await listCapped(wide, limit);
         expect(result.entries).toHaveLength(limit);
         expect(result.truncated).toBe(true);
         expect(result.entries[0]!.name).toBe('f0.txt');
         expect(result.entries.at(-1)!.name).toBe(`f${limit - 1}.txt`);
 
-        const nested = await listDirectory(parent, { depth: 2, limit });
+        const nested = await listCapped(parent, limit, { depth: 2 });
         expect(nested.entries).toHaveLength(limit);
         expect(nested.truncated).toBe(true);
         expect(nested.entries[0]!.path).toBe(wide);

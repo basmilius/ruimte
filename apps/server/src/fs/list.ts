@@ -29,8 +29,6 @@ interface ListOptions {
     hidden?: boolean;
     /* The machine's own state, which a deeper level never descends into. */
     policy?: MachineHomePolicy;
-    /* The most entries one listing holds, over all its levels. */
-    limit?: number;
 }
 
 function kindOf(dirent: { isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }): FsEntryKind {
@@ -108,12 +106,16 @@ async function readEntries(dir: string, includeHidden: boolean, inRepository: bo
  * its root and out of trees such as `node_modules`. Git is asked once per level per checkout, and what
  * it ignores is hidden: the project says itself what is generated.
  */
-export async function listDirectory(path: string, options: ListOptions = {}): Promise<FsListResult> {
+export function listDirectory(path: string, options: ListOptions = {}): Promise<FsListResult> {
+    return listCapped(path, FS_LIST_MAX_ENTRIES, options);
+}
+
+/* `listDirectory` with at most `limit` entries over all its levels. */
+export async function listCapped(path: string, limit: number, options: ListOptions = {}): Promise<FsListResult> {
     const root = resolve(path);
     const depth = options.depth ?? 1;
     const includeHidden = options.hidden ?? false;
     const policy = options.policy ?? NO_MACHINE_HOME;
-    const limit = options.limit ?? FS_LIST_MAX_ENTRIES;
     const stats = await stat(root).catch((error: unknown) => {
         throw listFailure(error);
     });
