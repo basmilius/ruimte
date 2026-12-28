@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { useSubagentSupport, useSubagentView } from '@adecore/agents-react/chat';
 import { REQUEST_SCHEMAS, type AgentUsageResult, type ChatInfo, type ProjectView, type RequestType, type Task } from '@ruimte/contracts';
 import { act } from 'react';
 import { behaviorOf } from '@/commands/behavior';
@@ -112,6 +113,8 @@ afterEach(async () => {
     await act(async () => {
         agentChatDialog.set(null);
         foundTextDialog.set(null);
+        useSubagentView.setState({ trails: {} });
+        useSubagentSupport.setState({ unsupported: {} });
     });
     await page.unmount();
     stopTasks();
@@ -198,6 +201,32 @@ describe('the sub-agents of a chat', () => {
         await clickOn(row('1 finished')!);
         await clickOn(row('Map the syncing')!);
         expect(foundTextDialog.get()).toEqual({ kind: 'result', endpointId: 'fake-machine', taskId: 'task-gone' });
+    });
+
+    test('one the CLI runs itself opens under the ones above it, and opens nothing on a machine that cannot read it back', async () => {
+        const rows = [
+            subagentItem('look', { description: 'Look around' }),
+            subagentItem('count', { description: 'Count the files', parentToolUseId: 'spawn-look', native: { agentId: 'a-count' } })
+        ];
+        await open({ tasks: [], infos: [chatInfoOf(LEAD.id)], rows });
+        await openList();
+        await clickOn(named('Sub-agents of Look around')!);
+        await clickOn(row('Count the files')!);
+        expect(Object.values(useSubagentView.getState().trails)).toEqual([
+            [
+                { toolUseId: 'spawn-look', description: 'Look around' },
+                { toolUseId: 'spawn-count', description: 'Count the files' }
+            ]
+        ]);
+
+        await act(async () => {
+            useSubagentView.setState({ trails: {} });
+            useSubagentSupport.getState().markUnsupported('fake-machine');
+        });
+        await openList();
+        expect(row('Look around')).toBeUndefined();
+        expect(list()!.textContent).toContain('Look around');
+        expect(row('Count the files')).toBeDefined();
     });
 
     test('stopping an agent asks first', async () => {
