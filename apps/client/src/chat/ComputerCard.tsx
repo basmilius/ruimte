@@ -46,7 +46,15 @@ function switchesTo(actions: readonly ComputerAction[], at: number): ComputerApp
 }
 
 /* The actions from `first` on, with the thoughts between them once the whole run shows. */
-function ActionList({ steps, actions, first }: { steps: readonly ToolRunStep[]; actions: readonly ComputerAction[]; first: number }) {
+interface ActionListProps {
+    steps: readonly ToolRunStep[];
+    actions: readonly ComputerAction[];
+    first: number;
+    /* An open card shows a thought whole. */
+    expanded: boolean;
+}
+
+function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     const { t } = useTranslation('computer');
     const places = new Map(actions.map((action, i) => [action.id, i]));
 
@@ -57,7 +65,12 @@ function ActionList({ steps, actions, first }: { steps: readonly ToolRunStep[]; 
 
                 if (at === undefined) {
                     return first === 0 && step.kind === 'thought' && step.text !== '' ? (
-                        <li key={step.id} data-find-item={step.id} data-find-field="text" className="line-clamp-2 text-text-faint">
+                        <li
+                            key={step.id}
+                            data-find-item={step.id}
+                            data-find-field="text"
+                            className={expanded ? 'text-text-faint' : 'line-clamp-2 text-text-faint'}
+                        >
                             {step.text}
                         </li>
                     ) : null;
@@ -218,7 +231,7 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
             open={expanded}
             onToggle={onToggle}
         >
-            <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} />
+            <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} expanded={expanded} />
         </Card>
     );
 }
@@ -369,8 +382,8 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     // A wait folds the actions away, except where a person has them open or find opened them.
     const lists = !waits || expanded;
     const held = waits || locked || session === 'paused' || session === 'takenOver';
-    // The one it is at now is in the line of the card. That line says what holds it up instead, so an open list has it then.
-    const past = last?.state === 'running' && !(held && expanded) ? actions.slice(0, -1) : actions;
+    // The one it is at now is in the line of the card. That line says what holds it up instead, so the list has it then.
+    const past = last?.state === 'running' && !held ? actions.slice(0, -1) : actions;
     const first = expanded ? 0 : Math.max(0, past.length - TAIL);
 
     const { mark, now }: { mark: ReactNode; now: ReactNode } =
@@ -403,8 +416,8 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
                     {!locked && session === 'takenOver' && <p>{t('card.takenOver')}</p>}
                     {!views && <p>{t('card.older', { machine })}</p>}
                     {first > 0 && <p className="text-text-faint tabular-nums">{t('card.earlier', { count: first })}</p>}
-                    <ActionList steps={steps} actions={past} first={first} />
-                    {frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
+                    <ActionList steps={steps} actions={past} first={first} expanded={expanded} />
+                    {watches && frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
                 </>
             )}
             {session !== null && <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />}

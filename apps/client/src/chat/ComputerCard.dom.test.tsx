@@ -328,6 +328,13 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(lines()).toBe(0);
     });
 
+    test('keeps the call it was paused at in its list', async () => {
+        await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, null, 'running')]);
+        await atWork({}, 'paused');
+        expect(text()).toContain('Paused');
+        expect(page.host.querySelectorAll('li [data-find-field="summary"], li[data-find-field="summary"]')).toHaveLength(2);
+    });
+
     test('names the chat that has the app it waits for', async () => {
         await openChat([call('computer_act', { action: 'click', app: 'Mail', element: 4 }, null, 'running')]);
         await atWork({
