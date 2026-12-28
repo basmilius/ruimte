@@ -462,8 +462,9 @@ struct ChatToolGroupRow: View {
                     Text(thought.title).lineLimit(entry.expanded ? nil : 1).multilineTextAlignment(.leading)
                         .fontWeight(entry.expanded ? .medium : .regular)
                         .foregroundStyle(entry.expanded ? MobileStyle.text : MobileStyle.muted)
-                        // Kept for the start of the thought beside a long count.
-                        .frame(minWidth: 60, alignment: .leading)
+                        // Folded, a long count leaves room for the start of the thought. Opened, the thought goes first.
+                        .frame(minWidth: entry.expanded ? nil : 60, alignment: .leading)
+                        .layoutPriority(entry.expanded ? 2 : 0)
                     Text(summary).foregroundStyle(MobileStyle.faint).chatLineAside().layoutPriority(1)
                 } else {
                     Text(summary).lineLimit(1).layoutPriority(1)

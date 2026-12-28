@@ -151,10 +151,7 @@ struct PadInspectorPane: View {
             SubagentInspector(
                 model: pane.model, crumb: pane.crumb, session: pane.session,
                 openAsView: {
-                    router.show(
-                        subagent: PadSubagent(
-                            chatID: pane.model.chatID, openerID: pane.crumb.chatID, toolUseID: pane.crumb.toolUseID,
-                            title: pane.crumb.description))
+                    router.show(subagent: PadSubagent(chatID: pane.model.chatID, crumb: pane.crumb))
                 },
                 close: { router.inspector = nil }
             )
@@ -265,7 +262,9 @@ private struct PadSubagentPage: View {
     let workspace: MobileWorkspace
     let subagent: PadSubagent
     let showChat: () -> Void
+    /// Kept while a page this one opened covers it, since dropping it would take that page away too.
     @State private var model: ChatModel?
+    @State private var holding = false
 
     var body: some View {
         Group {
@@ -276,7 +275,7 @@ private struct PadSubagentPage: View {
                 }
             } else {
                 MobileLoadingRow(String(localized: "Opening"))
-                    .navigationTitle(subagent.title)
+                    .navigationTitle(subagent.crumb.description)
                     .navigationBarTitleDisplayMode(.inline)
             }
         }
@@ -286,17 +285,21 @@ private struct PadSubagentPage: View {
             }
         }
         .task {
-            guard model == nil else { return }
+            guard !holding else { return }
             if let chat = workspace.item(subagent.chatID) { try? await workspace.ensureSession(chat) }
             // The page went while its chat started, and nothing would release the chat after that.
             guard !Task.isCancelled else { return }
             let session = workspace.session
-            model = session.retainChat(
-                ChatModel(client: workspace.client, chatID: subagent.chatID, machineID: session.machine.id))
+            let chat = session.retainChat(
+                model ?? ChatModel(client: workspace.client, chatID: subagent.chatID, machineID: session.machine.id))
+            chat.furnish(session: session, workspace: workspace)
+            model = chat
+            holding = true
         }
         .onDisappear {
-            if let model { workspace.session.releaseChat(model) }
-            model = nil
+            guard holding, let model else { return }
+            holding = false
+            workspace.session.releaseChat(model)
         }
     }
 }

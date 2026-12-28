@@ -37,11 +37,12 @@ enum UiTagLimit {
 struct UiSummaryView: View {
     let node: UiNode
     let context: UiRenderContext
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let tone = node.tone
         let badge = node.string("badge") ?? ""
-        let tagged = UiTagLimit.fits(badge)
+        let tagged = UiTagLimit.fits(badge) && !typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
             if context.layout.summary?.id == node.id {
                 Image(lucide: icon(tone), size: UiCardMetrics.icon).foregroundStyle(ink(tone)).uiOnFirstLine()

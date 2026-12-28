@@ -111,7 +111,8 @@ final class PadRouterTests: XCTestCase {
         router.show(file: "/repo/pool.ts")
         XCTAssertEqual(router.file, "/repo/pool.ts")
         XCTAssertNil(router.shownID, "The sidebar marks no view while a file is shown")
-        router.show(subagent: PadSubagent(chatID: "chat", toolUseID: "tool", title: "Find loops"))
+        router.show(
+            subagent: PadSubagent(chatID: "chat", crumb: SubagentCrumb(toolUseID: "tool", description: "Find loops")))
         XCTAssertNil(router.file)
         router.show(view: "chat")
         XCTAssertNil(router.subagent)
@@ -212,12 +213,9 @@ final class PadRouterTests: XCTestCase {
         XCTAssertNil(router.inspector)
 
         router.inspect(pane)
-        router.show(subagent: PadSubagent(chatID: "chat", toolUseID: "tool", title: "Find loops"))
+        router.show(subagent: PadSubagent(chatID: "chat", crumb: pane.crumb))
         XCTAssertNil(router.inspector, "Open as view takes the sub-agent out of the inspector")
-        XCTAssertEqual(router.subagent?.toolUseID, "tool")
-        XCTAssertEqual(
-            PadSubagent(chatID: "chat", openerID: "helper", toolUseID: "tool", title: "Find loops").crumb.chatID,
-            "helper")
+        XCTAssertEqual(router.subagent?.crumb, pane.crumb)
     }
 
     @MainActor func testANotificationFindsItsNodeAndAMachineOverviewOpensNow() {

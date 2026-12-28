@@ -139,11 +139,13 @@ struct SubagentOpener<Content: View>: View {
     let session: SharedMachineSession?
     @ViewBuilder let content: (ChatModel) -> Content
     @State private var opener: ChatModel?
+    /// Stays set once the machine answered, or a lost link would take the page away again.
+    @State private var answered = false
 
     var body: some View {
         if let chatID = crumb.chatID, chatID != model.chatID {
             Group {
-                if let opener, opener.info != nil || opener.error != nil {
+                if let opener, answered || hasAnswer {
                     content(opener)
                 } else {
                     MobileLoadingRow(String(localized: "Loading conversation…"))
@@ -155,6 +157,7 @@ struct SubagentOpener<Content: View>: View {
                 opener = session?.retainChat(chat) ?? chat
                 if session == nil { chat.start() }
             }
+            .onChange(of: hasAnswer, initial: true) { _, has in answered = answered || has }
             .onDisappear {
                 guard let opener else { return }
                 if let session { session.releaseChat(opener) } else { opener.stop() }
@@ -163,6 +166,8 @@ struct SubagentOpener<Content: View>: View {
             content(model)
         }
     }
+
+    private var hasAnswer: Bool { opener?.info != nil || opener?.error != nil }
 }
 
 /// A sub-agent's conversation read back in place of the chat. There is nobody to write to, but the chat's composer
@@ -178,12 +183,14 @@ struct SubagentConversationPage: View {
     @State private var presentation = ChatPresentation()
     @State private var prompts: ChatPromptState
     @State private var viewportHeight: CGFloat = 700
+    /// Whether the conversation was asked for again since the chat last loaded.
+    @State private var askedAgain = false
 
     private var client: any MachineRequesting { model.client }
     /// The chat whose thread this is: a delegated agent's own, else the one that started the agent.
     private var chatID: String { conversation.delegatedChat?.chatID ?? model.chatID }
     private var workspace: MobileWorkspace? { root.agentSources?.workspace }
-    private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) }
+    private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) ?? crumb.row }
     private var task: AgentTask? {
         (record.flatMap(ChatSubagents.taskID) ?? ChatSubagents.taskID(id: crumb.toolUseID, origin: "ruimte"))
             .flatMap { root.agentSources?.tasks?.task($0) }
@@ -247,17 +254,17 @@ struct SubagentConversationPage: View {
             switch conversation.status {
             case .loading:
                 MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
+            case .failed where conversation.items.isEmpty && model.loading:
+                MobileLoadingRow(String(localized: "Loading conversation…")).allowsHitTesting(false)
             case .failed where conversation.items.isEmpty && report != nil:
-                ScrollView {
-                    ChatReportCard(text: report ?? "").padding(ChatTimeline.rowInset)
-                }
+                savedReport
             case .failed where conversation.items.isEmpty:
                 ContentUnavailableView {
                     Label(String(localized: "Could not open"), lucideIcon: "triangle-alert", iconSize: 48)
                 } description: {
                     Text(conversation.error ?? String(localized: "The machine did not answer."))
                 } actions: {
-                    Button("Retry") { conversation.refresh() }
+                    Button("Retry", action: retry)
                 }
             case .ready where conversation.items.isEmpty:
                 ContentUnavailableView(
@@ -273,6 +280,10 @@ struct SubagentConversationPage: View {
                 MobileLoadingRow(String(localized: "Loading earlier messages"))
                     .padding(.top, 8)
                     .allowsHitTesting(false)
+            } else if conversation.status == .failed, !conversation.items.isEmpty, !model.loading {
+                Button("Retry", lucideIcon: "refresh-cw", action: retry)
+                    .buttonStyle(.glass).controlSize(.small).padding(.top, 8)
+                    .accessibilityHint(conversation.error ?? "")
             }
         }
         .background(MobileStyle.surface.ignoresSafeArea())
@@ -280,7 +291,8 @@ struct SubagentConversationPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $presentation.conversationRequest) { nested in
             let crumb = SubagentCrumb(
-                toolUseID: nested.toolUseID, description: nested.description, chatID: nested.chatID ?? chatID)
+                toolUseID: nested.toolUseID, description: nested.description, chatID: nested.chatID ?? chatID,
+                row: nested.row)
             SubagentOpener(model: model, crumb: crumb, session: session) { opener in
                 SubagentConversationPage(model: opener, crumb: crumb, session: session, root: root)
             }
@@ -307,11 +319,40 @@ struct SubagentConversationPage: View {
         .onChange(of: conversation.cwd ?? model.info?.cwd ?? "", initial: true) { _, cwd in presentation.setCwd(cwd) }
         .onChange(of: conversation.live, initial: true) { _, live in presentation.setLive(live) }
         .onChange(of: model.loading) { _, loading in
-            // The machine may have been asked before it had the chat again.
-            if !loading, conversation.status == .failed { conversation.refresh() }
+            if loading { askedAgain = false } else { askAgain() }
         }
+        .onChange(of: conversation.status) { _, _ in askAgain() }
         .onDisappear { conversation.stop() }
         .modifier(HoldsChat(model: model, session: session))
+    }
+
+    private var savedReport: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                ChatReportCard(text: report ?? "")
+                Button("Retry", action: retry).buttonStyle(.bordered)
+            }
+            .padding(ChatTimeline.rowInset)
+            .frame(maxWidth: MobileMetrics.chatColumn)
+            .frame(maxWidth: .infinity)
+        }
+        .modifier(
+            ChatLinkRouting(
+                context: ChatContentContext(
+                    client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
+                    connected: presentation.connected, commits: presentation.commits)))
+    }
+
+    /// The machine finds the agent only in a chat it has, so a chat that did not load goes first.
+    private func retry() {
+        if model.isAttached || !model.connected { conversation.refresh() } else if !model.loading { model.attach() }
+    }
+
+    /// The machine may have been asked before it had the chat again. Once, since the next failure is a real one.
+    private func askAgain() {
+        guard conversation.status == .failed, model.isAttached, !askedAgain else { return }
+        askedAgain = true
+        conversation.refresh()
     }
 }
 
@@ -425,9 +466,10 @@ private struct SubagentStopButton: ViewModifier {
                             Task {
                                 if stop == .task, let childID = task?.childId ?? record.childId {
                                     ending = await model.stopTaskQuestion(
-                                        childID, title: ChatSubagents.title(record), run: send)
+                                        childID, title: ChatSubagents.title(record)
+                                    ) { await send(stop, childID: childID) }
                                 } else {
-                                    await send()
+                                    await send(stop)
                                 }
                             }
                         }
@@ -441,10 +483,14 @@ private struct SubagentStopButton: ViewModifier {
     private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) }
     private var task: AgentTask? { record.flatMap(ChatSubagents.taskID).flatMap { tasks?.task($0) } }
     private var stop: SubagentStop? {
-        record.flatMap { ChatSubagents.stop($0, task: task, in: model.chatID, turnRunning: model.working) }
+        record.flatMap {
+            ChatSubagents.stop(AgentCall($0), task: task, in: model.chatID, turnRunning: model.working)
+        }
     }
 
-    private func send() async {
+    private func send(_ kind: SubagentStop, childID: String? = nil) async {
+        // The task may have settled or gone to another agent while the question stood.
+        guard stop == kind, childID == nil || childID == task?.childId else { return }
         do {
             try await model.stopSubagent(crumb.toolUseID, in: model.chatID)
         } catch {

@@ -346,7 +346,11 @@ struct ChatInlineText: View {
             references: ChatInlineReferences(
                 picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup),
             labels: labels.map { ($0, text) },
-            commits: Set(hashes.filter { context?.commits?.found[$0] != nil }))
+            commits: Set(
+                hashes.filter { hash in
+                    guard let context else { return false }
+                    return context.commits?.commit(hash, cwd: context.cwd, folder: context.folder) != nil
+                }))
     }
 }
 

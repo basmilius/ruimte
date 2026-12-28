@@ -375,14 +375,7 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
-        model.presentation.agentSources = ChatAgentSources(
-            tasks: machineSession?.tasks, attention: machineSession?.attention
-        ) { [weak chat] provider in
-            chat?.providers.first { $0.kind == provider }?.models ?? []
-        }
-        model.presentation.agentSources?.workspace = workspace
-        model.presentation.computer = machineSession?.computer
-        model.presentation.chatModels = { [weak chat] in chat?.models ?? [] }
+        model.furnish(session: machineSession, workspace: workspace)
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
         if let workspace {

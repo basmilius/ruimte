@@ -10,19 +10,26 @@ struct SubagentCrumb: Hashable, Identifiable {
     let description: String
     /// The chat that made the call, for one below another agent; nil for the chat the page belongs to.
     var chatID: String?
+    /// The row it was opened from, for a chat that does not hold that row in the messages it loaded.
+    var row: ChatSubagentItem?
     /// Two chats can hold a call of the same id.
     var id: String { "\(chatID ?? "")/\(toolUseID)" }
 
     init(_ agent: ChatSubagentItem) {
-        toolUseID = agent.toolUseId
-        description = ChatSubagents.title(agent)
+        self.init(toolUseID: agent.toolUseId, description: ChatSubagents.title(agent), row: agent)
     }
 
-    init(toolUseID: String, description: String, chatID: String? = nil) {
+    init(toolUseID: String, description: String, chatID: String? = nil, row: ChatSubagentItem? = nil) {
         self.toolUseID = toolUseID
         self.description = description
         self.chatID = chatID
+        self.row = row
     }
+
+    /// The row moves on while the agent works, and it stays the same conversation.
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id && lhs.description == rhs.description }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// The state a sub-agent's entry shows in front of its title: the words of the wire, plus the cancelled and the paused
@@ -216,20 +223,16 @@ enum ChatSubagents {
     }
 
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
-    /// only offer then.
-    static func stop(_ call: AgentCall, turnRunning: Bool) -> SubagentStop? {
+    /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
+    /// of the original, so a task has to say that `chatID` gave it.
+    static func stop(_ call: AgentCall, task: AgentTask?, in chatID: String, turnRunning: Bool) -> SubagentStop? {
         guard call.status == .running else { return nil }
-        if call.origin == "ruimte" { return call.childID == nil ? nil : .task }
+        if call.origin == "ruimte" {
+            guard call.childID != nil, let task, task.parentId == chatID, task.status == .open else { return nil }
+            return .task
+        }
         if call.native { return .native }
         return turnRunning ? nil : .mark
-    }
-
-    /// The same for a row of `chatID` whose task may be known. A fork copies the rows of the tasks its original gave, and
-    /// a stop from there would end the agent of the original.
-    static func stop(_ item: ChatSubagentItem, task: AgentTask?, in chatID: String, turnRunning: Bool) -> SubagentStop?
-    {
-        if let task, task.parentId != chatID || task.status != .open { return nil }
-        return stop(AgentCall(item), turnRunning: turnRunning)
     }
 
     /// The time on the right of an entry: how long it has run so far, or when it ended, with the date once that was

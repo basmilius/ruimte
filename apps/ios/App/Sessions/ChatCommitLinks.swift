@@ -14,7 +14,7 @@ struct ChatFoundCommit: Equatable {
 /// The commits a chat's replies name in inline code, as `commit-links.ts` of the desktop finds them: the hashes of one
 /// pass over the screen go in one request, and a hash becomes a link once the machine knows it.
 @MainActor @Observable final class ChatCommitLinks {
-    private(set) var found: [String: ChatFoundCommit] = [:]
+    private var found: [Question: ChatFoundCommit] = [:]
     /// Set when a commit that was tapped is gone from the machine.
     var gone = false
     @ObservationIgnored private var askedAt: [Question: Date] = [:]
@@ -33,7 +33,7 @@ struct ChatFoundCommit: Equatable {
         let folder: String?
     }
 
-    /// A hash nothing was found for in one place may name a commit in another.
+    /// A hash may name a commit in one place and nothing, or another commit, in the next.
     private struct Question: Hashable {
         let hash: String
         let place: Place
@@ -62,14 +62,18 @@ struct ChatFoundCommit: Equatable {
         return String(url.absoluteString.dropFirst("ruimte-commit:".count))
     }
 
+    func commit(_ hash: String, cwd: String, folder: String?) -> ChatFoundCommit? {
+        found[Question(hash: hash, place: Place(cwd: cwd, folder: folder))]
+    }
+
     func look(for hashes: [String], cwd: String, folder: String?, client: any MachineRequesting) {
         guard !cwd.isEmpty, client.machineAnswers(.gitFindCommits) else { return }
         let time = now()
         let place = Place(cwd: cwd, folder: folder)
         let wanted = hashes.filter { hash in
-            found[hash] == nil
-                && askedAt[Question(hash: hash, place: place)].map { time.timeIntervalSince($0) >= Self.askAgain }
-                    != false
+            let question = Question(hash: hash, place: place)
+            return found[question] == nil
+                && askedAt[question].map { time.timeIntervalSince($0) >= Self.askAgain } != false
         }
         guard !wanted.isEmpty else { return }
         for hash in wanted { askedAt[Question(hash: hash, place: place)] = time }
@@ -81,18 +85,19 @@ struct ChatFoundCommit: Equatable {
     /// The commit behind a tapped hash where the machine has it now, since the worktree it was found in may be gone. A
     /// machine that does not answer says nothing about the commit, so that opens where it was.
     func open(_ hash: String, cwd: String, folder: String?, client: any MachineRequesting) async -> ChatFoundCommit? {
-        guard let known = found[hash] else { return nil }
+        let question = Question(hash: hash, place: Place(cwd: cwd, folder: folder))
+        guard let known = found[question] else { return nil }
         // By its full name, since a short one may fit another commit by now.
-        guard let answer = await find([known.sha], in: Place(cwd: cwd, folder: folder), client: client) else {
+        guard let answer = await find([known.sha], in: question.place, client: client) else {
             return known
         }
         guard let commit = answer[known.sha] else {
-            found[hash] = nil
-            askedAt[Question(hash: hash, place: Place(cwd: cwd, folder: folder))] = now()
+            found[question] = nil
+            askedAt[question] = now()
             gone = true
             return nil
         }
-        found[hash] = commit
+        found[question] = commit
         return commit
     }
 
@@ -107,7 +112,7 @@ struct ChatFoundCommit: Equatable {
                     for hash in part { askedAt[Question(hash: hash, place: place)] = nil }
                     continue
                 }
-                if !commits.isEmpty { found.merge(commits) { $1 } }
+                for (hash, commit) in commits { found[Question(hash: hash, place: place)] = commit }
             }
         }
     }

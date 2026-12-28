@@ -184,10 +184,12 @@ import XCTest
         let own = AgentTree(chatID: "lead", items: [row("child")], sources: sources([moved]))
         XCTAssertEqual(shape(own.agents), "after")
         XCTAssertNotNil(own.agents[0].call)
+        XCTAssertEqual(own.agents[0].openedBy, "lead")
         let fork = AgentTree(chatID: "fork", items: [row("child")], sources: sources([moved]))
         XCTAssertEqual(shape(fork.agents), "after")
         XCTAssertNil(fork.agents[0].call)
         XCTAssertNotNil(fork.agents[0].toolUseID)
+        XCTAssertEqual(fork.agents[0].openedBy, "lead", "The fork's own row still names the first agent")
     }
 
     func testASettledAgentThatRunsAgainOnAnUnknownTaskReadsAsRunning() {

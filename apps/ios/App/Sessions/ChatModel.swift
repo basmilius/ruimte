@@ -289,6 +289,17 @@ final class ChatModel {
             ? nil : String(localized: "\(entry.name) is not installed on this machine.", comment: "%@ is a CLI")
     }
 
+    /// Gives the thread what its machine and project know, for whichever screen shows it first.
+    func furnish(session: SharedMachineSession?, workspace: MobileWorkspace?) {
+        presentation.agentSources = ChatAgentSources(tasks: session?.tasks, attention: session?.attention) {
+            [weak self] provider in
+            self?.providers.first { $0.kind == provider }?.models ?? []
+        }
+        presentation.agentSources?.workspace = workspace
+        presentation.computer = session?.computer
+        presentation.chatModels = { [weak self] in self?.models ?? [] }
+    }
+
     func start() {
         guard !live.isStarted else { return }
         attachment = client.acquireAttachment(.chat, id: chatID)

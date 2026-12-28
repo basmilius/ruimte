@@ -7,6 +7,7 @@ struct UiBlockHead: View {
     let context: UiRenderContext
     /// Nil when nothing stands under the head.
     let fold: (open: Bool, toggle: () -> Void)?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if let fold {
@@ -18,15 +19,26 @@ struct UiBlockHead: View {
 
     private func line(fold: (open: Bool, toggle: () -> Void)?) -> some View {
         let layout = context.layout
+        // Beside totals this large there is no room for the title.
+        let stacked = typeSize.isAccessibilitySize
+        let words =
+            stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap))
         return HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
-            if let summary = layout.summary {
-                UiSummaryView(node: summary, context: context)
-            } else if let main = layout.main {
+            if layout.summary == nil, layout.main != nil {
                 Image(lucide: layout.icon, size: UiCardMetrics.icon).uiOnFirstLine()
-                title(main).frame(maxWidth: main.type == "Steps" ? nil : .infinity, alignment: .leading)
             }
-            if let totalled = layout.totalled {
-                UiHeadTotals(node: totalled, context: context, bar: layout.summary == nil).font(.caption)
+            words {
+                if let summary = layout.summary {
+                    UiSummaryView(node: summary, context: context)
+                } else if let main = layout.main {
+                    title(main)
+                        .frame(maxWidth: main.type == "Steps" && !stacked ? nil : .infinity, alignment: .leading)
+                }
+                if let totalled = layout.totalled {
+                    UiHeadTotals(node: totalled, context: context, bar: layout.summary == nil).font(.caption)
+                }
             }
             if context.streaming { Spinner(size: 12).uiOnFirstLine() }
             if let fold {

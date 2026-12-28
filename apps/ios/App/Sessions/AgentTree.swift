@@ -248,10 +248,12 @@ struct TreeAgent: Identifiable {
             guard seen.insert(childID).inserted else { continue }
             let call = latest[childID] ?? row
             let task = task(of: call)
-            var agent = node(childID, call: call, task: task, openedBy: chatID)
             // A fork copies the rows of the tasks its original gave. Only the original's follow the task, so only
-            // there a stop is sure to reach the agent.
-            if let task, task.parentId != chatID { agent.call = nil }
+            // there a stop is sure to reach the agent, and the conversation of one that took the task over is found.
+            let copied = task.map { $0.parentId != chatID } ?? false
+            let opener = copied && childID != call.childID ? task?.parentId ?? chatID : chatID
+            var agent = node(childID, call: call, task: task, openedBy: opener)
+            if copied { agent.call = nil }
             agents.append(agent)
         }
         return agents

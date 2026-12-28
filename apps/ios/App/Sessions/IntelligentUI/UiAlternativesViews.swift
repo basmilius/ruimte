@@ -26,6 +26,7 @@ struct UiAlternativeView: View {
     /// Whether one of the set is recommended.
     let advised: Bool
     let context: UiRenderContext
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let key = "alternative:\(node.id)"
@@ -39,11 +40,15 @@ struct UiAlternativeView: View {
         UiFoldRow(title: node.string("title") ?? "", open: open) {
             context.local.setFlag(key, !open)
         } side: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            let parts = Group {
                 if recommended { UiPill(text: String(localized: "Recommended"), pill: .accent) }
                 if !tally.isEmpty { Text(tally).font(.caption) }
             }
-            .fixedSize()
+            if typeSize.isAccessibilitySize {
+                UiFlowLayout(spacing: 8) { parts }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) { parts }.fixedSize()
+            }
         } content: {
             UiNodesView(nodes: node.children, parent: node.type, context: context, spacing: 4)
                 .foregroundStyle(MobileStyle.muted)

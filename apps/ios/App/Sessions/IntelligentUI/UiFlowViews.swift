@@ -138,8 +138,11 @@ struct UiShiftView: View {
                     Text(change).fontWeight(.medium).foregroundStyle(UiToneStyle.color(node.tone ?? .neutral))
                 }
             }
-            bar(before, of: most, color: MobileStyle.faint, ink: MobileStyle.muted)
-            bar(after, of: most, color: MobileStyle.accent, ink: MobileStyle.text)
+            // One column for both numbers, or the longer one would shorten its own bar.
+            Grid(horizontalSpacing: 12, verticalSpacing: 4) {
+                bar(before, of: most, color: MobileStyle.faint, ink: MobileStyle.muted)
+                bar(after, of: most, color: MobileStyle.accent, ink: MobileStyle.text)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
@@ -150,13 +153,13 @@ struct UiShiftView: View {
     }
 
     private func bar(_ value: Double, of most: Double, color: Color, ink: Color) -> some View {
-        HStack(spacing: 12) {
+        GridRow {
             GeometryReader { geometry in
                 Capsule().fill(color).frame(width: most > 0 ? geometry.size.width * max(0.005, value / most) : 0)
             }
             .frame(height: 6)
             Text(UiFormat.number(value)).foregroundStyle(ink).monospacedDigit()
-                .frame(minWidth: 48, alignment: .trailing)
+                .fixedSize().frame(minWidth: 48, alignment: .trailing).gridColumnAlignment(.trailing)
         }
     }
 }

@@ -380,18 +380,28 @@ struct UiLinkRow: View {
     /// Set while the machine reads what the row is about to show, which puts a spinner behind the chip.
     var reading = false
     var refused: String? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         if node.children.isEmpty && !reading {
             UiLinkChip(node: node, context: context, refused: refused)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                UiLinkChip(node: node, context: context, refused: refused).fixedSize()
+            let row =
+                typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+            row {
+                UiLinkChip(node: node, context: context, refused: refused)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                 if reading {
                     Spinner(size: 12, label: String(localized: "Loading diff")).foregroundStyle(MobileStyle.faint)
                 }
-                UiNodesView(nodes: node.children, parent: node.type, context: context)
-                    .foregroundStyle(MobileStyle.muted)
+                if !node.children.isEmpty {
+                    UiNodesView(nodes: node.children, parent: node.type, context: context)
+                        .foregroundStyle(MobileStyle.muted)
+                        // A long name is cut before it takes the room of what is said about it.
+                        .frame(minWidth: 96, alignment: .leading)
+                }
             }
         }
     }

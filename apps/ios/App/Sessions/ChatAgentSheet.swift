@@ -46,7 +46,7 @@ struct ChatAgentSheet: View {
             .listStyle(.plain).scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 0)
             .overlay {
-                if tree.agents.isEmpty {
+                if tree.agents.isEmpty, scope == .current || model.history.cursor == nil {
                     ContentUnavailableView(String(localized: "No sub-agents"), lucideIcon: "bot")
                 }
             }
@@ -88,7 +88,7 @@ struct ChatAgentSheet: View {
                     open(
                         SubagentCrumb(
                             toolUseID: toolUseID, description: agent.title,
-                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy))
+                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy, row: agent.call?.item))
                 }
             },
             fold: { fold(line.id, open: !line.open, byItself: agent.trouble != nil) }
@@ -148,11 +148,18 @@ struct ChatAgentSheet: View {
 
     @ViewBuilder private func stopButton(_ agent: TreeAgent) -> some View {
         if !agent.state.settled, let call = agent.call,
-            let kind = ChatSubagents.stop(call, turnRunning: turnRunning(agent.openedBy))
+            let kind = offered(call, of: agent)
         {
             Button(kind.title, lucideIcon: "square", role: .destructive) { stop(agent, call: call, kind: kind) }
                 .tint(MobileStyle.swipeDestructive)
         }
+    }
+
+    private func task(of call: AgentCall) -> AgentTask? { call.taskID.flatMap { tasks?.task($0) } }
+
+    private func offered(_ call: AgentCall, of agent: TreeAgent) -> SubagentStop? {
+        ChatSubagents.stop(
+            call, task: task(of: call), in: agent.openedBy, turnRunning: turnRunning(agent.openedBy))
     }
 
     private func turnRunning(_ chatID: String) -> Bool {
@@ -163,6 +170,8 @@ struct ChatAgentSheet: View {
 
     private func stop(_ agent: TreeAgent, call: AgentCall, kind: SubagentStop) {
         let send = {
+            // The task may have settled or gone to another agent while the question stood.
+            guard offered(call, of: agent) == kind, kind != .task || task(of: call)?.childId == agent.id else { return }
             do {
                 try await model.stopSubagent(call.toolUseID, in: agent.openedBy)
             } catch {

@@ -120,21 +120,22 @@ final class ChatSubagentsTests: XCTestCase {
 
     @MainActor func testStopIsOfferedByTheSameRulesAsTheDesktop() {
         let task = agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string("node")])
-        XCTAssertEqual(ChatSubagents.stop(AgentCall(task), turnRunning: true), .task)
-        XCTAssertNil(
-            ChatSubagents.stop(
-                AgentCall(agent("t", extra: ["origin": .string("ruimte")])), turnRunning: false))
-        XCTAssertEqual(ChatSubagents.stop(AgentCall(agent("n")), turnRunning: false), .mark)
-        XCTAssertNil(ChatSubagents.stop(AgentCall(agent("n")), turnRunning: true))
-        XCTAssertNil(ChatSubagents.stop(AgentCall(agent("d", status: "done")), turnRunning: false))
+        let stop = { (item: ChatSubagentItem, task: AgentTask?, chat: String, turnRunning: Bool) in
+            ChatSubagents.stop(AgentCall(item), task: task, in: chat, turnRunning: turnRunning)
+        }
+        XCTAssertEqual(stop(agent("n"), nil, "lead", false), .mark)
+        XCTAssertNil(stop(agent("n"), nil, "lead", true))
+        XCTAssertNil(stop(agent("d", status: "done"), nil, "lead", false))
         let native = agent("c", extra: ["native": .object(["agentId": .string("x")])])
-        XCTAssertEqual(ChatSubagents.stop(AgentCall(native), turnRunning: true), .native)
+        XCTAssertEqual(stop(native, nil, "lead", true), .native)
 
         let given = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "open")
-        XCTAssertEqual(ChatSubagents.stop(task, task: given, in: "lead", turnRunning: true), .task)
-        XCTAssertNil(ChatSubagents.stop(task, task: given, in: "fork", turnRunning: true))
+        XCTAssertEqual(stop(task, given, "lead", true), .task)
+        XCTAssertNil(stop(task, nil, "lead", true), "Nothing says yet which chat gave the task")
+        XCTAssertNil(stop(agent("t", extra: ["origin": .string("ruimte")]), given, "lead", false))
+        XCTAssertNil(stop(task, given, "fork", true))
         let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)
-        XCTAssertNil(ChatSubagents.stop(task, task: settled, in: "lead", turnRunning: true))
+        XCTAssertNil(stop(task, settled, "lead", true))
     }
 
     @MainActor func testTheTimeIsHowLongItRunsOrWhenItEnded() {
@@ -334,7 +335,6 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertTrue(machine.requests.contains(.chatDetach))
     }
 
-    /// Only a row without a tool use opens in place, so that is the one whose own steps follow the setting.
     /// The machine finds an agent only in a chat it has loaded, which the one that started this may not be.
     @MainActor func testAnAgentBelowAnotherIsReadOnceTheOneThatStartedItIsLoaded() async throws {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
@@ -368,6 +368,47 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertFalse(asked.contains { $0.hasSuffix("lead") }, "\(asked)")
     }
 
+    @MainActor func testAConversationIsReadAgainOnceTheChatThatFailedToLoadIsThere() async throws {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        var loaded = false
+        var asked: [String] = []
+        let machine = ScriptedMachine([
+            .chatAttach: { _ in
+                asked.append("attach")
+                guard loaded else { throw MachineClientError.server(code: "chat-not-found", message: "Not loaded") }
+                return .object(["info": ChatWire.info(["chatId": .string("helper")]), "items": .array([])])
+            },
+            .chatSubagent: { _ in
+                asked.append("read")
+                throw MachineClientError.server(code: "chat-not-found", message: "Not loaded")
+            },
+        ])
+        let root = ChatModel(client: machine, chatID: "lead", machineID: "machine")
+        let crumb = SubagentCrumb(toolUseID: "use", description: "Find loops", chatID: "helper")
+        let host = UIHostingController(
+            rootView: NavigationStack {
+                SubagentOpener(model: root, crumb: crumb, session: session) { opener in
+                    SubagentConversationPage(
+                        model: opener, crumb: crumb, session: session, root: root.presentation)
+                }
+            })
+        let window = UIWindow.showing(host)
+        defer { window.close() }
+        await displayFrames(20)
+        XCTAssertEqual(asked, ["attach", "read"], "A failed chat is not asked for again by itself")
+
+        loaded = true
+        asked = []
+        let opener = session.retainChat(ChatModel(client: machine, chatID: "helper", machineID: "machine"))
+        defer { session.releaseChat(opener) }
+        opener.attach()
+        await displayFrames(20)
+        XCTAssertEqual(asked, ["attach", "read"], "Once, since the next failure is a real one")
+    }
+
+    /// Only a row without a tool use opens in place, so that is the one whose own steps follow the setting.
     @MainActor func testAnOpenRowLeavesOutItsToolLinesWhileTheyAreHiddenAndKeepsItsTextAndImages() async throws {
         // Without UIKit's accessibility bridge the hosted row exposes no labels, whichever test ran before.
         try NativePresentationProbe.enableAccessibility()

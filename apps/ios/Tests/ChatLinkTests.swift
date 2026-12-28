@@ -90,6 +90,18 @@ import XCTest
         XCTAssertEqual(machine.asked, [["aaaa1111"], ["aaaa1111"]])
     }
 
+    func testACommitFoundInOnePlaceIsNoLinkInAnother() async {
+        let machine = CommitMachine()
+        let links = ChatCommitLinks()
+        links.look(for: ["30e7316e3"], cwd: "/work", folder: nil, client: machine)
+        await links.reading?.value
+        XCTAssertNotNil(links.commit("30e7316e3", cwd: "/work", folder: nil))
+        XCTAssertNil(links.commit("30e7316e3", cwd: "/other", folder: nil))
+        links.look(for: ["30e7316e3"], cwd: "/other", folder: nil, client: machine)
+        await links.reading?.value
+        XCTAssertEqual(machine.asked.count, 2)
+    }
+
     func testHashesOfOnePassGoInOneRequestAndAreAskedAgainAfterAMinute() async {
         var time = Date(timeIntervalSince1970: 1_000)
         let machine = CommitMachine()
@@ -98,7 +110,7 @@ import XCTest
         links.look(for: ["aaaa1111", "30e7316e3"], cwd: "/work", folder: "/work", client: machine)
         await links.reading?.value
         XCTAssertEqual(machine.asked, [["30e7316e3", "aaaa1111"]])
-        XCTAssertEqual(links.found["30e7316e3"]?.subject, "Keep the order")
+        XCTAssertEqual(links.commit("30e7316e3", cwd: "/work", folder: "/work")?.subject, "Keep the order")
 
         links.look(for: ["aaaa1111", "30e7316e3"], cwd: "/work", folder: "/work", client: machine)
         await links.reading?.value
@@ -139,7 +151,7 @@ import XCTest
         commit = await links.open("30e7316e3", cwd: "/work", folder: nil, client: machine)
         XCTAssertNil(commit)
         XCTAssertTrue(links.gone)
-        XCTAssertNil(links.found["30e7316e3"])
+        XCTAssertNil(links.commit("30e7316e3", cwd: "/work", folder: nil))
     }
 }
 
