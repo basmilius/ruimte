@@ -1,10 +1,12 @@
 import type { CommitLink } from '@adecore/agents-react';
 import { GIT_FIND_COMMITS_MAX, type GitFoundCommit } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { openUiLink } from '@/chat/ui-links';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
+import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
@@ -26,20 +28,27 @@ function keyOf(endpointId: string, cwd: string, hash: string): string {
     return `${endpointId}\n${cwd}\n${hash}`;
 }
 
-async function ask(endpointId: string, cwd: string, hashes: string[]): Promise<void> {
+/* The commits the machine has among these hashes, or null when it did not answer. */
+async function findOn(endpointId: string, cwd: string, hashes: string[]): Promise<GitFoundCommit[] | null> {
     const folder = useProject.getState().current?.folder;
     const answer = await orNull(
         'git.findCommits',
         machineTransport(endpointId).request('git.findCommits', { cwd, hashes, ...(folder === undefined ? {} : { folder }) })
     );
 
-    if (answer === null) {
+    return answer?.commits ?? null;
+}
+
+async function ask(endpointId: string, cwd: string, hashes: string[]): Promise<void> {
+    const commits = await findOn(endpointId, cwd, hashes);
+
+    if (commits === null) {
         hashes.forEach((hash) => askedAt.delete(keyOf(endpointId, cwd, hash)));
         return;
     }
 
-    if (answer.commits.length > 0) {
-        const entries = answer.commits.map((commit) => [keyOf(endpointId, cwd, commit.hash), commit] as const);
+    if (commits.length > 0) {
+        const entries = commits.map((commit) => [keyOf(endpointId, cwd, commit.hash), commit] as const);
 
         useCommitLinks.setState(({ found }) => ({ found: { ...found, ...Object.fromEntries(entries) } }));
     }
@@ -78,6 +87,28 @@ function lookFor(endpointId: string, cwd: string, hash: string): void {
     waiting.set(place, batch);
 }
 
+/*
+ * Opens a commit where the machine has it now, since the worktree it was found in may be gone. A machine that does not
+ * answer says nothing about the commit, so that opens where it was.
+ */
+async function openCommit(endpointId: string, cwd: string, known: GitFoundCommit): Promise<void> {
+    const key = keyOf(endpointId, cwd, known.hash);
+    const answer = await findOn(endpointId, cwd, [known.hash]);
+    const commit = answer === null ? known : answer[0];
+
+    if (commit === undefined) {
+        const { [key]: _gone, ...found } = useCommitLinks.getState().found;
+        askedAt.set(key, Date.now());
+        useCommitLinks.setState({ found });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('chat:uiLink.commitGone') });
+
+        return;
+    }
+
+    useCommitLinks.setState(({ found }) => ({ found: { ...found, [key]: commit } }));
+    openUiLink(endpointId, { state: 'chip', target: { type: 'Commit', sha: commit.sha }, cwd: commit.cwd });
+}
+
 /* The commit a hash in a reply names, once the chat's machine found it in its own repositories. */
 export function useCommitLink(hash: string, cwd: string, endpointId: string): CommitLink | null {
     // A commit opens as a tab of this window, which reads only the workspace's machine.
@@ -97,6 +128,6 @@ export function useCommitLink(hash: string, cwd: string, endpointId: string): Co
 
     return {
         subject: commit.subject,
-        open: () => openUiLink(endpointId, { state: 'chip', target: { type: 'Commit', sha: commit.sha }, cwd: commit.cwd })
+        open: () => void openCommit(endpointId, cwd, commit)
     };
 }

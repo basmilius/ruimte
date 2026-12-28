@@ -60,6 +60,29 @@ test('a hash of a commit the machine has opens that commit, and any other stays 
     expect(useFiles.getState().tabs[0]).toMatchObject({ view: { cwd: '/work/atlas/library', scope: 'commit', commit: SHA } });
 });
 
+const found = (cwd: string) => ({ commits: [{ hash: '30e7316e3', sha: SHA, subject: 'Keep the order', cwd }] });
+
+test('a commit opens where the machine has it now, and not in the worktree it was found in', async () => {
+    await openReply(() => machine.answer('git.findCommits', () => found('/work/worktrees/gone')));
+    await until(() => page.host.querySelector('[data-commit]') !== null);
+
+    machine.answer('git.findCommits', () => found('/work/atlas'));
+    await clickOn(page.host.querySelector('[data-commit]'));
+    await until(() => useFiles.getState().tabs.length > 0);
+    expect(useFiles.getState().tabs[0]).toMatchObject({ view: { cwd: '/work/atlas', commit: SHA } });
+});
+
+test('a commit the machine no longer has says so and stops being a link', async () => {
+    await openReply(() => machine.answer('git.findCommits', () => found('/work/worktrees/gone')));
+    await until(() => page.host.querySelector('[data-commit]') !== null);
+
+    machine.answer('git.findCommits', () => ({ commits: [] }));
+    await clickOn(page.host.querySelector('[data-commit]'));
+    await until(() => page.host.querySelector('[data-commit]') === null);
+    expect(document.body.textContent).toContain('This commit is no longer on this machine.');
+    expect(useFiles.getState().tabs).toEqual([]);
+});
+
 test('a machine that cannot look them up is not asked', async () => {
     await openReply(() => machine.answersOnly(['chat.attach', 'provider.list']));
 

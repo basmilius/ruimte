@@ -96,7 +96,8 @@
     "backgroundOutputOlder": "Update Ruimte on this chat's machine to see what this command wrote.",
     "uiLink": {
         "elsewhere": "Links to a project not open in this window.",
-        "invalidUrl": "Ruimte cannot open this link."
+        "invalidUrl": "Ruimte cannot open this link.",
+        "commitGone": "This commit is no longer on this machine."
     },
     "restart": {
         "done": "Agent session restarted",
