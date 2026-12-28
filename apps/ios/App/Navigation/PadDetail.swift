@@ -9,11 +9,10 @@ struct PadDetailColumn: View {
     let now: NowModel
     let scheduled: ScheduledModel
     let home: HomeModel
-    let router: PadRouter
+    @Bindable var router: PadRouter
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
-    @State private var conversations: [HomeConversation] = []
     @State private var scheduledPath: [ScheduledRoute] = []
     @Environment(\.voiceScene) private var voiceScene
 
@@ -27,7 +26,7 @@ struct PadDetailColumn: View {
     @ViewBuilder private var content: some View {
         switch router.detail {
         case .now:
-            NavigationStack(path: $conversations) {
+            NavigationStack(path: $router.conversations) {
                 HomePage(
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
                     doors: HomeDoors(
@@ -36,16 +35,17 @@ struct PadDetailColumn: View {
                             scheduledPath = [route]
                             router.detail = .scheduled
                         },
-                        openProject: openProject, openConversation: { conversations = [$0] }, addMachine: addMachine)
+                        openProject: openProject, openConversation: { router.conversations = [$0] },
+                        addMachine: addMachine)
                 )
                 .toolbar {
                     sidebarToggle
-                    if !runtime.machines.isEmpty {
-                        HomeToolbar(home: home, waiting: now.waiting(with: scheduled), large: false)
-                    }
+                    HomeToolbar(
+                        home: home, waiting: now.waiting(with: scheduled), large: false,
+                        bars: !runtime.machines.isEmpty)
                 }
                 .navigationDestination(for: HomeConversation.self) { conversation in
-                    HomeConversationPage(runtime: runtime, conversation: conversation).id(conversation)
+                    HomeConversationPage(runtime: runtime, home: home, conversation: conversation).id(conversation)
                 }
             }
         case .scheduled:

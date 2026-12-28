@@ -15,11 +15,15 @@ struct NowCard: View {
     var highlighted = false
     /// The project whose icon stands before the name in place of its name, as Home shows every agent.
     var project: HomeEntryProject?
+    /// Whose card it is on Home, where a sub-agent that asks stands at the agent it works for.
+    var wait: HomeWait?
     /// Held by the page, since a launch that starts outlives its card.
     let followUp: LaunchFollowUp
     let open: () -> Void
     @FocusState private var replyFocused: Bool
 
+    /// The agent the card names; what is answered and opened stays `entry`.
+    private var named: ProjectViewEntry { wait?.root ?? entry }
     private var request: NowRequest? { now.request(of: entry) }
     private var key: String {
         NowAnswers.key(machineID: entry.target.machineID, requestID: request?.requestID ?? "")
@@ -33,31 +37,30 @@ struct NowCard: View {
 
     /// Its project, and a waiting child agent where that is what waits.
     static func subtitle(_ entry: ProjectViewEntry) -> String {
-        guard entry.status != .needsYou || entry.asking != nil, entry.waitingChild?.reason == .person else {
-            return entry.projectName
-        }
+        guard entry.waitingSubagent != nil else { return entry.projectName }
         let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person")
         return "\(entry.projectName) · \(child)"
     }
 
     /// Which sub-agent waits, by the title of the task it was given, where the card stands for its parent.
     static func childLine(_ entry: ProjectViewEntry) -> String? {
-        guard entry.status != .needsYou || entry.asking != nil, let child = entry.waitingChild, child.reason == .person
-        else { return nil }
-        return String(
-            localized: "Sub-agent: \(child.title)", comment: "%@ is the title of the task a child agent works on")
+        entry.waitingSubagent.map { childLine(task: $0.title) }
+    }
+
+    private static func childLine(task: String) -> String {
+        String(localized: "Sub-agent: \(task)", comment: "%@ is the title of the task a child agent works on")
     }
 
     var body: some View {
         MobileRequestCard(
-            symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
-            title: entry.title, subtitle: Self.subtitle(entry), line: line, account: now.account(of: entry),
+            symbol: named.iconName, kind: named.kind, provider: named.agent?.provider,
+            title: named.title, subtitle: Self.subtitle(entry), line: line, account: now.account(of: named),
             time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
             highlighted: highlighted,
             openHint: openHint,
             open: open
         ) {
-            if let task = now.task(for: entry.target) { TaskMark(task: task) }
+            if let task = now.task(for: named.target) { TaskMark(task: task) }
         } content: {
             if !askerFollows { asker }
             if let request {
@@ -82,7 +85,7 @@ struct NowCard: View {
     }
 
     private var line: MobileRequestLine? {
-        project.map { MobileRequestLine(project: $0.badge(size: HomeRowMetrics.icon), glyph: ViewGlyph(entry: entry)) }
+        project.map { MobileRequestLine(project: $0.badge(size: HomeRowMetrics.icon), glyph: ViewGlyph(entry: named)) }
     }
 
     /// Whether the line of the asking sub-agent stands under a question instead of over the whole request.
@@ -93,7 +96,7 @@ struct NowCard: View {
     }
 
     @ViewBuilder private var asker: some View {
-        if let line = Self.childLine(entry) {
+        if let line = wait?.asks.map(Self.childLine(task:)) ?? Self.childLine(entry) {
             Label(line, lucideIcon: "bot").font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
         }
     }

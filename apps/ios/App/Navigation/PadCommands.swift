@@ -91,9 +91,9 @@ struct PadCommands: Commands {
 
 /// The keys of the iPad's own commands, which the palette names beside them.
 enum PadKey: CaseIterable {
-    case search, newChat, settings, sidebar, previousView, nextView, needsYou
+    case search, newChat, settings, sidebar, previousView, nextView, needsYou, home
     // The desktop has no key for these.
-    case home, files, git, stopTurn
+    case files, git, stopTurn
 
     /// The key of a command the palette lists; nil for one without a key.
     init?(_ action: PaletteCommand.Action) {
@@ -113,7 +113,7 @@ enum PadKey: CaseIterable {
         case .previousView: KeyboardShortcut("[", modifiers: [.command, .shift])
         case .nextView: KeyboardShortcut("]", modifiers: [.command, .shift])
         case .needsYou: KeyboardShortcut("p", modifiers: [.command, .option, .shift])
-        case .home: KeyboardShortcut("i", modifiers: [.command, .shift])
+        case .home: KeyboardShortcut("o", modifiers: [.command, .option])
         case .files: KeyboardShortcut("e", modifiers: [.command, .shift])
         case .git: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .stopTurn: KeyboardShortcut(".", modifiers: .command)

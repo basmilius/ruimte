@@ -238,6 +238,8 @@ final class ChatPresentation {
     /// Where the thread's paths resolve. A sub-agent's thread has no info of its own and borrows its chat's folder.
     private(set) var cwd = ""
     private(set) var connected = false
+    /// Whether the machine answers what the blocks of this chat ask on the link that is up.
+    var blocksReady = true
     private(set) var startedAt: Double?
     private(set) var activityLabel = String(localized: "Working for", comment: "Followed by a running clock")
     private(set) var isAnimating = false

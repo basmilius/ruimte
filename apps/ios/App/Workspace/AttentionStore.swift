@@ -276,7 +276,7 @@ final class AttentionStore {
     }
 
     private func refresh() async {
-        var unread: Set<String>?
+        var answered = false
         do {
             let snapshot = try await client.request(.pushAttention, payload: .object([:]))
                 .decoded(as: PushAttentionResult.self)
@@ -284,7 +284,7 @@ final class AttentionStore {
             marksFrom = snapshot.marksFrom.map(Double.init)
             marksTurns = snapshot.turns == true
             for entry in snapshot.entries { receivePush(entry) }
-            unread = Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId))
+            answered = true
         } catch { report("Could not read what is unread", error) }
         let known = Set(statuses.keys)
         do {
@@ -321,7 +321,9 @@ final class AttentionStore {
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
         } catch { report("Could not read the state of the sessions", error) }
         // Last, since it asks iOS for its notifications, which may take long to answer and holds up nothing here.
-        if let unread { await onUnread?(unread) }
+        guard answered else { return }
+        // Gathered only now, or a push that came in during the lists would count as read and lose its notification.
+        await onUnread?(Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)))
     }
 
     /// A read that was called off or lost its link says nothing here, since the next link reads again.

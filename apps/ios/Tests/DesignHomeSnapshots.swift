@@ -161,7 +161,7 @@ import UIKit
     static var empty: JSONValue { HomeWire.state(rev: 0, cards: []) }
 
     /// A Home with the chat behind it, which just answered.
-    static var answered: JSONValue { HomeWire.state(chat: true, rev: 7, cards: [speed, merged, ask]) }
+    static var answered: JSONValue { HomeWire.state(chat: "home-chat", rev: 7, cards: [speed, merged, ask]) }
 
     static var chat: JSONValue { .object(["projectId": .string("chats"), "chatId": .string("home-chat")]) }
 

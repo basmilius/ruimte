@@ -140,17 +140,26 @@ import UIKit
         let router = PadRouter()
         router.showNeedsYou(waiting: ["other"])
         #expect(!router.needsYou, "Home lists them itself")
+        #expect(router.homeAsked == 1, "In its first column, whichever one it was left at")
 
         router.openProject(fixture.workspace)
         router.show(view: "notes")
         router.showNeedsYou(waiting: ["notes"])
         #expect(!router.needsYou)
         #expect(router.detail == .now)
+        #expect(router.homeAsked == 2)
 
         router.show(view: "notes")
         router.showNeedsYou(waiting: ["notes", "other"])
         #expect(router.needsYou)
         #expect(router.detail == .project)
+    }
+
+    @Test func homeAskedForAgainLeavesTheConversationOverIt() {
+        let router = PadRouter()
+        router.conversations = [HomeConversation(machineID: "mac", chatID: "home-chat")]
+        router.detail = .now
+        #expect(router.conversations.isEmpty)
     }
 
     @Test func filesComesBackWithItsProjectFromAnotherPage() {
@@ -177,6 +186,7 @@ import UIKit
         #expect(PadKey(.newChat(machineID: "mac"))?.label == "⌥⌘N")
         #expect(PadKey(.settings)?.label == "⌘,")
         #expect(PadKey.needsYou.label == "⌥⇧⌘P")
+        #expect(PadKey.home.label == "⌥⌘O")
         #expect(PadKey(.addMachine) == nil)
     }
 

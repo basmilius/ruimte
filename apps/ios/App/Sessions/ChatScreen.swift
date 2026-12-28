@@ -44,6 +44,8 @@ struct ChatScreen: View {
     private var inspector: (any ProjectNavigator)? { navigator?.placement == .beside ? navigator : nil }
     let title: String
     let isPrepared: Bool
+    /// Whether the machine takes what a block of this chat asks, which Home says once its watch stands.
+    let blocksReady: Bool
     /// The project the chat stands in, which is what a fork's way back and a summary's way to the fork need.
     let workspace: MobileWorkspace?
     /// Passed in rather than read from the environment, which a pushed navigation destination does not inherit from
@@ -54,13 +56,15 @@ struct ChatScreen: View {
 
     init(
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
-        workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil, subtitle: String? = nil
+        blocksReady: Bool = true, workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil,
+        subtitle: String? = nil
     ) {
         let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
         _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
         _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
         self.title = title
         self.isPrepared = isPrepared
+        self.blocksReady = blocksReady
         self.workspace = workspace
         machineSession = session ?? workspace?.session
         _promptFeed = State(initialValue: ChatPromptFeed(session: session ?? workspace?.session))
@@ -292,8 +296,13 @@ struct ChatScreen: View {
                 machineID: model.machineID)
         }
         .onChange(of: isPrepared) { _, prepared in
-            if prepared && visible { start() }
+            guard prepared && visible else { return }
+            // The machine loaded the chat only now, so what this screen asked before was refused.
+            let retry = holdingChat && !model.isAttached
+            start()
+            if retry { model.attach() }
         }
+        .onChange(of: blocksReady) { _, ready in model.presentation.blocksReady = ready }
         .onDisappear {
             chatPresentationLog.notice("chat disappeared \(model.chatID, privacy: .public)")
             visible = false
@@ -364,6 +373,7 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
+        model.presentation.blocksReady = blocksReady
         model.presentation.agentSources = ChatAgentSources(
             tasks: machineSession?.tasks, attention: machineSession?.attention
         ) { [weak chat] provider in

@@ -12,6 +12,23 @@ struct HomeTake: Equatable {
     var changed = false
 }
 
+/// What a person left on the Home of one machine. It outlives the store, which goes with the link and while the Home of
+/// another machine shows.
+@MainActor @Observable
+final class HomeKept {
+    /// What a person types before there is a chat, and an example they tapped. The composer of the chat takes it over.
+    var draft = ""
+    /// The answer over the prompt box they closed.
+    var dismissed: String?
+
+    /// Adds a suggestion under what is typed, which it never replaces.
+    static func adding(_ text: String, to draft: String) -> String {
+        let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed.isEmpty { return text }
+        return typed.hasSuffix(text) ? draft : "\(typed)\n\n\(text)"
+    }
+}
+
 /// The Home of this device on one machine: its page, its devices and the way to the one chat behind it.
 @MainActor @Observable
 final class HomeStore {
@@ -20,6 +37,8 @@ final class HomeStore {
     let device: HomeDevice
     private(set) var state: HomeState?
     private(set) var connected = false
+    /// The machine knows this device on the link that is up, which it has to before a card asks or answers.
+    private(set) var ready = false
     /// The machine is there but has no Home, so it runs an older Ruimte.
     private(set) var tooOld = false
     /// The last read of the page failed on a link that is up.
@@ -28,23 +47,41 @@ final class HomeStore {
     var taking: HomeTake?
     /// Why what a person asked for did not happen. A read of the page leaves it standing.
     var problem: String?
-    /// What a person types before there is a chat, and an example they tapped. The composer of the chat takes it over.
-    var draft = ""
+    let kept: HomeKept
+    var draft: String {
+        get { kept.draft }
+        set { kept.draft = newValue }
+    }
+    @ObservationIgnored private var failure: (any Error)?
+    /// How many times the machine sent the page by itself.
+    @ObservationIgnored private var changes = 0
     @ObservationIgnored private var watch: MachineSubscription?
     @ObservationIgnored private var blocks: [String: HomeBlock] = [:]
     // The watch itself answers the state, so it is asked in the read and not as the resource's own.
     @ObservationIgnored private lazy var live: LiveResource = LiveResource(
         client: client,
         events: [
-            .apply(.homeChanged, raw: { [weak self] in self?.apply($0) }),
+            .apply(
+                .homeChanged,
+                raw: { [weak self] in
+                    self?.changes += 1
+                    self?.apply($0)
+                }),
             .rejected(.homeChanged) { [weak self] _ in Task { await self?.live.refresh() } },
         ],
-        connection: { [weak self] in self?.connected = $0 },
+        connection: { [weak self] in
+            self?.connected = $0
+            self?.ready = false
+        },
         read: { [weak self] in await self?.load() })
 
     @ObservationIgnored private let choices: HomeChoices
 
-    init(client: any MachineRequesting, machineID: String, device: HomeDevice, choices: HomeChoices = .shared) {
+    init(
+        client: any MachineRequesting, machineID: String, device: HomeDevice, kept: HomeKept = HomeKept(),
+        choices: HomeChoices = .shared
+    ) {
+        self.kept = kept
         self.client = client
         self.machineID = machineID
         self.device = device
@@ -57,6 +94,9 @@ final class HomeStore {
 
     func stop() {
         live.stop()
+        // Nothing says anymore when the link comes and goes, and a card reads on a clock while it is up.
+        connected = false
+        ready = false
         let held = watch
         watch = nil
         Task { await held?.release() }
@@ -67,17 +107,32 @@ final class HomeStore {
     private func load() async {
         tooOld = !client.machineAnswers(.homeWatch)
         guard !tooOld else { return }
-        let held = watch ?? client.acquireSubscription(.area(.homeWatch, payload: HomePayload.watch(device)))
+        let held =
+            watch
+            ?? client.acquireSubscription(
+                LiveWatch(
+                    start: .homeWatch, stop: .homeUnwatch, payload: HomePayload.watch(device),
+                    stopPayload: .object([:])))
         watch = held
+        let seen = changes
         do {
             let answer = try await held.refresh()
             guard !Task.isCancelled else { return }
-            apply(answer)
+            apply(answer, askedAt: seen)
+            ready = true
             unread = false
+            failure = nil
         } catch {
             guard !Task.isCancelled, connected else { return }
             unread = true
+            failure = error
         }
+    }
+
+    /// Takes the page of an answer, unless a newer one came by itself while the answer was on its way.
+    private func apply(_ answer: JSONValue, askedAt seen: Int) {
+        if changes != seen, let state, let next = HomeState(answer), next.document.rev < state.document.rev { return }
+        apply(answer)
     }
 
     private func apply(_ json: JSONValue) {
@@ -103,6 +158,9 @@ final class HomeStore {
     /// The choice a person sent from this version of the card, in any window.
     func choice(on card: HomeCard) -> JSONValue? { choices.answer(machineID: machineID, card: card) }
 
+    /// Puts an example in the prompt box.
+    func suggest(_ question: String) { draft = HomeKept.adding(question, to: draft) }
+
     /// Takes a page over at once where this one is empty, and asks first where something would be lost.
     func requestTake(from entry: HomeDeviceEntry) async {
         guard let document else { return }
@@ -112,9 +170,10 @@ final class HomeStore {
 
     func take(_ take: HomeTake) async {
         taking = nil
+        let seen = changes
         do {
             let payload = HomePayload.take(from: take.from.id, to: device.id, baseRev: take.baseRev)
-            apply(try await client.request(.homeTake, payload: payload))
+            apply(try await client.request(.homeTake, payload: payload), askedAt: seen)
             problem = nil
         } catch {
             guard error.machineCode == .revConflict else {
@@ -143,19 +202,33 @@ final class HomeStore {
         case .deviceInUse: problem = String(localized: "\(entry.name) has Home open now.")
         case .nothingToTake: problem = String(localized: "The Home of \(entry.name) is empty.")
         case .deviceNotFound: problem = String(localized: "\(entry.name) has no Home here anymore.")
-        default: problem = error.localizedDescription
+        default: problem = Self.message(for: error)
         }
         await refresh()
     }
 
-    /// Has the machine load the chat, which it puts away once it was quiet for a while. A failure shows on the message
-    /// that needed it.
-    func wake() async {
-        guard let chat = state?.chat, let answer = try? await client.request(.homeStart, payload: .object([:])) else {
-            return
+    static func message(for error: any Error) -> String {
+        error.machineCode == .homeUnreadable
+            ? String(localized: "This machine could not read your Home.") : NewChat.message(for: error)
+    }
+
+    /// Has the machine load the chat, which it puts away once it was quiet for a while, and says which chat that is:
+    /// where its view was gone the machine makes another.
+    @discardableResult func wake() async throws -> HomeChat? {
+        guard let chat = state?.chat else { return nil }
+        let started = try await startChat()
+        if started != chat { await refresh() }
+        return started
+    }
+
+    private func startChat() async throws -> HomeChat {
+        // The machine starts it for the device it knows on this link.
+        if !ready { await refresh() }
+        guard ready else { throw failure ?? MachineClientError.disconnected }
+        guard let chat = HomeChat(try await client.request(.homeStart, payload: .object([:]))) else {
+            throw MachineClientError.invalid(String(localized: "The machine did not say where the chat is."))
         }
-        // Its view was gone, so the machine made another.
-        if let started = HomeChat(answer), started != chat { await refresh() }
+        return chat
     }
 
     /// Sends the draft as the first question, which makes the chat. Later ones go through the composer of that chat.
@@ -170,13 +243,9 @@ final class HomeStore {
         defer { asking = false }
         let chat: HomeChat
         do {
-            let answer = try await client.request(.homeStart, payload: .object([:]))
-            guard let started = HomeChat(answer) else {
-                throw MachineClientError.invalid(String(localized: "The machine did not say where the chat is."))
-            }
-            chat = started
+            chat = try await startChat()
         } catch {
-            problem = NewChat.message(for: error)
+            problem = Self.message(for: error)
             draft = message
             return
         }
@@ -225,7 +294,15 @@ final class HomeChoices {
 
     @MainActor private final class Version {
         var card: HomeCard
+        /// The press whose answer never came, and the id it went under. The same press again is a repeat to the
+        /// machine, which may have taken the first.
+        var unanswered: (press: JSONValue, id: String)?
         init(_ card: HomeCard) { self.card = card }
+
+        func requestID(for press: JSONValue) -> String {
+            if let unanswered, unanswered.press == press { return unanswered.id }
+            return UUID().uuidString.lowercased()
+        }
     }
 
     init(
@@ -235,20 +312,26 @@ final class HomeChoices {
         let version = Version(card)
         self.version = version
         model = UiBlockModel(chatID: "", itemID: card.id, block: card.block) { request, payload in
+            let press: [String: JSONValue] = [
+                "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
+                "values": payload["values"] ?? .object([:]),
+            ]
+            let id = version.requestID(for: .object(press))
             guard
                 let (type, home) = HomePayload.card(
-                    version.card, deviceID: deviceID, request: request, payload: payload)
+                    version.card, deviceID: deviceID, request: request, payload: payload, requestID: id)
             else { throw MachineClientError.invalid(request.rawValue) }
-            let response = try await client.request(type, payload: home)
-            if type == .homeChoose {
-                chosen(
-                    .object([
-                        "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
-                        "values": payload["values"] ?? .object([:]),
-                        "state": .string(response["queued"]?.boolValue == true ? "queued" : "sent"),
-                    ]))
+            guard type == .homeChoose else { return try await client.request(type, payload: home) }
+            do {
+                let response = try await client.request(type, payload: home)
+                version.unanswered = nil
+                let state = response["queued"]?.boolValue == true ? "queued" : "sent"
+                chosen(.object(press.merging(["state": .string(state)]) { _, new in new }))
+                return response
+            } catch {
+                version.unanswered = ChatModel.mayHaveArrived(error) ? (.object(press), id) : nil
+                throw error
             }
-            return response
         }
     }
 
@@ -267,6 +350,7 @@ final class HomeModel {
     /// Here and not on the page, which goes when an iPad shows something else.
     var pager = HomePager()
     private(set) var session: SharedMachineSession?
+    @ObservationIgnored private var kept: [String: HomeKept] = [:]
     @ObservationIgnored private var active = false
     @ObservationIgnored private let defaults: UserDefaults
     private static let machineKey = "ruimte.ios.home.machine"
@@ -287,7 +371,9 @@ final class HomeModel {
             machineID = id
             session = next
             store = next.map {
-                HomeStore(client: $0.rpc, machineID: $0.machine.id, device: .current(defaults: defaults))
+                HomeStore(
+                    client: $0.rpc, machineID: $0.machine.id, device: .current(defaults: defaults),
+                    kept: left(on: $0.machine.id))
             }
         }
         guard active != self.active else { return }
@@ -299,6 +385,12 @@ final class HomeModel {
             store?.stop()
             session?.release()
         }
+    }
+
+    private func left(on machineID: String) -> HomeKept {
+        let left = kept[machineID] ?? HomeKept()
+        kept[machineID] = left
+        return left
     }
 
     func pick(_ machineID: String, runtime: AppRuntime) {

@@ -18,6 +18,7 @@ struct HomeAgentColumns: View {
     let home: HomeModel
     let folds: HomeFolds
     let doors: HomeDoors
+    let openLink: (HomeLink) -> Void
     let newChat: () -> Void
     let openFolder: () -> Void
 
@@ -42,22 +43,34 @@ struct HomeAgentColumns: View {
         case .away:
             if part != .second {
                 HomeMachineAway(name: home.machineName) {
-                    if home.session?.lost == true {
-                        home.session?.tryAgain()
-                    } else {
-                        Task { await home.store?.refresh() }
-                    }
+                    home.session?.tryAgain()
                 }
             }
+        case .unread(let store): if part != .second { unread(store) }
         case .tooOld:
             if part != .second {
                 HomeNotice(
                     icon: "circle-arrow-up", title: String(localized: "\(home.machineName) needs an update"),
                     text: String(localized: "Update Ruimte there to use the rest of Home."))
             }
-        case .empty(let store): empty(store)
-        case .written(let store, let document): cards(store, document)
+        case .empty(let store): standing(store) { empty(store) }
+        case .written(let store, let document): standing(store) { cards(store, document) }
         }
+    }
+
+    /// The page as it was read last, under why it may be behind.
+    private func standing(_ store: HomeStore, @ViewBuilder page: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+            if store.unread && part != .second { unread(store) }
+            page()
+        }
+    }
+
+    private func unread(_ store: HomeStore) -> some View {
+        HomeTrouble(
+            icon: "circle-alert", text: String(localized: "This machine could not read your Home."),
+            action: String(localized: "Try again")
+        ) { Task { await store.refresh() } }
     }
 
     @ViewBuilder private func empty(_ store: HomeStore) -> some View {
@@ -97,7 +110,11 @@ struct HomeAgentColumns: View {
 
     @ViewBuilder private func heading(_ document: HomeDocument) -> some View {
         if let heading = document.heading {
-            HomeHeadingView(heading: heading, at: document.updatedAt, large: part == .both)
+            // The words of the time change as it passes.
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                HomeHeadingView(
+                    heading: heading, at: heading.at ?? document.updatedAt, now: timeline.date, large: part == .both)
+            }
         }
     }
 
@@ -107,7 +124,7 @@ struct HomeAgentColumns: View {
                 HomeCardView(
                     card: card, store: store, folds: folds, project: project(of: card),
                     session: home.session, projectID: card.projectID ?? store.state?.chat?.projectID,
-                    machineID: home.machineID, open: doors.open)
+                    open: doors.open, openLink: openLink)
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -125,6 +142,8 @@ enum HomeAgentState {
     case connecting
     case away
     case tooOld
+    /// The machine is there, but the page did not come.
+    case unread(HomeStore)
     case empty(HomeStore)
     case written(HomeStore, HomeDocument)
 
@@ -137,8 +156,10 @@ enum HomeAgentState {
             self = .tooOld
         } else if let document = store.document {
             self = document.isEmpty ? .empty(store) : .written(store, document)
+        } else if home.session?.lost == true {
+            self = .away
         } else {
-            self = home.session?.lost == true || store.unread ? .away : .connecting
+            self = store.unread ? .unread(store) : .connecting
         }
     }
 }
@@ -147,6 +168,7 @@ enum HomeAgentState {
 private struct HomeHeadingView: View {
     let heading: HomeHeading
     let at: Date?
+    let now: Date
     let large: Bool
 
     var body: some View {
@@ -165,7 +187,7 @@ private struct HomeHeadingView: View {
     }
 
     private var byline: String? {
-        let time = at.map { Format.moment($0, now: .now, padded: false) }
+        let time = at.map { Format.moment($0, now: now, padded: false) }
         let parts = [heading.from, time].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -179,17 +201,18 @@ struct HomeCardView: View {
     let project: ProjectSummary?
     let session: SharedMachineSession?
     let projectID: String?
-    let machineID: String?
     let open: (ProjectViewTarget) -> Void
-    @State private var link: UiLinkDestination?
+    let openLink: (HomeLink) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var folded: Bool { folds.holds(HomeFolds.card(card.id)) }
+    private var foldKey: String { HomeFolds.card(card.id, on: store.machineID) }
+    private var folded: Bool { folds.holds(foldKey) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { folds.toggle(HomeFolds.card(card.id)) }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { folds.toggle(foldKey) }
             } label: {
                 head
             }
@@ -206,7 +229,6 @@ struct HomeCardView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
         .accessibilityIdentifier("home.card.\(card.id)")
-        .modifier(HomeLinkSheet(link: $link, client: store.client))
     }
 
     private var head: some View {
@@ -221,10 +243,16 @@ struct HomeCardView: View {
                 if let detail = card.detail {
                     Text(verbatim: detail).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
+                if typeSize.isAccessibilitySize { aside(alignment: .leading) }
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            aside
+            // Large text needs the whole width for the title.
+            if !typeSize.isAccessibilitySize && (project != nil || card.note != nil) {
+                aside(alignment: .trailing)
+                    .frame(maxWidth: 130, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             HomeFoldMark(folded: folded).centeredOnFirstLine(of: .subheadline)
         }
         .padding(.horizontal, 14).padding(.vertical, MobileSpacing.medium)
@@ -232,8 +260,8 @@ struct HomeCardView: View {
         .contentShape(Rectangle())
     }
 
-    @ViewBuilder private var aside: some View {
-        VStack(alignment: .trailing, spacing: 2) {
+    private func aside(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
             if let project, let session {
                 HStack(spacing: 5) {
                     ProjectBadge(summary: project, session: session, size: 14, tile: false)
@@ -246,8 +274,6 @@ struct HomeCardView: View {
             }
         }
         .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
-        .frame(maxWidth: 130, alignment: .trailing)
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private struct Shown: Equatable {
@@ -258,47 +284,55 @@ struct HomeCardView: View {
     private var block: some View {
         let block = store.block(for: card)
         let shown = Shown(card: card, choice: store.choice(on: card))
-        return UiBlockView(model: block.model, localKey: "home/\(card.id)", banded: false)
+        return UiBlockView(model: block.model, localKey: "home/\(store.machineID)/\(card.id)", banded: false)
             .environment(
                 \.uiHost,
-                UiHost(projectID: projectID, connected: store.connected) { destination in
-                    guard case .node(let viewID, let nodeID) = destination else {
-                        link = destination
+                UiHost(projectID: projectID, nodesAnywhere: true, connected: store.ready) { destination in
+                    guard case .node(let projectID, let viewID, let nodeID) = destination else {
+                        openLink(HomeLink(destination: destination, client: store.client))
                         return
                     }
-                    guard let machineID, let projectID else { return }
                     open(
                         ProjectViewTarget(
-                            machineID: machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
+                            machineID: store.machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
                 }
             )
             .task(id: shown) { await block.update(card, answered: shown.choice) }
     }
 }
 
-/// A file, diff or commit a card points at, over Home.
-private struct HomeLinkSheet: ViewModifier {
-    @Binding var link: UiLinkDestination?
+/// A file, diff or commit a card points at, and the machine it is on.
+struct HomeLink {
+    let destination: UiLinkDestination
     let client: any MachineRequesting
+}
+
+/// Shows a link over Home. On the page and not on the card, which goes when the page is written anew or folds into
+/// other columns.
+struct HomeLinkSheet: ViewModifier {
+    @Binding var link: HomeLink?
 
     func body(content: Content) -> some View {
         content.mobileSheet(isPresented: $link.isPresent()) {
-            NavigationStack {
-                page.toolbar {
-                    ToolbarItem(placement: .cancellationAction) { CloseButton { link = nil } }
+            if let link {
+                NavigationStack {
+                    page(link).toolbar {
+                        ToolbarItem(placement: .cancellationAction) { CloseButton { self.link = nil } }
+                    }
                 }
             }
         }
     }
 
-    @ViewBuilder private var page: some View {
-        switch link {
+    @ViewBuilder private func page(_ link: HomeLink) -> some View {
+        let client = link.client
+        switch link.destination {
         case .file(let path, let line): FileContentPage(client: client, path: path, initialLine: line)
         case .diff(let cwd, let path, let staged, _):
             GitDiffPage(client: client, target: GitDiffTarget(cwd: cwd, path: path, staged: staged, commit: nil))
         case .commit(let cwd, let sha):
             GitDiffPage(client: client, target: GitDiffTarget(cwd: cwd, path: nil, staged: false, commit: sha))
-        case .node, nil: EmptyView()
+        case .node: EmptyView()
         }
     }
 }
@@ -404,7 +438,7 @@ private struct HomeExamples: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.vertical, MobileSpacing.medium)
             ForEach(questions, id: \.self) { question in
-                HomeChoiceButton(title: question, icon: "sparkles") { store.draft = question }
+                HomeChoiceButton(title: question, icon: "sparkles") { store.suggest(question) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)

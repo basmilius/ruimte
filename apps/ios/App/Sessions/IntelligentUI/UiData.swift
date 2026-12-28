@@ -1,6 +1,7 @@
 import Foundation
 import RuimtePulsar
 import RuimteShared
+import RuimteTransport
 
 /// Numbers as a block shows them. A tone, never the renderer, says whether a change is good.
 enum UiFormat {
@@ -600,6 +601,16 @@ struct UiLiveStatus: Equatable {
 /// Why a reading failed or a link stayed plain, in the person's language where this version knows the daemon's code,
 /// and as the daemon wrote it for any other code.
 enum UiReason {
+    /// Why a choice did not go through. Words of a machine this version has no text for stay out, since they are
+    /// written for an agent.
+    static func choice(_ error: (any Error)?) -> String {
+        if case .server(let code, _) = error as? MachineClientError {
+            if code == "stale-read" { return String(localized: "This just changed. Look at it and try again.") }
+            if let known = text(code: code, reason: nil) { return known }
+        }
+        return String(localized: "Could not send. Try again.")
+    }
+
     static func text(_ reading: JSONValue?) -> String? {
         text(code: reading?["code"]?.stringValue, reason: reading?["reason"]?.stringValue)
     }
@@ -615,6 +626,11 @@ enum UiReason {
         case "links-unsupported": String(localized: "The machine does not open links from blocks.")
         case "no-unique-match": String(localized: "The source found no single match for that name.")
         case "outside-project": String(localized: "This is outside the project the agent wrote this in.")
+        case "project-not-open": String(localized: "This project is not open on the machine.")
+        case "projects-not-reachable":
+            String(
+                localized:
+                    "Turn on \"Agents may reach all open projects\" in the settings of this machine and try again.")
         case "query-undeclared": String(localized: "This block does not read that source.")
         case "refresh-limit": String(localized: "This source reads at most once every ten seconds.")
         case "result-too-large": String(localized: "What the source returned is too large.")
@@ -623,7 +639,7 @@ enum UiReason {
         case "stale-read": String(localized: "Read the source again before you choose.")
         case "target-unavailable": String(localized: "What this points to is no longer available.")
         case "timed-out": String(localized: "The source took too long to answer.")
-        case "unreadable": String(localized: "Could not read the source.")
+        case "unreadable", "read-failed": String(localized: "Could not read the source.")
         default: reason
         }
     }

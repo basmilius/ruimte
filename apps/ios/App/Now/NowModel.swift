@@ -156,6 +156,16 @@ final class NowModel {
         return board.adding(runs)
     }
 
+    /// What the first column of Home lists.
+    func home(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> HomeBoard {
+        HomeBoard(
+            board(with: routines, failures: failures), entries: entries,
+            away: Set(feeds.filter { $0.value.session.lost }.keys), task: task(for:))
+    }
+
+    /// Whether every machine said what its agents do, without which nobody can say that nothing waits.
+    var complete: Bool { feeds.values.allSatisfy { $0.loaded && !$0.session.lost && $0.problem == nil } }
+
     /// A request answered from this device leaves its card before the machine says it settled.
     private func unanswered(_ requests: [ChatInfoRequestsItem], machineID: String) -> [NowRequest] {
         requests.compactMap(NowRequest.init).filter {
@@ -181,10 +191,8 @@ final class NowModel {
 
     var board: NowBoard { boardMemo.value }
 
-    /// What waits on a person across Now and Scheduled, which the badge on Now counts.
-    func waiting(with scheduled: ScheduledModel) -> Int {
-        board.needsYou.count + scheduled.board(now: .now).needsYou.count
-    }
+    /// How many cards wait in the first column of Home, which its badge counts.
+    func waiting(with scheduled: ScheduledModel) -> Int { home(with: scheduled.board(now: .now)).needsYou.count }
 
     /// What each open project holds and how much of it waits on a person, from the same answers Now reads.
     var activity: [UnifiedProjectRow.ID: ProjectActivity] { activityMemo.value }

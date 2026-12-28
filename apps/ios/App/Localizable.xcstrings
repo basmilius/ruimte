@@ -20749,16 +20749,6 @@
         }
       }
     },
-    "Now" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nu"
-          }
-        }
-      }
-    },
     "Off" : {
       "comment" : "An agent account that is turned off\nComputer Use is turned off\nKeep awake setting\nNotifications of a project: none",
       "localizations" : {
@@ -32189,12 +32179,83 @@
         }
       }
     },
-    "Its Home is removed too." : {
+    "This deletes its page. If you open Home there again, it starts empty." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De Home ervan verdwijnt ook."
+            "value" : "Dit verwijdert de pagina ervan. Open je Home daar opnieuw, dan begint die leeg."
+          }
+        }
+      }
+    },
+    "%@, empty" : {
+      "comment" : "%@ is a device whose Home has nothing on it",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, leeg"
+          }
+        }
+      }
+    },
+    "This just changed. Look at it and try again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is net veranderd. Bekijk het en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "This project is not open on the machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit project is niet open op de machine."
+          }
+        }
+      }
+    },
+    "Turn on \"Agents may reach all open projects\" in the settings of this machine and try again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet \"Agents mogen alle open projecten bereiken\" aan in de instellingen van deze machine en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "This machine could not read your Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze machine kon je Home niet lezen."
+          }
+        }
+      }
+    },
+    "Your Home has a new conversation. Send your message again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home heeft een nieuw gesprek. Verstuur je bericht opnieuw."
+          }
+        }
+      }
+    },
+    "Could not read the agents on %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de agents op %@ niet lezen"
           }
         }
       }
@@ -32271,10 +32332,40 @@
     },
     "Your agents, %lld need you" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Your agents, %lld needs you"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Your agents, %lld need you"
+                }
+              }
+            }
+          }
+        },
         "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je agents, %lld wachten op jou"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Je agents, %lld wacht op jou"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Je agents, %lld wachten op jou"
+                }
+              }
+            }
           }
         }
       }

@@ -106,6 +106,22 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(store.unseen.isEmpty)
     }
 
+    /// What is not among them loses its notification.
+    @MainActor func testAPushThatComesInDuringTheListsIsAmongTheUnread() async {
+        let machine = ScriptedMachine.attention(.object(["entries": .array([entry("early", issued: 150, read: 0)])]))
+        machine.hold(.chatList)
+        let store = AttentionStore(client: machine)
+        var unread: [Set<String>] = []
+        store.onUnread = { unread.append($0) }
+        let refresh = NativeTaskDrain { store.start() }
+        defer { store.stop() }
+        await machine.waitForRequest(.chatList)
+        machine.emit(.pushAttention, entry("late", issued: 200, read: 0))
+        machine.release(.chatList)
+        await refresh.finish()
+        XCTAssertEqual(unread, [["early", "late"]])
+    }
+
     @MainActor func testAChatNobodyHasOpenSaysWhatItDoesThroughChatStatus() async {
         let machine = ScriptedMachine.attention()
         let store = AttentionStore(client: machine)

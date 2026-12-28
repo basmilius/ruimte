@@ -35,6 +35,15 @@ final class PhoneRouterTests: XCTestCase {
         router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"), waits: false)
         XCTAssertEqual(router.tab, .home)
         XCTAssertEqual(router.path, [])
+        XCTAssertEqual(router.homeAsked, 1, "What waits stands in the first column, whichever one Home was left at")
+    }
+
+    @MainActor func testASecondTapPushesTheConversationOnce() {
+        let router = PhoneRouter()
+        let conversation = HomeConversation(machineID: "mac", chatID: "home-chat")
+        router.show(conversation)
+        router.show(conversation)
+        XCTAssertEqual(router.path, [.conversation(conversation)])
     }
 
     @MainActor func testEachTabKeepsItsOwnStack() {

@@ -10,12 +10,31 @@ struct HomeConversation: Hashable {
 
 struct HomeConversationPage: View {
     let runtime: AppRuntime
+    let home: HomeModel
     let conversation: HomeConversation
+    /// Whether the machine had its chance to load the chat, which it puts away once it was quiet for a while.
+    @State private var prepared = false
+
+    private var store: HomeStore? { home.machineID == conversation.machineID ? home.store : nil }
+    /// The machine makes another chat where the view of this one went.
+    private var chatID: String { store?.state?.chat?.chatID ?? conversation.chatID }
 
     var body: some View {
         if let session = runtime.session(machineID: conversation.machineID) {
             ChatScreen(
-                client: session.rpc, chatID: conversation.chatID, title: String(localized: "Home"), session: session)
+                client: session.rpc, chatID: chatID, title: String(localized: "Home"), isPrepared: prepared,
+                blocksReady: store?.ready == true, session: session
+            )
+            .id(chatID)
+            .task(id: store?.connected) {
+                if store?.connected == true {
+                    prepared = false
+                    // The page says itself why the chat does not open.
+                    _ = try? await store?.wake()
+                    guard !Task.isCancelled else { return }
+                }
+                prepared = true
+            }
         } else {
             ContentUnavailableView(String(localized: "This machine is gone"), lucideIcon: "server-off")
         }
@@ -29,19 +48,35 @@ struct HomeAnswer: Equatable {
 
     let id: String
     let text: String
+    /// The turn ended on this error instead of an answer.
+    let failed: Bool
 
     /// Nil once it is old, and for a turn that said nothing yet.
     init?(items: [ChatItem], working: Bool, now: Date) {
         for item in items.reversed() {
-            if case .user = item { return nil }
-            guard case .assistant(let answer) = item, answer.parentToolUseId.present == nil,
-                !answer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { continue }
-            guard working || now.timeIntervalSince1970 - answer.createdAt / 1000 < Self.freshSeconds else { return nil }
-            id = answer.id
-            text = answer.text
+            let said: (id: String, text: String, turnID: String?, at: Double, failed: Bool)
+            switch item {
+            case .user: return nil
+            case .assistant(let answer) where answer.parentToolUseId.present == nil:
+                said = (answer.id, answer.text, answer.turnId, answer.createdAt, false)
+            case .note(let note) where note.level == .error:
+                said = (note.id, note.text, note.turnId, note.createdAt, true)
+            default: continue
+            }
+            guard !said.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            // An answer starts long before its turn ends when the agent works on after its first words.
+            let endedAt = Self.end(of: said.turnID, in: items) ?? said.at
+            guard working || now.timeIntervalSince1970 - endedAt / 1000 < Self.freshSeconds else { return nil }
+            id = said.id
+            text = said.text
+            failed = said.failed
             return
         }
+        return nil
+    }
+
+    private static func end(of turnID: String?, in items: [ChatItem]) -> Double? {
+        for case .turn(let turn) in items.reversed() where turn.id == turnID { return turn.endedAt }
         return nil
     }
 }
@@ -58,7 +93,7 @@ struct HomePromptBox: View {
         VStack(spacing: MobileSpacing.small) {
             if let problem = home.store?.problem { problemLine(problem) }
             if let store = home.store, let session = home.session, !store.tooOld {
-                if session.lost {
+                if session.lost && !saysAway(store) {
                     HomeMachineAway(name: home.machineName) { session.tryAgain() }
                         .padding(.horizontal, 14).padding(.vertical, 2)
                         .glassEffect(.regular, in: .rect(cornerRadius: 22))
@@ -68,15 +103,22 @@ struct HomePromptBox: View {
                         chat: chat, store: store, session: session, availableHeight: availableHeight,
                         openConversation: conversation(chat)
                     ) { bar(chat: chat, model: $0) }
-                    .id(chat)
+                    // A new link brings a new session, whose chats the composer has to hold instead of the old ones.
+                    .id(HomeComposerID(session: ObjectIdentifier(session), chat: chat))
                 } else {
                     HomeFirstQuestion(store: store) { bar(chat: nil, model: nil) }
                 }
-            } else if runtime.machines.count > 1 {
+            } else if runtime.machines.count > 1 || home.store?.tooOld == true {
                 bar(chat: nil, model: nil)
                     .glassEffect(.regular, in: .rect(cornerRadius: 26))
             }
         }
+    }
+
+    /// Whether a column in view already names the machine that is away: the first always does, and the one after it
+    /// while there is no page to show.
+    private func saysAway(_ store: HomeStore) -> Bool {
+        home.pager.lit.contains(0) || (store.document == nil && home.pager.lit.contains(1))
     }
 
     private func conversation(_ chat: HomeChat) -> () -> Void {
@@ -106,6 +148,11 @@ struct HomePromptBox: View {
         .padding(.leading, 14).padding(.trailing, MobileSpacing.xSmall)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
     }
+}
+
+private struct HomeComposerID: Hashable {
+    let session: ObjectIdentifier
+    let chat: HomeChat
 }
 
 /// The row in the box: which machine this Home stands on, what else there is to do with it, and the mic.
@@ -145,7 +192,7 @@ private struct HomePromptBar: View {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await home.store?.forget(device) } }
         } message: { _ in
-            Text("Its Home is removed too.")
+            Text("This deletes its page. If you open Home there again, it starts empty.")
         }
     }
 
@@ -196,6 +243,7 @@ private struct HomePromptBar: View {
                         Button(device.name) { Task { await home.store?.requestTake(from: device) } }
                     }
                 }
+                .disabled(offline)
             }
             if !devices.isEmpty {
                 Menu(String(localized: "Remove a device")) {
@@ -203,14 +251,16 @@ private struct HomePromptBar: View {
                         Button(device.name, role: .destructive) { forgetting = device }
                     }
                 }
+                .disabled(offline)
             }
         } label: {
             icon("ellipsis")
         }
         .accessibilityLabel("Home actions")
         .accessibilityIdentifier("home.more")
-        .disabled(home.store?.connected != true)
     }
+
+    private var offline: Bool { home.store?.connected != true }
 }
 
 private struct HomeFirstQuestion<Bar: View>: View {
@@ -242,6 +292,7 @@ private struct HomeFirstQuestion<Bar: View>: View {
                     .background(ready ? MobileStyle.accent : MobileStyle.inset, in: .circle)
                 }
                 .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!ready)
                 .padding(.vertical, 6)
                 .accessibilityLabel("Send message")
@@ -268,7 +319,9 @@ private struct HomeChatComposer<Bar: View>: View {
     @State private var feed: ChatPromptFeed
     @State private var sheets = ChatComposerSheets()
     @State private var focused = false
-    @State private var dismissed: String?
+    @State private var waking = false
+    /// Why the machine did not load the chat.
+    @State private var failure: String?
 
     init(
         chat: HomeChat, store: HomeStore, session: SharedMachineSession, availableHeight: CGFloat,
@@ -295,6 +348,7 @@ private struct HomeChatComposer<Bar: View>: View {
                 ChatSecretDock(
                     store: session.proposals, chatID: model.chatID, client: model.client, connected: model.connected)
                 answer
+                trouble
                 // Before the chat is held it would call the box offline.
                 if holding && !session.lost {
                     ChatComposerAccessory(model: model, focused: $focused, availableHeight: availableHeight)
@@ -321,21 +375,42 @@ private struct HomeChatComposer<Bar: View>: View {
         )
         .onChange(of: store.draft, initial: true) { _, text in
             guard !text.isEmpty else { return }
-            model.draft = text
+            // The session may hold this chat already, and its draft is the one that shows.
+            retain()
+            model.draft = HomeKept.adding(text, to: model.draft)
             store.draft = ""
             focused = true
         }
+        .onAppear(perform: retain)
         .task(id: store.connected) { await hold() }
         .onDisappear(perform: letGo)
+    }
+
+    @ViewBuilder private var trouble: some View {
+        if store.connected, !waking, let problem = failure ?? (model.loading ? nil : model.error) {
+            HStack(spacing: MobileSpacing.small) {
+                Text(verbatim: problem).font(.footnote).foregroundStyle(MobileStyle.statusError)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Try again") {
+                    model.error = nil
+                    Task { await hold() }
+                }
+                .buttonStyle(.mobileCapsuleSmall)
+            }
+            .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 6)
+            .glassEffect(.regular, in: .rect(cornerRadius: 22))
+            .padding(.bottom, MobileSpacing.small)
+            .accessibilityIdentifier("home.trouble")
+        }
     }
 
     @ViewBuilder private var answer: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let answer = HomeAnswer(items: model.items, working: model.working, now: timeline.date)
-            if let answer, answer.id != dismissed {
+            if let answer, answer.id != store.kept.dismissed {
                 HStack(alignment: .top, spacing: 0) {
                     Button(action: openConversation) {
-                        HomeAnswerText(text: answer.text)
+                        HomeAnswerText(text: answer.text, failed: answer.failed)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 13)
                             .contentShape(Rectangle())
@@ -344,7 +419,7 @@ private struct HomeChatComposer<Bar: View>: View {
                     .accessibilityHint("Opens the whole conversation")
                     if !model.working {
                         Button {
-                            dismissed = answer.id
+                            store.kept.dismissed = answer.id
                         } label: {
                             Image(lucide: "x", size: 14)
                         }
@@ -377,25 +452,64 @@ private struct HomeChatComposer<Bar: View>: View {
             return
         }
         focused = false
-        dismissed = nil
+        store.kept.dismissed = nil
         Task {
-            // The machine may have put the quiet chat away since this box came up.
-            await store.wake()
-            await model.send(delivery)
+            var replaced = false
+            await model.send(delivery) {
+                do {
+                    // The machine may have put the quiet chat away since this box came up.
+                    let chat = try await store.wake()
+                    replaced = chat.map { $0.chatID != model.chatID } ?? false
+                } catch { throw DraftFailure(HomeStore.message(for: error)) }
+                if replaced { throw DraftFailure(Self.replacedMessage) }
+            }
+            if replaced {
+                store.problem = Self.replacedMessage
+                handOver()
+            }
         }
     }
 
-    /// Attaches only once the machine has the chat loaded. Without a link it shows the draft in the meantime.
-    private func hold() async {
-        if store.connected { await store.wake() }
-        guard !Task.isCancelled else { return }
+    private static var replacedMessage: String {
+        String(localized: "Your Home has a new conversation. Send your message again.")
+    }
+
+    /// The composer of the chat that came in the place of this one takes over the text.
+    private func handOver() {
+        store.draft = HomeKept.adding(model.draft, to: store.draft)
+        model.draft = ""
+    }
+
+    /// Takes the chat the session holds, so the draft here is the one every other screen of it has.
+    private func retain() {
         visible = true
-        if !holding {
-            holding = true
-            model = session.retainChat(model)
-        } else if model.error != nil {
-            model.attach()
+        guard !holding else { return }
+        holding = true
+        let chat = session.retainChat(model)
+        model = chat
+        chat.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
+        chat.ruimteSkills = { [weak session] in session?.skills.skills ?? [] }
+    }
+
+    /// Has the machine load the chat, then reads what it refused to say before.
+    private func hold() async {
+        retain()
+        guard store.connected else {
+            waking = false
+            return
         }
+        waking = true
+        do {
+            let chat = try await store.wake()
+            guard !Task.isCancelled else { return }
+            failure = nil
+            if let chat, chat.chatID != model.chatID, model.composition.hasContent { handOver() }
+        } catch {
+            guard !Task.isCancelled else { return }
+            failure = HomeStore.message(for: error)
+        }
+        waking = false
+        if failure == nil, !model.isAttached { model.attach() }
         feed.follow(
             feed.wanted(under: model, attention: session.attention), client: model.client, machineID: model.machineID)
     }
@@ -412,9 +526,11 @@ private struct HomeChatComposer<Bar: View>: View {
 /// The start of an answer as running text, since a few lines have no room for a table or a list.
 private struct HomeAnswerText: View {
     let text: String
+    let failed: Bool
 
     var body: some View {
-        Text(styled).font(.subheadline).foregroundStyle(MobileStyle.text).lineLimit(4)
+        Text(styled).font(.subheadline).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.text)
+            .lineLimit(4)
             .multilineTextAlignment(.leading)
     }
 

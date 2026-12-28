@@ -11,6 +11,8 @@ struct ChatContentContext {
     let cwd: String
     var workspace: MobileWorkspace? = nil
     var connected = false
+    /// Whether the blocks may ask the machine something while it is connected.
+    var blocksReady = true
     var scopeID: String? = nil
     /// What a person pointed at with `#` in the thread, oldest first.
     var referenced: [ChatThreadReference] = []
@@ -180,7 +182,8 @@ struct ChatLinkRouting: ViewModifier {
                             let place = ChatReferables.destination(id, views: workspace.storedViews)
                         else { return .discarded }
                         designChat = id == place.nodeID ? nil : id
-                        uiTarget = .node(viewID: place.viewID, nodeID: place.nodeID)
+                        uiTarget = .node(
+                            projectID: workspace.projectID, viewID: place.viewID, nodeID: place.nodeID)
                         return .handled
                     }
                     if let reference = ChatFileReference.link(url, cwd: context.cwd) {
@@ -241,7 +244,8 @@ struct ChatLinkRouting: ViewModifier {
     }
 
     private var host: UiHost {
-        var host = UiHost(projectID: context.workspace?.projectID, connected: context.connected)
+        var host = UiHost(
+            projectID: context.workspace?.projectID, connected: context.connected && context.blocksReady)
         host.readsDiffs = context.client.machineAnswers(.uiDiff)
         if context.workspace != nil {
             host.open = { destination in
@@ -270,7 +274,7 @@ struct ChatLinkRouting: ViewModifier {
             }
         case .commit(let cwd, let sha):
             GitDiffPage(client: context.client, target: GitDiffTarget(cwd: cwd, path: nil, staged: false, commit: sha))
-        case .node(let viewID, let nodeID):
+        case .node(_, let viewID, let nodeID):
             if let workspace = context.workspace,
                 let view = workspace.items.first(where: { $0.id == viewID }),
                 let item = view.id == nodeID ? view : view.nodes.first(where: { $0.id == nodeID })

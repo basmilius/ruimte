@@ -151,6 +151,12 @@ struct ProjectViewEntry: Identifiable, Hashable {
         return unseen ? .finished : nil
     }
 
+    /// The sub-agent that waits on a person while this one asks nothing itself.
+    var waitingSubagent: WaitingChild? {
+        guard status != .needsYou || asking != nil, waitingChild?.reason == .person else { return nil }
+        return waitingChild
+    }
+
     /// The chat a request on its card is answered in.
     var requestChatID: String { asking ?? target.itemID }
 

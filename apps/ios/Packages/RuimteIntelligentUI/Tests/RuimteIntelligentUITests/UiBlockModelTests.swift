@@ -7,11 +7,17 @@ import Testing
 /// Answers each `ui.query` with the next reading it was handed, the last one again once they run out.
 private actor UiQueryScript {
     private var answers: [JSONValue] = []
+    /// The readings each choice named, and all of them are refused.
+    private(set) var choices: [JSONValue?] = []
 
     func next(_ answer: JSONValue) { answers.append(answer) }
 
     func request(_ request: WireRequest, _ payload: JSONValue) async throws -> JSONValue {
-        answers.count > 1 ? answers.removeFirst() : answers.first ?? .null
+        if request == .chatUiChoice {
+            choices.append(payload["reads"])
+            throw UiInterpreterError.invalid("stale-read")
+        }
+        return answers.count > 1 ? answers.removeFirst() : answers.first ?? .null
     }
 }
 
@@ -100,6 +106,21 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
         #expect(!model.canChoose, "A read the machine never tried changes nothing")
         await model.refresh()
         #expect(model.canChoose)
+    }
+
+    @Test func aRefusedChoiceReadsAgainSoARetryNamesTheNewReading() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        await script.next(fresh(status(files: 2, rows: []), at: 2_000))
+        let model = try await model(script)
+        await model.choose(nodeID: "go")
+        #expect(model.failedChoiceID == "go")
+        #expect(model.choiceFailure != nil, "The read after it leaves the reason standing")
+        await model.choose(nodeID: "go")
+        #expect(
+            await script.choices == [
+                .object(["$status": .string("read-1000")]), .object(["$status": .string("read-2000")]),
+            ])
     }
 
     @Test func aChangedValueLightsOnceAndAnAddedRowLightsNothing() async throws {

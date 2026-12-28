@@ -630,8 +630,9 @@ final class ChatModel {
     }
 
     /// Sends the draft. While a turn runs, `delivery` says whether it joins that turn or waits for the next one; nil
-    /// follows the machine's setting.
-    func send(_ delivery: ChatDelivery? = nil) async {
+    /// follows the machine's setting. `prepare` runs once the message is taken out and before anything goes to the
+    /// machine, so its failure puts the draft back as a message that was never sent.
+    func send(_ delivery: ChatDelivery? = nil, prepare: (@MainActor () async throws -> Void)? = nil) async {
         guard canSend else { return }
         if let editing = composition.editing {
             await saveQueueEdit(editing.messageID)
@@ -644,6 +645,7 @@ final class ChatModel {
         // Taken out before the first wait, so what a person types meanwhile is a message of its own.
         let (message, uploads) = composition.takeOut()
         do {
+            do { try await prepare?() } catch { throw DraftFailure(error.localizedDescription) }
             var values = try await outgoing(message, uploads: uploads)
             values["delivery"] = .string(delivery.rawValue)
             // An interrupted or killed client cannot know whether the machine accepted this request.

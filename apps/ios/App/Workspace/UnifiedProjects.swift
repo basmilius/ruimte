@@ -5,6 +5,8 @@ import RuimteTransport
 
 extension ProjectSummary {
     var isChats: Bool { scratch == true }
+    /// When it was opened or closed last, in epoch milliseconds.
+    var lastUsedAt: Double { max(lastOpenedAt, closedAt.present ?? 0) }
 
     static func placeholder(projectID: String, name: String = "", color: String = "") -> ProjectSummary {
         ProjectSummary(
@@ -76,6 +78,8 @@ final class UnifiedProjects {
 
     var open: [UnifiedProjectRow] { ordered(projectRows.filter { !$0.recent }, by: \.lastOpenedAt) }
     var recent: [UnifiedProjectRow] { ordered(projectRows.filter(\.recent), by: { $0.closedAt.present ?? 0 }) }
+    /// The projects of every machine, open or not, the one a person was in last first.
+    var lastUsed: [UnifiedProjectRow] { ordered(projectRows, by: \.lastUsedAt) }
     /// The Chats project of every machine that has one, by machine name; it has a place of its own and never stands
     /// among the projects.
     var chats: [UnifiedProjectRow] {

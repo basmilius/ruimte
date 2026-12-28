@@ -100,6 +100,8 @@ final class PhoneRouter {
     }
     /// The node whose request a notification landed on, first and outlined in Needs you.
     var needsYouFocus: String?
+    /// Moves when a notification about a machine asked for the first column of Home.
+    private(set) var homeAsked = 0
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
     var searchQuery = ""
     /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
@@ -144,6 +146,7 @@ final class PhoneRouter {
         if notification.opensMachine {
             tab = .home
             path = []
+            homeAsked += 1
         } else {
             path = [.notification(notification)]
         }
@@ -157,6 +160,12 @@ final class PhoneRouter {
             return
         }
         path.append(.routines(filter))
+    }
+
+    /// A second tap while the page slides in would push it twice.
+    func show(_ conversation: HomeConversation) {
+        guard path.last != .conversation(conversation) else { return }
+        path.append(.conversation(conversation))
     }
 
     func showRecentProjects() {

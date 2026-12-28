@@ -33,8 +33,15 @@ final class PadRouter {
     var browsing = false
     /// Whatever opens stands on top in a window with room for one column, also when it was the page already.
     var detail = PadDetail.now {
-        didSet { column = .detail }
+        didSet {
+            column = .detail
+            conversations = []
+        }
     }
+    /// The whole conversation, pushed over Home.
+    var conversations: [HomeConversation] = []
+    /// Moves when a person asked for what waits on them, which is the first column of Home.
+    private(set) var homeAsked = 0
     /// The column on top while the window has room for one.
     var column = NavigationSplitViewColumn.detail
     /// Whether the window has room for one column only.
@@ -205,8 +212,13 @@ final class PadRouter {
             if compact { column = .detail }
             needsYou = true
         } else {
-            detail = .now
+            showWaiting()
         }
+    }
+
+    private func showWaiting() {
+        detail = .now
+        homeAsked += 1
     }
 
     /// Where a sheet of the project comes from its list of views, that list has to be on screen to put it up.
@@ -286,7 +298,7 @@ final class PadRouter {
 
     /// A notification's node opens in its project once Now says which one holds it.
     func open(_ notification: NotificationDestination) {
-        detail = notification.opensMachine ? .now : .notification(notification)
+        if notification.opensMachine { showWaiting() } else { detail = .notification(notification) }
     }
 }
 

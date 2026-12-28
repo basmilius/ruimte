@@ -72,7 +72,7 @@ struct PadHome: View {
         }
         .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
         .environment(router)
-        .modifier(HomeKeeper(runtime: runtime, home: home))
+        .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
         .environment(
             \.needsYou,
             NeedsYouPresenter(

@@ -39,6 +39,8 @@ public enum MachineErrorCode: String, Sendable {
     case deviceInUse = "device-in-use"
     /// The device a Home is taken from has an empty page.
     case nothingToTake = "nothing-to-take"
+    /// The machine can neither read what it holds of Home nor put it aside.
+    case homeUnreadable = "home-unreadable"
     case deviceCaptureUnavailable = "device-capture-unavailable"
     case platformUnavailable = "platform-unavailable"
     case gitFailed = "git-failed"

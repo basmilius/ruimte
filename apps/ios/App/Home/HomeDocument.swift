@@ -29,24 +29,38 @@ struct HomeCard: Identifiable, Equatable {
         self.revision = revision
         column = json["column"]?.stringValue == "second" ? .second : .first
         wide = json["wide"]?.boolValue == true
-        detail = json["detail"]?.stringValue
-        note = json["note"]?.stringValue
-        icon = json["icon"]?.stringValue
+        detail = json["detail"]?.words
+        note = json["note"]?.words
+        icon = json["icon"]?.words
         tone = json["tone"]?.stringValue.flatMap(UiTone.init(rawValue:)) ?? .neutral
         projectID = json["projectId"]?.stringValue
     }
+}
+
+extension JSONValue {
+    /// The text without the space around it; nil for one an agent left blank.
+    fileprivate var words: String? {
+        guard let text = stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        return text
+    }
+
+    /// Epoch milliseconds as a moment.
+    fileprivate var moment: Date? { numberValue.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
 struct HomeHeading: Equatable {
     let title: String
     let from: String?
     let routine: Bool
+    /// When it was written; nil from a machine that only says when the page changed.
+    let at: Date?
 
     init?(_ json: JSONValue?) {
-        guard let title = json?["title"]?.stringValue else { return nil }
+        guard let title = json?["title"]?.words else { return nil }
         self.title = title
-        from = json?["from"]?.stringValue
+        from = json?["from"]?.words
         routine = json?["routine"]?.boolValue == true
+        at = json?["at"]?.moment
     }
 }
 
@@ -58,7 +72,7 @@ struct HomeDocument: Equatable {
 
     init(_ json: JSONValue?) {
         rev = Int(json?["rev"]?.numberValue ?? 0)
-        updatedAt = json?["updatedAt"]?.numberValue.map { Date(timeIntervalSince1970: $0 / 1000) }
+        updatedAt = json?["updatedAt"]?.moment
         heading = HomeHeading(json?["heading"])
         cards = (json?["cards"]?.arrayValue ?? []).compactMap(HomeCard.init)
     }
@@ -87,15 +101,33 @@ struct HomeChat: Hashable {
 /// A device of the person with a page of its own on the machine.
 struct HomeDeviceEntry: Identifiable, Hashable {
     let id: String
-    let name: String
+    /// Told apart from another device with the same name, once `distinct` ran.
+    private(set) var name: String
+    /// When an agent last wrote its page.
+    let updatedAt: Date?
     /// Whether an agent wrote its page, so there is something to take over.
-    let written: Bool
+    var written: Bool { updatedAt != nil }
 
     init?(_ json: JSONValue) {
         guard let id = json["id"]?.stringValue, let name = json["name"]?.stringValue else { return nil }
         self.id = id
         self.name = name
-        written = json["updatedAt"]?.numberValue != nil
+        updatedAt = json["updatedAt"]?.moment
+    }
+
+    /// iOS calls every iPhone "iPhone", so two of them also say when their page was written.
+    static func distinct(_ devices: [HomeDeviceEntry]) -> [HomeDeviceEntry] {
+        let names = Dictionary(grouping: devices, by: \.name)
+        return devices.map { device in
+            guard names[device.name, default: []].count > 1 else { return device }
+            var told = device
+            told.name =
+                device.updatedAt.map {
+                    "\(device.name), \($0.formatted(.dateTime.day().month(.abbreviated).hour().minute()))"
+                }
+                ?? String(localized: "\(device.name), empty", comment: "%@ is a device whose Home has nothing on it")
+            return told
+        }
     }
 }
 
@@ -110,7 +142,7 @@ struct HomeState: Equatable {
         self.deviceID = deviceID
         chat = HomeChat(json["chat"])
         document = HomeDocument(json["document"])
-        devices = (json["devices"]?.arrayValue ?? []).compactMap(HomeDeviceEntry.init)
+        devices = HomeDeviceEntry.distinct((json["devices"]?.arrayValue ?? []).compactMap(HomeDeviceEntry.init))
     }
 
     var otherDevices: [HomeDeviceEntry] { devices.filter { $0.id != deviceID } }
@@ -154,9 +186,10 @@ enum HomePayload {
 
     static func forget(_ deviceID: String) -> JSONValue { .object(["deviceId": .string(deviceID)]) }
 
-    /// What a block asks its chat, asked of the card it stands on; nil for a request Home has none of.
+    /// What a block asks its chat, asked of the card it stands on; nil for a request Home has none of. `requestID`
+    /// names one press of a choice, by which the machine knows a repeat of it.
     static func card(
-        _ card: HomeCard, deviceID: String, request: WireRequest, payload: JSONValue
+        _ card: HomeCard, deviceID: String, request: WireRequest, payload: JSONValue, requestID: String? = nil
     ) -> (WireRequest, JSONValue)? {
         let routes: [WireRequest: (WireRequest, String)] = [
             .uiQuery: (.homeQuery, "query"), .uiLink: (.homeLink, "nodeId"), .chatUiChoice: (.homeChoose, "choiceId"),
@@ -167,6 +200,7 @@ enum HomePayload {
             "values": payload["values"] ?? .object([:]), key: subject,
         ]
         if type != .homeQuery { values["reads"] = payload["reads"] }
+        if type == .homeChoose { values["requestId"] = requestID.map(JSONValue.string) }
         return (type, .object(values))
     }
 }

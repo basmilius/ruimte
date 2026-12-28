@@ -20,6 +20,8 @@ struct HomeOwnColumn: View {
     let scheduled: ScheduledModel
     let folds: HomeFolds
     let doors: HomeDoors
+    /// The machine a column beside this one already calls away.
+    var calledAway: String?
     let newChat: () -> Void
     let openFolder: () -> Void
     @State private var followUp = LaunchFollowUp()
@@ -30,7 +32,7 @@ struct HomeOwnColumn: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let board = now.board(with: scheduled.board(now: timeline.date))
+            let board = now.home(with: scheduled.board(now: timeline.date))
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !now.loaded && board.isEmpty {
@@ -38,9 +40,9 @@ struct HomeOwnColumn: View {
                     } else {
                         needsYou(board.needsYou)
                         ForEach(HomeSection.allCases, id: \.self) { section in
-                            rows(section, section.entries(in: board), date: timeline.date)
+                            rows(section, board.entries(in: section), date: timeline.date)
                         }
-                        lostMachines
+                        missingMachines
                     }
                     recentProjects(date: timeline.date)
                     ways
@@ -53,11 +55,18 @@ struct HomeOwnColumn: View {
 
     // MARK: Needs you
 
-    @ViewBuilder private func needsYou(_ waiting: [ProjectViewEntry]) -> some View {
+    private func needsYou(_ waiting: [HomeWait]) -> some View {
         let ids = waiting.map(\.id)
+        // On what stands around the cards, so the stack also hears that the last one went.
+        return VStack(alignment: .leading, spacing: 0) { cards(waiting, ids: ids) }
+            .onChange(of: ids, initial: true) { _, ids in stack.settle(in: ids) }
+    }
+
+    @ViewBuilder private func cards(_ waiting: [HomeWait], ids: [String]) -> some View {
         let index = stack.index(in: ids)
         if waiting.isEmpty {
-            HomeNothingWaits()
+            // A machine that said nothing may have something waiting.
+            if now.complete { HomeNothingWaits() }
         } else {
             HStack(spacing: 0) {
                 Label(NowGroup.needsYou.title, lucideIcon: "hand", iconSize: 15)
@@ -74,10 +83,11 @@ struct HomeOwnColumn: View {
             }
             .frame(minHeight: 44)
             .padding(.leading, MobileSpacing.large).padding(.trailing, MobileSpacing.xSmall)
-            let entry = waiting[index]
+            let wait = waiting[index]
+            let entry = wait.entry
             NowCard(
-                now: now, entry: entry, highlighted: true, project: HomeEntryProject(entry.target, now: now),
-                followUp: followUp
+                now: now, entry: entry, highlighted: true, project: HomeEntryProject(wait.root.target, now: now),
+                wait: wait, followUp: followUp
             ) { open(entry) }
             .contextMenu { menu(entry) }
             .id(entry.id)
@@ -85,7 +95,6 @@ struct HomeOwnColumn: View {
             .padding(.horizontal, MobileSpacing.large - MobileSpacing.cardPadding)
             .padding(.bottom, HomeStackEdges.height(behind: waiting.count - 1) + MobileSpacing.small)
             .accessibilityIdentifier("now.\(entry.target.itemID)")
-            .onChange(of: ids, initial: true) { _, ids in stack.settle(in: ids) }
         }
     }
 
@@ -135,17 +144,15 @@ struct HomeOwnColumn: View {
 
     // A swipe on a row would take the gesture that pages between the columns, so its actions are all in here.
     @ViewBuilder private func menu(_ entry: ProjectViewEntry) -> some View {
-        if !entry.target.isLaunch { OpenInNewWindowButton(place: ScenePlace(entry.target)) }
-        NowEntryMenu(now: now, entry: entry) {
-            open(entry)
-        } openProject: {
-            doors.openProject(entry.target)
-        } markRead: {
-            canMarkRead(entry) ? { markRead(entry) } : nil
-        } mute: {
-            runtime.notifications.preferences.set(
-                .off, machineID: entry.target.machineID, projectID: entry.target.projectID)
-        }
+        // The chat of a run stands in no project a window could open.
+        if !entry.target.isLaunch && entry.run == nil { OpenInNewWindowButton(place: ScenePlace(entry.target)) }
+        NowEntryMenu(
+            now: now, entry: entry, open: { open(entry) }, openProject: { doors.openProject(entry.target) },
+            markRead: canMarkRead(entry) ? { markRead(entry) } : nil,
+            mute: {
+                runtime.notifications.preferences.set(
+                    .off, machineID: entry.target.machineID, projectID: entry.target.projectID)
+            })
     }
 
     private func canMarkRead(_ entry: ProjectViewEntry) -> Bool {
@@ -164,18 +171,32 @@ struct HomeOwnColumn: View {
 
     // MARK: Machines and projects
 
-    /// Its agents are missing above, so each machine that is away says so.
-    @ViewBuilder private var lostMachines: some View {
-        ForEach(runtime.machines.filter { runtime.session(for: $0).lost }, id: \.id) { machine in
-            HomeMachineAway(name: runtime.session(for: machine).endpoint.label ?? machine.name) {
-                Task { await now.reconnect(machine.id) }
+    /// The machines whose agents are missing above, or may have changed since they were read.
+    @ViewBuilder private var missingMachines: some View {
+        ForEach(runtime.machines.filter { $0.id != calledAway }, id: \.id) { machine in
+            let session = runtime.session(for: machine)
+            let name = session.endpoint.label ?? machine.name
+            Group {
+                if session.lost {
+                    HomeMachineAway(name: name) { Task { await now.reconnect(machine.id) } }
+                } else if now.problem(on: machine.id) != nil {
+                    HomeTrouble(
+                        icon: "circle-alert", text: String(localized: "Could not read the agents on \(name)"),
+                        action: String(localized: "Try again")
+                    ) { Task { await now.reconnect(machine.id) } }
+                }
             }
             .padding(.horizontal, MobileSpacing.large)
         }
     }
 
+    private func machineName(_ row: UnifiedProjectRow) -> String {
+        runtime.session(for: row.machine).endpoint.label ?? row.machine.name
+    }
+
     @ViewBuilder private func recentProjects(date: Date) -> some View {
-        let recent = Array((projects.open + projects.recent).filter { !$0.summary.isChats }.prefix(Self.projectLimit))
+        let recent = Array(projects.lastUsed.prefix(Self.projectLimit))
+        let several = Set(recent.map(\.id.machineID)).count > 1
         if !recent.isEmpty {
             HomeFold(
                 title: String(localized: "Recent projects"), folded: folds.holds(HomeFolds.recentProjects),
@@ -185,14 +206,17 @@ struct HomeOwnColumn: View {
                     Button {
                         openWorkspace(row.workspace(runtime))
                     } label: {
-                        HomeRow(title: row.summary.name) {
+                        HomeRow(
+                            title: row.summary.name, detail: several ? machineName(row) : nil,
+                            spoken: several ? "\(row.summary.name), \(machineName(row))" : nil
+                        ) {
                             ProjectBadge(
                                 summary: row.summary, session: runtime.session(for: row.machine),
                                 size: HomeRowMetrics.icon, tile: false)
                         } trailing: {
                             Text(
                                 verbatim: MobileTime.since(
-                                    Date(timeIntervalSince1970: row.summary.lastOpenedAt / 1000), now: date))
+                                    Date(timeIntervalSince1970: row.summary.lastUsedAt / 1000), now: date))
                         }
                     }
                     .buttonStyle(.plain)
@@ -428,11 +452,25 @@ struct HomeMachineAway: View {
     let reconnect: () -> Void
 
     var body: some View {
+        HomeTrouble(
+            icon: "wifi-off", text: String(localized: "\(name) is not reachable"),
+            action: String(localized: "Reconnect"), perform: reconnect)
+    }
+}
+
+/// Why something is missing on Home, with what a person can do about it.
+struct HomeTrouble: View {
+    let icon: String
+    let text: String
+    let action: String
+    let perform: () -> Void
+
+    var body: some View {
         HStack(spacing: MobileSpacing.small) {
-            Image(lucide: "wifi-off", size: 15).accessibilityHidden(true)
-            Text("\(name) is not reachable").lineLimit(2)
+            Image(lucide: icon, size: 15).accessibilityHidden(true)
+            Text(verbatim: text).lineLimit(2)
             Spacer(minLength: MobileSpacing.small)
-            Button("Reconnect", action: reconnect).buttonStyle(.mobileCapsuleSmall)
+            Button(action, action: perform).buttonStyle(.mobileCapsuleSmall)
         }
         .font(.footnote).foregroundStyle(MobileStyle.muted)
         .frame(minHeight: 44)

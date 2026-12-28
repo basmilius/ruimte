@@ -11,12 +11,14 @@ struct HomePage: View {
     let scheduled: ScheduledModel
     @Bindable var home: HomeModel
     let doors: HomeDoors
-    @State private var folds = HomeFolds()
+    @State private var link: HomeLink?
     @State private var newChat = false
     @State private var openingFolder = false
     @State private var bounds = CGRect.zero
     @State private var boxTop: CGFloat?
     @Environment(\.openMobileWorkspace) private var openWorkspace
+
+    private var folds: HomeFolds { .shared }
 
     /// What the columns keep free of the box, and of what stands under it.
     private var covered: CGFloat { max(0, bounds.maxY - (boxTop ?? bounds.maxY)) }
@@ -38,8 +40,9 @@ struct HomePage: View {
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .onAppear { AppUsage.screen(.screenNow) }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
-            if let cards { folds.keep(cards: cards) }
+            if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
         }
+        .modifier(HomeLinkSheet(link: $link))
         .mobileSheet(isPresented: $newChat) { NowNewChatSheet(runtime: runtime, now: now, opened: doors.open) }
         .mobileSheet(isPresented: $openingFolder) {
             OpenProjectSheet(runtime: runtime, projects: projects) { openWorkspace($0) }
@@ -66,16 +69,22 @@ struct HomePage: View {
         case .own:
             HomeOwnColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: folds, doors: doors,
-                newChat: { newChat = true }, openFolder: { openingFolder = true })
+                calledAway: calledAway, newChat: { newChat = true }, openFolder: { openingFolder = true })
         case .first: agents(.first)
         case .second: agents(.second)
         case .both: agents(.both)
         }
     }
 
+    /// The machine of this Home while the column beside the first one says it is away.
+    private var calledAway: String? {
+        guard home.pager.lit.contains(1), case .away = HomeAgentState(home) else { return nil }
+        return home.machineID
+    }
+
     private func agents(_ part: HomeAgentColumns.Part) -> some View {
         HomeAgentColumns(
-            part: part, runtime: runtime, now: now, home: home, folds: folds, doors: doors,
+            part: part, runtime: runtime, now: now, home: home, folds: folds, doors: doors, openLink: { link = $0 },
             newChat: { newChat = true }, openFolder: { openingFolder = true })
     }
 
@@ -150,24 +159,37 @@ struct HomePagerView<Column: View>: View {
         .scrollIndicators(.hidden)
         .scrollEdgeEffectHidden(true, for: .all)
         .scrollDisabled(pager.showsAll)
-        .onScrollPhaseChange { _, phase in paging = phase.isScrolling }
-        .onScrollGeometryChange(for: Int.self) { geometry in
-            let width = max(1, pager.columnWidth)
-            return Int(((geometry.contentOffset.x + geometry.contentInsets.leading) / width).rounded())
+        .onScrollPhaseChange { _, phase, context in
+            // A tapped bar scrolls by itself past columns nobody asked for.
+            paging = phase == .interacting || phase == .decelerating
+            // VoiceOver turns a page without a finger, so where the row came to rest decides.
+            if phase == .idle { turned(to: column(at: context.geometry)) }
+        }
+        .onScrollGeometryChange(for: Int.self) {
+            column(at: $0)
         } action: { _, column in
             // A new width moves the offset as well, and that is no page a person turned.
-            if paging, !pager.showsAll, column != pager.first { pager.go(to: column) }
+            if paging { turned(to: column) }
         }
         .onGeometryChange(for: CGFloat.self) {
             $0.size.width
         } action: { width in
             guard width != pager.width else { return }
             pager.resize(to: width)
-            show()
         }
+        // Once the columns have the new width, or it would scroll to where they stood before.
+        .onChange(of: pager.width) { _, _ in show() }
         .onChange(of: pager.asked) { _, _ in withAnimation(.smooth(duration: 0.35)) { show() } }
         .onAppear(perform: show)
         .sensoryFeedback(.selection, trigger: pager.leftmost)
+    }
+
+    private func column(at geometry: ScrollGeometry) -> Int {
+        Int(((geometry.contentOffset.x + geometry.contentInsets.leading) / max(1, pager.columnWidth)).rounded())
+    }
+
+    private func turned(to column: Int) {
+        if !pager.showsAll, column != pager.first { pager.go(to: column) }
     }
 
     private func show() { position.scrollTo(id: pager.slots[pager.showsAll ? 0 : pager.first], anchor: .leading) }
@@ -232,12 +254,14 @@ struct HomeToolbar: ToolbarContent {
     let waiting: Int
     /// The size the other tabs of the iPhone have for their titles.
     let large: Bool
+    /// Without a machine there are no columns to go to.
+    var bars = true
 
     var body: some ToolbarContent {
         ToolbarItem(id: "home.title", placement: .topBarLeading) { HomeTitle(large: large) }
             .sharedBackgroundVisibility(.hidden)
         // With every column in view there is none to go to.
-        if !home.pager.showsAll {
+        if bars && !home.pager.showsAll {
             ToolbarItem(id: "home.bars", placement: .topBarTrailing) { HomeBars(home: home, waiting: waiting) }
                 .sharedBackgroundVisibility(.hidden)
         }
@@ -283,12 +307,17 @@ private struct HomeTakeDialog: ViewModifier {
 struct HomeKeeper: ViewModifier {
     let runtime: AppRuntime
     let home: HomeModel
+    /// Moves when a person asked for what waits on them.
+    let asked: Int
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
         content
             .onChange(of: phase == .background) { _, _ in reconcile() }
             .onChange(of: runtime.machines.map(\.id)) { _, _ in reconcile() }
+            // A new link brings new sessions, while the machines stay the same.
+            .onChange(of: runtime.connectionRevision) { _, _ in reconcile() }
+            .onChange(of: asked) { _, _ in home.pager.ask(for: 0) }
             .onAppear(perform: reconcile)
             .onDisappear { home.stop() }
     }

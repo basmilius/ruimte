@@ -34,7 +34,7 @@ struct PhoneHome: View {
                                 guard let workspace = workspace(for: target) else { return }
                                 router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                             },
-                            openConversation: { router.path.append(.conversation($0)) }, addMachine: addMachine))
+                            openConversation: { router.show($0) }, addMachine: addMachine))
                 }
             } label: {
                 Label(String(localized: "Home"), lucideIcon: "house")
@@ -103,7 +103,7 @@ struct PhoneHome: View {
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
-        .modifier(HomeKeeper(runtime: runtime, home: home))
+        .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
@@ -154,8 +154,9 @@ struct PhoneHome: View {
     }
 
     @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
-        if tab == .home && !runtime.machines.isEmpty {
-            HomeToolbar(home: home, waiting: now.waiting(with: scheduled), large: true)
+        if tab == .home {
+            HomeToolbar(
+                home: home, waiting: now.waiting(with: scheduled), large: true, bars: !runtime.machines.isEmpty)
         }
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
@@ -202,7 +203,7 @@ struct PhoneHome: View {
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
         case .conversation(let conversation):
-            HomeConversationPage(runtime: runtime, conversation: conversation).id(conversation)
+            HomeConversationPage(runtime: runtime, home: home, conversation: conversation).id(conversation)
         }
     }
 

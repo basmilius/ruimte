@@ -43,6 +43,24 @@ import XCTest
         XCTAssertFalse(ChatComposition(machineID: "machine", chatID: "chat", root: root).hasContent)
     }
 
+    func testWhatIsTypedWhileTheSendIsPreparedStaysInTheDraft() async throws {
+        model.draft = "Show the release"
+        await model.send { [model] in model?.draft = "And then" }
+        let sent = client.requests.filter { $0.0 == .chatSend }.map { $0.1["text"] }
+        XCTAssertEqual(sent, [.string("Show the release")])
+        XCTAssertEqual(model.draft, "And then")
+    }
+
+    /// A timeout while preparing says nothing about the message, which never left.
+    func testAFailedPreparationSendsNothingAndPutsTheDraftBack() async throws {
+        model.draft = "Show the release"
+        await model.send { throw MachineClientError.timeout("home.start") }
+        XCTAssertFalse(client.requests.contains { $0.0 == .chatSend })
+        XCTAssertEqual(model.draft, "Show the release")
+        XCTAssertFalse(model.sendUncertain)
+        XCTAssertNotNil(model.sendProblem)
+    }
+
     func testASendJoinsTheTurnOnlyWhereTheProviderTakesItAndFollowsTheMachineUnlessTold() async throws {
         func delivery(steer: Bool, byDefault: Bool, asked: ChatDelivery? = nil) async throws -> JSONValue? {
             model.info = ChatWire.info(["provider": .string("claude")]).chatInfo

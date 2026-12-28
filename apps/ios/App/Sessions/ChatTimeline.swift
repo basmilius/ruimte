@@ -1400,7 +1400,8 @@ struct ChatEntryView: View {
             ChatLinkRouting(
                 context: ChatContentContext(
                     client: client, chatID: chatID, cwd: presentation.cwd, workspace: workspace,
-                    connected: presentation.connected, scopeID: uiModels?.scopeID,
+                    connected: presentation.connected, blocksReady: presentation.blocksReady,
+                    scopeID: uiModels?.scopeID,
                     referenced: presentation.referenced, output: presentation.projectOutput))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }

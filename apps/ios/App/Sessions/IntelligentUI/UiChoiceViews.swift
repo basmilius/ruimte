@@ -1,5 +1,6 @@
 import RuimtePulsar
 import RuimteShared
+import RuimteTransport
 import SwiftUI
 import UIKit
 
@@ -88,16 +89,16 @@ struct UiChoiceView: View {
                 .background(MobileStyle.panel)
             }
             if failed {
-                Text("Could not send. Try again.").font(.caption).foregroundStyle(MobileStyle.statusError)
+                Text(verbatim: UiReason.choice(model.choiceFailure)).font(.caption)
+                    .foregroundStyle(MobileStyle.statusError)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
             }
         }
         .animation(.easeOut(duration: 0.15), value: waiting)
         .sensoryFeedback(trigger: answeredID) { _, next in next == node.id ? .success : nil }
         .onChange(of: failed) { _, failed in
-            if failed {
-                AccessibilityNotification.Announcement(String(localized: "Could not send. Try again.")).post()
-            }
+            if failed { AccessibilityNotification.Announcement(UiReason.choice(model.choiceFailure)).post() }
         }
         .task(id: chosen && model.sending) {
             slow = false

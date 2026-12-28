@@ -19,6 +19,8 @@ public final class UiBlockModel {
     public private(set) var reading = false
     public private(set) var error: String?
     public private(set) var failedChoiceID: String?
+    /// Why that choice did not go through.
+    public private(set) var choiceFailure: (any Error)?
     private(set) var connected = false
     private(set) var queryInputsDirty = false
     public private(set) var resolvedLinks: [String: JSONValue] = [:]
@@ -189,8 +191,17 @@ public final class UiBlockModel {
 
     public func choose(nodeID: String) async {
         guard canChoose else { return }
+        await send(choice: nodeID)
+        guard failedChoiceID != nil else { return }
+        // The machine may have refused the readings the choice was made from, and every retry would send the same ones.
+        lastRead = nil
+        await refresh()
+    }
+
+    private func send(choice nodeID: String) async {
         sending = true
         failedChoiceID = nil
+        choiceFailure = nil
         let revision = block["revision"]
         let blockID = block["id"]
         defer { sending = false }
@@ -205,6 +216,7 @@ public final class UiBlockModel {
         } catch {
             guard revision == block["revision"], blockID == block["id"] else { return }
             failedChoiceID = nodeID
+            choiceFailure = error
             self.error = String(describing: error)
         }
     }
