@@ -17,6 +17,7 @@
         "projects": "Projects",
         "allProjects": "Show all projects",
         "fewerProjects": "Show fewer projects",
+        "connecting": "Connecting to your machines…",
         "failed": "Your agents could not be shown"
     },
     "page": {

@@ -3,11 +3,8 @@ export const SPLASH = {
     /* The light goes over the word and on past it, so the word is whole at 0.77 of this, which is when it leaves. */
     light: 1300,
     haloAppears: 340,
-    /* The earliest the word leaves the middle, from the first frame. */
+    /* The word leaves the middle, from the first frame. */
     leaves: 1000,
-    /* A start that takes this long gets a spinner under the word, from the first frame. */
-    spinner: 4000,
-    spinnerFade: 500,
 
     /* From here on after the word left. */
     flight: 600,
@@ -21,7 +18,6 @@ export const SHORTEST_SPLASH = SPLASH.leaves + SPLASH.ends;
 
 interface SplashWaitOptions {
     after(ms: number, run: () => void): void;
-    spin(): void;
     leave(): void;
 }
 
@@ -32,10 +28,10 @@ interface SplashWait {
 }
 
 /*
- * Lets the word go once the app has something to show, and never before the light went over it. Nothing else ends the
- * wait, so every way a start can end has to say so (`arrival.ts`).
+ * Lets the word go once the light went over it. A page that is not drawn by then holds it until it is, and nothing else
+ * does, so every page a window can start with has to say so (`arrival.ts`).
  */
-export function createSplashWait({ after, spin, leave }: SplashWaitOptions): SplashWait {
+export function createSplashWait({ after, leave }: SplashWaitOptions): SplashWait {
     let lit = false;
     let arrived = false;
     let left = false;
@@ -54,11 +50,6 @@ export function createSplashWait({ after, spin, leave }: SplashWaitOptions): Spl
 
                 if (arrived) {
                     go();
-                }
-            });
-            after(SPLASH.spinner - elapsed, () => {
-                if (!left) {
-                    spin();
                 }
             });
         },

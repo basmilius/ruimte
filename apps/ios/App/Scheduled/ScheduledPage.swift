@@ -18,7 +18,8 @@ struct ScheduledPage: View {
             let board = model.board(now: timeline.date)
             PageList {
                 if runtime.machines.isEmpty {
-                    NoMachinesView(description: Text("Connect a machine to see its routines."), add: addMachine)
+                    NoMachinesView(
+                        runtime: runtime, description: Text("Connect a machine to see its routines."), add: addMachine)
                 } else if board.isEmpty, !board.answered || model.connecting || model.problem != nil {
                     unanswered(board)
                 } else if board.isEmpty {

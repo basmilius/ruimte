@@ -17,6 +17,7 @@
         "projects": "Projecten",
         "allProjects": "Alle projecten tonen",
         "fewerProjects": "Minder projecten tonen",
+        "connecting": "Verbinden met je machines…",
         "failed": "Je agents konden niet worden getoond"
     },
     "page": {

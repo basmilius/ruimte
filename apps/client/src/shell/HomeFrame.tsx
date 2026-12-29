@@ -17,7 +17,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX } from '@/home/columns';
-import { HomeArrived } from '@/home/HomeArrived';
 import { HomeMachineScope } from '@/home/HomeMachineScope';
 import { HomeScreen } from '@/home/HomeScreen';
 import { useHomeOutput } from '@/home/output-panel';
@@ -168,7 +167,6 @@ export function HomeFrame() {
             <ErrorBoundary label={failed('home')}>
                 <HomeScreen count={count} ownHost={ownHost} />
                 {outputOver && <HomeOutput over room={room - sidebarWidth} />}
-                <HomeArrived />
             </ErrorBoundary>
         </Workspace>
     );

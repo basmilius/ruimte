@@ -85,7 +85,6 @@ struct AppHome: View {
             now.reconcile(runtime: runtime)
         }
         .background { NowFollower(runtime: runtime, now: now) }
-        .background { AppStartWatch(runtime: runtime, projects: projects, now: now, step: onboardingStep) }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
         .modifier(
             AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
@@ -106,6 +105,10 @@ struct AppHome: View {
         .onChange(of: runtime.account?.id) { _, _ in
             router = PhoneRouter()
             padRouter = PadRouter()
+        }
+        // The account decides which page there is, so before it is read there is none to land on.
+        .onChange(of: runtime.initialized || runtime.problem != nil, initial: true) { _, drawn in
+            if drawn { SplashScreen.shared.appArrived() }
         }
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }

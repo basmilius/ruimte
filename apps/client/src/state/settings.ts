@@ -51,7 +51,6 @@ import {
     quietClockFrom,
     quietDaysFrom
 } from '@/state/quiet-hours';
-import { SETTINGS_STORAGE_KEY } from '@/state/settings-key';
 import {
     announcementsFrom,
     customSoundPacksFrom,
@@ -63,6 +62,8 @@ import {
     type ProjectSounds
 } from '@/state/sounds';
 import { storedJson, switchesFrom } from '@/state/stored-json';
+
+export const SETTINGS_STORAGE_KEY = 'ruimte.settings';
 
 /* The editor's own defaults, written out so the settings never load the editor to know them. */
 const DEFAULT_SMART_KEYS: EditorSmartKeys = {

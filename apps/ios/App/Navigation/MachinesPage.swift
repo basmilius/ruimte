@@ -2,18 +2,33 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The page of a person without a machine yet, which offers to add one.
+/// The page of a person without a machine yet, which offers to add one. Only the address book knows there is none, so
+/// until it answered this waits, or says why it did not.
 struct NoMachinesView: View {
+    let runtime: AppRuntime
     let description: Text
     let add: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
-        } description: {
-            description
-        } actions: {
-            Button("Add machine", action: add)
+        if runtime.machinesLoaded {
+            ContentUnavailableView {
+                Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                description
+            } actions: {
+                Button("Add machine", action: add)
+            }
+        } else if let problem = runtime.problem {
+            ContentUnavailableView {
+                Label(String(localized: "Could not load your machines"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                Text(verbatim: problem)
+            } actions: {
+                Button("Try again") { Task { await runtime.refreshMachines() } }
+            }
+        } else {
+            MobileLoadingRow(String(localized: "Connecting to your machines"))
+                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
         }
     }
 }
@@ -38,6 +53,7 @@ struct MachinesPage: View {
         PageList {
             if runtime.machines.isEmpty {
                 NoMachinesView(
+                    runtime: runtime,
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
             } else {
                 PageGroup {

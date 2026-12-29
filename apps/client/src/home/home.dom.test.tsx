@@ -729,6 +729,23 @@ describe('an app that runs no machine', () => {
         expect(useUi.getState()).toMatchObject({ paletteBrowseFor: 'chat', paletteOpen: true });
     });
 
+    test('a machine on its first try reads as connecting, and as away only once that failed', async () => {
+        studio.connection = { status: 'connecting', attempts: 0, retryAt: null };
+        // An id of its own, since a machine that was met before keeps its last page.
+        addMachine(studio, 'home-first-try', 'Studio', ATLAS);
+        usePulsarAccount.setState({ status: 'signed-in' });
+        usePulsarMachines.setState({ machines: [] });
+        await open();
+        await until(() => sectionTitled('Projects')?.textContent?.includes('Atlas') === true);
+        expect(text()).toContain('Connecting to your machines');
+        expect(text()).not.toMatch(/not connected/i);
+
+        await act(async () => studio.lose());
+        await until(() => text().includes('Studio: Not connected'));
+        expect(text()).not.toContain('Connecting to your machines');
+        expect(sectionTitled('Projects')?.textContent).toContain('not connected');
+    });
+
     test('keep awake is found nowhere, and neither is the setup in the Help menu', async () => {
         await open();
 

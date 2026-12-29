@@ -75,6 +75,7 @@ function WindowContent() {
                 <ErrorBoundary label={failed('home')}>
                     <LazyBoundary fallback={BLANK}>
                         <HomeFrame />
+                        <AppArrived />
                     </LazyBoundary>
                 </ErrorBoundary>
             )}

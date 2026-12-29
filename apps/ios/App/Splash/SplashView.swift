@@ -23,9 +23,6 @@ final class SplashView: UIView {
         static let maskBefore: CGFloat = 2600
         static let maskSize = CGSize(width: 5500, height: 688)
         static let maskAbove: CGFloat = 100
-        static let spinner: CGFloat = 20
-        static let spinnerBelow: CGFloat = 36
-        static let spinnerStrength: Float = 0.55
     }
 
     private struct Paint {
@@ -50,7 +47,6 @@ final class SplashView: UIView {
     private let word = CALayer()
     private let fill = CAShapeLayer()
     private let edges = CAShapeLayer()
-    private var spinner: SpinnerBodiesView?
     private var started: ((CFTimeInterval) -> Void)?
     private var plays = false
 
@@ -58,6 +54,7 @@ final class SplashView: UIView {
     init(still: Bool) {
         self.still = still
         super.init(frame: .zero)
+        accessibilityElementsHidden = true
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -128,26 +125,6 @@ final class SplashView: UIView {
         word.position = CGPoint(
             x: bounds.midX - word.bounds.width / 2, y: bounds.midY - word.bounds.height / 2)
         halo.position = CGPoint(x: word.position.x + word.bounds.width + Drawing.haloPast, y: bounds.midY)
-        spinner?.frame = CGRect(
-            x: bounds.midX - Drawing.spinner / 2, y: word.position.y + word.bounds.height + Drawing.spinnerBelow,
-            width: Drawing.spinner, height: Drawing.spinner)
-    }
-
-    /// Says under the word that the app is still at it.
-    func spin() {
-        guard spinner == nil else { return }
-        let spinner = SpinnerBodiesView()
-        spinner.color = MobileStyle.textColor.resolvedColor(with: traitCollection)
-        spinner.still = still
-        spinner.isAccessibilityElement = true
-        spinner.accessibilityLabel = String(localized: "Loading")
-        spinner.accessibilityTraits = .image
-        self.spinner = spinner
-        addSubview(spinner)
-        place()
-        spinner.layer.add(
-            fade("opacity", from: 0, to: Drawing.spinnerStrength, in: SplashTimeline.spinnerFade), forKey: "fade")
-        UIAccessibility.post(notification: .layoutChanged, argument: spinner)
     }
 
     private func light() {
@@ -199,10 +176,6 @@ final class SplashView: UIView {
         let appears = fade("opacity", from: 1, to: 0, in: SplashTimeline.ends - SplashTimeline.appBegins)
         appears.beginTime = begin(after: SplashTimeline.appBegins)
         sky.add(appears, forKey: "leave")
-        if let shown = spinner?.layer.presentation()?.opacity {
-            // Before the app shows through, whatever the spinner had faded in to.
-            spinner?.layer.add(fade("opacity", from: shown, to: 0, in: SplashTimeline.appBegins), forKey: "fade")
-        }
         edges.superlayer?.removeFromSuperlayer()
         fill.mask = nil
         if let landing, !still {

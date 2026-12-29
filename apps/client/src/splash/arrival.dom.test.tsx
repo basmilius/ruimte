@@ -1,34 +1,22 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { Spinner } from '@adecore/ui';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import type { SwitchTarget } from '@/project/project-switch';
 import { DormantScreen, ProjectSwitchScreen } from '@/project/ProjectSwitchScreen';
 import { usePulsarAccount } from '@/pulsar/account';
 import { announceArrival, watchArrival } from '@/splash/arrival';
-import { drawSpinner } from '@/splash/spinner';
-import { usePulsarMachines } from '@/state/pulsar-machines';
-import type { AccountStatus } from '@/station';
 import { useWindow } from '@/workspace/window';
-import { mount, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
+import { mount, until, type Mounted } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace } from '../../testing/fake-workspace';
 import { machineBridge } from '../../testing/machine-bridge';
 import { emptyCanvas } from '../../testing/project-fixtures';
-import { turnOver } from '../../testing/settle';
 
 let page: Mounted;
 let shown: string[];
 
 const TARGET: SwitchTarget = { endpointId: 'studio', folder: '/Users/robin/acme', summary: null };
-
-/* Home of a client without a machine of its own, which has only the account to wait for. */
-function useAccountOnly(status: AccountStatus): void {
-    installDesktop({ machine: machineBridge('none') });
-    useWindow.getState().setBooting(false);
-    usePulsarAccount.setState({ status });
-}
 
 beforeEach(() => {
     localStorage.clear();
@@ -43,10 +31,9 @@ afterEach(async () => {
     await page.unmount();
     removeDesktop();
 
-    usePulsarAccount.setState({ status: 'loading', error: null });
-    usePulsarMachines.setState({ machines: null, error: null });
+    usePulsarAccount.setState({ status: 'loading' });
     projectSwitch.store.setState({ kind: 'idle' }, true);
-    useWindow.setState({ booting: true, bootFailure: null, dormant: null });
+    useWindow.setState({ booting: true, dormant: null });
 });
 
 describe('the app makes the splash screen go', () => {
@@ -68,63 +55,25 @@ describe('the app makes the splash screen go', () => {
         expect(shown[0]).toContain('Welcome to Ruimte');
     });
 
-    test('on Home only once it has something to show, and at once for a person who has to sign in', async () => {
-        useAccountOnly('loading');
+    test('on Home as soon as it is drawn, while the account still loads', async () => {
+        installDesktop({ machine: machineBridge('none') });
+        useWindow.getState().setBooting(false);
+        usePulsarAccount.setState({ status: 'loading' });
 
         await page.renderApp();
-        await act(turnOver);
+        await until(() => shown.length > 0);
         expect(document.querySelector('[data-splash-landing] svg')).not.toBeNull();
-        expect(shown).toEqual([]);
-
-        await act(async () => usePulsarAccount.setState({ status: 'signed-out' }));
-        await until(() => shown.length > 0);
+        expect(shown[0]).toContain('Looking up your machines');
     });
 
-    test('on Home of an account whose machines cannot be read', async () => {
-        useAccountOnly('signed-in');
-
-        await page.renderApp();
-        await act(turnOver);
-        expect(shown).toEqual([]);
-
-        await act(async () => usePulsarMachines.setState({ error: 'The address book did not answer' }));
-        await until(() => shown.length > 0);
-    });
-
-    test('on Home of a client whose address book never answers', async () => {
-        jest.useFakeTimers();
-
-        try {
-            useAccountOnly('signed-in');
-
-            await page.renderApp();
-            await untilUnderFakeClock(() => document.querySelector('[data-splash-landing] svg') !== null);
-            await act(async () => jest.advanceTimersByTime(29_000));
-            expect(shown).toEqual([]);
-
-            await act(async () => jest.advanceTimersByTime(1_000));
-            expect(shown).toHaveLength(1);
-        } finally {
-            jest.useRealTimers();
-        }
-    });
-
-    test('on Home with the project the start could not open', async () => {
-        useAccountOnly('loading');
-        useWindow.getState().setBootFailure({ endpointId: 'studio', projectId: 'acme', reason: 'The machine did not answer' });
-
-        await page.renderApp();
-        await until(() => shown.length > 0);
-    });
-
-    test('on the card of a project that waits, and of one that did not open', async () => {
-        projectSwitch.store.setState({ kind: 'connecting', target: TARGET, visible: true });
+    test('on the card of a project that waits for its machine, once that shows', async () => {
+        projectSwitch.store.setState({ kind: 'connecting', target: TARGET, visible: false });
         await page.render(<ProjectSwitchScreen />);
         expect(shown).toEqual([]);
 
-        await act(async () => projectSwitch.store.setState({ kind: 'failed', target: TARGET, step: 'opening', reason: 'The folder is gone' }));
+        await act(async () => projectSwitch.store.setState({ kind: 'connecting', target: TARGET, visible: true }));
         expect(shown).toHaveLength(1);
-        expect(shown[0]).toContain('The folder is gone');
+        expect(shown[0]).toContain('Cancel');
     });
 
     test('on a window of the last session that waits for the focus', async () => {
@@ -172,10 +121,4 @@ describe('a client that fails while it loads', () => {
         expect(shown).toEqual([]);
         picture.remove();
     });
-});
-
-test('its spinner is the one of the app', async () => {
-    await page.render(<Spinner size={20} label="Loading" />);
-
-    expect(drawSpinner(20, 'Loading').isEqualNode(page.host.querySelector('.spinner'))).toBe(true);
 });
