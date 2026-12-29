@@ -17,14 +17,14 @@ import {
     accentColor,
     accentHeaderStyle,
     accentShades,
-    boldFrameStyle,
     boldHeaderStyle,
     noteHeaderStyle,
     notePaperBorder,
     notePaperClass,
     notePaperFill
 } from '@/canvas-model/accents';
-import type { Point } from '@/canvas-model/math';
+import { boldFrameOf } from '@/canvas-model/bold-frame';
+import type { Point, Rect } from '@/canvas-model/math';
 import { useHeldWhileVisible, useRenderZoom } from '@/canvas/culling';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { useGhostLanding } from '@/canvas/ghost-landing';
@@ -86,6 +86,9 @@ const STATUS_MARK: Partial<Record<AgentStatus, { icon: LucideIcon; className: st
     error: { icon: CircleX, className: 'text-status-error' },
     exited: { icon: CirclePower, className: 'text-text-faint' }
 };
+
+/* The edge of every node but a bold one, whose frame `.node-bold` draws; a utility here would win over it. */
+const EDGE = 'rounded-xl border';
 
 /* A group is a frame under its nodes: a faint tint of its accent, never a surface of its own. It darkens
    from `hoverGroupId` and not from `:hover`, since a node in the group is its sibling in the DOM. */
@@ -296,8 +299,12 @@ export const NodeFrame = memo(function NodeFrame({ id, z, waits }: { id: string;
     );
 });
 
+function placeOf({ x, y, w, h }: Rect): CSSProperties {
+    return { left: x, top: y, width: w, height: h };
+}
+
 /* The color and the edge a node has before anything is drawn in it. A maximized one has no edge, so no bold frame either. */
-function frameLook(node: ProjectNode, maximized = false): { className: string; style: CSSProperties } {
+function frameLook(node: ProjectNode, maximized = false): { className: string; style: CSSProperties; framed?: true } {
     const accent = accentColor(node.accent);
 
     if (node.kind === 'group') {
@@ -319,7 +326,7 @@ function frameLook(node: ProjectNode, maximized = false): { className: string; s
     }
 
     if (accent && !maximized && accentStrengthOf(node) === 'bold') {
-        return { className: 'node-bold', style: boldFrameStyle(accent) };
+        return { framed: true, className: 'node-bold', style: { ...placeOf(boldFrameOf(node)), '--node-accent': accent } as CSSProperties };
     }
 
     return { className: 'border-border bg-surface shadow-node', style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
@@ -340,8 +347,8 @@ function NodeSheet({ id, z }: { id: string; z: number }) {
         <div
             data-node-id={id}
             data-surface="node"
-            className={clsx('absolute rounded-xl border', node.kind === 'group' && GROUP_FRAME, look.className)}
-            style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: z, ...look.style }}
+            className={clsx('absolute', !look.framed && EDGE, node.kind === 'group' && GROUP_FRAME, look.className)}
+            style={{ ...placeOf(node), zIndex: z, ...look.style }}
         />
     );
 }
@@ -460,7 +467,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 className={clsx(
                     // isolate: xterm's layers carry z-indexes; without a stacking context they would paint over a node added later.
                     'absolute isolate flex flex-col overflow-hidden contain-[layout_style] focus-visible:outline-none',
-                    maximized ? 'origin-top-left' : 'rounded-xl border',
+                    maximized ? 'origin-top-left' : !look.framed && EDGE,
                     isGroup && (hovered ? GROUP_FRAME_HOVER : GROUP_FRAME),
                     (selected || linkTarget) && !maximized && 'node-selected',
                     /* Never a transparent border: a surface clips to its padding box, so that would show a line of
@@ -468,10 +475,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     look.className
                 )}
                 style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.w,
-                    height: node.h,
+                    ...placeOf(node),
                     ...maximizedPlace,
                     zIndex: z,
                     ...look.style

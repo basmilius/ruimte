@@ -71,11 +71,6 @@ export function accentInk(accent: string): string {
     return luminanceOf(accent) < 0.2 ? LIGHT_INK : DARK_INK;
 }
 
-/* The color of the frame of a bold node, which `.node-bold` in `styles.css` draws. */
-export function boldFrameStyle(accent: string): CSSProperties {
-    return { '--node-accent': accent } as CSSProperties;
-}
-
 /*
  * The header of a bold node, filled with the accent. It is a small theme of its own, since whatever a feature or an
  * extension stands in it draws in the tokens: text and marks take the ink, and every ground is a step of the accent away

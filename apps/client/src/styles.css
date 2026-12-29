@@ -349,14 +349,15 @@
     }
 
     /* A node that wears its color boldly: the header (`boldHeaderStyle`) runs on as a frame of 4px around the whole node.
-       3px of it are a shadow outside the box (`BOLD_FRAME_PX`), so its content keeps every pixel and a terminal its size.
-       The color under the header lies behind the top corners of the content as well, which rounds inside the frame. */
+       The box stands 3px out on every side for it (`BOLD_FRAME_PX`), so its content keeps every pixel and a terminal its
+       size. One border and the same color under all of it: a shadow or a second layer leaves a hairline where the two
+       meet at a zoom that is no whole number. The content rounds inside the frame. */
     .node-bold {
+        border-width: 4px;
+        border-radius: 15px;
         border-color: var(--node-accent);
-        background: linear-gradient(var(--node-accent) 60px, var(--surface) 0) padding-box;
-        box-shadow:
-            0 0 0 3px var(--node-accent),
-            var(--node-shadow);
+        background: var(--node-accent) border-box;
+        box-shadow: var(--node-shadow);
     }
     .node-bold > header + * {
         border-radius: 9px 9px 0 0;
@@ -364,41 +365,36 @@
     .node-bold > [data-node-body] {
         background-color: var(--surface);
     }
+    /* Not drawn yet (`NodeSheet`), so the content under the header is painted here. */
+    .node-bold:empty {
+        background: linear-gradient(var(--node-accent) 39px, var(--surface) 0) padding-box;
+    }
     /* Room between the frame and the ring (`BOLD_RING_GAP_PX`), which are both blue on a blue node. */
-    .node-bold.node-selected,
-    .node-bold:focus-visible {
-        outline-offset: 5px;
+    .node-bold.node-selected {
+        outline-offset: 2px;
     }
-    /* Zoomed out the frame grows inward over the content, which nobody reads there, and stays 2 to 3 pixels on screen
-       (`boldFrameStep`). The rest of the color stands outside, so each width here is without those 4px. */
-    :is([data-frame-step='1'], [data-frame-step='2'], [data-frame-step='3'], [data-frame-step='4']) > .node-bold > [data-node-body]::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        z-index: 30;
-        border: 0 solid var(--node-accent);
-        pointer-events: none;
+    /* Zoomed out the frame grows inward over the edge of the content, which nobody reads there, and stays 2 to 3 pixels on
+       screen (`boldFrameStep`). The content is clipped and never resized; the color of the node lies behind it. */
+    [data-frame-step='1'] > .node-bold > [data-node-body] {
+        clip-path: inset(0 2px 2px);
     }
-    [data-frame-step='1'] > .node-bold > [data-node-body]::after {
-        border-width: 0 2px 2px;
+    [data-frame-step='2'] > .node-bold > [data-node-body] {
+        clip-path: inset(0 5px 5px);
     }
-    [data-frame-step='2'] > .node-bold > [data-node-body]::after {
-        border-width: 0 5px 5px;
+    [data-frame-step='3'] > .node-bold > [data-node-body] {
+        clip-path: inset(0 10px 10px);
     }
-    [data-frame-step='3'] > .node-bold > [data-node-body]::after {
-        border-width: 0 10px 10px;
-    }
-    [data-frame-step='4'] > .node-bold > [data-node-body]::after {
-        border-width: 0 17px 17px;
+    [data-frame-step='4'] > .node-bold > [data-node-body] {
+        clip-path: inset(0 17px 17px);
     }
     [data-frame-step='2'] > .node-bold.node-selected {
-        outline-offset: 8px;
+        outline-offset: 5px;
     }
     [data-frame-step='3'] > .node-bold.node-selected {
-        outline-offset: 11px;
+        outline-offset: 8px;
     }
     [data-frame-step='4'] > .node-bold.node-selected {
-        outline-offset: 16px;
+        outline-offset: 13px;
     }
 
     /* The wheel over a body nobody works in pans the canvas, so its scroller only moves from code
