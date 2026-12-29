@@ -306,6 +306,7 @@ function placeOf({ x, y, w, h }: Rect): CSSProperties {
 /* The color and the edge a node has before anything is drawn in it. A maximized one has no edge, so no bold frame either. */
 function frameLook(node: ProjectNode, maximized = false): { className: string; style: CSSProperties; framed?: true } {
     const accent = accentColor(node.accent);
+    const shadow = !maximized && 'shadow-node';
 
     if (node.kind === 'group') {
         return {
@@ -320,7 +321,7 @@ function frameLook(node: ProjectNode, maximized = false): { className: string; s
         const noteAccent = accentColor(paper ?? 'yellow');
 
         return {
-            className: clsx('border-border shadow-node', noteAccent ? 'bg-clip-padding' : notePaperClass(paper)),
+            className: clsx('border-border', shadow, noteAccent ? 'bg-clip-padding' : notePaperClass(paper)),
             style: noteAccent ? { borderColor: notePaperBorder(noteAccent), backgroundColor: notePaperFill(paper) } : {}
         };
     }
@@ -329,7 +330,7 @@ function frameLook(node: ProjectNode, maximized = false): { className: string; s
         return { framed: true, className: 'node-bold', style: { ...placeOf(boldFrameOf(node)), '--node-accent': accent } as CSSProperties };
     }
 
-    return { className: 'border-border bg-surface shadow-node', style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
+    return { className: clsx('border-border bg-surface', shadow), style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
 }
 
 /* Where a node goes, in its own color, until it is drawn. It carries the node's id, so a press on it selects and drags the node. */

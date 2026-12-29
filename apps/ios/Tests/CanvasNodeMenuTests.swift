@@ -128,7 +128,9 @@ import Testing
 
     @Test func aColorKeepsTheStrengthTheDesktopGaveItAndNoneTakesItOff() {
         let bold = JSONValue.object([
-            "nodes": .array([node("b", "chat").setting("accent", .string("blue")).setting("accentStrength", .string("bold"))])
+            "nodes": .array([
+                node("b", "chat").setting("accent", .string("blue")).setting("accentStrength", .string("bold"))
+            ])
         ])
         let recolored = CanvasEditing.coloring(bold, id: "b", accent: "red").list("nodes")[0]
         #expect(recolored["accent"] == .string("red"))
