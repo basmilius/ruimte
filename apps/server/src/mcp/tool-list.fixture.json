@@ -2063,7 +2063,7 @@
         },
         {
             "name": "home_layout",
-            "description": "Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one with only an id stays as it is.",
+            "description": "Sets which cards stand where on one or more devices, in order, empty until home_fill. A card left out goes; one without a title keeps what it says, and column or wide move it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2137,7 +2137,8 @@
                     }
                 },
                 "required": [
-                    "cards"
+                    "cards",
+                    "revision"
                 ]
             },
             "annotations": {

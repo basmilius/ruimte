@@ -219,9 +219,9 @@ export class Home {
     }
 
     private chatsOf(deviceId: string): string {
-        const { chat, next } = this.deps.chats.of(deviceId);
+        const { chat, next, leaving } = this.deps.chats.of(deviceId);
 
-        return `${chat?.chatId ?? ''} ${next?.chatId ?? ''}`;
+        return [chat, next, ...leaving].map((held) => held?.chatId ?? '').join(' ');
     }
 
     private card(deviceId: string, cardId: string, revision: string): HomeCard | null {

@@ -41,6 +41,8 @@ const DEVICES_INPUT = z
     .optional()
     .describe('Ids, or a kind such as desktop or iphone; default the device you were asked from');
 
+const READ_REVISION = 'home_layout needs revision, the one in front of the message you answer or that your last write printed; home_read prints it too';
+
 function homeOf(call: ToolCall): HomeAgent {
     const home = call.host.home;
 
@@ -102,14 +104,15 @@ const homeLayout = defineTool('home', {
     name: 'home_layout',
     counter: COUNTER,
     description:
-        'Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one without a title keeps what it says, and column or wide move it.',
+        'Sets which cards stand where on one or more devices, in order, empty until home_fill. A card left out goes; one without a title keeps what it says, and column or wide move it.',
     annotations: { destructive: true },
     audience: 'home',
     input: z.object({
         devices: DEVICES_INPUT,
         heading: HEADING_INPUT,
         cards: z.array(PlacedCardInput).max(HOME_MAX_CARDS),
-        revision: REVISION_INPUT
+        // Without one, a layout takes off cards another agent put there since.
+        revision: z.number({ error: READ_REVISION }).int(READ_REVISION).min(0, READ_REVISION)
     }),
     run: async ({ cards, ...input }, call) => writtenLines(await homeOf(call).layout(call.caller, { ...input, cards: cards.map(placedCard) }))
 });

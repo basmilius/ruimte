@@ -310,7 +310,7 @@ describe('a choice whose readings take a while', () => {
         const home = new Home({
             store,
             chats: {
-                of: () => ({ chat: null, next: null }),
+                of: () => ({ chat: null, next: null, leaving: [] }),
                 has: () => true,
                 prepare: async () => {
                     whileStarting(() => {
