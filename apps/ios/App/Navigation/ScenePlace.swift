@@ -12,6 +12,8 @@ struct ScenePlace: Codable, Hashable {
     var viewID: String?
     /// Whether the view stands without its project around it, as one opened from Home does.
     var alone = false
+    /// Set for a project opened from Home on an iPhone, so back goes there. A place stored before this has none.
+    var overHome: Bool?
 
     /// What a scene stores. Home is empty data, since a scene that never stored anything has none.
     static func stored(_ place: Self?) -> Data {
@@ -95,7 +97,7 @@ extension PhoneRouter {
         case .project(let navigation):
             ScenePlace(
                 machineID: navigation.workspace.session.machine.id, projectID: navigation.workspace.projectID,
-                viewID: navigation.openedViewID ?? navigation.pendingViewID)
+                viewID: navigation.openedViewID ?? navigation.pendingViewID, overHome: tab == .home ? true : nil)
         case .view(let target): ScenePlace(target)
         case .machine(let id): ScenePlace(machineID: id)
         default: nil
@@ -114,7 +116,7 @@ extension PhoneRouter {
                 ProjectViewTarget(
                     machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .home)
         } else {
-            tab = .projects
+            tab = place.overHome == true ? .home : .projects
             openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
         }
     }
