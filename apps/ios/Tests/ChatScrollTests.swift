@@ -394,6 +394,26 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertNotNil(fixture.lastRowMotion(), "An answer after it flows again")
     }
 
+    @MainActor func testAReaderStaysInPlaceWhileAnAnswerGrowsUntilTheyGoToLatest() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        list.beginUserScroll()
+        list.contentOffset.y = 300
+        list.finishUserScroll()
+        for step in 1...30 {
+            fixture.now += 1.0 / 60
+            fixture.layout.heights[11] = 100 + CGFloat(step) * 10
+            fixture.relayout()
+            XCTAssertEqual(list.contentOffset.y, 300, accuracy: 0.5, "step \(step)")
+        }
+        XCTAssertFalse(list.viewport.followsLatest)
+        list.goToLatest()
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, list.geometry.bottom, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
+
     @MainActor func testAPersonsOwnMessageStandsAtTheEndInTheFrameItAppears() async throws {
         for readsBack in [false, true] {
             let presentation = ChatPresentation()
