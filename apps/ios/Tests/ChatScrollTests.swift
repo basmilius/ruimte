@@ -304,6 +304,83 @@ final class ChatScrollTests: XCTestCase {
         fixture.relayout()
         XCTAssertEqual(list.contentOffset.y, 420, accuracy: 1)
     }
+
+    @MainActor func testAListOnScreenFlowsToItsNewEnd() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        XCTAssertEqual(list.contentOffset.y, 900)
+        fixture.layout.heights[11] = 140
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 940)
+        let motion = try XCTUnwrap(fixture.lastRowMotion())
+        XCTAssertEqual(motion.fromValue as? Double ?? 0, 40, accuracy: 0.001, "Drawn where it was")
+        XCTAssertEqual(motion.toValue as? Double, 0)
+        fixture.now += 3
+        fixture.layout.heights[11] = 180
+        fixture.relayout()
+        XCTAssertEqual(fixture.lastRowMotion()?.fromValue as? Double ?? 0, 40, accuracy: 0.2)
+    }
+
+    @MainActor func testABlockTallerThanTheRoomAboveIsNoReaderWhoScrolledBack() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[11] = 350
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 960)
+        XCTAssertEqual(fixture.list.settledOffset, 1150)
+        for _ in 0..<40 {
+            fixture.now += 0.1
+            fixture.relayout()
+        }
+        XCTAssertEqual(fixture.list.contentOffset.y, 1150, accuracy: 0.5)
+    }
+
+    @MainActor func testAFingerStopsTheListWhereItIsDrawnAndFollowingResumesFromThere() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        fixture.layout.heights[11] = 140
+        fixture.relayout()
+        fixture.now += 0.2
+        list.beginUserScroll()
+        let held = list.contentOffset.y
+        XCTAssertGreaterThan(held, 905)
+        XCTAssertLessThan(held, 935)
+        XCTAssertNil(fixture.lastRowMotion(), "No motion is left to fight the finger")
+        fixture.layout.heights[11] = 160
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, held)
+        list.finishUserScroll()
+        XCTAssertTrue(list.viewport.followsLatest)
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 960, accuracy: 0.5)
+        XCTAssertEqual(fixture.lastRowMotion()?.fromValue as? Double ?? 0, 960 - held, accuracy: 0.5)
+    }
+
+    @MainActor func testARowThatFoldsAboveTheEndMovesNothingOnScreen() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[9] = 40
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 840, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
+
+    @MainActor func testMoreThanAScreenOrWhatWasMissedIsTakenAtOnce() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[11] = 500
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 1300, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+        fixture.now += 5
+        fixture.list.jumpToEnd(for: 1)
+        fixture.layout.heights[11] = 600
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 1400, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
 }
 
 @MainActor @Observable
@@ -388,26 +465,50 @@ private final class ChatLayoutFixture: NSObject, UICollectionViewDataSource {
     var ids = (0..<12).map { "message-\($0)" }
     let layout: ChatMeasuredLayout
     let list: ChatTimelineCollection
+    var now = 0.0
+    private var window: UIWindow?
+
+    /// In a window, where the list flows, past the time its rows get to settle.
+    static func onScreen() throws -> ChatLayoutFixture {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled || UIAccessibility.isVoiceOverRunning)
+        let fixture = ChatLayoutFixture()
+        let window = UIWindow(windowScene: testScene)
+        window.addSubview(fixture.list)
+        window.isHidden = false
+        fixture.window = window
+        fixture.relayout()
+        fixture.now = 10
+        fixture.relayout()
+        fixture.now = 20
+        return fixture
+    }
+
+    func close() { window?.isHidden = true }
+
+    func lastRowMotion() -> CASpringAnimation? {
+        let row = list.cellForItem(at: IndexPath(item: ids.count - 1, section: 0))
+        return row?.layer.animation(forKey: "follow") as? CASpringAnimation
+    }
 
     override init() {
         let layout = ChatMeasuredLayout()
         self.layout = layout
         list = ChatTimelineCollection(frame: CGRect(x: 0, y: 0, width: 320, height: 300), collectionViewLayout: layout)
         super.init()
+        list.clock = { [weak self] in self?.now ?? 0 }
         list.contentInsetAdjustmentBehavior = .never
         list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "message")
         list.dataSource = self
         list.captureReadingAnchor = { [weak self] in
             guard let self else { return nil }
             let top = self.list.contentOffset.y + self.list.adjustedContentInset.top
-            for index in self.list.indexPathsForVisibleItems.sorted() {
+            let rows = self.list.indexPathsForVisibleItems.sorted().compactMap { index -> ChatReadingAnchor.Row? in
                 guard self.ids.indices.contains(index.item),
                     let attributes = self.layout.layoutAttributesForItem(at: index), attributes.frame.maxY > top
-                else { continue }
-                return ChatReadingAnchor(
-                    rows: [.init(id: self.ids[index.item], distanceFromTop: attributes.frame.minY - top)])
+                else { return nil }
+                return .init(id: self.ids[index.item], distanceFromTop: attributes.frame.minY - top)
             }
-            return nil
+            return rows.isEmpty ? nil : ChatReadingAnchor(rows: rows)
         }
         list.itemTop = { [weak self] id in
             guard let self, let index = self.ids.firstIndex(of: id) else { return nil }

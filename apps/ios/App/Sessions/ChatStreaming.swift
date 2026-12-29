@@ -1,26 +1,5 @@
 import SwiftUI
 
-enum ChatReveal {
-    static func advance(_ position: Double, target: Int, elapsed: Double, finished: Bool) -> Double {
-        let elapsed = min(0.1, max(0, elapsed))
-        let gap = max(0, Double(target) - position)
-        return min(Double(target), position + max(gap * (1 - exp(-elapsed / 0.25)), elapsed * (finished ? 120 : 40)))
-    }
-
-    static func boundaryCount(_ characters: [Character], position: Int, finished: Bool) -> Int {
-        let end = min(characters.count, max(0, position))
-        if finished && end == characters.count { return end }
-        var cut = end
-        while cut > 0 && cut < characters.count && !characters[cut].isWhitespace && !characters[cut - 1].isWhitespace {
-            cut -= 1
-        }
-        if cut == characters.count && cut > 0 && !characters[cut - 1].isWhitespace {
-            while cut > 0 && !characters[cut - 1].isWhitespace { cut -= 1 }
-        }
-        return end - cut > 32 ? end : cut
-    }
-}
-
 enum ChatStreamingMode: String, CaseIterable {
     case words, blocks, whole
     /// The desktop's words under Settings, Chats, Show replies.
@@ -33,33 +12,114 @@ enum ChatStreamingMode: String, CaseIterable {
     }
 }
 
+/// Writes out an answer at an even pace while it comes in, however unevenly the machine sends it. It runs only while
+/// something is left to write.
+@MainActor @Observable
+final class ChatPacer {
+    /// What comes in this soon after a return was missed, in seconds.
+    nonisolated static let missedWindow = 1.5
+
+    private(set) var shown: String
+    /// Whether part of what arrived is still to be written.
+    private(set) var isBehind = false
+    /// Whether the last words of `shown` were written, and not put there whole.
+    private(set) var arriving: Bool
+    /// The blocks that were there when the answer came on screen, which never fade in.
+    @ObservationIgnored private(set) lazy var firstBlocks = isFresh ? 0 : MarkdownSegments.settled(text).count
+    /// Whether the answer began on screen, so its first words are written too.
+    @ObservationIgnored let isFresh: Bool
+    @ObservationIgnored private var text: String
+    @ObservationIgnored private var live: Bool
+    @ObservationIgnored private var paused = true
+    /// Nothing was missed of an answer that began on screen, until it is paused.
+    @ObservationIgnored private var wasAway: Bool
+    @ObservationIgnored private var resumedAt = -Double.infinity
+    @ObservationIgnored private lazy var characters = Array(text)
+    @ObservationIgnored private lazy var shownCount = shown.count
+    @ObservationIgnored private lazy var reveal = ChatReveal(position: shown.count)
+
+    init(text: String, live: Bool) {
+        self.text = text
+        self.live = live
+        // An answer this short began just now. One that is reopened later stands there whole.
+        isFresh = live && text.utf8.count <= 40
+        arriving = isFresh
+        wasAway = !isFresh
+        shown = isFresh ? "" : text
+        isBehind = shown != text
+    }
+
+    func pause() {
+        paused = true
+        wasAway = true
+        showAll()
+    }
+
+    func resume(now: Double) {
+        guard paused else { return }
+        paused = false
+        if wasAway { resumedAt = now }
+    }
+
+    func receive(_ next: String, live: Bool, now: Double) {
+        let added = next.utf8.count - text.utf8.count
+        let grows = next.hasPrefix(text)
+        self.live = live
+        if next != text {
+            text = next
+            characters = Array(next)
+        }
+        // What was missed while the app or the chat was away is no writing.
+        let missed = added > 200 && now - resumedAt < Self.missedWindow
+        if paused || !grows || missed {
+            showAll()
+        } else if shownCount < characters.count {
+            isBehind = true
+        }
+    }
+
+    func write(now: Double) {
+        guard isBehind else { return }
+        reveal.advance(to: characters.count, now: now, finished: !live)
+        let next = ChatReveal.boundaryCount(characters, position: reveal.position, finished: !live)
+        if next > shownCount {
+            arriving = true
+            shown += String(characters[shownCount..<next])
+            shownCount = next
+        }
+        // The last word of a live answer may still grow, and waits for what comes after it.
+        isBehind = reveal.position < characters.count || (!live && shownCount < characters.count)
+    }
+
+    private func showAll() {
+        if shown != text {
+            arriving = false
+            shown = text
+        }
+        shownCount = characters.count
+        reveal.jump(to: shownCount)
+        isBehind = false
+    }
+}
+
 struct ChatStreamingMessage: View {
     let text: String
     let streaming: Bool
     @AppStorage(Settings.chatStreaming) private var mode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.scenePhase) private var scenePhase
-    @State private var source: String
-    @State private var characters: [Character]
-    @State private var shownCount: Int
-    @State private var live: Bool
-    @State private var shown: String
-    @State private var position: Double
+    @State private var pacer: ChatPacer
     @State private var sawWriting: Bool
-    @State private var initialBlocks: Int
 
     init(text: String, streaming: Bool) {
         self.text = text
         self.streaming = streaming
-        _source = State(initialValue: text)
-        _characters = State(initialValue: Array(text))
-        _shownCount = State(initialValue: text.count)
-        _live = State(initialValue: streaming)
+        _pacer = State(initialValue: ChatPacer(text: text, live: streaming))
         _sawWriting = State(initialValue: streaming)
-        _initialBlocks = State(initialValue: MarkdownSegments.settled(text).count)
-        _shown = State(initialValue: text)
-        _position = State(initialValue: Double(text.count))
     }
+
+    private var paces: Bool { scenePhase == .active && !reduceMotion && !voiceOver && mode == .words }
 
     var body: some View {
         Group {
@@ -74,89 +134,64 @@ struct ChatStreamingMessage: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
                         MarkdownMessage(text: chunk).modifier(
-                            ChatBlockArrival(enabled: sawWriting && index >= initialBlocks))
+                            ChatBlockArrival(enabled: sawWriting && index >= pacer.firstBlocks))
                     }
                     if streaming { ChatLiveLabel(text: String(localized: "Writing…")) }
                 }
-            } else if text.isEmpty && streaming {
+            } else if pacer.shown.isEmpty && streaming {
                 ChatLiveLabel(text: String(localized: "Writing…")).font(.body)
             } else {
-                MarkdownMessage(text: reduceMotion ? text : shown, streaming: streaming || shown != text)
+                MarkdownMessage(
+                    text: pacer.shown, streaming: streaming || pacer.isBehind, arriving: pacer.arriving,
+                    isFresh: pacer.isFresh)
             }
         }
-        .task(id: scenePhase == .active && !reduceMotion && mode == .words && (live || shown != source)) {
-            guard !reduceMotion, scenePhase == .active, mode == .words else {
-                showWhole()
-                return
-            }
-            var previous = Date.now
-            while !Task.isCancelled {
-                let now = Date.now
-                position = ChatReveal.advance(
-                    position, target: characters.count, elapsed: now.timeIntervalSince(previous), finished: !live)
-                previous = now
-                let next = ChatReveal.boundaryCount(characters, position: Int(position), finished: !live)
-                if next > shownCount {
-                    shown += String(characters[shownCount..<next])
-                    shownCount = next
-                }
-                if !live && shownCount == characters.count { return }
-                do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+        .onChange(of: paces, initial: true) { _, paces in
+            if paces { pacer.resume(now: CACurrentMediaTime()) } else { pacer.pause() }
+        }
+        .onChange(of: streaming) { _, live in
+            pacer.receive(text, live: live, now: CACurrentMediaTime())
+            if live { sawWriting = true }
+        }
+        .onChange(of: text) { _, text in pacer.receive(text, live: streaming, now: CACurrentMediaTime()) }
+        .task(id: paces && pacer.isBehind) {
+            while paces, pacer.isBehind, !Task.isCancelled {
+                pacer.write(now: CACurrentMediaTime())
+                do { try await Task.sleep(for: .seconds(ChatReveal.step)) } catch { return }
             }
         }
-        .onChange(of: streaming) { _, value in
-            live = value
-            if value { sawWriting = true }
-        }
-        .onChange(of: text) { old, new in
-            source = new
-            characters = Array(new)
-            if reduceMotion || !new.hasPrefix(old) { showWhole() }
-        }
-        .onChange(of: reduceMotion) { _, reduced in
-            if reduced { showWhole() }
-        }
-    }
-
-    private func showWhole() {
-        shown = source
-        shownCount = characters.count
-        position = Double(characters.count)
     }
 }
 
-private struct ChatWordArrival: TextAttribute {
-    let time: TimeInterval
+private struct ChatWordMark: TextAttribute {
+    let word: Int
 }
 
 private struct ChatPillMark: TextAttribute {
     let pill: ChatPill
 }
 
-/// Fades each arriving word in, and draws the ground of each pill behind its text.
-private struct ChatWordRenderer: TextRenderer {
-    var time: TimeInterval
-
+/// Draws the ground of each pill behind its text.
+private struct ChatPillRenderer: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
-            var pill: (pill: ChatPill, rect: CGRect, opacity: Double)?
+            var pill: (pill: ChatPill, rect: CGRect)?
             for run in line {
                 let mark = run[ChatPillMark.self]?.pill
                 if let current = pill, current.pill != mark {
-                    fill(current.pill, current.rect, opacity: current.opacity, in: context)
+                    fill(current.pill, current.rect, in: context)
                     pill = nil
                 }
                 if let mark {
                     let rect = run.typographicBounds.rect
-                    pill = (mark, pill?.rect.union(rect) ?? rect, min(pill?.opacity ?? 1, opacity(run)))
+                    pill = (mark, pill?.rect.union(rect) ?? rect)
                 }
             }
-            if let pill { fill(pill.pill, pill.rect, opacity: pill.opacity, in: context) }
+            if let pill { fill(pill.pill, pill.rect, in: context) }
             for run in line {
-                var context = context
-                context.opacity = opacity(run)
                 if run[ChatPillMark.self]?.pill.isReference == true {
                     // A link takes the tint whatever color it carries, so a reference draws as a mask in the text's.
+                    var context = context
                     context.clipToLayer { layer in layer.draw(run) }
                     context.fill(
                         Path(run.typographicBounds.rect.insetBy(dx: -4, dy: -4)), with: .color(MobileStyle.text))
@@ -167,15 +202,7 @@ private struct ChatWordRenderer: TextRenderer {
         }
     }
 
-    private func opacity(_ run: Text.Layout.Run) -> Double {
-        guard let arrival = run[ChatWordArrival.self] else { return 1 }
-        let progress = min(1, max(0, (time - arrival.time) / 0.3))
-        return progress * progress * (3 - 2 * progress)
-    }
-
-    private func fill(_ pill: ChatPill, _ rect: CGRect, opacity: Double, in context: GraphicsContext) {
-        var context = context
-        context.opacity = opacity
+    private func fill(_ pill: ChatPill, _ rect: CGRect, in context: GraphicsContext) {
         if pill.kind == .code {
             let shape = RoundedRectangle(cornerRadius: 4).path(in: rect.insetBy(dx: 0, dy: -1))
             context.fill(shape, with: .color(MobileStyle.inset))
@@ -191,49 +218,78 @@ private struct ChatWordRenderer: TextRenderer {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether what appears in a text now is being written, and fades in.
+    @Entry var chatArriving = false
+    /// What a text stands on, which covers a word until it fades in.
+    @Entry var chatGround = MobileStyle.surface
+}
+
+/// What a view works out on its first draw and keeps, without a second draw to store it.
+@MainActor private final class ChatKept<Value> {
+    var value: Value
+
+    init(_ value: Value) { self.value = value }
+}
+
 struct ChatFadingText: View {
     let text: AttributedString
-    let streaming: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var arrivals: [Int: TimeInterval] = [:]
-    @State private var previousCount = 0
-    @State private var fading = false
+    @Environment(\.chatArriving) private var arriving
+    @Environment(\.chatGround) private var ground
+    @State private var arrivals = ChatKept(ChatWordArrivals())
 
-    init(text: AttributedString, streaming: Bool) {
-        self.text = text
-        self.streaming = streaming
-        _previousCount = State(initialValue: Self.wordCount(text))
+    var body: some View {
+        let plain = String(text.characters)
+        arrivals.value.read(plain, arriving: arriving, now: CACurrentMediaTime())
+        let begins = arrivals.value.begins
+        return rendered(plain, begins: begins)
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                if !begins.isEmpty {
+                    GeometryReader { geometry in
+                        ChatVeil(
+                            covers: covers(begins) { layouts.map { (geometry[$0.origin], $0.layout) } }, ground: ground)
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
     }
 
-    /// The words of `text`, the last one counted while it is still being written.
-    private static func wordCount(_ text: AttributedString) -> Int {
-        text.characters.count(where: \.isWhitespace) + (text.characters.last?.isWhitespace == false ? 1 : 0)
+    @ViewBuilder private func rendered(_ plain: String, begins: [Int: Double]) -> some View {
+        let output = words(plain, from: begins.keys.min())
+        if text.runs[ChatPillAttribute.self].contains(where: { $0.0 != nil }) {
+            output.textRenderer(ChatPillRenderer())
+        } else {
+            output
+        }
     }
 
-    private var rendered: Text {
-        let fades = !arrivals.isEmpty && !reduceMotion
+    /// The text, with every word from `first` on marked by its place, so the layout says where it stands.
+    private func words(_ plain: String, from first: Int?) -> Text {
         let runs = text.runs[ChatPillAttribute.self]
-        guard fades || runs.contains(where: { $0.0 != nil }) else { return Text(text) }
+        guard first != nil || runs.contains(where: { $0.0 != nil }) else { return Text(text) }
+        let ends = first == nil ? [] : ChatWordArrivals.wordEnds(plain)
+        var word = first ?? 0
+        var wordEnd = ends.indices.contains(word) ? ends[word] : .max
+        var offset = 0
+        let settled = first.map { $0 == 0 ? 0 : ends[$0 - 1] } ?? .max
         var output = Text(verbatim: "")
-        var word = 0
         for (pill, range) in runs {
             let sigil = pill?.hasMark == true ? text.characters.index(after: range.lowerBound) : nil
-            guard fades else {
-                output = Text("\(output)\(piece(range, pill: pill, sigil: sigil, arrival: nil))")
-                continue
-            }
             var start = range.lowerBound
-            var index = start
-            while index < range.upperBound {
-                let next = text.characters.index(after: index)
-                let ends = text.characters[index].isWhitespace || next == text.endIndex
-                if ends || next == range.upperBound {
-                    output = Text("\(output)\(piece(start..<next, pill: pill, sigil: sigil, arrival: arrivals[word]))")
-                    start = next
+            let length = text.characters.distance(from: start, to: range.upperBound)
+            let runEnd = offset + length
+            while offset < runEnd {
+                // A pill is one word however many it reads as, so its ground comes in with it.
+                let marked = offset >= settled
+                let end = pill != nil ? runEnd : min(runEnd, marked ? wordEnd : settled)
+                let next = text.characters.index(start, offsetBy: end - offset)
+                output = Text("\(output)\(piece(start..<next, pill: pill, sigil: sigil, word: marked ? word : nil))")
+                start = next
+                offset = end
+                while offset >= wordEnd {
+                    word += 1
+                    wordEnd = ends.indices.contains(word) ? ends[word] : .max
                 }
-                if ends { word += 1 }
-                index = next
             }
         }
         return output
@@ -241,8 +297,7 @@ struct ChatFadingText: View {
 
     /// A part of the text, with the mark of a picked file or skill in place of its sigil.
     private func piece(
-        _ range: Range<AttributedString.Index>, pill: ChatPill?, sigil: AttributedString.Index?,
-        arrival: TimeInterval?
+        _ range: Range<AttributedString.Index>, pill: ChatPill?, sigil: AttributedString.Index?, word: Int?
     ) -> Text {
         var part: Text
         if let pill, pill.hasMark, let sigil, range.contains(sigil) {
@@ -260,55 +315,119 @@ struct ChatFadingText: View {
             part = Text(AttributedString(text[range]))
         }
         if let pill { part = part.customAttribute(ChatPillMark(pill: pill)) }
-        if let arrival { part = part.customAttribute(ChatWordArrival(time: arrival)) }
+        if let word { part = part.customAttribute(ChatWordMark(word: word)) }
         return part
     }
 
-    var body: some View {
-        let content = rendered
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !fading || reduceMotion || scenePhase != .active)) {
-            context in
-            content.textRenderer(ChatWordRenderer(time: context.date.timeIntervalSinceReferenceDate))
-        }
-        .task(id: text) {
-            let count = Self.wordCount(text)
-            if streaming && !reduceMotion {
-                let now = Date.now.timeIntervalSinceReferenceDate
-                if count < previousCount { arrivals = [:] }
-                for word in min(previousCount, count)..<count { arrivals[word] = now }
-                arrivals = arrivals.filter { now - $0.value < 0.35 }
-                fading = !arrivals.isEmpty
+    private func covers(_ begins: [Int: Double], in layouts: () -> [(CGPoint, Text.Layout)]) -> [ChatVeil.Cover] {
+        var rects: [Int: [CGRect]] = [:]
+        for (origin, layout) in layouts() {
+            for line in layout {
+                for run in line {
+                    guard let word = run[ChatWordMark.self]?.word else { continue }
+                    // The ground of a pill reaches past its letters.
+                    let reach: CGFloat = run[ChatPillMark.self] == nil ? 0 : 3
+                    rects[word, default: []].append(
+                        run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -reach, dy: -reach))
+                }
             }
-            previousCount = count
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            fading = false
-            arrivals = [:]
+        }
+        return rects.compactMap { word, rects in begins[word].map { ChatVeil.Cover(id: word, begin: $0, rects: rects) }
         }
     }
 }
 
+/// Covers what just appeared in the color it stands on and fades the covers out. Core Animation runs the fade, so it
+/// costs the main thread nothing between two texts and goes on through a busy frame.
+private struct ChatVeil: UIViewRepresentable {
+    struct Cover {
+        let id: Int
+        let begin: Double
+        let rects: [CGRect]
+    }
+
+    let covers: [Cover]
+    let ground: Color
+
+    func makeUIView(context: Context) -> ChatVeilView { ChatVeilView() }
+
+    func updateUIView(_ view: ChatVeilView, context: Context) { view.show(covers, ground: UIColor(ground)) }
+}
+
+private final class ChatVeilView: UIView {
+    private var layers: [Int: [CALayer]] = [:]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func show(_ covers: [ChatVeil.Cover], ground: UIColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let ids = Set(covers.map(\.id))
+        for (id, gone) in layers where !ids.contains(id) {
+            for layer in gone { layer.removeFromSuperlayer() }
+            layers[id] = nil
+        }
+        let color = ground.resolvedColor(with: traitCollection).cgColor
+        for cover in covers {
+            var existing = layers[cover.id] ?? []
+            while existing.count > cover.rects.count { existing.removeLast().removeFromSuperlayer() }
+            while existing.count < cover.rects.count { existing.append(add(begin: cover.begin)) }
+            for (layer, rect) in zip(existing, cover.rects) {
+                layer.frame = rect
+                layer.backgroundColor = color
+            }
+            layers[cover.id] = existing
+        }
+        CATransaction.commit()
+    }
+
+    /// Clear by itself, so an app that comes back from the background, where animations end, shows the text.
+    private func add(begin: Double) -> CALayer {
+        let cover = CALayer()
+        cover.opacity = 0
+        layer.addSublayer(cover)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = ChatWordArrivals.fade
+        fade.beginTime = layer.convertTime(begin, from: nil)
+        fade.fillMode = .backwards
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        cover.add(fade, forKey: "fade")
+        return cover
+    }
+}
+
+/// Fades a block in that appears whole while an answer is written.
 struct ChatBlockArrival: ViewModifier {
     let enabled: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var began = Date.now
-    @State private var finished = false
+    @Environment(\.chatGround) private var ground
+    /// Decided on the first draw, so a block that was there does not fade when more is written.
+    @State private var begin = ChatKept<Double?>(nil)
 
     func body(content: Content) -> some View {
-        TimelineView(
-            .animation(minimumInterval: 1.0 / 30, paused: !enabled || finished || reduceMotion || scenePhase != .active)
-        ) { context in
-            content.opacity(
-                !enabled || reduceMotion || finished ? 1 : min(1, max(0, context.date.timeIntervalSince(began) / 0.3)))
-        }
-        .task {
-            guard enabled, !reduceMotion else {
-                finished = true
-                return
+        content.overlay {
+            if let begin = started {
+                GeometryReader { geometry in
+                    // One point more, for a border on the edge.
+                    let bounds = CGRect(origin: .zero, size: geometry.size).insetBy(dx: -1, dy: -1)
+                    ChatVeil(covers: [.init(id: 0, begin: begin, rects: [bounds])], ground: ground)
+                }
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
-            began = .now
-            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
-            finished = true
         }
+    }
+
+    private var started: Double? {
+        let now = CACurrentMediaTime()
+        let decided = begin.value ?? (enabled && !reduceMotion ? now : -.infinity)
+        begin.value = decided
+        return now < decided + ChatWordArrivals.fade ? decided : nil
     }
 }

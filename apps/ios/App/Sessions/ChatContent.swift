@@ -331,7 +331,6 @@ struct ChatLinkRouting: ViewModifier {
 
 struct ChatInlineText: View {
     let text: String
-    var streaming = false
     @Environment(\.chatContent) private var context
     @Environment(\.chatMentions) private var mentions
     @Environment(\.chatSkills) private var skills
@@ -345,7 +344,7 @@ struct ChatInlineText: View {
     var body: some View {
         let parsed = MarkdownInline.parse(text, references: references)
         let hashes = context?.commits == nil ? [] : ChatCommitLinks.hashes(in: parsed)
-        ChatFadingText(text: attributed(parsed, hashes: hashes), streaming: streaming)
+        ChatFadingText(text: attributed(parsed, hashes: hashes))
             .task(
                 id: CommitQuestion(
                     hashes: hashes, connected: context?.connected == true, cwd: context?.cwd, folder: context?.folder)

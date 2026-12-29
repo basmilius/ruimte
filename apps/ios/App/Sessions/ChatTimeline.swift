@@ -170,6 +170,9 @@ final class ChatTimelineCollection: UICollectionView {
         super.init(frame: frame, collectionViewLayout: layout)
         // Streaming and disclosures resize the hosted view without reconfiguring its collection cell.
         selfSizingInvalidation = .enabledIncludingConstraints
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(returnsToForeground), name: UIApplication.willEnterForegroundNotification,
+            object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -185,6 +188,23 @@ final class ChatTimelineCollection: UICollectionView {
     private var scrollingToTarget = false
     private var measuredGeometry: ChatViewportGeometry?
     private var contentChangePending = true
+    /// How long rows that just came on screen take to measure themselves.
+    static let settling = 0.6
+    private static let followKey = "follow"
+    private var follow = ChatFollow()
+    private var followPending = false
+    /// Where the rows on screen started when the list last followed its end; nil while something else moves it.
+    private var followedTops: [String: CGFloat]?
+    /// Until then the end is taken at once: rows that just came on screen still measure themselves, and what was missed
+    /// in the background is there already.
+    private var jumpsUntil = 0.0
+    /// Replaced by a test, which has no frames of its own.
+    var clock: () -> Double = CACurrentMediaTime
+
+    /// The offset the list is at or, while it follows its end, on its way to.
+    var settledOffset: CGFloat {
+        viewport.followsLatest && followedTops != nil ? geometry.bottom : contentOffset.y
+    }
 
     var geometry: ChatViewportGeometry {
         ChatViewportGeometry(
@@ -203,6 +223,7 @@ final class ChatTimelineCollection: UICollectionView {
         scrollingToTarget = false
         viewport.beginInteraction()
         readingAnchor = nil
+        stopFollowing()
     }
 
     /// `staying` leaves the reader there while more comes in below, also where the end is in view.
@@ -237,6 +258,7 @@ final class ChatTimelineCollection: UICollectionView {
 
     private func cancelProgrammaticScroll() {
         scrollingToTarget = false
+        stopFollowing()
         stopScrollingAndZooming()
     }
 
@@ -322,6 +344,102 @@ final class ChatTimelineCollection: UICollectionView {
         return CGPoint(x: proposed.x, y: geometry.clamped(offset))
     }
 
+    /// The rows may have been measured anew since the offset was last set. They stay where they are on screen, and from
+    /// there the list goes to its end on the curve the words are written on.
+    private func followEnd(moved: Bool) {
+        let end = geometry.bottom
+        let now = clock()
+        var shift: CGFloat? = 0
+        if let tops = followedTops {
+            // The row that moved up the most holds its place: under one that grows the list has yet to go on, under one
+            // that folds away it is at its end already.
+            if moved { shift = tops.compactMap { id, top in itemTop?(id).map { $0 - top } }.min() }
+        } else {
+            follow.rest(at: contentOffset.y)
+            followedTops = [:]
+        }
+        if let shift, abs(end - follow.shown(at: now) - shift) <= bounds.height, now >= jumpsUntil, easesFollowing {
+            let before = follow.position + shift
+            let wait = follow.go(to: end, shift: shift, lead: max(60, adjustedContentInset.top), now: now)
+            if let wait { goOn(after: wait) }
+            place(follow.position)
+            if follow.position != before { visibleCells.forEach(drawBehind) }
+        } else {
+            if now >= jumpsUntil { jumpsUntil = now + Self.settling }
+            follow.rest(at: end)
+            place(end)
+            visibleCells.forEach(drawBehind)
+        }
+        let inset = contentOffset.y + adjustedContentInset.top
+        followedTops = Dictionary(
+            captureReadingAnchor?()?.rows.map { ($0.id, $0.distanceFromTop + inset) } ?? [],
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Text that moves while VoiceOver reads it would move under its cursor.
+    private var easesFollowing: Bool {
+        window != nil && !UIAccessibility.isReduceMotionEnabled && !UIAccessibility.isVoiceOverRunning
+    }
+
+    private func place(_ offset: CGFloat) {
+        guard abs(contentOffset.y - offset) >= 0.1 else { return }
+        adjustingOffset = true
+        UIView.performWithoutAnimation { contentOffset = CGPoint(x: contentOffset.x, y: offset) }
+        adjustingOffset = false
+    }
+
+    private func goOn(after wait: Double) {
+        guard !followPending else { return }
+        followPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            self?.followPending = false
+            self?.setNeedsLayout()
+        }
+    }
+
+    /// Draws a row as far behind its place as the list is ahead, and has Core Animation close that. An offset set on
+    /// every frame would have SwiftUI go through every row on screen each time.
+    func drawBehind(_ cell: UICollectionViewCell) {
+        let now = clock()
+        let lag = followedTops == nil ? ChatSpring(position: 0) : follow.lag(at: now)
+        guard abs(lag.position) >= 0.1 else { return cell.layer.removeAnimation(forKey: Self.followKey) }
+        let motion = CASpringAnimation(keyPath: "position.y")
+        motion.isAdditive = true
+        motion.fromValue = -lag.position
+        motion.toValue = 0
+        motion.mass = 1
+        motion.stiffness = ChatSpring.pace * ChatSpring.pace
+        motion.damping = 2 * ChatSpring.pace
+        motion.initialVelocity = -lag.velocity / lag.position
+        motion.duration = motion.settlingDuration
+        motion.beginTime = cell.layer.convertTime(now, from: nil)
+        motion.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        cell.layer.add(motion, forKey: Self.followKey)
+    }
+
+    /// Stops where the rows are drawn now, so whatever moves the list next starts from what a person sees.
+    func stopFollowing() {
+        guard followedTops != nil else { return }
+        place(follow.shown(at: clock()))
+        followedTops = nil
+        visibleCells.forEach(drawBehind)
+    }
+
+    /// A touch lands on what is drawn, which is not where the list has its rows while they move.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let lag = followedTops == nil ? 0 : follow.lag(at: clock()).position
+        return super.hitTest(CGPoint(x: point.x, y: point.y + lag), with: event)
+    }
+
+    func jumpToEnd(for seconds: Double) { jumpsUntil = clock() + seconds }
+
+    @objc private func returnsToForeground() { jumpToEnd(for: ChatPacer.missedWindow) }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopFollowing() } else { jumpToEnd(for: Self.settling) }
+    }
+
     override func layoutSubviews() {
         let resizingViewport =
             measuredGeometry.map {
@@ -344,11 +462,14 @@ final class ChatTimelineCollection: UICollectionView {
         }
         let currentGeometry = geometry
         // Following holds on every idle pass, so a native offset change while typing returns to the latest message.
-        let needsRestoration = viewport.followsLatest || contentChangePending || measuredGeometry != currentGeometry
+        let moved = contentChangePending || measuredGeometry != currentGeometry
+        let needsRestoration = viewport.followsLatest || moved
         measuredGeometry = currentGeometry
         contentChangePending = false
         if revealExpansion() { return }
         guard needsRestoration else { return }
+        if viewport.followsLatest && !animatesViewport { return followEnd(moved: moved) }
+        stopFollowing()
         let anchorOffset = itemTop.flatMap { readingAnchor?.offset(inset: adjustedContentInset.top, itemTop: $0) }
         if let offset = viewport.offset(geometry: geometry, readingAnchor: anchorOffset),
             abs(contentOffset.y - offset) >= 1
@@ -459,6 +580,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         tap.cancelsTouchesInView = false
         tap.delegate = self
         collection.addGestureRecognizer(tap)
+        let touch = UILongPressGestureRecognizer(target: self, action: #selector(holdTimeline))
+        touch.minimumPressDuration = 0
+        touch.cancelsTouchesInView = false
+        touch.delaysTouchesEnded = false
+        touch.delegate = self
+        collection.addGestureRecognizer(touch)
         collection.captureReadingAnchor = { [weak self] in self?.visibleAnchor() }
         collection.itemFrame = { [weak self] id in
             guard let self, let index = self.source.indexPath(for: id) else { return nil }
@@ -527,6 +654,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     func bind(_ presentation: ChatPresentation) {
         guard self.presentation !== presentation else { return }
         self.presentation = presentation
+        collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
         requestedItem = nil
         lastRevision = -1
@@ -886,7 +1014,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     private func reportViewportPosition() {
         askForEarlierNearTop()
-        let back = collection.geometry.readsBack(collection.contentOffset.y, before: readsBack)
+        let back = collection.geometry.readsBack(collection.settledOffset, before: readsBack)
         if back != readsBack {
             readsBack = back
             DispatchQueue.main.async { [weak self] in
@@ -894,12 +1022,21 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                 self.onReadsBackChanged(self.readsBack)
             }
         }
-        let below = !collection.geometry.isNearBottom(collection.contentOffset.y)
+        let below = !collection.geometry.isNearBottom(collection.settledOffset)
         guard below != messagesBelow else { return }
         messagesBelow = below
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.onMessagesBelowChanged(self.messagesBelow)
+        }
+    }
+
+    /// A finger on the list stops it at once, and following goes on when it leaves without a scroll.
+    @objc private func holdTimeline(_ touch: UILongPressGestureRecognizer) {
+        switch touch.state {
+        case .began: collection.stopFollowing()
+        case .ended, .cancelled, .failed: collection.setNeedsLayout()
+        default: break
         }
     }
 
@@ -989,6 +1126,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         guard !visible.rows.isEmpty else { return nil }
         return ChatReadingAnchor(
             rows: visible.rows.map { ChatReadingAnchor.Row(id: $0.id, distanceFromTop: $0.frame.minY - visible.top) })
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        collection.drawBehind(cell)
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
