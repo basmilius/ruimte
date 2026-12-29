@@ -1,0 +1,64 @@
+/* The moments of the splash screen, in milliseconds. `apps/ios/App/Splash/SplashTimeline.swift` holds the same ones for the iPhone. */
+export const SPLASH = {
+    /* The light goes over the word. */
+    light: 1350,
+    haloAppears: 350,
+    /* The earliest the word leaves the middle, from the first frame. */
+    leaves: 1420,
+    /* The latest, so a start that fails or a machine that is silent never stays behind it. */
+    patience: 5000,
+
+    /* From here on after the word left. */
+    flight: 600,
+    appBegins: 200,
+    haloFades: 500,
+    haloFade: 450,
+    ends: 700
+} as const;
+
+export const SHORTEST_SPLASH = SPLASH.leaves + SPLASH.ends;
+
+interface SplashWaitOptions {
+    after(ms: number, run: () => void): void;
+    leave(): void;
+}
+
+interface SplashWait {
+    /* `elapsed` is how long the animation ran before the page heard that it started. */
+    begin(elapsed: number): void;
+    appArrived(): void;
+}
+
+/* Lets the word go once the app is there, never before the light went over it and never later than `patience`. */
+export function createSplashWait({ after, leave }: SplashWaitOptions): SplashWait {
+    let lit = false;
+    let arrived = false;
+    let left = false;
+
+    const go = (): void => {
+        if (!left) {
+            left = true;
+            leave();
+        }
+    };
+
+    return {
+        begin(elapsed) {
+            after(SPLASH.leaves - elapsed, () => {
+                lit = true;
+
+                if (arrived) {
+                    go();
+                }
+            });
+            after(SPLASH.patience - elapsed, go);
+        },
+        appArrived() {
+            arrived = true;
+
+            if (lit) {
+                go();
+            }
+        }
+    };
+}
