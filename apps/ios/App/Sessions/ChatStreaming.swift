@@ -12,6 +12,54 @@ enum ChatStreamingMode: String, CaseIterable {
     }
 }
 
+extension View {
+    /// `task(id:)` that never misses the last value. SwiftUI leaves out a third change of an `id` within one frame and
+    /// does not make up for it, so what streams in during a long frame would keep the state of a value before the last.
+    func task<Value: Equatable>(latest value: Value, _ work: @escaping @MainActor () async -> Void) -> some View {
+        modifier(ChatLatestTask(value: value, work: work))
+    }
+}
+
+private struct ChatLatestTask<Value: Equatable>: ViewModifier {
+    let value: Value
+    let work: @MainActor () async -> Void
+    @State private var runner = ChatLatestRunner<Value>()
+
+    func body(content: Content) -> some View {
+        runner.read(value, work)
+        return content.onAppear { runner.appear() }.onDisappear { runner.disappear() }
+    }
+}
+
+@MainActor private final class ChatLatestRunner<Value: Equatable> {
+    private var value: Value?
+    private var work: @MainActor () async -> Void = {}
+    private var task: Task<Void, Never>?
+    private var isShown = false
+
+    func read(_ next: Value, _ work: @escaping @MainActor () async -> Void) {
+        self.work = work
+        guard next != value else { return }
+        value = next
+        if isShown { start() }
+    }
+
+    func appear() {
+        isShown = true
+        start()
+    }
+
+    func disappear() {
+        isShown = false
+        task?.cancel()
+    }
+
+    private func start() {
+        task?.cancel()
+        task = Task { [work] in await work() }
+    }
+}
+
 /// Writes out an answer at an even pace while it comes in, however unevenly the machine sends it. The record of the
 /// answer keeps it, so a row that is built again does not write again.
 @MainActor @Observable
@@ -39,6 +87,8 @@ final class ChatPacer {
     @ObservationIgnored private lazy var characters = Array(text)
     @ObservationIgnored private lazy var shownCount = shown.count
     @ObservationIgnored private lazy var reveal = ChatReveal(position: shown.count)
+    /// Runs as long as there is something to write. The pacer has it itself, so no view has to notice that text came in.
+    @ObservationIgnored private var writer: Task<Void, Never>?
 
     /// `began` for an answer that came in just now, which is written from its first word. Any other stands there whole.
     init(text: String, live: Bool, began: Double? = nil) {
@@ -50,6 +100,7 @@ final class ChatPacer {
         wasAway = began == nil
         shown = began == nil ? text : ""
         isBehind = began != nil && !text.isEmpty
+        keepWriting()
     }
 
     func pause() {
@@ -62,23 +113,25 @@ final class ChatPacer {
 
     /// Its row left the screen, and has nothing to write of what is here once it is back.
     func leave() {
+        leaveWhole()
+        isAway = true
+    }
+
+    private func leaveWhole() {
         pause()
         isFresh = false
-        isAway = true
     }
 
     func enter() { if isAway { isAway = false } }
 
     func resume(now: Double) {
         guard paused else { return }
-        if let began, now - began > Self.missedWindow {
-            pause()
-            isFresh = false
-        }
+        if let began, now - began > Self.missedWindow { leaveWhole() }
         began = nil
         paused = false
         if wasAway { resumedAt = now }
         write(now: now)
+        keepWriting()
     }
 
     /// `missed` for what a reattach brings. `isCut` for an answer with blocks, whose source leaves the text once the
@@ -105,10 +158,27 @@ final class ChatPacer {
             reveal.move(to: shownCount)
         }
         isBehind = shownCount < characters.count
+        keepWriting()
+    }
+
+    private func keepWriting() {
+        guard writer == nil, isBehind else { return }
+        writer = Task { [weak self] in
+            while let self, isBehind {
+                write(now: CACurrentMediaTime())
+                try? await Task.sleep(for: .seconds(ChatReveal.step))
+            }
+            self?.writer = nil
+        }
     }
 
     func write(now: Double) {
-        guard isBehind, !paused else { return }
+        guard isBehind else { return }
+        if paused {
+            // No row came for it in time.
+            if let began, now - began > Self.missedWindow { leaveWhole() }
+            return
+        }
         reveal.advance(to: characters.count, now: now, finished: !live)
         let next = ChatReveal.boundaryCount(characters, position: reveal.position, finished: !live)
         if next > shownCount {

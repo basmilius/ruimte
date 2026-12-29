@@ -377,6 +377,54 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertGreaterThan(words, 5)
     }
 
+    /// SwiftUI leaves out a change of `task(id:)` after the second in a frame, so the last text of a long frame, during
+    /// which the writing caught up, once stayed unwritten for good.
+    @MainActor func testTextThatComesInRightAfterTheWritingCaughtUpInTheSameFrameIsWritten() async throws {
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        var text = "The slow part was the sort. "
+        stage.receive(text, streaming: true)
+        for _ in 0..<100 where stage.pacer.shown != text { await displayFrames(1) }
+        await displayFrames(10)
+        for word in ["It ", "ran ", "on ", "every ", "key ", "press. "] {
+            text += word
+            stage.receive(text, streaming: true, textOnly: true)
+            for _ in 0..<20 { await Task.yield() }
+        }
+        await displayFrames(60)
+        XCTAssertEqual(stage.pacer.shown, text)
+        stage.receive(text + "Done", streaming: false)
+        await displayFrames(60)
+        XCTAssertEqual(stage.pacer.shown, text + "Done")
+    }
+
+    @MainActor func testMarkdownThatChangesManyTimesInOneFrameDrawsTheLast() async throws {
+        let paragraph = "The slow part was the sort, which ran on every keystroke."
+        func text(_ count: Int) -> String { Array(repeating: paragraph, count: count).joined(separator: "\n\n") }
+        func shown(_ text: String, then more: [String] = []) async -> CGFloat {
+            let source = ChatTextSource(text: text)
+            let host = UIHostingController(rootView: ChatTextSourceView(source: source))
+            let window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+            defer { window.close() }
+            await displayFrames(10)
+            for text in more {
+                source.text = text
+                for _ in 0..<20 { await Task.yield() }
+            }
+            await displayFrames(20)
+            return host.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let grown = await shown(text(1), then: (2...7).map(text))
+        let whole = await shown(text(7))
+        XCTAssertEqual(grown, whole, accuracy: 1)
+    }
+
+    @MainActor func testAnAnswerThatNoRowComesForIsWholeAfterAWhile() async throws {
+        let pacer = ChatPacer(text: "It ran on every keystroke.", live: true, began: CACurrentMediaTime())
+        for _ in 0..<300 where pacer.isBehind { await displayFrames(1) }
+        XCTAssertEqual(pacer.shown, "It ran on every keystroke.")
+    }
+
     @MainActor func testARowThatScrollsBackHalfwayFadesNothingInAgain() async throws {
         let stage = try await ChatStage(earlier: ChatWriter.lump + "\n\n" + ChatWriter.lump)
         defer { stage.close() }
@@ -437,6 +485,18 @@ final class ChatMotionTests: XCTestCase {
 }
 
 /// Writes an answer as its row does, on a clock of its own.
+@MainActor @Observable private final class ChatTextSource {
+    var text: String
+
+    init(text: String) { self.text = text }
+}
+
+private struct ChatTextSourceView: View {
+    let source: ChatTextSource
+
+    var body: some View { MarkdownMessage(text: source.text, streaming: true) }
+}
+
 @MainActor private final class ChatWriter {
     static let lump = Array(
         repeating: "The slow part was the sort, which ran on every keystroke over the whole list.", count: 26

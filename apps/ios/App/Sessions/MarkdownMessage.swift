@@ -65,7 +65,7 @@ struct MarkdownMessage: View {
         .environment(\.markdownReferences, references.isEmpty ? inheritedReferences : references)
         .environment(\.chatArriving, arriving && hasStarted && !still)
         .onChange(of: blocks.isEmpty, initial: true) { _, empty in if !empty { hasStarted = true } }
-        .task(id: text) {
+        .task(latest: text) {
             if let known = MarkdownParsedMessages.blocks(for: text) {
                 if blocks != known { blocks = known }
                 return
@@ -334,7 +334,7 @@ struct CodeMessage: View {
                 do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
                 copied = false
             }
-            .task(id: taskID) { colors.update(text, language: language, dark: colorScheme == .dark) }
+            .task(latest: taskID) { colors.update(text, language: language, dark: colorScheme == .dark) }
             .onDisappear { colors.cancel() }
         }
     }
