@@ -2,11 +2,23 @@ import { createHash } from 'node:crypto';
 import { UI_CATALOG_VERSION, UI_HOST_LIMITS, compileUiBlock, uiLinkTargets, type UiBlock, type UiDiagnostic, type UiNode } from '@adecore/intelligent-ui';
 import type { HomeCard, HomeDocument } from '@ruimte/contracts';
 import type { z } from 'zod';
-import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
+import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS, homeSourceExamples } from '../context/ui-source-args.ts';
 import { isPending, type StoredCard, type StoredPage } from './home-store.ts';
 
 /* A card is compiled once per object the store holds, since every push of a page needs the block again. */
 const compiled = new WeakMap<StoredCard, HomeCard>();
+
+const SOURCES = homeSourceExamples()
+    .map(({ name, args }) => `${name} ${args}`)
+    .join('; ');
+
+/* What an agent needs to put a $name right. The compiler says only that one is wrong, and not on which line. */
+const DECLARATION_HINTS: Readonly<Record<string, string>> = {
+    unknown_query: `a @Query names a live source that does not exist. The sources are ${SOURCES}. Use one of these, or look it up and write the rows as $rows = [{...}], and call again`,
+    invalid_query: `a @Query has arguments its source does not take. The sources are ${SOURCES}. Put it right and call again`,
+    invalid_default:
+        'a $name holds only literal JSON or one @Query. Take a line such as $some = @Filter(...) out and write the @Filter or @Count where it is read, as in items={@Filter($rows, row, row.state == "open")}, and call again'
+};
 
 const PROJECT_SOURCES: ReadonlySet<string> = new Set(HOME_PROJECT_SOURCES);
 
@@ -88,7 +100,7 @@ function lineAt(source: string, position: number): number {
 /* What is wrong with a card an agent wrote, beyond what the fields of the tool already refuse. */
 export function problemsOf(stored: StoredCard): CardProblems {
     const { block, projectId } = homeCardOf(stored);
-    const said = ({ start, message }: UiDiagnostic): string => `line ${lineAt(stored.ui, start)}: ${message}`;
+    const said = ({ code, start, message }: UiDiagnostic): string => DECLARATION_HINTS[code] ?? `line ${lineAt(stored.ui, start)}: ${message}`;
     const errors = block.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').map(said);
     const warnings = block.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning').map(said);
     const queries = Object.entries(block.queries);

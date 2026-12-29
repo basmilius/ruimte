@@ -21,6 +21,7 @@ function unasked(): never {
 function hostsWith(answers: Partial<HomeSourceHosts>): HomeSourceHosts {
     return {
         index: { locate: unasked, shows: unasked, titleFor: unasked },
+        projects: unasked,
         chats: unasked,
         terminals: unasked,
         routines: unasked,
@@ -95,6 +96,45 @@ function routineIn(projectId: string, projectName: string, title: string): Routi
 }
 
 describe('the live sources of Home', () => {
+    test('list the projects last opened first, the closed ones only when asked for, and never Chats', async () => {
+        const at = Date.UTC(2026, 4, 12, 9, 0);
+        const hosts = hostsWith({
+            projects: async () => [
+                { projectId: 'p-closed', name: 'Closed', lastOpenedAt: at - 172_800_000, closedAt: at },
+                { projectId: PARSER.projectId, name: 'Parser', lastOpenedAt: at - 60_000, closedAt: null },
+                { projectId: 'p-chats', name: 'Chats', lastOpenedAt: at, closedAt: null, scratch: true },
+                { projectId: SHOP.projectId, name: 'Shop', lastOpenedAt: at, closedAt: null }
+            ]
+        });
+        const readings = readingsOf(homeSources(hosts, NO_CHAT_SOURCES));
+
+        expect((await read(readings, 'projects')).value).toMatchObject([
+            { project: 'Shop', state: 'open', opened: '09:00', openedAt: '2026-05-12T09:00:00.000Z' },
+            { project: 'Parser', state: 'open' }
+        ]);
+        expect((await read(readings, 'projects', '{state: "all"}')).value).toMatchObject([
+            { project: 'Shop' },
+            { project: 'Parser' },
+            { project: 'Closed', state: 'closed', opened: 'May 10, 09:00' }
+        ]);
+    });
+
+    test('list the projects of today by the work of their agents as well as by the day they were opened', async () => {
+        const lastWeek = Date.UTC(2026, 4, 5, 9, 0);
+        const hosts = hostsWith({
+            projects: async () => [
+                { projectId: PARSER.projectId, name: 'Parser', lastOpenedAt: lastWeek, closedAt: null },
+                { projectId: 'p-idle', name: 'Idle', lastOpenedAt: lastWeek, closedAt: null },
+                { projectId: SHOP.projectId, name: 'Shop', lastOpenedAt: Date.UTC(2026, 4, 12, 8, 0), closedAt: null }
+            ],
+            usage: async ({ from, to }) =>
+                ({ projects: from === '2026-05-12' && to === from ? [{ projectId: PARSER.projectId }] : [] }) as unknown as UsageSummaryResult
+        });
+        const reading = await read(readingsOf(homeSources(hosts, NO_CHAT_SOURCES)), 'projects', '{days: 1}');
+
+        expect(reading.value).toMatchObject([{ project: 'Shop' }, { project: 'Parser' }]);
+    });
+
     test('list the routines of Chats beside those of the open projects, and only for a card that asks for all', async () => {
         const hosts = hostsWith({
             routines: async () => [

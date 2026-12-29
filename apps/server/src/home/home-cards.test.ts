@@ -130,6 +130,22 @@ describe('what a card reads', () => {
         await put('today', list('On time'));
     });
 
+    test('names the sources there are to an agent that made one up', async () => {
+        const ui = '$rows = @Query("repositories", {})\n<Tag>{@Count($rows)}</Tag>';
+        const refused = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('today', 'Today', { ui }) });
+
+        expect(refused[0]).toStartWith('refused\tbad-ui');
+        expect(refused.join('\n')).toContain('The sources are projects {');
+    });
+
+    test('says how to filter to an agent that put it in a name', async () => {
+        const ui = '$rows = @Query("projects", {})\n$some = @Filter($rows, row, row.state == "open")\n<Tag>{@Count($some)}</Tag>';
+        const refused = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('today', 'Today', { ui }) });
+
+        expect(refused.join('\n')).toContain('items={@Filter(');
+        await put('today', '$rows = @Query("projects", {days: 1})\n<Tag>{@Count(@Filter($rows, row, row.state == "open"))}</Tag>');
+    });
+
     test('reads a feed the agent may name only once it answers', async () => {
         const news = 'https://news.example/rss.xml';
         const ui = `$news = @Query("feed", {url: "${news}", limit: 1})\n<Table rows={$news}><Column key="title"/></Table>`;

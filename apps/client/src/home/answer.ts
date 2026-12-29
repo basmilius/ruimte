@@ -43,7 +43,9 @@ export function lastExchange(chat: Thread | undefined): Exchange | null {
     // Words that came after an error say that the agent went on.
     const failure = after.slice(said === null ? 0 : after.indexOf(said) + 1).findLast((item) => item.kind === 'note' && item.level === 'error');
     const before = items.slice(0, asked).findLast((item) => item.kind === 'user');
-    const wrote = after.some((item) => item.kind === 'tool' && PAGE_TOOLS.test(item.name));
+    // A card whose last write was refused says again what it said before, so the words tell what went wrong.
+    const write = after.findLast((item) => item.kind === 'tool' && PAGE_TOOLS.test(item.name));
+    const wrote = write?.kind === 'tool' && write.state !== 'error';
 
     return {
         id: question.id,

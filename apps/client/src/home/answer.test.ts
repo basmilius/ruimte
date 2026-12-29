@@ -10,7 +10,7 @@ function threadOf(...items: Record<string, unknown>[]): Pick<ChatState, 'items' 
 
 const asks = (text: string) => ({ kind: 'user', text });
 const says = (text: string, more = {}) => ({ kind: 'assistant', text, ...more });
-const calls = (name: string) => ({ kind: 'tool', name });
+const calls = (name: string, state = 'done') => ({ kind: 'tool', name, state });
 
 describe('the last question of a chat', () => {
     test('has the last words of its own turn, and not those of a sub-agent or of the question before', () => {
@@ -42,6 +42,13 @@ describe('the last question of a chat', () => {
         expect(lastExchange(threadOf(asks('Show my reviews'), calls('ruimte/home_fill'), says('Done.')))?.changesPage).toBe(true);
         expect(lastExchange(threadOf(...wrote, says('Three wait.', { ui: [{}] })))?.changesPage).toBe(false);
         expect(lastExchange(threadOf(asks('What is there?'), calls('mcp__ruimte__home_read'), says('Two cards.')))?.changesPage).toBe(false);
+    });
+
+    test('is no change of the page when the last write was refused', () => {
+        const refused = [asks('Show my projects'), calls('ruimte/home_layout'), calls('ruimte/home_fill', 'error')];
+
+        expect(lastExchange(threadOf(...refused, says('I cannot list them.')))?.changesPage).toBe(false);
+        expect(lastExchange(threadOf(...refused, calls('ruimte/home_fill'), says('Done.')))?.changesPage).toBe(true);
     });
 });
 

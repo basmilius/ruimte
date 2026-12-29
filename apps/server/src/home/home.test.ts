@@ -424,6 +424,21 @@ describe('a page that fills while its agent works', () => {
         ]);
     });
 
+    test('gives back the card that went for one its agent never filled', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'The news', cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
+
+        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], cards: [{ id: 'nu' }, { id: 'projects', column: 'first', title: 'Projects' }] });
+        await machine.tool(chat.chatId, 'home_fill', { devices: ['mac-1'], id: 'projects', ui: '<Teleport/>' });
+        await machine.say(mac, chat, 'It stays empty');
+
+        expect(shown()).toEqual([
+            ['nu', 'Headlines', false],
+            ['tech', 'Gadgets', false]
+        ]);
+    });
+
     test('moves a card and keeps what it says, also when its agent laid the page out anew and filled nothing', async () => {
         const chat = await start();
         await mac.watch(MAC);

@@ -101,6 +101,7 @@ export function wireHome({
     const sources = homeSources(
         {
             index: project.index,
+            projects: () => project.list(),
             chats: () => core.list(),
             terminals: () => sessions.list(),
             routines: async () => (await routines.routines.list()).routines,

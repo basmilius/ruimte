@@ -5,6 +5,7 @@ import {
     totalTokensOf,
     type ChatInfo,
     type ChatUiLinkReading,
+    type ProjectSummary,
     type RoutineEntry,
     type SessionInfo,
     type UsageLimitsSnapshot,
@@ -28,6 +29,8 @@ const HOST_KEEP_MS = 30_000;
 /* What the sources read, each narrow so a test stands in for it. */
 export interface HomeSourceHosts {
     index: Pick<ProjectIndex, 'locate' | 'shows' | 'titleFor'>;
+    /* Every project this machine knows, the closed ones and Chats among them. */
+    projects(): Promise<Pick<ProjectSummary, 'projectId' | 'name' | 'lastOpenedAt' | 'closedAt' | 'scratch'>[]>;
     chats(): ChatInfo[];
     terminals(): SessionInfo[];
     routines(): Promise<RoutineEntry[]>;
@@ -118,7 +121,43 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
     const words = (at: number | null | undefined): string | null => (at == null ? null : momentText(hosts.timeZone(), hosts.now(), at));
     const stamp = (at: number | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
 
+    /* What agents used over the last so many days, today included, and the first of those days. */
+    const usageOver = async (days: number): Promise<{ from: string; summary: UsageSummaryResult }> => {
+        const timeZone = hosts.timeZone();
+        const to = dayIn(timeZone, hosts.now());
+        const from = daysBefore(to, days - 1);
+
+        return { from, summary: await hosts.usage({ from, to, resolution: 'day', timeZone }) };
+    };
+
     return {
+        projects: {
+            args: HOME_SOURCE_ARGS.projects,
+            result: z.array(HOME_ROWS.projects),
+            read: async (args) => {
+                const { state: wanted, days } = HOME_SOURCE_ARGS.projects.parse(args);
+                const [known, period] = await Promise.all([hosts.projects(), days === null ? null : usageOver(days)]);
+                const used = new Set(period?.summary.projects.map(({ projectId }) => projectId));
+
+                // A project stays open for days, so the work of its agents counts beside the day it was opened.
+                const worked = ({ projectId, lastOpenedAt }: (typeof known)[number]): boolean =>
+                    period === null || used.has(projectId) || dayIn(hosts.timeZone(), lastOpenedAt) >= period.from;
+
+                return known
+                    .filter((project) => project.scratch !== true && worked(project))
+                    .map(({ closedAt, ...project }) => ({ ...project, state: closedAt == null ? ('open' as const) : ('closed' as const) }))
+                    .filter(({ state }) => wanted === 'all' || wanted === state)
+                    .sort((left, right) => right.lastOpenedAt - left.lastOpenedAt)
+                    .slice(0, HOME_MAX_ROWS)
+                    .map(({ projectId, name, state, lastOpenedAt }) => ({
+                        projectId,
+                        project: name,
+                        state,
+                        opened: momentText(hosts.timeZone(), hosts.now(), lastOpenedAt),
+                        openedAt: new Date(lastOpenedAt).toISOString()
+                    }));
+            }
+        },
         agents: {
             args: HOME_SOURCE_ARGS.agents,
             result: z.array(HOME_ROWS.agents),
@@ -330,15 +369,7 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
             result: z.array(HOME_ROWS['usage.tokens']),
             read: async (args, _project, open) => {
                 const projects = new Map(projectsFor(args, open).map((project) => [project.projectId, project.name]));
-                const timeZone = hosts.timeZone();
-                const today = dayIn(timeZone, hosts.now());
-
-                const summary = await hosts.usage({
-                    from: daysBefore(today, Number(args.days) - 1),
-                    to: today,
-                    resolution: 'day',
-                    timeZone
-                });
+                const { summary } = await usageOver(Number(args.days));
 
                 return summary.projects
                     .flatMap(({ projectId, totals, costUsd, sessions }) => {

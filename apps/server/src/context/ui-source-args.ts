@@ -24,6 +24,13 @@ const projectArgs = z.object({ project: z.string().min(1).max(128).nullable().de
 
 /* The sources only a card on Home reads. They look across the open projects, or at a feed on the web, which no chat's block may. */
 const HOME_ONLY_SOURCE_ARGS = {
+    projects: z
+        .object({
+            state: z.enum(['open', 'closed', 'all']).default('open'),
+            // Absent, whenever it was last worked in.
+            days: z.number().int().min(1).max(90).nullable().default(null)
+        })
+        .strict(),
     agents: projectArgs.extend({ state: z.enum(['all', 'waiting', 'working', 'failed', 'idle']).default('all') }),
     routines: projectArgs,
     pulls: projectArgs.extend({ mine: z.boolean().default(false) }),
@@ -54,6 +61,13 @@ const projectRow = { projectId: z.string(), project: z.string() };
 
 /* A row of each source that only a card reads, which the sources answer and the agent note lists. */
 export const HOME_ROWS = {
+    projects: z.object({
+        ...projectRow,
+        state: z.enum(['open', 'closed']),
+        // In words for a person, and as a time a column takes.
+        opened: z.string(),
+        openedAt: z.string()
+    }),
     agents: z.object({
         ...projectRow,
         id: z.string(),

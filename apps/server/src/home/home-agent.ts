@@ -290,7 +290,12 @@ export class HomeAgent {
             .map(({ id, page }): [string, PageContent] => {
                 const stood = before?.get(id);
 
-                const nothingFilled = page.cards.every((card) => card.pendingBy === caller);
+                // A card that stayed as it was fills nothing either, or a card would go for one that never came.
+                const nothingFilled = page.cards.every(
+                    (card) =>
+                        card.pendingBy === caller ||
+                        stood?.cards.some(({ id: other, title, ui }) => other === card.id && title === card.title && ui === card.ui)
+                );
 
                 const cards = page.cards.flatMap((card) => {
                     if (card.pendingBy !== caller) {
