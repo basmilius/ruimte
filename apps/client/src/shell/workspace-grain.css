@@ -1,0 +1,73 @@
+/*
+ * Grain over the whole well of a workspace with a glow: the title bar, the sidebar, the side panel and the rail.
+ * It extends the glow of `Workspace` in @adecore/ui and is meant to move there as a whole, so everything about it
+ * is in this file. `useGlow` puts `--workspace-glow-strength` on the workspace itself, 0 without a glow.
+ */
+@layer components {
+    .ade-workspace[data-glow] {
+        --workspace-grain-far: color-mix(in srgb, var(--text) 36%, transparent);
+        /* `hidden` would let a focus or a drag scroll to the far grain, which may reach past the workspace. */
+        overflow: clip;
+        transition: background-color 400ms ease;
+    }
+
+    /* Grain lifts a dark ground, so the ground starts lower by as much as the grain is strong and ends as light as without it. */
+    [data-theme='dark'] .ade-workspace[data-glow] {
+        --workspace-well: color-mix(
+            in srgb,
+            color-mix(in srgb, var(--surface) 70%, var(--surface-sunken)) calc(100% - 40% * var(--workspace-glow-strength)),
+            black
+        );
+        --workspace-grain-far: color-mix(in srgb, var(--text) 42%, transparent);
+    }
+
+    .ade-workspace-corner {
+        transition: background-color 400ms ease;
+    }
+
+    /* Two pieces that meet at 602 by 443, where the color has run out: a fade to another color paints only the near one again. */
+    .ade-workspace-glow::before,
+    .ade-workspace-glow::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        opacity: calc(var(--workspace-glow-grain) * var(--workspace-glow-strength));
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.3' numOctaves='2' seed='0' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 0 0 0 -1.5'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .ade-workspace-glow::before {
+        right: auto;
+        bottom: auto;
+        width: 602px;
+        height: 443px;
+        background: radial-gradient(circle 420px at 182px 23px, color-mix(in srgb, var(--workspace-glow) 70%, var(--text)), var(--workspace-grain-far));
+    }
+
+    /* The size of the window rather than of the workspace, since the glow it hangs from stays small. */
+    .ade-workspace-glow::after {
+        width: 100vw;
+        height: 100vh;
+        clip-path: polygon(602px 0, 100% 0, 100% 100%, 0 100%, 0 443px, 602px 443px);
+        background: var(--workspace-grain-far);
+    }
+
+    /* The side panel stands in the well too, so it lets the grain through as the title bar and the sidebar do. */
+    .ade-workspace[data-glow] > .ade-workspace-side-panel {
+        --surface: transparent;
+        --separator: var(--workspace-edge);
+        --border: var(--workspace-edge);
+        --surface-active: color-mix(in srgb, var(--text) 13%, transparent);
+        --surface-sunken: rgb(0 0 0 / 0.07);
+        --text-muted: color-mix(in srgb, var(--text) 74%, transparent);
+    }
+
+    [data-theme='dark'] .ade-workspace[data-glow] > .ade-workspace-side-panel {
+        --surface-idle: rgb(0 0 0 / 0.28);
+    }
+
+    /* The transcript scrolls out under the soft edge of the waveform, which needs a ground to fade into. */
+    .ade-workspace[data-glow] > .ade-workspace-side-panel .voice-waveform {
+        --surface: var(--workspace-well);
+    }
+}

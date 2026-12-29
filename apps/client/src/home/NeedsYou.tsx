@@ -70,7 +70,7 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                     </ButtonGroup>
                 )}
             </div>
-            <div className="relative z-1 overflow-hidden rounded-xl border border-status-needs-you/50 bg-surface">
+            <div className="relative z-1 overflow-hidden rounded-xl border border-status-needs-you/50 bg-surface-raised">
                 <div className="flex min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
                     <AgentName row={row} />
                     <span className="sr-only">{placeOf(row.project, showMachine)}</span>
@@ -92,7 +92,11 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                 </ErrorBoundary>
             </div>
             {EDGES.slice(0, rows.length - 1).map((edge) => (
-                <div key={edge} aria-hidden className={clsx('-mt-1 h-2 shrink-0 rounded-b-xl border border-t-0 border-status-needs-you/30 bg-surface', edge)} />
+                <div
+                    key={edge}
+                    aria-hidden
+                    className={clsx('-mt-1 h-2 shrink-0 rounded-b-xl border border-t-0 border-status-needs-you/30 bg-surface-raised', edge)}
+                />
             ))}
         </section>
     );

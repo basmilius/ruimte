@@ -57,7 +57,7 @@ export function SignInCard({ description }: { description: string }) {
     const error = usePulsarAccount((state) => state.error);
 
     return (
-        <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface px-3 py-3">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface-raised px-3 py-3">
             <span className="flex items-center gap-3">
                 <Icon icon={LogIn} size={16} className="shrink-0 text-text-muted" />
                 <span className="flex min-w-0 flex-col">
