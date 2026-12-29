@@ -11,6 +11,7 @@ import {
 } from '@adecore/agents-react/prompts';
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
+import { formatNumber } from '@adecore/ui/format';
 import type {
     ChatAttachResult,
     ComputerApproval,
@@ -322,7 +323,9 @@ export function WaitingPrompt({
     const stepper = waiting.length > 1 && (
         <ButtonGroup render={<span />} className="shrink-0">
             <IconButton icon={ChevronLeft} size="sm" label={t('canvas:promptStack.previous')} disabled={index === 0} onClick={() => step(-1)} />
-            <span className="px-1 tabular-nums">{t('canvas:promptStack.position', { index: index + 1, count: waiting.length })}</span>
+            <span className="px-1 tabular-nums">
+                {t('canvas:promptStack.position', { index: formatNumber(index + 1), count: formatNumber(waiting.length) })}
+            </span>
             <IconButton icon={ChevronRight} size="sm" label={t('canvas:promptStack.next')} disabled={index === waiting.length - 1} onClick={() => step(1)} />
         </ButtonGroup>
     );
