@@ -77,7 +77,8 @@ export function VoiceWaveform({ phase, compact = false }: { phase: VoicePhase; c
             className={
                 compact
                     ? 'w-full'
-                    : 'voice-waveform relative z-10 shrink-0 px-4 pt-4 pb-5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-surface after:to-transparent'
+                    : // Nothing scrolls it. A `sticky` head gets a ground under the grain, and the transcript fades into this one.
+                      'sticky top-0 z-10 shrink-0 px-4 pt-4 pb-5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-surface after:to-transparent'
             }
             aria-label={t('waveform')}
         >
