@@ -15,13 +15,11 @@ import {
     GitPullRequest,
     Hand,
     House,
-    Laptop,
     MessageSquarePlus,
     Monitor,
     MonitorSmartphone,
     Rocket,
     Search,
-    Server,
     Settings,
     type LucideIcon
 } from 'lucide-react';
@@ -40,8 +38,8 @@ const HEIGHT = 1000;
 /* Wide enough for one column and the rail, as a window this narrow shows Home. */
 const NARROW_WIDTH = 492;
 
-/* `clamp(296px, 24%, 328px)` of `Pager.tsx` in a window this wide. */
-const OWN_WIDTH = 296;
+/* The width of a sidebar nobody dragged, `sidebar-width.ts`. */
+const OWN_WIDTH = 248;
 
 const ROW = 'flex h-8 w-full min-w-0 items-center gap-2 px-2 text-[14px] leading-[21px] text-text-muted';
 
@@ -64,17 +62,10 @@ const WORKING: readonly AgentRow[] = [
 
 const FINISHED: readonly AgentRow[] = [{ project: 'mobile', cli: 'claude', title: 'Offline cart', time: '24m' }];
 
-const RECENT: readonly { readonly project: ProjectKey; readonly where: string; readonly time: string }[] = [
-    { project: 'web', where: 'MacBook Pro', time: '1m' },
-    { project: 'api', where: 'studio', time: '2h' },
-    { project: 'mobile', where: 'MacBook Pro · closed', time: '1d' }
-];
-
-/* `MachineRow` in `OwnWays.tsx`: the hint of `linkHint` and the dot of `linkDot`. */
-const MACHINES: readonly { readonly name: string; readonly icon: LucideIcon; readonly hint?: string; readonly dot: string }[] = [
-    { name: 'MacBook Pro', icon: Laptop, dot: 'bg-status-idle' },
-    { name: 'studio', icon: Monitor, dot: 'bg-status-idle' },
-    { name: 'build-box', icon: Server, hint: 'Not connected', dot: 'bg-text-faint' }
+const RECENT: readonly { readonly project: ProjectKey; readonly closed?: boolean; readonly machine?: LucideIcon }[] = [
+    { project: 'web' },
+    { project: 'api', machine: Monitor },
+    { project: 'mobile', closed: true }
 ];
 
 const WAYS: readonly { readonly label: string; readonly icon: LucideIcon }[] = [
@@ -115,7 +106,7 @@ export function HomeWindow() {
             width={WIDTH}
             height={HEIGHT}
             crop={{ x: 0, y: 0, w: NARROW_WIDTH, h: HEIGHT }}
-            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Recent projects, Machines and Start. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the room in your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
+            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Recent projects, Start and Machines, which is folded. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the room in your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
         >
             <Scene />
         </Stage>
@@ -133,7 +124,10 @@ function Scene() {
             <div className="flex min-w-0 grow flex-col">
                 <TopRow bars={narrow} />
                 <div className="relative flex min-h-0 grow">
-                    <div className={`shrink-0 overflow-hidden px-3 pt-2 ${narrow ? `w-full ${FADE}` : ''}`} style={narrow ? undefined : { width: OWN_WIDTH }}>
+                    <div
+                        className={`shrink-0 overflow-hidden pt-2 ${narrow ? `w-full bg-surface px-3 ${FADE}` : 'px-2'}`}
+                        style={narrow ? undefined : { width: OWN_WIDTH }}
+                    >
                         <OwnColumn />
                     </div>
                     {!narrow && (
@@ -205,26 +199,13 @@ function OwnColumn() {
                 ))}
             </Section>
             <Section label="Recent projects">
-                {RECENT.map(({ project, where, time }) => (
+                {RECENT.map(({ project, closed, machine: Machine }) => (
                     <div key={project} className={ROW}>
                         <ProjectGlyph {...PROJECTS[project]} />
                         <span className="shrink-0">{PROJECTS[project].name}</span>
                         <span className="grow" />
-                        <span className="min-w-0 truncate text-text-faint">{where}</span>
-                        <Time>{time}</Time>
-                    </div>
-                ))}
-            </Section>
-            <Section label="Machines">
-                {MACHINES.map(({ name, icon: Icon, hint, dot }) => (
-                    <div key={name} className={ROW}>
-                        <Slot>
-                            <Icon size={14} strokeWidth={1.75} />
-                        </Slot>
-                        {name}
-                        <span className="grow" />
-                        {hint !== undefined && <span className="text-[13px] text-text-faint">{hint}</span>}
-                        <span className={`size-1.5 shrink-0 rounded-full ${dot}`} />
+                        {closed && <span className="shrink-0 text-[13px] text-text-faint">closed</span>}
+                        {Machine !== undefined && <Machine size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />}
                     </div>
                 ))}
             </Section>
@@ -238,6 +219,7 @@ function OwnColumn() {
                     </div>
                 ))}
             </Section>
+            <Section label="Machines" folded />
         </div>
     );
 }
@@ -276,14 +258,26 @@ function NeedsYou() {
     );
 }
 
-function Section({ label, count, children }: { readonly label: string; readonly count?: number; readonly children: ReactNode }) {
+function Section({
+    label,
+    count,
+    folded = false,
+    children
+}: {
+    readonly label: string;
+    readonly count?: number;
+    readonly folded?: boolean;
+    readonly children?: ReactNode;
+}) {
+    const Chevron = folded ? ChevronRight : ChevronDown;
+
     return (
         <section className="flex min-w-0 flex-col">
             <SectionLabel className="flex h-8 items-center gap-1.5 px-2">
                 {label}
                 {count !== undefined && <span className="tabular-nums">{count}</span>}
                 <span className="grow" />
-                <ChevronDown size={12} strokeWidth={1.75} />
+                <Chevron size={12} strokeWidth={1.75} />
             </SectionLabel>
             {children}
         </section>

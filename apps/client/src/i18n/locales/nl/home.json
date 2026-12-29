@@ -16,6 +16,7 @@
         "finished": "Klaar",
         "recent": "Recente projecten",
         "allProjects": "Alle projecten tonen",
+        "fewerProjects": "Minder projecten tonen",
         "failed": "Je agents konden niet worden getoond"
     },
     "page": {

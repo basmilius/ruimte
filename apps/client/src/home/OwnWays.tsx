@@ -17,20 +17,22 @@ import { useUi } from '@/state/ui';
 import { RowKbd } from '@/surface/RowKbd';
 import { useEndpointConnection } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
+import { OtherMachine } from './OtherMachine';
 import { ROW } from './row-style';
 import { addMachineDialog, useWays } from './ways';
 
 function Way({
     icon,
     label,
-    hint,
+    endpointId,
     row,
     disabled,
     onClick
 }: {
     icon: LucideIcon;
     label: string;
-    hint?: string;
+    /* The machine it is on, where that is not this one. */
+    endpointId?: string;
     row?: 'chat-new';
     disabled: boolean;
     onClick(event: MouseEvent<HTMLElement>): void;
@@ -42,7 +44,7 @@ function Way({
             </span>
             <span className="min-w-0 truncate">{label}</span>
             <span className="grow" />
-            {hint !== undefined && <span className="min-w-0 truncate text-xs text-text-faint">{hint}</span>}
+            {endpointId !== undefined && <OtherMachine endpointId={endpointId} />}
             {row !== undefined && <RowKbd row={row} variant="inline" />}
         </Button>
     );
@@ -98,14 +100,6 @@ export function OwnWays() {
 
     return (
         <>
-            {!waits && machines.length !== 1 && (
-                <FoldingSection id="machines" label={t('shell:start.machines')}>
-                    {machines.length === 0 && <p className="px-2 text-xs text-text-muted">{t('shell:start.noMachines')}</p>}
-                    {machines.map((entry) => (
-                        <MachineRow key={entry.id} entry={entry} />
-                    ))}
-                </FoldingSection>
-            )}
             <FoldingSection id="start" label={t('shell:start.start')}>
                 <Way icon={FolderOpen} label={t('shell:projectMenu.openFolder')} disabled={waits} onClick={() => useUi.getState().openFolderBrowser()} />
                 {offersChat && <Way icon={MessageSquarePlus} label={t('shell:chats.newChat')} row="chat-new" disabled={waits} onClick={newChat} />}
@@ -114,13 +108,21 @@ export function OwnWays() {
                         key={row.endpointId}
                         icon={MessagesSquare}
                         label={t('shell:chats.name')}
-                        hint={chats.length > 1 ? row.machineLabel : undefined}
+                        endpointId={row.endpointId}
                         disabled={waits}
                         onClick={(event) => openProjectClickAction(event, row.endpointId, row.summary.projectId)}
                     />
                 ))}
                 <Way icon={MonitorSmartphone} label={t('shell:start.connectMachine')} disabled={waits} onClick={() => addMachineDialog.set('add')} />
             </FoldingSection>
+            {!waits && machines.length !== 1 && (
+                <FoldingSection id="machines" beginsFolded={machines.length > 0} label={t('shell:start.machines')}>
+                    {machines.length === 0 && <p className="px-2 text-xs text-text-muted">{t('shell:start.noMachines')}</p>}
+                    {machines.map((entry) => (
+                        <MachineRow key={entry.id} entry={entry} />
+                    ))}
+                </FoldingSection>
+            )}
             {offersSignIn && <SignInCard description={t('shell:start.reachMachines')} />}
         </>
     );

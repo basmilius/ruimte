@@ -3,7 +3,6 @@ import { isRecentProject } from '@ruimte/contracts';
 import { FolderOpen, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ElapsedTime } from '@/attention/WaitLabel';
 import { openableRows, recentProjects, type ProjectMenuRow } from '@/clients/project/list';
 import { openProject } from '@/project/open';
 import { openProjectAction, openProjectClickAction } from '@/project/open-actions';
@@ -16,20 +15,17 @@ import { useServers } from '@/state/server';
 import { useOpenEndpoints } from '@/transport/status';
 import { useWindow, type BootFailure } from '@/workspace/window';
 import { FoldingSection } from './FoldingSection';
+import { OtherMachine } from './OtherMachine';
 import { ROW } from './row-style';
 
 const SHOWN_ROWS = 8;
 
 /* A project to go back to. A row of a machine that is not connected is what that machine last answered, so it says so. */
-function RecentRow({ row, showMachine }: { row: ProjectMenuRow; showMachine: boolean }) {
+function RecentRow({ row }: { row: ProjectMenuRow }) {
     const { t } = useTranslation(['shell', 'common']);
     const { summary } = row;
     const platform = useServers((state) => state.byEndpoint[row.endpointId]?.platform ?? null);
-    const where = [
-        showMachine ? row.machineLabel : null,
-        row.connected ? null : t('start.notConnected'),
-        isRecentProject(summary) ? t('start.closed') : null
-    ].filter((part) => part !== null);
+    const standing = [row.connected ? null : t('start.notConnected'), isRecentProject(summary) ? t('start.closed') : null].filter((part) => part !== null);
 
     return (
         <ContextMenu.Root>
@@ -39,8 +35,8 @@ function RecentRow({ row, showMachine }: { row: ProjectMenuRow; showMachine: boo
                 </span>
                 <span className="min-w-0 truncate">{summary.name}</span>
                 <span className="grow" />
-                {where.length > 0 && <span className="min-w-0 truncate text-text-faint">{where.join(' · ')}</span>}
-                <ElapsedTime since={summary.lastOpenedAt} />
+                {standing.length > 0 && <span className="shrink-0 text-xs text-text-faint">{standing.join(' · ')}</span>}
+                <OtherMachine endpointId={row.endpointId} />
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
                 <ContextMenu.Item onClick={() => openProjectAction(row.endpointId, summary.projectId)}>
@@ -92,7 +88,6 @@ export function RecentProjects() {
         failure === null ? null : (recent.find((row) => row.endpointId === failure.endpointId && row.summary.projectId === failure.projectId) ?? null);
     // The row that failed is already on top with its reason, and one nobody can open is left out.
     const rows = openableRows(recent.filter((row) => row !== failed));
-    const showMachine = new Set(rows.map((row) => row.endpointId)).size > 1;
     const shown = all ? rows : rows.slice(0, SHOWN_ROWS);
 
     if (failure === null && rows.length === 0) {
@@ -103,11 +98,11 @@ export function RecentProjects() {
         <FoldingSection id="recent" label={t('own.recent')}>
             {failure !== null && <FailedRow failure={failure} row={failed} />}
             {shown.map((row) => (
-                <RecentRow key={`${row.endpointId}:${row.summary.projectId}`} row={row} showMachine={showMachine} />
+                <RecentRow key={`${row.endpointId}:${row.summary.projectId}`} row={row} />
             ))}
-            {shown.length < rows.length && (
-                <Button className="h-8 w-full justify-start px-2 text-text-muted" onClick={() => setAll(true)}>
-                    {t('own.allProjects')}
+            {rows.length > SHOWN_ROWS && (
+                <Button className="h-8 w-full justify-start px-2 text-text-muted" onClick={() => setAll(!all)}>
+                    {t(all ? 'own.fewerProjects' : 'own.allProjects')}
                 </Button>
             )}
         </FoldingSection>

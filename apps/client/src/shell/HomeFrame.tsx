@@ -2,25 +2,37 @@ import { UsageLimitsCard } from '@adecore/agents-react/usage';
 import {
     ErrorBoundary,
     IconButton,
+    ScrollArea,
+    SlidingColumn,
     Workspace,
     WorkspaceRail,
     WorkspaceRailSeparator,
     WorkspaceRailSpacer,
     WorkspaceTopRow,
+    useMeasuredWidth,
     useWindowControlsInset
 } from '@adecore/ui';
 import { ChartNoAxesColumn, Search, Settings } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
+import { columnsFor, HOME_COLUMNS } from '@/home/columns';
+import { HOME_SIDEBAR_BOUNDS, useHomeSidebarWidth } from '@/home/home-sidebar-width';
 import { HomeScreen } from '@/home/HomeScreen';
+import { createOwnHost } from '@/home/own-host';
+import { OwnPlace } from '@/home/OwnPlace';
+import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { StationMenu } from '@/shell/menu/StationMenu';
+import { TitleBarLead } from '@/shell/TitleBarLead';
 import { useUsagePeekShown } from '@/shell/usage-peek';
+import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { failed } from '@/surface/surface-failure';
+import { useInstantWidth } from '@/surface/useInstantWidth';
 import { Brand } from '@/ui/Brand';
 import { usageDialog } from '@/usage/dialog';
 import { useConnectionDotShown } from '../machines/connection-dot';
@@ -29,13 +41,16 @@ import { UpdateButtons } from './UpdateButtons';
 import { useUpdatesShown } from './updates-shown';
 
 const BRAND_PADDING_PX = 16;
+const RAIL_PX = 48;
 
-function HomeTopRow() {
+function HomeTopRow({ sidebarWidth }: { sidebarWidth: number }) {
     const inset = useWindowControlsInset();
 
     return (
-        <WorkspaceTopRow className="workspace-toolbar app-drag" style={{ paddingLeft: inset === undefined ? BRAND_PADDING_PX : inset + 8 }} slotless>
-            {IS_STATION || hasLogoMenu() ? <StationMenu /> : <Brand className="pointer-events-none shrink-0" />}
+        <WorkspaceTopRow className="workspace-toolbar app-drag" style={{ paddingLeft: 0 }} slotless>
+            <TitleBarLead paddingLeft={inset === undefined ? BRAND_PADDING_PX : inset + 8} sidebarWidth={sidebarWidth}>
+                {IS_STATION || hasLogoMenu() ? <StationMenu /> : <Brand className="pointer-events-none shrink-0" />}
+            </TitleBarLead>
             <div className="flex min-w-16 grow basis-0 items-center">
                 <ProjectMenu />
             </div>
@@ -84,16 +99,50 @@ function HomeRail() {
     );
 }
 
-/* Home in the frame a project has, without the sheet: its first column stands on the window's own ground. */
+/*
+ * Home in the frame a project has: its own column is the sidebar and the page of the agent the sheet. Where the
+ * three columns do not fit there is no sidebar, and all of them are pages on the sheet.
+ */
 export function HomeFrame() {
+    const [measure, width] = useMeasuredWidth();
+    const before = usePager((state) => state.count);
+    const count = width === 0 ? before : columnsFor(width - RAIL_PX);
+    const beside = count === HOME_COLUMNS;
+    const [ownHost] = useState(createOwnHost);
+    const layout = useSettings((state) => state.panelLayout);
+    const sidebarWidth = useHomeSidebarWidth();
+    const instant = useInstantWidth();
+
     return (
         <Workspace
+            ref={measure}
             render={<main />}
-            className="workspace [&>.ade-workspace-sheet]:bg-transparent! [&>.ade-workspace-sheet]:shadow-none! [&>.ade-workspace-sheet]:before:hidden!"
+            className="workspace"
+            layout={layout}
+            sidebarWidth="auto"
+            sidebarPlacement="outside"
+            sidebar={
+                beside && (
+                    <SlidingColumn
+                        side="left"
+                        open
+                        // The line beside it is the edge of the sheet.
+                        edge={false}
+                        width={sidebarWidth}
+                        bounds={HOME_SIDEBAR_BOUNDS}
+                        instant={instant}
+                        onWidthChange={(next) => useUi.getState().setSidebarWidth(next)}
+                    >
+                        <ScrollArea className="h-full" viewportClassName="px-2 pt-2 pb-6">
+                            <OwnPlace host={ownHost} />
+                        </ScrollArea>
+                    </SlidingColumn>
+                )
+            }
             rails={{
                 top: (
                     <ErrorBoundary label={failed('toolbar')} compact className="shrink-0">
-                        <HomeTopRow />
+                        <HomeTopRow sidebarWidth={beside ? sidebarWidth : 0} />
                     </ErrorBoundary>
                 ),
                 right: (
@@ -104,7 +153,7 @@ export function HomeFrame() {
             }}
         >
             <ErrorBoundary label={failed('home')}>
-                <HomeScreen />
+                <HomeScreen count={count} ownHost={ownHost} />
             </ErrorBoundary>
         </Workspace>
     );

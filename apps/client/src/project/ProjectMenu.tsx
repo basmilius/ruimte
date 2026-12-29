@@ -80,6 +80,11 @@ function openItem({ row }: MenuItem, event: MouseEvent<HTMLElement>): void {
     }
 }
 
+/* The projects and the Chats project, in a group of their own so a separator stands between them and Home. */
+function UnderHome({ projects, model }: { projects: readonly MenuItem[]; model: ProjectMenuModel }) {
+    return <ProjectSwitcherGroups<MenuItem> projects={projects} onSelect={openItem} before={chatsRowOf(model)} />;
+}
+
 /*
  * The menu behind the plus at the end of the tabs. The open projects are the tabs themselves, so it
  * offers what a tab can come from: the projects closed lately, the Chats project and a folder.
@@ -90,7 +95,11 @@ export function ProjectAddMenu({ model }: { model: ProjectMenuModel }) {
         <Menu.Root>
             <IconButton render={<Menu.Trigger />} icon={Plus} size="sm" label={t('projectTabs.add')} />
             <Menu.Popup className="min-w-60">
-                <ProjectSwitcherGroups<MenuItem> projects={[homeItem(t('menu.home')), ...model.recentProjects]} onSelect={openItem} before={chatsRowOf(model)}>
+                <ProjectSwitcherGroups<MenuItem>
+                    projects={[homeItem(t('menu.home'))]}
+                    onSelect={openItem}
+                    before={<UnderHome projects={model.recentProjects} model={model} />}
+                >
                     <OpenFolderItem />
                 </ProjectSwitcherGroups>
             </Menu.Popup>
@@ -124,7 +133,7 @@ export function ProjectMenu() {
                               )
                           }
                 }
-                projects={[homeItem(t('menu.home')), ...model.projects]}
+                projects={[homeItem(t('menu.home'))]}
                 recentProjects={model.recentProjects}
                 onSelect={openItem}
                 leading={
@@ -137,7 +146,7 @@ export function ProjectMenu() {
                         </Tooltip>
                     )
                 }
-                before={chatsRowOf(model)}
+                before={<UnderHome projects={model.projects} model={model} />}
             >
                 <OpenFolderItem />
             </ProjectSwitcher>

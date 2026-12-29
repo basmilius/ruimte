@@ -28,7 +28,7 @@ import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
-import { useEndpoints } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { homeDeviceId, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
@@ -328,15 +328,48 @@ describe('the first column', () => {
         expect(sectionTitled('Working')?.textContent).not.toContain('Write docs');
     });
 
-    test('a machine that is away is named, and its silence is not read as nothing to do', async () => {
+    test('a machine that is away is named', async () => {
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         addMachine(attic, ATTIC, 'Attic', BOREALIS);
         await open();
-        await until(() => text().includes('Nothing is waiting for you.'));
+        await until(() => sectionTitled('Recent projects')?.textContent?.includes('Borealis') === true);
 
         await act(async () => attic.lose());
         await until(() => text().includes('Attic: Not connected'));
-        expect(text()).not.toContain('Nothing is waiting for you.');
+    });
+
+    test('a project on another machine carries that machine, and one on this machine carries nothing', async () => {
+        installDesktop({ machine: machineBridge('local') });
+        release.push(connectFakeMachine(new FakeMachine()));
+        useProjectList.getState().setProjects(LOCAL_ENDPOINT_ID, [BOREALIS]);
+        release.push(() => useProjectList.getState().forgetProjects(LOCAL_ENDPOINT_ID));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        const row = (name: string): string | undefined =>
+            [...(sectionTitled('Recent projects')?.querySelectorAll('button') ?? [])]
+                .map((entry) => entry.textContent ?? '')
+                .find((words) => words.includes(name));
+        await until(() => row('Atlas') !== undefined);
+
+        expect(row('Atlas')).toEndWith('AtlasStudio');
+        expect(row('Borealis')).toEndWith('Borealis');
+    });
+
+    test('the list of projects grows to all of them and back', async () => {
+        const projects = Array.from({ length: 10 }, (_, i) => projectSummary(`project-${i}`, `Project ${i}`, `/work/${i}`));
+        studio.answer('project.list', () => ({ projects }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        useProjectList.getState().setProjects(STUDIO, projects);
+        await open();
+        await until(() => button('Show all projects') !== null);
+        const count = (): number => (sectionTitled('Recent projects')?.textContent?.match(/Project \d/g) ?? []).length;
+        expect(count()).toBe(8);
+
+        await clickOn(button('Show all projects'));
+        expect(count()).toBe(10);
+
+        await clickOn(button('Show fewer projects'));
+        expect(count()).toBe(8);
     });
 });
 
@@ -527,7 +560,11 @@ describe('an app that runs no machine', () => {
             usePulsarAccount.setState({ status: 'signed-in', account: { id: 'account', provider: 'github', login: 'sam' } as unknown as Account });
             usePulsarMachines.setState({ machines: [accountRow('studio', 'Studio'), accountRow('attic', 'Attic')] });
         });
-        await until(() => sectionTitled('Machines')?.textContent?.includes('Studio') === true);
+        await until(() => sectionTitled('Machines') !== null);
+        expect(sectionTitled('Machines')?.textContent).not.toContain('Studio');
+
+        await clickOn(sectionTitled('Machines')!.querySelector('[aria-expanded]'));
+        expect(sectionTitled('Machines')?.textContent).toContain('Studio');
         expect(sectionTitled('Machines')?.textContent).toContain('Attic');
         expect(text()).not.toContain('This machine');
 

@@ -16,6 +16,7 @@
         "finished": "Finished",
         "recent": "Recent projects",
         "allProjects": "Show all projects",
+        "fewerProjects": "Show fewer projects",
         "failed": "Your agents could not be shown"
     },
     "page": {
