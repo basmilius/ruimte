@@ -18,7 +18,7 @@ struct PhoneProjectsPage: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             PageList {
-                if projects.open.isEmpty && projects.loading {
+                if projects.open.isEmpty && (runtime.loading || projects.loading) {
                     MobileLoadingRow(String(localized: "Loading projects"))
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .accessibilityIdentifier("projects.loading")

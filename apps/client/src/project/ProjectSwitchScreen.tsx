@@ -119,7 +119,7 @@ export function ProjectSwitchScreen() {
     return (
         <div className="absolute inset-0 z-10 grid place-items-center bg-surface" role="status" aria-live="polite">
             <SwitchCard state={state} />
-            {state.kind === 'failed' && <AppArrived />}
+            <AppArrived />
         </div>
     );
 }

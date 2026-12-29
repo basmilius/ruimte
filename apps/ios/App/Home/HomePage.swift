@@ -30,6 +30,7 @@ struct HomePage: View {
         Group {
             if runtime.machines.isEmpty {
                 NoMachinesView(
+                    runtime: runtime,
                     description: Text("Connect a machine to see what your agents are doing."), add: doors.addMachine)
             } else {
                 pages

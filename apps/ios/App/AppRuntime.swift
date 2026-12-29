@@ -50,8 +50,6 @@ final class AppRuntime {
     private var sessions: [String: SharedMachineSession] = [:]
     /// Whether the stored account is in, or there is none.
     private(set) var initialized = false
-    /// Whether a start ran to its end, however it ended.
-    private(set) var startEnded = false
     /// Whether the phone has no network at all, which leaves every request waiting for one.
     private(set) var offline = false
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
@@ -129,7 +127,6 @@ final class AppRuntime {
     private func initialize(startup: Int, operation: Int) async {
         loading = true
         defer {
-            startEnded = true
             if startup == startupRevision {
                 startupTask = nil
                 loading = false

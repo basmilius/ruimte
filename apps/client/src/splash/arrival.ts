@@ -13,7 +13,7 @@ function endsStart(event: Event): boolean {
     return failed && !document.getElementById('root')?.hasChildNodes();
 }
 
-/* Hears once that a start ended: the app has something to show, or it failed before it could show anything. */
+/* Hears once that a start ended: the page is drawn, or the app failed before it could draw anything. */
 export function watchArrival(page: Window, arrived: () => void): void {
     const done = new AbortController();
 

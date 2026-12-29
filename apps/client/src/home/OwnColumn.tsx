@@ -9,7 +9,9 @@ import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
 import { useFinishedAt } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
+import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
+import { useHomeMachine } from './home-machine';
 import { NeedsYou } from './NeedsYou';
 import { homeGroups, type HomeProject } from './own-rows';
 import { OwnProjects } from './OwnProjects';
@@ -31,7 +33,7 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
     );
 
     return [
-        ...incomplete.filter((source) => source.state !== 'loading'),
+        ...incomplete.filter((source) => source.state !== 'loading' && (source.endpointId === undefined || !onFirstTry(connections[source.endpointId]))),
         ...failed.map(({ id, label }) => ({ label, endpointId: id, state: 'offline' as const }))
     ];
 }
@@ -47,6 +49,9 @@ export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
     const away = useAwayMachines(incomplete);
     const { before } = useWays();
+    const connections = useConnections();
+    const { machines: listed } = useHomeMachine();
+    const connecting = before === null && listed.length > 0 && listed.every(({ id }) => onFirstTry(connections[id]));
 
     const projects: HomeProject[] = groups
         // What a machine said before it went away is not what its agents do now.
@@ -74,9 +79,9 @@ export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
         <div className="flex min-w-0 flex-col gap-3">
             <HeldRoutines endpointIds={machines} />
             {before === 'sign-in' && <SignInCard description={t(isDesktop() ? 'shell:start.signInForMachinesApp' : 'shell:start.signInForMachines')} />}
-            {(before === 'loading' || before === 'signing-in') && (
+            {(before === 'loading' || before === 'signing-in' || connecting) && (
                 <p role="status" className="px-2 text-sm text-text-muted">
-                    {t(before === 'signing-in' ? 'shell:linkMachine.signingIn' : 'shell:start.lookingUpMachines')}
+                    {t(connecting ? 'own.connecting' : before === 'signing-in' ? 'shell:linkMachine.signingIn' : 'shell:start.lookingUpMachines')}
                 </p>
             )}
             <NeedsYou rows={lists.waiting} showMachine={machines.length > 1} />

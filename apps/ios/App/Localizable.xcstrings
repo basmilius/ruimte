@@ -14760,6 +14760,16 @@
         }
       }
     },
+    "Could not load your machines" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon je machines niet laden"
+          }
+        }
+      }
+    },
     "Could not read this item." : {
       "localizations" : {
         "nl" : {

@@ -13,20 +13,22 @@ import { ICON_SLOT } from '@/sidebar/AgentRow';
 import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
 import { useServers } from '@/state/server';
-import { useOpenEndpoints } from '@/transport/status';
+import { useEndpointConnection, useOpenEndpoints } from '@/transport/status';
 import { useWindow, type BootFailure } from '@/workspace/window';
+import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
 import { OtherMachine } from './OtherMachine';
 import { ROW } from './row-style';
 
 const SHOWN_ROWS = 8;
 
-/* A project to go back to. A closed one has a gray icon, and says so only to a screen reader. A row of a machine that is not connected is what that machine last answered, so it says so. */
+/* A project to go back to. A closed one has a gray icon, and says so only to a screen reader. A row of a machine that is not connected is what that machine last answered, so it says so once a first try failed. */
 function ProjectRow({ row }: { row: ProjectMenuRow }) {
     const { t } = useTranslation(['shell', 'common']);
     const { summary } = row;
     const platform = useServers((state) => state.byEndpoint[row.endpointId]?.platform ?? null);
     const closed = isRecentProject(summary);
+    const away = !onFirstTry(useEndpointConnection(row.endpointId)) && !row.connected;
 
     return (
         <ContextMenu.Root>
@@ -44,7 +46,7 @@ function ProjectRow({ row }: { row: ProjectMenuRow }) {
                 <span className="min-w-0 truncate">{summary.name}</span>
                 {closed && <span className="sr-only">{t('start.closed')}</span>}
                 <span className="grow" />
-                {!row.connected && <span className="shrink-0 text-xs text-text-faint">{t('start.notConnected')}</span>}
+                {away && <span className="shrink-0 text-xs text-text-faint">{t('start.notConnected')}</span>}
                 <OtherMachine endpointId={row.endpointId} />
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
