@@ -4,6 +4,21 @@ import SwiftUI
 struct HomeOwnRows: Equatable {
     var board = HomeBoard(NowBoard(), entries: []) { _ in nil }
     var projects: [UnifiedProjectRow] = []
+
+    /// Which rows stand where, whatever they say.
+    struct Order: Equatable {
+        let waiting: [String]
+        let agents: [[String]]
+        let projects: [UnifiedProjectRow.ID]
+        let closed: [UnifiedProjectRow.ID]
+    }
+
+    var order: Order {
+        Order(
+            waiting: board.needsYou.map(\.id),
+            agents: HomeSection.allCases.map { board.entries(in: $0).map(\.id) },
+            projects: projects.filter { !$0.recent }.map(\.id), closed: projects.filter(\.recent).map(\.id))
+    }
 }
 
 /// Hands the first column its rows as one change. An agent that finishes is several events of its machine (it stops
@@ -53,6 +68,8 @@ struct HomeOwnRowsReader: View {
         if wait > .zero { try? await Task.sleep(for: wait) }
         guard !Task.isCancelled else { return }
         waitingSince = nil
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { rows = change.rows }
+        // Only a row that comes, goes or moves has anything to animate, and an animation draws Home for every frame.
+        let moves = change.rows.order != rows.order
+        withAnimation(moves && !reduceMotion ? .smooth(duration: 0.35) : nil) { rows = change.rows }
     }
 }

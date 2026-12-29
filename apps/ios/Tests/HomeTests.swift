@@ -230,10 +230,11 @@ import UIKit
 }
 
 @Suite struct HomeSectionTests {
-    private func entry(_ id: String) -> ProjectViewEntry {
+    private func entry(_ id: String, title: String? = nil) -> ProjectViewEntry {
         ProjectViewEntry(
             target: ProjectViewTarget(machineID: "mac", projectID: "app", viewID: id, itemID: id),
-            machineName: "MacBook Pro", projectName: "App", title: id, kind: "chat", iconName: "message-square")
+            machineName: "MacBook Pro", projectName: "App", title: title ?? id, kind: "chat", iconName: "message-square"
+        )
     }
 
     @Test func whatStandsStillIsOneSectionWithTheFailedFirst() {
@@ -289,6 +290,23 @@ import UIKit
         board.working = [entry("works")]
         #expect(HomeBoard(board, entries: [], away: ["mac"]) { _ in nil }.isEmpty)
         #expect(!HomeBoard(board, entries: [], away: ["mini"]) { _ in nil }.isEmpty)
+    }
+
+    /// The first column moves its rows only for one that comes, goes or changes place.
+    @Test func whatARowSaysIsNoNewOrder() {
+        func rows(working: [ProjectViewEntry], finished: [ProjectViewEntry]) -> HomeOwnRows {
+            var board = NowBoard()
+            board.working = working
+            board.recentlyFinished = finished
+            return HomeOwnRows(board: HomeBoard(board, entries: []) { _ in nil })
+        }
+        let renamed = entry("a", title: "Another name")
+        let before = rows(working: [entry("a"), entry("b")], finished: [])
+        let after = rows(working: [renamed, entry("b")], finished: [])
+        #expect(after != before)
+        #expect(after.order == before.order)
+        #expect(rows(working: [entry("b"), entry("a")], finished: []).order != before.order)
+        #expect(rows(working: [entry("b")], finished: [entry("a")]).order != before.order)
     }
 }
 
