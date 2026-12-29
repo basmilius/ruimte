@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import { isDesktop } from '@/desktop/bridge';
 import { currentClientLabel } from '@/endpoint/client-label';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { homeDeviceId } from '@/state/home';
+import { homeDeviceId, keepHomeChats, useHome } from '@/state/home';
 import { isThisMachine } from '@/state/local-machine';
 import { useServers, type ServerInfo } from '@/state/server';
 import { transportFor } from '@/transport';
@@ -44,6 +44,14 @@ function without<Value>(record: Record<string, Value>, key: string): Record<stri
     return rest;
 }
 
+/* The empty chat counts too, since its question may go out while Home closes. */
+function keepChatsOf(endpointId: string, { chat, next, leaving = [] }: HomeState): void {
+    keepHomeChats(
+        endpointId,
+        [chat, next, ...leaving].flatMap((kept) => kept?.chatId ?? [])
+    );
+}
+
 /* Whether the Home of this machine is on screen, for an answer that comes after a person went on. */
 export function showsHomeOf(endpointId: string): boolean {
     return usePages.getState().shown === endpointId;
@@ -74,6 +82,10 @@ function followPage(endpointId: string, link: Transport, name: string): () => vo
                     met: { ...met, [endpointId]: link },
                     byEndpoint: told ? byEndpoint : { ...byEndpoint, [endpointId]: state }
                 }));
+
+                if (!told) {
+                    keepChatsOf(endpointId, state);
+                }
             }
         } catch (e) {
             // A connection that went is said by the box, and the next one watches again.
@@ -87,6 +99,7 @@ function followPage(endpointId: string, link: Transport, name: string): () => vo
         if (next.deviceId === id) {
             told = true;
             usePages.setState(({ byEndpoint }) => ({ byEndpoint: { ...byEndpoint, [endpointId]: next } }));
+            keepChatsOf(endpointId, next);
         }
     });
     const offOpen = readOnEveryOpen(link, () => void watch(), forget);
@@ -214,8 +227,12 @@ export function useHomePage(endpointId: string | null): HomePage {
 
     useEffect(() => {
         usePages.setState({ shown: endpointId });
+        useHome.setState({ shown: endpointId });
 
-        return () => usePages.setState({ shown: null });
+        return () => {
+            usePages.setState({ shown: null });
+            useHome.setState({ shown: null });
+        };
     }, [endpointId]);
 
     if (endpointId === null) {

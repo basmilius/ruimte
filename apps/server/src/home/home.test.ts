@@ -265,9 +265,41 @@ describe('a chat of Home', () => {
         const other = resultOf(await mac.ask<HomeChat>('home.prepare', { provider: 'codex' }));
         await machine.daemon.bundles.home.chats.settled();
 
-        expect(machine.daemon.chats.get(other.chatId)!.info.provider).toBe('codex');
+        // Another CLI starts in Full access by itself, which the person did not pick.
+        expect(machine.daemon.chats.get(other.chatId)!.info).toMatchObject({ provider: 'codex', runtimeMode: 'supervised' });
         expect(await prepare()).toEqual(other);
         expect((await mac.watch(MAC)).chat).toEqual(first);
+    });
+
+    test('keeps its mode on another CLI while there is no empty chat yet', async () => {
+        const first = await prepare();
+        resultOf(await mac.ask('chat.configure', { chatId: first.chatId, runtimeMode: 'auto-accept-edits' }));
+        await machine.say(mac, first, 'What is new?');
+
+        const other = resultOf(await mac.ask<HomeChat>('home.prepare', { provider: 'codex' }));
+
+        expect(machine.daemon.chats.get(other.chatId)!.info).toMatchObject({ provider: 'codex', runtimeMode: 'auto-accept-edits' });
+    });
+
+    test('is named to its device while it asks something after the next question, and goes once it is answered', async () => {
+        await phone.watch(PHONE);
+        const first = await prepare();
+        resultOf(await mac.ask('chat.configure', { chatId: first.chatId, runtimeMode: 'supervised' }));
+        resultOf(await mac.ask('chat.send', { chatId: first.chatId, text: 'tool: ls' }));
+        const info = () => machine.daemon.chats.get(first.chatId)?.info;
+        await machine.daemon.until(() => info()?.status === 'needs-you');
+        const second = await ask('Something else');
+
+        expect(await mac.watch(MAC)).toMatchObject({ chat: second, leaving: [first] });
+        expect((await phone.watch(PHONE)).leaving).toEqual([]);
+
+        const requestId = info()!.requests![0]!.requestId;
+        resultOf(await mac.ask('chat.approve', { chatId: first.chatId, requestId, decision: 'allow' }));
+        await machine.settled(first.chatId);
+        await machine.daemon.bundles.home.chats.settled();
+
+        expect(mac.heard.at(-1)).toMatchObject({ chat: second, leaving: [] });
+        expect(chatIds()).toEqual([second.chatId]);
     });
 
     test('takes another question in the same conversation, also after a restart', async () => {
@@ -363,6 +395,9 @@ describe('a chat of Home', () => {
 
         expect(answer).toContain('"Pocket phone" (iphone, device phone-1)');
         expect(answer).toContain('the heading "A calm morning" and these cards: builds (first, wide) "All builds pass"');
+        // What it hears is enough to lay the page out, without a read of its own.
+        const revision = Number(/\(revision (\d+)\)/.exec(answer)?.[1]);
+        expect((await machine.tool(chat.chatId, 'home_layout', { revision, cards: [{ id: 'builds' }] }))[0]).toStartWith('revision');
         const shown = machine.daemon.chats
             .get(chat.chatId)!
             .thread.list()
@@ -381,7 +416,7 @@ describe('a page that fills while its agent works', () => {
         const { chatId } = await start();
         await mac.watch(MAC);
 
-        const laid = await machine.tool(chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'news') });
+        const laid = await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
         expect(laid).toContain('empty\tbuilds\tnews');
         expect(shown()).toEqual([
             ['builds', 'About builds', true],
@@ -410,12 +445,12 @@ describe('a page that fills while its agent works', () => {
         await mac.watch(MAC);
         await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
 
-        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], heading: '', cards: heads('train', 'news') });
+        await machine.layout(chat.chatId, { devices: ['mac-1'], heading: '', cards: heads('train', 'news') });
         await machine.say(mac, chat, 'Never mind');
         expect(shown()).toEqual([['builds', 'All builds pass', false]]);
         expect(mac.heard.at(-1)!.document.heading?.title).toBe('A calm morning');
 
-        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'train', 'news') });
+        await machine.layout(chat.chatId, { devices: ['mac-1'], cards: heads('builds', 'train', 'news') });
         await machine.tool(chat.chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
         await machine.say(mac, chat, 'That will do');
         expect(shown()).toEqual([
@@ -429,7 +464,7 @@ describe('a page that fills while its agent works', () => {
         await mac.watch(MAC);
         await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'The news', cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
 
-        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], cards: [{ id: 'nu' }, { id: 'projects', column: 'first', title: 'Projects' }] });
+        await machine.layout(chat.chatId, { devices: ['mac-1'], cards: [{ id: 'nu' }, { id: 'projects', column: 'first', title: 'Projects' }] });
         await machine.tool(chat.chatId, 'home_fill', { devices: ['mac-1'], id: 'projects', ui: '<Teleport/>' });
         await machine.say(mac, chat, 'It stays empty');
 
@@ -446,7 +481,7 @@ describe('a page that fills while its agent works', () => {
         const places = () =>
             mac.heard.at(-1)!.document.cards.map(({ id, title, column, wide, pending }) => [id, title, column, wide ?? false, pending ?? false]);
 
-        const kept = await machine.tool(chat.chatId, 'home_layout', {
+        const kept = await machine.layout(chat.chatId, {
             devices: ['mac-1'],
             cards: [
                 { id: 'tech', wide: true },
@@ -460,7 +495,7 @@ describe('a page that fills while its agent works', () => {
         ];
         expect(places()).toEqual(afterMove);
 
-        await machine.tool(chat.chatId, 'home_layout', {
+        await machine.layout(chat.chatId, {
             devices: ['mac-1'],
             heading: 'Updating',
             cards: [
@@ -480,7 +515,7 @@ describe('a page that fills while its agent works', () => {
         const { chatId } = await start();
         const { document } = await phone.watch(PHONE);
         await mac.watch(MAC);
-        await machine.tool(chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'news') });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
         await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
 
         const taken = resultOf(await phone.ask<HomeState>('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }));
@@ -527,7 +562,7 @@ describe('the tools', () => {
 
         expect(await homeTools(inChats)).toEqual(['home_read', 'home_layout', 'home_fill', 'home_card']);
         expect(await homeTools(inProject)).toEqual([]);
-        expect((await machine.tool(inChats, 'home_layout', { cards: [] }))[0]).toStartWith('refused\tdevice-required');
+        expect((await machine.layout(inChats, { cards: [] }))[0]).toStartWith('refused\tdevice-required');
 
         await machine.page(inChats, { devices: ['desktop'], heading: 'Good morning', cards: [card('builds', 'All builds pass')] });
 
@@ -562,7 +597,8 @@ describe('the tools', () => {
         const run = (name: string, input: unknown) =>
             machine.tool('lexer', 'tool_run', { id: name, input: JSON.stringify({ devices: ['mac-1'], ...(input as object) }) });
 
-        await run('home_layout', { cards: [{ id: 'cart' }, { id: 'lexer', column: 'first', title: 'The lexer' }] });
+        const { revision } = JSON.parse(await read()) as { revision: number };
+        await run('home_layout', { revision, cards: [{ id: 'cart' }, { id: 'lexer', column: 'first', title: 'The lexer' }] });
         await run('home_fill', { id: 'lexer', title: 'The lexer is done', ui: 'It passes.' });
         // Filling keeps the head of a card, which would tell what it is about.
         expect((await run('home_fill', { id: 'cart', ui: 'Mine now.' }))[0]).toStartWith('refused\tcard-hidden');
@@ -630,6 +666,24 @@ describe('the tools', () => {
 
         expect(titles(await mac.watch(MAC))).toEqual([]);
         expect(titles(await phone.watch(PHONE))).toEqual(['Fine']);
+    });
+
+    test('lay out no page without the revision it was read at, nor one another agent wrote since', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await phone.watch(PHONE);
+        const asked = resultOf(await phone.ask<HomeChat>('home.start', {}));
+        const { revision } = JSON.parse((await machine.tool(chatId, 'home_read')).join('\n')) as { revision: number };
+
+        const blind = await machine.tool(chatId, 'home_layout', { cards: [] });
+        expect(blind[0]).toStartWith('refused\tbad-arguments');
+        expect(blind[0]).toContain('home_read');
+
+        await machine.tool(asked.chatId, 'home_card', { devices: ['mac-1'], card: card('other', 'By the other agent') });
+        const late = await machine.tool(chatId, 'home_layout', { revision, cards: [{ id: 'mine', column: 'first', title: 'Mine' }] });
+        expect(late[0]).toStartWith('refused\trev-conflict');
+        expect(late[0]).toContain('home_read');
+        expect(titles(await mac.watch(MAC))).toEqual(['By the other agent']);
     });
 
     test('take a kind for the one device of it, and every device by id once there are more', async () => {

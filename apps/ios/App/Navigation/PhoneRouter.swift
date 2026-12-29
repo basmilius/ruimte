@@ -134,9 +134,16 @@ final class PhoneRouter {
         path = [.view(target)]
     }
 
-    /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
-    /// Home, and any other its chat or terminal on its own over the tab the person was on.
-    func open(_ notification: NotificationDestination, waits: Bool) {
+    /// A notification about a request lands where the person was, with Needs you over it. One about a machine or a chat
+    /// of Home opens Home, and any other its chat or terminal on its own over the tab the person was on.
+    func open(_ notification: NotificationDestination, waits: Bool, onHome place: HomeChatPlace? = nil) {
+        if let place {
+            tab = .home
+            path = []
+            // The box stands under every column, the cards only in the first.
+            if place == .needsYou { homeAsked += 1 }
+            return
+        }
         if waits {
             needsYou = true
             needsYouFocus = notification.nodeID

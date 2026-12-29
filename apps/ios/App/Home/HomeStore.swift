@@ -42,7 +42,9 @@ final class HomeStore {
     let client: any MachineRequesting
     let machineID: String
     let device: HomeDevice
-    private(set) var state: HomeState?
+    private(set) var state: HomeState? {
+        didSet { if let state { memory.keep(state, on: machineID) } }
+    }
     private(set) var connected = false
     /// The machine knows this device on the link that is up, which it has to before a card asks or answers.
     private(set) var ready = false
@@ -92,16 +94,18 @@ final class HomeStore {
         read: { [weak self] in await self?.load() })
 
     @ObservationIgnored private let choices: HomeChoices
+    @ObservationIgnored private let memory: HomeChatMemory
 
     init(
         client: any MachineRequesting, machineID: String, device: HomeDevice, kept: HomeKept = HomeKept(),
-        choices: HomeChoices = .shared
+        choices: HomeChoices = .shared, memory: HomeChatMemory = HomeChatMemory()
     ) {
         self.kept = kept
         self.client = client
         self.machineID = machineID
         self.device = device
         self.choices = choices
+        self.memory = memory
     }
 
     var document: HomeDocument? { state?.document }
@@ -503,6 +507,12 @@ final class HomeModel {
     /// The machine of this Home while its columns say that it is away.
     var away: String? { if case .away = HomeAgentState(self) { machineID } else { nil } }
 
+    /// Nil until its page was read once.
+    var standing: HomeStanding? {
+        guard let machineID, let state = store?.state else { return nil }
+        return HomeStanding(machineID: machineID, last: state.chat, replaced: state.leaving)
+    }
+
     var machineName: String { session.map { $0.endpoint.label ?? $0.machine.name } ?? "" }
 
     /// Whether a person has to pick the machine of this Home first.
@@ -522,7 +532,7 @@ final class HomeModel {
             store = next.map {
                 HomeStore(
                     client: $0.rpc, machineID: $0.machine.id, device: .current(defaults: defaults),
-                    kept: left(on: $0.machine.id))
+                    kept: left(on: $0.machine.id), memory: HomeChatMemory(defaults: defaults))
             }
         }
         guard active != self.active else { return }

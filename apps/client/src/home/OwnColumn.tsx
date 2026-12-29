@@ -1,26 +1,41 @@
+import type { HomeState, ProjectSummary } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useComputer } from '@/computer/computer';
 import { isDesktop } from '@/desktop/bridge';
 import { HeldRoutines } from '@/routines/HeldRoutines';
-import { useAgentStores } from '@/sidebar/agent-node';
+import { useAgentStores, type AgentStores } from '@/sidebar/agent-node';
 import { IncompleteSources, type IncompleteSource } from '@/sidebar/IncompleteSources';
 import { useSidebarGroups } from '@/sidebar/sidebar-groups';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
+import { useProjectList } from '@/state/project-list';
 import { useFinishedAt } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
 import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
-import { useHomeMachine } from './home-machine';
+import { useHomeMachine, type HomeMachine } from './home-machine';
 import { NeedsYou } from './NeedsYou';
-import { homeGroups, type HomeProject } from './own-rows';
+import { homeGroups, type HomeProject, type HomeRow } from './own-rows';
 import { OwnProjects } from './OwnProjects';
 import { OwnRow } from './OwnRow';
 import { OwnWays, SignInCard } from './OwnWays';
 import { usePager } from './pager-state';
+import { byWait, replacedRows } from './replaced-rows';
 import { useWays } from './ways';
 
 const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
+/* Stands in while the list of projects names no Chats. */
+const UNLISTED_CHATS: Omit<ProjectSummary, 'projectId'> = {
+    name: 'Chats',
+    color: '',
+    folder: '/',
+    lastOpenedAt: 0,
+    available: true,
+    icon: { kind: 'initial', value: 'C' },
+    nameSource: 'folder',
+    scratch: true
+};
 const LISTS = ['working', 'stopped', 'finished'] as const;
 
 /* The machines whose rows are missing. One that never had a project open is only known by its link. */
@@ -38,11 +53,38 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
     ];
 }
 
+function useReplacedRows(machine: HomeMachine | null, home: HomeState | null, stores: AgentStores): HomeRow[] {
+    const { t } = useTranslation('home');
+    const listed = useProjectList((state) => state.projects);
+    const approvals = useComputer((state) => state.approvals);
+    const chats = home?.leaving ?? [];
+    const first = chats[0];
+
+    if (machine === null || first === undefined) {
+        return [];
+    }
+
+    const { id: endpointId, name } = machine;
+    const summary = listed.find((row) => row.endpointId === endpointId && row.summary.projectId === first.projectId)?.summary;
+
+    return replacedRows(
+        {
+            endpointId,
+            machineLabel: name,
+            summary: summary ?? { ...UNLISTED_CHATS, projectId: first.projectId },
+            chats,
+            approvals: approvals[endpointId] ?? [],
+            untitled: t('needsYou.replaced')
+        },
+        stores
+    );
+}
+
 /*
- * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. `homeChatIds` are
- * the chats at the prompt box, whose questions are answered there.
+ * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. Of the chats of Home
+ * only the replaced ones wait here, since the prompt box asks for the last one. `machine` is null while that of Home is away.
  */
-export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
+export function OwnColumn({ machine, home }: { machine: HomeMachine | null; home: HomeState | null }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
     const finishedAt = useFinishedAt();
@@ -66,8 +108,11 @@ export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
             machineLabel: group.machineLabel
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
-    const lists = homeGroups(projects, { ...stores, finishedAt }, new Set(homeChatIds));
-    const waiting = lists.waiting.length;
+    const homeChats = [home?.chat, home?.next, ...(home?.leaving ?? [])].filter((chat) => chat !== undefined && chat !== null);
+    const lists = homeGroups(projects, { ...stores, finishedAt }, new Set(homeChats.map(({ chatId }) => chatId)));
+    const replaced = useReplacedRows(machine, home, stores);
+    const waits = replaced.length === 0 ? lists.waiting : byWait([...lists.waiting, ...replaced]);
+    const waiting = waits.length;
 
     useEffect(() => {
         usePager.setState({ waiting });
@@ -84,7 +129,7 @@ export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
                     {t(connecting ? 'own.connecting' : before === 'signing-in' ? 'shell:linkMachine.signingIn' : 'shell:start.lookingUpMachines')}
                 </p>
             )}
-            <NeedsYou rows={lists.waiting} showMachine={machines.length > 1} />
+            <NeedsYou rows={waits} showMachine={machines.length > 1} />
             <IncompleteSources className="px-2" sources={away} />
             {LISTS.map(
                 (list) =>

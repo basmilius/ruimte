@@ -11,6 +11,7 @@ import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
 import { AnswerPanel } from './AnswerPanel';
 import { carryDraft, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
+import { useAskingChatId } from './asking-chats';
 import { conversationDialog } from './conversation';
 import { PageFailure } from './EmptyPage';
 import { FirstQuestion } from './FirstQuestion';
@@ -95,7 +96,7 @@ interface ChatBoxProps {
 
 interface Boxed {
     chatId: string;
-    /* The person is asked something in the last chat, which its own composer lets them answer. */
+    /* The person is asked something in the last chat or by an agent under it, which its own composer lets them answer. */
     asks: boolean;
     /* The next message goes on in the last chat: its answer is open, or it asks the person something. */
     follows: boolean;
@@ -103,7 +104,7 @@ interface Boxed {
 
 /* The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its controls between two questions. */
 function useBoxed(endpointId: string, last: string | null, next: string | null, answerOpen: boolean): Boxed | null {
-    const asks = useChats((state) => last !== null && state.statusByKey[endpointKey(endpointId, last)]?.info.status === 'needs-you');
+    const asks = useAskingChatId(endpointId, last) !== null;
     const follows = asks || answerOpen;
     const chatId = follows ? last : (next ?? last);
     const [boxed, setBoxed] = useState<Boxed | null>(null);

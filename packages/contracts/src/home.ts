@@ -89,6 +89,8 @@ export const HomeStateSchema = z.object({
     chat: HomeChatSchema.nullable(),
     // The empty chat that waits for its next question, from `home.prepare` until that question makes it `chat`.
     next: HomeChatSchema.nullable().optional(),
+    // The chats of earlier questions that still have something to do, and may ask the person something. Each goes once it is done.
+    leaving: z.array(HomeChatSchema).optional(),
     document: HomeDocumentSchema,
     // Every device with a Home here, this one included.
     devices: z.array(HomeDeviceEntrySchema)

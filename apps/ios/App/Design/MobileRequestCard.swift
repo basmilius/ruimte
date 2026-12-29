@@ -162,9 +162,9 @@ struct MobileRequestCode: View {
 
     let text: String
     var diff = false
-    /// What the machine left out of the text, which leads to the chat.
+    /// What the machine left out of the text, which leads to the chat where there is one to open.
     var missing: String?
-    var open: () -> Void = {}
+    var open: (() -> Void)?
     @State private var expanded = false
     @State private var shownHeight: CGFloat = 0
     @State private var fullHeight: CGFloat = 0
@@ -195,7 +195,13 @@ struct MobileRequestCode: View {
             if folds {
                 link(expanded ? String(localized: "Show less") : String(localized: "Show all")) { expanded.toggle() }
             }
-            if let missing { link(missing, action: open) }
+            if let missing {
+                if let open {
+                    link(missing, action: open)
+                } else {
+                    Text(missing).font(.caption).foregroundStyle(MobileStyle.muted).padding(.top, MobileSpacing.small)
+                }
+            }
         }
         .padding(.horizontal, MobileSpacing.medium)
         .padding(.vertical, 10)

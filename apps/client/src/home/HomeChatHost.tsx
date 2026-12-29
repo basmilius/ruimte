@@ -2,10 +2,11 @@ import { ChatHostProvider, type ChatHost, type ChatHostLayer } from '@adecore/ag
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CHAT_HOST } from '@/chat/host';
-import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
+import { useRuimtePrompts, WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
+import { useAskingChatId } from './asking-chats';
 import { openHomeLink, openHomeUrl } from './card-port';
 import { HomeBoxMachine } from './HomeBoxMachine';
 import { useKeptHome, whenMet } from './pages';
@@ -40,6 +41,7 @@ const CONVERSATION_HOST: ChatHostLayer = {
         openLink: (endpointId, link) => void openHomeLink(endpointId, link),
         openUrl: (_endpointId, url) => openHomeUrl(url)
     },
+    prompts: { useExtra: useCardsOf },
     ComposerHeaderSlot: null,
     fork: null,
     openNewChat: null,
@@ -54,6 +56,15 @@ function useBoxPlaceholder(endpointId: string, chatId: string): string {
     const { t } = useTranslation('home');
 
     return t(useKeptHome(endpointId)?.chat?.chatId === chatId ? 'box.followUp' : 'box.placeholder');
+}
+
+/* The cards of the chat and of an agent under it, whose requests the chat shows by itself. */
+function useCardsOf(endpointId: string, chatId: string): ReturnType<ChatHost['prompts']['useExtra']> {
+    const asking = useAskingChatId(endpointId, chatId) ?? chatId;
+    const own = useRuimtePrompts(endpointId, chatId);
+    const under = useRuimtePrompts(endpointId, asking);
+
+    return asking === chatId ? own : [...own, ...under];
 }
 
 const BOX_HOST: ChatHostLayer = { ComposerSlot: HomeBoxMachine, useComposerPlaceholder: useBoxPlaceholder };

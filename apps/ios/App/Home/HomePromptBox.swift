@@ -350,6 +350,14 @@ private struct HomeChatComposer<Bar: View>: View {
     private struct Standing: Equatable {
         let chat: HomeChat?
         let next: HomeChat?
+        let held: Bool
+    }
+
+    private var standing: Standing {
+        let chat = store.state?.chat
+        return Standing(
+            chat: chat, next: store.state?.next,
+            held: chat.map { !session.cardHolders(under: $0.chatID).isEmpty } == true)
     }
 
     var body: some View {
@@ -370,7 +378,7 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         .onChange(of: store.draft, initial: true) { _, _ in takeDraft() }
         .onChange(of: chats.boxed?.chatID) { _, _ in takeDraft() }
-        .onChange(of: Standing(chat: store.state?.chat, next: store.state?.next)) { _, _ in follow() }
+        .onChange(of: standing) { _, _ in follow() }
         .onChange(of: chats.turns) { _, turns in if turns { chats.turn() } }
         .onChange(of: store.unprepared) { _, unprepared in if unprepared == nil { chats.attach() } }
         .onAppear {
@@ -394,10 +402,12 @@ private struct HomeChatComposer<Bar: View>: View {
         if asked == nil {
             if let last {
                 let chat = last.model
-                ChatProposalDock(
-                    store: session.proposals, chatID: chat.chatID, client: chat.client, connected: chat.connected)
-                ChatSecretDock(
-                    store: session.proposals, chatID: chat.chatID, client: chat.client, connected: chat.connected)
+                ForEach(session.askers(under: chat.chatID), id: \.chatID) { asker in
+                    ChatProposalDock(
+                        store: session.proposals, chatID: asker.chatID, client: chat.client, connected: chat.connected)
+                    ChatSecretDock(
+                        store: session.proposals, chatID: asker.chatID, client: chat.client, connected: chat.connected)
+                }
                 HomeAnswerLine(store: store, inTabBar: inTabBar && !open)
             }
             trouble(model)
@@ -411,7 +421,8 @@ private struct HomeChatComposer<Bar: View>: View {
             VStack(spacing: 0) {
                 ChatComposerView(
                     model: model, sheets: sheets, focused: $focused, availableHeight: availableHeight,
-                    placeholder: String(localized: "Ask or change Home")
+                    placeholder: chats.continues
+                        ? String(localized: "Ask a follow-up") : String(localized: "Ask or change Home")
                 ) { send($0, in: model) }
                 .id(model.chatID)
                 bar.modifier(ComposerFold(open: open))
@@ -429,16 +440,23 @@ private struct HomeChatComposer<Bar: View>: View {
         .onChange(of: !open && asked == nil, initial: true) { _, resting in store.resting = resting }
         // Out of the way of the page until a person asks something.
         if asked == nil {
-            ChatComposerPills(model: model, sheets: sheets, focused: $focused) { agent, model in
-                Task { [store] in await store.switchNext(to: agent.kind, model: model.slug) }
-            }
-            .padding(.top, MobileSpacing.small)
-            .modifier(ComposerFold(open: open))
+            ChatComposerPills(model: model, sheets: sheets, focused: $focused, switchAgent: switchAgent)
+                .padding(.top, MobileSpacing.small)
+                .modifier(ComposerFold(open: open))
+        }
+    }
+
+    /// Another CLI takes another chat, which the last one does not become.
+    private var switchAgent: ((ProviderInfo, ProviderModel) -> Void)? {
+        guard !chats.continues else { return nil }
+        return { [store] agent, model in
+            Task { await store.switchNext(to: agent.kind, model: model.slug) }
         }
     }
 
     private func follow() {
-        chats.follow(chat: store.state?.chat, next: store.state?.next)
+        let standing = standing
+        chats.follow(chat: standing.chat, next: standing.next, held: standing.held)
     }
 
     /// Puts what was typed or suggested outside a composer in the one that stands here now.
@@ -474,8 +492,15 @@ private struct HomeChatComposer<Bar: View>: View {
         guard model.canSend else { return }
         focused = false
         if runs(command: model.draft.trimmingCharacters(in: .whitespacesAndNewlines), in: model) { return }
+        let continues = chats.continues
         Task { [store] in
-            do { try await store.ask(delivery, in: model) } catch { store.problem = error.localizedDescription }
+            do {
+                if continues {
+                    try await store.send(delivery, in: model)
+                } else {
+                    try await store.ask(delivery, in: model)
+                }
+            } catch { store.problem = error.localizedDescription }
         }
     }
 

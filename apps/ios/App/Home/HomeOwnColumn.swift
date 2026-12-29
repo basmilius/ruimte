@@ -17,6 +17,7 @@ struct HomeOwnColumn: View {
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     let folds: HomeFolds
     let doors: HomeDoors
     /// The machine a column beside this one already calls away.
@@ -61,7 +62,8 @@ struct HomeOwnColumn: View {
             }
         }
         .background {
-            HomeOwnRowsReader(now: now, scheduled: scheduled, projects: projects, covered: covered, rows: $rows)
+            HomeOwnRowsReader(
+                now: now, scheduled: scheduled, projects: projects, home: home, covered: covered, rows: $rows)
         }
         .modifier(NowWatch(now: now, followUp: followUp))
     }
@@ -97,8 +99,8 @@ struct HomeOwnColumn: View {
                 let entry = wait.entry
                 NowCard(
                     now: now, entry: entry, highlighted: true, project: rows.around[wait.root.id]?.project,
-                    wait: wait, followUp: followUp
-                ) { open(entry) }
+                    wait: wait, followUp: followUp, open: entry.ofHome ? nil : { open(entry) }
+                )
                 .contextMenu { menu(entry) }
                 .id(entry.id)
                 .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.cardPadding)
@@ -165,10 +167,13 @@ struct HomeOwnColumn: View {
 
     // A swipe on a row would take the gesture that pages between the columns, so its actions are all in here.
     @ViewBuilder private func menu(_ entry: ProjectViewEntry) -> some View {
-        // The chat of a run stands in no project a window could open.
-        if !entry.target.isLaunch && entry.run == nil { OpenInNewWindowButton(place: ScenePlace(entry.target)) }
+        // The chat of a run or of Home stands in no project a window could open.
+        if !entry.target.isLaunch && entry.run == nil && !entry.ofHome {
+            OpenInNewWindowButton(place: ScenePlace(entry.target))
+        }
         NowEntryMenu(
-            now: now, entry: entry, open: { open(entry) }, openProject: { doors.openProject(entry.target) },
+            now: now, entry: entry, open: entry.ofHome ? nil : { open(entry) },
+            openProject: entry.ofHome ? nil : { doors.openProject(entry.target) },
             markRead: canMarkRead(entry) ? { markRead(entry) } : nil,
             mute: {
                 runtime.notifications.preferences.set(

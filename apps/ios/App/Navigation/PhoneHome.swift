@@ -116,7 +116,7 @@ struct PhoneHome: View {
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
-        .background { HomeWaitingReader(now: now, scheduled: scheduled, waiting: $waiting) }
+        .background { HomeWaitingReader(now: now, scheduled: scheduled, home: home, waiting: $waiting) }
         .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
@@ -304,11 +304,14 @@ struct SettingsToolbarItem: ToolbarContent {
 private struct HomeWaitingReader: View {
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     @Binding var waiting: Int
 
     var body: some View {
         Color.clear
-            .onChange(of: now.waiting(with: scheduled), initial: true) { _, count in waiting = count }
+            .onChange(
+                of: now.attention(with: scheduled.board(now: .now), of: home.standing), initial: true
+            ) { _, count in waiting = count }
             .accessibilityHidden(true)
     }
 }

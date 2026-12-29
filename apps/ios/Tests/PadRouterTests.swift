@@ -275,6 +275,21 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(router.detail, .notification(chat), "The content stays")
     }
 
+    @MainActor func testANotificationOfAChatOfHomeOpensHomeWithTheListWhereItsCardStands() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        router.openProject(mac.workspace(), view: "terminal")
+        router.hideSidebar()
+        let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
+        router.open(chat, onHome: .box)
+        XCTAssertEqual(router.detail, .now)
+        XCTAssertFalse(router.sidebarShown, "The prompt box is in the content")
+        router.open(chat, onHome: .needsYou)
+        XCTAssertEqual(router.detail, .now)
+        XCTAssertTrue(router.sidebarShown)
+    }
+
     @MainActor func testAProjectPageOpensANodeBesideItsListAndRemembersTheCanvasItStandsOn() {
         let project = ProjectRouterFixture()
         defer { project.shutdown() }

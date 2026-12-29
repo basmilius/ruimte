@@ -156,10 +156,41 @@ final class NowModel {
         return board.adding(runs)
     }
 
-    /// What the first column of Home lists.
-    func home(with routines: ScheduledBoard, failures: RoutineFailures = .shared) -> HomeBoard {
-        HomeBoard(
-            board(with: routines, failures: failures), entries: entries,
+    /// A chat of Home that made way for a later question and waits on a person, as an entry a card answers. Nil while it
+    /// waits on nobody.
+    func entry(forReplaced chat: HomeChat, on machineID: String) -> ProjectViewEntry? {
+        guard let feed = feeds[machineID], let asker = feed.session.asker(under: chat.chatID) else { return nil }
+        let attention = feed.session.attention
+        let wait = attention.waits[asker.chatID]
+        let project = feed.projects.first { $0.summary.projectId == chat.projectID }
+        var entry = ProjectViewEntry(
+            target: ProjectViewTarget(
+                machineID: machineID, projectID: chat.projectID, viewID: chat.chatID, itemID: asker.chatID),
+            machineName: feed.session.machine.name,
+            projectName: project.map { NowBoard.projectName($0.summary) } ?? "",
+            title: attention.titles[chat.chatID].map(VisibleText.of) ?? String(localized: "Earlier question"),
+            kind: "chat", iconName: "message-square", status: .needsYou)
+        entry.requests = unanswered(wait?.requests ?? [], machineID: machineID)
+        entry.cards = feed.session.proposals.waiting.filter { $0.chatID == asker.chatID }
+        entry.repliesWithMessage = wait.map { feed.denyReason.contains($0.provider) } ?? false
+        entry.agent = attention.agents[chat.chatID]
+        entry.ofHome = true
+        if let title = asker.subagent {
+            entry.asking = asker.chatID
+            entry.waitingChild = WaitingChild(id: asker.chatID, title: title, reason: .person)
+        }
+        return entry
+    }
+
+    /// What the first column of Home lists. The last chat asks at the prompt box, so only the ones before it stand here.
+    func home(
+        with routines: ScheduledBoard, of standing: HomeStanding?, failures: RoutineFailures = .shared
+    ) -> HomeBoard {
+        let replaced = (standing?.replaced ?? []).compactMap { chat in
+            standing.flatMap { entry(forReplaced: chat, on: $0.machineID) }
+        }
+        return HomeBoard(
+            board(with: routines, failures: failures).adding(replaced), entries: entries,
             away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), task: task(for:))
     }
 
@@ -191,8 +222,22 @@ final class NowModel {
 
     var board: NowBoard { boardMemo.value }
 
-    /// How many cards wait in the first column of Home, which its badge counts.
-    func waiting(with scheduled: ScheduledModel) -> Int { home(with: scheduled.board(now: .now)).needsYou.count }
+    /// How many cards wait in the first column of Home.
+    func waiting(with scheduled: ScheduledBoard, of standing: HomeStanding?) -> Int {
+        home(with: scheduled, of: standing).needsYou.count
+    }
+
+    /// What the badge of Home counts: the cards, and the last chat while it asks at the prompt box.
+    func attention(with scheduled: ScheduledBoard, of standing: HomeStanding?) -> Int {
+        waiting(with: scheduled, of: standing) + (asksAtBox(standing) ? 1 : 0)
+    }
+
+    private func asksAtBox(_ standing: HomeStanding?) -> Bool {
+        guard let standing, let last = standing.last, let session = feeds[standing.machineID]?.session else {
+            return false
+        }
+        return !session.lost && session.asker(under: last.chatID) != nil
+    }
 
     /// What each open project holds and how much of it waits on a person, from the same answers Now reads.
     var activity: [UnifiedProjectRow.ID: ProjectActivity] { activityMemo.value }

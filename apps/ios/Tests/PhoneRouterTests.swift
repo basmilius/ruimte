@@ -38,6 +38,21 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.homeAsked, 1, "What waits stands in the first column, whichever one Home was left at")
     }
 
+    @MainActor func testANotificationOfAChatOfHomeOpensHomeAndNoPageOfItsOwn() {
+        let router = PhoneRouter()
+        router.tab = .projects
+        let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
+        router.open(chat, waits: false, onHome: .box)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.path, [])
+        XCTAssertEqual(router.homeAsked, 0, "The prompt box stands under every column")
+
+        router.tab = .projects
+        router.open(chat, waits: false, onHome: .needsYou)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.homeAsked, 1, "The card of a replaced chat stands in the first column")
+    }
+
     @MainActor func testEachTabKeepsItsOwnStack() {
         let router = PhoneRouter()
         router.show(target, from: .projects)

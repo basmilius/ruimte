@@ -105,6 +105,8 @@ final class AttentionStore {
     private(set) var runs: [String: ChatRun] = [:]
     /// The agents each chat started, in the short form its info has of them.
     private(set) var subagents: [String: [ChatInfoSubagentsItem]] = [:]
+    /// What each chat is called by its CLI, for one no project names.
+    private(set) var titles: [String: String] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
     /// Chats whose last turn failed or stopped on a limit.
     private(set) var stops: [String: NodeStop] = [:]
@@ -221,6 +223,7 @@ final class AttentionStore {
         if runs[id] != run { runs[id] = run }
         let started = info.subagents.flatMap { $0.isEmpty ? nil : $0 }
         if subagents[id] != started { subagents[id] = started }
+        if titles[id] != info.suggestedTitle { titles[id] = info.suggestedTitle }
         let provider = info.provider
         if !provider.isEmpty {
             let model = info.model ?? ""
@@ -316,6 +319,7 @@ final class AttentionStore {
             if let kept = Self.pruned(agents, to: ids) { agents = kept }
             if let kept = Self.pruned(runs, to: ids) { runs = kept }
             if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
+            if let kept = Self.pruned(titles, to: ids) { titles = kept }
             if let kept = Self.pruned(activity, to: ids) { activity = kept }
             if let kept = Self.pruned(stops, to: ids) { stops = kept }
             let timed = ids.union(pushEntries.keys)

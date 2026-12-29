@@ -17,7 +17,7 @@ type CardHead = Pick<StoredCard, 'id' | 'column' | 'wide' | 'title' | 'detail' |
 
 export interface HomeLayoutInput {
     devices?: readonly string[];
-    revision?: number;
+    revision: number;
     /* Absent keeps the heading there is, and an empty one takes it off. */
     heading?: string;
     cards: readonly HomeCardPlace[];

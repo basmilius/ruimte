@@ -283,8 +283,13 @@ final class PadRouter {
 
     func inspect(_ pane: PadSubagentPane) { subagent = pane }
 
-    /// A notification's node opens in its project once Now says which one holds it.
-    func open(_ notification: NotificationDestination) {
+    /// A notification's node opens in its project once Now says which one holds it, and a chat of Home on Home.
+    func open(_ notification: NotificationDestination, onHome place: HomeChatPlace? = nil) {
+        if let place {
+            detail = .now
+            if place == .needsYou { showWaiting() }
+            return
+        }
         if notification.opensMachine { showWaiting() } else { detail = .notification(notification) }
     }
 }

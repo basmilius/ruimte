@@ -8,7 +8,8 @@
         "second": "Second column of your page"
     },
     "needsYou": {
-        "subagent": "Asked by its sub-agent {{title}}"
+        "subagent": "Asked by its sub-agent {{title}}",
+        "replaced": "Earlier question"
     },
     "own": {
         "working": "Working",

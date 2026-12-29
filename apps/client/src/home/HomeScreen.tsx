@@ -86,7 +86,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
                 // A control in the column out of view brings it in view once it has the focus.
                 <div onFocus={() => showColumn(0)}>
                     <ErrorBoundary label={t('own.failed')}>
-                        <OwnColumn homeChatIds={[page.state?.chat?.chatId, page.state?.next?.chatId].filter((id) => id !== undefined)} />
+                        <OwnColumn machine={page.standing === 'ready' ? machine : null} home={page.state} />
                     </ErrorBoundary>
                 </div>,
                 ownHost

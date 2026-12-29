@@ -9,6 +9,8 @@ import {
     type ChatApprovalItem,
     type ChatInfo,
     type ChatItem,
+    type ChatSubagentSummary,
+    type ComputerApproval,
     type HomeCard,
     type HomeDeviceEntry,
     type HomeState,
@@ -33,7 +35,7 @@ import { menuModel } from '@/shell/menu/model';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { useFiles } from '@/state/files';
-import { homeDeviceId, useHome } from '@/state/home';
+import { HOME_CHATS_STORAGE_KEY, homeDeviceId, isHomeChat, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
@@ -49,7 +51,7 @@ import { TransportError } from '@/transport-api/transport';
 import { dropMachine, showStart } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
-import { chatInfoOf } from '../../testing/chat-info';
+import { chatInfoOf, subagentItem } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
@@ -76,6 +78,83 @@ const APPROVAL: ChatApprovalItem = {
     requestId: 'write',
     createdAt: 1
 };
+
+const CARD_TIMES = { createdAt: 1, expiresAt: JUST_NOW };
+/* Each card of Ruimte's own that a person answers anywhere: what a no sends, its button, and what raises it until the returned undo. */
+const CARDS = [
+    [
+        'secret.decline',
+        'Decline',
+        { requestId: 'secret' },
+        (endpointId: string, chatId: string): (() => void) => {
+            useSecrets
+                .getState()
+                .setProposals(endpointId, [
+                    { ...CARD_TIMES, nodeId: chatId, requestId: 'secret', projectId: BOREALIS.projectId, label: 'Token', reason: 'To deploy', replaces: false }
+                ]);
+
+            return () => useSecrets.getState().forget(endpointId);
+        }
+    ],
+    [
+        'tunnel.proposalDecline',
+        'Decline',
+        { proposalId: 'tunnel' },
+        (endpointId: string, chatId: string): (() => void) => {
+            useTunnelProposals
+                .getState()
+                .setProposals(endpointId, [
+                    { ...CARD_TIMES, chatId, proposalId: 'tunnel', action: 'add', kind: 'dev', hostname: 'dev.example.com', port: 5173, stale: false }
+                ]);
+
+            return () => useTunnelProposals.getState().forget(endpointId);
+        }
+    ],
+    [
+        'git.mergeProposalDecline',
+        'Decline',
+        { proposalId: 'merge' },
+        (endpointId: string, chatId: string): (() => void) => {
+            useMergeProposals.getState().setProposals(endpointId, [
+                {
+                    ...CARD_TIMES,
+                    chatId,
+                    proposalId: 'merge',
+                    branch: 'lexer',
+                    into: 'main',
+                    target: '/work/borealis',
+                    strategy: 'merge',
+                    hooks: [],
+                    stale: false
+                }
+            ]);
+
+            return () => useMergeProposals.getState().forget(endpointId);
+        }
+    ],
+    [
+        'launch.decline',
+        'Not now',
+        { requestId: 'launch' },
+        (endpointId: string, chatId: string): (() => void) => {
+            useLaunchApprovals.getState().setProposals(endpointId, [
+                {
+                    ...CARD_TIMES,
+                    chatId,
+                    requestId: 'launch',
+                    projectId: BOREALIS.projectId,
+                    launchId: 'dev',
+                    name: 'Dev',
+                    held: [],
+                    restart: false,
+                    changed: false
+                }
+            ]);
+
+            return () => useLaunchApprovals.getState().forget(endpointId);
+        }
+    ]
+] as const;
 
 /* Nothing has a layout here, so what is observed counts as in view. */
 class InView {
@@ -157,6 +236,25 @@ function waiting(chatId: string): ChatInfo {
     });
 }
 
+function appRequest(nodeId: string): ComputerApproval {
+    return {
+        requestId: 'app',
+        nodeId,
+        surface: 'chat',
+        nodeTitle: null,
+        projectId: null,
+        projectName: null,
+        app: { name: 'Notes', bundleId: 'com.example.notes' },
+        command: 'state',
+        ...CARD_TIMES
+    };
+}
+
+/* A line of the info of a chat about an agent it started, which has a hidden chat of its own. */
+function subagent(childId: string, title: string): ChatSubagentSummary {
+    return { id: `task-${childId}`, toolUseId: `task-${childId}`, title, status: 'running', origin: 'ruimte', childId };
+}
+
 function machineWith(project: typeof ATLAS, views: ProjectView[], infos: () => ChatInfo[]): FakeMachine {
     const machine = new FakeMachine();
     machine.answer('project.list', () => ({ projects: [project] }));
@@ -227,6 +325,8 @@ afterEach(async () => {
     useHome.setState({ machine: null, folded: {} });
     forgetQuestions();
     localStorage.removeItem(HOME_CLOSED_STORAGE_KEY);
+    localStorage.removeItem(HOME_CHATS_STORAGE_KEY);
+    useHome.setState({ chats: {}, shown: null });
     reloadAnswerStandings();
     removeDesktop();
 });
@@ -606,96 +706,21 @@ describe('an agent on another machine than the one that keeps Home', () => {
     });
 
     test('has the card about an app answered there', async () => {
-        await atticAsks(() =>
-            useComputer.getState().setApprovals(ATTIC, [
-                {
-                    requestId: 'app',
-                    nodeId: 'port',
-                    surface: 'chat',
-                    nodeTitle: null,
-                    projectId: null,
-                    projectName: null,
-                    app: { name: 'Notes', bundleId: 'com.example.notes' },
-                    command: 'state',
-                    createdAt: 1,
-                    expiresAt: JUST_NOW
-                }
-            ])
-        );
+        await atticAsks(() => useComputer.getState().setApprovals(ATTIC, [appRequest('port')]));
 
         expect(await answerWith('Allow this time', 'computer.answer')).toEqual({ requestId: 'app', choice: 'once' });
         useComputer.getState().forget(ATTIC);
     });
 
-    const card = { chatId: 'port', createdAt: 1, expiresAt: JUST_NOW };
-
-    test.each([
-        [
-            'secret.decline',
-            'Decline',
-            { requestId: 'secret' },
-            (): (() => void) => {
-                const { chatId: nodeId, ...times } = card;
-                useSecrets
-                    .getState()
-                    .setProposals(ATTIC, [
-                        { ...times, nodeId, requestId: 'secret', projectId: BOREALIS.projectId, label: 'Token', reason: 'To deploy', replaces: false }
-                    ]);
-
-                return () => useSecrets.getState().forget(ATTIC);
-            }
-        ],
-        [
-            'tunnel.proposalDecline',
-            'Decline',
-            { proposalId: 'tunnel' },
-            (): (() => void) => {
-                useTunnelProposals
-                    .getState()
-                    .setProposals(ATTIC, [
-                        { ...card, proposalId: 'tunnel', action: 'add', kind: 'dev', hostname: 'dev.example.com', port: 5173, stale: false }
-                    ]);
-
-                return () => useTunnelProposals.getState().forget(ATTIC);
-            }
-        ],
-        [
-            'git.mergeProposalDecline',
-            'Decline',
-            { proposalId: 'merge' },
-            (): (() => void) => {
-                useMergeProposals
-                    .getState()
-                    .setProposals(ATTIC, [
-                        { ...card, proposalId: 'merge', branch: 'lexer', into: 'main', target: '/work/borealis', strategy: 'merge', hooks: [], stale: false }
-                    ]);
-
-                return () => useMergeProposals.getState().forget(ATTIC);
-            }
-        ],
-        [
-            'launch.decline',
-            'Not now',
-            { requestId: 'launch' },
-            (): (() => void) => {
-                useLaunchApprovals
-                    .getState()
-                    .setProposals(ATTIC, [
-                        { ...card, requestId: 'launch', projectId: BOREALIS.projectId, launchId: 'dev', name: 'Dev', held: [], restart: false, changed: false }
-                    ]);
-
-                return () => useLaunchApprovals.getState().forget(ATTIC);
-            }
-        ]
-    ] as const)('has its card answered there with %s', async (type, label, payload, raise) => {
-        await atticAsks(() => release.push(raise()));
+    test.each(CARDS)('has its card answered there with %s', async (type, label, payload, raise) => {
+        await atticAsks(() => release.push(raise(ATTIC, 'port')));
 
         expect(await answerWith(label, type)).toEqual(payload);
     });
 
     test('is opened for a card only its project can review', async () => {
         await atticAsks(() => {
-            useProposals.getState().setProposals(ATTIC, [{ ...card, proposalId: 'project', name: 'Parser', reason: 'It grew' }]);
+            useProposals.getState().setProposals(ATTIC, [{ ...CARD_TIMES, chatId: 'port', proposalId: 'project', name: 'Parser', reason: 'It grew' }]);
             release.push(() => useProposals.getState().forget(ATTIC));
         });
 
@@ -1223,7 +1248,7 @@ describe('the page of this device', () => {
         expect(page.host.querySelector('header:has(h1)')?.textContent).toBe('Two builds finished');
     });
 
-    test('an approval of the last question is answered at the prompt box and counts nowhere else', async () => {
+    test('an approval of the last question is answered at the prompt box and not in Needs you as well', async () => {
         home = { ...home, chat: { projectId: 'chats', chatId: 'home-chat' }, next: { projectId: 'chats', chatId: 'home-next' } };
         chats = [waiting('home-chat'), chatInfoOf('home-next')];
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -1255,6 +1280,138 @@ describe('the page of this device', () => {
         await until(() => text().includes('Update Studio to use Home there.'));
         expect(studio.requests('home.watch')).toEqual([]);
         expect(sectionTitled('Projects')?.textContent).toContain('Atlas');
+    });
+});
+
+describe('a chat of Home that asks the person something', () => {
+    const last = { projectId: 'chats', chatId: 'home-last' };
+    const next = { projectId: 'chats', chatId: 'home-next' };
+    const left = { projectId: 'chats', chatId: 'home-left' };
+
+    function dock(): HTMLElement {
+        return page.host.querySelector<HTMLElement>('[data-home-dock]')!;
+    }
+
+    /* Home with an earlier question still at work behind the last one. */
+    async function openWith(...infos: ChatInfo[]): Promise<void> {
+        home = { ...home, chat: last, next, leaving: [left] };
+        chats = [last, next, left].map(({ chatId }) => infos.find((info) => info.chatId === chatId) ?? chatInfoOf(chatId, { status: 'running' }));
+        chats.push(...infos.filter((info) => !chats.includes(info)));
+        studio.answer('chat.attach', ({ chatId }) => {
+            const info = chats.find((known) => known.chatId === chatId) ?? chatInfoOf(chatId);
+
+            return { info, items: info.requests === undefined ? [] : [APPROVAL] };
+        });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => dock().querySelector('.cm-content') !== null);
+    }
+
+    function requestsOf(type: RequestType): unknown[] {
+        return studio.requests(type);
+    }
+
+    test('one a later question took the place of is answered in Needs you, and leaves it after', async () => {
+        await openWith({ ...waiting(left.chatId), suggestedTitle: 'Clean up the branches' });
+        await until(() => button('Allow') !== null);
+
+        expect(sectionTitled('Needs you')?.textContent).toContain('Clean up the branches');
+        expect(button('Allow', dock())).toBeNull();
+        expect(button('Open session')).toBeNull();
+
+        await clickOn(button('Allow', sectionTitled('Needs you')!));
+        await until(() => requestsOf('chat.approve').length === 1);
+        expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: left.chatId, decision: 'allow' });
+
+        await act(async () => studio.emit('chat.status', { chatId: left.chatId, info: chatInfoOf(left.chatId, { status: 'running' }) }));
+        expect(sectionTitled('Needs you')).toBeNull();
+    });
+
+    test.each(CARDS)('one a later question took the place of has its card answered in Needs you with %s', async (type, label, payload, raise) => {
+        studio.answer(type, () => ({ accepted: true }) as never);
+        await openWith(chatInfoOf(left.chatId, { status: 'needs-you' }));
+        await act(async () => void release.push(raise(STUDIO, left.chatId)));
+        await until(() => button(label, sectionTitled('Needs you')!) !== null);
+
+        expect(sectionTitled('Needs you')?.textContent).toContain('Earlier question');
+        await clickOn(button(label, sectionTitled('Needs you')!));
+        await until(() => requestsOf(type).length === 1);
+        expect(requestsOf(type)[0]).toEqual(payload);
+    });
+
+    test('the chats of Home stay known to this app once Home is off screen, for what it announces', async () => {
+        await openWith();
+        await page.unmount();
+
+        expect(isHomeChat(STUDIO, last.chatId) && isHomeChat(STUDIO, left.chatId)).toBe(true);
+        expect(localStorage.getItem(HOME_CHATS_STORAGE_KEY)).toContain(left.chatId);
+    });
+
+    test('a project suggestion of an earlier question can be declined, since nothing opens that chat', async () => {
+        await openWith(chatInfoOf(left.chatId, { status: 'needs-you' }));
+        await act(async () =>
+            useProposals.getState().setProposals(STUDIO, [{ ...CARD_TIMES, chatId: left.chatId, proposalId: 'project', name: 'Parser', reason: 'It grew' }])
+        );
+        release.push(() => useProposals.getState().forget(STUDIO));
+
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('It grew') === true);
+        expect(button('Decline', sectionTitled('Needs you')!)).not.toBeNull();
+    });
+
+    test('an app an earlier question wants to use is allowed in Needs you', async () => {
+        await openWith();
+        await act(async () => useComputer.getState().setApprovals(STUDIO, [appRequest(left.chatId)]));
+        release.push(() => useComputer.getState().forget(STUDIO));
+
+        await until(() => button('Allow this time', sectionTitled('Needs you') ?? document.createElement('div')) !== null);
+        expect(button('Allow this time', dock())).toBeNull();
+    });
+
+    test('a sub-agent of an earlier question asks in Needs you, under the name of its work', async () => {
+        await openWith(chatInfoOf(left.chatId, { status: 'running', subagents: [subagent('digger', 'Dig through the logs')] }), waiting('digger'));
+        await until(() => sectionTitled('Needs you') !== null && button('Allow', sectionTitled('Needs you')!) !== null);
+
+        expect(sectionTitled('Needs you')?.textContent).toContain('Asked by its sub-agent Dig through the logs');
+        await clickOn(button('Allow', sectionTitled('Needs you')!));
+        await until(() => requestsOf('chat.approve').length === 1);
+        expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: 'digger' });
+    });
+
+    test('a sub-agent of the last question asks at the prompt box while the chat itself works', async () => {
+        const row = subagentItem('sub', { childId: 'digger', description: 'Dig through the logs' });
+        await openWith(chatInfoOf(last.chatId, { status: 'running', subagents: [subagent('digger', 'Dig through the logs')] }), waiting('digger'));
+        studio.emit('chat.event', { chatId: last.chatId, seq: 1, event: { type: 'item', item: row } });
+        await until(() => button('Allow', dock()) !== null);
+
+        expect(sectionTitled('Needs you')).toBeNull();
+    });
+
+    test('a card of a sub-agent of the last question stands at the prompt box', async () => {
+        await openWith(
+            chatInfoOf(last.chatId, { status: 'running', subagents: [subagent('digger', 'Dig through the logs')] }),
+            chatInfoOf('digger', { status: 'needs-you' })
+        );
+        await act(async () => void release.push(CARDS[0][3](STUDIO, 'digger')));
+
+        await until(() => button('Decline', dock()) !== null);
+    });
+
+    test('an app the last question wants to use is allowed at the prompt box while the chat works', async () => {
+        await openWith();
+        await act(async () => useComputer.getState().setApprovals(STUDIO, [appRequest(last.chatId)]));
+        release.push(() => useComputer.getState().forget(STUDIO));
+
+        await until(() => button('Allow this time', dock()) !== null);
+        expect(sectionTitled('Needs you')).toBeNull();
+    });
+
+    test.each(CARDS)('the box stays with the last question while its card for %s stands', async (_type, label, _payload, raise) => {
+        await openWith(chatInfoOf(last.chatId, { status: 'needs-you' }));
+        await act(async () => void release.push(raise(STUDIO, last.chatId)));
+        await until(() => button(label, dock()) !== null);
+        const editor = EditorView.findFromDOM(dock().querySelector<HTMLElement>('.cm-content')!)!;
+
+        expect(editor.contentDOM.getAttribute('aria-placeholder') ?? dock().textContent).toContain('Ask a follow-up');
     });
 });
 

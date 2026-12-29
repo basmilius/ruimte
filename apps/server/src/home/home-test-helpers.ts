@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ManualClock } from '@adecore/agents/testing';
+import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
 import type { HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
 import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
@@ -15,6 +15,23 @@ import { FakeWeb } from '../web/web-test-helpers.ts';
 
 export const MAC: HomeDevice = { id: 'mac-1', name: 'Work Mac', kind: 'desktop' };
 export const PHONE: HomeDevice = { id: 'phone-1', name: 'Pocket phone', kind: 'iphone' };
+
+/* The fake CLI goes by how a prompt starts, which for a chat of Home is the line about its device. */
+const claudeCli: FakeCli = (io) => {
+    const program = fakeClaude(io);
+
+    return {
+        onLine: (line) => {
+            const frame = JSON.parse(line) as { type: string; message?: { content: { text?: string }[] } };
+
+            for (const block of frame.type === 'user' ? (frame.message?.content ?? []) : []) {
+                block.text = /^tool: .*$/m.exec(block.text ?? '')?.[0] ?? block.text;
+            }
+
+            program.onLine(JSON.stringify(frame));
+        }
+    };
+};
 
 export type Reply<T> = { ok: true; result: T } | { ok: false; error: { code: string; message: string } };
 
@@ -70,7 +87,7 @@ export class HomeMachine {
     }
 
     async boot(): Promise<void> {
-        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock, web: this.web });
+        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock, web: this.web, claudeCli });
         this.connect = connectionOpener(connectionHostOf(this.daemon.dispatcher, this.daemon.areas));
     }
 
@@ -118,7 +135,7 @@ export class HomeMachine {
 
     /* A whole page as an agent writes one: laid out, then filled card by card. Answers the last call, or the first refusal. */
     async page(caller: string, { cards, ...input }: Record<string, unknown> & { cards: Record<string, unknown>[] }): Promise<string[]> {
-        let said = await this.tool(caller, 'home_layout', { ...input, cards: cards.map(({ ui: _ui, ...head }) => head) });
+        let said = await this.layout(caller, { ...input, cards: cards.map(({ ui: _ui, ...head }) => head) });
 
         for (const { id, ui } of cards) {
             if (ui !== undefined && !said[0]!.startsWith('refused')) {
@@ -127,6 +144,11 @@ export class HomeMachine {
         }
 
         return said;
+    }
+
+    /* Lays a page out as an agent does that just read it. */
+    layout(caller: string, input: Record<string, unknown>): Promise<string[]> {
+        return this.tool(caller, 'home_layout', { revision: this.daemon.bundles.home.store.revision, ...input });
     }
 
     /* A tool as the agent of a chat calls it. */

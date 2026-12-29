@@ -32,7 +32,7 @@ interface HomeChatsDeps {
     end(chatId: string): Promise<void>;
     /* Whether a chat still waits on an agent it started, or on a person at one of its cards. */
     owed(chatId: string): boolean;
-    /* A device has another chat than before. */
+    /* A device has other chats than before. */
     moved(): void;
 }
 
@@ -51,16 +51,24 @@ export class HomeChats {
     private readonly deps: HomeChatsDeps;
     /* One at a time, so two windows of a device that ask at once get the same chat. */
     private last: Promise<unknown> = Promise.resolve();
+    /* The chat that is being made, which stands among the ones that leave until it works. */
+    private making: string | null = null;
 
     constructor(deps: HomeChatsDeps) {
         this.deps = deps;
     }
 
-    /* The chats of a device whose view still stands. */
-    of(deviceId: string): { chat: HomeChat | null; next: HomeChat | null } {
-        const device = this.deps.store.device(deviceId);
+    /* The chats of a device whose view still stands. `leaving` are the ones that made place for another and are not done. */
+    of(deviceId: string): { chat: HomeChat | null; next: HomeChat | null; leaving: HomeChat[] } {
+        const { store } = this.deps;
+        const device = store.device(deviceId);
+        const leaving = store.leaving.filter((chat) => chat.deviceId === deviceId && chat.chatId !== this.making && this.standing(chat) !== null);
 
-        return { chat: this.standing(device?.chat), next: this.standing(device?.next) };
+        return {
+            chat: this.standing(device?.chat),
+            next: this.standing(device?.next),
+            leaving: leaving.map(({ projectId, chatId }) => ({ projectId, chatId }))
+        };
     }
 
     /* The device a chat of Home works for; null for any other chat. */
@@ -117,40 +125,40 @@ export class HomeChats {
 
     /*
      * The empty chat for the next question of this device. It starts the way the last one did, and is made anew for
-     * another CLI, since a chat keeps the one it was made with.
+     * another CLI, since a chat keeps the one it was made with. That one keeps the mode, which a CLI without it runs
+     * as the next narrower one it has, or a person who picked Supervised would find another CLI in Full access.
      */
     prepare(deviceId: string, { provider, selection }: HomePreparePayload): Promise<HomeChat> {
         return this.alone(async () => {
             const { chat, next } = this.of(deviceId);
 
             if (next !== null) {
-                const info = await this.load(next);
+                const { provider: current, runtimeMode } = await this.load(next);
 
-                if (provider === undefined || provider === info.provider) {
+                if (provider === undefined || provider === current) {
                     return next;
                 }
 
-                return await this.make(deviceId, 'next', { provider, selection });
-            }
-
-            if (provider !== undefined) {
-                return await this.make(deviceId, 'next', { provider, selection });
+                return await this.make(deviceId, 'next', { provider, selection, runtimeMode });
             }
 
             const info = chat === null ? null : await this.deps.chats.readChatInfo(chat.chatId).catch(() => null);
+            const runtimeMode = info?.runtimeMode;
+
+            if (provider !== undefined) {
+                return await this.make(deviceId, 'next', { provider, selection, runtimeMode });
+            }
 
             if (info === null) {
                 return await this.make(deviceId, 'next', {});
             }
 
-            const { account, runtimeMode } = info;
-
             try {
-                return await this.make(deviceId, 'next', { provider: info.provider, account, selection: info.selection, runtimeMode });
+                return await this.make(deviceId, 'next', { provider: info.provider, account: info.account, selection: info.selection, runtimeMode });
             } catch (e) {
                 console.warn('The next chat of Home could not start as the last one did:', errorText(e));
 
-                return await this.make(deviceId, 'next', {});
+                return await this.make(deviceId, 'next', { runtimeMode });
             }
         });
     }
@@ -226,6 +234,7 @@ export class HomeChats {
         const chat = { projectId, chatId };
         // Kept as one that leaves until it works, so it counts as a chat of Home before its CLI starts and nobody is told of one that fails.
         store.leave([{ ...chat, deviceId }]);
+        this.making = chatId;
 
         try {
             await mkdir(cwd);
@@ -239,6 +248,8 @@ export class HomeChats {
             await bestEffort('Removing the folder of a Home chat', rm(cwd, { recursive: true, force: true }));
             await bestEffort('Forgetting a Home chat', (async () => store.left(chatId))());
             throw e;
+        } finally {
+            this.making = null;
         }
 
         moved();
@@ -248,7 +259,7 @@ export class HomeChats {
     }
 
     private async sweep(): Promise<void> {
-        const { store, chats, owed, end } = this.deps;
+        const { store, chats, owed, end, moved } = this.deps;
 
         for (const chat of [...store.leaving]) {
             const { chatId } = chat;
@@ -268,6 +279,7 @@ export class HomeChats {
             // What its agent made for the person in there stays.
             await bestEffort('Removing the empty folder of a Home chat', rmdir(join(this.deps.projects.scratchFolder, chatId)));
             store.left(chatId);
+            moved();
         }
     }
 
