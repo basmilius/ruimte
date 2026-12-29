@@ -27,9 +27,11 @@ struct NeedsYouToolbarItem: ToolbarContent {
     /// The node the page shows, whose own requests the page answers itself.
     var nodeID: String?
     @Environment(\.needsYou) private var needsYou
+    @Environment(\.inSidebar) private var inSidebar
 
     var body: some ToolbarContent {
-        if let needsYou, needsYou.elsewhere(than: nodeID) > 0 {
+        // Beside the iPad's sidebar the content has the button.
+        if !inSidebar, let needsYou, needsYou.elsewhere(than: nodeID) > 0 {
             ToolbarItem(id: "needsYou", placement: .topBarTrailing) {
                 if let popover = needsYou.popover, let shown = needsYou.popoverShown {
                     NeedsYouPopoverButton(count: needsYou.elsewhere(than: nodeID), shown: shown, content: popover)

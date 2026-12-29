@@ -156,7 +156,7 @@ struct FileGrepPage: View {
         .navigationTitle("Find in files")
         .modifier(PhoneSubtitle(text: project?.workspace.title))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $opened) { target in
+        .contentDestination(item: $opened) { target in
             FileContentPage(client: client, path: target.path, initialLine: target.line, project: project)
         }
         .task(id: model.query + model.options) {
@@ -230,12 +230,7 @@ struct FileGrepPage: View {
 
     private func hitRow(_ hit: FileGrepHit, in group: FileGrepGroup) -> some View {
         Button {
-            let target = FileGrepTarget(path: absolute(group.path), line: hit.line)
-            if let openFile = project?.openFile {
-                openFile(target.path, target.line)
-            } else {
-                opened = target
-            }
+            opened = FileGrepTarget(path: absolute(group.path), line: hit.line)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(hit.line)").font(.footnote.monospacedDigit()).foregroundStyle(MobileStyle.faint)
@@ -249,6 +244,7 @@ struct FileGrepPage: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .markedBeside(FileGrepTarget(path: absolute(group.path), line: hit.line))
         .listRowSeparator(.hidden)
     }
 

@@ -361,7 +361,6 @@ final class NowBoardTests: XCTestCase {
                 image: ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
-        XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
     }
 
     func testLocateFindsAViewOrTheCanvasHoldingANode() {

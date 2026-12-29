@@ -87,7 +87,8 @@ import UIKit
         view = nil
     }
 
-    /// Where the wordmark stands, nil where the app shows none: another page, a sheet over Home, or the iPad.
+    /// Where the wordmark stands, nil where the app shows none: another page, a sheet over Home, or an iPad with its
+    /// sidebar away.
     private func landing(in view: SplashView) -> CGRect? {
         guard let wordmark, let home = wordmark.window, home.windowScene === view.window?.windowScene,
             home.rootViewController?.presentedViewController == nil

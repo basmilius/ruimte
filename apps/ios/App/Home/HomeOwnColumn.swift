@@ -10,7 +10,7 @@ struct HomeDoors {
     let addMachine: () -> Void
 }
 
-/// The first column: what waits on the person as a stack of cards, then the agents of every machine by what they do,
+/// The first column, which is the iPad's sidebar: what waits on the person as a stack of cards, then the agents of every machine by what they do,
 /// the projects, and the ways to start.
 struct HomeOwnColumn: View {
     let runtime: AppRuntime
@@ -21,9 +21,14 @@ struct HomeOwnColumn: View {
     let doors: HomeDoors
     /// The machine a column beside this one already calls away.
     var calledAway: String?
+    /// The view beside the column, whose row is marked.
+    var shownID: String?
+    /// The Chats projects, on an iPad, which has no tab of projects to find them in.
+    var chats: [UnifiedProjectRow] = []
     /// Another page or tab stands over Home.
     var covered = false
-    let newChat: () -> Void
+    /// Nil where the bar over the column starts one.
+    var newChat: (() -> Void)?
     let openFolder: () -> Void
     @State private var followUp = LaunchFollowUp()
     @State private var stack = HomeStack()
@@ -146,6 +151,7 @@ struct HomeOwnColumn: View {
                 HomeEntryRow(
                     entry: entry, project: rows.around[entry.id]?.project, task: rows.around[entry.id]?.task, date: date
                 )
+                .homeRowPicked(entry.target.itemID == shownID)
             }
             .buttonStyle(.plain)
             .contextMenu { menu(entry) }
@@ -216,7 +222,7 @@ struct HomeOwnColumn: View {
         let some = Array(open.prefix(Self.projectLimit))
         let shown = allProjects ? open + closed : some
         let several = Set(shown.map(\.id.machineID)).count > 1
-        if !open.isEmpty || !closed.isEmpty {
+        if !open.isEmpty || !closed.isEmpty || !chats.isEmpty {
             HomeFold(
                 title: String(localized: "Projects"), folded: folds.holds(HomeFolds.recentProjects),
                 toggle: { folds.toggle(HomeFolds.recentProjects) }
@@ -248,6 +254,24 @@ struct HomeOwnColumn: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("projects.project.\(row.id.projectID)")
+                }
+                ForEach(chats) { row in
+                    Button {
+                        openWorkspace(row.workspace(runtime))
+                    } label: {
+                        HomeRow(
+                            title: String(localized: "Chats"), detail: chats.count > 1 ? machineName(row) : nil
+                        ) {
+                            ProjectBadge(
+                                summary: row.summary, session: runtime.session(for: row.machine), chats: true,
+                                size: HomeRowMetrics.icon, tile: false)
+                        } trailing: {
+                            EmptyView()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("projects.chats.\(row.machine.id)")
                 }
                 if some.count < open.count + closed.count {
                     way(
@@ -265,7 +289,9 @@ struct HomeOwnColumn: View {
     private var ways: some View {
         VStack(alignment: .leading, spacing: 0) {
             way(String(localized: "Open folder"), icon: "folder-plus", id: "home.openFolder", action: openFolder)
-            way(String(localized: "New chat"), icon: "message-square-plus", id: "now.newChat", action: newChat)
+            if let newChat {
+                way(String(localized: "New chat"), icon: "message-square-plus", id: "now.newChat", action: newChat)
+            }
             way(String(localized: "Add machine"), icon: "server", id: "home.addMachine", action: doors.addMachine)
         }
         .padding(.top, MobileSpacing.medium)
@@ -424,6 +450,18 @@ struct HomeRow<Leading: View, Trailing: View>: View {
         .geometryGroup()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// Marks a row of the first column whose page stands beside it, as `PageRow` marks one.
+    func homeRowPicked(_ picked: Bool) -> some View {
+        background {
+            if picked {
+                RoundedRectangle(cornerRadius: 12).fill(MobileStyle.fill).padding(.horizontal, MobileSpacing.small)
+            }
+        }
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
 

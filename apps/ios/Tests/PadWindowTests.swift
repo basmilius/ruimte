@@ -13,8 +13,7 @@ import UIKit
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
-        router.showSidebar()
-        #expect(router.column == .sidebar)
+        #expect(router.column == .sidebar, "It starts on the list, as the iPhone does")
         #expect(router.sidebarShown)
 
         router.detail = .now
@@ -22,11 +21,13 @@ import UIKit
         #expect(!router.sidebarShown)
 
         router.showSidebar()
-        router.openProject(mac.workspace(), view: "chat")
+        let navigation = router.openProject(mac.workspace(), view: "chat")
         #expect(router.column == .detail)
 
-        router.showSidebar()
-        router.show(view: "chat")
+        router.openProject(mac.workspace())
+        #expect(router.column == .sidebar, "A project opens in the list")
+
+        router.show(view: "chat", in: navigation)
         #expect(router.column == .detail)
     }
 
@@ -35,14 +36,14 @@ import UIKit
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
-        router.openProject(mac.workspace())
-        router.closeProject()
+        router.close(router.openProject(mac.workspace(), view: "chat"))
         #expect(router.column == .sidebar)
         #expect(router.detail == .now)
     }
 
     @Test func theToggleMovesTheColumnInANarrowWindowAndTheSidebarInAWideOne() {
         let router = PadRouter()
+        router.detail = .now
         router.sidebar = .all
         router.toggleSidebar()
         #expect(router.sidebar == .detailOnly)
@@ -62,48 +63,29 @@ import UIKit
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.show(view: "notes")
+        let navigation = router.openProject(fixture.workspace)
+        router.show(view: "notes", in: navigation)
         router.compact = true
         #expect(router.column == .detail)
         #expect(router.shownID == "notes")
+        #expect(router.path == [.project(navigation)])
         router.compact = false
         #expect(router.detail == .project)
         #expect(router.shownID == "notes")
-    }
-
-    @Test func aViewOpenedFromTheInspectorIsNotLeftUnderItsSheet() {
-        let fixture = ProjectRouterFixture()
-        defer { fixture.shutdown() }
-        let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.toggle(.files)
-        router.show(file: "/repo/pool.ts")
-        #expect(router.inspector == .files, "A column beside the content covers nothing")
-
-        router.inspectorCovers = true
-        #expect(router.showsInspector)
-        router.show(file: "/repo/pool.ts")
-        #expect(router.inspector == nil)
-    }
-
-    @Test func theInspectorLeavesTheContentRoomOrCoversIt() {
-        #expect(!PadInspectorFrame.fits(in: 400))
-        #expect(PadInspectorFrame.fits(in: 834))
-        #expect(PadInspectorFrame.width(340, in: 834) == 340)
-        #expect(PadInspectorFrame.width(900, in: 1180) == 520)
-        #expect(PadInspectorFrame.width(520, in: 700) == 380)
-        #expect(PadInspectorFrame.width(100, in: 834) == 300)
+        #expect(router.path == [.project(navigation)])
     }
 
     @Test func aSheetOfTheProjectShowsOverItsListOfViews() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
+        router.sidebar = .detailOnly
+        router.openProject(mac.workspace()).pendingSheet = .launches
+        #expect(router.sidebar == .all, "The page that puts the sheet up stands in the sidebar")
         router.compact = true
-        _ = router.openForSheet(mac.workspace())
+        router.detail = .now
+        router.openProject(mac.workspace())
         #expect(router.column == .sidebar)
-        #expect(router.browsing)
     }
 }
 
@@ -113,9 +95,9 @@ import UIKit
         defer { fixture.shutdown() }
         let router = PadRouter()
         #expect(!router.canStep)
-        router.openProject(fixture.workspace)
-        #expect(router.canStep)
-        router.show(view: "canvas")
+        let navigation = router.openProject(fixture.workspace)
+        #expect(router.canStep, "Also from a page of no project, through the list")
+        router.show(view: "canvas", in: navigation)
         router.step(1)
         #expect(router.shownID == "notes")
         router.step(1)
@@ -128,45 +110,37 @@ import UIKit
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.show(view: "chat")
+        router.show(view: "chat", in: router.openProject(fixture.workspace))
         router.step(1)
         #expect(router.shownID == "notes")
     }
 
-    @Test func needsYouOpensWhereItsButtonStandsAndHomeElsewhere() {
+    @Test func needsYouOpensWhereItsButtonStandsAndTheListAnswersElsewhere() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
+        router.sidebar = .all
         router.showNeedsYou(waiting: ["other"])
-        #expect(!router.needsYou, "Home lists them itself")
-        #expect(router.homeAsked == 1, "In its first column, whichever one it was left at")
+        #expect(!router.needsYou, "The sidebar beside Home lists them itself")
 
-        router.openProject(fixture.workspace)
-        router.show(view: "notes")
+        let navigation = router.openProject(fixture.workspace)
+        router.showNeedsYou(waiting: ["other"])
+        #expect(router.needsYou, "The project covers that list")
+        router.needsYou = false
+
+        router.show(view: "notes", in: navigation)
         router.showNeedsYou(waiting: ["notes"])
-        #expect(!router.needsYou)
-        #expect(router.detail == .now)
-        #expect(router.homeAsked == 2)
+        #expect(!router.needsYou, "A chat does not point at its own question")
 
-        router.show(view: "notes")
         router.showNeedsYou(waiting: ["notes", "other"])
         #expect(router.needsYou)
         #expect(router.detail == .project)
-    }
 
-    @Test func filesComesBackWithItsProjectFromAnotherPage() {
-        let fixture = ProjectRouterFixture()
-        defer { fixture.shutdown() }
-        let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.toggle(.files)
+        router.needsYou = false
         router.detail = .now
-        router.toggle(.files)
-        #expect(router.showsInspector)
-        #expect(router.detail == .project)
-        router.toggle(.files)
-        #expect(router.inspector == nil)
+        router.hideSidebar()
+        router.showNeedsYou(waiting: ["other"])
+        #expect(router.needsYou, "Without the list Home has the button too")
     }
 
     @Test func everyShortcutHasAModifierAndItsOwnKey() {
@@ -175,18 +149,95 @@ import UIKit
         #expect(Set(shortcuts).count == shortcuts.count)
     }
 
-    @Test func thePaletteWritesAShortcutAsTheMenusDo() {
-        #expect(PadKey(.newChat(machineID: "mac"))?.label == "⌥⌘N")
-        #expect(PadKey(.settings)?.label == "⌘,")
-        #expect(PadKey.needsYou.label == "⌥⇧⌘P")
-        #expect(PadKey.home.label == "⌥⌘O")
-        #expect(PadKey(.addMachine) == nil)
+    @Test func withoutATerminalInFrontTheSearchKeyGoesToTheFieldOfTheSidebar() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace, view: "notes")
+        router.openProject(fixture.workspace)
+        router.sidebar = .detailOnly
+        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        #expect(router.searching)
+        #expect(router.sidebarShown)
+        #expect(router.path.isEmpty)
+        #expect(router.detail == .project, "The content stays")
     }
 
-    @Test func withoutATerminalInFrontTheSearchKeyOpensThePalette() {
+    /// On screen, since the field is the system's: the key has to bring back a hidden sidebar and land in it.
+    @Test func theSearchKeyPutsTheCursorInTheField() async throws {
+        guard MobileDevice.isPad else { return }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
         let router = PadRouter()
-        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
-        #expect(router.palette)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PadHome(
+                    runtime: design.runtime, projects: UnifiedProjects(), now: NowModel(), router: router,
+                    showSettings: {}, addMachine: {})))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        router.sidebar = .detailOnly
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!window.holdsTheCursorInSearch)
+
+        router.search()
+        for _ in 0..<40 where !window.holdsTheCursorInSearch { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(window.holdsTheCursorInSearch)
+        #expect(router.sidebar != .detailOnly)
+    }
+
+    /// On screen, since a page pushed in a column of a split view does not take the environment of its own stack.
+    @Test func aPagePushedDeepInTheSidebarKnowsWhereItStands() async throws {
+        guard MobileDevice.isPad else { return }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let router = PadRouter()
+        let projects = UnifiedProjects()
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PadHome(
+                    runtime: design.runtime, projects: projects, now: NowModel(), router: router,
+                    showSettings: {}, addMachine: {})))
+        defer { window.close() }
+        projects.reconcile(runtime: design.runtime)
+        for _ in 0..<100 where !projects.open.contains(where: { $0.summary.projectId == "ruimte" }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
+        router.sidebar = .all
+        #expect(router.glowHex == nil, "Home takes the accent")
+        router.openProject(ruimte.workspace(design.runtime))
+        router.toggle(.files)
+        for _ in 0..<100 where window.pages(titled: "Files").isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let files = try #require(window.pages(titled: "Files").first)
+        #expect(files.traitCollection[SidebarTrait.self])
+        #expect(router.glowHex == ruimte.summary.color)
+        #expect(window.rootViewController?.traitCollection[SidebarTrait.self] == false)
+
+        window.traitOverrides.horizontalSizeClass = .compact
+        for _ in 0..<100 where files.traitCollection[SidebarTrait.self] {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!files.traitCollection[SidebarTrait.self], "One column holds the content too")
+
+        window.traitOverrides.horizontalSizeClass = .regular
+        let marked = { window.pages(titled: "Files").first?.traitCollection[SidebarTrait.self] == true }
+        for _ in 0..<100 where !marked() { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(marked(), "It stands beside the content again")
+    }
+
+    @Test func whatSearchFindsOpensBesideTheResults() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.sidebar = .all
+        router.search()
+        router.open(BesidePage(id: "README.md") { EmptyView() })
+        #expect(router.shows("README.md"))
+        #expect(router.searching)
+        #expect(router.path.isEmpty)
     }
 
     @Test func theSearchKeyClearsTheTerminalThatHasTheKeyboard() {
@@ -203,8 +254,24 @@ import UIKit
         let router = PadRouter()
         PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
         #expect(cleared == 1)
-        #expect(!router.palette)
+        #expect(!router.searching)
         terminal.resignFirstResponder()
+    }
+}
+
+extension UIView {
+    fileprivate var holdsTheCursorInSearch: Bool {
+        (self is UISearchTextField && isFirstResponder) || subviews.contains(where: \.holdsTheCursorInSearch)
+    }
+}
+
+extension UIWindow {
+    /// The pages with this title, wherever they are pushed.
+    fileprivate func pages(titled title: String) -> [UIViewController] {
+        func found(in controller: UIViewController) -> [UIViewController] {
+            (controller.navigationItem.title == title ? [controller] : []) + controller.children.flatMap(found)
+        }
+        return rootViewController.map(found) ?? []
     }
 }
 
@@ -229,20 +296,37 @@ import UIKit
         next.restore(place, runtime: mac.runtime)
         #expect(next.place == place)
         #expect(next.detail == .project)
-        #expect(!next.browsing)
+        #expect(next.path.isEmpty)
+    }
+
+    @Test func theProjectInTheSidebarComesBackWithItsViewAndWithout() throws {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        router.openProject(mac.workspace())
+        let listed = try #require(router.place)
+        #expect(listed == ScenePlace(machineID: mac.machine.id, projectID: "app"))
+        router.openProject(mac.workspace(), view: "chat")
+        let both = try #require(router.place)
+        #expect(!both.alone)
+        for place in [listed, both] {
+            let next = PadRouter()
+            next.restore(place, runtime: mac.runtime)
+            #expect(next.place == place)
+            #expect(next.listed?.workspace.projectID == "app")
+        }
     }
 
     @Test func theIPadComesBackAtItsMachine() throws {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.machineID = mac.machine.id
-        router.detail = .machines
+        router.detail = .machine(mac.machine.id)
         let place = try #require(router.place)
         let next = PadRouter()
         next.restore(place, runtime: mac.runtime)
-        #expect(next.detail == .machines)
-        #expect(next.machineID == mac.machine.id)
+        #expect(next.detail == .machine(mac.machine.id))
+        #expect(next.path == [.machines])
     }
 
     @Test func theIPhoneComesBackAtAProjectAViewOnItsOwnAndAMachine() throws {
@@ -314,39 +398,6 @@ import UIKit
         #expect(session.lost, "A try that finds no way to the machine says so again")
         await now.reconnect(mac.machine.id)
         #expect(now.unanswered)
-    }
-}
-
-@Suite struct PaletteSelectionTests {
-    private let ids = ["view:a", "file:b", "command:c"]
-
-    @Test func theFirstRowIsMarkedUntilAnArrowMovesIt() {
-        #expect(PaletteSelection.current(nil, in: ids) == "view:a")
-        #expect(PaletteSelection.step(nil, by: 1, in: ids) == "file:b")
-        #expect(PaletteSelection.current("command:c", in: ids) == "command:c")
-    }
-
-    @Test func theSelectionCrossesGroupsAndStopsAtBothEnds() {
-        #expect(PaletteSelection.step("file:b", by: 1, in: ids) == "command:c")
-        #expect(PaletteSelection.step("command:c", by: 1, in: ids) == "command:c")
-        #expect(PaletteSelection.step("view:a", by: -1, in: ids) == "view:a")
-    }
-
-    @Test func aRowThatLeftHandsTheMarkToTheFirst() {
-        #expect(PaletteSelection.current("message:gone", in: ids) == "view:a")
-        #expect(PaletteSelection.current("view:a", in: []) == nil)
-        #expect(PaletteSelection.step("view:a", by: 1, in: []) == nil)
-    }
-
-    @Test func thePaletteStaysInsideItsWindowAndAboveTheKeyboard() {
-        #expect(PadPaletteFrame.size(in: CGSize(width: 1180, height: 820)) == CGSize(width: 600, height: 560))
-        for room in [
-            CGSize(width: 375, height: 700), CGSize(width: 1180, height: 360), CGSize(width: 320, height: 300),
-        ] {
-            let size = PadPaletteFrame.size(in: room)
-            #expect(size.width <= room.width - 2 * PadPaletteFrame.margin)
-            #expect(PadPaletteFrame.top(in: room) + size.height <= room.height - PadPaletteFrame.margin)
-        }
     }
 }
 

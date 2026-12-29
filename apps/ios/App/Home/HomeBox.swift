@@ -80,12 +80,10 @@ struct HomeBox: View {
         HomePromptBox(
             runtime: runtime, now: now, home: home, focused: $home.typing, availableHeight: available
         )
-        // With all columns in view it stands under the ones it changes.
-        .frame(maxWidth: home.pager.showsAll ? .infinity : MobileMetrics.chatColumn)
+        .frame(maxWidth: MobileMetrics.chatColumn)
         .padding(.horizontal, HomeRowMetrics.margin).padding(.top, MobileSpacing.medium).padding(
             .bottom, MobileSpacing.small
         )
-        .padding(.leading, home.pager.showsAll ? home.pager.ownWidth : 0)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGRect.self) {
             $0.frame(in: .global)

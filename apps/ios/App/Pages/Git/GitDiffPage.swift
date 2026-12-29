@@ -57,6 +57,7 @@ struct GitDiffPage: View {
     /// The project the file is in, which Open file shows it with.
     var project: FilesProject?
     @State private var target: GitDiffTarget
+    @Environment(PadRouter.self) private var router: PadRouter?
     @State private var state = RemotePageState()
     @State private var diff: GitDiffResult?
     @State private var showWhitespace =
@@ -132,6 +133,7 @@ struct GitDiffPage: View {
                     .toolbar { NeedsYouToolbarItem() }
             }
         }
+        .onChange(of: target) { _, target in router?.stepped = AnyHashable(target) }
         .task(id: "\(target.id)\u{0}\(showWhitespace)") {
             // A commit never changes, so only a working-tree diff follows the repository it came from.
             if target.commit != nil {

@@ -12,6 +12,7 @@ struct ScheduledPage: View {
     let addMachine: () -> Void
     /// One project's routines, as its Routines pill opens them; nil for every routine.
     var filter: RoutineFilter?
+    @Environment(\.sidebarRouter) private var sidebar
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -38,9 +39,9 @@ struct ScheduledPage: View {
             }
         }
         .navigationTitle(String(localized: "Routines"))
-        // As the tab the title stands large; pushed for one project it names that project under it.
+        // As the tab the title stands large; pushed in the iPad's sidebar or for one project it is a page.
         .navigationSubtitle(filter?.name ?? "")
-        .navigationBarTitleDisplayMode(filter == nil ? .large : .inline)
+        .navigationBarTitleDisplayMode(filter == nil && sidebar == nil ? .large : .inline)
         .refreshable { await model.refresh() }
         .modifier(ScheduledWatch(runtime: runtime, model: model))
         .onAppear { AppUsage.screen(.screenRoutines) }

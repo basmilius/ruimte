@@ -84,7 +84,7 @@ struct OutputPage: View {
         .navigationTitle("Output")
         .navigationSubtitle(projectName ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $opened) { id in
+        .contentDestination(item: $opened) { id in
             OutputItemPage(
                 context: context, artifactID: id, title: store.items?.first { $0.id == id }?.title ?? "")
         }
@@ -175,6 +175,7 @@ struct OutputPage: View {
             }
         }
         .buttonStyle(.plain)
+        .markedBeside(item.id)
         .accessibilityIdentifier("output.item.\(item.id)")
         .contextMenu {
             Button(String(localized: "Open"), lucideIcon: "eye") { opened = item.id }

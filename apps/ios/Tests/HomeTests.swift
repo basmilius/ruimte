@@ -27,38 +27,47 @@ import UIKit
 }
 
 @Suite struct HomePagerTests {
-    private func pager(_ width: CGFloat, at column: Int = 0) -> HomePager {
-        var pager = HomePager()
+    private func pager(_ width: CGFloat, at column: Int = 0, own: Bool = true) -> HomePager {
+        var pager = HomePager(own: own)
         pager.resize(to: width)
         pager.go(to: column)
         return pager
     }
 
-    @Test(arguments: [(402, 1), (639, 1), (640, 2), (1079, 2), (1080, 3), (1366, 3)])
+    @Test(arguments: [(402, 1), (639, 1), (640, 2), (956, 2)])
     func aWidthShowsItsColumns(width: Int, columns: Int) {
-        #expect(HomePager.inView(width: CGFloat(width)) == columns)
+        #expect(pager(CGFloat(width)).inView == columns)
+        #expect(pager(CGFloat(width), own: false).inView == columns)
+    }
+
+    @Test func besideTheSidebarOnlyTheColumnsOfTheAgentStand() {
+        let narrow = pager(402, at: 5, own: false)
+        #expect(narrow.slots == [.first, .second])
+        #expect(narrow.lit == 1..<2, "The row ends at the second")
+        #expect(narrow.shows(.second) && !narrow.shows(.first))
+        let wide = pager(840, own: false)
+        #expect(wide.slots == [.both], "Both scroll as one page")
+        #expect(wide.shows(.first) && wide.shows(.second) && !wide.shows(.own))
+        #expect(!pager(840).showsAll, "An iPhone on its side shows two of its three")
     }
 
     @Test func theRowNeverPagesPastTheLastColumn() {
         #expect(pager(402, at: 2).lit == 2..<3)
         #expect(pager(800, at: 2).lit == 1..<3)
-        #expect(pager(1200, at: 2).lit == 0..<3)
     }
 
     @Test func theLeftmostColumnStaysOverAChangeOfWidth() {
-        var pager = pager(800, at: 1)
-        pager.resize(to: 402)
-        #expect(pager.lit == 1..<2)
-        pager.resize(to: 1200)
-        #expect(pager.lit == 0..<3)
+        var pager = pager(402, at: 1, own: false)
         pager.resize(to: 800)
-        #expect(pager.lit == 1..<3, "Everything in view for a moment is no page a person turned")
+        #expect(pager.lit == 0..<2)
+        pager.resize(to: 402)
+        #expect(pager.lit == 1..<2, "Everything in view for a moment is no page a person turned")
     }
 
     @Test func theColumnsFillTheWidth() {
-        for width in [CGFloat(402), 800, 1200] {
-            let pager = pager(width)
-            let shown = pager.slots.prefix(pager.showsAll ? 2 : pager.inView)
+        for (width, own) in [(CGFloat(402), true), (800, true), (402, false), (800, false)] {
+            let pager = pager(width, own: own)
+            let shown = pager.slots.prefix(pager.showsAll ? 1 : pager.inView)
             #expect(abs(shown.map(pager.width(of:)).reduce(0, +) - width) < 0.01)
         }
     }

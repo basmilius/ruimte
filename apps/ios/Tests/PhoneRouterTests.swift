@@ -161,16 +161,13 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(project.workspace.selectedID, "notes")
     }
 
-    @MainActor func testAPushedProjectPageKeepsEverySheetAndDismissesItselfToLeave() {
+    @MainActor func testAPushedProjectPageDismissesItselfToLeave() {
         let project = ProjectRouterFixture()
         defer { project.shutdown() }
         let router = PhoneRouter()
         let navigation = router.openProject(project.workspace)
         XCTAssertEqual(router.placement, .pushed)
         XCTAssertNil(router.highlightedViewID)
-        router.present(.files, in: navigation)
-        router.present(.git, in: navigation)
-        XCTAssertTrue(navigation.showingFiles && navigation.showingGit)
 
         var dismissed = false
         router.leave(navigation) { dismissed = true }

@@ -65,28 +65,37 @@ enum ScenePlaceCheck: Equatable {
 }
 
 extension PadRouter {
-    /// The place in the content; nil for Home and every page that belongs to no machine.
+    /// The place in the content, or the project in the sidebar while the content belongs to none; nil for Home and
+    /// every page that belongs to no machine.
     var place: ScenePlace? {
         switch detail {
         case .project:
-            guard let project else { return nil }
-            return ScenePlace(
-                machineID: project.workspace.session.machine.id, projectID: project.workspace.projectID,
-                viewID: project.selectedViewID ?? project.pendingViewID, alone: !browsing)
-        case .machines: return machineID.map { ScenePlace(machineID: $0) }
-        default: return nil
+            project.map { place(of: $0, viewID: $0.selectedViewID ?? $0.pendingViewID, alone: listed !== $0) }
+        case .machine(let id): ScenePlace(machineID: id)
+        default: listed.map { place(of: $0) }
         }
+    }
+
+    private func place(of navigation: WorkspaceNavigation, viewID: String? = nil, alone: Bool = false) -> ScenePlace {
+        ScenePlace(
+            machineID: navigation.workspace.session.machine.id, projectID: navigation.workspace.projectID,
+            viewID: viewID, alone: alone)
     }
 
     func restore(_ place: ScenePlace, runtime: AppRuntime) {
         guard let session = runtime.session(machineID: place.machineID) else { return }
         guard let projectID = place.projectID else {
-            machineID = place.machineID
-            detail = .machines
+            path = [.machines]
+            detail = .machine(place.machineID)
             return
         }
-        openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
-        browsing = !place.alone
+        let workspace = MobileWorkspace(session: session, projectID: projectID)
+        if let viewID = place.viewID { openProject(workspace, view: viewID) }
+        if !place.alone || place.viewID == nil {
+            openProject(workspace)
+            // The view is what the window showed on top.
+            if place.viewID != nil { column = .detail }
+        }
     }
 }
 
@@ -147,7 +156,8 @@ struct SceneRestoration: ViewModifier {
     private var place: ScenePlace? { MobileDevice.isPad ? padRouter.place : router.place }
 
     private var untouched: Bool {
-        MobileDevice.isPad ? padRouter.detail == .now : router.path.isEmpty && router.tab == .home
+        MobileDevice.isPad
+            ? padRouter.detail == .now && padRouter.path.isEmpty : router.path.isEmpty && router.tab == .home
     }
 
     private func restore() async {
@@ -164,6 +174,8 @@ struct SceneRestoration: ViewModifier {
             guard untouched else { return }
             if MobileDevice.isPad {
                 padRouter.restore(target, runtime: runtime)
+                // A window made for one view has no use for the list yet.
+                if stored == nil, target.alone { padRouter.sidebar = .detailOnly }
             } else {
                 router.restore(target, runtime: runtime)
             }

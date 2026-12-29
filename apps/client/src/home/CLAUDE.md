@@ -18,7 +18,7 @@ What a window shows outside a project. The first column is Ruimte's own and cove
 
 Decisions the code cannot show. Do not reverse one without asking Bas.
 
-- Always three columns in the same order: Ruimte's, then the two of the agent. Where they do not fit, a person pages sideways, one column per step.
+- Always three columns in the same order: Ruimte's, then the two of the agent. Where they do not fit, a person pages sideways, one column per step. On an iPad the first column is the sidebar, and only the two of the agent share the page.
 - The own column has no cards except in Needs you, a stack that is answered in place and never folds. Every other section folds.
 - Only a root agent has a row, with the icon of its project, its own icon and its name, and no project name. A sub-agent that waits shows at the view it belongs to.
 - Only agents change the page. A person folds a card, or takes over the page of another device, and does nothing else to it: no moving, resizing, adding, removing or pinning.
