@@ -9,6 +9,8 @@ struct RichChatComposer: UIViewRepresentable {
     let mentions: [String]
     let skills: [String]
     var references: [ChatDraftReference] = []
+    /// The questions the text answers, muted since a person did not write them here.
+    var questions: [NSRange] = []
     @Binding var focused: Bool
     var placeholder = String(localized: "Message the agent…")
     var maximumHeight: CGFloat = 144
@@ -186,7 +188,7 @@ struct RichChatComposer: UIViewRepresentable {
             view.placeholder.isHidden = !view.text.isEmpty
             let pillSignature = looks.map { "\($0.location):\($0.upload.id):\($0.n):\($0.named)" }
             let signature =
-                "\(view.text ?? "")\u{0}\(parent.mentions)\(parent.skills)\(parent.references)\(font.pointSize)\(parent.colorScheme)\(pillSignature)"
+                "\(view.text ?? "")\u{0}\(parent.mentions)\(parent.skills)\(parent.references)\(parent.questions)\(font.pointSize)\(parent.colorScheme)\(pillSignature)"
             if signature != lastStyle { tokens = found(in: view.text) }
             let source = view.textStorage.string as NSString
             // A catalog or a project that loads later names a chip anew without a change to the text.
@@ -207,6 +209,11 @@ struct RichChatComposer: UIViewRepresentable {
                 range: NSRange(location: 0, length: view.textStorage.length))
             attributes.enumerateAttributes(in: NSRange(location: 0, length: attributes.length)) { values, range, _ in
                 view.textStorage.addAttributes(values, range: range)
+            }
+            let whole = NSRange(location: 0, length: source.length)
+            for question in parent.questions {
+                view.textStorage.addAttribute(
+                    .foregroundColor, value: MobileStyle.mutedColor, range: NSIntersectionRange(question, whole))
             }
             for (token, look) in zip(tokens, looks) {
                 // Plain under the chip, so what the Markdown around it does never shows there.
@@ -234,7 +241,9 @@ struct RichChatComposer: UIViewRepresentable {
             guard text.utf16.count <= ChatDraftStyle.limit else { return [] }
             let picked = ChatDraftSyntax.tokens(
                 in: text, mentions: parent.mentions, skills: parent.skills, references: parent.references)
-            return ChatDraftSyntax.allTokens(in: text, picked: picked)
+            return ChatDraftSyntax.allTokens(in: text, picked: picked).filter { token in
+                !parent.questions.contains { NSIntersectionRange($0, token.range).length > 0 }
+            }
         }
     }
 }

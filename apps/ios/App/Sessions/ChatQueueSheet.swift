@@ -2,7 +2,7 @@ import RuimtePulsar
 import SwiftUI
 
 /// The messages written while a turn ran, a row each with Edit on it. Sending one now and Remove are a swipe away, and
-/// both stand in the row's menu too.
+/// both stand in the row's menu too. One on its way into the running turn only says so.
 struct ChatQueueSheet: View {
     @Bindable var model: ChatModel
     let edited: () -> Void
@@ -18,7 +18,7 @@ struct ChatQueueSheet: View {
                     PageNote(text: String(localized: "No messages waiting"))
                 }
                 ForEach(model.queue, id: \.id) { message in row(message) }
-                if !model.queue.isEmpty {
+                if model.queue.contains(where: { !onItsWay($0) }) {
                     PageNote(
                         text: String(localized: "Swipe left to remove a message, right to send it without waiting."))
                 }
@@ -29,7 +29,7 @@ struct ChatQueueSheet: View {
                 }
             }
             .navigationTitle("In queue")
-            .navigationSubtitle("Sent after this turn, in this order")
+            .navigationSubtitle(model.tasksWait ? String(localized: "Sent after this turn, in this order") : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
@@ -40,13 +40,33 @@ struct ChatQueueSheet: View {
         !model.connected || model.queueBusy || model.sending || model.composition.importing
     }
 
-    /// Sending a queued message ends the turn in its way, which joining the turn from the composer does not.
-    private var sendTitle: String {
-        model.working ? String(localized: "Stop and send") : String(localized: "Send now")
+    /// The machine changes nothing about a message while it hands it to the agent.
+    private func onItsWay(_ message: ChatInfoQueueItem) -> Bool {
+        message.steering == true && message.undelivered == nil
     }
 
-    private func row(_ message: ChatInfoQueueItem) -> some View {
-        PageRow(title: RuimteSkillNames.withTitles(message.text), subtitle: detail(message)) {
+    private func sendTitle(_ message: ChatInfoQueueItem) -> String {
+        model.sendNowStops(message) ? String(localized: "Stop and send") : String(localized: "Send now")
+    }
+
+    private func title(_ message: ChatInfoQueueItem) -> String {
+        RuimteSkillNames.withTitles(ChatQuote.line(message.text, ChatQuote.read(message.quotes)))
+    }
+
+    @ViewBuilder private func row(_ message: ChatInfoQueueItem) -> some View {
+        if onItsWay(message) {
+            PageRow(title: title(message), subtitle: detail(message)) {
+                EmptyView()
+            } trailing: {
+                EmptyView()
+            }
+        } else {
+            waiting(message)
+        }
+    }
+
+    private func waiting(_ message: ChatInfoQueueItem) -> some View {
+        PageRow(title: title(message), subtitle: detail(message)) {
             EmptyView()
         } trailing: {
             Button(String(localized: "Edit")) { edit(message) }
@@ -65,15 +85,15 @@ struct ChatQueueSheet: View {
             Button {
                 Task { await model.queueAction(message, sendNow: true) }
             } label: {
-                Label(sendTitle, lucideIcon: "fast-forward")
+                Label(sendTitle(message), lucideIcon: "fast-forward")
             }
             .tint(MobileStyle.swipeQuiet)
         }
         .contextMenu {
-            Button(sendTitle, lucideIcon: "fast-forward") {
+            Button(sendTitle(message), lucideIcon: "fast-forward") {
                 Task { await model.queueAction(message, sendNow: true) }
             }
-            .accessibilityHint(model.working ? "Stops the current turn and sends this message." : "")
+            .accessibilityHint(model.sendNowStops(message) ? "Stops the current turn and sends this message." : "")
             Button(String(localized: "Edit"), lucideIcon: "pencil") { edit(message) }
                 .disabled(model.editingQueued == message.id)
             Button(String(localized: "Remove from queue"), lucideIcon: "x", role: .destructive) {
@@ -83,11 +103,19 @@ struct ChatQueueSheet: View {
         .disabled(locked)
     }
 
-    /// Whether the composer has it, otherwise what goes along with it.
+    /// Whether the composer has it, otherwise how it fared on its way to the agent and what goes along with it.
     private func detail(_ message: ChatInfoQueueItem) -> String? {
         if model.editingQueued == message.id { return String(localized: "Editing in the composer") }
+        let state: String? =
+            switch message.undelivered {
+            case .unsent?: String(localized: "Not sent to the agent")
+            case .unsure?: String(localized: "The agent may not have this message")
+            case nil: onItsWay(message) ? String(localized: "Waiting for the agent to pick this up") : nil
+            }
         let attachments = message.attachments?.count ?? 0
-        return attachments > 0 ? String(localized: "\(attachments) attachments") : nil
+        let files = attachments > 0 ? String(localized: "\(attachments) attachments") : nil
+        let parts = [state, files].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func edit(_ message: ChatInfoQueueItem) {

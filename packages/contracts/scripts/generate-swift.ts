@@ -428,6 +428,13 @@ function isLossyArray(zodSchema: unknown): boolean {
         (zodSchema instanceof z.ZodArray && openUnionOf(zodSchema.element) !== null)
     );
 }
+// A field that reads as absent when its value does not, as a `.catch(undefined)` says on this side of the wire.
+function readsAsAbsent(zodSchema: object): boolean {
+    return (
+        zodSchema instanceof z.ZodCatch &&
+        zodSchema.def.catchValue({ error: { issues: [] }, input: undefined, value: undefined, issues: [] } as never) === undefined
+    );
+}
 // Keep the complete daemon API dynamic: thousands of nested Swift declarations slow every app build.
 const apiRoots: Record<string, z.ZodType> = {};
 // Sorted, so the generated files do not move when an area file adds a request.
@@ -459,6 +466,9 @@ for (const [name, schema] of Object.entries(apiRoots)) {
             }
             if (!name.endsWith('.payload') && isLossyArray(zodSchema)) {
                 jsonSchema['x-lossy-items'] = true;
+            }
+            if (!name.endsWith('.payload') && readsAsAbsent(zodSchema)) {
+                jsonSchema['x-catch'] = true;
             }
             if (!name.endsWith('.payload')) {
                 stampOpenValues(zodSchema, jsonSchema);

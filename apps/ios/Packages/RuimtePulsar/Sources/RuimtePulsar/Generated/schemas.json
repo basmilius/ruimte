@@ -11542,7 +11542,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -12357,7 +12358,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -14176,7 +14178,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -15989,7 +15992,8 @@
                                 "required": [
                                   "kind",
                                   "itemId"
-                                ]
+                                ],
+                                "x-catch": true
                               }
                             },
                             "required": [
@@ -18273,7 +18277,8 @@
                                   "required": [
                                     "kind",
                                     "itemId"
-                                  ]
+                                  ],
+                                  "x-catch": true
                                 }
                               },
                               "required": [
@@ -19214,7 +19219,8 @@
                                   "required": [
                                     "kind",
                                     "itemId"
-                                  ]
+                                  ],
+                                  "x-catch": true
                                 }
                               },
                               "required": [
@@ -20029,7 +20035,8 @@
                                   "required": [
                                     "kind",
                                     "itemId"
-                                  ]
+                                  ],
+                                  "x-catch": true
                                 }
                               },
                               "required": [
@@ -22382,7 +22389,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -24533,7 +24541,8 @@
                     "required": [
                       "kind",
                       "itemId"
-                    ]
+                    ],
+                    "x-catch": true
                   }
                 },
                 "required": [
@@ -25486,7 +25495,8 @@
                             "required": [
                               "kind",
                               "itemId"
-                            ]
+                            ],
+                            "x-catch": true
                           }
                         },
                         "required": [
@@ -26581,7 +26591,8 @@
                     "required": [
                       "kind",
                       "itemId"
-                    ]
+                    ],
+                    "x-catch": true
                   }
                 },
                 "required": [
@@ -27580,7 +27591,8 @@
                       "required": [
                         "kind",
                         "itemId"
-                      ]
+                      ],
+                      "x-catch": true
                     }
                   },
                   "required": [
@@ -28105,7 +28117,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -29179,7 +29192,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -31272,7 +31286,8 @@
                           "required": [
                             "kind",
                             "itemId"
-                          ]
+                          ],
+                          "x-catch": true
                         }
                       },
                       "required": [
@@ -33817,7 +33832,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -36197,7 +36213,8 @@
                   "required": [
                     "kind",
                     "itemId"
-                  ]
+                  ],
+                  "x-catch": true
                 }
               },
               "required": [
@@ -43297,7 +43314,8 @@
                             "required": [
                               "kind",
                               "itemId"
-                            ]
+                            ],
+                            "x-catch": true
                           }
                         },
                         "required": [
@@ -43619,7 +43637,8 @@
                           "required": [
                             "kind",
                             "itemId"
-                          ]
+                          ],
+                          "x-catch": true
                         }
                       },
                       "required": [
@@ -53136,7 +53155,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -106568,7 +106588,8 @@
                               "required": [
                                 "kind",
                                 "itemId"
-                              ]
+                              ],
+                              "x-catch": true
                             }
                           },
                           "required": [
@@ -108852,7 +108873,8 @@
                                 "required": [
                                   "kind",
                                   "itemId"
-                                ]
+                                ],
+                                "x-catch": true
                               }
                             },
                             "required": [
@@ -109793,7 +109815,8 @@
                                 "required": [
                                   "kind",
                                   "itemId"
-                                ]
+                                ],
+                                "x-catch": true
                               }
                             },
                             "required": [
@@ -110608,7 +110631,8 @@
                                 "required": [
                                   "kind",
                                   "itemId"
-                                ]
+                                ],
+                                "x-catch": true
                               }
                             },
                             "required": [
@@ -112671,7 +112695,8 @@
                         "required": [
                           "kind",
                           "itemId"
-                        ]
+                        ],
+                        "x-catch": true
                       }
                     },
                     "required": [
@@ -114757,7 +114782,8 @@
                       "required": [
                         "kind",
                         "itemId"
-                      ]
+                      ],
+                      "x-catch": true
                     }
                   },
                   "required": [

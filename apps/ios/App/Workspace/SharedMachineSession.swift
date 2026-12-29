@@ -190,6 +190,9 @@ final class SharedMachineSession {
         return entry.model
     }
 
+    /// The chat a screen has open now, or had a moment ago.
+    func openChat(_ id: String) -> ChatModel? { chats[id]?.model }
+
     func releaseChat(_ model: ChatModel) {
         let id = model.chatID
         guard var entry = chats[id], entry.model === model else {

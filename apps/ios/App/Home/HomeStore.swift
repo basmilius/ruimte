@@ -325,15 +325,16 @@ final class HomeStore {
         throw replaced
     }
 
-    /// Asks the agent of the last question to make a card of its answer.
-    func keepAnswer() async throws {
+    /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.
+    func keepAnswer(in model: ChatModel?) async throws {
         guard let chat = try await wake() else { return }
-        _ = try await client.request(
+        let answer = try await client.request(
             .chatSend,
             payload: .object([
                 "chatId": .string(chat.chatID),
                 "text": .string(String(localized: "Keep this answer on Home as a card.")),
             ]))
+        if let model, model.chatID == chat.chatID { model.presentation.sent(answer) }
         AppUsage.count(.messageSent)
     }
 

@@ -9456,6 +9456,76 @@
         }
       }
     },
+    "%lld messages not sent to the agent" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 message not sent to the agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages not sent to the agent"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bericht niet verstuurd naar de agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld berichten niet verstuurd naar de agent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Not sent to the agent" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet verstuurd naar de agent"
+          }
+        }
+      }
+    },
+    "The agent may not have this message" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mogelijk heeft de agent dit bericht niet"
+          }
+        }
+      }
+    },
+    "Waiting for the agent to pick this up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht tot de agent dit oppakt"
+          }
+        }
+      }
+    },
     "%lld messages in queue" : {
       "localizations" : {
         "en" : {

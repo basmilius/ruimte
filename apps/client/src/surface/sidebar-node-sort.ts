@@ -29,7 +29,7 @@ function statusRank(node: SidebarNode): number {
         return 1;
     }
 
-    const working = node.work === undefined ? node.status === 'running' : node.work !== null;
+    const working = node.work === undefined ? node.status === 'running' : node.work !== null && node.work !== 'held';
 
     if (working) {
         return 2;

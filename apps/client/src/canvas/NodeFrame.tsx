@@ -87,7 +87,7 @@ function StatusMark({ status, work, chatId, endpointId }: { status: AgentStatus;
         if (work === 'background') {
             return <BackgroundMark chatId={chatId} endpointId={endpointId} />;
         }
-        return work === null ? null : <WorkingMark delegating={work === 'delegating'} chatId={chatId} endpointId={endpointId} />;
+        return work === null || work === 'held' ? null : <WorkingMark delegating={work === 'delegating'} chatId={chatId} endpointId={endpointId} />;
     }
     const mark = STATUS_MARK[status];
     if (mark === undefined) {
