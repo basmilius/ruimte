@@ -74,6 +74,13 @@ describe('the child a person should look at', () => {
         expect(childWaitOf('lead', tasks, {}, {}, 'local')).toMatchObject({ kind: 'paused', limit: 'overload', until: null });
     });
 
+    test('is the paused child of a child that holds still on it', () => {
+        const tasks = { a: task('a', 'c1'), b: task('b', 'c2', { parentId: 'c1', paused: { kind: 'usage', until: 900 } }) };
+
+        expect(childWaitOf('lead', tasks, {}, { 'local:c1': chat('c1', 'idle') }, 'local')).toMatchObject({ kind: 'paused', until: 900, task: { id: 'b' } });
+        expect(childWaitOf('lead', tasks, {}, { 'local:c1': chat('c1', 'running') }, 'local')).toBeNull();
+    });
+
     test('leaves a settled task alone, whatever its child does now', () => {
         const chats = { 'local:c1': chat('c1', 'needs-you') };
 

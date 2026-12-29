@@ -218,7 +218,19 @@ struct TreeAgent: Identifiable {
 
 @MainActor private struct Builder {
     let sources: AgentTree.Sources
+    /// What the open tasks say of the agents that gave them.
+    let delegated: DelegatedWork
     var seen: Set<String>
+
+    init(sources: AgentTree.Sources, seen: Set<String>) {
+        self.sources = sources
+        self.seen = seen
+        delegated = DelegatedWork(
+            tasks: sources.tasks.values,
+            busy: { sources.statuses[$0] == .running || sources.working.contains($0) },
+            waits: { sources.statuses[$0] == .needsYou || sources.waits[$0] != nil },
+            known: { sources.statuses[$0] != nil })
+    }
 
     private func task(of call: AgentCall) -> AgentTask? { call.taskID.flatMap { sources.tasks[$0] } }
 
@@ -291,7 +303,16 @@ struct TreeAgent: Identifiable {
         let waits =
             (task.map { $0.status == .open } ?? (word == .running))
             && (sources.statuses[id] == .needsYou || sources.waits[id] != nil)
-        let state = waits ? .waiting : word == .running && delegates(id) ? .delegating : TreeAgentState(word)
+        let state: TreeAgentState =
+            if waits {
+                .waiting
+            } else if word == .running && delegated.held.contains(id) {
+                .paused
+            } else if word == .running && delegates(id) {
+                .delegating
+            } else {
+                TreeAgentState(word)
+            }
         let title = task?.title ?? ""
         return TreeAgent(
             id: id, title: title.isEmpty ? call?.title ?? "" : title, state: state,
@@ -316,8 +337,7 @@ struct TreeAgent: Identifiable {
     /// Between two turns of its own, with agents it started or something in the background still going on.
     private func delegates(_ id: String) -> Bool {
         sources.statuses[id] == .idle
-            && (sources.working.contains(id)
-                || sources.tasks.values.contains { $0.parentId == id && $0.status == .open })
+            && (sources.working.contains(id) || delegated.working.contains(id))
     }
 
     private static func word(call: AgentCall?, task: AgentTask?) -> SubagentStatusWord {

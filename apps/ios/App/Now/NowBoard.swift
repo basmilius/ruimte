@@ -42,8 +42,8 @@ struct NowAttention: Equatable {
     var cards: [String: [WaitingCard]] = [:]
     /// The CLI each waiting chat runs.
     var providers: [String: String] = [:]
-    /// Nodes between turns that still have work out: sub-agents or a workflow of their CLI, or a task they gave
-    /// another agent that is still open.
+    /// Nodes between turns that still have work out: sub-agents or a workflow of their CLI, or another agent that goes
+    /// on with a task they gave it.
     var delegating: Set<String> = []
     /// By parent id, a child agent of an open task that waits on a person or stopped on a limit.
     var waitingChildren: [String: WaitingChild] = [:]
@@ -53,7 +53,7 @@ struct NowAttention: Equatable {
     var agents: [String: ChatAgentIdentity] = [:]
     /// When a session last stopped running, in epoch milliseconds.
     var finishedAt: [String: Double] = [:]
-    /// Chats whose last turn failed or stopped on a limit.
+    /// Chats whose last turn failed or stopped on a limit, and the ones whose sub-agents all wait out one.
     var stops: [String: NodeStop] = [:]
     /// Since when a node works without a word, in epoch milliseconds.
     var silentSince: [String: Double] = [:]
@@ -113,7 +113,7 @@ struct ProjectViewEntry: Identifiable, Hashable {
 
     /// Whether it waits on a person through a child agent. A child that stands on Now itself already does, so the
     /// parent is not counted a second time; `waiting` holds `machineID:itemID` of what waits by its own status. A child
-    /// paused on a limit waits on no answer, so it holds its parent among the working, as on the desktop.
+    /// paused on a limit waits on no answer, so its parent is no wait either.
     func waitsOnChild(besides waiting: Set<String>) -> Bool {
         guard status != .needsYou, let child = waitingChild, child.reason == .person else { return false }
         return !waiting.contains("\(target.machineID):\(child.id)")

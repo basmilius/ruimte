@@ -60,7 +60,8 @@ function RowStatus({
         if (work === 'background') {
             return <BackgroundMark chatId={chatId} endpointId={endpointId} />;
         }
-        return work ? <WorkingMark plain delegating={work === 'delegating'} chatId={chatId} endpointId={endpointId} /> : null;
+        // What a held agent waits on stands beside this, in `ChildWaitLabel`.
+        return work && work !== 'held' ? <WorkingMark plain delegating={work === 'delegating'} chatId={chatId} endpointId={endpointId} /> : null;
     }
     return status && <StatusDot status={status} plain />;
 }
