@@ -1,31 +1,36 @@
 import { join } from 'node:path';
+import type { TaskStore } from '@adecore/agents/coordination';
 import type { UiSourceHosts } from '../chat/ui-sources.ts';
 import { homePromptNote } from '../context/context-note.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
+import { Feeds } from '../home/feeds.ts';
 import { HomeAgent } from '../home/home-agent.ts';
 import { HomeChats } from '../home/home-chat.ts';
 import { HomeReadings } from '../home/home-readings.ts';
 import { homeLinks, homeSources, projectUi } from '../home/home-sources.ts';
 import { HomeStore } from '../home/home-store.ts';
 import { Home } from '../home/home.ts';
-import { PromptDevices } from '../home/prompt-devices.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import { machineTimeZone } from '../routines/machine-time-zone.ts';
 import type { AgentsBundle } from './agents.ts';
+import type { DaemonBundles } from './bundles.ts';
 import type { GitBundle } from './git.ts';
+import type { Later } from './later.ts';
+import type { LaunchesBundle } from './launches.ts';
 import type { ProjectsBundle } from './projects.ts';
 import type { ProvidersBundle } from './providers.ts';
 import type { RoutinesBundle } from './routines.ts';
 import type { DaemonSeams } from './seams.ts';
+import type { SecretsBundle } from './secrets.ts';
 import type { UsageBundle } from './usage.ts';
+import { waitCardsOf } from './wait-cards.ts';
 
 export interface HomeBundle {
     home: Home;
     agent: HomeAgent;
     chats: HomeChats;
-    prompts: PromptDevices;
     store: HomeStore;
-    /* What the Home chat hears in front of a prompt about the device it came from; null for any other chat or prompt. */
+    /* What a chat of Home hears in front of a prompt about its device and the page there; null for any other chat. */
     promptNote(chatId: string, text: string): string | null;
 }
 
@@ -40,24 +45,58 @@ interface HomeInput {
     usage: UsageBundle;
     /* What the UI blocks of a chat read a project through, which a card that names one reads through as well. */
     uiHosts: UiSourceHosts;
+    launches: LaunchesBundle;
+    secrets: SecretsBundle;
+    tasks: Pick<TaskStore, 'ofParent'>;
     lifecycle: NodeLifecycle;
-    seams: Pick<DaemonSeams, 'clock' | 'git'>;
+    later: Later<Pick<DaemonBundles, 'tunnels'>>;
+    seams: Pick<DaemonSeams, 'clock' | 'git' | 'web'>;
 }
 
-/* Home: a page per device in `$RUIMTE_HOME/home.json`, its one chat, and the live data its cards read. */
-export function wireHome({ home: folder, identity, providers, agents, projects, routines, git, usage, uiHosts, lifecycle, seams }: HomeInput): HomeBundle {
+/* Home: a page per device in `$RUIMTE_HOME/home.json`, its chats, and the live data its cards read. */
+export function wireHome({
+    home: folder,
+    identity,
+    providers,
+    agents,
+    projects,
+    routines,
+    git,
+    usage,
+    uiHosts,
+    launches,
+    secrets,
+    tasks,
+    lifecycle,
+    later,
+    seams
+}: HomeInput): HomeBundle {
     const { clock } = seams;
     const { chats: core, sessions } = agents;
     const project = projects.store;
     const store = new HomeStore(join(folder, 'home.json'), () => clock.now());
-    const prompts = new PromptDevices();
     const chats = new HomeChats({
         store,
         projects: project,
         chats: core,
         installed: async () => (await providers.providers.list()).filter((provider) => provider.installed).map((provider) => provider.kind),
-        insideCheckout: async (path) => (await seams.git.repositoryOf(path)) !== null
+        insideCheckout: async (path) => (await seams.git.repositoryOf(path)) !== null,
+        end: (chatId) => projects.endSession('chat', chatId),
+        owed: (chatId) =>
+            tasks.ofParent(chatId).some((task) => task.status === 'open' || task.wake === 'pending') ||
+            waitCardsOf(
+                {
+                    merges: git.mergeProposals,
+                    launches: launches.approvals,
+                    secrets: secrets.service,
+                    tunnels: later.tunnels().proposals,
+                    projects: agents.proposals
+                },
+                chatId
+            ).length > 0,
+        moved: () => home.chatsMoved()
     });
+    const feeds = new Feeds(seams.web, clock);
     const ui = projectUi(uiHosts, (projectId) => project.index.folderOf(projectId));
     const sources = homeSources(
         {
@@ -71,6 +110,7 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
             worktreePaths: (path) => git.checkouts.paths(path),
             limits: () => usage.limits.snapshot(),
             usage: (period) => usage.usage.summary(period),
+            feeds,
             nameOfCli: (kind) => providers.nameOfCli(kind),
             now: () => clock.now(),
             timeZone: () => machineTimeZone()
@@ -90,7 +130,6 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
     const home = new Home({
         store,
         chats,
-        prompts,
         readings,
         reachable: () => identity.reachOpenProjects,
         send: (chatId, text, requestId) => core.send(chatId, text, {}, [], requestId),
@@ -100,6 +139,7 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
     const agent = new HomeAgent({
         store,
         home,
+        feeds,
         roleOf: (chatId) => chats.roleOf(chatId),
         visitor: (chatId) => {
             const place = project.locate(chatId);
@@ -111,30 +151,27 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
             return { projectId: place.folder === project.scratchFolder ? null : place.projectId };
         },
         // One the person removed since has no page to write.
-        promptDevice: () => store.device(prompts.current ?? '')?.id ?? null,
+        deviceOf: (chatId) => store.device(chats.deviceOf(chatId) ?? '')?.id ?? null,
         routineTitle: (chatId) => project.hiddenAgents.get(chatId)?.node.title ?? null,
         openProjects: () => project.openProjects(),
         reachable: () => identity.reachOpenProjects,
         now: () => clock.now()
     });
 
-    // A message goes into the thread as its turn opens, which is when the agent begins to work for that device.
     core.observe((event) => {
-        if (event.event !== 'chat.event' || event.payload.chatId !== store.chat?.chatId) {
+        if (event.event !== 'chat.event' || !chats.has(event.payload.chatId)) {
             return;
         }
 
-        const change = event.payload.event;
+        const { chatId, event: change } = event.payload;
 
-        if (change.type === 'info') {
-            prompts.queued(change.info.queue ?? []);
-        } else if (change.type === 'item' && change.item.kind === 'user') {
-            prompts.went(change.item);
-        } else if (change.type === 'item' && change.item.kind === 'turn' && change.item.origin === 'agent') {
-            prompts.woke(change.item.id);
+        if (change.type === 'item' && change.item.kind === 'user') {
+            chats.asked(chatId);
+        } else if (change.type === 'info' && chats.isLeaving(chatId)) {
+            chats.sweepSoon();
         }
     });
-    lifecycle.on('placed', () => home.chatMoved());
+    lifecycle.on('placed', () => home.chatsMoved());
     lifecycle.on('turnEnded', (chatId) => agent.settle(chatId));
     lifecycle.on('exited', (nodeId) => agent.settle(nodeId));
     lifecycle.on('closed', (nodeId) => agent.settle(nodeId));
@@ -143,13 +180,11 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         home,
         agent,
         chats,
-        prompts,
         store,
         promptNote: (chatId, text) => {
-            const from = chatId === store.chat?.chatId ? prompts.of(text) : null;
-            const device = from === null ? null : store.device(from.deviceId ?? '');
+            const device = store.device(chats.deviceOf(chatId) ?? '');
 
-            return from === null || device === null ? null : homePromptNote(device, from.card);
+            return device === null ? null : homePromptNote(device, home.cardOf(chatId, text));
         }
     };
 }

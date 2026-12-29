@@ -12,7 +12,7 @@ export interface ProjectDeps {
     /* How a chat of the scratch project is made: whether a person wrote in it, and whether the home lies in a checkout. */
     scratch: ScratchChatOptions;
     inline: InlineChatHost;
-    /* The chat of Home is hidden as an inline one is, and is neither listed nor removed as one. */
+    /* A chat of Home is hidden as an inline one is, and is neither listed nor removed as one. */
     isHomeChat(chatId: string): boolean;
     reachOpenProjects(): boolean;
 }
@@ -31,7 +31,7 @@ export function projectArea(deps: ProjectDeps): Area {
 function registerRequests(dispatcher: Dispatcher, { store, scratch, inline, isHomeChat, reachOpenProjects }: ProjectDeps): void {
     const refuseHomeChat = (chatId: string): void => {
         if (isHomeChat(chatId)) {
-            throw new CodedError('inline-chat-not-found', `${chatId} is the chat of Home, not an inline one`);
+            throw new CodedError('inline-chat-not-found', `${chatId} is a chat of Home, not an inline one`);
         }
     };
 

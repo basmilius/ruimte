@@ -1,3 +1,4 @@
+import { AgentKindSchema, ModelSelectionSchema } from '@adecore/agent-contracts';
 import { ChatSendResultSchema, ChatUiLinkReadingSchema, ChatUiQueryReadingSchema } from '@adecore/agent-contracts/chat';
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { UiBlockSchema } from '@adecore/intelligent-ui/protocol';
@@ -55,7 +56,7 @@ export const HomeDocumentSchema = z.object({
 });
 export type HomeDocument = z.infer<typeof HomeDocumentSchema>;
 
-/* The one lasting chat of this Home: a hidden chat view of the machine's Chats project. */
+/* A chat of Home: a hidden chat view of the machine's Chats project. */
 export const HomeChatSchema = z.object({
     projectId: ProjectIdSchema,
     chatId: z.string().min(1).max(256)
@@ -84,8 +85,10 @@ export type HomeDeviceEntry = z.infer<typeof HomeDeviceEntrySchema>;
 export const HomeStateSchema = z.object({
     // The device this is the Home of.
     deviceId: HomeDeviceIdSchema,
-    // One chat for every device; null until a person first asks something.
+    // The chat this device last asked something in; null until it did.
     chat: HomeChatSchema.nullable(),
+    // The empty chat that waits for its next question, from `home.prepare` until that question makes it `chat`.
+    next: HomeChatSchema.nullable().optional(),
     document: HomeDocumentSchema,
     // Every device with a Home here, this one included.
     devices: z.array(HomeDeviceEntrySchema)
@@ -105,6 +108,13 @@ export type HomeTakePayload = z.infer<typeof HomeTakePayloadSchema>;
 
 export const HomeForgetPayloadSchema = z.object({ deviceId: HomeDeviceIdSchema });
 export type HomeForgetPayload = z.infer<typeof HomeForgetPayloadSchema>;
+
+export const HomePreparePayloadSchema = z.object({
+    // Another CLI than the chat that waits has, with the model picked there. Without one it starts as the last chat of this device did.
+    provider: AgentKindSchema.optional(),
+    selection: ModelSelectionSchema.optional()
+});
+export type HomePreparePayload = z.infer<typeof HomePreparePayloadSchema>;
 
 const HomeCardTargetSchema = z.object({
     deviceId: HomeDeviceIdSchema,
@@ -139,12 +149,15 @@ export const HOME_REQUEST_SCHEMAS = {
     'home.take': { payload: HomeTakePayloadSchema, result: HomeStateSchema },
     // Drops the Home of a device the person no longer uses. One that comes back starts empty.
     'home.forget': { payload: HomeForgetPayloadSchema, result: EmptySchema },
-    // Makes the Home chat, or answers the one there is. Refused with `scratch-unavailable` where the machine has no Chats project.
+    // The chat this device asks from, ready for another message in it, or a new one where there is none. This and `home.prepare`
+    // need the `home.watch` of the connection, and are refused with `scratch-unavailable` where the machine has no Chats project.
     'home.start': { payload: ProjectNewChatPayloadSchema, result: HomeChatSchema },
+    // The empty chat for the next question of this device. That question makes it the chat, and the one before it goes once it is done.
+    'home.prepare': { payload: HomePreparePayloadSchema, result: HomeChatSchema },
     // A card that was rewritten meanwhile reads as `refused` with the code `block-stale`.
     'home.query': { payload: HomeQueryPayloadSchema, result: ChatUiQueryReadingSchema },
     'home.link': { payload: HomeLinkPayloadSchema, result: ChatUiLinkReadingSchema },
-    // Sends the choice of a card to the Home chat as the person's message. Refused with `projects-not-reachable` when
+    // Sends the choice of a card as the next question of this device. Refused with `projects-not-reachable` when
     // it needs what the card read while agents may not reach the other projects.
     'home.choose': { payload: HomeChoosePayloadSchema, result: ChatSendResultSchema }
 } as const;

@@ -18,7 +18,7 @@ import { noteActivity } from '../telemetry/activity.ts';
 
 /*
  * Who sees a tool: every caller, only an AI chat, only while computer use is on, only in a project with a database
- * connection, only in a project with a repository on a code host Ruimte reads, only the Home chat and a run of a routine in Chats.
+ * connection, only in a project with a repository on a code host Ruimte reads, only a chat of Home and a run of a routine in Chats.
  */
 export type Audience = 'everyone' | 'chat' | 'computer' | 'database' | 'host' | 'home';
 

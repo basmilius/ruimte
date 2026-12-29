@@ -92,9 +92,9 @@ export interface ChatFacts {
     endedAt(chatId: string): number | null;
     // Whether the chat is the hidden one an inline edit runs in, which hears how to answer and is no list's business.
     inlineChat(chatId: string): boolean;
-    // What the chat is to Home, whose tools and page it hears about: the hidden chat every device asks from, a routine run in Chats, or null.
+    // What the chat is to Home, whose tools and page it hears about: a hidden chat a device asks from, a routine run in Chats, or null.
     homeRole(chatId: string): HomeNoteRole | null;
-    // Where a prompt of the Home chat came from, for its agent alone; null for any other prompt.
+    // The device a prompt of a chat of Home came from and what stands there, for its agent alone; null for any other chat.
     homePrompt(chatId: string, text: string): string | null;
     // The folder a chat works on as a design and whether that design stands on a canvas, which it hears about when its CLI starts; null for any other chat.
     design(chatId: string): { folder: string; onCanvas: boolean } | null;

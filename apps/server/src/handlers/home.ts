@@ -36,7 +36,8 @@ export function homeArea({ home }: HomeAreaDeps): Area {
                 return {};
             });
 
-            dispatcher.register('home.start', (payload) => home.start(payload));
+            dispatcher.register('home.start', (payload, client) => home.start(client.id, payload));
+            dispatcher.register('home.prepare', (payload, client) => home.prepare(client.id, payload));
             dispatcher.register('home.query', (payload) => home.query(payload));
             dispatcher.register('home.link', (payload) => home.link(payload));
             dispatcher.register('home.choose', (payload) => home.choose(payload));

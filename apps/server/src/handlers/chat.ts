@@ -19,7 +19,6 @@ import type {
 } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
 import type { Dispatcher } from '../dispatcher.ts';
-import type { Home } from '../home/home.ts';
 import { refuseBoundNode, type MachineOfNode } from '../peer/giver/bound-nodes.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { registerAgentHandlers } from './agent.ts';
@@ -50,8 +49,6 @@ export interface ChatDeps {
     storedHidden(): Promise<ChatInfo[]>;
     /* Whether another machine's task still has this chat to start, which only the daemon may do: a window would start it in the wrong folder. */
     starting(chatId: string): boolean;
-    /* The Home chat, whose agent works on the page of the device a message came from. */
-    home: Pick<Home, 'sendFrom' | 'chooseFrom' | 'editedFrom' | 'withdrawn'>;
 }
 
 export function chatArea(deps: ChatDeps): Area {
@@ -72,7 +69,7 @@ export function chatArea(deps: ChatDeps): Area {
 
 function registerRequests(
     dispatcher: Dispatcher,
-    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting, home }: ChatDeps
+    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting }: ChatDeps
 ): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
@@ -110,26 +107,6 @@ function registerRequests(
             const listed = new Set(answer.chats.map((info) => info.chatId));
 
             return { ...answer, chats: [...answer.chats, ...stored.filter((info) => !listed.has(info.chatId))] };
-        },
-        'chat.send': (payload, clientId) => home.sendFrom(clientId, payload, async (message) => await shared['chat.send'](message, clientId)),
-        'chat.uiChoice': (payload, clientId) => home.chooseFrom(clientId, payload, async () => await shared['chat.uiChoice'](payload, clientId)),
-        'chat.editQueued': async (payload, clientId) => {
-            const answer = await shared['chat.editQueued'](payload, clientId);
-
-            if (answer.message != null) {
-                home.editedFrom(clientId, payload.chatId, answer.message);
-            }
-
-            return answer;
-        },
-        'chat.unqueue': async (payload, clientId) => {
-            const answer = await shared['chat.unqueue'](payload, clientId);
-
-            if (answer.message != null) {
-                home.withdrawn(payload.chatId, answer.message);
-            }
-
-            return answer;
         },
         'chat.create': unlessBound(unlessStarting(shared['chat.create'], () => true)),
         'chat.attach': unlessBound(unlessStarting(shared['chat.attach'], (payload) => payload.create !== undefined)),

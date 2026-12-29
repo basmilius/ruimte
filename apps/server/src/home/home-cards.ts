@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { UI_CATALOG_VERSION, UI_HOST_LIMITS, compileUiBlock, uiLinkTargets, type UiBlock, type UiDiagnostic, type UiNode } from '@adecore/intelligent-ui';
 import type { HomeCard, HomeDocument } from '@ruimte/contracts';
+import type { z } from 'zod';
 import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
 import { isPending, type StoredCard, type StoredPage } from './home-store.ts';
 
@@ -42,6 +43,19 @@ function typesIn(nodes: readonly UiNode[]): string[] {
     return nodes.flatMap((node) => [node.type, ...typesIn(node.children)]);
 }
 
+/* The labels of a list that has nothing beside any of them, which a person sees as a card without its content. */
+function bareLabels(nodes: readonly UiNode[]): boolean {
+    return nodes.some((node) => {
+        if (node.type !== 'EntityList') {
+            return bareLabels(node.children);
+        }
+
+        const entries = node.children.filter((child) => child.type === 'Entry');
+
+        return entries.length > 0 && entries.length === node.children.length && entries.every((entry) => entry.children.length === 0);
+    });
+}
+
 /* Whether the block links to a file, a change or a commit as it is written, which only a project can place. */
 function linksIntoProject(block: UiBlock): boolean {
     try {
@@ -50,6 +64,15 @@ function linksIntoProject(block: UiBlock): boolean {
         // Past its evaluation budget without its readings; each link is checked again when a person opens it.
         return false;
     }
+}
+
+/* The feeds a card reads and what it picks from them, with the values its inputs start with. */
+export function feedsOf(stored: StoredCard): z.infer<typeof HOME_SOURCE_ARGS.feed>[] {
+    return Object.values(homeCardOf(stored).block.queries).flatMap(({ source, args }) => {
+        const feed = source === 'feed' ? HOME_SOURCE_ARGS.feed.safeParse(args).data : undefined;
+
+        return feed === undefined ? [] : [feed];
+    });
 }
 
 interface CardProblems {
@@ -72,6 +95,10 @@ export function problemsOf(stored: StoredCard): CardProblems {
 
     if (block.nodes.length === 0 && errors.length === 0 && !isPending(stored)) {
         errors.push('ui draws nothing');
+    }
+
+    if (bareLabels(block.nodes)) {
+        errors.push('an EntityList has only labels; put the value of each Entry between its tags, and look it up first when you do not have it');
     }
 
     if (queries.length > UI_HOST_LIMITS.queries) {

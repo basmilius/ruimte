@@ -258,6 +258,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `homeChoose` = "home.choose"
     case `homeForget` = "home.forget"
     case `homeLink` = "home.link"
+    case `homePrepare` = "home.prepare"
     case `homeQuery` = "home.query"
     case `homeStart` = "home.start"
     case `homeTake` = "home.take"

@@ -139,8 +139,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
         },
         moves: chatMover,
         machineOf: (nodeId) => store.machineOfNode(nodeId),
-        storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents, homeChat: () => home.chats.current?.chatId ?? null }),
-        home: home.home,
+        storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents, homeChats: () => home.chats.ids }),
         starting: (chatId) => stores.lineage.peerOf(chatId) !== null && stores.outbox.owes('start-agent', chatId)
     };
 }
@@ -255,7 +254,7 @@ export function projectDeps({ machine, agents, projects, git, home }: AreaInput)
             },
             worktreePaths: (folder) => git.checkouts.paths(folder)
         },
-        isHomeChat: (chatId) => home.chats.current?.chatId === chatId,
+        isHomeChat: (chatId) => home.chats.has(chatId),
         reachOpenProjects: () => machine.identity.reachOpenProjects
     };
 }

@@ -36,10 +36,10 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
 }
 
 /*
- * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. `homeChatId` is
- * the Home chat, whose questions are answered at the prompt box.
+ * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. `homeChatIds` are
+ * the chats at the prompt box, whose questions are answered there.
  */
-export function OwnColumn({ homeChatId }: { homeChatId: string | null }) {
+export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
@@ -59,7 +59,7 @@ export function OwnColumn({ homeChatId }: { homeChatId: string | null }) {
             machineLabel: group.machineLabel
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
-    const lists = homeGroups(projects, stores, new Set(homeChatId === null ? [] : [homeChatId]));
+    const lists = homeGroups(projects, stores, new Set(homeChatIds));
     const waiting = lists.waiting.length;
 
     useEffect(() => {

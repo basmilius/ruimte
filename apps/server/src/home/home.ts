@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { ClientSinks } from '@adecore/agents/host';
 import type {
-    ChatSendPayload,
     ChatSendResult,
-    ChatUiChoicePayload,
     ChatUiLinkReading,
     ChatUiQueryReading,
     HomeCard,
@@ -12,6 +10,7 @@ import type {
     HomeChoosePayload,
     HomeDevice,
     HomeLinkPayload,
+    HomePreparePayload,
     HomeQueryPayload,
     HomeState,
     HomeTakePayload,
@@ -22,12 +21,10 @@ import { documentOf, homeCardOf } from './home-cards.ts';
 import type { HomeChats } from './home-chat.ts';
 import { projectsNotReachable, type HomeReadings } from './home-readings.ts';
 import { filledCards, isEmptyPage, type HomeStore, type PageContent, type StoredDevice } from './home-store.ts';
-import type { MessageIdentity, PromptDevices, PromptOrigin } from './prompt-devices.ts';
 
 interface HomeDeps {
     store: HomeStore;
     chats: HomeChats;
-    prompts: PromptDevices;
     readings: Pick<HomeReadings, 'query' | 'link' | 'choice' | 'requireOpen'>;
     /* Whether agents may reach the other open projects. */
     reachable(): boolean;
@@ -48,13 +45,16 @@ export class Home {
     /* Which device each connection is, from its first `home.watch` until it closes, so a prompt still has one after the page did. */
     private readonly devices = new Map<string, string>();
     private readonly watching = new Set<string>();
+    /* The chats each device was last told of. */
+    private readonly toldChats: Map<string, string>;
     /* The choices by request id, so one sent again after its reply got lost is answered with the first. */
     private readonly choices = new Map<string, Promise<ChatSendResult>>();
-    private toldChat: string | null;
+    /* The card whose choice a chat was asked with, for as long as the chat is there. */
+    private readonly pressed = new Map<string, { text: string; card: string }>();
 
     constructor(deps: HomeDeps) {
         this.deps = deps;
-        this.toldChat = deps.chats.current?.chatId ?? null;
+        this.toldChats = new Map(deps.store.devices.map(({ id }) => [id, this.chatsOf(id)]));
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -108,24 +108,36 @@ export class Home {
 
         if (this.deps.store.forget(deviceId)) {
             this.tell(() => true);
+            this.deps.chats.sweepSoon();
         }
     }
 
-    async start(payload: ProjectNewChatPayload): Promise<HomeChat> {
-        const chat = await this.deps.chats.start(payload);
-        this.chatMoved();
-
-        return chat;
+    start(clientId: string, payload: ProjectNewChatPayload): Promise<HomeChat> {
+        return this.deps.chats.start(this.deviceOf(clientId), payload);
     }
 
-    /* Tells every device once the Home chat is another one, or gone with its view. */
-    chatMoved(): void {
-        const chatId = this.deps.chats.current?.chatId ?? null;
+    prepare(clientId: string, payload: HomePreparePayload): Promise<HomeChat> {
+        return this.deps.chats.prepare(this.deviceOf(clientId), payload);
+    }
 
-        if (chatId !== this.toldChat) {
-            this.toldChat = chatId;
-            this.tell(() => true);
+    /* Tells each device whose chats are others than before, or gone with their view. */
+    chatsMoved(): void {
+        const moved = new Set(this.deps.store.devices.map(({ id }) => id).filter((id) => this.toldChats.get(id) !== this.chatsOf(id)));
+
+        for (const deviceId of moved) {
+            this.toldChats.set(deviceId, this.chatsOf(deviceId));
         }
+
+        if (moved.size > 0) {
+            this.tell((deviceId) => moved.has(deviceId));
+        }
+    }
+
+    /* The title of the card a prompt of this chat was pressed on; null for one a person typed. */
+    cardOf(chatId: string, text: string): string | null {
+        const pressed = this.pressed.get(chatId);
+
+        return pressed?.text === text ? pressed.card : null;
     }
 
     async query({ deviceId, cardId, revision, query, values }: HomeQueryPayload): Promise<ChatUiQueryReading> {
@@ -141,7 +153,7 @@ export class Home {
     }
 
     /*
-     * Sends a choice on a card to the Home chat, which is made when a card came from a routine before anyone asked anything.
+     * Sends a choice on a card as the next question of its device.
      * One that was refused sent nothing, so the same press may try again.
      */
     choose(payload: HomeChoosePayload): Promise<ChatSendResult> {
@@ -170,45 +182,11 @@ export class Home {
     }
 
     /*
-     * Sends a message of a client, remembering where it came from when it goes to the Home chat. A client may leave the
-     * request id out, and the message is followed by it, so it gets one here.
-     */
-    async sendFrom(clientId: string, payload: ChatSendPayload, send: (payload: ChatSendPayload) => Promise<ChatSendResult>): Promise<ChatSendResult> {
-        if (this.deps.chats.current?.chatId !== payload.chatId) {
-            return await send(payload);
-        }
-
-        const message = { ...payload, requestId: payload.requestId ?? randomUUID() };
-
-        return await this.followed({ requestId: message.requestId }, this.originOf(clientId), message.text, () => send(message));
-    }
-
-    /* The same for a choice in an answer. */
-    async chooseFrom(clientId: string, payload: ChatUiChoicePayload, send: () => Promise<ChatSendResult>): Promise<ChatSendResult> {
-        return this.deps.chats.current?.chatId === payload.chatId
-            ? await this.followed({ uiChoice: payload }, this.originOf(clientId), null, send)
-            : await send();
-    }
-
-    /* A queued message was written again. One of another chat is none of ours, and may have the request id of one that is. */
-    editedFrom(clientId: string, chatId: string, message: MessageIdentity): void {
-        if (this.deps.chats.current?.chatId === chatId) {
-            this.deps.prompts.edited(message, this.devices.get(clientId) ?? null);
-        }
-    }
-
-    withdrawn(chatId: string, message: MessageIdentity): void {
-        if (this.deps.chats.current?.chatId === chatId) {
-            this.deps.prompts.withdrawn(message);
-        }
-    }
-
-    /*
-     * Whether a client may read the UI blocks of this chat because it is the Home chat, whose project no window holds.
+     * Whether a client may read the UI blocks of this chat because it is one of Home, whose project no window holds.
      * Only a connection that said which device it is, and no other chat of Chats.
      */
     converses(clientId: string, chatId: string): boolean {
-        return this.devices.has(clientId) && this.deps.chats.current?.chatId === chatId;
+        return this.devices.has(clientId) && this.deps.chats.has(chatId);
     }
 
     /* Writes the pages of these devices, all or none, and tells the clients on them. */
@@ -230,6 +208,22 @@ export class Home {
         return device;
     }
 
+    private deviceOf(clientId: string): string {
+        const deviceId = this.devices.get(clientId);
+
+        if (deviceId === undefined) {
+            throw new CodedError('device-not-found', 'This connection did not say which device it is.');
+        }
+
+        return deviceId;
+    }
+
+    private chatsOf(deviceId: string): string {
+        const { chat, next } = this.deps.chats.of(deviceId);
+
+        return `${chat?.chatId ?? ''} ${next?.chatId ?? ''}`;
+    }
+
     private card(deviceId: string, cardId: string, revision: string): HomeCard | null {
         const stored = this.deps.store.device(deviceId)?.page.cards.find((card) => card.id === cardId);
         const card = stored === undefined ? null : homeCardOf(stored);
@@ -242,8 +236,8 @@ export class Home {
         const { deviceId, cardId, revision, choiceId, values, reads, requestId = randomUUID() } = payload;
 
         // Before the card, which its agent may have written again since: after a restart only the chat knows a choice was sent.
-        if (payload.requestId !== undefined && chats.current !== null) {
-            const { chatId } = await this.start({});
+        if (payload.requestId !== undefined && chats.of(deviceId).chat !== null) {
+            const { chatId } = await chats.start(deviceId, {});
             const taken = sentUnder(chatId, requestId);
 
             if (taken !== null) {
@@ -263,7 +257,7 @@ export class Home {
 
         const live = reachable();
         const { label, context, about } = await readings.choice(deviceId, pressed(), choiceId, live, values, reads);
-        const { chatId } = await this.start({});
+        const { chatId } = await chats.prepare(deviceId, {});
         // Reading and starting take a while, in which a project may close, the card be written again and the switch be turned off.
         await readings.requireOpen(about);
         const card = pressed();
@@ -274,25 +268,13 @@ export class Home {
 
         const text = context === label ? label : `${label}\n\n${context}`;
 
-        return await this.followed({ requestId }, { deviceId, card: card.title }, text, () => send(chatId, text, requestId));
-    }
-
-    private originOf(clientId: string): PromptOrigin {
-        return { deviceId: this.devices.get(clientId) ?? null, card: null };
-    }
-
-    private async followed<T>(message: MessageIdentity, origin: PromptOrigin, text: string | null, send: () => Promise<T>): Promise<T> {
-        const ended = this.deps.prompts.sending(message, origin, text);
-
-        try {
-            const result = await send();
-            ended(true);
-
-            return result;
-        } catch (e) {
-            ended(false);
-            throw e;
+        for (const gone of [...this.pressed.keys()].filter((id) => !chats.has(id))) {
+            this.pressed.delete(gone);
         }
+
+        this.pressed.set(chatId, { text, card: card.title });
+
+        return await send(chatId, text, requestId);
     }
 
     private stateOf(deviceId: string): HomeState {
@@ -300,7 +282,7 @@ export class Home {
 
         return {
             deviceId,
-            chat: chats.current,
+            ...chats.of(deviceId),
             document: documentOf(this.known(deviceId).page),
             devices: store.devices.map(({ id, name, kind, page }) => ({ id, name, kind, updatedAt: isEmptyPage(page) ? null : page.updatedAt }))
         };

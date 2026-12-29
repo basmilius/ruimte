@@ -29,7 +29,7 @@ const CARD_ID = z.string().trim().min(1).max(64);
 
 const CardInput = z.strictObject({ id: CARD_ID, ...HEAD_FIELDS, ui: UI_INPUT });
 
-/* Every field but the id may stay out, which keeps the card; a head written halfway is refused by name. */
+/* Without a title the card keeps what it says, and only its place may be given; a head written halfway is refused by name. */
 const PlacedCardInput = z.strictObject({ id: CARD_ID, ...z.strictObject(HEAD_FIELDS).partial().shape });
 
 const HEADING_INPUT = z.string().trim().max(300).optional().describe('One sentence over the page; left out, the old one stays, and empty removes it');
@@ -56,16 +56,19 @@ function stored<Card extends { project?: string }>({ project, ...card }: Card) {
 }
 
 function placedCard(card: z.infer<typeof PlacedCardInput>): HomeCardPlace {
-    if (Object.keys(card).length === 1) {
-        return { id: card.id };
-    }
+    const { id, column, wide, title, ...rest } = card;
 
-    const { column, title } = card;
+    if (title === undefined && Object.keys(rest).length === 0) {
+        return { id, ...given({ column, wide }) };
+    }
 
     if (column === undefined || title === undefined) {
         const missing = Object.entries({ column, title }).flatMap(([name, value]) => (value === undefined ? [name] : []));
 
-        throw new ToolRefusal('bad-arguments', `card ${card.id} misses ${missing.join(', ')}; name them too, or give only its id to keep it as it is`);
+        throw new ToolRefusal(
+            'bad-arguments',
+            `card ${id} misses ${missing.join(', ')}; name them too, or give only its id, column and wide to keep what it says`
+        );
     }
 
     return stored({ ...card, column, title });
@@ -99,7 +102,7 @@ const homeLayout = defineTool('home', {
     name: 'home_layout',
     counter: COUNTER,
     description:
-        'Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one with only an id stays as it is.',
+        'Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one without a title keeps what it says, and column or wide move it.',
     annotations: { destructive: true },
     audience: 'home',
     input: z.object({

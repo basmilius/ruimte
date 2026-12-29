@@ -12,7 +12,7 @@ export function useOptionalConnection(): MachineConnection | null {
     return useContext(ConnectionContext);
 }
 
-/* Throws outside a provider on purpose. A component that needs a daemon has to sit in a workspace, or under a `ConnectionProvider` of its own as the Home chat does. */
+/* Throws outside a provider on purpose. A component that needs a daemon has to sit in a workspace, or under a `ConnectionProvider` of its own as a chat of Home does. */
 export function useConnection(): MachineConnection {
     const connection = useContext(ConnectionContext);
     if (!connection) {

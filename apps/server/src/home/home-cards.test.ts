@@ -10,7 +10,6 @@ import { HomeReadings } from './home-readings.ts';
 import { HomeStore } from './home-store.ts';
 import { card, HomeMachine, MAC, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 import { Home } from './home.ts';
-import { PromptDevices } from './prompt-devices.ts';
 
 const AGENTS =
     '$agents = @Query("agents", {})\n<EntityList><Each items={$agents} as="agent"><Entry label={agent.title}><Node id={agent.id}>{agent.project}</Node></Entry></Each></EntityList>';
@@ -22,13 +21,13 @@ let chat: HomeChat;
 beforeEach(async () => {
     machine = await HomeMachine.open();
     mac = machine.client();
-    chat = resultOf(await mac.ask<HomeChat>('home.start', {}));
     await mac.watch(MAC);
+    chat = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
 });
 
 afterEach(() => machine.close());
 
-/* Puts a card on the Mac as the Home chat does, and answers it as the client draws it. */
+/* Puts a card on the Mac as a chat of Home does, and answers it as the client draws it. */
 async function put(id: string, ui: string, rest: Record<string, unknown> = {}): Promise<HomeCard> {
     const written = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card(id, id, { ui, ...rest }) });
     expect(written[0]).toStartWith('revision');
@@ -123,6 +122,55 @@ describe('what a card reads', () => {
         expect(turnsOf(machine.daemon, chat.chatId)).toEqual([]);
     });
 
+    test('refuses a list that names things and says nothing about them', async () => {
+        const list = (last: string) => `<EntityList><Entry label="Weather"/><Entry label="Trains">${last}</Entry></EntityList>`;
+        const bare = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('today', 'Today', { ui: list('') }) });
+
+        expect(bare[0]).toStartWith('refused\tbad-ui');
+        await put('today', list('On time'));
+    });
+
+    test('reads a feed the agent may name only once it answers', async () => {
+        const news = 'https://news.example/rss.xml';
+        const ui = `$news = @Query("feed", {url: "${news}", limit: 1})\n<Table rows={$news}><Column key="title"/></Table>`;
+        const guessed = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('news', 'News', { ui }) });
+        expect(guessed[0]).toStartWith('refused\tfeed-failed');
+        expect(guessed.join('\n')).toContain(news);
+
+        machine.web.pages.set(news, {
+            body: '<rss><channel><title>News</title><item><title>Rain</title></item><item><title>Wind</title></item></channel></rss>'
+        });
+        const written = await put('news', ui);
+
+        const filtered = await machine.tool(chat.chatId, 'home_card', {
+            devices: ['mac-1'],
+            card: card('calm', 'Calm', { ui: ui.replace('limit: 1', 'limit: 1, without: ["rain"]') })
+        });
+        expect(filtered.join('\n')).not.toContain('warning');
+        expect(
+            await read(
+                mac.heard.at(-1)!.document.cards.find(({ id }) => id === 'calm')!,
+                '$news'
+            )
+        ).toMatchObject({ value: [{ title: 'Wind' }] });
+        const useless = await machine.tool(chat.chatId, 'home_card', {
+            devices: ['mac-1'],
+            card: card('other', 'Other', { ui: ui.replace('limit: 1', 'without: ["snow"]') })
+        });
+        expect(useless.join('\n')).toContain('without takes no item out');
+
+        const left = '<rss><channel><title>News</title><item><title>Snow</title><pubDate>Thu, 01 Jan 1970 00:00:00 GMT</pubDate></item></channel></rss>';
+        machine.web.pages.set('https://news.example/left.xml', { body: left });
+        await machine.clock.advance(61 * 24 * 60 * 60_000);
+        const old = { devices: ['mac-1'], card: card('left', 'Left', { ui: ui.replace('rss.xml', 'left.xml') }) };
+        const refused = await machine.tool(chat.chatId, 'home_card', old);
+        expect(refused[0]).toStartWith('refused\tfeed-old');
+        expect(refused.join('\n')).toContain('1970-01-01');
+        expect((await machine.tool(chat.chatId, 'home_card', old))[0]).toStartWith('revision');
+
+        expect(await read(written, '$news')).toMatchObject({ state: 'fresh', value: [{ title: 'Rain', source: 'News' }] });
+    });
+
     test('needs a project that is open here and is not Chats', async () => {
         for (const project of [chat.projectId, 'nowhere']) {
             const refused = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('state', 'State', { project }) });
@@ -149,7 +197,7 @@ describe('what a person does on a card', () => {
         expect(await follow(link, 'Node')).toMatchObject({ state: 'plain', code: 'target-unavailable' });
     });
 
-    test('sends a choice to the Home chat as their message, with the device and the card for its agent alone', async () => {
+    test('sends a choice as their next question, with the device and the card for its agent alone', async () => {
         const plan = await put('plan', '<Choices><Choice context="Start with the lexer">Start now</Choice></Choices>', { title: 'A plan for today' });
 
         resultOf(await choose(plan));
@@ -246,8 +294,9 @@ describe('a choice whose readings take a while', () => {
         const home = new Home({
             store,
             chats: {
-                current: null,
-                start: async () => {
+                of: () => ({ chat: null, next: null }),
+                has: () => true,
+                prepare: async () => {
                     whileStarting(() => {
                         open = [];
                     });
@@ -255,7 +304,6 @@ describe('a choice whose readings take a while', () => {
                     return { projectId: 'chats', chatId: 'home' };
                 }
             } as unknown as HomeChats,
-            prompts: new PromptDevices(),
             readings,
             reachable: () => reachable,
             send: async (_chatId, text) => {
@@ -281,7 +329,7 @@ describe('a choice whose readings take a while', () => {
         return { outcome, sent };
     }
 
-    test('is not sent once a project it read closed while the Home chat was made', async () => {
+    test('is not sent once a project it read closed while the chat for it was made', async () => {
         expect(
             await pressed(
                 () => undefined,

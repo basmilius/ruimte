@@ -1,3 +1,4 @@
+import { RoutineRunStateSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 
 const repositoryArgs = z.object({ repo: z.string().min(1).max(4096).default('.') }).strict();
@@ -21,13 +22,21 @@ export const UI_SOURCE_ARGS = {
 // Absent, every open project of the machine but Chats.
 const projectArgs = z.object({ project: z.string().min(1).max(128).nullable().default(null) }).strict();
 
-/* The sources only a card on Home reads. They look across the open projects, which no chat's block may. */
+/* The sources only a card on Home reads. They look across the open projects, or at a feed on the web, which no chat's block may. */
 const HOME_ONLY_SOURCE_ARGS = {
     agents: projectArgs.extend({ state: z.enum(['all', 'waiting', 'working', 'failed', 'idle']).default('all') }),
     routines: projectArgs,
     pulls: projectArgs.extend({ mine: z.boolean().default(false) }),
     ci: projectArgs,
     'usage.limits': z.object({}).strict(),
+    feed: z
+        .object({
+            url: z.string().min(1).max(2048),
+            limit: z.number().int().min(1).max(30).default(10),
+            only: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+            without: z.array(z.string().trim().min(1).max(100)).max(20).default([])
+        })
+        .strict(),
     'usage.tokens': projectArgs.extend({ days: z.number().int().min(1).max(90).default(1) })
 };
 
@@ -43,7 +52,7 @@ export type HomeSourceName = keyof typeof HOME_SOURCE_ARGS;
 
 const projectRow = { projectId: z.string(), project: z.string() };
 
-/* A row of each source that looks across the projects, which the sources answer and the agent note lists. */
+/* A row of each source that only a card reads, which the sources answer and the agent note lists. */
 export const HOME_ROWS = {
     agents: z.object({
         ...projectRow,
@@ -65,7 +74,7 @@ export const HOME_ROWS = {
         nextAt: z.string().nullable(),
         last: z.string().nullable(),
         lastAt: z.string().nullable(),
-        lastState: z.string().nullable()
+        lastState: RoutineRunStateSchema.nullable()
     }),
     pulls: z.object({
         ...projectRow,
@@ -98,6 +107,14 @@ export const HOME_ROWS = {
         used: z.number(),
         resets: z.string().nullable(),
         resetsAt: z.string().nullable()
+    }),
+    feed: z.object({
+        title: z.string(),
+        url: z.string().nullable(),
+        at: z.string().nullable(),
+        source: z.string(),
+        category: z.string().nullable(),
+        summary: z.string().nullable()
     }),
     'usage.tokens': z.object({ ...projectRow, tokens: z.number(), costUsd: z.number(), sessions: z.number() })
 } satisfies Record<keyof typeof HOME_ONLY_SOURCE_ARGS, z.ZodObject>;

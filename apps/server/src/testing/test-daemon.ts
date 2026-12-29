@@ -27,6 +27,7 @@ import type { TaskWiring } from '../tasks/wiring.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import type { VisualHost } from '../visuals/agent-host.ts';
 import { VisualRenderError } from '../visuals/renderer.ts';
+import type { PublicWeb } from '../web/public-get.ts';
 import { wireDaemon } from '../wire-daemon.ts';
 import type { DaemonBundles } from '../wiring/bundles.ts';
 import type { OutboxLink } from '../wiring/outbox.ts';
@@ -102,6 +103,8 @@ interface TestDaemonOptions extends TestSeamChoices {
     providers?: readonly ChatProvider[];
     /* Where the skills Ruimte ships are written; an empty disk in memory unless a test needs one that fails. */
     skillDisk?: SkillDisk;
+    /* The pages of the web a feed is read from; without it no site answers. */
+    web?: PublicWeb;
 }
 
 export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDaemon> {
@@ -121,6 +124,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(remote ? { remote: { connections: () => remote.connections, reconnect: () => remote.reconnect } } : {}),
         ...(peer ? { peerNotify: () => peer.notify } : {}),
         ...(options.skillDisk ? { skillDisk: options.skillDisk } : {}),
+        ...(options.web ? { web: options.web } : {}),
         ...(options.nameChat ? { nameChat: options.nameChat } : {})
     };
     const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });

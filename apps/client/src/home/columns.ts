@@ -40,6 +40,16 @@ export interface PlacedCards {
     second: HomeCard[];
 }
 
+/* The cards as an eye goes over the page: the wide ones, then row by row over both columns. */
+export function readingOrder<Card extends Pick<HomeCard, 'column' | 'wide'>>(cards: readonly Card[]): Card[] {
+    const rest = cards.filter((card) => card.wide !== true);
+    const first = rest.filter((card) => card.column === 'first');
+    const second = rest.filter((card) => card.column === 'second');
+    const rows = Array.from({ length: Math.max(first.length, second.length) }, (_, row) => [first[row], second[row]]);
+
+    return [...cards.filter((card) => card.wide === true), ...rows.flat().filter((card) => card !== undefined)];
+}
+
 /*
  * A wide card takes both agent columns while all three are in view. With fewer it leads the first of them, so
  * it keeps its size while a person pages.

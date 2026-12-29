@@ -1,18 +1,21 @@
 import { Markdown } from '@adecore/agents-react/chat/ui';
 import { useChatRow } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, IconButton, ScrollArea, Surface, useNow } from '@adecore/ui';
-import { MessagesSquare, X } from 'lucide-react';
+import { MessagesSquare, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
+import { perform } from '@/action-port/perform';
 import { WorkingMark } from '@/attention/WorkingMark';
 import { endpointKey } from '@/state/keys';
 import { answerEndedAt, latestAnswerOf, showsAnswer, wordsOf } from './answer';
+import { setQuestion } from './asking';
 import { conversationDialog } from './conversation';
+import { homeErrorOf } from './home-errors';
 
-/* The answer a person put away in each Home chat, which stays away while the box makes room for the conversation or a project. */
+/* The answer a person put away in each chat of Home, which stays away while the box makes room for the conversation or a project. */
 const useDismissed = create<Record<string, string>>(() => ({}));
 
-/* What the Home chat just said, short, over the prompt box. The rest of the conversation opens apart. */
+/* What the chat of the last question just said, short, over the prompt box. The rest of the conversation opens apart. */
 export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatId: string }) {
     'use no memo';
     const { t } = useTranslation(['home', 'common']);
@@ -27,6 +30,11 @@ export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatI
         return null;
     }
 
+    // The box below is for the next question already, so it has no stop for this one.
+    const stop = (): void => {
+        perform('chat.stopTurn', { chatId, subagents: false }).catch((e: unknown) => setQuestion(endpointId, { failure: homeErrorOf(e) }));
+    };
+
     const text = answer?.kind === 'assistant' ? wordsOf(answer) : answer?.kind === 'note' ? answer.text : '';
     const blocks = answer?.kind === 'assistant' && (answer.ui?.length ?? 0) > 0;
 
@@ -37,6 +45,7 @@ export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatI
                 <span>{t(status === 'running' ? 'answer.working' : 'answer.label')}</span>
                 <span className="grow" />
                 <ButtonGroup>
+                    {status === 'running' && <IconButton icon={Square} size="sm" label={t('answer.stop')} onClick={stop} />}
                     <IconButton icon={MessagesSquare} size="sm" label={t('conversation.open')} onClick={() => conversationDialog.set(true)} />
                     {status !== 'running' && answer !== null && (
                         <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => useDismissed.setState({ [key]: answer.id })} />

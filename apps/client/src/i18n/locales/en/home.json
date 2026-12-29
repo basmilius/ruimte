@@ -60,11 +60,12 @@
     "answer": {
         "label": "Latest answer",
         "working": "Working…",
+        "stop": "Stop",
         "whole": "Show the whole answer"
     },
     "conversation": {
         "open": "Show conversation",
-        "title": "Home chat"
+        "title": "Conversation on Home"
     },
     "examples": {
         "label": "Ask for a page",

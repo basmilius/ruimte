@@ -690,22 +690,22 @@ describe('the page of this device', () => {
     });
 
     test('the prompt box has the model and the rest before the first question', async () => {
-        studio.answer('home.start', () => {
+        studio.answer('home.prepare', () => {
             chats = [chatInfoOf('ready-chat')];
 
-            return changeHome({ chat: { projectId: 'chats', chatId: 'ready-chat' } }).chat!;
+            return changeHome({ next: { projectId: 'chats', chatId: 'ready-chat' } }).next!;
         });
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => button('Add to the message', page.host) !== null);
 
-        expect(studio.requests('home.start')).toHaveLength(1);
+        expect(studio.requests('home.prepare')).toHaveLength(1);
         expect(studio.requests('chat.send')).toEqual([]);
     });
 
-    test('an example only fills the prompt box, and sending it makes the Home chat where that failed before', async () => {
+    test('an example only fills the prompt box, and sending it makes the chat where that failed before', async () => {
         let refuses = true;
-        studio.answer('home.start', async () => {
+        studio.answer('home.prepare', async () => {
             if (refuses) {
                 throw new TransportError('provider-not-installed', 'No agent is set up on this machine.');
             }
@@ -720,7 +720,7 @@ describe('the page of this device', () => {
         await clickOn(button(question));
         const box = (): HTMLElement | null => page.host.querySelector<HTMLElement>('.cm-content');
         await until(() => box()?.textContent === question && box()!.contains(document.activeElement));
-        expect(studio.requests('home.start')).toHaveLength(1);
+        expect(studio.requests('home.prepare')).toHaveLength(1);
         expect(text()).not.toContain('No agent is set up on this machine.');
 
         await clickOn(button('Send'));
@@ -738,10 +738,10 @@ describe('the page of this device', () => {
     async function firstQuestionFails(code: string): Promise<() => string> {
         // A chat of its own, since a draft is kept past the test.
         const chatId = `asked-${code}`;
-        studio.answer('home.start', () => {
+        studio.answer('home.prepare', () => {
             chats = [chatInfoOf(chatId)];
 
-            return changeHome({ chat: { projectId: 'chats', chatId } }).chat!;
+            return changeHome({ next: { projectId: 'chats', chatId } }).next!;
         });
         const fail = async (): Promise<{ queued: boolean }> => {
             throw new TransportError(code, 'The question did not get through');
@@ -887,28 +887,123 @@ describe('the page of this device', () => {
         expect(studio.requests('home.choose')[0]).toMatchObject({ reads: { [asked.query]: 'read-1' } });
     });
 
-    test('the Home chat shows its latest answer, and a next question loads the chat before it is sent', async () => {
-        home = { ...home, chat: { projectId: 'chats', chatId: 'home-chat' } };
-        chats = [chatInfoOf('home-chat')];
-        studio.answer('chat.attach', () => ({
-            info: chatInfoOf('home-chat'),
-            items: [{ kind: 'assistant', id: 'said', createdAt: JUST_NOW, text: 'The page now lists your releases.', streaming: false } as unknown as ChatItem]
+    /* Types in the prompt box of the page. */
+    async function type(words: string): Promise<void> {
+        await act(async () => {
+            const editor = EditorView.findFromDOM(page.host.querySelector<HTMLElement>('.cm-content')!)!;
+            editor.dispatch(editor.state.replaceSelection(words), { userEvent: 'input.type' });
+        });
+    }
+
+    function boxText(): string {
+        return EditorView.findFromDOM(page.host.querySelector<HTMLElement>('.cm-content')!)!.state.doc.toString();
+    }
+
+    /* A Home with an answer in the chat `said-<name>` and the empty chat `next-<name>` for the next question. */
+    function answered(name: string): { last: string; next: string } {
+        const [last, next] = [`said-${name}`, `next-${name}`];
+        home = { ...home, chat: { projectId: 'chats', chatId: last }, next: { projectId: 'chats', chatId: next } };
+        chats = [chatInfoOf(last), chatInfoOf(next)];
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId) ?? chatInfoOf(chatId),
+            items:
+                chatId === last
+                    ? [
+                          {
+                              kind: 'assistant',
+                              id: 'said',
+                              createdAt: JUST_NOW,
+                              text: 'The page now lists your releases.',
+                              streaming: false
+                          } as unknown as ChatItem
+                      ]
+                    : []
         }));
-        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'home-chat' }));
         studio.answer('chat.send', () => ({ queued: false }));
+
+        return { last, next };
+    }
+
+    test('a next question goes to a chat of its own, with the latest answer over the box until then', async () => {
+        const { next } = answered('own');
+        studio.answer('home.prepare', () => home.next!);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => text().includes('The page now lists your releases.'));
-        await until(() => page.host.querySelector('.cm-content') !== null);
-        await act(async () => {
-            const editor = EditorView.findFromDOM(page.host.querySelector<HTMLElement>('.cm-content')!)!;
-            editor.dispatch(editor.state.replaceSelection('Add my reviews'), { userEvent: 'input.type' });
-        });
+        await until(() => button('Add to the message', page.host) !== null);
+        await type('Add my reviews');
         await clickOn(button('Send'));
         await until(() => studio.requests('chat.send').length === 1);
 
-        expect(studio.sent.map(({ type }) => type).filter((type) => type === 'home.start' || type === 'chat.send')).toEqual(['home.start', 'chat.send']);
-        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'home-chat', text: 'Add my reviews' });
+        expect(studio.sent.map(({ type: sent }) => sent).filter((sent) => sent.startsWith('home.p') || sent === 'chat.send')).toEqual([
+            'home.prepare',
+            'chat.send'
+        ]);
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: next, text: 'Add my reviews' });
+    });
+
+    test('what is typed while the last question took its chat waits in the box of the next one', async () => {
+        const { next } = answered('typed');
+        const ready = Promise.withResolvers<void>();
+        studio.answer('home.prepare', async () => {
+            if (home.next != null) {
+                return home.next;
+            }
+
+            await ready.promise;
+            chats = [...chats, chatInfoOf('after-typed')];
+
+            return changeHome({ next: { projectId: 'chats', chatId: 'after-typed' } }).next!;
+        });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Add to the message', page.host) !== null);
+
+        await act(async () => changeHome({ chat: { projectId: 'chats', chatId: next }, next: null }));
+        await until(() => studio.requests('home.prepare').length === 1);
+        // The controls stay while the next chat is made.
+        expect(button('Add to the message', page.host)).not.toBeNull();
+        await type('And my reviews');
+        await act(async () => ready.resolve());
+
+        await until(() => studio.requests('chat.attach').some(({ chatId }) => chatId === 'after-typed') && boxText() === 'And my reviews');
+        await clickOn(button('Send'));
+        await until(() => studio.requests('chat.send').length === 1);
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'after-typed', text: 'And my reviews' });
+    });
+
+    test('a question in the whole conversation goes on in it', async () => {
+        const { last } = answered('whole');
+        studio.answer('home.start', () => home.chat!);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('The page now lists your releases.'));
+        await clickOn(button('Show conversation')!);
+        const editor = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"] .cm-content');
+        await until(() => editor() !== null);
+        await act(async () => {
+            const view = EditorView.findFromDOM(editor()!)!;
+            view.dispatch(view.state.replaceSelection('Why those?'), { userEvent: 'input.type' });
+        });
+        await clickOn(button('Send', document.body.querySelector('[role="dialog"]')!));
+        await until(() => studio.requests('chat.send').length === 1);
+
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: last, text: 'Why those?' });
+        await act(async () => conversationDialog.set(false));
+    });
+
+    test('a question that runs is stopped over the box, which already takes the next one', async () => {
+        const { last } = answered('busy');
+        chats = [chatInfoOf(last, { status: 'running', activeTurnId: 'turn-1' }), chats[1]!];
+        studio.answer('chat.cancel', () => ({}));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => page.host.querySelector('[aria-label="Latest answer"]') !== null);
+        await clickOn(button('Stop', page.host.querySelector('[aria-label="Latest answer"]')!));
+        await until(() => studio.requests('chat.cancel').length === 1);
+
+        expect(studio.requests('chat.cancel')[0]).toMatchObject({ chatId: last });
+        expect(button('Send', page.host)).not.toBeNull();
     });
 
     test('an answer a person put away stays away when Home opens again', async () => {
@@ -966,9 +1061,9 @@ describe('the page of this device', () => {
         expect(page.host.querySelector('header:has(h1)')?.textContent).toBe('Two builds finished');
     });
 
-    test('an approval of the Home chat is answered at the prompt box and counts nowhere else', async () => {
-        home = { ...home, chat: { projectId: 'chats', chatId: 'home-chat' } };
-        chats = [waiting('home-chat')];
+    test('an approval of the last question is answered at the prompt box and counts nowhere else', async () => {
+        home = { ...home, chat: { projectId: 'chats', chatId: 'home-chat' }, next: { projectId: 'chats', chatId: 'home-next' } };
+        chats = [waiting('home-chat'), chatInfoOf('home-next')];
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => button('Allow') !== null);
@@ -1232,11 +1327,11 @@ describe('a card whose rows move while a person is at it', () => {
     });
 });
 
-describe('asking the Home chat over a connection its machine does not know yet', () => {
+describe('asking something over a connection its machine does not know yet', () => {
     beforeEach(() => {
-        home = { ...home, chat: { projectId: 'chats', chatId: 'asked-late' } };
-        chats = [chatInfoOf('asked-late')];
-        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'asked-late' }));
+        home = { ...home, chat: { projectId: 'chats', chatId: 'asked-before' }, next: { projectId: 'chats', chatId: 'asked-late' } };
+        chats = [chatInfoOf('asked-before'), chatInfoOf('asked-late')];
+        studio.answer('home.prepare', () => ({ projectId: 'chats', chatId: 'asked-late' }));
         studio.answer('chat.send', () => ({ queued: false }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
     });
@@ -1256,7 +1351,7 @@ describe('asking the Home chat over a connection its machine does not know yet',
         await reconnectWith(() => known.promise);
         const asking = askHome(STUDIO, 'What is left?');
         await act(async () => undefined);
-        expect(studio.requests('home.start')).toEqual([]);
+        expect(studio.requests('home.prepare')).toEqual([]);
 
         await act(async () => known.resolve(home));
         await asking;
@@ -1290,7 +1385,7 @@ describe('asking the Home chat over a connection its machine does not know yet',
         await act(async () => undefined);
         await page.unmount();
         await outcome;
-        expect(studio.requests('home.start')).toEqual([]);
+        expect(studio.requests('home.prepare')).toEqual([]);
     });
 });
 

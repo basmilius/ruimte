@@ -35,13 +35,26 @@ const StoredPageSchema = z.looseObject({
 });
 export type StoredPage = z.infer<typeof StoredPageSchema>;
 
-const StoredDeviceSchema = z.looseObject({ id: z.string(), name: z.string(), kind: z.string(), page: StoredPageSchema });
+const StoredDeviceSchema = z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    kind: z.string(),
+    page: StoredPageSchema,
+    /* The chat it last asked something in, and the empty one for its next question. */
+    chat: HomeChatSchema.nullish(),
+    next: HomeChatSchema.nullish()
+});
 export type StoredDevice = z.infer<typeof StoredDeviceSchema>;
+export type ChatPlace = 'chat' | 'next';
+
+const LeavingChatSchema = HomeChatSchema.extend({ deviceId: z.string() });
+export type LeavingChat = z.infer<typeof LeavingChatSchema>;
 
 const HomeFileSchema = z.looseObject({
     // Goes up by one on every write of any page, which takes it as its rev. One number then says for several pages at once whether they were read.
     revision: z.number().int().nonnegative(),
-    chat: HomeChatSchema.nullable(),
+    /* The chats that made place for another and may still have something to do. */
+    leaving: z.array(LeavingChatSchema).optional(),
     devices: z.array(StoredDeviceSchema)
 });
 type HomeFile = z.infer<typeof HomeFileSchema>;
@@ -58,12 +71,16 @@ export function filledCards({ cards }: Pick<PageContent, 'cards'>): StoredCard[]
     return cards.filter((card) => !isPending(card));
 }
 
+function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
+    return [chat, next].flatMap((held) => (held == null ? [] : [{ projectId: held.projectId, chatId: held.chatId, deviceId }]));
+}
+
 export function isEmptyPage(page: PageContent): boolean {
     return page.heading === null && page.cards.length === 0;
 }
 
 /*
- * `$RUIMTE_HOME/home.json`: a page per device of the person and the one chat they share. A file that does not read
+ * `$RUIMTE_HOME/home.json`: a page per device of the person and the chats each has. A file that does not read
  * is moved aside at the start, and nothing is written while it could not be, so no write takes the only copy along.
  */
 export class HomeStore {
@@ -84,7 +101,7 @@ export class HomeStore {
             this.setAside();
         }
 
-        this.state = read ?? { revision: 0, chat: null, devices: [] };
+        this.state = read ?? { revision: 0, devices: [] };
 
         // Whoever laid them out stopped with the machine, and lays them out again if it goes on.
         if (this.state.devices.some(({ page }) => page.cards.some(isPending))) {
@@ -99,8 +116,8 @@ export class HomeStore {
         return this.state.revision;
     }
 
-    get chat(): HomeChat | null {
-        return this.state.chat;
+    get leaving(): readonly LeavingChat[] {
+        return this.state.leaving ?? [];
     }
 
     get devices(): readonly StoredDevice[] {
@@ -111,8 +128,31 @@ export class HomeStore {
         return this.state.devices.find((device) => device.id === deviceId) ?? null;
     }
 
-    setChat(chat: HomeChat | null): void {
-        this.commit({ ...this.state, chat });
+    /* Gives a device another chat in these places. One that had a place and lost it leaves. */
+    setChats(deviceId: string, places: Partial<Record<ChatPlace, HomeChat | null>>): void {
+        const device = this.device(deviceId);
+
+        if (device === null) {
+            throw new CodedError('device-not-found', 'That device has no Home on this machine.');
+        }
+
+        const changed = { ...device, ...places };
+        const kept = new Set([changed.chat?.chatId, changed.next?.chatId]);
+        const lost = chatsOf(device).filter(({ chatId }) => !kept.has(chatId));
+
+        this.commit({
+            ...this.state,
+            leaving: [...this.leaving.filter(({ chatId }) => !kept.has(chatId)), ...lost],
+            devices: this.state.devices.map((candidate) => (candidate === device ? changed : candidate))
+        });
+    }
+
+    leave(chats: readonly LeavingChat[]): void {
+        this.commit({ ...this.state, leaving: [...this.leaving, ...chats] });
+    }
+
+    left(chatId: string): void {
+        this.commit({ ...this.state, leaving: this.leaving.filter((chat) => chat.chatId !== chatId) });
     }
 
     /* Takes in a device with an empty page, or what it is called by now; false when nothing of that is new. */
@@ -149,11 +189,17 @@ export class HomeStore {
     }
 
     forget(deviceId: string): boolean {
-        if (this.device(deviceId) === null) {
+        const forgotten = this.device(deviceId);
+
+        if (forgotten === null) {
             return false;
         }
 
-        this.commit({ ...this.state, devices: this.state.devices.filter((device) => device.id !== deviceId) });
+        this.commit({
+            ...this.state,
+            leaving: [...this.leaving, ...chatsOf(forgotten)],
+            devices: this.state.devices.filter((device) => device.id !== deviceId)
+        });
 
         return true;
     }

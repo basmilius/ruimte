@@ -5,6 +5,7 @@ import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { useFolded, useHome } from '@/state/home';
 import { useProjectList } from '@/state/project-list';
 import { cardIconOf, toneClassOf } from './card-icons';
+import type { Arrival } from './use-arrivals';
 
 const CardBlock = lazyNamed(() => import('./CardBlock'), 'CardBlock');
 
@@ -31,7 +32,7 @@ function CardProject({ endpointId, projectId }: { endpointId: string; projectId:
 }
 
 /* Cards that come at once follow each other in, and a full page does not keep the last one waiting. */
-const STAGGER_MS = 60;
+const STAGGER_MS = 90;
 const MOST_DELAYED = 6;
 
 /* Holds the place of what the agent still writes. */
@@ -48,8 +49,8 @@ function EmptyBody() {
 interface HomeCardViewProps {
     endpointId: string;
     card: HomeCard;
-    /* How many cards come before it among those new or moved since the page a person last saw; null for one that stood there. */
-    arrival: number | null;
+    /* How it comes in; null for one that stood there on the page a person last saw. */
+    arrival: Arrival | null;
     /* What it says is new since that page: the first thing it says, or something else than before. */
     changed: 'filled' | 'rewritten' | null;
     /* The page is no longer followed, so what the card says may be from before. */
@@ -68,8 +69,8 @@ export function HomeCardView({ endpointId, card, arrival, changed, old, closed }
             collapsible
             open={!folded}
             onOpenChange={(open) => useHome.getState().setFolded(place, card.id, !open)}
-            className={clsx('relative shrink-0', arrival !== null && 'home-card-in')}
-            style={arrival === null ? undefined : { animationDelay: `${Math.min(arrival, MOST_DELAYED) * STAGGER_MS}ms` }}
+            className={clsx('relative shrink-0', arrival !== null && (arrival.opens ? 'home-card-in' : 'home-card-shown'))}
+            style={arrival === null ? undefined : { animationDelay: `${Math.min(arrival.turn, MOST_DELAYED) * STAGGER_MS}ms` }}
         >
             {changed === 'rewritten' && <span key={card.revision} aria-hidden className="home-card-changed" />}
             <Card.Header

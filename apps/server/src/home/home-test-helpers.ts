@@ -11,6 +11,7 @@ import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { FakeWeb } from '../web/web-test-helpers.ts';
 
 export const MAC: HomeDevice = { id: 'mac-1', name: 'Work Mac', kind: 'desktop' };
 export const PHONE: HomeDevice = { id: 'phone-1', name: 'Pocket phone', kind: 'iphone' };
@@ -29,6 +30,7 @@ export interface HomeClient {
 /* A machine with two open projects, `parser` with the chat `lexer` in it and `shop` with the chat `cart`. */
 export class HomeMachine {
     readonly clock = new ManualClock();
+    readonly web = new FakeWeb();
     readonly root: string;
     readonly home: string;
     readonly projects: { parser: string; shop: string };
@@ -68,7 +70,7 @@ export class HomeMachine {
     }
 
     async boot(): Promise<void> {
-        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock });
+        this.daemon = await bootTestDaemon({ home: this.home, store: this.store, clock: this.clock, web: this.web });
         this.connect = connectionOpener(connectionHostOf(this.daemon.dispatcher, this.daemon.areas));
     }
 

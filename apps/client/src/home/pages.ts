@@ -1,5 +1,5 @@
 import type { ChatSendExtras } from '@adecore/agents-react/chat';
-import type { HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
+import type { HomeChat, HomeDevice, HomePreparePayload, HomeState } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -271,29 +271,59 @@ export async function forgetHomeDevice(machineId: string, deviceId: string): Pro
     await transport.request('home.forget', { deviceId });
 }
 
-/* The Home chat, ready to be asked something. A quiet one leaves the memory of its machine, so this goes before every question. */
-async function startHomeChat(machineId: string): Promise<HomeChat & { endpointId: string }> {
+/* The link to the machine, once it knows which device this is: whose chat it is about would be unknown otherwise. */
+async function metMachine(machineId: string): Promise<{ endpointId: string; transport: Transport }> {
     const { endpointId, transport } = await connectedTransport(machineId);
-    // A question from a connection the machine does not know would come from no device, and could change no page.
     await whenMet(endpointId);
+
+    return { endpointId, transport };
+}
+
+type ReadyChat = HomeChat & { endpointId: string };
+
+/* The empty chat for the next question. A quiet one leaves the memory of its machine, so this goes before every question. */
+async function nextChat(machineId: string, payload: HomePreparePayload = {}): Promise<ReadyChat> {
+    const { endpointId, transport } = await metMachine(machineId);
+
+    return { ...(await transport.request('home.prepare', payload)), endpointId };
+}
+
+/* The chat of the last question, ready for another message. */
+async function lastChat(machineId: string): Promise<ReadyChat> {
+    const { endpointId, transport } = await metMachine(machineId);
 
     return { ...(await transport.request('home.start', {})), endpointId };
 }
 
 /*
- * Makes the Home chat before there is a question, so the prompt box has the model, the mode and the rest from the start.
- * This sends the agent nothing. Where it fails the box still takes a question, which tries again and says why.
+ * Makes the chat for the next question before there is one, so the prompt box has the model, the mode and the rest from
+ * the start. This sends the agent nothing. Where it fails the box still takes a question, which tries again and says why.
  */
 export function prepareHomeChat(machineId: string): void {
-    void fireAndForget('home.start', startHomeChat(machineId));
+    void fireAndForget('home.prepare', nextChat(machineId));
+}
+
+/* Has the next question go to another CLI, which takes another chat. */
+export async function switchHomeChat(machineId: string, choice: Required<HomePreparePayload>): Promise<void> {
+    await nextChat(machineId, choice);
+}
+
+/* Asks something from the prompt box, which a new chat answers. */
+export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    await sendTo(nextChat(machineId), text, extras);
+}
+
+/* Goes on in the chat of the last question. */
+export async function answerHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    await sendTo(lastChat(machineId), text, extras);
 }
 
 /*
- * Asks the Home chat, which is made first where there is none. A start that failed or went unanswered carried no
- * question, so it gets a code of its own: the text can be offered again (`failedSendOutcome`).
+ * A chat that could not be had carried no question, so that failure gets a code of its own: the text can be offered
+ * again (`failedSendOutcome`).
  */
-export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    const { endpointId, chatId } = await startHomeChat(machineId).catch((e: unknown): never => {
+async function sendTo(ready: Promise<ReadyChat>, text: string, extras: ChatSendExtras | undefined): Promise<void> {
+    const { endpointId, chatId } = await ready.catch((e: unknown): never => {
         throw new TransportError('not-asked', homeErrorOf(e), e instanceof Error ? { cause: e } : undefined);
     });
     const chats = chatClientFor(endpointId);

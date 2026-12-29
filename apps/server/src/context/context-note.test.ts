@@ -155,7 +155,8 @@ describe('toolsNote', () => {
         expect(home.split(blocks)).toHaveLength(2);
         // Without this an overview is answered in the chat, where Home shows only its words.
         expect(home).toContain('goes on the page, also when they do not name Home');
-        expect(home).toContain('call `home_layout` before you look anything up');
+        expect(home).toContain('is `home_layout`, also for a single one, in your first call and before you look anything up');
+        expect(home).toContain('What no source gives you look up now');
         expect(home).toContain('Agents may reach all open projects');
         expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
 

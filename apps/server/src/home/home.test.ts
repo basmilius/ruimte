@@ -19,8 +19,34 @@ beforeEach(async () => {
 
 afterEach(() => machine.close());
 
+/* The chat the Mac asks from, as a client that goes on with it starts it. */
 async function start(): Promise<HomeChat> {
+    await mac.watch(MAC);
+
     return resultOf(await mac.ask<HomeChat>('home.start', {}));
+}
+
+/* The empty chat for the next question of the Mac. */
+async function prepare(): Promise<HomeChat> {
+    await mac.watch(MAC);
+
+    return resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+}
+
+/* Asks something from the prompt box of the Mac, and answers the chat that took it. */
+async function ask(text: string): Promise<HomeChat> {
+    const chat = await prepare();
+    await machine.say(mac, chat, text);
+
+    return chat;
+}
+
+/* The chats of Home the machine still has, by the views in Chats. */
+function chatIds(): string[] {
+    const { index, scratchFolder } = machine.daemon.bundles.projects.store;
+    const projectId = [...index.projectIds()].find((id) => index.folderOf(id) === scratchFolder);
+
+    return (projectId === undefined ? [] : (index.viewsOf(projectId) ?? [])).map(({ id }) => id);
 }
 
 function titles(state: HomeState | undefined): string[] {
@@ -157,33 +183,129 @@ describe('the pages', () => {
     });
 });
 
-describe('the Home chat', () => {
-    test('is one chat out of sight that a window cannot list or remove, and is made anew once it is gone', async () => {
+describe('a chat of Home', () => {
+    test('is out of sight, and a window cannot list, move or remove it', async () => {
+        const chat = await start();
         await phone.watch(PHONE);
-        const first = await start();
-        const other = resultOf(await phone.ask<HomeChat>('home.start', {}));
 
-        expect(other).toEqual(first);
-        expect(machine.daemon.bundles.projects.store.index.isHiddenChat(first.chatId)).toBe(true);
-
-        const target = { projectId: first.projectId, viewId: first.chatId };
+        expect(machine.daemon.bundles.projects.store.index.isHiddenChat(chat.chatId)).toBe(true);
+        const target = { projectId: chat.projectId, viewId: chat.chatId };
         expect(refusalOf(await mac.ask('project.showInlineChat', target))).toBe('inline-chat-not-found');
         expect(refusalOf(await mac.ask('project.removeInlineChat', target))).toBe('inline-chat-not-found');
-        expect(refusalOf(await mac.ask('chat.move', { chatId: first.chatId, to: { projectId: machine.projects.shop }, ownFiles: 'leave' }))).toBe(
+        expect(refusalOf(await mac.ask('chat.move', { chatId: chat.chatId, to: { projectId: machine.projects.shop }, ownFiles: 'leave' }))).toBe(
             'move-refused'
         );
-        expect((await machine.tool(first.chatId, 'project_propose', { name: 'Shelf', reason: 'It grew' }))[0]).toStartWith('refused\tnot-in-chats');
+        expect((await machine.tool(chat.chatId, 'project_propose', { name: 'Shelf', reason: 'It grew' }))[0]).toStartWith('refused\tnot-in-chats');
+    });
 
+    test('is one per device, and none for a connection that is no device', async () => {
+        const chat = await start();
+        await phone.watch(PHONE);
+        const other = resultOf(await phone.ask<HomeChat>('home.start', {}));
+
+        expect(await start()).toEqual(chat);
+        expect(other.chatId).not.toBe(chat.chatId);
+        expect((await mac.watch(MAC)).chat).toEqual(chat);
+        expect((await phone.watch(PHONE)).chat).toEqual(other);
+        expect(refusalOf(await machine.client().ask('home.prepare', {}))).toBe('device-not-found');
+    });
+
+    test('is a new one for every question, and the one before it is gone', async () => {
+        const first = await ask('What is new?');
+        expect(mac.heard.at(-1)).toMatchObject({ chat: first, next: null });
+        const second = await prepare();
+        expect(mac.heard.at(-1)).toMatchObject({ chat: first, next: second });
+        expect(await prepare()).toEqual(second);
+        // Preparing takes nothing away: the last answer is there until the next question.
+        expect(machine.daemon.chats.get(first.chatId)).toBeDefined();
+
+        await machine.say(mac, second, 'And now?');
+        await machine.daemon.bundles.home.chats.settled();
+
+        expect(chatIds()).toEqual([second.chatId]);
+        expect(await machine.daemon.chats.readChat(first.chatId)).toBeNull();
+        expect(await readdir(machine.daemon.bundles.projects.store.scratchFolder)).not.toContain(first.chatId);
+        expect((await mac.watch(MAC)).chat).toEqual(second);
+    });
+
+    test('keeps a folder in which its agent made something', async () => {
+        const { scratchFolder } = machine.daemon.bundles.projects.store;
+        const first = await ask('Write a report');
+        await writeFile(join(scratchFolder, first.chatId, 'report.md'), 'All is well.');
+
+        await ask('Thanks');
+        await machine.daemon.bundles.home.chats.settled();
+
+        expect(await readFile(join(scratchFolder, first.chatId, 'report.md'), 'utf8')).toBe('All is well.');
+    });
+
+    test('goes on with its work after the next question, and is gone once that is done', async () => {
+        const first = await prepare();
+        resultOf(await mac.ask('chat.send', { chatId: first.chatId, text: 'slow' }));
+        await machine.daemon.until(() => machine.daemon.chats.get(first.chatId)?.info.agentSessionId !== null);
+        const second = await ask('Something else');
+
+        expect(chatIds()).toEqual([first.chatId, second.chatId]);
+        await machine.tool(first.chatId, 'home_card', { card: card('news', 'Still at it') });
+        expect(titles(mac.heard.at(-1))).toEqual(['Still at it']);
+
+        resultOf(await mac.ask('chat.cancel', { chatId: first.chatId }));
+        await machine.settled(first.chatId);
+        await machine.daemon.bundles.home.chats.settled();
+        expect(chatIds()).toEqual([second.chatId]);
+    });
+
+    test('starts the way the last one did, or on another CLI once the person picks one', async () => {
+        const first = await prepare();
+        resultOf(await mac.ask('chat.configure', { chatId: first.chatId, runtimeMode: 'supervised' }));
+        await machine.say(mac, first, 'What is new?');
+        const second = await prepare();
+        expect(machine.daemon.chats.get(second.chatId)!.info).toMatchObject({ provider: 'claude', runtimeMode: 'supervised' });
+
+        const other = resultOf(await mac.ask<HomeChat>('home.prepare', { provider: 'codex' }));
+        await machine.daemon.bundles.home.chats.settled();
+
+        expect(machine.daemon.chats.get(other.chatId)!.info.provider).toBe('codex');
+        expect(await prepare()).toEqual(other);
+        expect((await mac.watch(MAC)).chat).toEqual(first);
+    });
+
+    test('takes another question in the same conversation, also after a restart', async () => {
+        const chat = await ask('What is new?');
+        await machine.restart();
+        mac = machine.client();
+
+        expect(await start()).toEqual(chat);
+        await machine.say(mac, chat, 'Tell me more');
+
+        expect((await mac.watch(MAC)).chat).toEqual(chat);
+    });
+
+    test('is made anew once its view is gone, which its device hears', async () => {
+        const first = await start();
         await machine.daemon.bundles.projects.store.mutate(first.projectId, (content) => ({
             content: { ...content, views: content.views.filter((view) => view.id !== first.chatId) },
             result: undefined
         }));
         await machine.daemon.pruned();
-        expect(phone.heard.at(-1)!.chat).toBeNull();
-        const second = await start();
+        expect(mac.heard.at(-1)!.chat).toBeNull();
 
+        const second = await start();
         expect(second.chatId).not.toBe(first.chatId);
-        expect(phone.heard.at(-1)!.chat).toEqual(second);
+        expect(mac.heard.at(-1)!.chat).toEqual(second);
+    });
+
+    test('goes with its device', async () => {
+        await phone.watch(PHONE);
+        const chat = resultOf(await phone.ask<HomeChat>('home.prepare', {}));
+        expect(chatIds()).toEqual([chat.chatId]);
+        phone.leave();
+        await mac.watch(MAC);
+
+        resultOf(await mac.ask('home.forget', { deviceId: PHONE.id }));
+        await machine.daemon.bundles.home.chats.settled();
+
+        expect(chatIds()).toEqual([]);
     });
 
     test('leaves nothing behind when it could not be made', async () => {
@@ -231,135 +353,23 @@ describe('the Home chat', () => {
         expect(chats.map(({ chatId }) => chatId)).toContain(chat.chatId);
     });
 
-    test('hears which device a prompt came from, writes that page, and shows the person only what they typed', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
+    test('hears its device and what stands there, writes that page, and shows the person only what they typed', async () => {
         await phone.watch(PHONE);
+        await mac.watch(MAC);
+        const chat = resultOf(await phone.ask<HomeChat>('home.prepare', {}));
+        await machine.page(chat.chatId, { heading: 'A calm morning', cards: [card('builds', 'All builds pass', { wide: true })] });
 
         const answer = await machine.say(phone, chat, 'What is new?');
 
         expect(answer).toContain('"Pocket phone" (iphone, device phone-1)');
+        expect(answer).toContain('the heading "A calm morning" and these cards: builds (first, wide) "All builds pass"');
         const shown = machine.daemon.chats
             .get(chat.chatId)!
             .thread.list()
             .filter((item) => item.kind === 'user' || item.kind === 'note');
         expect(shown.map((item) => item.text)).toEqual(['What is new?']);
-
-        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'Nothing new') });
-        expect(titles(phone.heard.at(-1))).toEqual(['Nothing new']);
+        expect(titles(phone.heard.at(-1))).toEqual(['All builds pass']);
         expect(titles(await mac.watch(MAC))).toEqual([]);
-
-        // From a window that shows no Home, the agent has to say which device it means.
-        await machine.say(machine.client(), chat, 'And now?');
-        expect((await machine.tool(chat.chatId, 'home_card', { card: card('news', 'Still nothing') }))[0]).toStartWith('refused\tdevice-required');
-    });
-
-    test('works for the device whose message waited in the queue once that one goes out', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        resultOf(await mac.ask('chat.send', { chatId: chat.chatId, text: 'slow' }));
-        await machine.daemon.until(() => machine.daemon.chats.get(chat.chatId)?.info.agentSessionId !== null);
-        resultOf(await phone.ask('chat.send', { chatId: chat.chatId, text: 'What is new?', delivery: 'queue' }));
-
-        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'For the Mac') });
-        const [waiting] = machine.daemon.chats.get(chat.chatId)!.info.queue ?? [];
-        resultOf(await mac.ask('chat.sendNow', { chatId: chat.chatId, messageId: waiting!.id }));
-        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('What is new?'));
-        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'For the phone') });
-
-        expect(titles(await mac.watch(MAC))).toEqual(['For the Mac']);
-        expect(titles(await phone.watch(PHONE))).toEqual(['For the phone']);
-    });
-
-    test('tells apart the same words waiting from two devices', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        resultOf(await mac.ask('chat.send', { chatId: chat.chatId, text: 'slow' }));
-        await machine.daemon.until(() => machine.daemon.chats.get(chat.chatId)?.info.agentSessionId !== null);
-        resultOf(await mac.ask('chat.send', { chatId: chat.chatId, text: 'go on', delivery: 'queue' }));
-        resultOf(await phone.ask('chat.send', { chatId: chat.chatId, text: 'go on', delivery: 'queue' }));
-
-        const [, fromPhone] = machine.daemon.chats.get(chat.chatId)!.info.queue ?? [];
-        resultOf(await phone.ask('chat.sendNow', { chatId: chat.chatId, messageId: fromPhone!.id }));
-        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('go on'));
-
-        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
-    });
-
-    test('works for the device whose message got there first when two send the same words at once', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        // The upload is written to disk first, so the message of the phone overtakes this one.
-        const attachments = [{ name: 'notes.txt', mime: 'text/plain', data: btoa('notes') }];
-        const fromMac = mac.ask('chat.send', { chatId: chat.chatId, text: 'slow', attachments, delivery: 'queue' });
-        resultOf(await phone.ask('chat.send', { chatId: chat.chatId, text: 'slow', delivery: 'queue' }));
-        resultOf(await fromMac);
-
-        const { info } = machine.daemon.chats.get(chat.chatId)!;
-        expect(info.queue).toMatchObject([{ attachments: [{ name: 'notes.txt' }] }]);
-        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'For the phone') });
-
-        expect(titles(await phone.watch(PHONE))).toEqual(['For the phone']);
-        expect(titles(await mac.watch(MAC))).toEqual([]);
-    });
-
-    test('keeps the device of a waiting message when another chat has one under the same request id', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        await machine.daemon.chats.create({ chatId: 'lexer', provider: 'claude', cwd: machine.root });
-
-        /* Leaves a message in the queue of a chat, and answers its id there. */
-        const wait = async (client: HomeClient, chatId: string): Promise<string> => {
-            resultOf(await client.ask('chat.send', { chatId, text: 'slow' }));
-            await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.agentSessionId !== null);
-            resultOf(await client.ask('chat.send', { chatId, text: 'What is new?', delivery: 'queue', requestId: 'one' }));
-
-            return machine.daemon.chats.get(chatId)!.info.queue![0]!.id;
-        };
-
-        const messageId = await wait(phone, chat.chatId);
-        const elsewhere = await wait(mac, 'lexer');
-        resultOf(await mac.ask('chat.editQueued', { chatId: 'lexer', messageId: elsewhere, text: 'Never mind' }));
-        resultOf(await mac.ask('chat.unqueue', { chatId: 'lexer', messageId: elsewhere }));
-
-        resultOf(await mac.ask('chat.sendNow', { chatId: chat.chatId, messageId }));
-        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('What is new?'));
-
-        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
-    });
-
-    test('has no device to write to in a turn that woke the agent, so it names one', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await machine.say(mac, chat, 'What is new?');
-
-        machine.daemon.chats.get(chat.chatId)!.wake({ text: 'A task is done', label: 'Task', taskIds: [] });
-
-        expect((await machine.tool(chat.chatId, 'home_card', { card: card('news', 'News') }))[0]).toStartWith('refused\tdevice-required');
-    });
-
-    test('works for the device where a choice in its answer was pressed', async () => {
-        const chat = await start();
-        await mac.watch(MAC);
-        await phone.watch(PHONE);
-        await machine.say(mac, chat, '```ruimte-ui\n<Choices><Choice>Start now</Choice></Choices>\n```');
-        const answer = itemsOf(machine.daemon, chat.chatId).findLast((item) => item.kind === 'assistant');
-        const block = answer?.kind === 'assistant' ? answer.ui![0]! : null;
-        const choice = block!.nodes.flatMap((node) => node.children).find((node) => node.type === 'Choice')!;
-
-        resultOf(await phone.ask('chat.attach', { chatId: chat.chatId }));
-        resultOf(
-            await phone.ask('chat.uiChoice', { chatId: chat.chatId, itemId: answer!.id, blockId: block!.id, revision: block!.revision, choiceId: choice.id })
-        );
-        await machine.settled(chat.chatId);
-
-        expect(machine.lastAnswer(chat.chatId)).toContain('device phone-1');
-        await machine.tool(chat.chatId, 'home_card', { card: card('news', 'Started') });
-        expect(titles(phone.heard.at(-1))).toEqual(['Started']);
     });
 });
 
@@ -412,6 +422,43 @@ describe('a page that fills while its agent works', () => {
             ['builds', 'All builds pass', false],
             ['news', 'About news', false]
         ]);
+    });
+
+    test('moves a card and keeps what it says, also when its agent laid the page out anew and filled nothing', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'The news', cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
+        const places = () =>
+            mac.heard.at(-1)!.document.cards.map(({ id, title, column, wide, pending }) => [id, title, column, wide ?? false, pending ?? false]);
+
+        const kept = await machine.tool(chat.chatId, 'home_layout', {
+            devices: ['mac-1'],
+            cards: [
+                { id: 'tech', wide: true },
+                { id: 'nu', column: 'second' }
+            ]
+        });
+        expect(kept.join('\n')).not.toContain('empty');
+        const afterMove = [
+            ['tech', 'Gadgets', 'first', true, false],
+            ['nu', 'Headlines', 'second', false, false]
+        ];
+        expect(places()).toEqual(afterMove);
+
+        await machine.tool(chat.chatId, 'home_layout', {
+            devices: ['mac-1'],
+            heading: 'Updating',
+            cards: [
+                { id: 'nu', column: 'first', wide: true, title: 'Loading' },
+                { id: 'tech', column: 'second', title: 'Loading' }
+            ]
+        });
+        await machine.say(mac, chat, 'Done');
+        expect(places()).toEqual([
+            ['nu', 'Headlines', 'first', true, false],
+            ['tech', 'Gadgets', 'second', false, false]
+        ]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('The news');
     });
 
     test('has no empty card after a restart, nor on a device that takes it over', async () => {

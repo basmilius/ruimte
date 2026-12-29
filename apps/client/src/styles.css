@@ -465,6 +465,16 @@
             overflow: clip;
         }
     }
+    /* A card whose room is there already only rises into it. */
+    .home-card-shown {
+        animation: home-card-shown 320ms cubic-bezier(0.2, 0, 0, 1) backwards;
+    }
+    @keyframes home-card-shown {
+        from {
+            opacity: 0;
+            translate: 0 8px;
+        }
+    }
     /* What a card says comes in where its placeholder stood, and the card grows to fit it. */
     .home-card-filled {
         interpolate-size: allow-keywords;
@@ -514,6 +524,7 @@
     }
     @media (prefers-reduced-motion: reduce) {
         .home-card-in,
+        .home-card-shown,
         .home-card-filled,
         .home-working::before,
         .home-card-changed {

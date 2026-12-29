@@ -58740,6 +58740,67 @@
       "state"
     ]
   },
+  "request.home.prepare.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "provider": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 32,
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "x-open-enum": [
+          "claude",
+          "codex",
+          "copilot"
+        ]
+      },
+      "selection": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "boolean"
+              ]
+            }
+          }
+        },
+        "required": [
+          "model",
+          "options"
+        ]
+      }
+    }
+  },
+  "request.home.prepare.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "chatId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      }
+    },
+    "required": [
+      "projectId",
+      "chatId"
+    ]
+  },
   "request.home.query.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -58888,6 +58949,31 @@
         "maxLength": 64
       },
       "chat": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "chatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "projectId",
+              "chatId"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "next": {
         "anyOf": [
           {
             "type": "object",
@@ -59337,6 +59423,31 @@
         "maxLength": 64
       },
       "chat": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "chatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "projectId",
+              "chatId"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "next": {
         "anyOf": [
           {
             "type": "object",
@@ -114381,6 +114492,31 @@
         "maxLength": 64
       },
       "chat": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "chatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            },
+            "required": [
+              "projectId",
+              "chatId"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "next": {
         "anyOf": [
           {
             "type": "object",

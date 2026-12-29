@@ -1,4 +1,4 @@
-import { failedSendOutcome, offerDraft } from '@adecore/agents-react/chat';
+import { EMPTY_DRAFT, failedSendOutcome, isEmptyDraft, offerDraft, readDraft, setDraft } from '@adecore/agents-react/chat';
 import { useChats } from '@adecore/agents-react/state';
 import { create } from 'zustand';
 import { endpointKey } from '@/state/keys';
@@ -6,12 +6,12 @@ import { homeErrorOf } from './home-errors';
 import { askHome, homePageOf } from './pages';
 
 interface Question {
-    /* What stands in the prompt box before there is a Home chat, whose composer keeps a draft itself. */
+    /* What stands in the prompt box before there is a chat for it, whose composer keeps a draft itself. */
     draft: string;
     /* The box takes the focus once it is on screen. */
     wantsFocus: boolean;
     sending: boolean;
-    /* Why the last question from the box did not go through, before and after there is a Home chat. */
+    /* Why the last question from the box did not go through, before and after there is a chat for it. */
     failure: string | null;
 }
 
@@ -39,7 +39,7 @@ export function forgetQuestions(): void {
 
 /* Puts a question in the prompt box, under what already stands there, for the person to change and send. */
 export function suggest(endpointId: string, text: string): void {
-    const chatId = homePageOf(endpointId)?.chat?.chatId;
+    const chatId = homePageOf(endpointId)?.next?.chatId;
 
     // A chat that was not read yet has no composer, and the box that stands in for it hands its text over.
     if (chatId !== undefined && useChats.getState().byKey[endpointKey(endpointId, chatId)]?.info !== undefined) {
@@ -62,7 +62,17 @@ export function handOverDraft(endpointId: string, chatId: string): void {
     }
 }
 
-/* Sends what stands in the prompt box, which makes the Home chat. A refusal leaves it there; one that went unanswered may have arrived, so it is not offered again. */
+/* Takes what was typed in a chat along to the one that took its place in the box, unless something stands there already. */
+export function carryDraft(from: string, to: string): void {
+    const draft = readDraft(from);
+
+    if (!isEmptyDraft(draft) && isEmptyDraft(readDraft(to))) {
+        setDraft(from, EMPTY_DRAFT);
+        setDraft(to, draft);
+    }
+}
+
+/* Sends what stands in the prompt box, which makes a chat for it. A refusal leaves it there; one that went unanswered may have arrived, so it is not offered again. */
 export async function askFirst(endpointId: string): Promise<void> {
     const { draft, sending } = questionOf(endpointId);
     const text = draft.trim();

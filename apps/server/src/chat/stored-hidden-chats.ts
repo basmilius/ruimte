@@ -5,8 +5,8 @@ import type { HiddenAgentStore } from '../projects/hidden-agents.ts';
 export interface StoredHiddenChatsDeps {
     chats: Pick<ChatCore, 'list' | 'readChatInfo'>;
     hiddenAgents: Pick<HiddenAgentStore, 'all'>;
-    /* The chat of Home, which stands in a view no client lists. */
-    homeChat(): string | null;
+    /* The chats of Home, which stand in views no client lists. */
+    homeChats(): readonly string[];
 }
 
 /* The record was written while a process may have run; without one, nothing of it is under way. */
@@ -32,14 +32,13 @@ function atRest(info: ChatInfo): ChatInfo {
 
 /*
  * The chats out of sight the core does not list, since nobody loaded them after a restart: those of hidden
- * agents and that of Home. A chat in a view is found by its node, but of these a client knows only what
+ * agents and those of Home. A chat in a view is found by its node, but of these a client knows only what
  * `chat.list` says. One whose record is gone is left out.
  */
-export async function storedHiddenChats({ chats, hiddenAgents, homeChat }: StoredHiddenChatsDeps): Promise<ChatInfo[]> {
+export async function storedHiddenChats({ chats, hiddenAgents, homeChats }: StoredHiddenChatsDeps): Promise<ChatInfo[]> {
     const listed = new Set(chats.list().map((info) => info.chatId));
-    const home = homeChat();
     const hidden = hiddenAgents.all().flatMap(({ node }) => (node.kind === 'chat' ? [node.id] : []));
-    const missing = [...hidden, ...(home === null ? [] : [home])].filter((chatId) => !listed.has(chatId));
+    const missing = [...hidden, ...homeChats()].filter((chatId) => !listed.has(chatId));
     // A record that does not read costs its own chat, never the list.
     const stored = await Promise.all(missing.map((chatId) => chats.readChatInfo(chatId).catch(() => null)));
 

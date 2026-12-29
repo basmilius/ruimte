@@ -28,7 +28,7 @@ interface HomeScreenProps {
 
 /*
  * What a window shows outside a project: Ruimte's own column over every machine, and the two columns an agent
- * writes for this device, with the prompt box of the Home chat over them.
+ * writes for this device, with the prompt box over them.
  */
 export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     const { t } = useTranslation('home');
@@ -36,7 +36,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     useHomeHolds(machine?.id ?? null);
     const page = useHomePage(machine?.id ?? null);
     const document = page.state?.document ?? null;
-    const { arrived, changed } = useArrivals(machine?.id ?? '', document);
+    const { arrived, changed, cards: seen } = useArrivals(machine?.id ?? '', document);
     const [measureDock, dock] = useContentSize();
     const homeChat = page.state?.chat?.chatId;
     const working = useChats(
@@ -55,7 +55,8 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
         const draw = (cards: typeof document.cards) =>
             cards.map((card) => (
                 <HomeCardView
-                    key={`${machine.id}:${card.id}`}
+                    // A card laid out again starts over, or its animation would not run a second time.
+                    key={`${machine.id}:${card.id}:${seen.get(card.id)?.laid ?? 0}`}
                     endpointId={machine.id}
                     card={card}
                     arrival={arrived.get(card.id) ?? null}
@@ -85,7 +86,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
                 // A control in the column out of view brings it in view once it has the focus.
                 <div onFocus={() => showColumn(0)}>
                     <ErrorBoundary label={t('own.failed')}>
-                        <OwnColumn homeChatId={page.state?.chat?.chatId ?? null} />
+                        <OwnColumn homeChatIds={[page.state?.chat?.chatId, page.state?.next?.chatId].filter((id) => id !== undefined)} />
                     </ErrorBoundary>
                 </div>,
                 ownHost

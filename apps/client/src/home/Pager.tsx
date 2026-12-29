@@ -115,7 +115,8 @@ export function Pager({ count, ownHost, page: { lead, first, second }, covered }
             >
                 {whole ? (
                     <ScrollArea className="h-full min-w-0 grow" {...area}>
-                        <div className="flex flex-col gap-4 px-6 pt-5">
+                        {/* 1200 pixels of cards between the paddings, in the middle like the prompt box. */}
+                        <div className="mx-auto flex max-w-[1248px] flex-col gap-4 px-6 pt-5">
                             {lead}
                             <div className="grid grid-cols-2 items-start gap-4">
                                 <div className="flex min-w-0 flex-col gap-4">{first}</div>

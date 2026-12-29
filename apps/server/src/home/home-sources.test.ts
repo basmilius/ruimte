@@ -30,6 +30,7 @@ function hostsWith(answers: Partial<HomeSourceHosts>): HomeSourceHosts {
         worktreePaths: async () => [],
         limits: unasked,
         usage: unasked,
+        feeds: { read: unasked },
         nameOfCli: (kind) => kind,
         now: () => Date.UTC(2026, 4, 12, 10, 0),
         timeZone: () => 'UTC',

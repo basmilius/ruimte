@@ -8,8 +8,8 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { askedOrder, cellOf, homeColumns, isNumeric, linkOf, placesOf, toneOf, widestColumn, type TableOrder, type TableRow } from './table-cells';
 
-/* Rows shown before a person asks for all of them. */
-const SHOWN_ROWS = 50;
+/* Rows shown before a person asks for all of them. A card is as tall as its table, so this keeps one from filling the page. */
+const SHOWN_ROWS = 20;
 
 const TONE_DOT: Readonly<Record<UiTone, string>> = {
     neutral: 'bg-text-faint',
@@ -177,13 +177,12 @@ export function HomeTable({ node, context, projectMark }: HomeTableProps) {
 
     return (
         <div className="flex flex-col items-start gap-2 px-0.5">
-            {/* A wheel at the end of the table goes on to the page. */}
-            <ScrollArea axis="both" className="-my-1 max-h-80 w-full" viewportClassName="overscroll-y-auto">
+            <ScrollArea axis="x" className="-my-1 w-full">
                 <table
                     aria-label={t('agent-chat:blocks.table.label', { columns: columns.map(({ title }) => title).join(', ') })}
                     className="w-full border-separate border-spacing-0 tabular-nums"
                 >
-                    <thead className="sticky top-0 z-1 bg-surface-raised">
+                    <thead>
                         <tr>
                             {columns.map((column) => {
                                 const descending = order?.key === column.key ? order.descending : null;

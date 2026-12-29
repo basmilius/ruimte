@@ -20,6 +20,7 @@ import type { HostRegistry } from '../hosts/registry.ts';
 import type { ShownChanges } from '../hosts/shown-changes.ts';
 import type { ProjectIndex } from '../projects/project-index.ts';
 import { scheduleText } from '../routines/routine-words.ts';
+import { pickedItems, type Feeds } from './feeds.ts';
 
 /* A code host counts its calls by the hour, and the git panel keeps its answers this long as well. */
 const HOST_KEEP_MS = 30_000;
@@ -37,6 +38,7 @@ export interface HomeSourceHosts {
     worktreePaths(folder: string): Promise<string[]>;
     limits(): UsageLimitsSnapshot;
     usage(period: UsageSummaryPayload): Promise<UsageSummaryResult>;
+    feeds: Pick<Feeds, 'read'>;
     nameOfCli(kind: UsageLimitsSnapshot['providers'][number]['kind']): string;
     now(): number;
     timeZone(): string;
@@ -105,7 +107,7 @@ function momentText(timeZone: string, now: number, at: number): string {
 }
 
 /*
- * The sources that look across the open projects. Every reading goes to a person's client and to nobody else:
+ * The sources that look across the open projects, and the feeds of the web. Every reading goes to a person's client and to nobody else:
  * no tool prints one, so a card is no way for its agent to look into a project it may not reach.
  */
 function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName, 'git.status' | 'git.log' | 'launch.status'>, HomeSource> {
@@ -313,6 +315,15 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                         }))
                     )
                     .slice(0, HOME_MAX_ROWS)
+        },
+        feed: {
+            args: HOME_SOURCE_ARGS.feed,
+            result: z.array(HOME_ROWS.feed),
+            read: async (args) => {
+                const { url, limit, ...pick } = HOME_SOURCE_ARGS.feed.parse(args);
+
+                return pickedItems(await hosts.feeds.read(url), pick).slice(0, limit);
+            }
         },
         'usage.tokens': {
             args: HOME_SOURCE_ARGS['usage.tokens'],

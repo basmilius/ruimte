@@ -1,14 +1,15 @@
 import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@adecore/agents-react/chat';
 import { Composer } from '@adecore/agents-react/chat/ui';
-import { useChatRow } from '@adecore/agents-react/state';
+import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Dialog, IconButton } from '@adecore/ui';
 import { X } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HiddenChat } from '@/nodes/HiddenChat';
+import { endpointKey } from '@/state/keys';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
-import { handOverDraft, setQuestion, useQuestion } from './asking';
+import { carryDraft, handOverDraft, setQuestion, useQuestion } from './asking';
 import { conversationDialog } from './conversation';
 import { PageFailure } from './EmptyPage';
 import { FirstQuestion } from './FirstQuestion';
@@ -16,12 +17,7 @@ import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
 import { LatestAnswer } from './LatestAnswer';
-import { askHome, prepareHomeChat, type HomePage } from './pages';
-
-// The CLI of the Home chat stays the one it began with.
-function keepProvider(): Promise<void> {
-    return Promise.resolve();
-}
+import { answerHome, askHome, prepareHomeChat, switchHomeChat, type HomePage } from './pages';
 
 function Conversation({ endpointId, chatId, failure }: { endpointId: string; chatId: string; failure: string | null }) {
     const { t } = useTranslation(['home', 'common']);
@@ -44,7 +40,7 @@ function Conversation({ endpointId, chatId, failure }: { endpointId: string; cha
                     </div>
                 )}
                 <HomeChatHost endpointId={endpointId}>
-                    <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => askHome(endpointId, text, extras)} />
+                    <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => answerHome(endpointId, text, extras)} />
                 </HomeChatHost>
             </Dialog.Popup>
         </Dialog.Root>
@@ -53,37 +49,73 @@ function Conversation({ endpointId, chatId, failure }: { endpointId: string; cha
 
 interface ChatBoxProps {
     endpointId: string;
-    chatId: string;
+    /* The chat of the last question, whose answer stands over the box. */
+    last: string | null;
+    /* The empty chat for the next one. */
+    next: string | null;
     /* Whether the machine takes a question of this device now. */
     usable: boolean;
     placeholder: string;
 }
 
-function ChatBox({ endpointId, chatId, usable, placeholder }: ChatBoxProps) {
+interface Boxed {
+    chatId: string;
+    /* The person is asked something in the last chat, which its own composer lets them answer. */
+    asks: boolean;
+}
+
+/* The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its controls between two questions. */
+function useBoxed(endpointId: string, last: string | null, next: string | null): Boxed | null {
+    const asks = useChats((state) => last !== null && state.statusByKey[endpointKey(endpointId, last)]?.info.status === 'needs-you');
+    const chatId = asks ? last : (next ?? last);
+    const [boxed, setBoxed] = useState<Boxed | null>(null);
+    const isRead = (id: string | null) => (state: ReturnType<typeof useChats.getState>) =>
+        id !== null && state.byKey[endpointKey(endpointId, id)]?.info !== undefined;
+    const read = useChats(isRead(chatId));
+    const stays = useChats(isRead(boxed?.chatId ?? null));
+
+    if (chatId !== null && (read || !stays) && (boxed?.chatId !== chatId || boxed.asks !== asks)) {
+        setBoxed({ chatId, asks });
+    }
+
+    return boxed;
+}
+
+function ChatBox({ endpointId, last, next, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
-    const info = useChatRow(chatId, (row) => row?.info);
+    const boxed = useBoxed(endpointId, last, next);
+    const chatId = boxed?.chatId ?? null;
+    const asks = boxed?.asks === true;
+    const info = useChatRow(chatId ?? '', (row) => row?.info);
     const { failure, sending, draft } = useQuestion(endpointId);
+    const before = useRef<Boxed | null>(null);
     const open = status === 'open';
     const read = info !== undefined;
 
-    useEffect(() => (open ? chatClientFor(endpointId)?.observe(chatId) : undefined), [endpointId, chatId, open]);
+    useEffect(() => (open && last !== null ? chatClientFor(endpointId)?.observe(last) : undefined), [endpointId, last, open]);
+    useEffect(() => (open && next !== null ? chatClientFor(endpointId)?.observe(next) : undefined), [endpointId, next, open]);
 
     // The box for the first question makes room while that question may still be refused.
     useEffect(() => {
-        if (read && !sending && draft !== '') {
+        if (read && chatId !== null && !asks && !sending && draft !== '') {
             handOverDraft(endpointId, chatId);
         }
-    }, [read, sending, draft, endpointId, chatId]);
+    }, [read, sending, draft, endpointId, chatId, asks]);
 
-    if (info === undefined) {
-        return <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />;
-    }
+    // What a person typed while the box went on to another chat is meant for their next question.
+    useEffect(() => {
+        if (boxed !== null && before.current !== null && before.current.chatId !== boxed.chatId && !boxed.asks && !before.current.asks) {
+            carryDraft(before.current.chatId, boxed.chatId);
+        }
+
+        before.current = boxed;
+    }, [boxed]);
 
     // A send that timed out or lost its link may have arrived, so the composer does not offer it again.
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
             setQuestion(endpointId, { failure: null });
-            await askHome(endpointId, text, extras);
+            await (asks ? answerHome : askHome)(endpointId, text, extras);
 
             return 'sent';
         } catch (e) {
@@ -95,22 +127,37 @@ function ChatBox({ endpointId, chatId, usable, placeholder }: ChatBoxProps) {
 
     return (
         <>
-            <LatestAnswer endpointId={endpointId} chatId={chatId} />
-            {failure !== null && (
-                <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
-                    {failure}
-                </p>
+            {last !== null && <LatestAnswer endpointId={endpointId} chatId={last} />}
+            {info === undefined || chatId === null ? (
+                <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
+            ) : (
+                <>
+                    {failure !== null && (
+                        <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
+                            {failure}
+                        </p>
+                    )}
+                    <Composer
+                        chatId={chatId}
+                        info={info}
+                        focused
+                        disabled={!usable}
+                        providerFixed={asks}
+                        onSend={send}
+                        onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
+                    />
+                </>
             )}
-            <Composer chatId={chatId} info={info} focused disabled={!usable} providerFixed onSend={send} onRetarget={keepProvider} />
         </>
     );
 }
 
-/* The prompt box of Home: its chat with the latest answer over it, or the way to the first question. */
+/* The prompt box of Home: the composer of the chat for the next question with the latest answer over it, or the way to the first one. */
 export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }) {
     const { t } = useTranslation('home');
     const talking = conversationDialog.useOpen();
-    const chat = page.state?.chat ?? null;
+    const last = page.state?.chat?.chatId ?? null;
+    const next = page.state?.next?.chatId ?? null;
     const usable = page.standing === 'ready';
     const placeholder =
         page.standing === 'away'
@@ -123,32 +170,34 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
     useEffect(() => () => setQuestion(machine.id, { failure: null }), [machine.id]);
 
     // A conversation that is gone closes, or the next one would open by itself.
-    const gone = chat === null;
+    const gone = last === null;
     useEffect(() => {
         if (gone) {
             conversationDialog.set(false);
         }
     }, [gone]);
 
+    // A question takes the chat that waited for it, and the next one gets another.
+    const taken = next === null;
     useEffect(() => {
-        if (usable && gone) {
+        if (usable && taken) {
             prepareHomeChat(machine.id);
         }
-    }, [usable, gone, machine.id]);
+    }, [usable, taken, machine.id]);
 
     // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
     return (
         <>
-            {chat === null && (
+            {last === null && next === null && (
                 // Outside the host of a chat, which needs a machine this client has a row for: its menu leads to another one.
                 <FirstQuestion key={machine.id} endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
             )}
-            {chat !== null && !talking && (
+            {(last !== null || next !== null) && !talking && (
                 <HomeChatHost key={machine.id} endpointId={machine.id} box>
-                    <ChatBox endpointId={machine.id} chatId={chat.chatId} usable={usable} placeholder={placeholder} />
+                    <ChatBox endpointId={machine.id} last={last} next={next} usable={usable} placeholder={placeholder} />
                 </HomeChatHost>
             )}
-            {chat !== null && <Conversation endpointId={machine.id} chatId={chat.chatId} failure={page.failure} />}
+            {last !== null && <Conversation endpointId={machine.id} chatId={last} failure={page.failure} />}
         </>
     );
 }

@@ -8,8 +8,8 @@ import { askFirst, questionOf, setQuestion, useQuestion } from './asking';
 import { HomeBoxMachine } from './HomeBoxMachine';
 
 /*
- * The prompt box while there is no Home chat to show the composer of: until its machine made and read it, and for as
- * long as it cannot. So this one only sends.
+ * The prompt box while there is no chat to show the composer of: until the machine made and read one, and for as long
+ * as it cannot. So this one only sends.
  */
 export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointId: string; disabled: boolean; placeholder: string }) {
     const { t } = useTranslation(['home', 'agent-chat']);

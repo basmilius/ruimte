@@ -60,11 +60,12 @@
     "answer": {
         "label": "Laatste antwoord",
         "working": "Bezig…",
+        "stop": "Stoppen",
         "whole": "Hele antwoord tonen"
     },
     "conversation": {
         "open": "Gesprek tonen",
-        "title": "Home-chat"
+        "title": "Gesprek op Home"
     },
     "examples": {
         "label": "Vraag om een pagina",
