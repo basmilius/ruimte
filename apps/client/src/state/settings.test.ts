@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_STUN_SERVER } from '@ruimte/pulsar';
 import { bundledThemesInfo } from 'shiki/themes';
 import { memoryStorage } from '../../testing/memory-storage';
-import { codeLineHeight, codeThemesOf, iceServersFrom, SETTINGS_STORAGE_KEY, settingsFrom, terminalFontOf, useSettings, type Settings } from './settings';
+import { codeLineHeight, codeThemesOf, iceServersFrom, settingsFrom, terminalFontOf, useSettings, type Settings } from './settings';
+import { SETTINGS_STORAGE_KEY } from './settings-key';
 
 /*
  * A switch whose default is a decision: nothing changes color, moves a person's eyes, keeps a laptop

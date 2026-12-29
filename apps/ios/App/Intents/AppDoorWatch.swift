@@ -33,6 +33,7 @@ struct AppDoorWatch: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: moment, initial: true) { _, moment in
+                if moment.request != nil { SplashScreen.shared.skip() }
                 if moment.active, moment.signedIn, moment.request != nil { answer() }
             }
             // A share's chat opens once, so it lands only after its machine is in the list.

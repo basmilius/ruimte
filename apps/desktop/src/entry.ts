@@ -11,7 +11,7 @@ import { askDaemonWork, clearVoiceKey, handVoiceKey } from './daemon-proof';
 import { electron } from './electron';
 import { LAUNCHER_PIPE_VARIABLE } from './launcher-pipe';
 import { moveLegacyStorage } from './legacy-storage';
-import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, MACHINE_ARGUMENT } from './machine-argument';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, MACHINE_ARGUMENT, SPLASH_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { installCaptureControls } from './main/capture-controls';
@@ -125,7 +125,8 @@ const OVERLAY_COLORS = { dark: { color: '#1b1b1f', symbolColor: '#ececf1' }, lig
 const theme = createTheme({
     nativeTheme,
     windows: () => windows.all(),
-    background: '#131316',
+    // The ground the splash screen starts on (`apps/client/src/splash/player.ts`).
+    background: nativeTheme.shouldUseDarkColors ? '#08080a' : '#f4f4f5',
     overlay: { height: TITLEBAR_HEIGHT, colors: OVERLAY_COLORS },
     // Controls over the page cover the side panels' own buttons there, so Windows gets its title bar and menu bar.
     nativeFrame: process.platform === 'win32'
@@ -221,6 +222,9 @@ async function askBeforeQuit(stopsMachine = machine.stopsOnQuit()): Promise<bool
 
 const pageKeys = createPageKeys();
 
+/* The windows of a cold start play the splash screen; one that opens later, or again after a quit that was called off, does not. */
+let coldStart = true;
+
 /*
  * The caller already asked, so the quit that follows asks nothing; it still takes down the service this
  * installation owns when the choice said so. Under `bun dev` the relaunched app is no longer tied to
@@ -298,7 +302,9 @@ function createWindow(
                 `${LANGUAGES_ARGUMENT}${app.getPreferredSystemLanguages().join(',')}`,
                 `${MACHINE_ARGUMENT}${machineMode}`,
                 // Under `bun dev` the page reaches its machine through Vite's proxy on its own origin instead.
-                ...(localMachine && !devUrl ? [`${DAEMON_URL_ARGUMENT}${daemonUrl}`] : [])
+                ...(localMachine && !devUrl ? [`${DAEMON_URL_ARGUMENT}${daemonUrl}`] : []),
+                // An auxiliary window has no wordmark and stands beside the window that plays it.
+                ...(coldStart && !aux && !smoke ? [SPLASH_ARGUMENT] : [])
             ]
         }
     });
@@ -554,7 +560,10 @@ if (!app.requestSingleInstanceLock()) {
             startMachine: () => machine.start(),
             moveStorage: () =>
                 devUrl ? Promise.resolve(() => undefined) : moveLegacyStorage(port, join(app.getPath('userData'), 'storage-moved-to-app-scheme')),
-            restoreWindows: () => windows.restore(),
+            restoreWindows: () => {
+                windows.restore();
+                coldStart = false;
+            },
             startUpdater: () => updates.start(),
             machineReady: () => {
                 machine.ready();
