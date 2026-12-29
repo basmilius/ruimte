@@ -104,7 +104,7 @@ final class NowModel {
 
     /// The request a card answers; nil while a card of Ruimte's own stands in its place.
     func request(of entry: ProjectViewEntry) -> NowRequest? {
-        if entry.kind == "chat", case .request(let request) = ask(of: entry) { return request }
+        if entry.isChat, case .request(let request) = ask(of: entry) { return request }
         return nil
     }
 

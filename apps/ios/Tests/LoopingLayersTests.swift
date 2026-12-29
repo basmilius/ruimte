@@ -16,7 +16,8 @@ import UIKit
         await displayFrames(10)
 
         let colors = try drawn(window)
-        #expect(colors.contains { $0.red > 200 && $0.green < 60 && $0.blue < 60 })
+        // The loop runs on the shared clock, and halfway a turn both bodies are at three quarters of the color.
+        #expect(colors.contains { $0.red > 170 && $0.green < 60 && $0.blue < 60 })
         #expect(colors.contains { $0.red < 20 })
     }
 

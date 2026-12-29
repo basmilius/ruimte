@@ -1,9 +1,38 @@
+import RuimtePulsar
 import SwiftUI
 
 /// What the first column lists.
 struct HomeOwnRows: Equatable {
-    var board = HomeBoard(NowBoard(), entries: []) { _ in nil }
-    var projects: [UnifiedProjectRow] = []
+    var board: HomeBoard
+    var projects: [UnifiedProjectRow]
+    /// What a row says beside its agent, by the agent. Read here, since a row that looked it up itself was drawn again
+    /// for every change on its machine.
+    var around: [String: Around]
+
+    struct Around: Equatable {
+        let project: HomeEntryProject
+        let task: AgentTask?
+    }
+
+    @MainActor init(now: NowModel, routines: ScheduledBoard, projects: [UnifiedProjectRow]) {
+        let board = now.home(with: routines)
+        let entries = board.needsYou.map(\.root) + HomeSection.allCases.flatMap { board.entries(in: $0) }
+        self.init(
+            board: board, projects: projects,
+            around: Dictionary(
+                entries.map {
+                    ($0.id, Around(project: HomeEntryProject($0.target, now: now), task: now.task(for: $0.target)))
+                }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    init(
+        board: HomeBoard = HomeBoard(NowBoard(), entries: []) { _ in nil }, projects: [UnifiedProjectRow] = [],
+        around: [String: Around] = [:]
+    ) {
+        self.board = board
+        self.projects = projects
+        self.around = around
+    }
 
     /// Which rows stand where, whatever they say.
     struct Order: Equatable {
@@ -22,13 +51,17 @@ struct HomeOwnRows: Equatable {
 }
 
 /// Hands the first column its rows as one change. An agent that finishes is several events of its machine (it stops
-/// working, it is finished, its project was used last), and rows that follow each of them start over halfway.
+/// working, it is finished, its project was used last), and rows that follow each of them start over halfway. Under
+/// another page it reads nothing, and takes what changed at once when Home comes back.
 struct HomeOwnRowsReader: View {
     let now: NowModel
     let scheduled: ScheduledModel
     let projects: UnifiedProjects
+    let covered: Bool
     @Binding var rows: HomeOwnRows
     @State private var waitingSince: ContinuousClock.Instant?
+    /// Whether the rows were read since Home came on screen.
+    @State private var caughtUp = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How long the rows wait for the events that belong together, and the longest a busy machine keeps them.
@@ -41,15 +74,32 @@ struct HomeOwnRowsReader: View {
     }
 
     var body: some View {
-        // A pause of an agent ends on the clock.
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let change = Change(
-                rows: HomeOwnRows(
-                    board: now.home(with: scheduled.board(now: timeline.date)), projects: projects.lastUsed),
-                loaded: now.loaded)
-            Color.clear.task(id: change) { await take(change) }
+        Group {
+            if covered {
+                Color.clear.onAppear {
+                    caughtUp = false
+                    waitingSince = nil
+                }
+            } else {
+                // A pause of an agent ends on the clock.
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    let change = Change(
+                        rows: HomeOwnRows(
+                            now: now, routines: scheduled.board(now: timeline.date), projects: projects.lastUsed),
+                        loaded: now.loaded)
+                    Color.clear
+                        .onAppear { catchUp(change) }
+                        .task(id: change) { await take(change) }
+                }
+            }
         }
         .accessibilityHidden(true)
+    }
+
+    private func catchUp(_ change: Change) {
+        guard !caughtUp else { return }
+        caughtUp = true
+        if change.rows != rows { rows = change.rows }
     }
 
     private func take(_ change: Change) async {

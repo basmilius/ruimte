@@ -104,8 +104,13 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
                 };
                 const runs = isActive ? (active.runs ?? []) : runsOf();
 
-                const node = ({ chats: later = [], ...value }: ListedNode): SidebarNode => {
-                    const own = asRow(value);
+                const node = ({ chats: later, ...value }: ListedNode): SidebarNode => {
+                    if (later === undefined) {
+                        return asRow(value);
+                    }
+
+                    // Only a design lists its later chats, also when it has none.
+                    const own = { ...asRow(value), design: true };
 
                     if (later.length === 0) {
                         return own;
@@ -114,7 +119,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
                     return withChats(own, [
                         { ...own, chatOf: value.id },
                         // The wire sends only the ids of later chats, so each goes by the title of its design.
-                        ...later.map((id) => ({ ...asRow({ id, title: value.title, kind: value.kind, provider: null }), chatOf: value.id }))
+                        ...later.map((id) => ({ ...asRow({ id, title: value.title, kind: value.kind, provider: null }), chatOf: value.id, design: true }))
                     ]);
                 };
 
