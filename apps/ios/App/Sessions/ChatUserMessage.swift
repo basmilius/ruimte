@@ -507,13 +507,20 @@ struct ChatForkButton: View {
     }
 }
 
-/// The long press on a turn's header, which forks after that turn.
+/// The long press on a turn's header, which forks after that turn, and opens the sub-agent whose work woke a turn on a
+/// header that folds.
 struct ChatForkMenu: ViewModifier {
     let presentation: ChatPresentation
     let turnID: String
+    var openAgent: (() -> Void)?
     func body(content: Content) -> some View {
-        if presentation.forkable {
-            content.contextMenu { ChatForkButton(presentation: presentation, turnID: turnID) }
+        if presentation.forkable || openAgent != nil {
+            content.contextMenu {
+                if let openAgent {
+                    Button(String(localized: "Open"), lucideIcon: "arrow-up-right", action: openAgent)
+                }
+                if presentation.forkable { ChatForkButton(presentation: presentation, turnID: turnID) }
+            }
         } else {
             content
         }
