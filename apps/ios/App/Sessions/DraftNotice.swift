@@ -40,8 +40,8 @@ struct DraftNotice: View {
     }
 
     static func preview(_ draft: StoredDraft) -> String {
-        let text = draft.draft?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return text.isEmpty ? draft.draft?.quote ?? "" : text
+        guard let body = draft.draft.map(ChatDraftBody.init(content:)) else { return "" }
+        return ChatQuote.line(body.text, body.quotes).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func origin(_ draft: StoredDraft, now: Date) -> String {

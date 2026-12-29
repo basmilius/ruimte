@@ -167,8 +167,10 @@ import XCTest
         XCTAssertNil(sync.arrived["chat"])
         await pause()
         XCTAssertEqual(
-            machine.saves.last?.text, "Use $ruimte-design on @src/App.swift like #Sketch and #Plan now")
-        XCTAssertEqual(machine.drafts["chat"]?.draft?.quoteSource, "reply")
+            machine.saves.last?.text,
+            "An answer\nUse $ruimte-design on @src/App.swift like #Sketch and #Plan now")
+        XCTAssertEqual(machine.drafts["chat"]?.draft?.quotes?.map(\.source?.itemId), ["reply"])
+        XCTAssertNil(machine.drafts["chat"]?.draft?.quote)
         XCTAssertEqual(machine.drafts["chat"]?.draft?.referenceNames, ["sketch": "Sketch", "chat-plan": "Plan"])
     }
 
@@ -264,7 +266,7 @@ import XCTest
         XCTAssertEqual(composition.uploads.map(\.name), ["shot.png"])
         XCTAssertEqual(composition.pillLooks.count, 1)
         XCTAssertEqual(composition.quote, "An answer")
-        XCTAssertEqual(machine.drafts["chat"]?.draft?.text, "[Image #1] Mine\n\nTheirs")
+        XCTAssertEqual(machine.drafts["chat"]?.draft?.text, "An answer\n[Image #1] Mine\n\nTheirs")
         XCTAssertNil(sync.conflicts["chat"])
     }
 
@@ -286,6 +288,73 @@ import XCTest
         await pause()
         XCTAssertEqual(composition.text, "Mine")
         XCTAssertEqual(sync.conflicts["chat"]?.draft?.text, "Theirs")
+    }
+
+    // MARK: Quotes
+
+    /// "Before", two questions with their answers and "After", the way a desktop keeps them.
+    private var points: DraftContent {
+        DraftContent(
+            text: "Before\nOne\nYes\nTwo\n\nAfter",
+            quotes: [
+                .init(from: 7, to: 10, answer: .init(from: 11, to: 14), source: .init(itemId: "a")),
+                .init(from: 15, to: 18, answer: .init(from: 19, to: 19), source: .init(itemId: "b")),
+            ])
+    }
+
+    func testSeveralQuotesOfADesktopSurviveAnEditHere() async {
+        machine.save("chat", points)
+        await open()
+        XCTAssertEqual(composition.text, points.text)
+        XCTAssertEqual(composition.quotes.count, 2)
+        XCTAssertTrue(machine.saves.isEmpty)
+
+        let typed = "Before\nOne\nYes\nTwo\nNo\nAfter"
+        composition.edit(typed, replacing: ChatTextEdit(range: NSRange(location: 19, length: 0), length: 2))
+        await pause()
+        let saved = machine.drafts["chat"]?.draft
+        XCTAssertEqual(saved?.text, typed)
+        XCTAssertEqual(
+            saved?.quotes,
+            [
+                points.quotes![0],
+                .init(from: 15, to: 18, answer: .init(from: 19, to: 21), source: .init(itemId: "b")),
+            ])
+    }
+
+    func testAMachineThatDropsQuotesIsNotSavedToAgain() async {
+        machine.dropsQuotes = true
+        machine.save("chat", points)
+        await open()
+        composition.text += " all"
+        await pause()
+        XCTAssertEqual(machine.saves.count, 1)
+        XCTAssertEqual(composition.quotes.count, 2)
+        machine.setConnected(false)
+        machine.setConnected(true)
+        await waitForNativeState { [sync] in sync!.listed }
+        await pause()
+        XCTAssertEqual(machine.saves.count, 1)
+        XCTAssertEqual(composition.quotes.count, 2)
+    }
+
+    func testAnUntouchedDraftThisAppStoredBeforeQuotesIsNotSavedAgain() async throws {
+        let old = DraftContent(text: "Why?", quote: "An answer", quoteSource: "reply")
+        machine.save("chat", old)
+        let files = ChatDraftFiles(machineID: machineID, chatID: "chat", root: root)
+        try await files.save(
+            ChatDraftRecord(
+                text: "Why?", quote: "An answer", quoteSource: "reply", base: ChatDraftBase(rev: 1, draft: old)),
+            revision: 0)
+        await open()
+        await pause()
+        XCTAssertEqual(composition.text, "Why?")
+        XCTAssertEqual(composition.quote, "An answer")
+        XCTAssertEqual(composition.quoteSource, "reply")
+        XCTAssertTrue(machine.saves.isEmpty)
+        XCTAssertNil(sync.conflicts["chat"])
+        machine.save("chat", nil as DraftContent?)
+        XCTAssertFalse(composition.hasContent, "It was sent on the other device")
     }
 
     // MARK: Added from outside
@@ -364,6 +433,8 @@ import XCTest
 
     @ObservationIgnored private let events = MachineEvents()
     @ObservationIgnored var keepsDrafts = true
+    /// A machine from before `quotes`, whose schema leaves the field out.
+    @ObservationIgnored var dropsQuotes = false
     @ObservationIgnored var beforeSave: ((DraftMachine) -> Void)?
     private(set) var drafts: [String: StoredDraft] = [:]
     private(set) var saves: [Save] = []
@@ -396,7 +467,9 @@ import XCTest
             beforeSave?(self)
             beforeSave = nil
             let chatID = payload.text("chatId")
-            let draft = payload["draft"].flatMap { try? $0.decoded(as: DraftContent.self) }
+            var kept = payload["draft"]?.objectValue
+            if dropsQuotes { kept?["quotes"] = nil }
+            let draft = kept.flatMap { try? JSONValue.object($0).decoded(as: DraftContent.self) }
             let base = payload["baseRev"]?.numberValue.map { Int64($0) }
             if let held = drafts[chatID], held.draft != nil, held.rev != base {
                 return try JSONValue(encoding: DraftSetResult(saved: false, current: held))

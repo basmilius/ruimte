@@ -142,8 +142,9 @@ struct ChatComposerView: View {
         let pasteAction: ((String) -> Void)? = model.canAttach ? { pastedText = $0 } : nil
         return RichChatComposer(
             text: model.draft, selection: selection,
-            mentions: model.mentions, skills: model.skills, references: model.composition.picked, focused: focus,
-            placeholder: model.working && model.sendDelivery == .queue
+            mentions: model.mentions, skills: model.skills, references: model.composition.picked,
+            questions: model.composition.quotes.map(\.question), focused: focus,
+            placeholder: model.destination().listed
                 ? String(localized: "Add to queue…") : placeholder,
             maximumHeight: maximumHeight,
             importItems: importAction, pasteLongText: pasteAction,
@@ -229,9 +230,8 @@ struct ChatComposerView: View {
 
     private var sendLabel: String {
         if model.editingQueued != nil { return String(localized: "Save") }
-        guard model.working else { return String(localized: "Send message") }
-        return model.sendDelivery == .steer
-            ? String(localized: "Send now") : String(localized: "Add message to queue")
+        if model.destination().listed { return String(localized: "Add message to queue") }
+        return model.working ? String(localized: "Send now") : String(localized: "Send message")
     }
 
     private var continueButton: some View {

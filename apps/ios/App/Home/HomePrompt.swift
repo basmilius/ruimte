@@ -86,7 +86,8 @@ struct HomeAnswerPage: View {
     private func keep() {
         Task {
             do {
-                try await standing().keepAnswer()
+                let store = try standing()
+                try await store.keepAnswer(in: store.state?.chat.flatMap { home.session?.openChat($0.chatID) })
                 trouble = nil
             } catch { trouble = HomeStore.message(for: error) }
         }

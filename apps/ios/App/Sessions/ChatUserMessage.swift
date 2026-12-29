@@ -21,15 +21,47 @@ struct ChatUserMessage: View {
         referenced.compactMap { id in lookup.item(id).map { ChatDraftReference(id: id, title: $0.name) } }
     }
 
-    /// The message as it reads now: each reference the machine kept the sent name of, under the name it has today.
-    private var spelled: String {
-        ChatDraftSyntax.renaming(item.text, from: item.referenceNames ?? [:], to: tokens)
+    /// A text of the message as it reads now: each reference the machine kept the sent name of, under the name it has
+    /// today.
+    private func spelled(_ text: String) -> String {
+        ChatDraftSyntax.renaming(text, from: item.referenceNames ?? [:], to: tokens)
+    }
+
+    /// The message in reading order: the questions it quotes, and the person's own text.
+    private var pieces: [Piece] {
+        let source = item.text as NSString
+        let parts = item.quotes?.isEmpty == false ? ChatQuote.parts(item.text, ChatQuote.read(item.quotes)) : []
+        guard !parts.isEmpty else { return [.text(spelled(item.text))] }
+        return parts.flatMap { part -> [Piece] in
+            switch part {
+            case .text(let range): return [.text(spelled(source.substring(with: range)))]
+            case .quote(let quote, let words):
+                let answer = quote.answer.map { spelled(source.substring(with: $0.range)) } ?? ""
+                let question = Piece.question(words, source: quote.source?.itemId)
+                return answer.isEmpty ? [question] : [question, .answer(answer)]
+            }
+        }
+    }
+
+    private enum Piece {
+        case text(String)
+        case question(String, source: String?)
+        case answer(String)
+
+        /// What the person wrote, without the words they quote.
+        var own: String? {
+            switch self {
+            case .text(let text), .answer(let text): text
+            case .question: nil
+            }
+        }
     }
 
     /// A chat attached before `#` existed, or a view gone since or renamed after a message that kept no names, is not in
     /// the text; it stands beside it.
     private var beside: [String] {
-        let placed = Set(ChatDraftSyntax.presentReferences(in: spelled, references: tokens))
+        let said = pieces.compactMap(\.own).joined(separator: "\n\n")
+        let placed = Set(ChatDraftSyntax.presentReferences(in: said, references: tokens))
         return referenced.filter { !placed.contains($0) }
     }
 
@@ -79,28 +111,41 @@ struct ChatUserMessage: View {
         .accessibilityElement(children: .contain).accessibilityLabel("You")
     }
 
-    /// A quote only leads somewhere while the message still opens with the blockquote it was sent with.
     @ViewBuilder private var text: some View {
-        if let source = item.quoteSource?.itemId, let quoted = ChatQuote.split(spelled) {
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    presentation.requestQuote(messageID: item.id, sourceID: source)
-                } label: {
-                    MarkdownMessage(text: quoted.quote)
-                        .foregroundStyle(MobileStyle.muted)
-                        .padding(.leading, 10)
-                        .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 2) }
-                        .contentShape(Rectangle())
+        let pieces = pieces
+        let gone = pieces.firstIndex { piece in
+            if case .question(_, let source?) = piece { presentation.goneQuotes.contains(source) } else { false }
+        }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(pieces.indices, id: \.self) { index in
+                switch pieces[index] {
+                case .text(let text): message(text).padding(.top, index > 0 ? 8 : 0)
+                case .answer(let text): message(text)
+                case .question(let words, let source):
+                    question(words, source: source).padding(.top, index > 0 ? 8 : 0)
+                    if index == gone {
+                        Text("Quoted reply no longer in this chat.").font(.caption).foregroundStyle(MobileStyle.faint)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Goes to the reply")
-                if presentation.goneQuotes.contains(item.id) {
-                    Text("Quoted reply no longer in this chat.").font(.caption).foregroundStyle(MobileStyle.faint)
-                }
-                if !quoted.rest.isEmpty { message(quoted.rest) }
             }
+        }
+    }
+
+    @ViewBuilder private func question(_ words: String, source: String?) -> some View {
+        let quoted = MarkdownMessage(text: words)
+            .foregroundStyle(MobileStyle.muted)
+            .padding(.leading, 10)
+            .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 2) }
+        if let source {
+            Button {
+                presentation.requestQuote(messageID: item.id, sourceID: source)
+            } label: {
+                quoted.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Goes to the reply")
         } else {
-            message(spelled)
+            quoted
         }
     }
 

@@ -83,7 +83,8 @@ struct ChatActivity: Hashable {
 extension ChatActivity {
     init(info: ChatInfo) {
         self.init(
-            queued: info.queue?.count ?? 0,
+            // One sent into the running turn is on its way to the agent, not waiting for its turn.
+            queued: (info.queue ?? []).count { $0.steering != true },
             background: (info.background ?? []).map {
                 Background(
                     description: $0.description, startedAt: $0.startedAt, shell: $0.kind == .shell,

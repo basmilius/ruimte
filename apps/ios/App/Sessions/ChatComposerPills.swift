@@ -76,21 +76,27 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Add context")
     }
 
+    /// A message the agent did not get waits for the person, so it takes the place of the count.
     private var queuePill: some View {
-        Button {
+        let undelivered = model.undelivered
+        return Button {
             focused = false
             sheets.queue = true
         } label: {
             HStack(spacing: 6) {
-                Text("\(model.queue.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                Text("\(undelivered > 0 ? undelivered : model.queue.count)").font(.caption.weight(.semibold))
+                    .monospacedDigit()
                     .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
                     .background(MobileStyle.text.opacity(0.14), in: Capsule())
-                Text("In queue")
+                Text(undelivered > 0 ? String(localized: "Not sent") : String(localized: "In queue"))
             }
             .modifier(ChatComposerPill())
         }
         .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
-        .accessibilityLabel("\(model.queue.count) messages in queue")
+        .accessibilityLabel(
+            undelivered > 0
+                ? String(localized: "\(undelivered) messages not sent to the agent")
+                : String(localized: "\(model.queue.count) messages in queue"))
     }
 
     private var modelMenu: some View {

@@ -463,6 +463,20 @@ import UIKit
         #expect(store.document?.cards.map(\.id) == ["news"])
     }
 
+    @Test func keepingTheAnswerTakesItsThreadToTheEnd() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let chatID = try #require(try await store.wake()?.chatID)
+        let shown = ChatModel(client: machine, chatID: chatID, machineID: machineID)
+        let other = ChatModel(client: machine, chatID: "other", machineID: machineID)
+        try await store.keepAnswer(in: shown)
+        #expect(shown.presentation.latestRequest == 1)
+        try await store.keepAnswer(in: other)
+        #expect(other.presentation.latestRequest == 0)
+    }
+
     @Test func anOlderMachineIsAskedNothing() async {
         let machine = HomeMachine(answersHome: false)
         let store = await store(machine)

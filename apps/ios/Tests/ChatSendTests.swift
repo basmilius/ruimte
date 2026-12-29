@@ -111,8 +111,93 @@ import XCTest
         await model.send()
         let payload = try XCTUnwrap(client.requests.last { $0.0 == .chatSend }?.1)
         XCTAssertEqual(payload["text"], .string("> One\n>\n> Two\n\nWhy?"))
-        XCTAssertEqual(payload["quoteSource"]?["itemId"], .string("reply"))
+        XCTAssertEqual(
+            payload["quotes"],
+            .array([
+                .object([
+                    "from": .number(0), "to": .number(13),
+                    "answer": .object(["from": .number(15), "to": .number(19)]),
+                    "source": .object(["kind": .string("reply"), "itemId": .string("reply")]),
+                ])
+            ]))
         XCTAssertFalse(model.composition.hasContent)
+    }
+
+    func testAMessageForTheQueueIsATaskOfTheListAndOneForTheAgentIsNot() async throws {
+        func sent(_ values: [String: JSONValue], waiting: [ChatInfoQueueItem] = [], byDefault: Bool = false)
+            async throws -> [JSONValue?]
+        {
+            let queue = try JSONValue(encoding: waiting)
+            model.info =
+                ChatWire.info(values.merging(["provider": .string("claude"), "queue": queue]) { $1 }).chatInfo
+            model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+            model.steersByDefault = { byDefault }
+            model.draft = "Look at the tests first"
+            await model.send()
+            let payload = try XCTUnwrap(client.requests.last { $0.0 == .chatSend }?.1)
+            return [payload["delivery"], payload["listed"]]
+        }
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        let running: [String: JSONValue] = ["activeTurnId": .string("turn")]
+        let task = [ChatInfoQueueItem(id: "task", text: "Next", createdAt: 0)]
+        let steered = [ChatInfoQueueItem(id: "steered", text: "Now", createdAt: 0, steering: true)]
+        let listed: [JSONValue?] = [.string("queue"), .bool(true)]
+        let steer: [JSONValue?] = [.string("steer"), nil]
+
+        let behindTheTurn = try await sent(running)
+        XCTAssertEqual(behindTheTurn, listed)
+        let intoTheTurn = try await sent(running, byDefault: true)
+        XCTAssertEqual(intoTheTurn, steer)
+        let idle = try await sent([:])
+        XCTAssertEqual(idle, [.string("queue"), nil])
+        let besideASteeredOne = try await sent([:], waiting: steered)
+        XCTAssertEqual(besideASteeredOne, [.string("queue"), nil], "No task waits")
+        let paused = try await sent(["queuePaused": .bool(true)], waiting: task)
+        XCTAssertEqual(paused, listed)
+        let aheadOfThePaused = try await sent(["queuePaused": .bool(true)], waiting: task, byDefault: true)
+        XCTAssertEqual(aheadOfThePaused, steer)
+        let answered = try await sent(["queueStops": .bool(true)], waiting: task)
+        XCTAssertEqual(answered, steer, "The list waits for the person")
+    }
+
+    func testASteeredMessageStandsInTheQueueUntilTheThreadHasIt() {
+        let waiting = [
+            ChatInfoQueueItem(id: "steered", text: "Now", createdAt: 0, steering: true),
+            ChatInfoQueueItem(id: "lost", text: "Lost", createdAt: 0, steering: true, undelivered: .unsure),
+            ChatInfoQueueItem(id: "task", text: "Next", createdAt: 1),
+        ]
+        model.info = queueInfo(waiting)
+        XCTAssertEqual(model.queue.map(\.id), ["steered", "lost", "task"])
+        XCTAssertEqual(model.undelivered, 1)
+        XCTAssertEqual(ChatActivity(info: queueInfo(waiting)).queued, 1)
+        let taken = ChatWire.item("user-steered", "user", at: 1, ["text": .string("Now")]).chatItem
+        model.apply(.item(ChatItemEvent(item: taken)))
+        XCTAssertEqual(model.queue.map(\.id), ["lost", "task"])
+    }
+
+    func testAQueuedMessageKeepsItsQuotesWhenItIsEdited() async throws {
+        let text = "Before\n\n> One\n\nYes\n\n> Two\n\nNo\n\n---\n\nAfter"
+        let quote = { (from: Int64, answer: Int64, id: String) in
+            ChatInfoQueueItemQuotesItem(
+                from: from, to: from + 5, answer: .init(from: answer, to: id == "a" ? answer + 3 : answer + 2),
+                source: .init(itemId: id))
+        }
+        let queued = ChatInfoQueueItem(
+            id: "queued", text: text, createdAt: 0, quotes: [quote(8, 15, "a"), quote(20, 27, "b")])
+        model.info = queueInfo([queued])
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        XCTAssertEqual(model.draft, "Before\nOne\nYes\nTwo\nNo\nAfter")
+        let place = (model.draft as NSString).range(of: "Yes")
+        model.draft = (model.draft as NSString).replacingCharacters(in: place, with: "Yes, now")
+        await model.send()
+        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatEditQueued }?.1)
+        let sent = payload.text("text")
+        XCTAssertEqual(sent, "Before\n\n> One\n\nYes, now\n\n> Two\n\nNo\n\n---\n\nAfter")
+        let quotes = ChatQuote.read(payload["quotes"])
+        XCTAssertEqual(quotes.map(\.source?.itemId), ["a", "b"])
+        XCTAssertEqual(
+            quotes.map { (sent as NSString).substring(with: $0.answer!.range) }, ["Yes, now", "No"])
     }
 
     func testTypingAndImportingDuringSendRetainsNewWork() async throws {
