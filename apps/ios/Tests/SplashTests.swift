@@ -30,7 +30,7 @@ import XCTest
     }
 
     func testAnAppThatIsReadyAtOnceWaitsForTheWholeAnimation() {
-        XCTAssertEqual(SplashTimeline.shortest, 2.12, accuracy: 0.0001)
+        XCTAssertEqual(SplashTimeline.shortest, 1.7, accuracy: 0.0001)
         let wait = makeWait()
         wait.appArrived()
         wait.begin()

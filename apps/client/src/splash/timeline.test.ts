@@ -24,7 +24,7 @@ beforeEach(() => {
 
 describe('the wait of the splash screen', () => {
     test('an app that is ready at once waits until the whole animation has shown', () => {
-        expect(SHORTEST_SPLASH).toBe(2120);
+        expect(SHORTEST_SPLASH).toBe(1700);
 
         wait.appArrived();
         wait.begin(0);
