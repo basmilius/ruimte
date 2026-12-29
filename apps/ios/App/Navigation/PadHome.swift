@@ -39,8 +39,8 @@ struct PadHome: View {
         .environment(
             \.needsYou,
             NeedsYouPresenter(
-                waiting: { [now] in now.board.needsYou.map(\.target.itemID) }, present: {},
-                popover: { AnyView(NeedsYouSheet(now: now, popover: true) { open($0) }) },
+                waiting: { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) }, present: {},
+                popover: { AnyView(NeedsYouSheet(now: now, home: home, popover: true) { open($0) }) },
                 popoverShown: $router.needsYou)
         )
         .environment(\.showRoutines, { [router] in router.path.append(.routines($0)) })

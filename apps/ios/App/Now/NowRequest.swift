@@ -227,7 +227,14 @@ final class NowAnswers {
         self.feedback = feedback
     }
 
-    static func key(machineID: String, requestID: String) -> String { "\(machineID):\(requestID)" }
+    /// With the chat, since a CLI may count its requests from the same number in every chat.
+    static func key(machineID: String, chatID: String, requestID: String) -> String {
+        "\(machineID):\(chatID):\(requestID)"
+    }
+
+    static func key(_ entry: ProjectViewEntry, _ request: NowRequest?) -> String {
+        key(machineID: entry.target.machineID, chatID: entry.requestChatID, requestID: request?.requestID ?? "")
+    }
 
     func send(_ type: WireRequest, payload: JSONValue, key: String, client: any MachineRequesting) async {
         guard !sending.contains(key) else { return }
