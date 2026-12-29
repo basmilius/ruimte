@@ -89,8 +89,8 @@ struct UiBlockView: View {
             }
             streamed = false
         }
-        .task(id: linkCheck(nodes)) { await checkLinks(nodes) }
-        .task(id: diffCheck(nodes)) { await readDiffs(nodes) }
+        .task(latest: linkCheck(nodes)) { await checkLinks(nodes) }
+        .task(latest: diffCheck(nodes)) { await readDiffs(nodes) }
     }
 
     private func activate() {

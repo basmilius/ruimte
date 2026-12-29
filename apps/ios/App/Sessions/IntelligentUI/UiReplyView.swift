@@ -24,11 +24,6 @@ struct UiReplyView: View {
         scenePhase == .active && !reduceMotion && !voiceOver && mode == .words && pacer?.isAway != true
     }
 
-    private struct Writing: Hashable {
-        let isBehind: Bool
-        let pacer: ObjectIdentifier?
-    }
-
     var body: some View {
         let streaming = item.streaming
         let text = item.text
@@ -61,12 +56,6 @@ struct UiReplyView: View {
         // A thread that is read again has new records under the same rows.
         .onChange(of: pacer.map(ObjectIdentifier.init)) { _, _ in
             if paces { pacer?.resume(now: CACurrentMediaTime()) }
-        }
-        .task(id: Writing(isBehind: paces && pacer?.isBehind == true, pacer: pacer.map(ObjectIdentifier.init))) {
-            while paces, let pacer, pacer.isBehind, !Task.isCancelled {
-                pacer.write(now: CACurrentMediaTime())
-                do { try await Task.sleep(for: .seconds(ChatReveal.step)) } catch { return }
-            }
         }
     }
 
@@ -159,7 +148,7 @@ private struct UiReplyBlock: View {
 
     var body: some View {
         UiBlockView(model: model, localKey: localKey, flash: flash)
-            .task(id: Update(block: block, frozen: frozen, answered: answered, source: source)) {
+            .task(latest: Update(block: block, frozen: frozen, answered: answered, source: source)) {
                 await model.update(block: block, frozen: frozen, answered: answered, source: source)
             }
     }
