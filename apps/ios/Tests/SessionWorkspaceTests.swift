@@ -221,6 +221,23 @@ final class SessionWorkspaceTests: XCTestCase {
         XCTAssertNil(model.defaultAccount("claude"))
     }
 
+    @MainActor func testAProjectOffersNoAccountOfACLIThatIsNotInstalledUnlessItNamesOne() async throws {
+        addTeardownBlock { await AgentDirectory.shared.reset() }
+        let fixture = WorkspaceFixture()
+        fixture.wire.answers[.providerList] = ProviderWire.list([
+            ProviderWire.provider("claude"), ProviderWire.provider("codex", installed: false),
+        ])
+        await fixture.open()
+        let model = ProjectAccountsModel(workspace: fixture.workspace)
+        await model.catalog.load()
+        XCTAssertEqual(model.entries.map(\.id), ["claude"])
+
+        await fixture.wire.choose(["codex": .object(["default": .string("codex")])]).value
+
+        XCTAssertEqual(model.entries.map(\.id), ["claude", "codex"])
+        XCTAssertEqual(model.chosen?.id, "codex")
+    }
+
     @MainActor func testAViewImageGoesOutAgainstTheSavedRevOnlyToAMachineThatTakesIt() async throws {
         let fixture = WorkspaceFixture(views: [
             ProjectWire.view(
