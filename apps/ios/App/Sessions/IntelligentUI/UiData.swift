@@ -372,6 +372,16 @@ struct UiTableSort: Equatable {
         return Self(key: String(match.1), descending: match.2.lowercased() == "desc")
     }
 
+    /// The order a person picked, kept as its direction and its key; nil once the table draws no such column.
+    static func picked(_ stored: String?, columns: [UiTableColumn]) -> Self? {
+        guard let stored, let split = stored.firstIndex(of: "\n") else { return nil }
+        let key = String(stored[stored.index(after: split)...])
+        guard columns.contains(where: { $0.key == key }) else { return nil }
+        return Self(key: key, descending: stored[..<split] == "desc")
+    }
+
+    var pick: String { "\(descending ? "desc" : "asc")\n\(key)" }
+
     private enum Value {
         case number(Double)
         case text(String)

@@ -195,7 +195,9 @@ struct UiTableView: View {
         } else {
             let rows = node.props["rows"]?.arrayValue?.compactMap(\.objectValue) ?? []
             let all = context.local.flag("table:\(node.id)") == true
-            let sort = picked(columns) ?? UiTableSort.of(node.string("sort"), columns: columns)
+            let sort =
+                UiTableSort.picked(context.local.pick(sortKey), columns: columns)
+                ?? UiTableSort.of(node.string("sort"), columns: columns)
             // A row keeps its place in `rows` whatever the order: live readings address it by that.
             let order =
                 sort.flatMap { sort in
@@ -238,20 +240,12 @@ struct UiTableView: View {
         }
     }
 
-    /// The order a person picked, kept as its direction and its key; nil once the table draws no such column.
-    private func picked(_ columns: [UiTableColumn]) -> UiTableSort? {
-        guard let stored = context.local.pick(sortKey), let split = stored.firstIndex(of: "\n") else { return nil }
-        let key = String(stored[stored.index(after: split)...])
-        guard columns.contains(where: { $0.key == key }) else { return nil }
-        return UiTableSort(key: key, descending: stored[..<split] == "desc")
-    }
-
     private func header(_ columns: [UiTableColumn], sort: UiTableSort?) -> some View {
         HStack(spacing: 0) {
             ForEach(columns, id: \.key) { column in
                 let descending = sort?.key == column.key ? sort?.descending : nil
                 Button {
-                    context.local.setPick(sortKey, "\(descending == false ? "desc" : "asc")\n\(column.key)")
+                    context.local.setPick(sortKey, UiTableSort(key: column.key, descending: descending == false).pick)
                 } label: {
                     cell(
                         HStack(spacing: 4) {

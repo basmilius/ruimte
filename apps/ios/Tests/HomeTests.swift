@@ -104,6 +104,81 @@ import UIKit
     }
 }
 
+@Suite struct HomeArrivalsTests {
+    private func page(_ rev: Int, _ cards: [JSONValue]) -> HomeDocument {
+        HomeDocument(.object(["rev": .number(Double(rev)), "cards": .array(cards)]))
+    }
+
+    @Test func theCardsOfTheFirstPageFollowEachOtherIn() {
+        var arrivals = HomeArrivals()
+        arrivals.take(
+            page(1, [HomeWire.card("b", column: "second"), HomeWire.card("a"), HomeWire.card("w", wide: true)]))
+        #expect(arrivals.enter("w") == 0)
+        #expect(arrivals.enter("a") == HomeArrivals.stagger)
+        #expect(arrivals.enter("b") == HomeArrivals.stagger * 2)
+        #expect(arrivals.enter("b") == nil, "A column that is drawn again has its cards")
+    }
+
+    @Test func aFullPageDoesNotKeepTheLastCardWaiting() {
+        var arrivals = HomeArrivals()
+        arrivals.take(page(1, (0..<12).map { HomeWire.card("card-\($0)") }))
+        #expect(arrivals.enter("card-11") == HomeArrivals.stagger * Double(HomeArrivals.mostDelayed))
+    }
+
+    @Test func aCardThatIsFilledStaysAndOneThatIsEmptiedOrMovedComesInAgain() {
+        var arrivals = HomeArrivals()
+        arrivals.take(page(1, [HomeWire.card("a", pending: true), HomeWire.card("b")]))
+        for id in ["a", "b"] { _ = arrivals.enter(id) }
+        arrivals.take(page(2, [HomeWire.card("a"), HomeWire.card("b", pending: true)]))
+        #expect(!arrivals.arrives("a"))
+        #expect(arrivals.arrives("b"))
+        #expect(arrivals.laid("a") == 0 && arrivals.laid("b") == 2)
+        _ = arrivals.enter("b")
+        arrivals.take(page(3, [HomeWire.card("a", column: "second"), HomeWire.card("b")]))
+        #expect(arrivals.arrives("a") && !arrivals.arrives("b"))
+    }
+}
+
+@Suite struct HomeTableTests {
+    private func table(_ rows: [[String: JSONValue]]) throws -> UiNode {
+        try #require(
+            UiNode(
+                .object([
+                    "id": .string("table"), "type": .string("Table"), "complete": .bool(true),
+                    "props": .object(["rows": .array(rows.map(JSONValue.object))]), "children": .array([]),
+                    "fallback": .string(""),
+                ])))
+    }
+
+    @Test func aPullRequestReadsAsItsNameAndOpensItsPage() throws {
+        let rows: [[String: JSONValue]] = [
+            [
+                "number": .number(12), "title": .string("Faster checkout"), "state": .string("failed"),
+                "resetsAt": .string("soon"), "url": .string("https://example.com/12"), "projectId": .string("shop"),
+            ]
+        ]
+        let columns = HomeTableRules.columns(of: try table(rows), rows: rows)
+        #expect(columns.map(\.title).sorted() == ["Number", "Resets at", "State", "Title"])
+        #expect(HomeTableRules.widest(columns, rows: rows) == "title")
+        #expect(HomeTableRules.link(of: rows[0]) == URL(string: "https://example.com/12"))
+        let number = try #require(columns.first { $0.key == "number" })
+        #expect(HomeTableRules.cell(rows[0], column: number) == .text("#12"))
+        let state = try #require(columns.first { $0.key == "state" })
+        #expect(state.kind == .tag && state.tones["failed"] == .danger)
+    }
+
+    @Test func theColumnWithTheMostToSayTakesTheRoom() throws {
+        let rows: [[String: JSONValue]] = [["branch": .string("main"), "words": .string("A longer line")]]
+        #expect(HomeTableRules.widest(HomeTableRules.columns(of: try table(rows), rows: rows), rows: rows) == "words")
+        #expect(HomeTableRules.head(of: "ciState") == "CI state")
+    }
+
+    @Test func onlyAWebPageIsALink() {
+        #expect(HomeTableRules.link(of: ["url": .string("ruimte://project")]) == nil)
+        #expect(HomeTableRules.link(of: [:]) == nil)
+    }
+}
+
 @Suite struct HomeStackTests {
     @Test func theCardInViewStaysWhenAnotherJoinsBeforeIt() {
         var stack = HomeStack()
@@ -407,7 +482,7 @@ import UIKit
         defer { store.stop() }
         store.draft = "Show the release"
         await store.ask()
-        #expect(machine.payloads(.homeStart).isEmpty)
+        #expect(machine.payloads(.homePrepare).isEmpty)
         #expect(store.draft == "Show the release")
         #expect(store.problem != nil)
         machine.watchFailure = nil
@@ -621,6 +696,82 @@ import UIKit
         #expect(asked(.uiDiff) == nil)
     }
 
+    /// The machine loads the empty chat once per link, and a question that takes it asks for another.
+    @Test func theChatForTheNextQuestionIsMadeOncePerLinkAndAfterEveryQuestion() async {
+        let machine = HomeMachine()
+        let store = await store(machine)
+        defer { store.stop() }
+        await store.keepNext()
+        #expect(machine.payloads(.homePrepare) == [.object([:])])
+        machine.emit(.homeChanged, HomeWire.state(next: "home-next", rev: 4, cards: []))
+        await store.keepNext()
+        #expect(machine.payloads(.homePrepare).count == 1)
+        machine.emit(.homeChanged, HomeWire.state(chat: "home-next", rev: 4, cards: []))
+        await store.keepNext()
+        #expect(machine.payloads(.homePrepare).count == 2)
+        machine.setConnected(false)
+        await store.keepNext()
+        #expect(machine.payloads(.homePrepare).count == 2)
+        machine.setConnected(true)
+        await store.refresh()
+        await store.keepNext()
+        #expect(machine.payloads(.homePrepare).count == 3)
+    }
+
+    @Test func anotherAgentTakesAChatOfItsOwn() async {
+        let machine = HomeMachine()
+        let store = await store(machine)
+        defer { store.stop() }
+        await store.switchNext(to: "codex", model: "gpt-6.1")
+        #expect(
+            machine.payloads(.homePrepare) == [
+                .object([
+                    "provider": .string("codex"),
+                    "selection": .object(["model": .string("gpt-6.1"), "options": .object([:])]),
+                ])
+            ])
+        machine.refusal = "scratch-unavailable"
+        await store.switchNext(to: "codex", model: "gpt-6.1")
+        #expect(store.problem != nil)
+    }
+
+    @Test(arguments: [("home-next", "home-next"), ("home-chat", "home-next")])
+    func aQuestionGoesToTheEmptyChatAlsoFromTheComposerOfTheOneBefore(composer: String, asked: String) async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", next: "home-next", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: composer, machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        try await store.ask(nil, in: model)
+        let sent = machine.payloads(.chatSend)
+        #expect(sent.map { $0["chatId"] } == [.string(asked)])
+        #expect(sent.first?["text"] == .string("Show the release"))
+        #expect(model.draft.isEmpty && store.draft.isEmpty)
+        #expect(model.sendProblem == nil)
+    }
+
+    /// The box goes to the chat for the next question, and what was typed meanwhile is meant for that one.
+    @Test func whatWasTypedMovesToTheNextChatUnlessItMayHaveArrived() {
+        let machine = HomeMachine()
+        func chat(_ draft: String = "") -> ChatModel {
+            let model = ChatModel(client: machine, chatID: UUID().uuidString, machineID: machineID)
+            model.draft = draft
+            return model
+        }
+        let (typed, empty) = (chat("Show the release"), chat())
+        HomeBoxChats.carry(from: typed, to: empty)
+        #expect(empty.draft == "Show the release" && typed.draft.isEmpty)
+        let (uncertain, next) = (chat("Show the release"), chat())
+        uncertain.sendUncertain = true
+        HomeBoxChats.carry(from: uncertain, to: next)
+        #expect(next.draft.isEmpty)
+        let written = chat("Something else")
+        HomeBoxChats.carry(from: empty, to: written)
+        #expect(written.draft == "Something else")
+    }
+
     @Test func theFirstQuestionMakesTheChatAndComesBackWhenItCannot() async {
         let machine = HomeMachine()
         let store = await store(machine)
@@ -630,7 +781,7 @@ import UIKit
         #expect(store.draft.isEmpty)
         #expect(
             machine.payloads(.chatSend) == [
-                .object(["chatId": .string("home-chat"), "text": .string("Show the release")])
+                .object(["chatId": .string("home-next"), "text": .string("Show the release")])
             ])
 
         machine.refusal = "scratch-unavailable"
@@ -650,8 +801,8 @@ import UIKit
         store.draft = "Show the release"
         await store.ask()
         #expect(store.problem != nil)
-        #expect(store.state?.chat?.chatID == "home-chat")
-        let kept = ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat")
+        #expect(store.state?.next?.chatID == "home-next")
+        let kept = ChatDraftInbox.draft(machineID: machineID, chatID: "home-next")
         #expect(kept.text == "Show the release")
         #expect(!kept.deliveryUncertain)
     }
@@ -663,7 +814,7 @@ import UIKit
         machine.sendFailure = MachineClientError.timeout("chat.send")
         store.draft = "Show the release"
         await store.ask()
-        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        let model = ChatModel(client: machine, chatID: "home-next", machineID: machineID)
         #expect(model.draft == "Show the release")
         #expect(!model.canSend)
         #expect(model.shownSendProblem == ChatModel.uncertainSendMessage)
@@ -868,10 +1019,11 @@ import UIKit
 /// What a machine with a Home sends, as `packages/contracts/src/home.ts` has it.
 enum HomeWire {
     static func card(
-        _ id: String, column: String = "first", wide: Bool = false, revision: String = "block"
+        _ id: String, column: String = "first", wide: Bool = false, pending: Bool = false, revision: String = "block"
     ) -> JSONValue {
         .object([
-            "id": .string(id), "column": .string(column), "wide": .bool(wide), "title": .string(id.capitalized),
+            "id": .string(id), "pending": .bool(pending), "column": .string(column), "wide": .bool(wide),
+            "title": .string(id.capitalized),
             "revision": .string("\(id)-1"),
             "block": .object([
                 "id": .string(id), "catalogVersion": .number(1), "complete": .bool(true), "revision": .string(revision),
@@ -921,7 +1073,8 @@ enum HomeWire {
     }
 
     static func state(
-        device: String = "phone", chat: String? = nil, rev: Int, heading: JSONValue = .null, cards: [JSONValue]
+        device: String = "phone", chat: String? = nil, next: String? = nil, rev: Int, heading: JSONValue = .null,
+        cards: [JSONValue]
     ) -> JSONValue {
         func entry(_ id: String, _ name: String, _ kind: String) -> JSONValue {
             .object([
@@ -929,9 +1082,11 @@ enum HomeWire {
                 "updatedAt": id == device && rev == 0 ? .null : .number(1),
             ])
         }
+        func home(_ id: String?) -> JSONValue {
+            id.map { .object(["projectId": .string("chats"), "chatId": .string($0)]) } ?? .null
+        }
         return .object([
-            "deviceId": .string(device),
-            "chat": chat.map { .object(["projectId": .string("chats"), "chatId": .string($0)]) } ?? .null,
+            "deviceId": .string(device), "chat": home(chat), "next": home(next),
             "document": .object([
                 "rev": .number(Double(rev)), "updatedAt": rev == 0 ? .null : .number(1), "heading": heading,
                 "cards": .array(cards),
@@ -947,7 +1102,7 @@ enum HomeWire {
 /// A machine with a Home, which says what it answers as a connected `MachineClient` does.
 @MainActor private final class HomeMachine: MachineEvents, MachineRequesting, MachineFeatures {
     var state = HomeWire.state(rev: 4, cards: [HomeWire.card("release")])
-    /// The code `home.take` and `home.start` are refused with.
+    /// The code `home.take`, `home.start` and `home.prepare` are refused with.
     var refusal: String?
     /// What `chat.send` fails with, and every read of the page after it.
     var sendFailure: MachineClientError?
@@ -971,7 +1126,7 @@ enum HomeWire {
         meanwhile[type]?()
         if type == .homeWatch, let watchFailure { throw watchFailure }
         if type == .homeChoose, let chooseFailure { throw chooseFailure }
-        if let refusal, type == .homeTake || type == .homeStart {
+        if let refusal, type == .homeTake || type == .homeStart || type == .homePrepare {
             throw MachineClientError.server(code: refusal, message: refusal)
         }
         if let sendFailure, type == .chatSend || type == .homeWatch { throw sendFailure }
@@ -980,6 +1135,7 @@ enum HomeWire {
         case .homeQuery: return reading
         case .homeTake: return HomeWire.state(rev: 6, cards: [HomeWire.card("taken")])
         case .homeStart: return .object(["projectId": .string("chats"), "chatId": .string("home-chat")])
+        case .homePrepare: return .object(["projectId": .string("chats"), "chatId": .string("home-next")])
         default: return .object([:])
         }
     }

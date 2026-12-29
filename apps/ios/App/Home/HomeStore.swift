@@ -36,7 +36,7 @@ final class HomeKept {
     }
 }
 
-/// The Home of this device on one machine: its page, its devices and the way to the one chat behind it.
+/// The Home of this device on one machine: its page, its devices and the way to the chats behind it.
 @MainActor @Observable
 final class HomeStore {
     let client: any MachineRequesting
@@ -51,9 +51,17 @@ final class HomeStore {
     /// The last read of the page failed on a link that is up.
     private(set) var unread = false
     var asking: Bool { kept.asking }
+    /// Why there is no chat for the next question.
+    private(set) var unprepared: String?
+    /// The chat this link was asked for, which is loaded there and takes a message.
+    @ObservationIgnored private var prepared: HomeChat?
+    /// What came with the last changes and is not on screen yet.
+    @ObservationIgnored private var arrivals = HomeArrivals()
     var taking: HomeTake?
     /// Why what a person asked for did not happen. A read of the page leaves it standing.
     var problem: String?
+    /// Whether the composer has nothing to show, so a line in the tab bar stands in for it.
+    var resting = false
     let kept: HomeKept
     var draft: String {
         get { kept.draft }
@@ -79,6 +87,7 @@ final class HomeStore {
         connection: { [weak self] in
             self?.connected = $0
             self?.ready = false
+            self?.prepared = nil
         },
         read: { [weak self] in await self?.load() })
 
@@ -146,6 +155,7 @@ final class HomeStore {
 
     private func apply(_ json: JSONValue) {
         guard let next = HomeState(json), next.deviceID == device.id, next != state else { return }
+        arrivals.take(next.document)
         state = next
         let kept = Set(next.document.cards.map(\.id))
         for (id, block) in blocks where !kept.contains(id) {
@@ -165,6 +175,14 @@ final class HomeStore {
         blocks[card.id] = block
         return block
     }
+
+    func arrives(_ card: HomeCard) -> Bool { arrivals.arrives(card.id) }
+
+    /// How long a card that comes on screen waits for the ones before it; nil for one that was there.
+    func enter(_ card: HomeCard) -> Double? { arrivals.enter(card.id) }
+
+    /// The write that last emptied the card to be written anew, after which it comes in again.
+    func laid(_ card: HomeCard) -> Int { arrivals.laid(card.id) }
 
     /// The choice a person sent from this version of the card, in any window.
     func choice(on card: HomeCard) -> JSONValue? { choices.answer(machineID: machineID, card: card) }
@@ -223,8 +241,36 @@ final class HomeStore {
             ? String(localized: "This machine could not read your Home.") : NewChat.message(for: error)
     }
 
-    /// Has the machine load the chat, which it puts away once it was quiet for a while, and says which chat that is:
-    /// where its view was gone the machine makes another.
+    /// Makes the chat for the next question before there is one, so the prompt box has the model and the rest from the
+    /// start, and has the machine load it on every link. This sends the agent nothing. Where it fails the box still
+    /// takes a question, which tries again.
+    func keepNext() async {
+        guard connected, !tooOld, prepared == nil || prepared != state?.next else { return }
+        do {
+            try await prepare()
+        } catch {
+            guard !Task.isCancelled, connected else { return }
+            unprepared = Self.message(for: error)
+        }
+    }
+
+    /// Has the next question go to another CLI, which takes another chat.
+    func switchNext(to provider: String, model: String) async {
+        do { try await prepare(provider: provider, model: model) } catch { problem = Self.message(for: error) }
+    }
+
+    /// The empty chat for the next question, loaded so it takes a message.
+    @discardableResult private func prepare(provider: String? = nil, model: String? = nil) async throws -> HomeChat {
+        try await meet()
+        let chat = try Self.chat(
+            await client.request(.homePrepare, payload: HomePayload.prepare(provider: provider, model: model)))
+        prepared = chat
+        unprepared = nil
+        return chat
+    }
+
+    /// Has the machine load the chat of the last question, which it puts away once it was quiet for a while, and says
+    /// which chat that is: where its view was gone the machine makes another.
     @discardableResult func wake() async throws -> HomeChat? {
         // A new link knows nothing of a chat until the page came.
         try await meet()
@@ -237,8 +283,23 @@ final class HomeStore {
         return started
     }
 
-    /// Sends what stands in the composer of the chat once the machine loaded it for this device. Throws when another chat
-    /// took its place, whose composer gets the text.
+    /// Asks what stands in the composer of the empty chat. Where another chat took its place, that one is asked.
+    func ask(_ delivery: ChatDelivery?, in model: ChatModel) async throws {
+        var next: HomeChat?
+        let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
+        await model.send(delivery) {
+            do { next = try await self.prepare() } catch { throw DraftFailure(Self.message(for: error)) }
+            if next?.chatID != model.chatID { throw replaced }
+        }
+        guard let next, next.chatID != model.chatID, model.composition.hasContent else { return }
+        // Its files move along with the box (`HomeBoxChats.carry`), and the person sends them there.
+        guard model.attachments.isEmpty else { throw replaced }
+        handOver(model)
+        model.sendProblem = nil
+        await ask()
+    }
+
+    /// Goes on in the chat of the last question. Throws when another chat took its place, whose composer gets the text.
     func send(_ delivery: ChatDelivery?, in model: ChatModel) async throws {
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
@@ -266,14 +327,18 @@ final class HomeStore {
 
     private func startChat() async throws -> HomeChat {
         try await meet()
-        guard let chat = HomeChat(try await client.request(.homeStart, payload: .object([:]))) else {
+        return try Self.chat(await client.request(.homeStart, payload: .object([:])))
+    }
+
+    private static func chat(_ answer: JSONValue) throws -> HomeChat {
+        guard let chat = HomeChat(answer) else {
             throw MachineClientError.invalid(String(localized: "The machine did not say where the chat is."))
         }
         return chat
     }
 
-    /// Sends the draft as the first question, which makes the chat. Later ones go through the composer of that chat.
-    /// Text the machine did not take stands in the draft of that chat, or here while there is none.
+    /// Sends the draft as a question while no composer of a chat stands in the box. Text the machine did not take stands
+    /// in the draft of the chat it went to, or here while there is none.
     func ask() async {
         let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !asking else { return }
@@ -284,7 +349,7 @@ final class HomeStore {
         defer { kept.asking = false }
         let chat: HomeChat
         do {
-            chat = try await startChat()
+            chat = try await prepare()
         } catch {
             problem = Self.message(for: error)
             kept.restore(message)
@@ -302,7 +367,7 @@ final class HomeStore {
             if !kept { self.kept.restore(message) }
             if !kept || !uncertain { problem = error.localizedDescription }
             // A link that went down brings no page that names the chat, and the text stands in its composer.
-            state?.chat = chat
+            state?.next = chat
         }
         await refresh()
     }
@@ -394,6 +459,8 @@ final class HomeModel {
     private(set) var store: HomeStore?
     /// Here and not on the page, which goes when an iPad shows something else.
     var pager = HomePager()
+    /// Whether the person types in the prompt box, which a tap on the field in the tab bar starts.
+    var typing = false
     private(set) var session: SharedMachineSession?
     @ObservationIgnored private var kept: [String: HomeKept] = [:]
     @ObservationIgnored private var active = false

@@ -34,7 +34,9 @@ struct PhoneHome: View {
                                 guard let workspace = workspace(for: target) else { return }
                                 router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                             },
-                            openConversation: { router.show($0) }, addMachine: addMachine))
+                            openConversation: { router.show($0) }, addMachine: addMachine)
+                    )
+                    .environment(\.homeFieldInTabBar, true)
                 }
             } label: {
                 Label(String(localized: "Home"), lucideIcon: "house")
@@ -94,6 +96,7 @@ struct PhoneHome: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory(isEnabled: homeRests) { HomeTabBarField(home: home) }
         .tabViewSearchActivation(.searchTabSelection)
         .sheet(isPresented: $router.needsYou) {
             NeedsYouSheet(now: now, focus: router.needsYouFocus) { open($0, from: router.tab) }
@@ -110,6 +113,12 @@ struct PhoneHome: View {
             })
     }
 
+    /// Whether Home shows with its composer at rest, so its line stands in the tab bar.
+    private var homeRests: Bool {
+        router.tab == .home && router.path(of: .home).isEmpty && home.session != nil && home.store?.tooOld == false
+            && home.store?.resting == true
+    }
+
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.
     private func stack(_ tab: PhoneTab, @ViewBuilder page: () -> some View) -> some View {
         // Read here as well, so the body observes the path and a push from the router shows. The getter stays live: a
@@ -122,8 +131,7 @@ struct PhoneHome: View {
         ) {
             page()
                 .navigationTitle(tab.title)
-                // Home names itself on the row of its bars, and has no list whose scroll would fold a large title.
-                .navigationBarTitleDisplayMode(tab == .home ? .inline : .large)
+                .navigationBarTitleDisplayMode(.large)
                 .toolbar { tabToolbar(tab) }
                 .navigationDestination(for: PhoneRoute.self) { route in
                     // A project keeps the tab bar under its list of views; `TabBarPushes` slides it out with the push.
@@ -154,10 +162,6 @@ struct PhoneHome: View {
     }
 
     @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
-        if tab == .home {
-            HomeToolbar(
-                home: home, waiting: now.waiting(with: scheduled), large: true, bars: !runtime.machines.isEmpty)
-        }
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
                 Button {

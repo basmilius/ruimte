@@ -302,6 +302,7 @@ struct UiNodeView: View {
     let node: UiNode
     let parent: String
     let context: UiRenderContext
+    @Environment(\.uiOnHome) private var onHome
 
     var body: some View {
         if let problem = UiFallbackProblem.of(node, catalogVersion: context.catalogVersion) {
@@ -333,7 +334,12 @@ struct UiNodeView: View {
         case "Parts": UiPartsView(node: node, context: context)
         case "EntityList": UiEntityListView(node: node, context: context)
         case "Entry": UiEntryView(node: node, context: context)
-        case "Table": UiTableView(node: node, context: context)
+        case "Table":
+            if onHome {
+                HomeTableView(node: node, context: context)
+            } else {
+                UiTableView(node: node, context: context)
+            }
         case "Chart": UiChartView(node: node, context: context)
         case "Shifts": UiShiftsView(node: node, context: context)
         case "Shift": UiShiftView(node: node, context: context)

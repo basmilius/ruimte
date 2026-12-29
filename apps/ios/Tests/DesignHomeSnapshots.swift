@@ -121,7 +121,7 @@ import UIKit
                 switch request {
                 case .homeWatch: DesignHomeSample.named(state)
                 case .homeUnwatch: .object([:])
-                case .homeStart: DesignHomeSample.chat
+                case .homeStart, .homePrepare: DesignHomeSample.chat
                 case .chatAttach where payload.text("chatId") == "home-chat": DesignHomeSample.thread
                 default: nil
                 }

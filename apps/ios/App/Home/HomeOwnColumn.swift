@@ -26,29 +26,35 @@ struct HomeOwnColumn: View {
     let openFolder: () -> Void
     @State private var followUp = LaunchFollowUp()
     @State private var stack = HomeStack()
+    @State private var allProjects = false
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let projectLimit = 6
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let board = now.home(with: scheduled.board(now: timeline.date))
-            ScrollView {
+            let lines = lines(of: board)
+            HomeColumnScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     if !now.loaded && board.isEmpty {
                         HomeMachines(runtime: runtime, now: now)
                     } else {
                         needsYou(board.needsYou)
-                        ForEach(HomeSection.allCases, id: \.self) { section in
-                            rows(section, board.entries(in: section), date: timeline.date)
-                        }
+                        ForEach(lines) { line($0, date: timeline.date) }
                         missingMachines
                     }
-                    recentProjects(date: timeline.date)
+                    openProjects(date: timeline.date)
                     ways
                 }
+                .animation(
+                    // The first answers fill the page, which is no change to follow.
+                    reduceMotion || !now.loaded ? nil : .smooth(duration: 0.35),
+                    value: board.needsYou.map(\.id) + lines.map(\.id)
+                        + projects.lastUsed.map { "\($0.id)/\($0.recent)" }
+                )
             }
-            .scrollIndicators(.hidden)
         }
         .modifier(NowWatch(now: now, followUp: followUp))
     }
@@ -64,10 +70,7 @@ struct HomeOwnColumn: View {
 
     @ViewBuilder private func cards(_ waiting: [HomeWait], ids: [String]) -> some View {
         let index = stack.index(in: ids)
-        if waiting.isEmpty {
-            // A machine that said nothing may have something waiting.
-            if now.complete { HomeNothingWaits() }
-        } else {
+        if !waiting.isEmpty {
             HStack(spacing: 0) {
                 Label(NowGroup.needsYou.title, lucideIcon: "hand", iconSize: 15)
                     .font(.subheadline.weight(.medium))
@@ -82,7 +85,7 @@ struct HomeOwnColumn: View {
                 }
             }
             .frame(minHeight: 44)
-            .padding(.leading, MobileSpacing.large).padding(.trailing, MobileSpacing.xSmall)
+            .padding(.leading, HomeRowMetrics.margin).padding(.trailing, MobileSpacing.xSmall)
             let wait = waiting[index]
             let entry = wait.entry
             NowCard(
@@ -92,7 +95,7 @@ struct HomeOwnColumn: View {
             .contextMenu { menu(entry) }
             .id(entry.id)
             .background { HomeStackEdges(behind: waiting.count - 1) }
-            .padding(.horizontal, MobileSpacing.large - MobileSpacing.cardPadding)
+            .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.cardPadding)
             .padding(.bottom, HomeStackEdges.height(behind: waiting.count - 1) + MobileSpacing.small)
             .accessibilityIdentifier("now.\(entry.target.itemID)")
         }
@@ -116,25 +119,34 @@ struct HomeOwnColumn: View {
 
     // MARK: Agents
 
-    @ViewBuilder private func rows(_ section: HomeSection, _ entries: [ProjectViewEntry], date: Date) -> some View {
-        if !entries.isEmpty {
-            HomeFold(
-                title: section.title, count: entries.count, folded: folds.holds(section.rawValue),
-                toggle: { folds.toggle(section.rawValue) }
-            ) {
-                ForEach(entries) { entry in
-                    Button {
-                        open(entry)
-                    } label: {
-                        HomeEntryRow(
-                            entry: entry, project: HomeEntryProject(entry.target, now: now),
-                            task: now.task(for: entry.target), date: date)
-                    }
-                    .buttonStyle(.plain)
-                    .contextMenu { menu(entry) }
-                    .accessibilityIdentifier("now.\(entry.target.itemID)")
-                }
+    /// The titles and rows of every group as one list, so an agent that finishes slides to its new group.
+    private func lines(of board: HomeBoard) -> [HomeLine] {
+        HomeSection.allCases.flatMap { section -> [HomeLine] in
+            let entries = board.entries(in: section)
+            if entries.isEmpty { return [] }
+            let title = HomeLine.title(section, count: entries.count)
+            return folds.holds(section.rawValue) ? [title] : [title] + entries.map(HomeLine.agent)
+        }
+    }
+
+    @ViewBuilder private func line(_ line: HomeLine, date: Date) -> some View {
+        switch line {
+        case .title(let section, let count):
+            HomeFoldTitle(title: section.title, count: count, folded: folds.holds(section.rawValue)) {
+                folds.toggle(section.rawValue)
             }
+            .padding(.top, MobileSpacing.small)
+        case .agent(let entry):
+            Button {
+                open(entry)
+            } label: {
+                HomeEntryRow(
+                    entry: entry, project: HomeEntryProject(entry.target, now: now),
+                    task: now.task(for: entry.target), date: date)
+            }
+            .buttonStyle(.plain)
+            .contextMenu { menu(entry) }
+            .accessibilityIdentifier("now.\(entry.target.itemID)")
         }
     }
 
@@ -186,7 +198,7 @@ struct HomeOwnColumn: View {
                     ) { Task { await now.reconnect(machine.id) } }
                 }
             }
-            .padding(.horizontal, MobileSpacing.large)
+            .padding(.horizontal, HomeRowMetrics.margin)
         }
     }
 
@@ -194,25 +206,34 @@ struct HomeOwnColumn: View {
         runtime.session(for: row.machine).endpoint.label ?? row.machine.name
     }
 
-    @ViewBuilder private func recentProjects(date: Date) -> some View {
-        let recent = Array(projects.lastUsed.prefix(Self.projectLimit))
-        let several = Set(recent.map(\.id.machineID)).count > 1
-        if !recent.isEmpty {
+    /// The open projects, the last used first. The closed ones come after them once a person asks for all.
+    @ViewBuilder private func openProjects(date: Date) -> some View {
+        let open = projects.lastUsed.filter { !$0.recent }
+        let closed = projects.lastUsed.filter(\.recent)
+        let some = Array(open.prefix(Self.projectLimit))
+        let shown = allProjects ? open + closed : some
+        let several = Set(shown.map(\.id.machineID)).count > 1
+        if !open.isEmpty || !closed.isEmpty {
             HomeFold(
-                title: String(localized: "Recent projects"), folded: folds.holds(HomeFolds.recentProjects),
+                title: String(localized: "Projects"), folded: folds.holds(HomeFolds.recentProjects),
                 toggle: { folds.toggle(HomeFolds.recentProjects) }
             ) {
-                ForEach(recent) { row in
+                ForEach(shown) { row in
                     Button {
                         openWorkspace(row.workspace(runtime))
                     } label: {
                         HomeRow(
                             title: row.summary.name, detail: several ? machineName(row) : nil,
-                            spoken: several ? "\(row.summary.name), \(machineName(row))" : nil
+                            spoken: [
+                                row.summary.name, several ? machineName(row) : nil,
+                                row.recent ? String(localized: "Closed", comment: "A project that is not open") : nil,
+                            ].compactMap(\.self).joined(separator: ", ")
                         ) {
                             ProjectBadge(
                                 summary: row.summary, session: runtime.session(for: row.machine),
-                                size: HomeRowMetrics.icon, tile: false)
+                                size: HomeRowMetrics.icon, tile: false
+                            )
+                            .grayscale(row.recent ? 1 : 0).opacity(row.recent ? 0.5 : 1)
                         } trailing: {
                             Text(
                                 verbatim: MobileTime.since(
@@ -220,6 +241,15 @@ struct HomeOwnColumn: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+                if some.count < open.count + closed.count {
+                    way(
+                        allProjects
+                            ? String(localized: "Show fewer projects") : String(localized: "Show all projects"),
+                        icon: allProjects ? "chevron-up" : "ellipsis", id: "home.allProjects"
+                    ) {
+                        withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { allProjects.toggle() }
+                    }
                 }
             }
         }
@@ -268,52 +298,69 @@ private struct HomeStackEdges: View {
     }
 }
 
-/// The row in place of the cards while nothing waits.
-private struct HomeNothingWaits: View {
-    var body: some View {
-        HomeRow(title: String(localized: "Nothing needs you")) {
-            LucideIcon(name: "circle-check", size: HomeRowMetrics.icon).foregroundStyle(MobileStyle.statusIdle)
-        } trailing: {
-            EmptyView()
-        }
-    }
-}
-
 enum HomeRowMetrics {
     static let icon: CGFloat = 18
     static let height: CGFloat = 44
+    /// Where the system starts the letters of a large title and the glass of the tab bar.
+    static let margin: CGFloat = 21
+}
+
+/// The title of a group, or an agent in it.
+private enum HomeLine: Identifiable {
+    case title(HomeSection, count: Int)
+    case agent(ProjectViewEntry)
+
+    var id: String {
+        switch self {
+        case .title(let section, _): "title/\(section.rawValue)"
+        case .agent(let entry): "agent/\(entry.id)"
+        }
+    }
 }
 
 /// A group that folds under its own title.
 struct HomeFold<Content: View>: View {
     let title: String
-    var count: Int?
     let folded: Bool
     let toggle: () -> Void
     @ViewBuilder let content: Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { toggle() }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(verbatim: title).font(.subheadline.weight(.medium))
-                    if let count { Text(count, format: .number).font(.subheadline).monospacedDigit() }
-                    Spacer(minLength: MobileSpacing.small)
-                    HomeFoldMark(folded: folded)
-                }
-                .foregroundStyle(MobileStyle.muted)
-                .frame(minHeight: 44)
-                .padding(.horizontal, MobileSpacing.large)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .modifier(HomeFoldAccessibility(folded: folded))
+            HomeFoldTitle(title: title, folded: folded, toggle: toggle)
             if !folded { content }
         }
         .padding(.top, MobileSpacing.small)
+    }
+}
+
+private struct HomeFoldTitle: View {
+    let title: String
+    var count: Int?
+    let folded: Bool
+    let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: title).font(.subheadline.weight(.medium))
+                if let count {
+                    Text(count, format: .number).font(.subheadline).monospacedDigit()
+                        .contentTransition(.numericText(value: Double(count)))
+                }
+                Spacer(minLength: MobileSpacing.small)
+                HomeFoldMark(folded: folded)
+            }
+            .foregroundStyle(MobileStyle.muted)
+            .frame(minHeight: 44)
+            .padding(.horizontal, HomeRowMetrics.margin)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(HomeFoldAccessibility(folded: folded))
     }
 }
 
@@ -365,7 +412,9 @@ struct HomeRow<Leading: View, Trailing: View>: View {
             trailing.font(.footnote).monospacedDigit().foregroundStyle(MobileStyle.muted).lineLimit(1)
         }
         .frame(minHeight: HomeRowMetrics.height)
-        .padding(.horizontal, MobileSpacing.large)
+        .padding(.horizontal, HomeRowMetrics.margin)
+        // Moves as one, or the glyph and the title each find their own way to a new place.
+        .geometryGroup()
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

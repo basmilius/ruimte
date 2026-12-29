@@ -20,6 +20,8 @@ struct ChatComposerPills: View {
     @Bindable var model: ChatModel
     let sheets: ChatComposerSheets
     @Binding var focused: Bool
+    /// Moves the conversation to a model of another agent. Nil where the chat keeps its own.
+    var switchAgent: ((ProviderInfo, ProviderModel) -> Void)?
 
     private var effort: ProviderSelectOption? { model.selectedModel?.selectOption("effort") }
 
@@ -109,6 +111,17 @@ struct ChatComposerPills: View {
                     }
                 }
             }
+            if let switchAgent, !others.isEmpty {
+                Section("Other agents") {
+                    ForEach(others, id: \.kind) { agent in
+                        Menu(agent.name) {
+                            ForEach(agent.models.filter { !$0.legacy }, id: \.slug) { option in
+                                Button(option.name) { switchAgent(agent, option) }
+                            }
+                        }
+                    }
+                }
+            }
             Section {
                 Button(String(localized: "Run settings"), lucideIcon: "settings") {
                     open { sheets.settings = true }
@@ -133,6 +146,12 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Model, \(name)")
         .accessibilityValue(model.accountChoice?.name(provider: usageProviderName(model.provider)) ?? "")
         .accessibilityAction(named: "Run settings") { open { sheets.settings = true } }
+    }
+
+    private var others: [ProviderInfo] {
+        AgentCatalog.installedChats(model.providers).filter {
+            $0.kind != model.provider && ChatTagSuggestions.signedIn(model.accounts, kind: $0.kind)
+        }
     }
 
     private func modelRows(_ models: [ProviderModel]) -> some View {

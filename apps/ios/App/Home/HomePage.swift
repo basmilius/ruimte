@@ -16,11 +16,21 @@ struct HomePage: View {
     @State private var openingFolder = false
     @State private var bounds = CGRect.zero
     @State private var boxTop: CGFloat?
+    /// The bars show when the app starts and while a person turns a page.
+    @State private var showsBars = true
+    @State private var turning = false
+    @State private var scroll = ScrollPosition()
+    /// How tall the page is between the bars.
+    @State private var visible: CGFloat = 0
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     private var folds: HomeFolds { .shared }
+    private var typing: Bool { home.typing }
 
-    /// What the columns keep free of the box, and of what stands under it.
+    /// How much of the columns the box covers, with what stands under it.
     private var covered: CGFloat { max(0, bounds.maxY - (boxTop ?? bounds.maxY)) }
 
     var body: some View {
@@ -34,10 +44,7 @@ struct HomePage: View {
         }
         .modifier(MobilePageSurface())
         .navigationTitle(String(localized: "Home"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(removing: .title)
-        // Nothing scrolls under the bar, so it needs no ground of its own.
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
         .onAppear { AppUsage.screen(.screenNow) }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
             if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
@@ -50,10 +57,45 @@ struct HomePage: View {
         .modifier(HomeTakeDialog(store: home.store))
     }
 
-    private var pages: some View {
-        HomePagerView(pager: $home.pager) { slot in
-            // With all columns in view the box stands beside the first one.
-            column(slot).modifier(HomeColumnEdges(covered: home.pager.showsAll && slot == .own ? 0 : covered))
+    @ViewBuilder private var pages: some View {
+        if home.pager.inView > 1 { wide } else { narrow }
+    }
+
+    /// One column in view. The whole page scrolls as one, so the bars and the title do what they do on every page.
+    private var narrow: some View {
+        ScrollView {
+            HomePagerView(pager: $home.pager, turning: $turning, minHeight: visible) { column($0) }
+                .environment(\.homeColumnScrolls, false)
+        }
+        .scrollPosition($scroll)
+        .refreshable { await home.store?.refresh() }
+        .onScrollGeometryChange(for: CGFloat.self) {
+            max(0, $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
+        } action: { _, height in
+            visible = height
+        }
+        .onChange(of: home.pager.leftmost) { _, _ in
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { scroll.scrollTo(edge: .top) }
+        }
+        .overlay { if typing { typingShield } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { box }
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: {
+            bounds = $0
+        }
+    }
+
+    /// Columns beside each other, each with a scroll of its own under the bar.
+    private var wide: some View {
+        HomePagerView(pager: $home.pager, turning: $turning) { slot in
+            // The rows run on under the box, and the last one still scrolls clear of it. With all columns in view the
+            // box stands beside the first one.
+            column(slot)
+                .contentMargins(
+                    .bottom, (home.pager.showsAll && slot == .own ? 0 : covered) + MobileSpacing.xLarge
+                )
+                .clipped()
         }
         .onGeometryChange(for: CGRect.self) {
             $0.frame(in: .global)
@@ -61,7 +103,18 @@ struct HomePage: View {
             bounds = $0
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        .overlay { if typing { typingShield } }
         .overlay(alignment: .bottom) { box }
+    }
+
+    /// While a person types, a tap or drag on the columns only puts the keyboard away.
+    private var typingShield: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture { home.typing = false }
+            .gesture(DragGesture(minimumDistance: 10).onChanged { _ in home.typing = false })
+            .accessibilityLabel("Close the keyboard")
+            .accessibilityAddTraits(.isButton)
     }
 
     @ViewBuilder private func column(_ slot: HomePager.Slot) -> some View {
@@ -90,7 +143,7 @@ struct HomePage: View {
 
     private var box: some View {
         HomePromptBox(
-            runtime: runtime, now: now, home: home, availableHeight: bounds.height,
+            runtime: runtime, now: now, home: home, focused: $home.typing, availableHeight: bounds.height,
             openConversation: doors.openConversation
         )
         .onGeometryChange(for: CGFloat.self) {
@@ -100,51 +153,73 @@ struct HomePage: View {
         }
         // With all columns in view it stands under the ones it changes.
         .frame(maxWidth: home.pager.showsAll ? .infinity : MobileMetrics.chatColumn)
-        .padding(.horizontal, 14).padding(.top, MobileSpacing.medium).padding(.bottom, MobileSpacing.small)
+        .padding(.horizontal, HomeRowMetrics.margin).padding(.top, MobileSpacing.medium).padding(
+            .bottom, MobileSpacing.small
+        )
         .padding(.leading, home.pager.showsAll ? home.pager.ownWidth : 0)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) { bars.alignmentGuide(.top) { $0[.bottom] } }
+        .task(id: turning) {
+            if turning {
+                showsBars = true
+            } else {
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { showsBars = false }
+            }
+        }
+    }
+
+    /// Over the page, so nothing under them moves when they come and go. VoiceOver goes by them, so there they stay.
+    private var bars: some View {
+        ZStack {
+            // With every column in view there is none to go to, and with the keyboard up the box needs the room.
+            if !home.pager.showsAll && !typing && (showsBars || voiceOver) {
+                HomeBars(home: home, waiting: now.waiting(with: scheduled)).transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsBars && !typing)
     }
 }
 
-/// Keeps what a column scrolls clear of the bar over it and the box under it. The rows go out there instead of showing
-/// through the glass.
-private struct HomeColumnEdges: ViewModifier {
-    /// The height the box and what is under it take from the bottom.
-    let covered: CGFloat
-    private static let top: CGFloat = 8
-    private static let bottom: CGFloat = 28
+extension EnvironmentValues {
+    /// Whether a column of Home scrolls by itself. With one in view the page scrolls instead.
+    @Entry var homeColumnScrolls = true
+}
 
-    func body(content: Content) -> some View {
-        content
-            .contentMargins(.bottom, covered + MobileSpacing.xLarge, for: .scrollContent)
-            .scrollEdgeEffectHidden(true, for: .vertical)
-            .mask {
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                        .frame(height: Self.top)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: covered > 0 ? Self.bottom : 0)
-                    Color.clear.frame(height: covered)
-                }
-            }
+struct HomeColumnScroll<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.homeColumnScrolls) private var scrolls
+
+    var body: some View {
+        if scrolls { ScrollView { content } } else { content }
     }
 }
 
 /// The columns as one row that scrolls sideways, a column at a time, whatever number of them is in view.
 struct HomePagerView<Column: View>: View {
     @Binding var pager: HomePager
+    /// Whether the row moves, by a finger or by itself.
+    @Binding var turning: Bool
+    /// Set where the page around the row scrolls: the row is then as tall as the column in view, and at least this.
+    var minHeight: CGFloat?
     @ViewBuilder let column: (HomePager.Slot) -> Column
     @State private var position = ScrollPosition(idType: HomePager.Slot.self)
     @State private var paging = false
+    @State private var heights: [HomePager.Slot: CGFloat] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
                 ForEach(pager.slots, id: \.self) { slot in
                     column(slot)
                         .frame(width: pager.width(of: slot))
+                        .fixedSize(horizontal: false, vertical: minHeight != nil)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            heights[slot] = $0
+                        }
                         .background(ground(slot))
                         .overlay(alignment: .leading) {
                             if pager.inView > 1 && slot != .own {
@@ -154,13 +229,18 @@ struct HomePagerView<Column: View>: View {
                 }
             }
             .scrollTargetLayout()
+            .frame(height: height, alignment: .top)
         }
+        .frame(height: height)
+        // A column next to a shorter one shows whole while it comes in.
+        .scrollClipDisabled(minHeight != nil)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollPosition($position, anchor: .leading)
         .scrollIndicators(.hidden)
-        .scrollEdgeEffectHidden(true, for: .all)
+        .scrollEdgeEffectHidden(true, for: .horizontal)
         .scrollDisabled(pager.showsAll)
         .onScrollPhaseChange { _, phase, context in
+            turning = phase != .idle
             // A tapped bar scrolls by itself past columns nobody asked for.
             paging = phase == .interacting || phase == .decelerating
             // VoiceOver turns a page without a finger, so where the row came to rest decides.
@@ -185,6 +265,8 @@ struct HomePagerView<Column: View>: View {
         .sensoryFeedback(.selection, trigger: pager.leftmost)
     }
 
+    private var height: CGFloat? { minHeight.map { max($0, heights[pager.slots[pager.first]] ?? 0) } }
+
     private func column(at geometry: ScrollGeometry) -> Int {
         Int(((geometry.contentOffset.x + geometry.contentInsets.leading) / max(1, pager.columnWidth)).rounded())
     }
@@ -200,7 +282,7 @@ struct HomePagerView<Column: View>: View {
     }
 }
 
-/// The columns as bars beside the title: which are in view, what waits in the first, and a tap to go to one.
+/// The columns as bars over the prompt box: which are in view, what waits in the first, and a tap to go to one.
 struct HomeBars: View {
     @Bindable var home: HomeModel
     let waiting: Int
@@ -213,8 +295,10 @@ struct HomeBars: View {
                     home.pager.ask(for: column)
                 } label: {
                     bar(column, lit: home.pager.lit.contains(column))
-                        .frame(minWidth: 32, minHeight: 44)
-                        .contentShape(Rectangle())
+                        .padding(.horizontal, 5)
+                        .frame(minHeight: 28)
+                        // A finger gets the room around the glass as well.
+                        .contentShape(Rectangle().inset(by: -8))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(label(column))
@@ -222,6 +306,8 @@ struct HomeBars: View {
                 .accessibilityIdentifier("home.bar.\(column)")
             }
         }
+        .padding(.horizontal, 7)
+        .glassEffect(.regular, in: .capsule)
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: home.pager.lit)
     }
 
@@ -235,9 +321,9 @@ struct HomeBars: View {
             .padding(.horizontal, MobileSpacing.small)
             .frame(minHeight: 22)
             .background(MobileStyle.statusNeedsYou.opacity(lit ? 1 : 0.16), in: .capsule)
-            .padding(.trailing, MobileSpacing.xSmall)
         } else {
-            Capsule().fill(lit ? MobileStyle.text : MobileStyle.faint.opacity(0.5)).frame(width: 20, height: 5)
+            Capsule().fill(lit ? MobileStyle.text : MobileStyle.faint.opacity(0.5))
+                .frame(width: lit ? 16 : 6, height: 6)
         }
     }
 
@@ -247,39 +333,6 @@ struct HomeBars: View {
         case 1: Text("First column")
         default: Text("Second column")
         }
-    }
-}
-
-/// The title and the bars of Home on one row.
-struct HomeToolbar: ToolbarContent {
-    let home: HomeModel
-    let waiting: Int
-    /// The size the other tabs of the iPhone have for their titles.
-    let large: Bool
-    /// Without a machine there are no columns to go to.
-    var bars = true
-
-    var body: some ToolbarContent {
-        ToolbarItem(id: "home.title", placement: .topBarLeading) { HomeTitle(large: large) }
-            .sharedBackgroundVisibility(.hidden)
-        // With every column in view there is none to go to.
-        if bars && !home.pager.showsAll {
-            ToolbarItem(id: "home.bars", placement: .topBarTrailing) { HomeBars(home: home, waiting: waiting) }
-                .sharedBackgroundVisibility(.hidden)
-        }
-    }
-}
-
-private struct HomeTitle: View {
-    let large: Bool
-
-    var body: some View {
-        Text("Home")
-            .font(large ? .largeTitle.weight(.bold) : .headline)
-            .foregroundStyle(MobileStyle.text)
-            .fixedSize()
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 

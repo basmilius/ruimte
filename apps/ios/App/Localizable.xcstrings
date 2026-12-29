@@ -19996,16 +19996,6 @@
         }
       }
     },
-    "Nothing needs you" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niets wacht op jou"
-          }
-        }
-      }
-    },
     "Nothing saved yet" : {
       "localizations" : {
         "nl" : {
@@ -30829,6 +30819,66 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Home van %@ gebruiken"
+          }
+        }
+      }
+    },
+    "Show all projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle projecten tonen"
+          }
+        }
+      }
+    },
+    "Show fewer projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minder projecten tonen"
+          }
+        }
+      }
+    },
+    "Closed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesloten"
+          }
+        }
+      }
+    },
+    "Nothing here right now" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier staat nu niets"
+          }
+        }
+      }
+    },
+    "Other agents" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere agents"
+          }
+        }
+      }
+    },
+    "Close the keyboard" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbord sluiten"
           }
         }
       }

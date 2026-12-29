@@ -40,6 +40,7 @@ private struct HomeMachineRow: View {
                     .padding(.trailing, PageMetrics.margin)
             }
         }
+        .padding(.horizontal, HomeRowMetrics.margin - PageMetrics.margin)
         .accessibilityIdentifier("home.machine.\(session.machine.id)")
     }
 

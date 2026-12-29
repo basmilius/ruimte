@@ -1,0 +1,99 @@
+import Observation
+import RuimtePulsar
+import SwiftUI
+
+/// The chat of the last question, with what it and the chats it opened ask the person.
+@MainActor final class HomeLastChat {
+    let model: ChatModel
+    let prompts: ChatPromptState
+    let feed: ChatPromptFeed
+
+    init(model: ChatModel, session: SharedMachineSession) {
+        self.model = model
+        prompts = ChatPromptState(machineID: model.machineID, chatID: model.chatID, drafts: .shared)
+        feed = ChatPromptFeed(session: session)
+    }
+}
+
+/// The two chats at the prompt box: the one of the last question, whose answer stands over the box, and the empty one
+/// for the next, whose composer the box shows. A question takes the empty one, so another follows at once.
+@MainActor @Observable
+final class HomeBoxChats {
+    private(set) var last: HomeLastChat?
+    /// The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its
+    /// controls between two questions.
+    private(set) var boxed: ChatModel?
+    /// The chat the box goes to.
+    private var coming: ChatModel?
+    @ObservationIgnored private let session: SharedMachineSession
+    @ObservationIgnored private var held: [String: ChatModel] = [:]
+
+    init(session: SharedMachineSession) { self.session = session }
+
+    /// Whether the box may go to the chat that comes. What is on its way out still belongs to the one it has.
+    var turns: Bool {
+        guard let coming, coming !== boxed else { return false }
+        return boxed == nil || (coming.info != nil && boxed?.sending == false)
+    }
+
+    func follow(chat: HomeChat?, next: HomeChat?) {
+        if last?.model.chatID != chat?.chatID {
+            last?.feed.stop()
+            last = chat.map { HomeLastChat(model: hold($0.chatID), session: session) }
+        }
+        coming = (next ?? chat).map { hold($0.chatID) }
+        turn()
+    }
+
+    func turn() {
+        if turns, let coming {
+            if let boxed { Self.carry(from: boxed, to: coming) }
+            boxed = coming
+        }
+        let standing = [last?.model, coming, boxed].compactMap(\.self)
+        for (id, model) in held where !standing.contains(where: { $0 === model }) {
+            held.removeValue(forKey: id)
+            session.releaseChat(model)
+        }
+    }
+
+    /// Reads what the machine refused to say before it had the chat loaded.
+    func attach() {
+        for model in held.values where !model.isAttached { model.attach() }
+    }
+
+    func letGo() {
+        last?.feed.stop()
+        held.values.forEach(session.releaseChat)
+        held = [:]
+        last = nil
+        boxed = nil
+        coming = nil
+    }
+
+    /// Takes the chat the session holds, so the draft here is the one every other screen of it has.
+    private func hold(_ id: String) -> ChatModel {
+        if let model = held[id] { return model }
+        let model = session.retainChat(ChatModel(client: session.rpc, chatID: id, machineID: session.machine.id))
+        model.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
+        model.ruimteSkills = { [weak session] in session?.skills.skills ?? [] }
+        held[id] = model
+        return model
+    }
+
+    /// What a person typed while the box went on to another chat is meant for their next question. A message that may
+    /// have arrived stays with the chat it went to.
+    static func carry(from: ChatModel, to: ChatModel) {
+        guard from.composition.hasContent, !from.sendUncertain, !to.composition.hasContent else { return }
+        to.draft = from.draft
+        from.draft = ""
+        let uploads = from.attachments
+        Task {
+            for upload in uploads {
+                guard let data = try? Data(contentsOf: upload.url) else { continue }
+                await to.addAttachment(data: data, name: upload.name, mime: upload.mime)
+                from.composition.remove(upload)
+            }
+        }
+    }
+}

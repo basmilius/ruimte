@@ -15,6 +15,8 @@ struct HomeCard: Identifiable, Equatable {
     let icon: String?
     let tone: UiTone
     let projectID: String?
+    /// The agent gave it a place and still writes what it says, so its block is empty.
+    let pending: Bool
     let block: JSONValue
     let revision: String
 
@@ -34,6 +36,7 @@ struct HomeCard: Identifiable, Equatable {
         icon = json["icon"]?.words
         tone = json["tone"]?.stringValue.flatMap(UiTone.init(rawValue:)) ?? .neutral
         projectID = json["projectId"]?.stringValue
+        pending = json["pending"]?.boolValue == true
     }
 }
 
@@ -80,7 +83,7 @@ struct HomeDocument: Equatable {
     var isEmpty: Bool { heading == nil && cards.isEmpty }
 }
 
-/// The one chat of every Home on a machine.
+/// A chat of Home, which holds one question of a device.
 struct HomeChat: Hashable {
     let projectID: String
     let chatID: String
@@ -148,7 +151,10 @@ struct HomeDeviceEntry: Identifiable, Hashable {
 
 struct HomeState: Equatable {
     let deviceID: String
+    /// The chat this device last asked something in.
     var chat: HomeChat?
+    /// The empty chat that waits for the next question, which makes it `chat`.
+    var next: HomeChat?
     let document: HomeDocument
     let devices: [HomeDeviceEntry]
 
@@ -156,6 +162,7 @@ struct HomeState: Equatable {
         guard let deviceID = json["deviceId"]?.stringValue else { return nil }
         self.deviceID = deviceID
         chat = HomeChat(json["chat"])
+        next = HomeChat(json["next"])
         document = HomeDocument(json["document"])
         devices = HomeDeviceEntry.distinct((json["devices"]?.arrayValue ?? []).compactMap(HomeDeviceEntry.init))
     }
@@ -200,6 +207,15 @@ enum HomePayload {
     static func take(from: String, to deviceID: String, baseRev: Int) -> JSONValue {
         .object([
             "deviceId": .string(deviceID), "from": .string(from), "baseRev": .number(Double(baseRev)),
+        ])
+    }
+
+    /// Without a CLI the chat starts as the last one of this device did.
+    static func prepare(provider: String?, model: String?) -> JSONValue {
+        guard let provider, let model else { return .object([:]) }
+        return .object([
+            "provider": .string(provider),
+            "selection": .object(["model": .string(model), "options": .object([:])]),
         ])
     }
 

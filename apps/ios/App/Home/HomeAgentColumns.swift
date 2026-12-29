@@ -21,15 +21,15 @@ struct HomeAgentColumns: View {
     let openLink: (HomeLink) -> Void
     let newChat: () -> Void
     let openFolder: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ScrollView {
+        HomeColumnScroll {
             content
-                .padding(.horizontal, MobileSpacing.large)
+                .padding(.horizontal, HomeRowMetrics.margin)
                 .padding(.top, MobileSpacing.xSmall)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .scrollIndicators(.hidden)
         .refreshable { await home.store?.refresh() }
     }
 
@@ -126,10 +126,14 @@ struct HomeAgentColumns: View {
                 HomeCardView(
                     card: card, store: store, folds: folds, project: project(of: card),
                     session: home.session, projectID: card.projectID ?? store.state?.chat?.projectID,
-                    open: doors.open, openLink: openLink)
+                    open: doors.open, openLink: openLink
+                )
+                .id("\(card.id)/\(store.laid(card))")
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: cards.map(\.id))
     }
 
     private func project(of card: HomeCard) -> ProjectSummary? {
@@ -207,6 +211,24 @@ struct HomeCardView: View {
     let openLink: (HomeLink) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var entered: Bool
+    /// The card says something else than it did.
+    @State private var rewritten = false
+
+    init(
+        card: HomeCard, store: HomeStore, folds: HomeFolds, project: ProjectSummary?, session: SharedMachineSession?,
+        projectID: String?, open: @escaping (ProjectViewTarget) -> Void, openLink: @escaping (HomeLink) -> Void
+    ) {
+        self.card = card
+        self.store = store
+        self.folds = folds
+        self.project = project
+        self.session = session
+        self.projectID = projectID
+        self.open = open
+        self.openLink = openLink
+        _entered = State(initialValue: !store.arrives(card))
+    }
 
     private var foldKey: String { HomeFolds.card(card.id, on: store.machineID) }
     private var folded: Bool { folds.holds(foldKey) }
@@ -222,15 +244,49 @@ struct HomeCardView: View {
             .modifier(HomeFoldAccessibility(folded: folded))
             if !folded {
                 Rectangle().fill(MobileStyle.separator).frame(height: 1)
-                block
+                if card.pending {
+                    UiSkeleton().uiPartPadding().accessibilityHidden(true)
+                } else {
+                    block
+                }
             }
         }
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: card.pending)
         .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
         .overlay {
             RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline, lineWidth: 1)
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
+                .strokeBorder(MobileStyle.accent, lineWidth: 1.5)
+                .opacity(rewritten ? 0.8 : 0)
+                .allowsHitTesting(false)
+        }
         .clipShape(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
+        .opacity(entered ? 1 : 0)
+        .offset(y: entered || reduceMotion ? 0 : 14)
+        .onAppear(perform: enter)
+        .onChange(of: card) { old, new in
+            if old.revision != new.revision && !old.pending && !new.pending { light() }
+        }
         .accessibilityIdentifier("home.card.\(card.id)")
+    }
+
+    private func enter() {
+        let delay = store.enter(card)
+        guard !entered else { return }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.45).delay(delay ?? 0)) {
+            entered = true
+        }
+    }
+
+    private func light() {
+        guard !reduceMotion else { return }
+        rewritten = true
+        Task { @MainActor in
+            await Task.yield()
+            withAnimation(.easeOut(duration: 1.4)) { rewritten = false }
+        }
     }
 
     private var head: some View {
@@ -287,6 +343,7 @@ struct HomeCardView: View {
         let block = store.block(for: card)
         let shown = Shown(card: card, choice: store.choice(on: card))
         return UiBlockView(model: block.model, localKey: "home/\(store.machineID)/\(card.id)", framed: false)
+            .environment(\.uiOnHome, true)
             .environment(
                 \.uiHost,
                 UiHost(projectID: projectID, nodesAnywhere: true, connected: store.ready) { destination in

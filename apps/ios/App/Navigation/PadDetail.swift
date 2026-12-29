@@ -40,9 +40,6 @@ struct PadDetailColumn: View {
                 )
                 .toolbar {
                     sidebarToggle
-                    HomeToolbar(
-                        home: home, waiting: now.waiting(with: scheduled), large: false,
-                        bars: !runtime.machines.isEmpty)
                 }
                 .navigationDestination(for: HomeConversation.self) { conversation in
                     HomeConversationPage(runtime: runtime, home: home, conversation: conversation, open: open)
