@@ -123,7 +123,7 @@ struct HomeAgentColumns: View {
         VStack(alignment: .leading, spacing: MobileSpacing.medium) {
             ForEach(cards) { card in
                 HomeCardView(
-                    card: card, store: store, folds: folds, project: project(of: card),
+                    card: card, store: store, folds: folds, now: now,
                     session: home.session, projectID: card.projectID ?? store.state?.chat?.projectID,
                     open: doors.open, openLink: openLink
                 )
@@ -133,11 +133,6 @@ struct HomeAgentColumns: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: cards.map(\.id))
-    }
-
-    private func project(of card: HomeCard) -> ProjectSummary? {
-        guard let machineID = home.machineID, let id = card.projectID else { return nil }
-        return now.feeds[machineID]?.projects.first { $0.summary.projectId == id }?.summary
     }
 }
 
@@ -203,7 +198,7 @@ struct HomeCardView: View {
     let card: HomeCard
     let store: HomeStore
     let folds: HomeFolds
-    let project: ProjectSummary?
+    let now: NowModel
     let session: SharedMachineSession?
     let projectID: String?
     let open: (ProjectViewTarget) -> Void
@@ -215,13 +210,13 @@ struct HomeCardView: View {
     @State private var rewrites = 0
 
     init(
-        card: HomeCard, store: HomeStore, folds: HomeFolds, project: ProjectSummary?, session: SharedMachineSession?,
+        card: HomeCard, store: HomeStore, folds: HomeFolds, now: NowModel, session: SharedMachineSession?,
         projectID: String?, open: @escaping (ProjectViewTarget) -> Void, openLink: @escaping (HomeLink) -> Void
     ) {
         self.card = card
         self.store = store
         self.folds = folds
-        self.project = project
+        self.now = now
         self.session = session
         self.projectID = projectID
         self.open = open
@@ -293,7 +288,7 @@ struct HomeCardView: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             // Large text needs the whole width for the title.
-            if !typeSize.isAccessibilitySize && (project != nil || card.note != nil) {
+            if !typeSize.isAccessibilitySize && (card.projectID != nil || card.note != nil) {
                 aside(alignment: .trailing)
                     .frame(maxWidth: 130, alignment: .trailing)
                     .fixedSize(horizontal: true, vertical: false)
@@ -307,11 +302,8 @@ struct HomeCardView: View {
 
     private func aside(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            if let project, let session {
-                HStack(spacing: 5) {
-                    ProjectBadge(summary: project, session: session, size: 14, tile: false)
-                    Text(verbatim: project.name)
-                }
+            if let id = card.projectID, let session {
+                HomeCardProject(now: now, session: session, projectID: id)
             }
             if let note = card.note {
                 // The one thing that says how fresh a card is, so it fades with the link to its machine.
@@ -503,6 +495,23 @@ private struct HomeExamples: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// The project a card is about. It looks that up itself, so a change on the machine draws this line and not the cards.
+private struct HomeCardProject: View {
+    let now: NowModel
+    let session: SharedMachineSession
+    let projectID: String
+
+    var body: some View {
+        let feed = now.feeds[session.machine.id]
+        if let project = feed?.projects.first(where: { $0.summary.projectId == projectID })?.summary {
+            HStack(spacing: 5) {
+                ProjectBadge(summary: project, session: session, size: 14, tile: false)
+                Text(verbatim: project.name)
+            }
+        }
     }
 }
 
