@@ -58,6 +58,10 @@ const PERSON_CHAT_ACTIONS: ChatActions = {
         await perform('chat.unqueue', { chatId, messageId });
     },
     editQueued: async (chatId, messageId, edit) => (await perform('chat.editQueued', { chatId, messageId, ...edit })).message,
+    moveQueued: async (chatId, messageId, after) => (await perform('chat.moveQueued', { chatId, messageId, after })).moved,
+    stopQueue: async (chatId, stops) => {
+        await perform('chat.stopQueue', { chatId, stops });
+    },
     send: async (chatId, text) => {
         await perform('chat.send', { chatId, prompt: text });
     },
@@ -301,6 +305,11 @@ export const CHAT_HOST: ChatHostLayer = {
     useCanReorderAccounts: (endpointId) => useMachineAnswers(endpointId, 'accounts.reorder'),
     useCanShareAccountConfig: (endpointId) => useMachineAnswers(endpointId, 'accounts.shareConfig'),
     useCanEditQueued: (endpointId) => useMachineAnswers(endpointId, 'chat.editQueued'),
+    useCanOrderQueue: (endpointId) => {
+        const moves = useMachineAnswers(endpointId, 'chat.moveQueued');
+        const stops = useMachineAnswers(endpointId, 'chat.stopQueue');
+        return moves && stops;
+    },
     // A chat on screen belongs to the project the window shows; an account id only means something on that project's machine.
     useAccountRule: (endpointId) => {
         const accounts = useDocument((s) => s.accounts);

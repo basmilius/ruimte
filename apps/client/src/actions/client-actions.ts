@@ -144,7 +144,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             clearTerminal(terminalId);
             return { output: { terminalId, terminal } };
         },
-        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quoteSource, attachments, references }, call) => {
+        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quotes, listed, attachments, references }, call) => {
             const chat = chatTitled(chatId);
             const text = call.actor.kind === 'person' ? prompt : prompt.trim();
             if (text.trim() === '' && (attachments ?? []).length === 0) {
@@ -156,7 +156,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
                     ...(mentions == null ? {} : { mentions }),
                     ...(skills == null ? {} : { skills }),
                     ...(chats == null ? {} : { chats }),
-                    ...(quoteSource == null ? {} : { quoteSource }),
+                    ...(quotes == null ? {} : { quotes }),
+                    ...(listed == null ? {} : { listed }),
                     ...(attachments == null ? {} : { attachments }),
                     ...(references == null ? {} : { references })
                 })

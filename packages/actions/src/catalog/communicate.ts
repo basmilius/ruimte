@@ -6,7 +6,7 @@ import {
     ContextSourceSchema,
     ChatAttachmentUploadsSchema,
     ChatDeliverySchema,
-    ChatQuoteSourceSchema,
+    ChatQuoteSchema,
     ChatSendResultSchema,
     ChatUiChoicePayloadSchema
 } from '@ruimte/contracts';
@@ -52,7 +52,8 @@ export const COMMUNICATE_ACTIONS = {
             mentions: forActors(PERSON, z.array(z.string().min(1)).max(64)).describe('Paths picked with @'),
             skills: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Skills picked with $'),
             chats: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Chats of this project picked with #'),
-            quoteSource: forActors(PERSON, ChatQuoteSourceSchema).describe('The reply a quote at the head of the prompt was taken from'),
+            quotes: forActors(PERSON, z.array(ChatQuoteSchema)).describe('Where the prompt quotes a reply, and which part of it answers that'),
+            listed: forActors(PERSON, z.boolean()).describe('Put the prompt on the list of tasks, also while that waits for the person'),
             attachments: forActors(PERSON, ChatAttachmentUploadsSchema).describe('Files dropped or pasted into the composer'),
             references: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Views and nodes of this project picked with #')
         }),
