@@ -20,6 +20,8 @@ export interface HomeRow {
     asks: string | null;
     /* When its last turn ended, for an agent that finished; null while its machine did not say. */
     finishedAt: number | null;
+    /* A chat of Home, which no project shows and nothing opens. */
+    ofHome?: true;
 }
 
 /* Read ones make room for later ones; an unread one always stands there. */

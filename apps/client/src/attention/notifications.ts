@@ -3,12 +3,14 @@ import i18next from 'i18next';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
 import { watchSidebarMachine } from '@/project/sidebar-projects';
 import { revealNode } from '@/project/views';
+import { goHome } from '@/project/windows';
 import { subscribeChatStatuses } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument, viewOfNode } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
+import { isHomeChat, useHome } from '@/state/home';
 import { seenNodeIds } from '@/state/in-sight';
-import { endpointKey } from '@/state/keys';
+import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
 import { useSessions } from '@/state/sessions';
@@ -24,7 +26,7 @@ import { watchEveryMachine } from '@/workspace/connections';
 import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
-import { holdWindowProjects, isLeftToAnotherWindow } from './window-projects';
+import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow } from './window-projects';
 
 /*
  * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
@@ -34,8 +36,24 @@ function notify(title: string, body: string, reveal: () => void): Notification {
     return raiseNotification(title, { body, silent: true }, reveal);
 }
 
+/* Home as the chat stands on it. Only a person who kept Home on several machines may have another one there now. */
+function openHomeOf(endpointId: string): void {
+    const { chats, pickMachine } = useHome.getState();
+
+    if (Object.keys(chats).some((other) => other !== endpointId)) {
+        pickMachine(endpointId);
+    }
+
+    void goHome();
+}
+
 function notifyOfNode(node: AnnouncedNode, body: string): Notification {
     const { id, project } = node;
+
+    if (node.ofHome) {
+        return notify(node.title, body, () => openHomeOf(splitKey(node.key).endpointId));
+    }
+
     const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
 
     return notify(node.title, body, () => {
@@ -70,6 +88,12 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
             }
 
             notify(alert.title, alert.body, () => {
+                if (isHomeChat(endpointId, alert.nodeId)) {
+                    openHomeOf(endpointId);
+
+                    return;
+                }
+
                 void openSidebarTarget({ endpointId, projectId: alert.projectId, viewId: alert.viewId, nodeId: alert.nodeId });
             });
             playEventSound('alert', { endpointId, projectId: alert.projectId });
@@ -172,8 +196,11 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     };
 
     const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
-        // Only a window that shows the project knows whether a person is looking at the node.
-        if (!node.here && node.project !== null && (await isLeftToAnotherWindow(node.project))) {
+        // Only a window that shows the project, or Home, knows whether a person is looking at the node.
+        const isLeft = (): Promise<boolean> | boolean =>
+            node.ofHome ? isHomeLeftToAnotherWindow() : node.project !== null && isLeftToAnotherWindow(node.project);
+
+        if (!node.here && (await isLeft())) {
             return;
         }
 
@@ -321,6 +348,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const offChats = subscribeChatStatuses(check);
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
+    const offHome = useHome.subscribe(check);
     const offProjects = holdWindowProjects();
     const offMachines = watchPool((_link, endpointId) => {
         const endpoint = auxWindowId() === null ? endpointById(endpointId) : null;
@@ -331,6 +359,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     return () => {
         ended = true;
         window.removeEventListener('pointerdown', askOnce);
+        offHome();
         offProjects();
         offMachines();
         offPush();

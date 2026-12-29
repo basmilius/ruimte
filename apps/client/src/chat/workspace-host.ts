@@ -1,7 +1,8 @@
 import type { ChatHostLayer } from '@adecore/agents-react';
+import type { HostPrompt } from '@adecore/agents-react/prompts';
 import { isApplePlatform } from '@adecore/ui';
 import i18next from 'i18next';
-import { createElement, useMemo } from 'react';
+import { createElement } from 'react';
 import { answerComputerAsPerson } from '@/action-port/person-actions';
 import { AgentTreePill } from '@/chat/agents/AgentTreePill';
 import { BackgroundCanvasToggle } from '@/chat/background/BackgroundCanvasToggle';
@@ -49,6 +50,25 @@ import { useNodeTunnelProposals } from '@/state/tunnel-proposals';
 import { openFileLink, parseChatFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
 import { isComposerShortcut } from '@/surface/terminal-keymap';
 
+/* The cards the machine raises beside a chat's own prompts. */
+export function useRuimtePrompts(endpointId: string, chatId: string): readonly HostPrompt[] {
+    const requests = useNodeComputerApprovals(endpointId, chatId);
+    const secrets = useNodeSecretRequests(endpointId, chatId);
+    const proposals = useNodeProposals(endpointId, chatId);
+    const tunnels = useNodeTunnelProposals(endpointId, chatId);
+    const merges = useNodeMergeProposals(endpointId, chatId);
+    const launches = useNodeLaunchApprovals(endpointId, chatId);
+
+    return [
+        ...requests.map((request) => computerPrompt(chatId, request)),
+        ...secrets.map((request) => secretPrompt(endpointId, chatId, request)),
+        ...proposals.map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
+        ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),
+        ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal)),
+        ...launches.map((approval) => launchApprovalPrompt(endpointId, approval))
+    ];
+}
+
 /*
  * What the chat takes from Ruimte that only a workspace draws: the find over a thread, dictation, the
  * cards the machine raises beside a chat's own prompts (a launch's approval among them), a card in the thread for what it saved to
@@ -84,26 +104,7 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
     useTimelineFind,
     dictation: { Textarea: DictationTextarea, composer: { extensions: [dictationRange, dictationPreview], Control: ComposerDictation } },
     prompts: {
-        useExtra: (endpointId, chatId) => {
-            const requests = useNodeComputerApprovals(endpointId, chatId);
-            const secrets = useNodeSecretRequests(endpointId, chatId);
-            const proposals = useNodeProposals(endpointId, chatId);
-            const tunnels = useNodeTunnelProposals(endpointId, chatId);
-            const merges = useNodeMergeProposals(endpointId, chatId);
-            const launches = useNodeLaunchApprovals(endpointId, chatId);
-            // Kept by hand: the React Compiler leaves a hook in an object literal as written.
-            return useMemo(
-                () => [
-                    ...requests.map((request) => computerPrompt(chatId, request)),
-                    ...secrets.map((request) => secretPrompt(endpointId, chatId, request)),
-                    ...proposals.map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
-                    ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),
-                    ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal)),
-                    ...launches.map((approval) => launchApprovalPrompt(endpointId, approval))
-                ],
-                [requests, secrets, proposals, tunnels, merges, launches, endpointId, chatId]
-            );
-        },
+        useExtra: useRuimtePrompts,
         render: (prompt, props) => (isRuimtePrompt(prompt) ? createElement(RuimtePromptView, { prompt, props }) : null),
         answer: (prompt, action) =>
             answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)

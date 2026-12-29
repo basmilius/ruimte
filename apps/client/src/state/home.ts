@@ -5,10 +5,12 @@ import { storedIdLists, storedJson } from '@/state/stored-json';
 export const HOME_DEVICE_STORAGE_KEY = 'ruimte.home.device';
 export const HOME_MACHINE_STORAGE_KEY = 'ruimte.home.machine';
 export const HOME_FOLDS_STORAGE_KEY = 'ruimte.home.folded';
+export const HOME_CHATS_STORAGE_KEY = 'ruimte.home.chats';
 
 const storedDevice = storedJson<string>(HOME_DEVICE_STORAGE_KEY, z.string().min(1).max(64));
 const storedMachine = storedJson<string>(HOME_MACHINE_STORAGE_KEY, z.string().min(1));
 const storedFolds = storedIdLists(HOME_FOLDS_STORAGE_KEY);
+const storedChats = storedIdLists(HOME_CHATS_STORAGE_KEY);
 
 /* The id for a page whose storage keeps nothing, which is then a device of its own for as long as it lasts. */
 let unkept: string | null = null;
@@ -35,6 +37,13 @@ interface HomeStore {
     machine: string | null;
     /* What is folded, by place: the lists of the first column under `own`, the cards under their machine. */
     folded: Record<string, string[]>;
+    /*
+     * The chats of this device's Home by machine, as last heard while Home was on screen. Kept past that and over a
+     * restart, so a window that shows a project still knows whose question it announces.
+     */
+    chats: Record<string, string[]>;
+    /* The machine whose Home this window shows, or null while it shows a project. */
+    shown: string | null;
     pickMachine(endpointId: string): void;
     setFolded(place: string, id: string, folded: boolean): void;
 }
@@ -42,6 +51,8 @@ interface HomeStore {
 export const useHome = create<HomeStore>((set, get) => ({
     machine: storedMachine.read(),
     folded: storedFolds.read() ?? {},
+    chats: storedChats.read() ?? {},
+    shown: null,
     pickMachine(endpointId) {
         storedMachine.write(endpointId);
         set({ machine: endpointId });
@@ -56,7 +67,17 @@ export const useHome = create<HomeStore>((set, get) => ({
 
 /* Every window shares these keys, so one that kept its first reading would write over what another folded. */
 export function reloadHome(): void {
-    useHome.setState({ machine: storedMachine.read(), folded: storedFolds.read() ?? {} });
+    useHome.setState({ machine: storedMachine.read(), folded: storedFolds.read() ?? {}, chats: storedChats.read() ?? {} });
+}
+
+export function keepHomeChats(endpointId: string, chatIds: string[]): void {
+    const chats = { ...useHome.getState().chats, [endpointId]: chatIds };
+    storedChats.write(chats);
+    useHome.setState({ chats });
+}
+
+export function isHomeChat(endpointId: string, chatId: string): boolean {
+    return useHome.getState().chats[endpointId]?.includes(chatId) ?? false;
 }
 
 export function useFolded(place: string, id: string): boolean {

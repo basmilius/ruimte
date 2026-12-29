@@ -4,7 +4,11 @@ import type { SidebarTarget } from '@/surface/sidebar-target';
 import type { HomeRow } from './own-rows';
 
 /* Where a row opens: at what waits or works, or at the agent it stands under for a sub-agent no view shows. */
-export function targetOf({ entry, agent, project }: HomeRow): SidebarTarget | null {
+export function targetOf({ entry, agent, project, ofHome }: HomeRow): SidebarTarget | null {
+    if (ofHome === true) {
+        return null;
+    }
+
     if (entry.target !== null || agent.view === null) {
         return entry.target;
     }

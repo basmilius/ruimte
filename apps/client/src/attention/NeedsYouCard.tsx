@@ -136,11 +136,13 @@ function QueueExcerpt({ text }: { text: string }) {
  * from the store; any other is read from its machine, again whenever that machine says it changed.
  * A terminal's hooks carry the request to read here; its TUI still takes the answer.
  */
-function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompts {
+function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean): WaitingPrompts {
     const key = endpointKey(endpointId, node.id);
     const session = useSessions((state) => (node.kind === 'terminal' ? state.byKey[key] : undefined));
     const since = useWaitingSince((state) => state.byKey.get(key));
-    const local = useWorkspaceEndpointId() === endpointId;
+    const workspace = useWorkspaceEndpointId();
+    // Review opens a dialog of the workspace, so only the machine it works on is reviewed here. Outside a workspace one that opens nowhere can still be declined.
+    const reviews = workspace === endpointId || (workspace === null && !opens);
     // A design's row stands for its own chat, under the node's id.
     const isChat = node.kind === 'chat' || node.kind === 'design';
     const [held] = useState(() => isChat && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
@@ -148,8 +150,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompt
     const heldChat = useHeldChat(held ? key : null);
     const computer = useComputer((state) => state.approvals[endpointId] ?? NO_APPROVALS);
     const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
-    // Review opens a dialog of the workspace, so only the machine it works on is reviewed here.
-    const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
+    const proposals = useProposals((state) => (reviews ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
     const launchApprovals = useLaunchApprovals((state) => state.proposals[endpointId] ?? NO_LAUNCH_APPROVALS);
@@ -259,7 +260,7 @@ export function WaitingPrompt({
 }) {
     const { t } = useTranslation(['shell', 'canvas']);
     const local = useWorkspaceEndpointId() === endpointId;
-    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node);
+    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node, onOpen !== undefined);
     const disabled = useEndpointConnection(endpointId).status !== 'open';
     const chatHost = useChatHost();
     const providers = useProviders((row) => row.providers);

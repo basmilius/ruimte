@@ -8,7 +8,8 @@
         "second": "Tweede kolom van je pagina"
     },
     "needsYou": {
-        "subagent": "Gevraagd door zijn sub-agent {{title}}"
+        "subagent": "Gevraagd door zijn sub-agent {{title}}",
+        "replaced": "Eerdere vraag"
     },
     "own": {
         "working": "Aan het werk",
