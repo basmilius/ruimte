@@ -19,27 +19,52 @@ import UIKit
     }
 }
 
+/// The blocks a text that is still written starts with. A jump to the end builds its row anew, which would stand empty
+/// until the parse beside it is done.
+@MainActor private final class MarkdownFirstBlocks {
+    private var last: (text: String, blocks: [MarkdownBlock])?
+
+    func blocks(for text: String) -> [MarkdownBlock] {
+        if let last, last.text == text { return last.blocks }
+        let blocks = MarkdownBlock.parse(text)
+        last = (text, blocks)
+        return blocks
+    }
+}
+
 struct MarkdownMessage: View {
     let text: String
     var streaming = false
+    /// Whether the last words of `text` are being written, and not put there whole.
+    var arriving: Bool
     @State private var blocks: [MarkdownBlock]
+    /// Whether the blocks that were there from the start are drawn, after which a new one is written.
+    @State private var hasStarted: Bool
     @State private var parser = MarkdownBlockCache()
+    @State private var first = MarkdownFirstBlocks()
     @Environment(\.markdownReferences) private var inheritedReferences
+    @Environment(\.accessibilityReduceMotion) private var still
 
-    init(text: String, streaming: Bool = false) {
+    /// `isFresh` for a text that begins on screen, whose first words arrive too.
+    init(text: String, streaming: Bool = false, arriving: Bool? = nil, isFresh: Bool = false) {
         self.text = text
         self.streaming = streaming
+        self.arriving = arriving ?? streaming
+        _hasStarted = State(initialValue: isFresh)
         _blocks = State(initialValue: MarkdownParsedMessages.blocks(for: text) ?? [])
     }
 
     var body: some View {
         let references = MarkdownInline.references(text)
         VStack(alignment: .leading, spacing: 14) {
-            if blocks.isEmpty && !text.isEmpty { Text(text).hidden().accessibilityHidden(true) }
-            MarkdownBlocksView(blocks: blocks, streaming: streaming)
+            let drawn = blocks.isEmpty && streaming ? first.blocks(for: text) : blocks
+            if drawn.isEmpty && !text.isEmpty { Text(text).hidden().accessibilityHidden(true) }
+            MarkdownBlocksView(blocks: drawn)
         }
         .lineSpacing(4).textSelection(.enabled)
         .environment(\.markdownReferences, references.isEmpty ? inheritedReferences : references)
+        .environment(\.chatArriving, arriving && hasStarted && !still)
+        .onChange(of: blocks.isEmpty, initial: true) { _, empty in if !empty { hasStarted = true } }
         .task(id: text) {
             if let known = MarkdownParsedMessages.blocks(for: text) {
                 if blocks != known { blocks = known }
@@ -55,15 +80,15 @@ struct MarkdownMessage: View {
 
 private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
-    let streaming: Bool
     var body: some View {
         ForEach(Array(MarkdownBlock.grouped(blocks).enumerated()), id: \.offset) { _, group in
-            if group.count == 1, let block = group.first {
-                MarkdownBlockView(block: block, streaming: streaming)
+            // By kind and not by count, or the second item of a list has the first one built and faded in again.
+            if let block = group.first, block.kind != .list {
+                MarkdownBlockView(block: block)
             } else {
                 VStack(alignment: .leading, spacing: MarkdownBlock.itemSpacing) {
                     ForEach(Array(group.enumerated()), id: \.offset) { _, block in
-                        MarkdownBlockView(block: block, streaming: streaming)
+                        MarkdownBlockView(block: block)
                     }
                 }
             }
@@ -81,25 +106,28 @@ enum MarkdownHeading {
 
 private struct MarkdownBlockView: View {
     let block: MarkdownBlock
-    let streaming: Bool
     @Environment(\.chatContent) private var context
     @Environment(\.openURL) private var openURL
     @Environment(\.markdownTableBleed) private var tableBleed
+    @Environment(\.chatArriving) private var arriving
 
     @ViewBuilder var body: some View {
         switch block.kind {
         case .code(let language):
-            if language.lowercased() == "mermaid" {
-                MermaidMessage(text: block.text, closed: block.closed)
-            } else {
-                CodeMessage(text: block.text, language: language, closed: block.closed)
+            Group {
+                if language.lowercased() == "mermaid" {
+                    MermaidMessage(text: block.text, closed: block.closed)
+                } else {
+                    CodeMessage(text: block.text, language: language, closed: block.closed)
+                }
             }
+            .modifier(ChatBlockArrival(enabled: arriving))
         case .heading(let level):
-            ChatInlineText(text: block.text, streaming: streaming)
+            ChatInlineText(text: block.text)
                 .font(MarkdownHeading.font(level)).lineSpacing(2)
                 .accessibilityAddTraits(.isHeader)
         case .quote:
-            VStack(alignment: .leading, spacing: 8) { MarkdownBlocksView(blocks: block.children, streaming: streaming) }
+            VStack(alignment: .leading, spacing: 8) { MarkdownBlocksView(blocks: block.children) }
                 .environment(\.markdownTableBleed, 0)
                 .environment(\.chatReplySource, nil)
                 .environment(\.chatAttachmentLabels, nil)
@@ -115,25 +143,25 @@ private struct MarkdownBlockView: View {
                         Text(["-", "*", "+"].contains(block.marker) ? "•" : block.marker).monospacedDigit()
                             .foregroundStyle(MobileStyle.faint)
                     }
-                }.frame(minWidth: 20, alignment: .trailing)
+                }.frame(minWidth: 20, alignment: .trailing).modifier(ChatBlockArrival(enabled: arriving))
                 VStack(alignment: .leading, spacing: MarkdownBlock.itemSpacing) {
-                    MarkdownBlocksView(blocks: block.children, streaming: streaming)
+                    MarkdownBlocksView(blocks: block.children)
                 }
                 .environment(\.markdownTableBleed, 0)
                 .environment(\.chatReplySource, nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .table:
-            ScrollView(.horizontal) { MarkdownTable(rows: block.rows, streaming: streaming) }
+            ScrollView(.horizontal) { MarkdownTable(rows: block.rows).modifier(ChatBlockArrival(enabled: arriving)) }
                 .contentMargins(.horizontal, tableBleed, for: .scrollContent)
                 .fixedSize(horizontal: false, vertical: true).scrollIndicators(.hidden)
                 .padding(.horizontal, -tableBleed)
-        case .rule: Divider()
+        case .rule: Divider().modifier(ChatBlockArrival(enabled: arriving))
         case .paragraph:
             ForEach(Array(MarkdownPiece.split(block.text, cwd: context?.cwd).enumerated()), id: \.offset) { _, piece in
                 switch piece {
                 case .text(let text):
-                    ChatInlineText(text: text, streaming: streaming)
+                    ChatInlineText(text: text)
                 case .file(let path, let name):
                     ChatInlineImage(resource: .object(["kind": .string("file"), "path": .string(path)]), name: name)
                     Button(name.isEmpty ? String(localized: "Open image") : name) {
@@ -158,7 +186,6 @@ private struct MarkdownBlockView: View {
 
 struct MarkdownTable: View {
     let rows: [[String]]
-    var streaming = false
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
@@ -166,7 +193,7 @@ struct MarkdownTable: View {
                 GridRow {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                         MarkdownTableCell {
-                            ChatInlineText(text: cell, streaming: streaming).font(.footnote)
+                            ChatInlineText(text: cell).font(.footnote)
                                 .fontWeight(rowIndex == 0 ? .semibold : .regular)
                         }
                         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -175,6 +202,7 @@ struct MarkdownTable: View {
                 if rowIndex < rows.count - 1 { Divider().opacity(0.45).gridCellUnsizedAxes(.horizontal) }
             }
         }.fixedSize(horizontal: false, vertical: true)
+            .environment(\.chatGround, MobileStyle.panel)
             .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
             .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
     }

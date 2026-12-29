@@ -143,7 +143,7 @@ struct ChatScreen: View {
         .toolbar {
             ToolbarItem(id: "chat.actions", placement: .topBarTrailing) {
                 Menu {
-                    chatMenu
+                    ChatMenuContent { chatMenu }
                 } label: {
                     Image(lucide: "ellipsis")
                 }
@@ -440,7 +440,7 @@ struct ChatScreen: View {
         return messageMarks.last?.id
     }
 
-    private var messageMarks: [ChatMessageMark] { ChatForking.marks(entries: model.presentation.entries) }
+    private var messageMarks: [ChatMessageMark] { model.presentation.marks }
 
     private var forkOf: String? { model.info?.forkOf?.chatId }
     private var originalTitle: String? { forkOf.flatMap { model.presentation.places?.title($0) } }
@@ -893,6 +893,13 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { stopShown = next }
         }
     }
+}
+
+/// Reads what the menu shows in a body of its own, so a change of it does not build the whole screen again.
+private struct ChatMenuContent<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View { items() }
 }
 
 /// Puts the mark in the bar, before the chat's menu.

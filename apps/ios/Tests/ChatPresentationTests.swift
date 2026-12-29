@@ -352,15 +352,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertFalse(files[0].diff.contains("@@"))
     }
 
-    func testRevealPaceDoesNotDependOnRefreshRate() {
-        var slow = 0.0
-        var fast = 0.0
-        for _ in 0..<30 { slow = ChatReveal.advance(slow, target: 1000, elapsed: 1.0 / 30, finished: false) }
-        for _ in 0..<120 { fast = ChatReveal.advance(fast, target: 1000, elapsed: 1.0 / 120, finished: false) }
-        XCTAssertEqual(slow, fast, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(ChatReveal.advance(9, target: 10, elapsed: 3, finished: true), 10)
-    }
-
     private func item(_ id: String, _ kind: String) -> JSONValue {
         ChatWire.item(["id": .string(id), "kind": .string(kind)])
     }
