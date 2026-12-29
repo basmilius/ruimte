@@ -1,6 +1,6 @@
 import Foundation
 
-/// What a thought shows on its one line, as the desktop's `thoughtPreview` and `thoughtLine` read it.
+/// What a thought shows on its one line, as `splitThought` and `thoughtLine` of `@adecore/agents-react` read it.
 enum ChatThought {
     // A line that is nothing but bold, the way a model titles a stretch of its reasoning.
     private static var headingLine: Regex<(Substring, Substring)> { #/^[ \t]*\*\*([^*\n]+?)\*\*[ \t]*$/# }
@@ -15,11 +15,30 @@ enum ChatThought {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    /// What a folded thought shows: the heading it opens with, or the whole thought flattened for the row to cut off.
-    static func preview(_ text: String) -> String {
-        let trimmed = text.drop { $0.isWhitespace }
-        let first = trimmed.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
-        return flatten(heading(first).map(String.init) ?? text)
+    /// A finished thought as the line it folds to and what opening that line adds: the heading it opens with or its
+    /// first sentence, and the rest as Markdown. A thought of one sentence has nothing more to open.
+    static func split(_ text: String) -> (title: String, body: String) {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = words.prefix { $0 != "\n" }
+        if let heading = heading(first) {
+            return (flatten(String(heading)), rest(of: words, after: first.endIndex))
+        }
+        let sentence = words.firstMatch(of: sentenceEnd)?.range.upperBound ?? words.endIndex
+        let paragraph = words.firstMatch(of: #/\n[ \t]*\n/#)?.range.lowerBound ?? words.endIndex
+        let end = min(sentence, paragraph)
+        let lead = String(words[..<end])
+        return (
+            flatten(lead).replacing("**", with: ""), cutsMark(lead) ? words : rest(of: words, after: end)
+        )
+    }
+
+    private static func rest(of words: String, after end: String.Index) -> String {
+        String(words[end...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Whether a cut leaves a mark open, which would show in the title and break the rest.
+    private static func cutsMark(_ text: String) -> Bool {
+        ["**", "`"].contains { text.components(separatedBy: $0).count % 2 == 0 }
     }
 
     /// What the model is thinking about now: the heading of the last stretch it titled, or the first sentence of a

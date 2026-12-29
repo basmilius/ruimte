@@ -70,24 +70,24 @@ import XCTest
         presentation.setVisuals([visual("v2", at: 3200)])
         XCTAssertEqual(
             presentation.entries.map(\.id),
-            ["u1", "fold-t1", "a1", "u2", "tools-x2", "a2", "visual-v2", "tools-x3", "working-t2"])
+            ["u1", "fold-t1", "a1", "u2", "working-t2", "x2", "a2", "visual-v2", "x3"])
     }
 
-    func testAVisualAlwaysStandsAboveTheWorkingRow() {
+    func testAVisualFromAfterEveryCallStandsLastInARunningTurn() {
         let presentation = ChatPresentation()
         presentation.replace(
             (settledTurn + runningTurn).map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("t2")]).chatInfo)
         presentation.setVisuals([visual("late", at: 9000), visual("between", at: 2000)])
         XCTAssertEqual(
             presentation.entries.map(\.id),
-            ["u1", "fold-t1", "a1", "visual-between", "u2", "tools-x2", "a2", "tools-x3", "visual-late", "working-t2"])
+            ["u1", "fold-t1", "a1", "visual-between", "u2", "working-t2", "x2", "a2", "x3", "visual-late"])
     }
 
     func testVisualsOfTheSameMomentKeepTheirOrder() {
         let rows = [ChatTimelineEntry(id: "working-t1", kind: .activity)]
         let placed = ChatVisuals.placed(
             rows, visuals: [visual("b", at: 5), visual("a", at: 5), visual("first", at: 1)], heldFrom: nil)
-        XCTAssertEqual(placed.map(\.id), ["visual-first", "visual-b", "visual-a", "working-t1"])
+        XCTAssertEqual(placed.map(\.id), ["working-t1", "visual-first", "visual-b", "visual-a"])
     }
 
     func testAVisualFromBeforeTheFirstPageWaitsForThatPage() {

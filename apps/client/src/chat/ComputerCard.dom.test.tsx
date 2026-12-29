@@ -2,13 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatItem, ComputerFrame, ComputerUseStatus, ProjectCanvasView, RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { useComputer } from '@/computer/computer';
+import { computerPictureDialog } from '@/computer/picture-dialog';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { enterWorkspace } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { openChatPage } from '../../testing/chat-page';
 import { clickOn, layOutChat, until, type Mounted } from '../../testing/dom';
 import { buttonNamed, buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { claudeProvider } from '../../testing/fake-provider';
+import { FAKE_PROJECT } from '../../testing/fake-workspace';
 import { machineBridge } from '../../testing/machine-bridge';
 import { chatView } from '../../testing/project-fixtures';
 
@@ -203,6 +206,41 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(document.querySelector('[role="dialog"]')).toBeNull();
     });
 
+    test('closes the large picture when the window goes on to another project', async () => {
+        await openChat([LOOK()]);
+        await atWork();
+        await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
+        await clickOn(page.host.querySelector('button[aria-label="Show larger"]'));
+        expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+        const summary = { ...FAKE_PROJECT, projectId: 'project-other', name: 'Other' };
+        const project = { version: 3 as const, rev: 1, name: summary.name, color: summary.color, views: [], shared: [] };
+        machine.answer('project.open', () => ({ summary, document: project, local: { activeViewId: null, views: {} } }));
+        await act(async () => {
+            await enterWorkspace(currentEndpointId(), { projectId: summary.projectId });
+        });
+        await until(() => document.querySelector('[role="dialog"]') === null);
+
+        // One asked for in the project before, whose dialog was still loading.
+        await act(async () => computerPictureDialog.set({ run: 'before', project: 'elsewhere', picture: { frame: null, video: null } }));
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        await act(async () => computerPictureDialog.set(null));
+    });
+
+    test('keeps the large picture open once the agent is done and its card is gone', async () => {
+        await openChat([LOOK()]);
+        await atWork();
+        await until(() => page.host.querySelector('button[aria-label="Show larger"]:not(:disabled)') !== null);
+        await clickOn(page.host.querySelector('button[aria-label="Show larger"]'));
+        await until(() => document.querySelector('[role="dialog"] [role="img"][aria-label="Inbox"]') !== null);
+
+        await atWork({ sessions: [] });
+        await act(async () => machine.emit('chat.event', { chatId, seq: 2, event: { type: 'reset', info: chatInfoOf(chatId), items: [] } }));
+        expect(page.host.querySelector('button[aria-label="Show larger"]')).toBeNull();
+        expect(document.querySelector('[role="dialog"] [role="img"][aria-label="Inbox"]')).not.toBeNull();
+        await act(async () => computerPictureDialog.set(null));
+    });
+
     test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
         expect(text()).toContain("Couldn't click New Message. The app did not take it");
@@ -279,6 +317,27 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(card.textContent).toContain('Needs your permission');
         expect(card.querySelector('[role="img"]')).toBeNull();
         expect(card.textContent).not.toContain('Read the window');
+    });
+
+    test('keeps its list open during a wait where a person had it open, with the call that waits in it', async () => {
+        await openChat([LOOK(), CLICK(), CLICK(), CLICK(), call('computer_act', { action: 'type', app: 'Mail', text: 'Hello' }, null, 'running')]);
+        await atWork();
+        const lines = () => page.host.querySelectorAll('li [data-find-field="summary"], li[data-find-field="summary"]').length;
+        expect(lines()).toBe(3);
+        await clickOn(page.host.querySelector('[role="group"][aria-label="Computer Use"] button[aria-expanded="false"]'));
+        expect(lines()).toBe(4);
+
+        await atWork({ waitingFor: [{ nodeId: chatId, bundleId: MAIL.bundleId, holder: null }] });
+        expect(lines()).toBe(5);
+        await clickOn(page.host.querySelector('[role="group"][aria-label="Computer Use"] button[aria-expanded="true"]'));
+        expect(lines()).toBe(0);
+    });
+
+    test('keeps the call it was paused at in its list', async () => {
+        await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, null, 'running')]);
+        await atWork({}, 'paused');
+        expect(text()).toContain('Paused');
+        expect(page.host.querySelectorAll('li [data-find-field="summary"], li[data-find-field="summary"]')).toHaveLength(2);
     });
 
     test('names the chat that has the app it waits for', async () => {

@@ -29,6 +29,14 @@ enum UiOpenDiff: Equatable {
         return Array(ids.prefix(limit))
     }
 
+    /// The lines a read change adds and removes, or nil when it was not read whole.
+    static func counts(_ reading: JSONValue?) -> (added: Int, removed: Int)? {
+        guard reading?["state"] == .string("patch"), reading?["truncated"]?.boolValue != true,
+            let patch = reading?["patch"]?.stringValue
+        else { return nil }
+        return ChatFileChanges.patchCounts(patch)
+    }
+
     /// `wanted` says whether the machine is asked for this Diff at all; `reading` is its answer, nil until it came.
     static func of(wanted: Bool, reading: JSONValue?) -> Self {
         guard wanted else { return .chip }

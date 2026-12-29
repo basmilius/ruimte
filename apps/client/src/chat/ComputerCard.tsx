@@ -1,19 +1,20 @@
 import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
-import { Button, Dialog, Icon, Spinner, useTickingText } from '@adecore/ui';
+import { Button, Icon, Spinner, useTickingText } from '@adecore/ui';
 import { formatDuration } from '@adecore/ui/format';
 import type { ComputerControlAction, ComputerPicture, ComputerSessionMode } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronRight, CirclePause, Hourglass, Lock, Pause } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { openReference } from '@/chat/referables';
+import { actionLine } from '@/computer/action-words';
 import { appsOf, computerActions, DESKTOP_GONE, type ComputerAction, type ComputerApp } from '@/computer/actions';
 import { AppIcon } from '@/computer/AppIcon';
 import { useComputer, useNodeComputerApprovals } from '@/computer/computer';
 import { useNodeComputerSession } from '@/computer/indicator';
 import { rememberPicture, useLastPictures } from '@/computer/last-pictures';
+import { computerPictureDialog, enlargePicture, useEnlarged } from '@/computer/picture-dialog';
 import { pressComputer } from '@/computer/press';
-import type { ComputerVerb } from '@/computer/tools';
 import { useComputerFrame, type WindowPicture } from '@/computer/use-computer-frame';
 import { WindowStage } from '@/computer/WindowStage';
 import { localEndpointLabel, useEndpointLabel } from '@/state/endpoints';
@@ -26,57 +27,12 @@ const LARGE_PICTURE_PX = 1_600;
 /* The actions that show while the card is closed and the agent is at work. */
 const TAIL = 3;
 
-/* The verbs that say what they were aimed at. */
-const AIMED = ['open', 'click', 'type', 'key', 'setValue', 'drag', 'menu', 'read'] as const satisfies readonly ComputerVerb[];
-
-/* Refusals with words of their own; every other one only says that it did not work. */
-const REASONS = [
-    'awaiting-approval',
-    'busy',
-    'paused',
-    'taken-over',
-    'stopped',
-    'stale-state',
-    'desktop-unavailable',
-    'desktop-changed',
-    'timeout',
-    'declined',
-    'needs-front',
-    'terminal',
-    'unknown-app',
-    'app-refused'
-] as const;
-
-type Reason = (typeof REASONS)[number] | 'other';
-
-function reasonOf(code: string | null): Reason {
-    return REASONS.find((reason) => reason === code) ?? 'other';
-}
-
-/* What one action reads as: what it does while it runs, what it did, or what it could not do. */
-function useActionWords(): (action: ComputerAction) => string {
-    const { t } = useTranslation('computer');
-
-    return ({ verb, object, state }) => {
-        const tense = state === 'running' ? 'now' : state === 'done' ? 'done' : 'failed';
-
-        const aimed = object === null ? undefined : AIMED.find((candidate) => candidate === verb);
-
-        return aimed === undefined ? t(`card.actions.${verb}.${tense}`) : t(`card.actions.${aimed}.${tense}On`, { object });
-    };
-}
-
 function ActionLine({ action }: { action: ComputerAction }) {
     const { t } = useTranslation('computer');
-    const words = useActionWords()(action);
-
-    if (action.state === 'done' || action.state === 'running') {
-        return <li className="wrap-anywhere">{words}</li>;
-    }
 
     return (
-        <li className={clsx('wrap-anywhere', action.state === 'failed' && 'text-status-error')}>
-            {words}. {t(`card.reasons.${reasonOf(action.code)}`)}
+        <li data-find-item={action.id} data-find-field="summary" className={clsx('wrap-anywhere', action.state === 'failed' && 'text-status-error')}>
+            {actionLine(t, action)}
         </li>
     );
 }
@@ -90,7 +46,15 @@ function switchesTo(actions: readonly ComputerAction[], at: number): ComputerApp
 }
 
 /* The actions from `first` on, with the thoughts between them once the whole run shows. */
-function ActionList({ steps, actions, first }: { steps: readonly ToolRunStep[]; actions: readonly ComputerAction[]; first: number }) {
+interface ActionListProps {
+    steps: readonly ToolRunStep[];
+    actions: readonly ComputerAction[];
+    first: number;
+    /* An open card shows a thought whole. */
+    expanded: boolean;
+}
+
+function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     const { t } = useTranslation('computer');
     const places = new Map(actions.map((action, i) => [action.id, i]));
 
@@ -101,7 +65,12 @@ function ActionList({ steps, actions, first }: { steps: readonly ToolRunStep[]; 
 
                 if (at === undefined) {
                     return first === 0 && step.kind === 'thought' && step.text !== '' ? (
-                        <li key={step.id} className="line-clamp-2 text-text-faint">
+                        <li
+                            key={step.id}
+                            data-find-item={step.id}
+                            data-find-field="text"
+                            className={expanded ? 'text-text-faint' : 'line-clamp-2 text-text-faint'}
+                        >
                             {step.text}
                         </li>
                     ) : null;
@@ -152,14 +121,12 @@ interface SmallPictureProps {
     endpointId: string;
     app: ComputerApp | null;
     picture: WindowPicture | null;
-    enlarged: boolean;
-    onEnlarge(open: boolean): void;
+    run: string;
 }
 
 /* The place of the window, with the app's own icon where nothing is known of how it looks. */
-function SmallPicture({ endpointId, app, picture, enlarged, onEnlarge }: SmallPictureProps) {
+function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
     const { t } = useTranslation('computer');
-    const title = picture?.frame?.picture?.title ?? t('card.window');
 
     if (picture === null || picture.frame === null) {
         return (
@@ -170,23 +137,15 @@ function SmallPicture({ endpointId, app, picture, enlarged, onEnlarge }: SmallPi
     }
 
     return (
-        <>
-            <button
-                type="button"
-                aria-label={t('card.enlarge')}
-                disabled={picture.frame.picture === null}
-                className="h-20 w-32 shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-accent-on-surface disabled:cursor-default"
-                onClick={() => onEnlarge(true)}
-            >
-                <WindowStage picture={picture} small className="size-full" />
-            </button>
-            <Dialog.Root open={enlarged} onOpenChange={onEnlarge}>
-                <Dialog.Popup className="flex h-[min(860px,calc(100dvh-64px))] w-[min(1320px,calc(100vw-64px))] flex-col overflow-hidden p-0">
-                    <Dialog.Title className="shrink-0 truncate border-b border-border px-4 py-3">{title}</Dialog.Title>
-                    <WindowStage picture={picture} className="min-h-0 grow" />
-                </Dialog.Popup>
-            </Dialog.Root>
-        </>
+        <button
+            type="button"
+            aria-label={t('card.enlarge')}
+            disabled={picture.frame.picture === null}
+            className="h-20 w-32 shrink-0 cursor-zoom-in overflow-hidden rounded-md focus-visible:outline-2 focus-visible:outline-accent-on-surface disabled:cursor-default"
+            onClick={() => enlargePicture(run, picture)}
+        >
+            <WindowStage picture={picture} small className="size-full" />
+        </button>
     );
 }
 
@@ -196,7 +155,7 @@ interface CardProps {
     /* How the agent stands, before the name; nothing once it is done. */
     mark?: ReactNode;
     name: string;
-    detail: string;
+    detail: ReactNode;
     side?: ReactNode;
     open: boolean;
     onToggle: (() => void) | null;
@@ -250,13 +209,11 @@ interface FinishedRunProps {
     steps: readonly ToolRunStep[];
     actions: readonly ComputerAction[];
     expanded: boolean;
-    enlarged: boolean;
     onToggle(): void;
-    onEnlarge(open: boolean): void;
 }
 
 /* A run that is over: the last picture of its window and the last thing it did, and everything it did behind that. */
-function FinishedRun({ endpointId, run, steps, actions, expanded, enlarged, onToggle, onEnlarge }: FinishedRunProps) {
+function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
     const picture = useLastPictures((s) => s.byRun[run] ?? null);
@@ -267,22 +224,14 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, enlarged, onTo
 
     return (
         <Card
-            picture={
-                <SmallPicture
-                    endpointId={endpointId}
-                    app={apps.find(({ name }) => name === lastName) ?? null}
-                    picture={picture}
-                    enlarged={enlarged}
-                    onEnlarge={onEnlarge}
-                />
-            }
+            picture={<SmallPicture endpointId={endpointId} app={apps.find(({ name }) => name === lastName) ?? null} picture={picture} run={run} />}
             name={names(apps)}
             detail={t('card.count', { count: actions.length })}
             side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failed', { count: failed })}</span>}
             open={expanded}
             onToggle={onToggle}
         >
-            <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} />
+            <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} expanded={expanded} />
         </Card>
     );
 }
@@ -373,8 +322,6 @@ function HeldApp({ endpointId, app, holder }: { endpointId: string; app: string;
  */
 export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
     const { t } = useTranslation('computer');
-    const words = useActionWords();
-    const [enlarged, setEnlarged] = useState(false);
     const session = useNodeComputerSession(endpointId, chatId);
     const sessionApp = useComputer((s) => s.statuses[endpointId]?.sessions?.find((entry) => entry.nodeId === chatId)?.app ?? null);
     const place = useComputer((s) => s.statuses[endpointId]?.waitingFor?.find((entry) => entry.nodeId === chatId) ?? null);
@@ -383,6 +330,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     const views = useMachineAnswers(endpointId, 'computer.frame');
 
     const run = `${endpointId}\n${chatId}\n${steps[0]?.id ?? ''}`;
+    const enlarged = useEnlarged(run);
     const actions = computerActions(steps);
     const last = actions.at(-1);
     const waits = approval !== null || place !== null;
@@ -400,35 +348,45 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
         }
     }, [run, watches, frame, video]);
 
+    // The large picture follows this one, and keeps the last of them once the card is gone.
+    useEffect(() => {
+        if (enlarged && watches && frame !== null && frame.picture !== null) {
+            enlargePicture(run, { frame, video });
+        }
+    }, [run, enlarged, watches, frame, video]);
+
     // A wait takes the picture away, and the large one must not come back by itself after the answer.
-    if (latest && waits && enlarged) {
-        setEnlarged(false);
-    }
+    const closes = latest && waits && enlarged;
+
+    useEffect(() => {
+        if (closes) {
+            computerPictureDialog.set(null);
+        }
+    }, [closes]);
 
     if (!atWork && !locked) {
-        return (
-            <FinishedRun
-                endpointId={endpointId}
-                run={run}
-                steps={steps}
-                actions={actions}
-                expanded={expanded}
-                enlarged={enlarged}
-                onToggle={onToggle}
-                onEnlarge={setEnlarged}
-            />
-        );
+        return <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle} />;
     }
 
     const lastApp = actions.findLast((action) => action.app !== null)?.app ?? null;
     const app = approval?.app ?? (lastApp !== null && lastApp.bundleId === null && sessionApp?.name === lastApp.name ? sessionApp : (lastApp ?? sessionApp));
     const appName = app?.name ?? t('card.anApp');
-    const step = last?.state === 'running' ? words(last) : t('card.thinking');
-    // The one it is at now is in the line of the card.
-    const past = last?.state === 'running' ? actions.slice(0, -1) : actions;
+    const step =
+        last?.state === 'running' ? (
+            <span data-find-item={last.id} data-find-field="summary">
+                {actionLine(t, last)}
+            </span>
+        ) : (
+            t('card.thinking')
+        );
+    // A wait folds the actions away, except where a person has them open or find opened them.
+    const lists = !waits || expanded;
+    const held = waits || locked || session === 'paused' || session === 'takenOver';
+    // The one it is at now is in the line of the card. That line says what holds it up instead, so the list has it then.
+    const past = last?.state === 'running' && !held ? actions.slice(0, -1) : actions;
     const first = expanded ? 0 : Math.max(0, past.length - TAIL);
 
-    const { mark, now }: { mark: ReactNode; now: string } =
+    const { mark, now }: { mark: ReactNode; now: ReactNode } =
         approval !== null
             ? { mark: <Icon icon={CirclePause} size={14} className="text-status-needs-you" />, now: t('card.permission') }
             : place !== null
@@ -444,22 +402,22 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     return (
         <Card
             label={t('card.label')}
-            picture={<SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} enlarged={enlarged} onEnlarge={setEnlarged} />}
+            picture={<SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} />}
             mark={mark}
             name={appName}
             detail={now}
             side={steps[0] !== undefined && <Elapsed since={steps[0].createdAt} />}
             open={expanded}
-            onToggle={waits || past.length <= TAIL ? null : onToggle}
+            onToggle={(waits ? expanded : past.length > TAIL) ? onToggle : null}
         >
             {place !== null && approval === null && <HeldApp endpointId={endpointId} app={appName} holder={place.holder} />}
-            {!waits && (
+            {lists && (
                 <>
                     {!locked && session === 'takenOver' && <p>{t('card.takenOver')}</p>}
                     {!views && <p>{t('card.older', { machine })}</p>}
                     {first > 0 && <p className="text-text-faint tabular-nums">{t('card.earlier', { count: first })}</p>}
-                    <ActionList steps={steps} actions={past} first={first} />
-                    {frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
+                    <ActionList steps={steps} actions={past} first={first} expanded={expanded} />
+                    {watches && frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
                 </>
             )}
             {session !== null && <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />}

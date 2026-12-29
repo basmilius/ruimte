@@ -1,17 +1,13 @@
 import { afterAll, afterEach, beforeAll } from 'bun:test';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ManualClock } from '@adecore/agents/testing';
-import { ExtensionMessageEventSchema, type ProjectContent } from '@ruimte/contracts';
+import { ExtensionMessageEventSchema } from '@ruimte/contracts';
 import { serverContract, ID } from '../../../../extensions/poc/contract/contract/server.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
-import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks } from '../projects/project-file-test-helpers.ts';
-import { ProjectStore } from '../projects/project-store.ts';
 import { NO_MACHINE } from '../testing/extensions.ts';
-import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
+import { agentHostFixture, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost } from './extension-host.ts';
 import { runMachineAction } from './machine-actions.ts';
@@ -23,29 +19,19 @@ const PROBE = join(import.meta.dir, '..', '..', '..', '..', 'extensions', 'poc',
 const root = mkdtempSync(join(process.env.RUIMTE_INTEGRATION_FIXTURE_ROOT ?? tmpdir(), 'ruimte-extension-contract-'));
 const hosts: ExtensionHost[] = [];
 let worlds = 0;
-let projects: ProjectStore;
-let projectId: string;
-let daemon: TestDaemon;
+let machine: CanvasFixture;
 
-// One daemon of fake CLIs behind every world, so a chat start goes the way the machine's own does.
+/*
+ * One project behind every world, for the machine's own chat start to write in. No daemon: a boot flushes many files,
+ * which a busy disk makes take seconds, and `extension-chat.test.ts` holds the start against a whole daemon.
+ */
 beforeAll(async () => {
-    const folder = join(root, 'project');
-
-    mkdirSync(folder, { recursive: true });
-    projects = new ProjectStore(join(root, 'daemon'), projectLinks(), projectOverlays(join(root, 'daemon')));
-
-    const opened = await projects.openProject({ folder });
-
-    await projects.save(opened.summary.projectId, opened.document.rev, { name: 'Shop', color: '#123456', views: [] } as ProjectContent);
-    projects.release(opened.summary.projectId);
-    projectId = opened.summary.projectId;
-    daemon = await bootTestDaemon({ home: join(root, 'daemon'), store: projects, clock: new ManualClock() });
+    machine = await agentHostFixture();
 });
 
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(async () => {
-    await daemon.stop();
-    projects.closeAll();
+    await machine.dispose();
     rmSync(root, { recursive: true, force: true });
 });
 
@@ -65,11 +51,11 @@ serverContract(async (permissions) => {
         store,
         asks: () => ({ 'chats.send': async () => undefined }),
         startChat: extensionChatStarter({
-            host: daemon.host,
+            host: machine.host(),
             actions: serverActions,
-            folderOf: (id) => projects.index.folderOf(id),
-            projectOfFolder: (folder) => projects.index.projectOfFolder(folder),
-            markDrawn: (id, viewId, extensionId) => markDrawnChat(projects, id, viewId, extensionId)
+            folderOf: (id) => machine.store.index.folderOf(id),
+            projectOfFolder: (folder) => machine.store.index.projectOfFolder(folder),
+            markDrawn: (id, viewId, extensionId) => markDrawnChat(machine.store, id, viewId, extensionId)
         }),
         runAction: (_id, _projectId, action, input) =>
             runMachineAction(
@@ -114,7 +100,7 @@ serverContract(async (permissions) => {
     };
 
     return {
-        project: projectId,
+        project: machine.projectId,
         call,
         fire: (name, payload) => host.forwardEvent(name, payload),
         async tool(id, input, caller) {

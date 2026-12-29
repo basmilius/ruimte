@@ -3,9 +3,9 @@ import RuimtePulsar
 import SwiftUI
 import UIKit
 
-/// One block of a reply in a hatched band across the thread, its parts as tiles at the reading width. The model is the
-/// block's: the view only draws what it evaluated, changes inputs and sends a choice through it, and tells it when the
-/// card is on screen.
+/// One block of a reply as a card: its Summary is the head, a hairline divides the parts and the choices are its foot.
+/// Words, links and pictures alone stand in the reply without a card. The model is the block's: the view only draws what
+/// it evaluated, changes inputs and sends a choice through it, and tells it when the card is on screen.
 struct UiBlockView: View {
     let model: UiBlockModel
     /// Chat, item and block, which keys what a person opened here (a tab, a folded section).
@@ -16,7 +16,6 @@ struct UiBlockView: View {
     @Environment(\.uiHost) private var host
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.uiBandBleed) private var bleed
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
 
@@ -31,39 +30,34 @@ struct UiBlockView: View {
         let nodes = UiNode.list(model.nodes)
         let shownAsText = UiBlockText.of(
             block: model.block, evaluated: nodes, diagnostics: model.diagnostics, error: model.error)
-        let head = UiCatalog.head(nodes)
+        let wantedDiffs = openDiffs(nodes)
+        let patched = Set(wantedDiffs.filter { model.diffs[$0]?["state"] == .string("patch") })
+        let layout = UiBlockLayout(nodes, patched: patched)
         let context = UiRenderContext(
             model: model, local: UiBlockLocal.shared(localKey), host: host,
-            written: UiCatalog.writtenTexts(model.block["nodes"]?.arrayValue ?? []), headID: head?.id,
+            written: UiCatalog.writtenTexts(model.block["nodes"]?.arrayValue ?? []), layout: layout,
             catalogVersion: model.block["catalogVersion"]?.numberValue.map { Int($0) },
-            openDiffs: Set(openDiffs(nodes)))
-        VStack(alignment: .leading, spacing: 12) {
-            Group {
-                if shownAsText != nil {
-                    MarkdownMessage(text: model.block["fallback"]?.stringValue ?? "")
-                } else if nodes.isEmpty && context.streaming {
-                    UiSkeleton().padding(.vertical, 4)
-                } else {
-                    UiNodesView(nodes: nodes, parent: UiNodesView.block, context: context, spacing: 14)
-                }
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: nodes.map(\.id))
-            UiBlockFooter(context: context, nodes: nodes, shownAsText: shownAsText)
+            openDiffs: Set(wantedDiffs))
+        // Words, links and pictures alone need no card around them.
+        let loose = shownAsText == nil && layout.loose
+        let folded = context.local.flag(Self.foldKey) == true
+        VStack(alignment: .leading, spacing: 0) {
+            content(nodes, shownAsText: shownAsText, context: context)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: nodes.map(\.id))
+            UiBlockFooter(context: context, nodes: nodes, shownAsText: shownAsText, framed: !loose)
         }
-        .padding(.vertical, 20 + UiBandEdge.height)
-        .frame(maxWidth: .infinity, minHeight: max(44, context.streaming ? floor : 0), alignment: .topLeading)
+        .frame(
+            maxWidth: .infinity, minHeight: context.streaming && !loose && !folded ? max(44, floor) : nil,
+            alignment: .topLeading
+        )
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
-            if !model.complete { floor = max(floor, height) }
+            if !model.complete && !folded { floor = max(floor, height) }
         }
+        .modifier(UiBlockFrame(framed: !loose))
         .background {
-            VStack(spacing: 0) {
-                UiBandEdge()
-                Spacer(minLength: 0)
-                UiBandEdge()
-            }
-            .background(MobileStyle.accent.opacity(highlighted ? 0.18 : 0))
-            .padding(.horizontal, -bleed)
-            .animation(.easeOut(duration: highlighted ? 0 : 1.6), value: highlighted)
+            RoundedRectangle(cornerRadius: ChatLineMetrics.cardRadius)
+                .fill(MobileStyle.accent.opacity(highlighted ? 0.18 : 0))
+                .animation(.easeOut(duration: highlighted ? 0 : 1.6), value: highlighted)
         }
         .background(UiBlockRevealMarker(flash: flash))
         .accessibilityFocused($focused)
@@ -78,7 +72,7 @@ struct UiBlockView: View {
             highlighted = false
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(blockName(head))
+        .accessibilityLabel(layout.name ?? String(localized: "Interactive block"))
         .onAppear { activate() }
         .onDisappear { model.stop() }
         .onChange(of: scenePhase) { activate() }
@@ -100,10 +94,49 @@ struct UiBlockView: View {
         model.setActive(visible: scenePhase == .active, connected: host.connected)
     }
 
-    private func blockName(_ head: UiNode?) -> String {
-        let label = head.map { UiCatalog.plainLabel($0.label) } ?? ""
-        return label.isEmpty ? String(localized: "Interactive block") : label
+    /// What stands under the head, or in its place for a block without one.
+    @ViewBuilder private func content(
+        _ nodes: [UiNode], shownAsText: UiBlockText?, context: UiRenderContext
+    ) -> some View {
+        let layout = context.layout
+        let whole = shownAsText != nil
+        if !whole && layout.loose {
+            UiLooseParts(parts: layout.parts, context: context)
+        } else {
+            let headed = !whole && layout.headed
+            let waiting = !whole && context.streaming && layout.parts.isEmpty
+            let below = whole || waiting || !layout.parts.isEmpty
+            let open = context.local.flag(Self.foldKey) != true
+            VStack(alignment: .leading, spacing: 0) {
+                if headed {
+                    UiBlockHead(
+                        context: context,
+                        fold: below
+                            ? (
+                                open,
+                                {
+                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                                        context.local.setFlag(Self.foldKey, open)
+                                    }
+                                }
+                            ) : nil)
+                }
+                if below && (open || !headed) {
+                    if headed { UiHairline() }
+                    if whole {
+                        MarkdownMessage(text: model.block["fallback"]?.stringValue ?? "").uiPartPadding()
+                    } else if waiting {
+                        UiSkeleton().uiPartPadding()
+                    } else {
+                        UiCardParts(parts: layout.parts, parent: UiNodesView.block, context: context)
+                    }
+                }
+            }
+            .font(.footnote)
+        }
     }
+
+    private static let foldKey = "$fold"
 
     private static func holdsChoices(_ node: UiNode) -> Bool {
         node.type == "Choices" || node.children.contains(where: holdsChoices)
@@ -150,30 +183,33 @@ struct UiBlockView: View {
     }
 }
 
+private struct UiBlockFrame: ViewModifier {
+    let framed: Bool
+
+    func body(content: Content) -> some View {
+        if framed { content.modifier(ChatCardFrame()) } else { content }
+    }
+}
+
 /// The children of one parent. A run of text and inline nodes becomes one paragraph; everything else stands as a
 /// row of its own, each node on its own so one that cannot be drawn leaves its siblings alone.
 struct UiNodesView: View {
     static let block = "$block"
-    private static let paragraphParents: Set<String> = [block, "Tab", "Pane", "Section"]
-
     let nodes: [UiNode]
     let parent: String
     let context: UiRenderContext
     var spacing: CGFloat = 10
+    /// Runs into the first text, as the first words of it.
+    var lead: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             ForEach(groups, id: \.id) { group in
                 switch group {
                 case .run(let run):
-                    if Self.paragraphParents.contains(parent) {
-                        UiInlineRun(nodes: run, parent: parent, context: context)
-                            .font(.subheadline)
-                            .foregroundStyle(parent == "Section" ? MobileStyle.muted : MobileStyle.text)
-                            .transition(UiMotion.arrival)
-                    } else {
-                        UiInlineRun(nodes: run, parent: parent, context: context)
-                    }
+                    UiInlineRun(
+                        nodes: run, parent: parent, context: context,
+                        lead: group.id == groups.first?.id ? lead : nil)
                 case .node(let node):
                     UiNodeView(node: node, parent: parent, context: context).transition(UiMotion.arrival)
                 }
@@ -196,6 +232,9 @@ struct UiNodesView: View {
     private var groups: [Group] {
         var output: [Group] = []
         var run: [UiNode] = []
+        // Without words to run into, the lead stands on a line of its own.
+        let first = nodes.first { !$0.isBlankText }
+        if lead != nil, first.map({ !UiCatalog.isInline($0) }) ?? true { output.append(.run([])) }
         func close() {
             if run.contains(where: { !$0.isBlankText }) { output.append(.run(run)) }
             run = []
@@ -282,6 +321,12 @@ struct UiNodeView: View {
         case "Step": UiStepView(node: node, context: context)
         case "Timeline": UiTimelineView(node: node, context: context)
         case "Event": UiEventView(node: node, context: context)
+        case "Flow": UiFlowView(node: node, context: context)
+        case "Hop": UiHopView(node: node, context: context)
+        case "Checks": UiChecksView(node: node, context: context)
+        case "Check": UiCheckView(node: node, context: context)
+        case "Findings": UiFindingsView(node: node, context: context)
+        case "Finding": UiFindingView(node: node, context: context)
         case "Stats": UiStatsView(node: node, context: context)
         case "Stat": UiStatView(node: node, lit: context.model.lit[UiBlockModel.litKey(nodeID: node.id)])
         case "Meter": UiMeterView(node: node, context: context)
@@ -290,14 +335,16 @@ struct UiNodeView: View {
         case "Entry": UiEntryView(node: node, context: context)
         case "Table": UiTableView(node: node, context: context)
         case "Chart": UiChartView(node: node, context: context)
+        case "Shifts": UiShiftsView(node: node, context: context)
+        case "Shift": UiShiftView(node: node, context: context)
         case "Tabs": UiTabsView(node: node, context: context)
         case "Tab": UiNodesView(nodes: node.children, parent: "Tab", context: context)
         case "Sections": UiSectionsView(node: node, context: context)
-        case "Section": UiSectionView(node: node, touched: false, context: context)
+        case "Section": UiSectionView(node: node, folded: false, context: context)
         case "Columns": UiColumnsView(node: node, context: context)
         case "Pane": UiPaneView(node: node, context: context)
         case "Alternatives": UiAlternativesView(node: node, context: context)
-        case "Alternative": UiAlternativeView(node: node, context: context)
+        case "Alternative": UiAlternativeView(node: node, advised: false, context: context)
         case "Pro", "Con": UiPointView(node: node, context: context)
         case "Tree": UiTreeView(node: node, context: context)
         case "Branch": UiBranchView(node: node, context: context)
@@ -311,7 +358,7 @@ struct UiNodeView: View {
         case "Model": UiModelView(node: node)
         case "Sources": UiSourcesView(node: node, context: context)
         case "Source": UiSourceView(node: node, number: nil)
-        case "File", "Commit", "Node": UiLinkRow(node: node, context: context)
+        case "File", "Commit", "Node", "Ref": UiLinkRow(node: node, context: context)
         case "Diff": UiDiffView(node: node, context: context)
         case "Changes": UiChangesView(node: node, context: context)
         case "Change": UiChangeView(node: node, context: context)
@@ -333,12 +380,11 @@ struct UiNodeView: View {
     }
 }
 
-/// One part of a block as the Markdown it stands for, on a card in a quiet tile under a line that says why. A person
+/// One part of a block as the Markdown it stands for, under a line that says why. A person
 /// reads it as a repair, never as an error, so nothing here is red.
 struct UiFallbackPart: View {
     let fallback: String
     let problem: UiFallbackProblem
-    @Environment(\.uiInSection) private var inSection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -352,17 +398,11 @@ struct UiFallbackPart: View {
             }
             .labelStyle(UiSmallIconLabel())
             .font(.caption).foregroundStyle(MobileStyle.muted)
-            .padding(.horizontal, inSection ? 0 : 6).padding(.top, 2)
             if !fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                MarkdownMessage(text: fallback).font(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(UiTileStyle.inset, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(MobileStyle.border) }
+                MarkdownMessage(text: fallback).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile(flat: true, horizontal: 6, vertical: 6)
         .accessibilityElement(children: .combine)
     }
 }
@@ -376,27 +416,24 @@ struct UiSmallIconLabel: LabelStyle {
     }
 }
 
-/// Holds the place of the head until the first node arrives; no words, since the reply already says it writes.
+/// Holds the place of what is still being written; no words, since the reply already says it writes.
 struct UiSkeleton: View {
     var body: some View {
         GeometryReader { geometry in
-            Capsule().fill(UiTileStyle.tile).frame(width: geometry.size.width * 0.4, height: 12)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach([0.6, 0.8, 0.4], id: \.self) { share in
+                    Capsule().fill(MobileStyle.text.opacity(0.06))
+                        .frame(width: geometry.size.width * share, height: 10)
+                }
+            }
         }
-        .frame(height: 20)
+        .frame(height: 50)
         .accessibilityHidden(true)
     }
 }
 
 struct UiFlowLayout: Layout {
     var spacing: CGFloat = 6
-    /// From this width on a child takes at most half the row less half the gap, so two long ones end on one edge.
-    var halvesFrom: CGFloat?
-
-    func itemWidth(_ width: CGFloat) -> CGFloat {
-        guard let halvesFrom, width >= halvesFrom else { return width }
-        return (width - spacing) / 2
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let width = rows.map { $0.width }.max() ?? 0
@@ -412,7 +449,7 @@ struct UiFlowLayout: Layout {
         for row in arrange(width: width, subviews: subviews) {
             var x = bounds.minX
             for index in row.indices {
-                let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(width), height: nil))
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
                 subviews[index].place(
                     at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += size.width + spacing
@@ -431,7 +468,7 @@ struct UiFlowLayout: Layout {
         var rows: [Row] = []
         var row = Row()
         for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(ProposedViewSize(width: itemWidth(width), height: nil))
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
             if !row.indices.isEmpty && row.width + spacing + size.width > width {
                 rows.append(row)
                 row = Row()

@@ -1372,22 +1372,6 @@
         }
       }
     },
-    "Background commands" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Background commands"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Achtergrondcommando's"
-          }
-        }
-      }
-    },
     "Bookmark" : {
       "comment" : "Bookmarks a message",
       "localizations" : {
@@ -3383,23 +3367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ loopt…"
-          }
-        }
-      }
-    },
-    "Running for %@" : {
-      "comment" : "%@ is how long, such as 4m",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Running for %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Loopt al %@"
           }
         }
       }
@@ -5509,6 +5476,23 @@
         }
       }
     },
+    "blocks.checks.done %lld" : {
+      "comment" : "How many checks of a list are done, lowercase",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld done"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld gedaan"
+          }
+        }
+      }
+    },
     "terminal.clear" : {
       "comment" : "Clears a terminal's scrollback",
       "localizations" : {
@@ -7245,56 +7229,6 @@
         }
       }
     },
-    "Sent %lld messages" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Sent 1 message"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Sent %lld messages"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bericht verstuurd"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld berichten verstuurd"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Delivered" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afgeleverd"
-          }
-        }
-      }
-    },
     "In another project" : {
       "localizations" : {
         "nl" : {
@@ -7371,26 +7305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Daar draait geen agent"
-          }
-        }
-      }
-    },
-    "To" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aan"
-          }
-        }
-      }
-    },
-    "Waiting for its next turn" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wacht op de volgende turn"
           }
         }
       }
@@ -7967,67 +7881,6 @@
         }
       },
       "shouldTranslate" : false
-    },
-    "%@ %lld calls" : {
-      "comment" : "%@ is the name of a tool",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %#@calls@"
-          },
-          "substitutions" : {
-            "calls" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg call"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg calls"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %#@calls@"
-          },
-          "substitutions" : {
-            "calls" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg aanroep"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg aanroepen"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
     },
     "%@ $ " : {
       "shouldTranslate" : false
@@ -8920,46 +8773,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld gewijzigd"
-          }
-        }
-      }
-    },
-    "%lld folder changes this turn" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld folder change this turn"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld folder changes this turn"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld mapwijziging tijdens deze turn"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld mapwijzigingen tijdens deze turn"
-                }
-              }
-            }
           }
         }
       }
@@ -10073,46 +9886,6 @@
         }
       }
     },
-    "%lld other tool calls" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 other tool call"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld other tool calls"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 andere tool call"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld andere tool calls"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld passed" : {
       "localizations" : {
         "nl" : {
@@ -10940,16 +10713,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bewaard in Output"
-          }
-        }
-      }
-    },
-    "Version %lld saved to Output" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Versie %lld bewaard in Output"
           }
         }
       }
@@ -12147,16 +11910,6 @@
         }
       }
     },
-    "Agent is working" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agent is bezig"
-          }
-        }
-      }
-    },
     "Agents" : {
       "localizations" : {
         "nl" : {
@@ -12255,16 +12008,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle processen"
-          }
-        }
-      }
-    },
-    "All sub-agents" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle sub-agents"
           }
         }
       }
@@ -13137,16 +12880,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "op de achtergrond"
-          }
-        }
-      }
-    },
-    "Background task finished: %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Achtergrondtaak klaar: %@"
           }
         }
       }
@@ -14617,16 +14350,6 @@
         }
       }
     },
-    "Continued on its own" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ging zelf verder"
-          }
-        }
-      }
-    },
     "Control" : {
       "localizations" : {
         "nl" : {
@@ -15342,46 +15065,6 @@
         }
       }
     },
-    "Delegated %lld tasks" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Delegated 1 task"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Delegated %lld tasks"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 taak gedelegeerd"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld taken gedelegeerd"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Delete" : {
       "localizations" : {
         "nl" : {
@@ -15569,17 +15252,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deselecteren"
-          }
-        }
-      }
-    },
-    "Design & media" : {
-      "comment" : "Group of icons",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ontwerp & media"
           }
         }
       }
@@ -15850,16 +15522,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Melding over bijlagen sluiten"
-          }
-        }
-      }
-    },
-    "(dismissed)" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(weggeklikt)"
           }
         }
       }
@@ -16325,86 +15987,6 @@
         }
       }
     },
-    "Edited %lld files" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Edited 1 file"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Edited %lld files"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand bewerkt"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden bewerkt"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Edited %lld notebooks" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Edited 1 notebook"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Edited %lld notebooks"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 notebook bewerkt"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld notebooks bewerkt"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Edited by you" : {
       "localizations" : {
         "nl" : {
@@ -16785,46 +16367,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fetch alles"
-          }
-        }
-      }
-    },
-    "Fetched %lld pages" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Fetched 1 page"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Fetched %lld pages"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 pagina opgehaald"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld pagina's opgehaald"
-                }
-              }
-            }
           }
         }
       }
@@ -17698,32 +17240,12 @@
         }
       }
     },
-    "Hide" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbergen"
-          }
-        }
-      }
-    },
     "Hide keyboard" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Toetsenbord verbergen"
-          }
-        }
-      }
-    },
-    "Hide summary" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Samenvatting verbergen"
           }
         }
       }
@@ -18634,17 +18156,6 @@
         }
       }
     },
-    "Life & world" : {
-      "comment" : "Group of icons",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Leven & wereld"
-          }
-        }
-      }
-    },
     "Light" : {
       "localizations" : {
         "nl" : {
@@ -18702,46 +18213,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Links"
-          }
-        }
-      }
-    },
-    "Listed %lld patterns" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Listed 1 pattern"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Listed %lld patterns"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 patroon opgesomd"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld patronen opgesomd"
-                }
-              }
-            }
           }
         }
       }
@@ -19436,16 +18907,6 @@
         }
       }
     },
-    "Message from another node" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bericht van een andere node"
-          }
-        }
-      }
-    },
     "Message the agent" : {
       "localizations" : {
         "nl" : {
@@ -20035,16 +19496,6 @@
         }
       }
     },
-    "No longer needed" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niet meer nodig"
-          }
-        }
-      }
-    },
     "No machines on this account." : {
       "localizations" : {
         "nl" : {
@@ -20261,16 +19712,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geen repository"
-          }
-        }
-      }
-    },
-    "(not answered)" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(niet beantwoord)"
           }
         }
       }
@@ -20958,16 +20399,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chat openen"
-          }
-        }
-      }
-    },
-    "Open conversation" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gesprek openen"
           }
         }
       }
@@ -22034,86 +21465,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geciteerd antwoord staat niet meer in deze chat."
-          }
-        }
-      }
-    },
-    "Ran %lld commands" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Ran 1 command"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Ran %lld commands"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 commando uitgevoerd"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld commando's uitgevoerd"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Read %lld files" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Read 1 file"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Read %lld files"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand gelezen"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden gelezen"
-                }
-              }
-            }
           }
         }
       }
@@ -23201,16 +22552,6 @@
         }
       }
     },
-    "Running, collapsed" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Draait, ingeklapt"
-          }
-        }
-      }
-    },
     "Runs until done, like tests or a build." : {
       "localizations" : {
         "nl" : {
@@ -23444,86 +22785,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Projecten of machines zoeken"
-          }
-        }
-      }
-    },
-    "Searched %lld patterns" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Searched 1 pattern"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Searched %lld patterns"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Op 1 patroon gezocht"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Op %lld patronen gezocht"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Ran %lld web searches" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Ran 1 web search"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Ran %lld web searches"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 keer op het web gezocht"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld keer op het web gezocht"
-                }
-              }
-            }
           }
         }
       }
@@ -24082,16 +23343,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resultaat tonen"
-          }
-        }
-      }
-    },
-    "Show summary" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Samenvatting tonen"
           }
         }
       }
@@ -25174,16 +24425,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sub-agent"
-          }
-        }
-      }
-    },
-    "Sub-agent finished: %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sub-agent klaar: %@"
           }
         }
       }
@@ -26628,16 +25869,6 @@
         }
       }
     },
-    "This chat has no sub-agents to open." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deze chat heeft geen sub-agents om te openen."
-          }
-        }
-      }
-    },
     "This chat has no turn that ended yet, so there is nothing to fork." : {
       "localizations" : {
         "nl" : {
@@ -27683,46 +26914,6 @@
         }
       }
     },
-    "Updated %lld plans" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Updated 1 plan"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Updated %lld plans"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 plan bijgewerkt"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld plannen bijgewerkt"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Updating projects" : {
       "localizations" : {
         "nl" : {
@@ -27829,46 +27020,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lichte modus gebruiken"
-          }
-        }
-      }
-    },
-    "Used %lld skills" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Used 1 skill"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Used %lld skills"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 skill gebruikt"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld skills gebruikt"
-                }
-              }
-            }
           }
         }
       }
@@ -28442,206 +27593,6 @@
         }
       }
     },
-    "Woken by %lld tasks" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Woken by a task"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Woken by %lld tasks"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Gewekt door een taak"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Gewekt door %lld taken"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Woken by %lld tasks: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Woken by %#@tasks@: %2$@"
-          },
-          "substitutions" : {
-            "tasks" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "a task"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg tasks"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gewekt door %#@tasks@: %2$@"
-          },
-          "substitutions" : {
-            "tasks" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "een taak"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg taken"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Woken by %lld messages" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Woken by a message"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Woken by %lld messages"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Gewekt door een bericht"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Gewekt door %lld berichten"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Woken by %lld messages: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Woken by %#@messages@: %2$@"
-          },
-          "substitutions" : {
-            "messages" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "a message"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg messages"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gewekt door %#@messages@: %2$@"
-          },
-          "substitutions" : {
-            "messages" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "een bericht"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg berichten"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Word by word" : {
       "localizations" : {
         "nl" : {
@@ -28672,33 +27623,12 @@
         }
       }
     },
-    "Worked for %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gewerkt, %@"
-          }
-        }
-      }
-    },
     "Working" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aan het werk"
-          }
-        }
-      }
-    },
-    "Working for" : {
-      "comment" : "Followed by a running clock",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Werkt al"
           }
         }
       }
@@ -28846,46 +27776,6 @@
         }
       }
     },
-    "Wrote %lld files" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Wrote 1 file"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Wrote %lld files"
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "1 bestand geschreven"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld bestanden geschreven"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Yellow" : {
       "comment" : "Drawing color",
       "localizations" : {
@@ -28954,16 +27844,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jij · spreekt"
-          }
-        }
-      }
-    },
-    "You stopped after %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Je stopte na %@"
           }
         }
       }
@@ -29231,67 +28111,6 @@
         }
       }
     },
-    "%lld fixes" : {
-      "comment" : "Repairs the block compiler made",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg fix"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg fixes"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%#@count@"
-          },
-          "substitutions" : {
-            "count" : {
-              "argNum" : 1,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg correctie"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg correcties"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld values, highest %@ at %@" : {
       "comment" : "What VoiceOver reads for a chart: the count of values, the category with the highest value and that value",
       "localizations" : {
@@ -29452,17 +28271,6 @@
         }
       }
     },
-    "Could not read %@" : {
-      "comment" : "%@ is the source a live block reads, such as git.status",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kon %@ niet lezen"
-          }
-        }
-      }
-    },
     "Could not send. Try again." : {
       "localizations" : {
         "nl" : {
@@ -29534,17 +28342,6 @@
         }
       }
     },
-    "Live" : {
-      "comment" : "A block that reads live data",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Live"
-          }
-        }
-      }
-    },
     "Not allowed to read %@" : {
       "comment" : "%@ is the source a live block reads",
       "localizations" : {
@@ -29612,17 +28409,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "In de wachtrij"
-          }
-        }
-      }
-    },
-    "read %@" : {
-      "comment" : "%@ is how long ago, such as 12 sec. ago",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gelezen %@"
           }
         }
       }
@@ -29967,17 +28753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geen wijzigingen"
-          }
-        }
-      }
-    },
-    "of %@" : {
-      "comment" : "After a meter's value: of its maximum",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "van %@"
           }
         }
       }
@@ -30628,16 +29403,6 @@
         }
       }
     },
-    "and more" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "en meer"
-          }
-        }
-      }
-    },
     "heredoc" : {
       "comment" : "A shell heredoc",
       "localizations" : {
@@ -30645,17 +29410,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "heredoc"
-          }
-        }
-      }
-    },
-    "running for %@" : {
-      "comment" : "How long a sub-agent or a workflow's agent has run so far",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "loopt al %@"
           }
         }
       }
@@ -30677,36 +29431,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gepauzeerd tot %@"
-          }
-        }
-      }
-    },
-    "done in %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "klaar in %@"
-          }
-        }
-      }
-    },
-    "failed in %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "mislukt na %@"
-          }
-        }
-      }
-    },
-    "Thought" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gedachte"
           }
         }
       }
@@ -30761,16 +29485,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "nog niet begonnen"
-          }
-        }
-      }
-    },
-    "No progress for five minutes. It is still running, and you can stop it." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vijf minuten geen voortgang. Hij loopt nog, en je kunt hem stoppen."
           }
         }
       }
@@ -32145,16 +30859,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geen geluid"
-          }
-        }
-      }
-    },
-    "Not answered in time" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niet op tijd beantwoord"
           }
         }
       }
@@ -33971,6 +32675,28 @@
         }
       }
     },
+    "Audio & video" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beeld & geluid"
+          }
+        }
+      }
+    },
+    "Business & money" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaken & geld"
+          }
+        }
+      }
+    },
     "Choosing %@" : {
       "localizations" : {
         "nl" : {
@@ -34241,6 +32967,17 @@
         }
       }
     },
+    "Design & color" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ontwerp & kleur"
+          }
+        }
+      }
+    },
     "Dragged" : {
       "localizations" : {
         "nl" : {
@@ -34341,6 +33078,50 @@
         }
       }
     },
+    "Food & drink" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eten & drinken"
+          }
+        }
+      }
+    },
+    "Games & parties" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spel & feest"
+          }
+        }
+      }
+    },
+    "Health" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gezondheid"
+          }
+        }
+      }
+    },
+    "Home & living" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wonen"
+          }
+        }
+      }
+    },
     "In Ruimte an agent can do anything you can, at your own risk." : {
       "localizations" : {
         "nl" : {
@@ -34397,6 +33178,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bekijkt de apps"
+          }
+        }
+      }
+    },
+    "Nature & weather" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Natuur & weer"
           }
         }
       }
@@ -34731,6 +33523,17 @@
         }
       }
     },
+    "Travel" : {
+      "comment" : "Group of icons",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reizen"
+          }
+        }
+      }
+    },
     "Typed in %@" : {
       "localizations" : {
         "nl" : {
@@ -34987,6 +33790,1446 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld steps" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld steps"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 stap"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld stappen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld thoughts" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 thought"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld thoughts"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 gedachte"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gedachten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld tasks" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 taak"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld taken"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld messages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bericht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld berichten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld errors" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 error"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld errors"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 fout"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fouten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files edited" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 file edited"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files edited"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bestand bewerkt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bestanden bewerkt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld notebooks edited" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 notebook edited"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notebooks edited"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 notebook bewerkt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notebooks bewerkt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld commands" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 command"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld commands"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 commando"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld commando's"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld searches" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 search"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld searches"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 zoekopdracht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zoekopdrachten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld pages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 page"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pages"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 pagina"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pagina's"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld skills" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 skill"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld skills"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 skill"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld skills"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld plan updates" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 plan update"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld plan updates"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 planwijziging"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld planwijzigingen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld tools" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 tool"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tools"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 tool"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tools"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld files changed" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 file changed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files changed"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bestand gewijzigd"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bestanden gewijzigd"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld+ files changed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld+ bestanden gewijzigd"
+          }
+        }
+      }
+    },
+    "Went on, %lld tasks are done" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Went on, 1 task is done"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Went on, %lld tasks are done"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verder gegaan, 1 taak is klaar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verder gegaan, %lld taken zijn klaar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Went on after %lld messages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Went on after a message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Went on after %lld messages"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verder gegaan na een bericht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verder gegaan na %lld berichten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "version %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "versie %lld"
+          }
+        }
+      }
+    },
+    "the branch moved" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "de branch verschoof"
+          }
+        }
+      }
+    },
+    "saved" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "opgeslagen"
+          }
+        }
+      }
+    },
+    "declined" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geweigerd"
+          }
+        }
+      }
+    },
+    "not answered in time" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet op tijd beantwoord"
+          }
+        }
+      }
+    },
+    "no longer needed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet meer nodig"
+          }
+        }
+      }
+    },
+    "not answered" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet beantwoord"
+          }
+        }
+      }
+    },
+    "dismissed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "weggeklikt"
+          }
+        }
+      }
+    },
+    "denied" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geweigerd"
+          }
+        }
+      }
+    },
+    "paused" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gepauzeerd"
+          }
+        }
+      }
+    },
+    "paused until %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gepauzeerd tot %@"
+          }
+        }
+      }
+    },
+    "failed after %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mislukt na %@"
+          }
+        }
+      }
+    },
+    "Waiting for you, %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op jou, %@"
+          }
+        }
+      }
+    },
+    "Working, %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezig, %@"
+          }
+        }
+      }
+    },
+    "stopped after %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gestopt na %@"
+          }
+        }
+      }
+    },
+    "interrupted" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "onderbroken"
+          }
+        }
+      }
+    },
+    "another node" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "een andere node"
+          }
+        }
+      }
+    },
+    "expired" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vervallen"
+          }
+        }
+      }
+    },
+    "To %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aan %@"
+          }
+        }
+      }
+    },
+    "not sent" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet verstuurd"
+          }
+        }
+      }
+    },
+    "%@ switched to %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ gewisseld naar %@"
+          }
+        }
+      }
+    },
+    "Stopped by you after %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Door jou gestopt na %@"
+          }
+        }
+      }
+    },
+    "Worked, %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gewerkt, %@"
+          }
+        }
+      }
+    },
+    "Went on at a scheduled wake-up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder gegaan op een geplande wekker"
+          }
+        }
+      }
+    },
+    "Went on by itself" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zelf verder gegaan"
+          }
+        }
+      }
+    },
+    "Went on, %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder gegaan, %@"
+          }
+        }
+      }
+    },
+    "Went on, \"%@\" is done" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder gegaan, \"%@\" is klaar"
+          }
+        }
+      }
+    },
+    "It is still running, and you can stop it." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hij loopt nog, en je kunt hem stoppen."
+          }
+        }
+      }
+    },
+    "%@, %lld of %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %lld van %lld"
+          }
+        }
+      }
+    },
+    "no progress for 5 minutes" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 minuten geen voortgang"
+          }
+        }
+      }
+    },
+    "%lld finished" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld klaar"
+          }
+        }
+      }
+    },
+    "%lld stopped" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld gestopt"
+          }
+        }
+      }
+    },
+    "Sub-agents of %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agents van %@"
+          }
+        }
+      }
+    },
+    "Working in the background" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezig op de achtergrond"
+          }
+        }
+      }
+    },
+    "Done when %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klaar als %@"
+          }
+        }
+      }
+    },
+    "Yes" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ja"
+          }
+        }
+      }
+    },
+    "Partly" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deels"
+          }
+        }
+      }
+    },
+    "No" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nee"
+          }
+        }
+      }
+    },
+    "%@, with a line at %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, met een lijn op %2$@"
+          }
+        }
+      }
+    },
+    "%lld options compared" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld option considered"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld options compared"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld optie bekeken"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld opties vergeleken"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld findings" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld finding"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld findings"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bevinding"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bevindingen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Before and after" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voor en na"
+          }
+        }
+      }
+    },
+    "Checked" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagekeken"
+          }
+        }
+      }
+    },
+    "%lld for" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld voor"
+          }
+        }
+      }
+    },
+    "%lld against" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tegen"
+          }
+        }
+      }
+    },
+    "%lld not" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld niet"
+          }
+        }
+      }
+    },
+    "%lld fixed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld opgelost"
+          }
+        }
+      }
+    },
+    "%lld unexplained" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld onverklaard"
+          }
+        }
+      }
+    },
+    "%lld notes" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld opmerking"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld opmerkingen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld parts stand here as text" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "One part stands here as text"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld parts stand here as text"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Eén onderdeel staat hier als tekst"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld onderdelen staan hier als tekst"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Could not read %@." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ lezen lukte niet."
+          }
+        }
+      }
+    },
+    "This is how it was at %@." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is de stand van %@."
+          }
+        }
+      }
+    },
+    "Live, read at %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live, gelezen om %@"
+          }
+        }
+      }
+    },
+    "after" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "na"
+          }
+        }
+      }
+    },
+    "before" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "voor"
+          }
+        }
+      }
+    },
+    "from %@ to %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "van %1$@ naar %2$@"
+          }
+        }
+      }
+    },
+    "Not done" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gedaan"
+          }
+        }
+      }
+    },
+    "Done:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gedaan:"
+          }
+        }
+      }
+    },
+    "Not done:" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gedaan:"
+          }
+        }
+      }
+    },
+    "Fix" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oplossing"
+          }
+        }
+      }
+    },
+    "Size" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Omvang"
+          }
+        }
+      }
+    },
+    "Confirmed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastgesteld"
+          }
+        }
+      }
+    },
+    "Unexplained" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onverklaard"
+          }
+        }
+      }
+    },
+    "Left as is" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blijft zo"
+          }
+        }
+      }
+    },
+    "Fixed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opgelost"
+          }
+        }
+      }
+    },
+    "This commit is no longer on this machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze commit staat niet meer op deze machine."
+          }
+        }
+      }
+    },
+    "Look in earlier messages" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoek in eerdere berichten"
           }
         }
       }

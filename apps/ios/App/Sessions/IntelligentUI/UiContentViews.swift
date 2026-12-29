@@ -17,9 +17,10 @@ struct UiCodeBlockView: View {
         let language = node.string("language") ?? file.flatMap(Self.language(ofFile:)) ?? ""
         CodeMessage(
             text: code, language: node.complete ? language : "",
-            header: file == nil ? nil : AnyView(UiLinkChip(node: node, context: context)), lines: Self.lines(node)
+            header: file == nil ? nil : AnyView(UiLinkChip(node: node, context: context)), lines: Self.lines(node),
+            framed: false
         )
-        .uiTile(flat: true, horizontal: 6, vertical: 6)
+        .uiFlush()
     }
 
     /// Nil for code that is one run of text: without a start and without a highlight.
@@ -52,7 +53,7 @@ struct UiImageView: View {
                 UiMissingImage()
             }
             if !caption.isEmpty {
-                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted)
             }
         }
         .accessibilityElement(children: .combine)
@@ -104,7 +105,7 @@ struct UiQuietSquare: View {
     }
 }
 
-/// Images of the chat in a grid of two columns, three once the card is wide enough for them.
+/// Images of the chat in a grid of three columns, two in a narrow card or for two or four images.
 struct UiGalleryView: View {
     let node: UiNode
     let context: UiRenderContext
@@ -123,7 +124,9 @@ struct UiGalleryView: View {
     }
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: wide ? 3 : 2)
+        let paired = [2, 4].contains(node.children(of: "Image").count)
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: wide && !paired ? 3 : 2)
         ChatImageGroupScope(images: images) {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(node.children.filter { !$0.isText }) { child in
@@ -197,7 +200,7 @@ struct UiCompareView: View {
                     .accessibilityLabel(String(localized: "Loading image"))
             }
             if !caption.isEmpty {
-                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted).padding(.horizontal, 2)
+                Text(caption).font(.caption).foregroundStyle(MobileStyle.muted)
             }
         }
         .task(id: node.string("before")) {
@@ -314,36 +317,36 @@ enum ChatThumbnail {
     }
 }
 
+/// Up to two sources under their heading; from three on each has a numbered line of its own.
 struct UiSourcesView: View {
     let node: UiNode
     let context: UiRenderContext
-    @Environment(\.uiInSection) private var inSection
+
+    private static let linedFrom = 3
 
     var body: some View {
         let sources = node.children(of: "Source")
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Sources").font(.caption.weight(.medium)).foregroundStyle(MobileStyle.muted)
-                .padding(.horizontal, inSection ? 0 : 6).padding(.top, 2).padding(.bottom, 4)
-                .accessibilityAddTraits(.isHeader)
+        let lined = sources.count >= Self.linedFrom
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Sources").font(.caption).foregroundStyle(MobileStyle.muted).accessibilityAddTraits(.isHeader)
             ForEach(node.children.filter { !$0.isText }) { child in
                 if child.type == "Source" && child.error == nil {
-                    UiSourceView(node: child, number: (sources.firstIndex { $0.id == child.id } ?? 0) + 1)
+                    UiSourceView(
+                        node: child, number: lined ? (sources.firstIndex { $0.id == child.id } ?? 0) + 1 : nil)
                 } else {
                     UiNodeView(node: child, parent: node.type, context: context)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .uiTile(flat: true, horizontal: 6, vertical: 6)
     }
 }
 
-/// A numbered source that opens only after a tap, in an in-app browser, and loads nothing before.
+/// A source that opens only after a tap, in an in-app browser, and loads nothing before.
 struct UiSourceView: View {
     let node: UiNode
     let number: Int?
     @State private var browsing: URL?
-    @Environment(\.uiInSection) private var inSection
 
     var body: some View {
         let address = node.string("url") ?? ""
@@ -351,22 +354,17 @@ struct UiSourceView: View {
         Button {
             browsing = url
         } label: {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: UiCardMetrics.gap) {
                 if let number {
-                    Text(verbatim: "\(number)").font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.text)
-                        .monospacedDigit()
-                        .frame(width: 20, height: 20)
-                        .background(UiTileStyle.inset, in: RoundedRectangle(cornerRadius: 6))
+                    Text(verbatim: "\(number)").foregroundStyle(MobileStyle.muted).monospacedDigit()
+                        .frame(minWidth: 16, alignment: .trailing)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(node.string("title") ?? address).fontWeight(.medium).foregroundStyle(MobileStyle.text)
-                    Text(UiFormat.domain(address)).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(node.string("title") ?? address).foregroundStyle(MobileStyle.text)
+                    .underline(url != nil, color: MobileStyle.faint).multilineTextAlignment(.leading)
+                Text(UiFormat.domain(address)).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                Spacer(minLength: 0)
             }
-            .font(.footnote)
-            .padding(.horizontal, inSection ? 0 : 6).padding(.vertical, 6).frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .frame(minHeight: 32).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(url == nil)

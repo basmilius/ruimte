@@ -60,6 +60,12 @@ enum ChatWorkflows {
         return (word, counts.total == 0 ? name : "\(name) · \(counts.done)/\(counts.total)")
     }
 
+    static func stateWord(_ item: ChatToolItem) -> String {
+        if item.state == .running { return String(localized: "Workflow running") }
+        return ChatToolPresentation.failed(item)
+            ? String(localized: "Workflow failed") : String(localized: "Workflow done")
+    }
+
     static func title(_ call: WorkflowCall) -> String {
         call.workflow.name ?? String(localized: "Workflow")
     }

@@ -113,35 +113,47 @@ struct ChatUserMessage: View {
     }
 }
 
-/// A message another node sent the chat: a bubble like a person's, under a chip that names and opens the sender, but
-/// on the leading side, since the person did not write it.
+/// A message another node sent the chat, as a filled card of one line that opens to the whole of it.
 struct ChatSentMessage: View {
     let message: ChatNoteItemMessage
+    let at: Double
     let client: any MachineRequesting
     let chatID: String
     @Environment(\.chatReferenceLookup) private var lookup
 
     var body: some View {
-        ChatSaidMessage(
-            text: message.text,
-            label: message.title.isEmpty
-                ? String(localized: "Message from another node")
-                : String(
-                    localized: "Message from \(message.title)",
-                    comment: "%@ is the name the sending node had on the canvas")
+        // Under the name the node has now, as a reference to it is.
+        let look = ChatReferenceChip.look(message.from, chat: false, lookup: lookup, lastName: message.title)
+        let name =
+            look.gone || !lookup.known
+            ? message.title.isEmpty ? String(localized: "another node") : message.title : look.title
+        let held = ChatHeldMessages.held(message)
+        ChatSaidCard(
+            heading: String(
+                localized: "Message from \(name)", comment: "%@ is the name the sending node had on the canvas"),
+            name: name, text: message.text, filled: true, startsOpen: held
         ) {
-            ChatReferenceChip(
-                look: ChatReferenceChip.look(message.from, chat: false, lookup: lookup, lastName: message.title))
-        }
-        if ChatHeldMessages.held(message) {
-            ChatHeldMessageState(client: client, chatID: chatID)
-        } else if let state = message.state {
-            Text(
-                state == .waiting
-                    ? String(localized: "Waiting for the next turn")
-                    : String(localized: "Expired before the agent read it")
-            )
-            .font(.caption).foregroundStyle(MobileStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+            Image(lucide: look.gone || !lookup.known ? "bot" : look.icon, size: ChatLineMetrics.icon)
+        } side: {
+            switch message.state {
+            case .waiting?:
+                Text("waiting", comment: "A workflow's agent that has not started yet")
+                    .foregroundStyle(MobileStyle.statusNeedsYou)
+            case .dropped?: Text("expired", comment: "A message no agent read in time, lowercase")
+            case nil: Text(verbatim: ChatLineWords.clock(at)).monospacedDigit()
+            }
+        } foot: {
+            if held {
+                ChatHeldMessageState(client: client, chatID: chatID)
+            } else if let state = message.state {
+                Text(
+                    state == .waiting
+                        ? String(localized: "Waiting for the next turn")
+                        : String(localized: "Expired before the agent read it")
+                )
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
+            }
+            ChatReferenceChip(look: look)
         }
     }
 }
@@ -202,60 +214,53 @@ struct ChatHeldMessageState: View {
     }
 }
 
-/// A message this chat's agent sent another node: said by the agent, so outlined rather than filled like what is said
-/// to it, under a chip that names and opens where it went, with how it went below. Tapping that opens the call.
+/// A message this chat's agent sent another node: said by the agent, so the card has a frame where one said to it is
+/// filled. Opened, it leads to where it went and to the call that sent it.
 struct ChatAgentSentMessage: View {
     let item: ChatToolItem
     let sent: ChatAgentSent
     @Environment(\.chatReferenceLookup) private var lookup
-    @State private var opened = false
-
-    private var status: String {
-        let word =
-            switch sent.state {
-            case .sending: String(localized: "Sending")
-            case .delivered: String(localized: "Delivered")
-            case .waiting: String(localized: "Waiting for its next turn")
-            case .failed: String(localized: "Not sent")
-            }
-        return sent.reason.map { "\(word) · \($0)" } ?? word
-    }
+    @State private var showsCall = false
 
     var body: some View {
-        ChatSaidMessage(
-            text: sent.text,
-            label: String(
-                localized: "Message to \(sent.title ?? String(localized: "another node"))",
-                comment: "%@ is the name of the node it went to"),
-            outlined: true,
-            dimmed: sent.state == .failed
+        let look = ChatReferenceChip.look(sent.to, chat: false, lookup: lookup, lastName: sent.title ?? "")
+        let name =
+            look.gone || !lookup.known ? sent.title ?? String(localized: "another node") : look.title
+        ChatSaidCard(
+            heading: String(localized: "Message to \(name)", comment: "%@ is the name of the node it went to"),
+            name: String(localized: "To \(name)", comment: "%@ is the node a message went to"), text: sent.text
         ) {
-            HStack(spacing: 6) {
-                Label(String(localized: "To"), lucideIcon: "send", iconSize: 12).font(.caption).foregroundStyle(
-                    MobileStyle.muted)
-                ChatReferenceChip(
-                    look: ChatReferenceChip.look(sent.to, chat: false, lookup: lookup, lastName: sent.title ?? ""))
-            }
-        }
-        HStack(spacing: 6) {
-            Text(status)
             if sent.state == .sending {
-                ChatElapsed(startedAt: item.progress?.startedAt ?? item.createdAt, runningFor: true)
-                    .foregroundStyle(MobileStyle.faint)
+                Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)
+            } else {
+                Image(lucide: "send", size: ChatLineMetrics.icon)
             }
-            ChatExpansionButton(expanding: !opened) {
-                opened.toggle()
-            } label: {
-                Image(lucide: "square-terminal", size: 14).frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+        } side: {
+            switch sent.state {
+            case .sending: ChatElapsed(startedAt: item.progress?.startedAt ?? item.createdAt)
+            case .delivered: Text(verbatim: ChatLineWords.clock(item.createdAt)).monospacedDigit()
+            case .waiting: Text("waiting", comment: "A workflow's agent that has not started yet")
+            // One that was cut off failed on nothing.
+            case .failed where item.stopped == true:
+                Text("interrupted", comment: "On the line of a call that was cut off, lowercase")
+            case .failed:
+                Text("not sent", comment: "A message to another agent that failed, lowercase")
+                    .foregroundStyle(MobileStyle.statusError)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(opened ? String(localized: "Hide the call") : String(localized: "Show the call"))
-            Spacer(minLength: 0)
-        }
-        .font(.caption).foregroundStyle(MobileStyle.muted)
-        if opened {
-            ChatToolBodyView(item: item)
+        } foot: {
+            if let reason = sent.reason { Text(reason).font(.footnote).foregroundStyle(MobileStyle.muted) }
+            HStack(spacing: 6) {
+                ChatReferenceChip(look: look)
+                ChatExpansionButton(expanding: !showsCall) {
+                    showsCall.toggle()
+                } label: {
+                    Image(lucide: "square-terminal", size: 14).foregroundStyle(MobileStyle.muted)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showsCall ? String(localized: "Hide the call") : String(localized: "Show the call"))
+            }
+            if showsCall { ChatToolBodyView(item: item) }
         }
     }
 }
@@ -264,14 +269,16 @@ struct ChatAgentSentMessage: View {
 /// lead with.
 struct ChatRuimteSaid: View {
     let text: String
+    let at: Double
 
     var body: some View {
-        ChatSaidMessage(text: Self.words(text), label: RuimteCommandLook.brand) {
-            HStack(spacing: 4) {
-                Image("RuimteMark").resizable().frame(width: 12, height: 12).accessibilityHidden(true)
-                Text(RuimteCommandLook.brand).lineLimit(1)
-            }
-            .chatChip(gone: false)
+        ChatSaidCard(
+            heading: RuimteCommandLook.brand, name: RuimteCommandLook.brand, text: Self.words(text), filled: true
+        ) {
+            Image("RuimteMark").resizable().frame(width: 12, height: 12).accessibilityHidden(true)
+        } side: {
+            Text(verbatim: ChatLineWords.clock(at)).monospacedDigit()
+        } foot: {
         }
     }
 
@@ -324,29 +331,51 @@ private struct ChatFoldingBody<Content: View>: View {
     }
 }
 
-/// A message the person did not write: a bubble like theirs, quieter and leading, under a chip of who said it.
-private struct ChatSaidMessage<Chip: View>: View {
+/// A message the person did not write: who said it and how it starts on one line, and the whole of it behind that.
+private struct ChatSaidCard<Icon: View, Side: View, Foot: View>: View {
+    /// What VoiceOver reads before the message.
+    let heading: String
+    let name: String
     let text: String
-    let label: String
-    var outlined = false
-    var dimmed = false
-    @ViewBuilder let chip: Chip
+    let filled: Bool
+    let icon: Icon
+    let side: Side
+    let foot: Foot
+    @State private var open: Bool
+
+    init(
+        heading: String, name: String, text: String, filled: Bool = false, startsOpen: Bool = false,
+        @ViewBuilder icon: () -> Icon, @ViewBuilder side: () -> Side, @ViewBuilder foot: () -> Foot
+    ) {
+        self.heading = heading
+        self.name = name
+        self.text = text
+        self.filled = filled
+        self.icon = icon()
+        self.side = side()
+        self.foot = foot()
+        _open = State(initialValue: startsOpen)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            chip
-            ChatFoldingBody(text: text) { MarkdownMessage(text: text) }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(outlined ? Color.clear : MobileStyle.hover, in: RoundedRectangle(cornerRadius: 18))
-                .overlay {
-                    if outlined { RoundedRectangle(cornerRadius: 18).strokeBorder(MobileStyle.text.opacity(0.16)) }
-                }
-                .opacity(dimmed ? 0.6 : 1)
+        ChatLineCard(open: open, press: .folds { open.toggle() }, filled: filled) {
+            icon.foregroundStyle(MobileStyle.text)
+        } words: {
+            Text(verbatim: name).chatLineName()
+            if !open {
+                Text(verbatim: ChatLineWords.flat(ChatThought.stripMarkdown(String(text.prefix(600))))).chatLineAside()
+            }
+        } side: {
+            side
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                MarkdownMessage(text: text)
+                foot
+            }
+            .chatCardBody()
         }
-        .frame(maxWidth: 620, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(label)
+        .accessibilityLabel(heading)
     }
 }
 
@@ -491,51 +520,40 @@ struct ChatForkMenu: ViewModifier {
     }
 }
 
-/// Under a turn that forks went on after, the way over to them: one fork opens at once, more open a menu of them by
-/// name. A fork no longer in the project has nowhere to lead.
+/// Under a turn that forks went on after: how many, and the way over to each of them behind it.
 struct ChatForksRow: View {
     let forkIDs: [String]
     let presentation: ChatPresentation
+    @State private var open = false
 
     var body: some View {
-        Group {
-            if forkIDs.count == 1, let id = forkIDs.first {
-                Button {
-                    presentation.openRequest = id
-                } label: {
-                    label
-                }
-                .disabled(presentation.places?.title(id) == nil)
-            } else {
-                Menu {
+        VStack(alignment: .leading, spacing: 0) {
+            ChatLine(open: open, press: .folds { open.toggle() }) {
+                Image(lucide: "git-fork", size: ChatLineMetrics.icon)
+            } words: {
+                Text(ChatForking.forksLabel(forkIDs.count)).lineLimit(1)
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(forkIDs, id: \.self) { id in
+                        // A fork no longer in the project has nowhere to lead, so it only says it is there.
                         let title = presentation.places?.title(id)
-                        Button(
-                            title ?? String(localized: "Fork", comment: "A forked conversation"), lucideIcon: "git-fork"
-                        ) { presentation.openRequest = id }
-                        .disabled(title == nil)
+                        ChatLine(press: title == nil ? .none : .leads { presentation.openRequest = id }) {
+                            Image(lucide: "git-fork", size: ChatLineMetrics.icon)
+                        } words: {
+                            Text(title ?? String(localized: "Fork", comment: "A forked conversation")).lineLimit(1)
+                                .foregroundStyle(title == nil ? MobileStyle.muted : MobileStyle.text)
+                        }
                     }
-                } label: {
-                    label
                 }
+                .chatLineChildren()
             }
         }
-        .buttonStyle(.plain)
-    }
-
-    private var label: some View {
-        HStack(spacing: 8) {
-            Image(lucide: "git-fork", size: 12)
-            Text(ChatForking.forksLabel(forkIDs.count))
-            Image(lucide: "chevron-right", size: 12)
-        }
-        .font(.footnote).foregroundStyle(MobileStyle.muted)
-        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 
-/// A compaction as a dashed rule: what stands above it is still there to read, but only a summary to the agent.
-struct ChatCompactionRule: View {
+/// Where the context was compacted: what stands above it is still there to read, but only a summary to the agent.
+struct ChatCompactionRow: View {
     let preTokens: Double?
     var postTokens: Double? = nil
 
@@ -551,23 +569,17 @@ struct ChatCompactionRule: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            dash
-            Text(Self.text(preTokens: preTokens, postTokens: postTokens))
-                .font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1).layoutPriority(1)
-            dash
+        ChatLine {
+            Image(lucide: "minimize-2", size: ChatLineMetrics.icon)
+        } words: {
+            Text(Self.text(preTokens: preTokens, postTokens: postTokens)).lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
         .accessibilityHint("Everything above reaches the agent only as a summary")
-    }
-
-    private var dash: some View {
-        ChatHorizontalLine().stroke(MobileStyle.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 1)
     }
 }
 
-/// A solid line where the model or effort changed, so a reader can tell which answers came from which.
-struct ChatSelectionSwitchRule: View {
+/// Where the model or effort changed, so a reader can tell which answers came from which.
+struct ChatSelectionSwitchRow: View {
     let from: ChatTurnItemSelection
     let to: ChatTurnItemSelection
     let models: [ProviderModel]
@@ -575,32 +587,17 @@ struct ChatSelectionSwitchRule: View {
 
     var body: some View {
         if let text = ChatSelectionSwitch.text(from: from, to: to, models: models) {
-            HStack(spacing: 12) {
-                line
-                HStack(spacing: 6) {
-                    if let provider {
-                        ProviderMark(provider: provider, size: 12).accessibilityHidden(true)
-                    }
-                    Text(verbatim: "\(text.from) → \(text.to)").font(.caption).lineLimit(1)
+            ChatLine {
+                if let provider {
+                    ProviderMark(provider: provider, size: ChatLineMetrics.icon).accessibilityHidden(true)
+                } else {
+                    Image(lucide: "cpu", size: ChatLineMetrics.icon)
                 }
-                .foregroundStyle(MobileStyle.faint).layoutPriority(1)
-                line
+            } words: {
+                Text("\(text.from) switched to \(text.to)", comment: "The model of a chat and the one it went on with")
+                    .lineLimit(1)
             }
-            .accessibilityElement(children: .combine)
             .accessibilityHint("The model or reasoning effort changed before this turn")
-        }
-    }
-
-    private var line: some View {
-        ChatHorizontalLine().stroke(MobileStyle.border, lineWidth: 1).frame(height: 1)
-    }
-}
-
-private struct ChatHorizontalLine: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
-            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         }
     }
 }
@@ -610,7 +607,8 @@ private struct ChatHorizontalLine: Shape {
 struct ChatNoteRow: View {
     let item: ChatNoteItem
     let presentation: ChatPresentation
-    @State private var expanded = false
+    /// What the person chose; until then a note that waits on them stands open.
+    @State private var expanded: Bool?
 
     var body: some View {
         let level = item.level
@@ -622,33 +620,22 @@ struct ChatNoteRow: View {
             placeTitle == nil && ChatForking.waitingNote(item)
             ? from.flatMap { presentation.places?.waitingChild($0) } : nil
         let forkTitle = placeTitle ?? waitingTitle
-        VStack(alignment: .leading, spacing: 6) {
-            Label(
-                parts.head,
-                lucideIcon: level == .error ? "circle-alert" : level == .warning ? "triangle-alert" : "info",
-                iconSize: 14
-            )
-            .font(.callout).foregroundStyle(
-                level == .error
-                    ? MobileStyle.statusError : level == .warning ? MobileStyle.statusNeedsYou : MobileStyle.muted
-            )
-            .accessibilityLabel("\(Self.levelName(level)): \(parts.head)")
-            if !parts.rest.isEmpty || forkTitle != nil {
-                HStack(spacing: 16) {
-                    if !parts.rest.isEmpty {
-                        ChatExpansionButton(expanding: !expanded) {
-                            expanded.toggle()
-                        } label: {
-                            Label(
-                                expanded ? String(localized: "Hide") : String(localized: "Show"),
-                                lucideIcon: expanded ? "chevron-up" : "chevron-down",
-                                iconSize: 12
-                            )
-                            .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(expanded ? "Hide summary" : "Show summary")
-                    }
+        let waits = ChatForking.waitingNote(item)
+        let opens = !parts.rest.isEmpty || forkTitle != nil
+        let open = opens && (expanded ?? waits)
+        VStack(alignment: .leading, spacing: 0) {
+            ChatLine(
+                tone: level == .error ? .failed : level == .warning || waits ? .waiting : nil, open: open,
+                press: opens ? .folds { expanded = !open } : .none
+            ) {
+                Image(lucide: icon(waits: waits), size: ChatLineMetrics.icon)
+            } words: {
+                Text(parts.head).multilineTextAlignment(.leading)
+                    .accessibilityLabel("\(Self.levelName(level)): \(parts.head)")
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !parts.rest.isEmpty { MarkdownMessage(text: parts.rest).font(.footnote) }
                     if let from, forkTitle != nil {
                         Button {
                             if waitingTitle != nil {
@@ -657,26 +644,25 @@ struct ChatNoteRow: View {
                                 presentation.openRequest = from
                             }
                         } label: {
-                            Group {
-                                if ChatForking.waitingNote(item) {
-                                    Label(
-                                        String(localized: "Open to answer"),
-                                        lucideIcon: "message-circle-question-mark", iconSize: 12)
-                                } else {
-                                    Label(String(localized: "Open fork"), lucideIcon: "git-fork", iconSize: 12)
-                                }
-                            }
-                            .frame(minHeight: 44)
+                            if waits { Text("Open to answer") } else { Text("Open fork") }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
                         .accessibilityHint(forkTitle ?? "")
                     }
                 }
-                .font(.caption).foregroundStyle(MobileStyle.muted)
+                .foregroundStyle(MobileStyle.muted)
+                .chatLineBody()
             }
-            if expanded && !parts.rest.isEmpty {
-                MarkdownMessage(text: parts.rest)
-            }
+        }
+    }
+
+    private func icon(waits: Bool) -> String {
+        if waits { return "bot" }
+        if item.from != nil { return "git-fork" }
+        return switch item.level {
+        case .error: "circle-alert"
+        case .warning: "triangle-alert"
+        case .info: "info"
         }
     }
 

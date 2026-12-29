@@ -1,5 +1,5 @@
 import { useChatHost, useChatScope } from '@adecore/agents-react';
-import { stopOf } from '@adecore/agents-react/chat';
+import { stopOf, useSubagentSupport, type SubagentStep, type SubagentTrail } from '@adecore/agents-react/chat';
 import { modelName } from '@adecore/agents-react/providers';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { Icon, IconButton, messageOf, ScrollArea, Tooltip, useNow } from '@adecore/ui';
@@ -34,6 +34,8 @@ const MAX_INDENT = 4;
 const INDENT_PX = 24;
 
 const FINISHED = 'finished';
+
+const NOTHING_ABOVE: SubagentTrail = [];
 
 type Folds = Readonly<Record<string, boolean>>;
 
@@ -135,6 +137,7 @@ export function AgentTreeRows({ chatId, agents, folds, onFolds, onClose }: RowsP
         <AgentBranch
             key={agent.id}
             agent={agent}
+            above={NOTHING_ABOVE}
             depth={depth}
             now={now}
             chatId={chatId}
@@ -171,6 +174,8 @@ export function AgentTreeRows({ chatId, agents, folds, onFolds, onClose }: RowsP
 
 interface BranchProps {
     agent: TreeAgent;
+    /* The agents of the CLI it stands under, down from the chat whose conversation they are read in. */
+    above: SubagentTrail;
     depth: number;
     now: number;
     chatId: string;
@@ -182,7 +187,7 @@ interface BranchProps {
 }
 
 function AgentBranch(props: BranchProps) {
-    const { agent, depth, folds } = props;
+    const { agent, above, depth, folds } = props;
     const trouble = troubleBelow(agent);
     const open = agent.agents.length > 0 && (folds[agent.id] ?? trouble !== null);
 
@@ -192,7 +197,13 @@ function AgentBranch(props: BranchProps) {
             {open && (
                 <ul>
                     {agent.agents.map((child) => (
-                        <AgentBranch key={child.id} {...props} agent={child} depth={depth + 1} />
+                        <AgentBranch
+                            key={child.id}
+                            {...props}
+                            agent={child}
+                            above={agent.ownChat ? NOTHING_ABOVE : [...above, stepOf(agent)]}
+                            depth={depth + 1}
+                        />
                     ))}
                 </ul>
             )}
@@ -202,6 +213,7 @@ function AgentBranch(props: BranchProps) {
 
 function AgentLine({
     agent,
+    above,
     depth,
     now,
     chatId,
@@ -217,7 +229,7 @@ function AgentLine({
     const stateWord = useStateWord();
     const listed = chats.get(agent.id);
     const title = listed?.title || agent.title || t('agentTree.untitled');
-    const opens = useOpenAgent(agent, chatId, listed !== undefined);
+    const opens = useOpenAgent(agent, above, chatId, listed !== undefined);
     const spentHint = useSpentHint(agent, spent.get(agent.id));
     const titleText = useRef<HTMLSpanElement>(null);
     const [titleCut, setTitleCut] = useState(false);
@@ -355,18 +367,24 @@ function useSpentHint(agent: TreeAgent, spent: AgentSpent | null | undefined): s
     return [model, t(spent.partial ? 'agentTree.costFrom' : 'agentTree.cost', { amount })].filter(Boolean).join(' · ');
 }
 
+/* One the CLI runs itself goes by the call that started it. */
+function stepOf(agent: TreeAgent): SubagentStep {
+    return { toolUseId: agent.id, description: agent.title };
+}
+
 /* The chat of an agent where it stands, a hidden one over the window; for one that was cleaned up, the result it left. */
-function useOpenAgent(agent: TreeAgent, chatId: string, listed: boolean): (() => void) | null {
+function useOpenAgent(agent: TreeAgent, above: SubagentTrail, chatId: string, listed: boolean): (() => void) | null {
     const placed = useDocument((state) => viewOfNode(state.views, nodesOfView, agent.id) !== null);
+    const refused = useSubagentSupport((state) => state.unsupported[agent.openerMachine] === true);
     const { task, call } = agent;
 
     if (!agent.ownChat) {
-        if (call === null) {
+        if (call === null || (refused && call.native === undefined)) {
             return null;
         }
 
         return () => {
-            showInChat(agent.openerMachine, agent.openedBy, { toolUseId: call.toolUseId, description: agent.title });
+            showInChat(agent.openerMachine, agent.openedBy, [...above, stepOf(agent)]);
 
             if (agent.openedBy !== chatId) {
                 focusChat(agent.openedBy);

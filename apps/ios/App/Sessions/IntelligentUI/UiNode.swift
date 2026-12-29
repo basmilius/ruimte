@@ -49,6 +49,9 @@ struct UiNode: Identifiable, Equatable {
     /// The same text on one line, for a name a control or VoiceOver needs as a string.
     var label: String { Self.oneLine(nodeText) }
 
+    /// Whether anything stands in it: words, or a component such as a link that has none.
+    var hasContent: Bool { children.contains { !$0.isBlankText } }
+
     /// The text written beside the children of a control, such as the label of a Select next to its Options.
     var ownLabel: String { Self.oneLine(children.filter(\.isText).map(\.text).joined()) }
 
@@ -94,11 +97,7 @@ enum UiTone: String {
 /// What the interpreter knows about the components of this version, so a newer one reads as unknown.
 enum UiCatalog {
     static let version = UiCatalogData.version
-    /// What the catalog has and this app draws no view for: such a node shows the Markdown it stands for.
-    static let undrawn: Set<String> = [
-        "Flow", "Hop", "Checks", "Check", "Findings", "Finding", "Shifts", "Shift", "Ref",
-    ]
-    static let components = UiCatalogData.components.subtracting(undrawn)
+    static let components = UiCatalogData.components
     /// Parents whose text is read as written: code, a short tag and the labels of controls, whose accessible name
     /// and sent text are that same string.
     static let literalParents: Set<String> = [
@@ -106,13 +105,16 @@ enum UiCatalog {
         "TextField", "NumberField", "Select", "Leaf",
     ]
     /// The links that stand as a chip, in a sentence or with their description beside them.
-    static let chips: Set<String> = ["File", "Diff", "Commit", "Node"]
+    static let chips: Set<String> = ["File", "Diff", "Commit", "Node", "Ref"]
 
     /// Whether the daemon holds a target for this node: a chip, or a component the catalog links as one.
     static func hasLinkTarget(_ node: UiNode) -> Bool {
         switch node.type {
         case "Change": true
+        // An address, which the app opens by itself.
+        case "Ref": false
         case "Leaf": node.string("path") != nil
+        case "Finding": node.string("path").map { !$0.isEmpty } == true
         case "CodeBlock": node.string("file").map { !$0.isEmpty } == true
         default: chips.contains(node.type)
         }

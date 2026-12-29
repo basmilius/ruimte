@@ -106,7 +106,12 @@ async function readEntries(dir: string, includeHidden: boolean, inRepository: bo
  * its root and out of trees such as `node_modules`. Git is asked once per level per checkout, and what
  * it ignores is hidden: the project says itself what is generated.
  */
-export async function listDirectory(path: string, options: ListOptions = {}): Promise<FsListResult> {
+export function listDirectory(path: string, options: ListOptions = {}): Promise<FsListResult> {
+    return listCapped(path, FS_LIST_MAX_ENTRIES, options);
+}
+
+/* `listDirectory` with at most `limit` entries over all its levels. */
+export async function listCapped(path: string, limit: number, options: ListOptions = {}): Promise<FsListResult> {
     const root = resolve(path);
     const depth = options.depth ?? 1;
     const includeHidden = options.hidden ?? false;
@@ -130,7 +135,7 @@ export async function listDirectory(path: string, options: ListOptions = {}): Pr
             const repository = await repositoryRootOf(dir, repositories);
             let read: FsEntry[];
             try {
-                const listed = await readEntries(dir, includeHidden, repository !== null, FS_LIST_MAX_ENTRIES - total);
+                const listed = await readEntries(dir, includeHidden, repository !== null, limit - total);
                 read = listed.entries;
                 truncated = listed.truncated;
             } catch (error) {

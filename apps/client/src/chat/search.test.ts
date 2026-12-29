@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { deriveTimelineRows } from '@adecore/agents-react/chat';
 import { EMPTY_FIND_QUERY, type FindQuery } from '@adecore/editor-react/models';
 import type { ChatItem, ChatToolItem } from '@ruimte/contracts';
+import i18next from 'i18next';
+import { computerLines } from './computer-lines';
 import { hitRow, indexRows, placeOfHit, searchChat } from './search';
 
 function tool(id: string, input: unknown, output: string, extra: Partial<ChatToolItem> = {}): ChatToolItem {
@@ -51,8 +53,8 @@ describe('searchChat', () => {
         const call = tool('c1', { command: 'ruimte-context browser go browser-3f2a9k1d --view main' }, '');
         const nameOf = (word: string, option: string | null) =>
             word === 'browser-3f2a9k1d' ? { name: 'Downloads' } : word === 'main' && option === '--view' ? { name: 'Feature: Views' } : null;
-        expect(searchChat([call], query('Downloads'), nameOf).hits).toHaveLength(1);
-        expect(searchChat([call], query('3f2a9k1d'), nameOf).hits).toHaveLength(1);
+        expect(searchChat([call], query('Downloads'), { nameOf }).hits).toHaveLength(1);
+        expect(searchChat([call], query('3f2a9k1d'), { nameOf }).hits).toHaveLength(1);
         expect(searchChat([call], query('Downloads')).hits).toEqual([]);
     });
 
@@ -60,8 +62,8 @@ describe('searchChat', () => {
         const go = tool('m1', { id: 'browser-3f2a9k1d', url: 'https://example.com' }, '', { name: 'mcp__ruimte__browser_go' });
         const notify = tool('m2', { id: 'chat-b', text: 'The build is green' }, 'notified\tchat-b\tnow\td', { name: 'mcp__ruimte__notify' });
         const nameOf = (word: string) => (word === 'browser-3f2a9k1d' ? { name: 'Downloads' } : null);
-        expect(searchChat([go], query('Downloads'), nameOf).hits).toEqual([{ itemId: 'm1', field: 'summary', occurrence: 0 }]);
-        expect(searchChat([notify], query('green'), nameOf, true).hits).toEqual([{ itemId: 'm2', field: 'text', occurrence: 0 }]);
+        expect(searchChat([go], query('Downloads'), { nameOf }).hits).toEqual([{ itemId: 'm1', field: 'summary', occurrence: 0 }]);
+        expect(searchChat([notify], query('green'), { nameOf, hideTools: true }).hits).toEqual([{ itemId: 'm2', field: 'text', occurrence: 0 }]);
     });
 
     test('an update of a to-do list is not found by what its tool answered, which the thread never draws', () => {
@@ -70,6 +72,50 @@ describe('searchChat', () => {
 
         expect(keys(items, query('modified'))).toEqual([]);
         expect(keys([tool('other', {}, 'Todos have been modified')], query('modified'))).toEqual(['other:output:0']);
+    });
+
+    test('a to-do list is found once, where it began and as its last update left it', () => {
+        const write = (id: string, ...steps: string[]) =>
+            tool(id, { todos: steps.map((content) => ({ content, status: 'pending', activeForm: content })) }, '', { name: 'TodoWrite' });
+        const items = [write('first', 'Sort the rows'), write('second', 'Sort the rows', 'Sort the columns')];
+
+        expect(keys(items, query('sort'))).toEqual(['first:output:0', 'first:output:1']);
+        expect(searchChat(items, query('columns'), { hideTools: true }).hits).toHaveLength(1);
+        // Each step stands in an element of its own.
+        expect(keys(items, query('rows[^x]*columns', { regex: true }))).toEqual([]);
+    });
+
+    test('the call that asked a question is not found beside the question', () => {
+        const asks = tool('ask', { questions: [{ question: 'Which sidebar?' }] }, 'The left one', { name: 'AskUserQuestion' });
+        const question = { id: 'question', kind: 'question', createdAt: 2, turnId: 't1', questions: [{ question: 'Which sidebar?' }] } as unknown as ChatItem;
+
+        expect(keys([asks], query('left one'))).toEqual(['ask:output:0']);
+        expect(keys([asks, question], query('left one'))).toEqual([]);
+    });
+
+    test('a call in a card is found by the line the card draws', () => {
+        const calls = [
+            tool('look', { app: 'Mail' }, 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)', {
+                name: 'mcp__ruimte__computer_state'
+            }),
+            tool('click', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail', { name: 'mcp__ruimte__computer_act' })
+        ];
+        const cardLines = computerLines(calls, i18next.getFixedT('en', 'computer'));
+
+        expect(searchChat(calls, query('Clicked New Message'), { cardLines }).hits).toEqual([{ itemId: 'click', field: 'summary', occurrence: 0 }]);
+        expect(searchChat(calls, query('com.apple.mail'), { cardLines }).hits).toEqual([]);
+    });
+
+    test('a call after a to-do list is read without the window from before it, as the second card draws it', () => {
+        const calls = [
+            tool('look', { app: 'Mail' }, 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)', {
+                name: 'mcp__ruimte__computer_state'
+            }),
+            tool('list', { todos: [{ content: 'Write it', status: 'pending', activeForm: 'Writing it' }] }, '', { name: 'TodoWrite' }),
+            tool('click', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail', { name: 'mcp__ruimte__computer_act' })
+        ];
+
+        expect(computerLines(calls, i18next.getFixedT('en', 'computer')).get('click')).not.toContain('New Message');
     });
 
     test('a note drawn as a bubble is found in the words the bubble shows', () => {
@@ -91,7 +137,7 @@ describe('searchChat', () => {
     });
 
     test('a thread that hides its tool lines finds only what it draws', () => {
-        expect(searchChat(thread, query('sidebar'), undefined, true).hits.map((hit) => hit.itemId)).toEqual(['u1', 'a1', 'a1']);
+        expect(searchChat(thread, query('sidebar'), { hideTools: true }).hits.map((hit) => hit.itemId)).toEqual(['u1', 'a1', 'a1']);
     });
 
     test('ignores case unless asked to match it', () => {
@@ -191,6 +237,19 @@ describe('where a hit is shown', () => {
 
         const open = deriveTimelineRows(items, { ...options, expandedGroups: new Set(['group-b1']) });
         expect(placeOfHit(open, indexRows(open), thought)).toEqual({ kind: 'row', index: open.findIndex((row) => row.kind === 'work-group') });
+    });
+
+    test('a hit in a closed to-do list opens it, then lands on it', () => {
+        const list = tool('list', { todos: [{ content: 'Sort the rows', status: 'completed', activeForm: 'Sorting' }] }, '', { name: 'TodoWrite' });
+        const items = [thread[0]!, thread[1]!, list, thread[4]!];
+        const options = { expandedGroups: new Set<string>(), expandedTurns: new Set(['t1']), expandedSubagents: new Set<string>(), activeTurnId: null };
+
+        const closed = deriveTimelineRows(items, options);
+        const place = placeOfHit(closed, indexRows(closed), list);
+        expect(place).toMatchObject({ kind: 'group' });
+
+        const open = deriveTimelineRows(items, { ...options, expandedGroups: new Set([(place as { id: string }).id]) });
+        expect(placeOfHit(open, indexRows(open), list)).toEqual({ kind: 'row', index: open.findIndex((row) => row.kind === 'todos') });
     });
 
     test('a hit in a card of calls opens the card, then lands on it', () => {

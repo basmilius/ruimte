@@ -7,6 +7,7 @@ import LucideSwift
         var icons = Dictionary(
             LucideIconName.allCases.map { ($0.rawValue.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         icons["package"] = .packageIcon
+        icons["repeat"] = .repeatIcon
         // Projects and older machines still use the names that Lucide renamed after 1.46.
         icons["accessibility"] = .personWheelchairMobility
         icons["archiverestore"] = .archiveArrowUp

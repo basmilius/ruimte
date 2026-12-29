@@ -163,7 +163,6 @@ import UIKit
                     }
                 }
                 .padding(.horizontal, 20)
-                .environment(\.uiBandBleed, 20)
             }
             try await Self.render(
                 view, name: "ui-blocks-\(dark ? "dark" : "light")", dark: dark, size: CGSize(width: 402, height: 1400))
