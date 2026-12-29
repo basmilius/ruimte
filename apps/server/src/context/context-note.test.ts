@@ -153,6 +153,8 @@ describe('toolsNote', () => {
         expect(chatPrompt(chat)).toContain('`guide` topic `home`');
         expect(home).not.toContain('`guide` topic `home`');
         expect(home.split(blocks)).toHaveLength(2);
+        // Without this an overview is answered in the chat, where Home shows only its words.
+        expect(home).toContain('goes on the page with `home_card`');
         expect(home).toContain('Agents may reach all open projects');
         expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
 
