@@ -1548,23 +1548,6 @@
         }
       }
     },
-    "Chats and views" : {
-      "comment" : "Group of the iPad's palette that lists chats and other views",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats and views"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats en weergaven"
-          }
-        }
-      }
-    },
     "Checked versions are removed from %@ for good." : {
       "comment" : "%@ is a machine",
       "localizations" : {
@@ -3546,23 +3529,6 @@
         }
       }
     },
-    "Shortcut %@" : {
-      "comment" : "Accessibility label of a command's keyboard shortcut in the iPad's palette; %@ is the keys",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shortcut %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sneltoets %@"
-          }
-        }
-      }
-    },
     "Show device" : {
       "localizations" : {
         "en" : {
@@ -4313,7 +4279,6 @@
       }
     },
     "Design" : {
-      "extractionState" : "manual",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -5667,16 +5632,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standaard"
-          }
-        }
-      }
-    },
-    "Design" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Design"
           }
         }
       }
@@ -11049,16 +11004,6 @@
         }
       }
     },
-    "Could not close the project" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kon het project niet sluiten"
-          }
-        }
-      }
-    },
     "Could not compact" : {
       "localizations" : {
         "nl" : {
@@ -11818,16 +11763,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Variabele toevoegen"
-          }
-        }
-      }
-    },
-    "Add view" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weergave toevoegen"
           }
         }
       }
@@ -14186,16 +14121,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antwoordtijd"
-          }
-        }
-      }
-    },
-    "Connections" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindingen"
           }
         }
       }
@@ -18498,16 +18423,6 @@
         }
       }
     },
-    "Machine settings" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Machine-instellingen"
-          }
-        }
-      }
-    },
     "Machine tasks" : {
       "localizations" : {
         "nl" : {
@@ -18792,16 +18707,10 @@
     },
     "Merge %@ into %@" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Merge %1$@ into %2$@"
-          }
-        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ mergen in %@"
+            "value" : "%1$@ mergen in %2$@"
           }
         }
       }
@@ -19552,16 +19461,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geen wachtende berichten"
-          }
-        }
-      }
-    },
-    "No open projects" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geen open projecten"
           }
         }
       }
@@ -21591,16 +21490,6 @@
         }
       }
     },
-    "Reconnecting to your machine" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opnieuw verbinden met je machine"
-          }
-        }
-      }
-    },
     "Rectangle" : {
       "comment" : "Drawing tool",
       "localizations" : {
@@ -23237,16 +23126,6 @@
         }
       }
     },
-    "Show chat" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat tonen"
-          }
-        }
-      }
-    },
     "Show hidden and ignored files" : {
       "localizations" : {
         "nl" : {
@@ -24365,16 +24244,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Streaming staat uit"
-          }
-        }
-      }
-    },
-    "Streaming off" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Streaming uit"
           }
         }
       }
@@ -26586,16 +26455,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opnieuw versturen"
-          }
-        }
-      }
-    },
-    "Try saving again" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opnieuw opslaan"
           }
         }
       }
@@ -29902,16 +29761,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Host-header %@"
-          }
-        }
-      }
-    },
-    "Merge %@ into %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ mergen in %2$@"
           }
         }
       }
