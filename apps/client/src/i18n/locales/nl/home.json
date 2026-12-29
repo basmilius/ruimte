@@ -14,13 +14,12 @@
         "working": "Aan het werk",
         "stopped": "Gestopt",
         "finished": "Klaar",
-        "recent": "Recente projecten",
+        "projects": "Projecten",
         "allProjects": "Alle projecten tonen",
         "fewerProjects": "Minder projecten tonen",
         "failed": "Je agents konden niet worden getoond"
     },
     "page": {
-        "fromChat": "Uit de Home-chat",
         "failed": "Je pagina kon niet worden gelezen. {{reason}}"
     },
     "card": {
@@ -57,7 +56,8 @@
     },
     "answer": {
         "label": "Laatste antwoord",
-        "working": "Bezig…"
+        "working": "Bezig…",
+        "whole": "Hele antwoord tonen"
     },
     "conversation": {
         "open": "Gesprek tonen",

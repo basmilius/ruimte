@@ -2,11 +2,13 @@
 
 What a window shows outside a project. The first column is Ruimte's own and covers every connected machine; the other two are the page an agent wrote for this device, on one machine (`home-machine.ts`). The wire and the machine's side are in `apps/server/src/home/CLAUDE.md`.
 
-- `columns.ts` says how many of the three columns fit. With all three, the first is the workspace's sidebar (`shell/HomeFrame.tsx`), as wide as the one of a project, and the page of the agent is the sheet. With fewer, `Pager.tsx` holds all of them on the sheet and each scrolls by itself.
+- `columns.ts` says how many of the three columns fit. With all three, the first is the workspace's sidebar (`shell/HomeFrame.tsx`), always 330 pixels wide (`OWN_WIDTH_PX`), and the page of the agent is the sheet. With fewer, `Pager.tsx` holds all of them on the sheet and each scrolls by itself.
 - The first column is drawn into one element that moves between those two places (`own-host.ts`), so an answer being typed there survives a window that grows or shrinks.
 - The own column is built from the same rows as the sidebar and the attention queue (`own-rows.ts`), so a rule about what works, waits or failed lives there and not here.
 - Only the watch of the Home on screen writes a machine's page to the state (`pages.ts`). Taking over a page, forgetting a device and starting the chat write nothing, since the machine tells every watching client before it answers.
 - `ui-block/` draws a card's block and knows only its port (`port.ts`), nothing of Home. It stands in for the block runtime `@adecore/agents-react` does not export.
+- Output and Routines in the rail are those of the machine that keeps Home (`HomeMachineScope.tsx`), over all its projects. What a person opens from there opens in its own project (`output/open-in-project.ts`). Output stands beside the page while the number of columns stays the same, and over it otherwise.
+- The Home chat is made as soon as Home is on screen (`prepareHomeChat`), so its composer has everything from the start. `FirstQuestion.tsx` stands in until that chat is read, and where it could not be made.
 - The Home chat runs outside a project window, so its host brings the machine and project a chat otherwise takes from the workspace (`HomeChatHost.tsx`).
 
 ## Product rules

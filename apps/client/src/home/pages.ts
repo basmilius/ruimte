@@ -281,7 +281,15 @@ async function startHomeChat(machineId: string): Promise<HomeChat & { endpointId
 }
 
 /*
- * Asks the Home chat, which is made with the first question. A start that failed or went unanswered carried no
+ * Makes the Home chat before there is a question, so the prompt box has the model, the mode and the rest from the start.
+ * This sends the agent nothing. Where it fails the box still takes a question, which tries again and says why.
+ */
+export function prepareHomeChat(machineId: string): void {
+    void fireAndForget('home.start', startHomeChat(machineId));
+}
+
+/*
+ * Asks the Home chat, which is made first where there is none. A start that failed or went unanswered carried no
  * question, so it gets a code of its own: the text can be offered again (`failedSendOutcome`).
  */
 export async function askHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {

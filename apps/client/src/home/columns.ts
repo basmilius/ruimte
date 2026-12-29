@@ -2,6 +2,9 @@ import type { HomeCard } from '@ruimte/contracts';
 
 export const HOME_COLUMNS = 3;
 
+/* The first column where it stands beside the page. The sidebar of a project has a width of its own, which a person drags. */
+export const OWN_WIDTH_PX = 330;
+
 const THREE_FROM = 1080;
 const TWO_FROM = 640;
 

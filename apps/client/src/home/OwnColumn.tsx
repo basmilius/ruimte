@@ -11,10 +11,10 @@ import { useConnections } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
 import { NeedsYou } from './NeedsYou';
 import { homeGroups, type HomeProject } from './own-rows';
+import { OwnProjects } from './OwnProjects';
 import { OwnRow } from './OwnRow';
 import { OwnWays, SignInCard } from './OwnWays';
 import { usePager } from './pager-state';
-import { RecentProjects } from './RecentProjects';
 import { useWays } from './ways';
 
 const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
@@ -89,7 +89,7 @@ export function OwnColumn({ homeChatId }: { homeChatId: string | null }) {
                         </FoldingSection>
                     )
             )}
-            <RecentProjects />
+            <OwnProjects />
             <OwnWays />
         </div>
     );

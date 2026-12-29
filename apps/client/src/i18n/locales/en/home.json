@@ -14,13 +14,12 @@
         "working": "Working",
         "stopped": "Stopped",
         "finished": "Finished",
-        "recent": "Recent projects",
+        "projects": "Projects",
         "allProjects": "Show all projects",
         "fewerProjects": "Show fewer projects",
         "failed": "Your agents could not be shown"
     },
     "page": {
-        "fromChat": "From the Home chat",
         "failed": "Your page could not be read. {{reason}}"
     },
     "card": {
@@ -57,7 +56,8 @@
     },
     "answer": {
         "label": "Latest answer",
-        "working": "Working…"
+        "working": "Working…",
+        "whole": "Show the whole answer"
     },
     "conversation": {
         "open": "Show conversation",

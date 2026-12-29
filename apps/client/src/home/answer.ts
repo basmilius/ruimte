@@ -1,4 +1,5 @@
 import type { ChatState } from '@adecore/agents-react/state';
+import type { UiBlock } from '@adecore/intelligent-ui';
 
 type Item = ChatState['items'][string];
 
@@ -32,6 +33,27 @@ export function answerEndedAt(chat: Pick<ChatState, 'items' | 'order'> | undefin
     const turn = turnId === null ? undefined : chat?.items[turnId];
 
     return turn?.kind === 'turn' ? turn.endedAt : null;
+}
+
+/*
+ * The words of an answer without its UI blocks, which the runtime outside a chat cannot draw and which have no room over
+ * the prompt box. A block still being written has no end yet, so nothing after it counts.
+ */
+export function wordsOf({ text, ui }: { text: string; ui?: readonly Pick<UiBlock, 'start' | 'end' | 'complete'>[] }): string {
+    const parts: string[] = [];
+    let position = 0;
+
+    for (const block of [...(ui ?? [])].sort((first, second) => first.start - second.start)) {
+        parts.push(text.slice(position, block.start));
+        position = block.complete ? Math.max(position, block.end) : text.length;
+    }
+
+    parts.push(text.slice(position));
+
+    return parts
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
+        .join('\n\n');
 }
 
 interface Standing {

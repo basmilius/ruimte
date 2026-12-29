@@ -3,7 +3,6 @@ import {
     ErrorBoundary,
     IconButton,
     ScrollArea,
-    SlidingColumn,
     Workspace,
     WorkspaceRail,
     WorkspaceRailSeparator,
@@ -16,14 +15,18 @@ import { ChartNoAxesColumn, Search, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
-import { columnsFor, HOME_COLUMNS } from '@/home/columns';
-import { HOME_SIDEBAR_BOUNDS, useHomeSidebarWidth } from '@/home/home-sidebar-width';
+import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX } from '@/home/columns';
+import { HomeMachineScope } from '@/home/HomeMachineScope';
 import { HomeScreen } from '@/home/HomeScreen';
+import { useHomeOutput } from '@/home/output-panel';
 import { createOwnHost } from '@/home/own-host';
 import { OwnPlace } from '@/home/OwnPlace';
 import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
 import { ProjectMenu } from '@/project/ProjectMenu';
+import { RoutinesButton } from '@/routines/RoutinesButton';
+import { useGlow } from '@/shell/glow';
+import { HomeOutput, HomeOutputButton } from '@/shell/HomeOutput';
 import { StationMenu } from '@/shell/menu/StationMenu';
 import { TitleBarLead } from '@/shell/TitleBarLead';
 import { useUsagePeekShown } from '@/shell/usage-peek';
@@ -32,7 +35,6 @@ import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { failed } from '@/surface/surface-failure';
-import { useInstantWidth } from '@/surface/useInstantWidth';
 import { Brand } from '@/ui/Brand';
 import { usageDialog } from '@/usage/dialog';
 import { useConnectionDotShown } from '../machines/connection-dot';
@@ -42,6 +44,8 @@ import { useUpdatesShown } from './updates-shown';
 
 const BRAND_PADDING_PX = 16;
 const RAIL_PX = 48;
+/* What Output leaves of Home beside it. */
+const MIN_PAGE_PX = 640;
 
 function HomeTopRow({ sidebarWidth }: { sidebarWidth: number }) {
     const inset = useWindowControlsInset();
@@ -81,6 +85,11 @@ function HomeRail() {
                 active={paletteOpen}
                 onClick={() => useUi.getState().setPaletteOpen(true)}
             />
+            <HomeMachineScope>
+                <WorkspaceRailSeparator />
+                <HomeOutputButton />
+                <RoutinesButton bound={false} />
+            </HomeMachineScope>
             <WorkspaceRailSpacer />
             <UpdateButtons />
             <ConnectionDot />
@@ -110,8 +119,13 @@ export function HomeFrame() {
     const beside = count === HOME_COLUMNS;
     const [ownHost] = useState(createOwnHost);
     const layout = useSettings((state) => state.panelLayout);
-    const sidebarWidth = useHomeSidebarWidth();
-    const instant = useInstantWidth();
+    const sidebarWidth = beside ? OWN_WIDTH_PX : 0;
+    const light = useGlow('var(--accent)');
+    const outputOpen = useHomeOutput((state) => state.open);
+    const outputWidth = useHomeOutput((state) => state.width);
+    const room = Math.max(0, width - RAIL_PX);
+    // Whether Output is open or not, or the way it opens would change while it slides.
+    const outputOver = columnsFor(room - outputWidth) < count;
 
     return (
         <Workspace
@@ -119,30 +133,26 @@ export function HomeFrame() {
             render={<main />}
             className="workspace"
             layout={layout}
+            {...light}
             sidebarWidth="auto"
             sidebarPlacement="outside"
             sidebar={
                 beside && (
-                    <SlidingColumn
-                        side="left"
-                        open
-                        // The line beside it is the edge of the sheet.
-                        edge={false}
-                        width={sidebarWidth}
-                        bounds={HOME_SIDEBAR_BOUNDS}
-                        instant={instant}
-                        onWidthChange={(next) => useUi.getState().setSidebarWidth(next)}
-                    >
+                    <div className="h-full shrink-0" style={{ width: OWN_WIDTH_PX }}>
                         <ScrollArea className="h-full" viewportClassName="px-2 pt-2 pb-6">
                             <OwnPlace host={ownHost} />
                         </ScrollArea>
-                    </SlidingColumn>
+                    </div>
                 )
             }
+            sidePanel={!outputOver && <HomeOutput over={false} room={room - MIN_PAGE_PX} />}
+            sidePanelWidth="auto"
+            // Closed, the title bar ends in its short line instead of the edge of a panel.
+            sidePanelOpen={outputOpen && !outputOver}
             rails={{
                 top: (
                     <ErrorBoundary label={failed('toolbar')} compact className="shrink-0">
-                        <HomeTopRow sidebarWidth={beside ? sidebarWidth : 0} />
+                        <HomeTopRow sidebarWidth={sidebarWidth} />
                     </ErrorBoundary>
                 ),
                 right: (
@@ -154,6 +164,7 @@ export function HomeFrame() {
         >
             <ErrorBoundary label={failed('home')}>
                 <HomeScreen count={count} ownHost={ownHost} />
+                {outputOver && <HomeOutput over room={room - sidebarWidth} />}
             </ErrorBoundary>
         </Workspace>
     );

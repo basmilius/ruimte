@@ -9,6 +9,7 @@ import {
     ChevronLeft,
     ChevronRight,
     CircleCheck,
+    Clock,
     ExternalLink,
     FolderOpen,
     Gauge,
@@ -18,6 +19,7 @@ import {
     MessageSquarePlus,
     Monitor,
     MonitorSmartphone,
+    Package,
     Rocket,
     Search,
     Settings,
@@ -39,7 +41,7 @@ const HEIGHT = 1000;
 const NARROW_WIDTH = 492;
 
 /* The width of a sidebar nobody dragged, `sidebar-width.ts`. */
-const OWN_WIDTH = 248;
+const OWN_WIDTH = 330;
 
 const ROW = 'flex h-8 w-full min-w-0 items-center gap-2 px-2 text-[14px] leading-[21px] text-text-muted';
 
@@ -62,10 +64,10 @@ const WORKING: readonly AgentRow[] = [
 
 const FINISHED: readonly AgentRow[] = [{ project: 'mobile', cli: 'claude', title: 'Offline cart', time: '24m' }];
 
-const RECENT: readonly { readonly project: ProjectKey; readonly closed?: boolean; readonly machine?: LucideIcon }[] = [
+const OPEN: readonly { readonly project: ProjectKey; readonly machine?: LucideIcon }[] = [
     { project: 'web' },
     { project: 'api', machine: Monitor },
-    { project: 'mobile', closed: true }
+    { project: 'mobile' }
 ];
 
 const WAYS: readonly { readonly label: string; readonly icon: LucideIcon }[] = [
@@ -106,7 +108,7 @@ export function HomeWindow() {
             width={WIDTH}
             height={HEIGHT}
             crop={{ x: 0, y: 0, w: NARROW_WIDTH, h: HEIGHT }}
-            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Recent projects, Start and Machines, which is folded. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the room in your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
+            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Projects, Start and Machines, which is folded. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the room in your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
         >
             <Scene />
         </Stage>
@@ -146,6 +148,9 @@ function Scene() {
             </div>
             <nav className="flex w-12 shrink-0 flex-col items-center gap-1 pt-[7px] pb-2">
                 <IconButton icon={Search} />
+                <span className="my-1 h-px w-5 shrink-0 bg-border" />
+                <IconButton icon={Package} />
+                <IconButton icon={Clock} />
                 <span className="grow" />
                 <span className="my-1 h-px w-5 shrink-0 bg-border" />
                 <IconButton icon={ChartNoAxesColumn} />
@@ -198,13 +203,12 @@ function OwnColumn() {
                     </Agent>
                 ))}
             </Section>
-            <Section label="Recent projects">
-                {RECENT.map(({ project, closed, machine: Machine }) => (
+            <Section label="Projects">
+                {OPEN.map(({ project, machine: Machine }) => (
                     <div key={project} className={ROW}>
                         <ProjectGlyph {...PROJECTS[project]} />
                         <span className="shrink-0">{PROJECTS[project].name}</span>
                         <span className="grow" />
-                        {closed && <span className="shrink-0 text-[13px] text-text-faint">closed</span>}
                         {Machine !== undefined && <Machine size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />}
                     </div>
                 ))}

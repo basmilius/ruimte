@@ -16,7 +16,7 @@ import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
 import { LatestAnswer } from './LatestAnswer';
-import { askHome, type HomePage } from './pages';
+import { askHome, prepareHomeChat, type HomePage } from './pages';
 
 // The CLI of the Home chat stays the one it began with.
 function keepProvider(): Promise<void> {
@@ -129,6 +129,12 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
             conversationDialog.set(false);
         }
     }, [gone]);
+
+    useEffect(() => {
+        if (usable && gone) {
+            prepareHomeChat(machine.id);
+        }
+    }, [usable, gone, machine.id]);
 
     // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
     return (

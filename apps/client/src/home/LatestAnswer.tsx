@@ -1,12 +1,12 @@
 import { Markdown } from '@adecore/agents-react/chat/ui';
 import { useChatRow } from '@adecore/agents-react/state';
-import { ButtonGroup, IconButton, ScrollArea, Surface, useNow } from '@adecore/ui';
+import { Button, ButtonGroup, IconButton, ScrollArea, Surface, useNow } from '@adecore/ui';
 import { MessagesSquare, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { WorkingMark } from '@/attention/WorkingMark';
 import { endpointKey } from '@/state/keys';
-import { answerEndedAt, latestAnswerOf, showsAnswer } from './answer';
+import { answerEndedAt, latestAnswerOf, showsAnswer, wordsOf } from './answer';
 import { conversationDialog } from './conversation';
 
 /* The answer a person put away in each Home chat, which stays away while the box makes room for the conversation or a project. */
@@ -27,7 +27,8 @@ export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatI
         return null;
     }
 
-    const text = answer !== null && 'text' in answer && typeof answer.text === 'string' ? answer.text : null;
+    const text = answer?.kind === 'assistant' ? wordsOf(answer) : answer?.kind === 'note' ? answer.text : '';
+    const blocks = answer?.kind === 'assistant' && (answer.ui?.length ?? 0) > 0;
 
     return (
         <Surface render={<section aria-label={t('answer.label')} />} className="pointer-events-auto mb-2 flex flex-col rounded-2xl">
@@ -42,10 +43,15 @@ export function LatestAnswer({ endpointId, chatId }: { endpointId: string; chatI
                     )}
                 </ButtonGroup>
             </div>
-            {text !== null && (
+            {text !== '' && (
                 <ScrollArea className="max-h-28" viewportClassName="px-4 pb-3 text-sm">
                     <Markdown text={text} fileLinks={false} />
                 </ScrollArea>
+            )}
+            {blocks && (
+                <Button size="sm" variant="secondary" className="mx-4 mb-3 self-start" onClick={() => conversationDialog.set(true)}>
+                    {t('answer.whole')}
+                </Button>
             )}
         </Surface>
     );

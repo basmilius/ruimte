@@ -1,5 +1,6 @@
 import { Button, ContextMenu, Icon } from '@adecore/ui';
 import { isRecentProject } from '@ruimte/contracts';
+import clsx from 'clsx';
 import { FolderOpen, RotateCw } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,22 +21,30 @@ import { ROW } from './row-style';
 
 const SHOWN_ROWS = 8;
 
-/* A project to go back to. A row of a machine that is not connected is what that machine last answered, so it says so. */
-function RecentRow({ row }: { row: ProjectMenuRow }) {
+/* A project to go back to. A closed one has a gray icon, and says so only to a screen reader. A row of a machine that is not connected is what that machine last answered, so it says so. */
+function ProjectRow({ row }: { row: ProjectMenuRow }) {
     const { t } = useTranslation(['shell', 'common']);
     const { summary } = row;
     const platform = useServers((state) => state.byEndpoint[row.endpointId]?.platform ?? null);
-    const standing = [row.connected ? null : t('start.notConnected'), isRecentProject(summary) ? t('start.closed') : null].filter((part) => part !== null);
+    const closed = isRecentProject(summary);
 
     return (
         <ContextMenu.Root>
             <ContextMenu.Trigger render={<Button className={ROW} />} onClick={(event) => openProjectClickAction(event, row.endpointId, summary.projectId)}>
                 <span className={ICON_SLOT}>
-                    <ProjectGlyph projectId={summary.projectId} endpointId={row.endpointId} icon={summary.icon} color={summary.color} size={14} />
+                    <ProjectGlyph
+                        projectId={summary.projectId}
+                        endpointId={row.endpointId}
+                        icon={summary.icon}
+                        color={summary.color}
+                        size={14}
+                        className={clsx(closed && 'opacity-50 grayscale')}
+                    />
                 </span>
                 <span className="min-w-0 truncate">{summary.name}</span>
+                {closed && <span className="sr-only">{t('start.closed')}</span>}
                 <span className="grow" />
-                {standing.length > 0 && <span className="shrink-0 text-xs text-text-faint">{standing.join(' · ')}</span>}
+                {!row.connected && <span className="shrink-0 text-xs text-text-faint">{t('start.notConnected')}</span>}
                 <OtherMachine endpointId={row.endpointId} />
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
@@ -76,7 +85,8 @@ function FailedRow({ failure, row }: { failure: BootFailure; row: ProjectMenuRow
     );
 }
 
-export function RecentProjects() {
+/* The open projects, the last used first; the closed ones come after them once a person asks for all. */
+export function OwnProjects() {
     const { t } = useTranslation(['home', 'shell']);
     const endpoints = useEndpoints((state) => state.endpoints);
     const projects = useProjectList((state) => state.projects);
@@ -88,19 +98,22 @@ export function RecentProjects() {
         failure === null ? null : (recent.find((row) => row.endpointId === failure.endpointId && row.summary.projectId === failure.projectId) ?? null);
     // The row that failed is already on top with its reason, and one nobody can open is left out.
     const rows = openableRows(recent.filter((row) => row !== failed));
-    const shown = all ? rows : rows.slice(0, SHOWN_ROWS);
+    const open = rows.filter((row) => !isRecentProject(row.summary));
+    const closed = rows.filter((row) => isRecentProject(row.summary));
+    const some = open.slice(0, SHOWN_ROWS);
+    const shown = all ? [...open, ...closed] : some;
 
     if (failure === null && rows.length === 0) {
         return null;
     }
 
     return (
-        <FoldingSection id="recent" label={t('own.recent')}>
+        <FoldingSection id="recent" label={t('own.projects')}>
             {failure !== null && <FailedRow failure={failure} row={failed} />}
             {shown.map((row) => (
-                <RecentRow key={`${row.endpointId}:${row.summary.projectId}`} row={row} />
+                <ProjectRow key={`${row.endpointId}:${row.summary.projectId}`} row={row} />
             ))}
-            {rows.length > SHOWN_ROWS && (
+            {rows.length > some.length && (
                 <Button className="h-8 w-full justify-start px-2 text-text-muted" onClick={() => setAll(!all)}>
                     {t(all ? 'own.fewerProjects' : 'own.allProjects')}
                 </Button>

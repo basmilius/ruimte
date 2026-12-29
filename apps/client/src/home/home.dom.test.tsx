@@ -24,12 +24,14 @@ import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
 import { usePulsarAccount } from '@/pulsar/account';
 import { anyDialogOpen } from '@/registry/dialog-state';
+import { closeRoutineForm, useRoutineForm } from '@/routines/form-state';
 import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
+import { useFiles } from '@/state/files';
 import { homeDeviceId, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
@@ -37,6 +39,8 @@ import { useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { usePulsarMachines } from '@/state/pulsar-machines';
+import { leaveRoutines } from '@/state/routines-stage';
+import { useSettings } from '@/state/settings';
 import { useTasks } from '@/state/tasks';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
 import { useUi } from '@/state/ui';
@@ -332,7 +336,7 @@ describe('the first column', () => {
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         addMachine(attic, ATTIC, 'Attic', BOREALIS);
         await open();
-        await until(() => sectionTitled('Recent projects')?.textContent?.includes('Borealis') === true);
+        await until(() => sectionTitled('Projects')?.textContent?.includes('Borealis') === true);
 
         await act(async () => attic.lose());
         await until(() => text().includes('Attic: Not connected'));
@@ -346,9 +350,7 @@ describe('the first column', () => {
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         const row = (name: string): string | undefined =>
-            [...(sectionTitled('Recent projects')?.querySelectorAll('button') ?? [])]
-                .map((entry) => entry.textContent ?? '')
-                .find((words) => words.includes(name));
+            [...(sectionTitled('Projects')?.querySelectorAll('button') ?? [])].map((entry) => entry.textContent ?? '').find((words) => words.includes(name));
         await until(() => row('Atlas') !== undefined);
 
         expect(row('Atlas')).toEndWith('AtlasStudio');
@@ -362,7 +364,7 @@ describe('the first column', () => {
         useProjectList.getState().setProjects(STUDIO, projects);
         await open();
         await until(() => button('Show all projects') !== null);
-        const count = (): number => (sectionTitled('Recent projects')?.textContent?.match(/Project \d/g) ?? []).length;
+        const count = (): number => (sectionTitled('Projects')?.textContent?.match(/Project \d/g) ?? []).length;
         expect(count()).toBe(8);
 
         await clickOn(button('Show all projects'));
@@ -370,6 +372,101 @@ describe('the first column', () => {
 
         await clickOn(button('Show fewer projects'));
         expect(count()).toBe(8);
+    });
+});
+
+describe('the glow of Home', () => {
+    test('is in the accent, and goes with the setting', async () => {
+        const before = useSettings.getState().projectGlow;
+        const glow = (): HTMLElement => page.host.querySelector<HTMLElement>('.ade-workspace > .ade-workspace-glow')!;
+
+        try {
+            useSettings.setState({ projectGlow: 'normal' });
+            await open();
+            expect(glow().style.getPropertyValue('--workspace-glow')).toBe('var(--accent)');
+
+            await act(async () => useSettings.setState({ projectGlow: 'off' }));
+            expect(glow().dataset.off).toBe('true');
+        } finally {
+            useSettings.setState({ projectGlow: before });
+        }
+    });
+});
+
+describe('what the rail opens on Home', () => {
+    test('Output lists every project of the machine, and a row opens its own project first', async () => {
+        const version = {
+            versionId: 'v1',
+            number: 1,
+            createdAt: 1,
+            title: 'Weekly report',
+            files: [{ name: 'report.md', mime: 'text/markdown', size: 12 }],
+            totalBytes: 12,
+            provenance: { maker: 'agent' as const }
+        };
+        const saved = {
+            artifactId: 'report',
+            projectId: ATLAS.projectId,
+            projectName: 'Atlas',
+            title: 'Weekly report',
+            kind: 'document',
+            createdAt: 1,
+            updatedAt: 1,
+            latest: version,
+            versionCount: 1,
+            totalBytes: 12
+        };
+        studio.answer('artifact.list', () => ({ artifacts: [saved] }) as never);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Output') !== null);
+        const besidePanel = (): boolean => page.host.querySelector('.ade-workspace')!.hasAttribute('data-side-panel');
+        expect(besidePanel()).toBe(false);
+        await clickOn(button('Output'));
+        const row = (): HTMLElement | undefined => [...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Weekly report'));
+        await until(() => row() !== undefined);
+        expect(row()!.textContent).toContain('Atlas');
+
+        await clickOn(row()!);
+        await until(() => useProject.getState().current?.projectId === ATLAS.projectId);
+        await until(() => useFiles.getState().tabs.some((tab) => JSON.stringify(tab).includes('report')));
+    });
+
+    test('Routines opens the week over every project, and a new one starts from the project opened last', async () => {
+        studio.answer('routine.list', () => ({ routines: [], revs: {}, timeZone: 'UTC' }) as never);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Routines') !== null);
+        await clickOn(button('Routines'));
+        const dialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"]');
+        await until(() => dialog() !== null && button('New routine', dialog()!) !== null);
+        expect(dialog()!.textContent).not.toContain('This project');
+
+        await clickOn(button('New routine', dialog()!));
+        await until(() => useRoutineForm.getState().request?.projectId === ATLAS.projectId);
+        expect(useRoutineForm.getState().request?.pickProject).toBe(true);
+        await act(async () => {
+            closeRoutineForm();
+            leaveRoutines();
+        });
+    });
+});
+
+describe('the projects of the first column', () => {
+    test('leave the closed ones out until a person asks for all of them', async () => {
+        const closed = { ...projectSummary('project-cedar', 'Cedar', '/work/cedar'), closedAt: JUST_NOW };
+        studio.answer('project.list', () => ({ projects: [closed, ATLAS] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        useProjectList.getState().setProjects(STUDIO, [closed, ATLAS]);
+        await open();
+        await until(() => button('Show all projects') !== null);
+        const words = (): string => sectionTitled('Projects')?.textContent ?? '';
+        expect(words()).toContain('Atlas');
+        expect(words()).not.toContain('Cedar');
+
+        await clickOn(button('Show all projects'));
+        expect(words().indexOf('Cedar')).toBeGreaterThan(words().indexOf('Atlas'));
+        expect(words()).toContain('closed');
     });
 });
 
@@ -592,8 +689,29 @@ describe('the page of this device', () => {
         expect(studio.requests('home.watch')[0]!.device).toEqual({ id: homeDeviceId(), name: expect.stringMatching(/\S/), kind: 'desktop' });
     });
 
-    test('an example only fills the prompt box, and sending it makes the Home chat first', async () => {
-        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'home-chat' }));
+    test('the prompt box has the model and the rest before the first question', async () => {
+        studio.answer('home.start', () => {
+            chats = [chatInfoOf('ready-chat')];
+
+            return changeHome({ chat: { projectId: 'chats', chatId: 'ready-chat' } }).chat!;
+        });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Add to the message', page.host) !== null);
+
+        expect(studio.requests('home.start')).toHaveLength(1);
+        expect(studio.requests('chat.send')).toEqual([]);
+    });
+
+    test('an example only fills the prompt box, and sending it makes the Home chat where that failed before', async () => {
+        let refuses = true;
+        studio.answer('home.start', async () => {
+            if (refuses) {
+                throw new TransportError('provider-not-installed', 'No agent is set up on this machine.');
+            }
+
+            return { projectId: 'chats', chatId: 'home-chat' };
+        });
         studio.answer('chat.send', () => ({ queued: false }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
@@ -602,13 +720,17 @@ describe('the page of this device', () => {
         await clickOn(button(question));
         const box = (): HTMLElement | null => page.host.querySelector<HTMLElement>('.cm-content');
         await until(() => box()?.textContent === question && box()!.contains(document.activeElement));
-        expect(studio.requests('home.start')).toEqual([]);
-        expect(studio.requests('chat.send')).toEqual([]);
+        expect(studio.requests('home.start')).toHaveLength(1);
+        expect(text()).not.toContain('No agent is set up on this machine.');
 
         await clickOn(button('Send'));
-        await until(() => studio.requests('chat.send').length === 1);
+        await until(() => text().includes('No agent is set up on this machine.'));
+        expect(box()?.textContent).toBe(question);
+        expect(studio.requests('chat.send')).toEqual([]);
 
-        expect(studio.sent.map(({ type }) => type).filter((type) => type === 'home.start' || type === 'chat.send')).toEqual(['home.start', 'chat.send']);
+        refuses = false;
+        await clickOn(button('Send'));
+        await until(() => studio.requests('chat.send').length === 1);
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'home-chat', text: question });
     });
 
@@ -786,14 +908,30 @@ describe('the page of this device', () => {
         expect(sectionTitled('Words')?.textContent).toContain('The build is red, so look at it.');
     });
 
-    test('the heading tells when it was written, not when a card changed since', async () => {
+    test('the heading of a named chat tells when it was written, not when a card changed since', async () => {
         const document = pageOf([cardOf('builds', 'Builds', 'All green.')]);
-        home = { ...home, document: { ...document, updatedAt: Date.UTC(2020, 7, 20, 12), heading: { ...document.heading!, at: Date.UTC(2020, 2, 10, 12) } } };
+        home = {
+            ...home,
+            document: {
+                ...document,
+                updatedAt: Date.UTC(2020, 7, 20, 12),
+                heading: { ...document.heading!, at: Date.UTC(2020, 2, 10, 12) }
+            }
+        };
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => text().includes('Two builds finished'));
 
-        expect(page.host.querySelector('header:has(h1)')?.textContent).toContain('Mar 10');
+        expect(page.host.querySelector('header:has(h1)')?.textContent).toContain('Morning report, Mar 10');
+    });
+
+    test('the heading of the Home chat is its title alone', async () => {
+        home = { ...home, document: { ...pageOf([cardOf('builds', 'Builds', 'All green.')]), heading: { title: 'Two builds finished' } } };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Two builds finished'));
+
+        expect(page.host.querySelector('header:has(h1)')?.textContent).toBe('Two builds finished');
     });
 
     test('an approval of the Home chat is answered at the prompt box and counts nowhere else', async () => {
@@ -827,7 +965,7 @@ describe('the page of this device', () => {
 
         await until(() => text().includes('Update Studio to use Home there.'));
         expect(studio.requests('home.watch')).toEqual([]);
-        expect(sectionTitled('Recent projects')?.textContent).toContain('Atlas');
+        expect(sectionTitled('Projects')?.textContent).toContain('Atlas');
     });
 });
 
