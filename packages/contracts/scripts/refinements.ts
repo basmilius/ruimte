@@ -1,6 +1,7 @@
 import { type z } from 'zod';
 import { ACCESS_STATEMENT_LIFETIME_MS, PEER_STATEMENT_LIFETIME_MS } from '../../pulsar/src/address-book.ts';
 import { CustomBrokerUrlSchema } from '../../pulsar/src/broker-url.ts';
+import { BROWSER_CONTROL_COMMAND_MAX_BYTES, BROWSER_CONTROL_EVENT_MAX_BYTES, BROWSER_CONTROL_REPLY_MAX_BYTES } from '../src/browser.ts';
 import { ProjectDesignPathSchema } from '../src/project.ts';
 import { RoutineCronScheduleSchema } from '../src/routine.ts';
 
@@ -45,7 +46,14 @@ const NAMED_REFINEMENTS: readonly NamedRefinement[] = [
     { name: 'attachment-size', message: 'Attachment exceeds 10 MiB', phone: 'unchecked' },
     { name: 'attachment-base64', message: 'Invalid attachment base64', phone: 'unchecked' },
     { name: 'draft-size', message: 'A draft exceeds 64 KiB', phone: 'unchecked' },
-    { name: 'absolute-path', message: 'must be an absolute path', phone: 'unchecked' }
+    { name: 'absolute-path', message: 'must be an absolute path', phone: 'unchecked' },
+    ...(
+        [
+            ['Browser control command exceeds the byte limit', BROWSER_CONTROL_COMMAND_MAX_BYTES],
+            ['Browser control reply exceeds the byte limit', BROWSER_CONTROL_REPLY_MAX_BYTES],
+            ['Browser control event exceeds the byte limit', BROWSER_CONTROL_EVENT_MAX_BYTES]
+        ] as const
+    ).map(([message, maxBytes]) => ({ name: 'encoded-message-size', message, phone: 'enforced', params: { maxBytes } }) as const)
 ];
 
 /** The places `refinementsOf` met a custom check no row names; the generator throws with them after its pass. */

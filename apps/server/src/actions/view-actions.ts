@@ -19,8 +19,8 @@ import {
 } from '@ruimte/contracts';
 import { orNote } from '../agent-calls/host.ts';
 import { checkPath } from '../agent-calls/project-paths.ts';
+import { agentNodeTitle, agentViewName } from '../projects/browser-label.ts';
 import { newId } from '../projects/ids.ts';
-import { checkUrl } from '../projects/urls.ts';
 import {
     ID_PREFIX,
     MAX_PROJECT_VIEWS,
@@ -51,7 +51,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                         return {
                             viewId: view.id,
                             kind: view.kind,
-                            name: view.name ?? '',
+                            name: agentViewName(view),
                             deletable: may,
                             why,
                             icon: viewIconOf(view)?.value ?? null,
@@ -79,13 +79,16 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
         if (kind === 'design') {
             throw new ToolRefusal('bad-arguments', 'view_new makes no design; a person makes one from New view');
         }
+        if (kind === 'browser' && url !== null) {
+            throw new ToolRefusal('browser-address-forbidden', 'A browser view opens empty. The person sets its address in Ruimte');
+        }
         const given = { path, url };
         for (const flag of ['path', 'url'] as const) {
             if (given[flag] !== null && VIEW_KIND_FIELDS[kind] !== flag) {
                 throw new ToolRefusal('flag-not-for-kind', `${flag} does not go with a ${kind} view`, [
                     `kind\t${kind}\t${VIEW_KIND_FIELDS[kind] === undefined ? 'takes neither path nor url' : `${VIEW_KIND_FIELDS[kind]} (required)`}`,
                     `field\tpath\t${viewKindsFor('path')}`,
-                    `field\turl\t${viewKindsFor('url')}`
+                    'field\turl\tBrowsers open empty'
                 ]);
             }
         }
@@ -114,7 +117,6 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
 
         // The disk is read before the lock, so a slow folder holds up nobody else's save.
         const folder = context.place.folder;
-        const checkedUrl = url === null ? undefined : checkUrl(url);
         const checkedPath = path === null ? undefined : await checkPath(folder, path);
         const shownTable: TableParts | undefined =
             kind === 'database'
@@ -135,7 +137,6 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             }
             const id = newId(ID_PREFIX[kind] ?? 'view', content);
             const view = madeView(kind, id, name, actor.id, {
-                url: checkedUrl,
                 path: checkedPath === undefined ? undefined : storedPathOf(folder, checkedPath),
                 table: shownTable
             });
@@ -152,7 +153,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
             const views = withRenamedView(content.views, viewId, name);
             return {
                 content: views === null ? null : { ...content, views },
-                result: { output: { viewId, kind: view.kind, previousName: view.name ?? '', name, changed: views !== null } }
+                result: { output: { viewId, kind: view.kind, previousName: agentViewName(view), name, changed: views !== null } }
             };
         });
     },
@@ -229,10 +230,10 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                 result: {
                     output: {
                         viewId,
-                        view: view.name ?? '',
+                        view: agentViewName(view),
                         kind: view.kind,
                         ended: sessions.map((node) => ({ nodeId: node.id, kind: node.kind })),
-                        nodes: isCanvasView(view) ? view.nodes.map((node) => ({ nodeId: node.id, kind: node.kind, title: node.title })) : []
+                        nodes: isCanvasView(view) ? view.nodes.map((node) => ({ nodeId: node.id, kind: node.kind, title: agentNodeTitle(node) })) : []
                     }
                 }
             };
@@ -248,6 +249,9 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
         }
         if (!isOpenableView(view)) {
             throw new ToolRefusal('never-opens', `${viewId} is a ${view.kind} and has nothing to show`, openable());
+        }
+        if (view.kind === 'browser') {
+            throw new ToolRefusal('browser-control-required', 'The person opens browser views in Ruimte');
         }
         const delivered = context.host.projects.showView(context.place.projectId, viewId, actor.id);
         return { output: { viewId, view: view.name ?? viewId, kind: view.kind, changed: delivered, delivered } };

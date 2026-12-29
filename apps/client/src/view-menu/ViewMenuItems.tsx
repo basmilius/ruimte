@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { closeCellAction, duplicateViewAction, placeViewOnCanvasAction, showViewOnCanvasAction, splitAction } from '@/action-port/person-actions';
+import { BrowserControlItems } from '@/browser/BrowserControlItems';
 import { ForkMenuItem } from '@/chat/ForkMenuItem';
 import { useOffersFork } from '@/chat/use-offers-fork';
 import { useDatabaseViewShareRefusal } from '@/database/view-sharing';
@@ -122,6 +123,12 @@ export function ViewMenuItems({ viewId, kind, onSidebar = false }: ViewMenuItems
                 </Menu.Item>
             )}
 
+            {kind === 'browser' && (
+                <>
+                    <Menu.Separator />
+                    <BrowserControlItems id={viewId} kind="view" endpointId={endpointId} />
+                </>
+            )}
             {kindRows && <Menu.Separator />}
             {conversation && (
                 <Menu.SubmenuRoot>

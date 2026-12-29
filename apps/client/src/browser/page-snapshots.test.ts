@@ -13,6 +13,7 @@ let captures: Pending[];
 let timers: ManualTimers;
 let revoked: string[];
 let made: number;
+let drawn: () => Promise<void>;
 let snapshots: PageSnapshots;
 let drawnFrames: number;
 
@@ -36,6 +37,7 @@ beforeEach(() => {
     timers = new ManualTimers();
     revoked = [];
     made = 0;
+    drawn = async () => undefined;
     snapshots = new PageSnapshots({
         capture: (key) =>
             new Promise((resolve) => {
@@ -47,6 +49,7 @@ beforeEach(() => {
         timers,
         drawn: async () => {
             drawnFrames += 1;
+            await drawn();
         }
     });
     drawnFrames = 0;
@@ -368,4 +371,39 @@ describe('a recording of a view or the whole window', () => {
 
         off();
     });
+});
+
+test('drops a screenshot after revocation or replacement while the guest capture is pending', async () => {
+    let current = true;
+    const revokedShot = snapshots.photograph('a', () => current);
+    current = false;
+    captures[0]!.resolve(PNG);
+    expect(await revokedShot).toBeNull();
+
+    const replacedShot = snapshots.photograph('b');
+    snapshots.forget('b');
+    const freshShot = snapshots.photograph('b');
+    captures[1]!.resolve(PNG);
+    expect(await replacedShot).toBeNull();
+    expect(snapshots.of('b').revealing).toBe(1);
+    captures[2]!.resolve(PNG);
+    expect(await freshShot).toBe(PNG);
+});
+
+test('a guest that stays undrawn fails promptly without serving its old plate', async () => {
+    snapshots.settle('a', true, 200);
+    captures[0]!.resolve(PNG);
+    await settleAll();
+    expect(snapshots.of('a').imageUrl).toBe('blob:1');
+
+    const frame = Promise.withResolvers<void>();
+    drawn = () => frame.promise;
+    const shot = snapshots.photograph('a', () => true);
+    timers.tick(HIDE_DEADLINE_MS);
+    expect(await shot).toBeNull();
+    expect(snapshots.of('a').revealing).toBe(0);
+    frame.resolve();
+    await settleAll();
+    expect(captures).toHaveLength(1);
+    expect(snapshots.of('a').imageUrl).toBe('blob:1');
 });

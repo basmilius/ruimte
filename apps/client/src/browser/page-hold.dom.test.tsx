@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
-import type { BrowserDriveResult, BrowserPageState } from '@ruimte/contracts';
+import type { BrowserDriveResult, BrowserPageState, RequestType } from '@ruimte/contracts';
 import { startPageHolds } from '@/browser/page-hold';
 import { browserRegistry } from '@/clients/browser/registry';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -8,6 +8,7 @@ import { until } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+import { settleAll } from '../../testing/settle';
 
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
@@ -66,7 +67,14 @@ test('the machine hears how many errors a page here has, also when nothing else 
     expect(lastHold()?.pageErrors).toMatchObject({ errors: 1, warnings: 0 });
 });
 
-test('an agent that reads the page gets its errors beside its text, also the one of a moment ago', async () => {
+test('the client refuses an unapproved drive from a machine that supports browser control', async () => {
+    machine.emit('browser.drive', { askId: 'unapproved', browserId: 'page', action: { kind: 'text' } });
+    await settleAll();
+    expect(machine.requests('browser.driveResult')).toEqual([]);
+});
+
+test('a legacy machine that reads the page gets its errors beside its text, also the one of a moment ago', async () => {
+    machine.answersOnly(machine.connection.features!.filter((type) => type !== 'browser.controlSet') as RequestType[]);
     throwInPage();
     machine.emit('browser.drive', { askId: 'ask-1', browserId: 'page', action: { kind: 'text' } });
     await until(() => machine.requests('browser.driveResult').length > 0);

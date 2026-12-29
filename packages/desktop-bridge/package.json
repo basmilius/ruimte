@@ -5,6 +5,7 @@
     "type": "module",
     "exports": {
         ".": "./src/index.ts",
+        "./browser-control": "./src/browser-control.ts",
         "./ipc": "./src/ipc.ts"
     },
     "scripts": {

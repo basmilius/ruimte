@@ -28,8 +28,7 @@ export const PROJECT_WRITES: ReadonlySet<ActionName> = new Set<ActionName>([
     'link.create',
     'link.deleteMany',
     'agent.start',
-    'team.start',
-    'browser.navigate'
+    'team.start'
 ]);
 
 /*

@@ -2,7 +2,6 @@ import { onLazyOpenError, prefetcher, syncAnimations } from '@adecore/ui';
 import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
 import { startAgentNotifications } from '@/attention/notifications';
-import { startPageHolds } from '@/browser/page-hold';
 import { startCaptureControls } from '@/capture/controls';
 import { startProjectList } from '@/clients/project/list';
 import { exposeTerminalTestHooks } from '@/clients/terminal/registry';
@@ -170,7 +169,6 @@ const STEPS: readonly (() => unknown)[] = [
     bootWindow,
     startShowViewWatch,
     startAgentProjectWatch,
-    startPageHolds,
     startCapture,
     // With the window rather than its workspace: a recording of the window goes on when its project closes.
     startCaptureControls,

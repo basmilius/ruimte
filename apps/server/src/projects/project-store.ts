@@ -511,6 +511,14 @@ export class ProjectStore {
         return this.holds.clientsOf(projectId);
     }
 
+    heldBy(clientId: string, projectId: string): boolean {
+        return this.holds.has(clientId, projectId);
+    }
+
+    onHoldReleased(listener: (clientId: string, projectId: string) => void): void {
+        this.holds.onRelease = listener;
+    }
+
     heldProjects(): string[] {
         return this.holds.projects();
     }

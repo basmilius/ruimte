@@ -1,8 +1,10 @@
+import './guard-startup';
 import { existsSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createAppIpc, createPageKeys, createTheme, createWindows, type WindowOrigin, createWindowState, fileStorage, isExternalLink } from '@adecore/shell';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
+import { BROWSER_CONTROL_ARGUMENT } from '@ruimte/desktop-bridge/browser-control';
 import { DEFAULT_PORT, DEV_PORT, devRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
 import { answerAppRequest, answerRenderRequest, createDesktopAppScheme } from './app-scheme';
 import { windowUrl } from './app-windows';
@@ -14,6 +16,7 @@ import { moveLegacyStorage } from './legacy-storage';
 import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
+import { installBrowserControl } from './main/browser-control';
 import { installCaptureControls } from './main/capture-controls';
 import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
@@ -132,6 +135,7 @@ const theme = createTheme({
 });
 
 let browserRoutes: ReturnType<typeof installBrowserRoutes>;
+let browserControl: ReturnType<typeof installBrowserControl> | undefined;
 
 /* Nothing but the app loads in its window: a dropped link or file would otherwise take the bridge with it. */
 function guardAppNavigation(contents: Electron.WebContents): void {
@@ -297,6 +301,7 @@ function createWindow(
                 `${LOCALE_ARGUMENT}${app.getSystemLocale()}`,
                 `${LANGUAGES_ARGUMENT}${app.getPreferredSystemLanguages().join(',')}`,
                 `${MACHINE_ARGUMENT}${machineMode}`,
+                ...(browserControl ? [BROWSER_CONTROL_ARGUMENT] : []),
                 // Under `bun dev` the page reaches its machine through Vite's proxy on its own origin instead.
                 ...(localMachine && !devUrl ? [`${DAEMON_URL_ARGUMENT}${daemonUrl}`] : [])
             ]
@@ -401,10 +406,15 @@ function sealAppSession(): void {
     own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
 }
 
-const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
+const guests = installGuests(ipc, {
+    windowOf: (contents) => windows.fromContents(contents),
+    windowOfPage: (contents) => windows.fromPage(contents),
+    beforeInspect: (guest) => browserControl?.closeGuest(guest)
+});
 const guestQuestions = installGuestQuestions(ipc, {
     language: shellLanguage,
-    windowOf: (contents) => windows.fromContents(contents)
+    windowOf: (contents) => windows.fromContents(contents),
+    isAgentControlled: (guest) => browserControl?.policy(guest) !== undefined
 });
 const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
@@ -547,7 +557,21 @@ if (!app.requestSingleInstanceLock()) {
         sealAppSession();
         sealPreviewSession();
         render.sealSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns, guestQuestions);
+        browserRoutes = installBrowserRoutes(
+            fromAppWindow,
+            join(here, 'guest.cjs'),
+            installMachinePorts(ipc, join(here, 'guest.cjs')).owns,
+            guestQuestions,
+            (guest) => browserControl?.policy(guest)
+        );
+        if (localMachine) {
+            browserControl = installBrowserControl(ipc, {
+                ...browserRoutes,
+                isInspecting: guests.isInspecting,
+                reservedPort: port,
+                guestFromId: webContents.fromId
+            });
+        }
         followDisplays();
         await startApp({
             localMachine,

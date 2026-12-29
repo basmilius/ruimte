@@ -163,8 +163,10 @@ export class PageSnapshots {
      * takes. A near page is held drawn as well, since its own picture may send it far meanwhile. Somebody
      * waits for the answer, so unlike a picture for the plate it does not wait for a covered window to come back.
      */
-    photograph(key: string): Promise<Uint8Array | null> {
-        return this.revealed(key, () => atMost(this.deps.drawn(), LIVE_DEADLINE_MS, this.deps.timers));
+    photograph(key: string, current?: () => boolean): Promise<Uint8Array | null> {
+        const drawn =
+            current === undefined ? () => atMost(this.deps.drawn(), LIVE_DEADLINE_MS, this.deps.timers).then(() => true) : () => this.waitForPhotoFrame();
+        return this.revealed(key, drawn, current);
     }
 
     /*
@@ -387,7 +389,7 @@ export class PageSnapshots {
             return;
         }
         // A page that went while its picture waited in line is far by now, and only drawn again can it be taken.
-        const png = this.of(job.key).far ? await this.revealed(job.key, () => this.deps.drawn()) : await this.deps.capture(job.key);
+        const png = this.of(job.key).far ? await this.revealed(job.key, () => this.deps.drawn().then(() => true)) : await this.deps.capture(job.key);
         const blob = png === null ? null : await orNull('deps.shrink', this.deps.shrink(png, job.width));
         const current = usePageSnapshots.getState().byKey[job.key];
         if (blob !== null && current !== undefined && current.generation === job.generation) {
@@ -399,16 +401,39 @@ export class PageSnapshots {
         this.go(job.key, job.generation);
     }
 
-    private async revealed(key: string, drawn: () => Promise<void>): Promise<Uint8Array | null> {
+    private waitForPhotoFrame(): Promise<boolean> {
+        return new Promise((resolve) => {
+            // Animation frames can stop in a background window.
+            const timer = this.deps.timers.set(() => resolve(false), HIDE_DEADLINE_MS);
+            const finish = (drawn: boolean): void => {
+                this.deps.timers.clear(timer);
+                resolve(drawn);
+            };
+            void this.deps.drawn().then(
+                () => finish(true),
+                () => finish(false)
+            );
+        });
+    }
+
+    private async revealed(key: string, drawn: () => Promise<boolean>, current: () => boolean = () => true): Promise<Uint8Array | null> {
+        if (!current()) {
+            return null;
+        }
         this.patch(key, { revealing: this.of(key).revealing + 1 });
         const { life, far } = this.of(key);
         const alive = (): boolean => usePageSnapshots.getState().byKey[key]?.life === life;
         try {
             if (far) {
-                await drawn();
+                if (!(await drawn())) {
+                    return null;
+                }
             }
-            // A page that went away while it was being drawn again has nothing left to photograph.
-            return alive() ? await this.deps.capture(key) : null;
+            if (!alive() || !current()) {
+                return null;
+            }
+            const image = await this.deps.capture(key);
+            return alive() && current() ? image : null;
         } finally {
             if (alive()) {
                 this.patch(key, { revealing: this.of(key).revealing - 1 });

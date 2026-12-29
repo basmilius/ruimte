@@ -17,6 +17,8 @@ interface AppLink {
 }
 
 interface GuestQuestionsOptions<Guest> {
+    isAgentControlled?(guest: Guest): boolean;
+
     /* Whether the person lets the page go, or null with nobody there to ask. Electron takes the answer only while its event runs, so this cannot wait. */
     askLeave(guest: Guest): boolean | null;
 
@@ -77,6 +79,13 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
         this.gates.set(guest, gate);
 
         guest.on('input-event', (_event, input) => {
+            if (this.options.isAgentControlled?.(guest)) {
+                gate.consume();
+                this.leaving.delete(guest);
+
+                return;
+            }
+
             gate.saw(input.type);
 
             if (PRESSES.has(input.type)) {
@@ -88,7 +97,8 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
         guest.on('will-prevent-unload', (event) => {
             const pressed = gate.consume();
 
-            if (!this.mayLeave(guest)) {
+            // A synchronous question would stop the shell from handling revocation during an agent command.
+            if (this.options.isAgentControlled?.(guest) || !this.mayLeave(guest)) {
                 return;
             }
 
@@ -125,14 +135,14 @@ export class GuestQuestions<Guest extends QuestionedGuest> {
 
     /* One press lets a page ask once, so a script cannot open an app or stack up questions by itself. */
     async mayOpenApp(guest: Guest, link: AppLink): Promise<boolean> {
-        if (!isAppLink(link.url) || this.asking.has(guest) || this.gates.get(guest)?.consume() !== true) {
+        if (!isAppLink(link.url) || this.asking.has(guest) || this.gates.get(guest)?.consume() !== true || this.options.isAgentControlled?.(guest)) {
             return false;
         }
 
         this.asking.add(guest);
 
         try {
-            return await this.options.askOpenApp(guest, link);
+            return (await this.options.askOpenApp(guest, link)) && !this.options.isAgentControlled?.(guest);
         } finally {
             this.asking.delete(guest);
         }

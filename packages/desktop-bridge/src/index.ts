@@ -14,6 +14,7 @@ export * from './database.ts';
 export * from './open-file.ts';
 export * from './machine.ts';
 export * from './browser.ts';
+export type { BrowserControlAttachment, BrowserControlFromDesktop, BrowserControlPorts, BrowserControlToDesktop } from './browser-control.ts';
 export * from './machine-ports.ts';
 export * from './closed-port.ts';
 export * from './extensions.ts';

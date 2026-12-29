@@ -18,6 +18,7 @@ import {
     type ProjectView,
     type ViewChat
 } from '@ruimte/contracts';
+import { agentContextSource, agentViewName } from './browser-label.ts';
 
 type ReferenceKind =
     | 'canvas'
@@ -68,7 +69,7 @@ function viewSource(view: ProjectView, folder: string | null): ContextSource | n
         case 'terminal':
             return { id: view.id, kind: 'terminal', title: view.name };
         case 'browser':
-            return { id: view.id, kind: 'browser', title: view.name, text: view.url };
+            return { id: view.id, kind: 'browser', title: agentViewName(view) };
         case 'device':
             return { id: view.id, kind: 'device', title: view.name, device: view.device };
         case 'drawing':
@@ -88,7 +89,9 @@ function nodeReference(canvas: ProjectCanvasView, id: string, folder: string | n
         return null;
     }
     // A node with nothing to read in it (a group, a device that points at none) is no reference either.
-    const source = canvasContextSources(canvas, folder).find((candidate) => candidate.id === id || candidate.nodeId === id);
+    const source = canvasContextSources(canvas, folder)
+        .map(agentContextSource)
+        .find((candidate) => candidate.id === id || candidate.nodeId === id);
     if (!source) {
         return null;
     }
@@ -118,7 +121,7 @@ export function resolveReference(views: readonly ProjectView[], id: string, fold
     for (const view of views) {
         if (view.id === id) {
             if (isCanvasView(view)) {
-                return { id, kind: 'canvas', name: view.name, canvas: null, sources: canvasContextSources(view, folder) };
+                return { id, kind: 'canvas', name: view.name, canvas: null, sources: canvasContextSources(view, folder).map(agentContextSource) };
             }
             if (isDatabaseView(view)) {
                 const { connectionId, schema, table, mode, where, tableKind } = view;
@@ -239,7 +242,7 @@ function command(tool: string, args: string): string {
 
 /* What the agent may do besides reading, as a reference gives it: what a line gives, and for a canvas adding nodes. */
 function writeCommand(reference: Reference): string | null {
-    const { id, kind, canvas, design } = reference;
+    const { id, kind, design } = reference;
     if (design !== undefined) {
         const start = command('agent_start', `cli ${design.cli ?? '<cli>'} view ${id} prompt P`);
         return `start a new chat in it with ${start}, and \`task T\` when you need its result; link the person to that chat by the id the start answers, not to the design · message its first chat with ${command('notify', id)}`;
@@ -256,9 +259,6 @@ function writeCommand(reference: Reference): string | null {
             const viewId = reference.sources[0]?.id ?? id;
             return `see its elements with ${command('context_read', `${viewId} form elements`)} · write with ${command('view_drawing', `${viewId} revision R`)}`;
         }
-        // A browser that is a view of its own has no node the tools drive.
-        case 'browser':
-            return canvas === null ? null : `drive it with ${command('browser_go', `${id} url U`)}`;
         case 'device':
             return `operate it with ${command('device_shot', id)} and the other device tools`;
         case 'canvas':
@@ -299,6 +299,9 @@ function referenceLine(reference: Reference): string {
 
     const kind = reference.design === undefined ? reference.kind : 'design';
     const what = reference.canvas === null ? kind : `${kind} on ${JSON.stringify(reference.canvas.name)}`;
+    if (reference.kind === 'browser') {
+        return `- Browser \`${reference.id}\` (${what}): control requires an active page approved in your project.`;
+    }
     if (reference.project !== undefined) {
         return crossingLine(reference, what, reference.project);
     }
@@ -322,7 +325,7 @@ export function referenceNote(references: readonly Reference[]): string | null {
     const what = references.some((reference) => reference.artifact !== undefined) ? 'views, nodes or Output' : 'views and nodes';
 
     return [
-        `The person referenced ${what}${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. Read each with the tool call beside it before you answer.`,
+        `The person referenced ${what}${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. ${references.some((reference) => reference.kind === 'browser') ? 'Read the sources that have a tool call beside them before you answer.' : 'Read each with the tool call beside it before you answer.'}`,
         ...references.map(referenceLine),
         ...(linked === undefined
             ? []

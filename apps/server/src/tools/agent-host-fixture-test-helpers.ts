@@ -25,10 +25,12 @@ import {
     type UncopiedFile,
     type WorktreeSet
 } from '@ruimte/contracts';
+import { agentBrowserAccess } from '../agent-calls/browser-access.ts';
 import type { AgentStart, AgentHost, NoticeDelivery } from '../agent-calls/host.ts';
 import { projectReach } from '../agent-calls/reach.ts';
 import { StartClaims } from '../agent-calls/start-claims.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
+import type { BrowserControlRecipient } from '../browser/control.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { DatabaseAccessStore } from '../database/agent-access.ts';
 import { AgentDatabases } from '../database/agent-databases.ts';
@@ -51,9 +53,8 @@ import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 /* What a test turns between the fakes and the machine, fresh for every fixture. */
 interface Knobs {
     deleteAnyView: boolean;
-    /* Whether any client on this machine has the page open, which is what a driver answers null without. */
-    pageOpen: boolean;
-    /* How many errors the page has, absent for a client that does not count them. */
+    /* The page with an active approval and a live recipient. */
+    approvedBrowser: string | null;
     pageErrors?: PageErrorCounts;
     breakWrites: boolean;
     terminalPreference: RuntimeMode | undefined;
@@ -172,7 +173,7 @@ export const CANVAS_LINES = ['canvas\tmain\tCanvas', 'canvas\tboard\tBoard'];
 class CanvasFixture {
     readonly knobs: Knobs = {
         deleteAnyView: false,
-        pageOpen: true,
+        approvedBrowser: null,
         breakWrites: false,
         terminalPreference: undefined,
         delivery: { at: 'waiting', wake: false, detail: 'nothing runs in that node yet; it reads the message when it starts (1 waiting)' },
@@ -217,7 +218,6 @@ class CanvasFixture {
     readonly folder: string;
     readonly outside: string;
     readonly worktree: string;
-    readonly shotPath: string;
     readonly startClaims: StartClaims;
     readonly devices: DeviceDriver;
     tasks!: TaskStore;
@@ -233,7 +233,6 @@ class CanvasFixture {
         this.folder = join(root, 'repo');
         this.outside = join(root, 'elsewhere');
         this.worktree = join(root, 'worktree');
-        this.shotPath = join(root, 'home', 'screenshots', 'page.png');
         this.startClaims = new StartClaims(join(root, 'home'));
         this.devices = new DeviceDriver({
             home: root,
@@ -653,15 +652,31 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
     { name: 'plan', host: () => ({ plans: { read: async () => [], create: unusedPlans, apply: unusedPlans, delete: unusedPlans } }) },
     {
         name: 'browser',
-        host: (fixture) => ({
-            browsers: {
-                drive: async (browserId, action) => {
-                    fixture.driven.push({ browserId, action });
-                    return fixture.knobs.pageOpen ? { state: { ...pageStand(browserId), pageErrors: fixture.knobs.pageErrors } } : null;
-                },
-                shot: async (browserId) => (fixture.knobs.pageOpen ? { path: fixture.shotPath, state: pageStand(browserId) } : null)
-            }
-        })
+        host: (fixture) => {
+            const recipient = {} as BrowserControlRecipient;
+            return {
+                browsers: agentBrowserAccess({
+                    sessionPlace: (id) => fixture.store.index.uniquePlace(id),
+                    locate: (id) => fixture.store.index.uniquePlace(id),
+                    recipient: async (target) => (target.id === fixture.knobs.approvedBrowser ? recipient : null),
+                    drive: async (target, action) => {
+                        fixture.driven.push({ browserId: target.id, action });
+                        return {
+                            state: { ...pageStand(target.id), pageErrors: fixture.knobs.pageErrors },
+                            ...(action.kind === 'shot'
+                                ? {
+                                      image: Buffer.from(
+                                          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+                                          'base64'
+                                      )
+                                  }
+                                : {})
+                        };
+                    },
+                    isCurrent: (active) => active === recipient && fixture.knobs.approvedBrowser !== null
+                })
+            };
+        }
     },
     {
         name: 'artifact',

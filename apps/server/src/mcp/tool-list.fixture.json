@@ -9,8 +9,10 @@
             "artifact_list",
             "artifact_publish",
             "artifact_read",
+            "browser_connect",
             "browser_go",
             "browser_history",
+            "browser_list",
             "browser_shot",
             "browser_state",
             "change_list",
@@ -132,8 +134,10 @@
             "artifact_list",
             "artifact_publish",
             "artifact_read",
+            "browser_connect",
             "browser_go",
             "browser_history",
+            "browser_list",
             "browser_shot",
             "browser_state",
             "context_list",
@@ -543,8 +547,27 @@
             "audience": "everyone"
         },
         {
+            "name": "browser_connect",
+            "description": "Reserves one approved live page. Returns a private Playwright configuration path for one local connection within 60 seconds. Keep its header private.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "everyone"
+        },
+        {
             "name": "browser_go",
-            "description": "Sends a browser node to an address.",
+            "description": "Sends an approved browser in your project to an address.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -556,9 +579,6 @@
                     },
                     "view": {
                         "type": "string"
-                    },
-                    "revision": {
-                        "type": "integer"
                     }
                 },
                 "required": [
@@ -573,7 +593,7 @@
         },
         {
             "name": "browser_history",
-            "description": "Moves a browser node back or forward, reloads it or stops its loading.",
+            "description": "Moves an approved browser back or forward, reloads it or stops loading.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -608,8 +628,20 @@
             "audience": "everyone"
         },
         {
+            "name": "browser_list",
+            "description": "Lists approved browser nodes and views in your project with their control status.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            },
+            "annotations": {
+                "readOnlyHint": true
+            },
+            "audience": "everyone"
+        },
+        {
             "name": "browser_shot",
-            "description": "Takes a png of a browser node's page.",
+            "description": "Returns a private screenshot of an approved browser to this live request.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -631,7 +663,7 @@
         },
         {
             "name": "browser_state",
-            "description": "Reads a browser node's address, title, loading state and history.",
+            "description": "Reads the address, title and history of an approved browser in your project.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2569,7 +2601,7 @@
                     },
                     "url": {
                         "type": "string",
-                        "description": "For a browser"
+                        "description": "Browser nodes open empty. Leave url out"
                     },
                     "path": {
                         "type": "string",
@@ -2586,21 +2618,6 @@
                     "cwd": {
                         "type": "string",
                         "description": "For a terminal or chat"
-                    },
-                    "artifact": {
-                        "type": "string",
-                        "description": "For an artifact"
-                    },
-                    "version": {
-                        "type": "string",
-                        "description": "For an artifact, a version to stay on"
-                    },
-                    "routine": {
-                        "type": "string",
-                        "description": "For a routine"
-                    },
-                    "view": {
-                        "type": "string"
                     },
                     "beside": {
                         "type": "string",
@@ -2628,6 +2645,21 @@
                     },
                     "h": {
                         "type": "number"
+                    },
+                    "artifact": {
+                        "type": "string",
+                        "description": "For an artifact"
+                    },
+                    "version": {
+                        "type": "string",
+                        "description": "For an artifact, a version to stay on"
+                    },
+                    "routine": {
+                        "type": "string",
+                        "description": "For a routine"
+                    },
+                    "view": {
+                        "type": "string"
                     },
                     "color": {
                         "type": "string"
@@ -3933,7 +3965,7 @@
                     },
                     "url": {
                         "type": "string",
-                        "description": "For a browser"
+                        "description": "Browser views open empty. Leave url out"
                     },
                     "connection": {
                         "type": "string",
@@ -4143,7 +4175,7 @@
         },
         {
             "name": "worktree_list",
-            "description": "Lists the worktrees of every repository.",
+            "description": "Lists the worktrees of every repository, each with how the tests in it went.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}

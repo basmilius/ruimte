@@ -1,4 +1,5 @@
 import type { ThemeState, WindowControlsState } from '@adecore/shell/bridge';
+import type { BrowserControlBinding } from '@ruimte/contracts';
 import type { SessionLoginCode } from '@ruimte/pulsar';
 import type {
     BrowserContextAction,
@@ -17,6 +18,7 @@ import type {
     OpenAiLiveSession,
     WindowPoint
 } from './bridge.ts';
+import type { BrowserControlAttachment, BrowserControlFromDesktop, BrowserControlPorts, BrowserControlToDesktop } from './browser-control.ts';
 import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
@@ -83,6 +85,9 @@ export const IPC_INVOKE = {
     'extensions:link': invoke<[folder: string, revision: number, enabled?: boolean]>(),
     'extensions:unlink': invoke<[id: string]>(),
     'browser:bind-route': invoke<[binding: BrowserRouteBinding], boolean>(),
+    'browser-control:attach': invoke<[attachment: BrowserControlAttachment], boolean>(),
+    'browser-control:update-ports': invoke<[ports: BrowserControlPorts], boolean>(),
+    'browser-control:stop': invoke<[binding: BrowserControlBinding], boolean>(),
     'machine-ports:open': invoke<[request: MachinePortsRequest], MachinePortsOpened | null>(),
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
     'browser:accept-certificate': invoke<[webContentsId: number], boolean>(),
@@ -167,6 +172,7 @@ export const IPC_SEND = {
     'capture-controls:show': send<[state: CaptureControlsState | null]>(),
     'machine-ports:close': send<[id: string]>(),
     'machine-ports:send': send<[message: MachinePortsToShell]>(),
+    'browser-control:send': send<[message: BrowserControlToDesktop]>(),
     'page:edit-action': send<[action: EditMenuAction]>(),
     'app:quit': send(),
     'app:language': send<[language: string]>(),
@@ -185,6 +191,7 @@ export const IPC_EVENT = {
     'service:state': push<[state: BackgroundServiceState]>(),
     'extensions:changed': push(),
     'browser:route-blocked': push<[event: BrowserRouteBlocked]>(),
+    'browser-control:message': push<[event: BrowserControlFromDesktop]>(),
     'machine-ports:message': push<[message: MachinePortsToPage]>(),
     'browser:context-menu': push<[params: BrowserContextParams]>(),
     'browser:sign-in': push<[event: BrowserSignIn]>(),

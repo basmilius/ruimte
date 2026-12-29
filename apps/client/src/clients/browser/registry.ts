@@ -423,6 +423,15 @@ class BrowserRegistry {
         return element !== undefined && webContentsIdOf(element) !== null;
     }
 
+    controlGuest(key: string): { element: HTMLElement; webContentsId: number; partition: string } | null {
+        const element = this.elements.get(key);
+        const partition = this.partitions.get(key);
+        const webContentsId = element ? webContentsIdOf(element) : null;
+        return element && partition === BROWSER_PARTITION && webContentsId !== null && !this.pendingRoutes.has(key)
+            ? { element, webContentsId, partition }
+            : null;
+    }
+
     /* The page's element while its route is bound and still open, which is when its history and reload may be driven. */
     private drivable(key: string): WebviewElement | undefined {
         return !this.pendingRoutes.has(key) && this.permits(key) && this.attached(key) ? this.elements.get(key) : undefined;

@@ -31,6 +31,7 @@
         "@modelcontextprotocol/client": "^2.6.0",
         "@modelcontextprotocol/server": "^2.6.0",
         "@ruimte/actions": "workspace:*",
+        "@ruimte/browser-control": "workspace:*",
         "@ruimte/contracts": "workspace:*",
         "@ruimte/pulsar": "workspace:*",
         "@ruimte/service": "workspace:*",

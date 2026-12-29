@@ -18,7 +18,7 @@ describe('renderPage', () => {
     });
 
     test('its errors stand above its text, errors first, one line each and marked as text of the page', () => {
-        const page = renderPage('https://ruimte.app', 'One\nTwo', 1, true, {
+        const page = renderPage('https://ruimte.app', 'One\nTwo', 1, {
             since: 1,
             errors: 3,
             warnings: 1,
@@ -46,19 +46,17 @@ describe('renderPage', () => {
 
     test('a page full of errors gives the first of them, each cut, and says how many are left', () => {
         const entries = Array.from({ length: 50 }, (_, i) => ({ level: 'error' as const, text: `${i} ${'a'.repeat(900)}`, count: 1, at: i }));
-        const page = renderPage('https://ruimte.app', null, null, true, { since: 1, errors: 60, warnings: 0, entries });
+        const page = renderPage('https://ruimte.app', null, null, { since: 1, errors: 60, warnings: 0, entries });
         const lines = page.split('\n').filter((line) => line.startsWith('- '));
 
         expect(lines).toHaveLength(21);
         expect(lines.at(-1)).toBe('- and 40 more');
         expect(Math.max(...lines.map((line) => line.length))).toBeLessThanOrEqual(510);
-        expect(page).toContain('did not give its text');
+        expect(page).toContain('did not return text');
     });
 
     test('a page without errors reads as it did', () => {
-        expect(renderPage('https://ruimte.app', 'One', null, true, { since: 1, errors: 0, warnings: 0, entries: [] })).toBe(
-            '# Page: https://ruimte.app\n\nOne'
-        );
+        expect(renderPage('https://ruimte.app', 'One', null, { since: 1, errors: 0, warnings: 0, entries: [] })).toBe('# Page: https://ruimte.app\n\nOne');
     });
 
     test('the tail of a page that ran into the cap says it is not the end of the page', () => {

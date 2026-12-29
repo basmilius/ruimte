@@ -41,26 +41,13 @@ function errorSection(pageErrors: PageErrors | null): string[] {
 
 /*
  * A browser as an agent reads it: the address, what the page put on its
- * console as an error or a warning, then the text of the page this machine has open. With
- * no page open it says so rather than fetching the address, which would be another visit and could
- * answer something else behind a login. A `tail` counts the page's lines and keeps the address.
+ * console as an error or a warning, then the text of the approved page.
+ * A `tail` counts the page's lines and keeps the address and console summary.
  */
-export function renderPage(
-    url: string,
-    text: string | null,
-    tail: number | null = null,
-    open: boolean = text !== null,
-    pageErrors: PageErrors | null = null
-): string {
-    if (url === '') {
-        return ['# Page', '', 'This node has no address yet, so there is nothing to read. `browser_go <id> url <address>` gives it one.'].join('\n');
-    }
-    const heading = [`# Page: ${url}`, '', ...errorSection(pageErrors)];
-    if (text === null && open) {
-        return [...heading, 'The page is open, but it did not give its text; `browser_shot <id>` shows what is on it.'].join('\n');
-    }
+export function renderPage(url: string, text: string | null, tail: number | null = null, pageErrors: PageErrors | null = null): string {
+    const heading = [url === '' ? '# Page' : `# Page: ${url}`, '', ...errorSection(pageErrors)];
     if (text === null) {
-        return [...heading, 'No page of this node is open on this machine, so its address is all that can be read here.'].join('\n');
+        return [...heading, 'The page did not return text.'].join('\n');
     }
     if (text === '') {
         return [...heading, 'This page has no text in it.'].join('\n');

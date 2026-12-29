@@ -77,6 +77,10 @@ export class FakeMachine implements PooledTransport {
     private readonly handlers = new Map<EventType, Set<(payload: never) => void>>();
     private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
 
+    constructor() {
+        this.answer('browser.controlState', ({ version, projectId }) => ({ version, projectId, targets: [] }));
+    }
+
     get status(): TransportStatus {
         return this.connection.status;
     }

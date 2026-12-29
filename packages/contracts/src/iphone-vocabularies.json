@@ -9,6 +9,12 @@
         "signed-out",
         "unavailable"
     ],
+    "event.browser.controlChanged #/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "event.browser.controlChanged #/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlClose #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlClosed #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlCommand #/properties/binding/properties/target/properties/kind": ["node", "view"],
+    "event.browser.controlPorts #/properties/binding/properties/target/properties/kind": ["node", "view"],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
@@ -625,6 +631,10 @@
     "request.anthropic.status.result #/properties/settings/properties/contextWindow": ["1m", "200k"],
     "request.archive.list.result #/properties/entries/items/properties/kind": ["directory", "file", "symlink"],
     "request.archive.list.result #/properties/format": ["gzip", "tar", "tar-gzip", "zip"],
+    "request.browser.controlSet.result #/properties/targets/items/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "request.browser.controlSet.result #/properties/targets/items/properties/target/properties/kind": ["node", "view"],
+    "request.browser.controlState.result #/properties/targets/items/properties/status": ["disabled", "enabled", "in-use", "revoking", "unavailable"],
+    "request.browser.controlState.result #/properties/targets/items/properties/target/properties/kind": ["node", "view"],
     "request.browser.errors.result #/properties/pageErrors/anyOf/0/properties/entries/items/properties/level": ["error", "warning"],
     "request.artifact.get.result #/properties/versions/items/properties/origin/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.artifact.get.result #/properties/versions/items/properties/provenance/properties/maker": ["agent", "person", "routine"],

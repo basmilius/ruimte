@@ -2,6 +2,7 @@ import { copyText, Icon, ContextMenu } from '@adecore/ui';
 import i18next from 'i18next';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { buildBrowserMenu, buildPreviewMenu, type BrowserMenuAction, type BrowserMenuItem } from '@/browser/browser-menu';
+import { BrowserControlItems } from '@/browser/BrowserControlItems';
 import { menuPointFor } from '@/browser/menu-point';
 import { openLinkBeside } from '@/browser/open-beside';
 import { drivePage } from '@/browser/open-page';
@@ -13,6 +14,7 @@ import { browserRegistry, useBrowser } from '@/clients/browser/registry';
 import { desktop, type BrowserContextAction } from '@/desktop/bridge';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 
@@ -47,8 +49,7 @@ function addPageTextToChat({ key, url }: MenuTarget, text: string, at: { x: numb
 
 // A browser page or an HTML preview lives outside React, so the shell reports the click and this component owns the menu.
 export function BrowserContextMenu() {
-    const [groups, setGroups] = useState<BrowserMenuItem[][] | null>(null);
-    const target = useRef<MenuTarget | null>(null);
+    const [menu, setMenu] = useState<{ groups: BrowserMenuItem[][]; target: MenuTarget } | null>(null);
     const at = useRef<{ x: number; y: number } | null>(null);
     const trigger = useRef<HTMLDivElement>(null);
 
@@ -76,9 +77,11 @@ export function BrowserContextMenu() {
                 if (built.length === 0) {
                     return;
                 }
-                target.current = { webContentsId: params.webContentsId, key, guest: menuPointFor(params, rect, zoom), url: state?.url ?? '' };
                 at.current = { x: params.x, y: params.y };
-                setGroups(built);
+                setMenu({
+                    groups: built,
+                    target: { webContentsId: params.webContentsId, key, guest: menuPointFor(params, rect, zoom), url: state?.url ?? '' }
+                });
             }),
         []
     );
@@ -86,16 +89,21 @@ export function BrowserContextMenu() {
     // Synthesize the window event that Base UI needs to anchor a guest-page menu under the cursor.
     useEffect(() => {
         const point = at.current;
-        if (groups === null || point === null) {
+        if (menu === null || point === null) {
             return;
         }
         at.current = null;
         trigger.current?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: point.x, clientY: point.y }));
-    }, [groups]);
+    }, [menu]);
+
+    const target = menu?.target;
+    const key = target?.key;
+    const page = key ? splitKey(key) : null;
+    const isView = useDocument((state) => state.views.some((view) => view.id === page?.id && view.kind === 'browser'));
 
     const run = (action: BrowserMenuAction, item: HTMLElement): void => {
-        const current = target.current;
-        if (current === null || (current.key !== null && !browserRegistry.has(current.key))) {
+        const current = target;
+        if (current === undefined || (current.key !== null && browserRegistry.keyOfContents(current.webContentsId) !== current.key)) {
             return;
         }
         const ask = (name: BrowserContextAction['action'], payload?: BrowserContextAction['payload']): void => {
@@ -152,9 +160,9 @@ export function BrowserContextMenu() {
     return (
         <ContextMenu.Root>
             <ContextMenu.Trigger ref={trigger} className="fixed top-0 left-0 h-0 w-0" aria-hidden />
-            {groups !== null && (
+            {menu !== null && (
                 <ContextMenu.Popup>
-                    {groups.map((group, index) => (
+                    {menu.groups.map((group, index) => (
                         <Fragment key={group[0]?.id ?? index}>
                             {index > 0 && <ContextMenu.Separator />}
                             {group.map((item) => (
@@ -164,6 +172,17 @@ export function BrowserContextMenu() {
                             ))}
                         </Fragment>
                     ))}
+                    {page !== null && (
+                        <>
+                            <ContextMenu.Separator />
+                            <BrowserControlItems
+                                id={page.id}
+                                kind={isView ? 'view' : 'node'}
+                                endpointId={page.endpointId}
+                                isCurrent={() => target !== undefined && browserRegistry.keyOfContents(target.webContentsId) === key}
+                            />
+                        </>
+                    )}
                     <SlotMenuItems place="browserMenu" context={{}} />
                 </ContextMenu.Popup>
             )}

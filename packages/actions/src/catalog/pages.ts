@@ -1,14 +1,16 @@
 import { z } from 'zod';
 import { PERSON_VOICE_AND_AGENT, operatedView, browserNode, browserOutcome, PERSON_VOICE_AGENT_AND_EXTENSION, PERSON_AGENT_AND_EXTENSION } from './fields.ts';
 
+const browserView = operatedView.describe('Canvas identifier retained for compatibility. It gives no browser access.');
+
 export const PAGES_ACTIONS = {
     'browser.inspect': {
         title: 'Read a page',
-        description: 'Where the page of a browser node stands: its address, its title, whether it is loading and what its history holds.',
+        description: "Reads the page address, title, loading state and history. Agent access requires an approved live page in the caller's project.",
         effect: 'read',
         domain: 'pages',
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
-        input: z.object({ nodeId: browserNode, viewId: operatedView }),
+        input: z.object({ nodeId: browserNode, viewId: browserView }),
         output: browserOutcome
     },
     'browser.navigate': {
@@ -17,7 +19,7 @@ export const PAGES_ACTIONS = {
         effect: 'external',
         domain: 'pages',
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
-        input: z.object({ nodeId: browserNode, viewId: operatedView, url: z.string().min(1).describe('A whole http or https address, scheme and all') }),
+        input: z.object({ nodeId: browserNode, viewId: browserView, url: z.string().min(1).describe('A whole http or https address, scheme and all') }),
         output: browserOutcome.extend({
             // The address a node that had none was given: written in the project, with no page driven.
             assigned: z.object({ url: z.string(), title: z.string() }).nullable()
@@ -29,7 +31,7 @@ export const PAGES_ACTIONS = {
         effect: 'external',
         domain: 'pages',
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
-        input: z.object({ nodeId: browserNode, viewId: operatedView }),
+        input: z.object({ nodeId: browserNode, viewId: browserView }),
         output: browserOutcome
     },
     'browser.forward': {
@@ -38,7 +40,7 @@ export const PAGES_ACTIONS = {
         effect: 'external',
         domain: 'pages',
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
-        input: z.object({ nodeId: browserNode, viewId: operatedView }),
+        input: z.object({ nodeId: browserNode, viewId: browserView }),
         output: browserOutcome
     },
     'browser.reload': {
@@ -49,7 +51,7 @@ export const PAGES_ACTIONS = {
         actors: PERSON_VOICE_AGENT_AND_EXTENSION,
         input: z.object({
             nodeId: browserNode,
-            viewId: operatedView,
+            viewId: browserView,
             hard: z.boolean().describe('Loads it past the cache, the way a person holding shift would')
         }),
         output: browserOutcome
@@ -60,16 +62,16 @@ export const PAGES_ACTIONS = {
         effect: 'external',
         domain: 'pages',
         actors: PERSON_VOICE_AND_AGENT,
-        input: z.object({ nodeId: browserNode, viewId: operatedView }),
+        input: z.object({ nodeId: browserNode, viewId: browserView }),
         output: browserOutcome
     },
     'browser.screenshot': {
         title: 'Photograph a page',
-        description: 'Writes a png of the page of a browser node and answers where it is.',
+        description: 'Captures a page for the person. Agents receive a private image through the browser_shot tool.',
         effect: 'read',
         domain: 'pages',
         actors: PERSON_AGENT_AND_EXTENSION,
-        input: z.object({ nodeId: browserNode, viewId: operatedView }),
+        input: z.object({ nodeId: browserNode, viewId: browserView }),
         output: browserOutcome.extend({
             // On this machine, outside the project folder; null when nobody has the page open.
             path: z.string().nullable()

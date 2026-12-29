@@ -52,7 +52,7 @@ describe('node new', () => {
     test('takes the size a person on this machine gave the kind, and the built-in size of every other kind', async () => {
         fx.knobs.nodeSizes = { note: { w: 400, h: 320 }, chat: { w: 640, h: 720 } };
         const note = await madeId(fx.invoke('node_new', { kind: 'note', text: 'hello' }));
-        const browser = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com' }));
+        const browser = await madeId(fx.invoke('node_new', { kind: 'browser' }));
         const chat = await madeId(fx.invoke('agent_start', { cli: 'claude' }));
         const nodes = (await fx.canvasOnDisk()).nodes;
         const sizeOf = (id: string) => {
@@ -976,11 +976,7 @@ describe('node delete', () => {
 describe('node new json', () => {
     test('makes every node in one write, each with its line from the caller, in the order given', async () => {
         const { rev, changed } = await fx.watchWrites();
-        const nodes = [
-            { kind: 'note', title: 'First', text: 'one\ntwo', color: 'teal' },
-            { kind: 'note', title: 'Second' },
-            { kind: 'browser', url: 'https://example.com' }
-        ];
+        const nodes = [{ kind: 'note', title: 'First', text: 'one\ntwo', color: 'teal' }, { kind: 'note', title: 'Second' }, { kind: 'browser' }];
         const { status, lines } = await fx.invoke('node_new', { json: JSON.stringify(nodes) });
         expect(status).toBe(200);
         expect(lines.map((line) => line.split('\t').slice(1, 3))).toEqual([
@@ -1004,10 +1000,13 @@ describe('node new json', () => {
 
     test('makes none when one is refused, and says which one', async () => {
         const before = await fx.onDisk();
-        const nodes = [{ kind: 'note', title: 'Fine' }, { kind: 'browser' }];
+        const nodes = [
+            { kind: 'note', title: 'Fine' },
+            { kind: 'browser', url: 'https://hidden.example' }
+        ];
         const { status, lines } = await fx.invoke('node_new', { json: JSON.stringify(nodes) });
         expect(status).toBe(422);
-        expect(lines[0]).toBe('refused\tmissing-flag\tNode 2: A browser node needs url');
+        expect(lines[0]).toStartWith('refused\tbrowser-address-forbidden\tNode 2:');
         expect((await fx.onDisk()).rev).toBe(before.rev);
         expect((await fx.canvasOnDisk()).nodes).toHaveLength((before.views[0] as ProjectCanvasView).nodes.length);
     });

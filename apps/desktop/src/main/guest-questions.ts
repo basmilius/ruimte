@@ -5,8 +5,13 @@ import type { DesktopIpc } from './ipc';
 
 const { app, dialog } = electron;
 
-export function installGuestQuestions(ipc: DesktopIpc, options: GuestDialogOptions): GuestQuestions<Electron.WebContents> {
+interface GuestQuestionsOptions extends GuestDialogOptions {
+    isAgentControlled(guest: Electron.WebContents): boolean;
+}
+
+export function installGuestQuestions(ipc: DesktopIpc, options: GuestQuestionsOptions): GuestQuestions<Electron.WebContents> {
     const questions = new GuestQuestions<Electron.WebContents>({
+        isAgentControlled: options.isAgentControlled,
         askLeave: (guest) => {
             const window = options.windowOf(guest);
 

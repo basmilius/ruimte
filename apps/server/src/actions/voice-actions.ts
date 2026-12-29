@@ -11,6 +11,7 @@ import {
 import { isChatNode, type ChatItem, type ProjectContent } from '@ruimte/contracts';
 import { agentTarget, currentTargets, matchAgent, matchName, namedTargets, nodeTarget, viewTarget, type VoiceTarget, type VoiceTargets } from '@ruimte/voice';
 import { type AgentHost } from '../agent-calls/host.ts';
+import { agentNodeTitle, agentViewName } from '../projects/browser-label.ts';
 import { hostService, noVoiceProject, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from './context.ts';
 import { agentReading } from './voice-agent-reading.ts';
 import { chatExcerpt } from './voice-chat-excerpt.ts';
@@ -99,7 +100,7 @@ function resolveIn(content: ProjectContent, canvasId: string | null, input: InPr
         if (names === null) {
             return currentTargets(target, canvas ? [viewTarget(canvas)] : []);
         }
-        const views = openableViews(content).map(viewTarget);
+        const views = openableViews(content).map((view) => ({ ...viewTarget(view), name: agentViewName(view, view.id) }));
         return namedTargets(target, names, (name) => matchName(name, views));
     }
     if (target === 'node') {
@@ -109,7 +110,9 @@ function resolveIn(content: ProjectContent, canvasId: string | null, input: InPr
         if (canvas === null) {
             throw new ToolRefusal('no-canvas', 'This project has no canvas, so it has no nodes to name');
         }
-        const nodes = canvas.nodes.filter((node) => nodeKind === null || node.kind === nodeKind).map((node) => nodeTarget(node, canvas));
+        const nodes = canvas.nodes
+            .filter((node) => nodeKind === null || node.kind === nodeKind)
+            .map((node) => ({ ...nodeTarget(node, canvas), name: agentNodeTitle(node) }));
         return namedTargets(target, names, (name) => matchName(name, nodes));
     }
     if (names === null) {
@@ -201,7 +204,13 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
                           : node.kind === 'terminal'
                             ? await agentReading(context.host, { id: node.id, kind: 'terminal' })
                             : null;
-                      return { id: node.id, title: node.title, kind: node.kind, visible: false, ...(agent === null ? {} : { status: agent.status }) };
+                      return {
+                          id: node.id,
+                          title: agentNodeTitle(node),
+                          kind: node.kind,
+                          visible: false,
+                          ...(agent === null ? {} : { status: agent.status })
+                      };
                   })
               )
             : [];
@@ -210,7 +219,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
                 project: content.name ?? projectId,
                 revision: await context.host.projects.revision(projectId),
                 activeView: canvas ? { id: canvas.id, name: canvas.name, kind: 'canvas' } : null,
-                views: openableViews(content).map((view) => ({ id: view.id, name: view.name ?? view.id, kind: view.kind })),
+                views: openableViews(content).map((view) => ({ id: view.id, name: agentViewName(view, view.id), kind: view.kind })),
                 cells: [],
                 canvas: canvas ? { viewId: canvas.id, nodes, selected: [] } : null,
                 unknown: ['cells', 'selection', 'visible']

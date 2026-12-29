@@ -20,6 +20,9 @@ export interface ClientAccess {
     reachability: 'loopback' | 'lan' | 'tunnel' | 'public';
     // The session behind the socket; null for a client that presented the local secret.
     sessionId: string | null;
+    /* Proven by the transport, never by a request payload. */
+    desktop?: true;
+    direct?: true;
     /* Set when the client is another machine of the account that works here, not a person. It asks for the requests on the peer list and nothing else. */
     peer?: { machineId: string };
 }

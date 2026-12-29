@@ -13,6 +13,7 @@ import { lengthOf, type AgentCall, type AgentHost } from '../agent-calls/host.ts
 import { reachedPlace } from '../agent-calls/reach.ts';
 import type { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
+import type { BrowserShot } from '../shots.ts';
 import { countToolCall } from '../stats/usage-stats.ts';
 import { noteActivity } from '../telemetry/activity.ts';
 
@@ -29,17 +30,20 @@ export interface ToolCaller extends AgentCall {
     /* The folders a file this caller names may come from, worked out on first use. */
     files(): Promise<AgentFiles>;
     uploads?: ArtifactUploads;
+    localSessionCurrent?: () => boolean;
 }
 
 export interface ToolCall extends ToolCaller {
     /* Hands back a png this call wrote, which goes back as image content; a path in the answer's text never does. */
     image(path: string): void;
+    browserShot(shot: BrowserShot): void;
 }
 
 export interface ToolOutcome {
     lines: string[];
     /* The pngs the tool handed back through `image`, read only inside the caller's folders. */
     images: string[];
+    browserShot?: BrowserShot;
 }
 
 export interface ToolSpec<Input extends z.ZodObject> extends CoreToolSpec<Input, ToolCall, string[]> {
@@ -151,6 +155,7 @@ export async function runTool(tool: Tool, raw: unknown, call: ToolCaller): Promi
     const project = !external && typeof input.project === 'string' ? input.project : undefined;
     const revision = input[REVISION_FIELD];
     const images: string[] = [];
+    let browserShot: BrowserShot | undefined;
     const ran: ToolCall = {
         ...own,
         ...(external && call.reached !== undefined ? { reached: call.reached } : {}),
@@ -158,10 +163,13 @@ export async function runTool(tool: Tool, raw: unknown, call: ToolCaller): Promi
         ...(typeof revision === 'number' ? { expectedRevision: revision } : {}),
         image: (path) => {
             images.push(path);
+        },
+        browserShot: (shot) => {
+            browserShot = shot;
         }
     };
     const lines = await tool.run(input, ran);
     countToolCall(tool.counter);
 
-    return { lines, images };
+    return { lines, images, ...(browserShot === undefined ? {} : { browserShot }) };
 }

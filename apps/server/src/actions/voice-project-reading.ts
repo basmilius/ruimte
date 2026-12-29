@@ -10,6 +10,7 @@ import {
     type ProjectView,
     nodeChats
 } from '@ruimte/contracts';
+import { agentViewName } from '../projects/browser-label.ts';
 import type { IndexedPlace, ProjectIndex } from '../projects/project-index.ts';
 import type { VoiceOpenProject } from './context.ts';
 
@@ -42,7 +43,7 @@ export function visibleCanvas(content: ProjectContent, viewId: string | null): P
 export function projectAgents(content: ProjectContent): VoiceAgentPlace[] {
     return openableViews(content).flatMap((view): VoiceAgentPlace[] => {
         if (view.kind === 'terminal') {
-            return [{ id: view.id, name: view.name ?? view.id, kind: 'terminal', viewId: view.id, view: view.name ?? view.id }];
+            return [{ id: view.id, name: agentViewName(view, view.id), kind: 'terminal', viewId: view.id, view: view.name ?? view.id }];
         }
         if (isChatHostView(view)) {
             return viewChats(view).map((chat) => ({ id: chat.id, name: chat.name, kind: 'chat', viewId: view.id, view: view.name }));

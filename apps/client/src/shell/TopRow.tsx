@@ -1,5 +1,6 @@
 import { ErrorBoundary, lazyNamed, LazyBoundary, Separator, WorkspaceTopRow, useWindowControlsInset } from '@adecore/ui';
 import { useTranslation } from 'react-i18next';
+import { BrowserControlOverviewItem } from '@/browser/BrowserControlItems';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { StationMenu } from '@/shell/menu/StationMenu';
@@ -69,7 +70,7 @@ export function TopRow() {
                 <>
                     {lead}
                     <div className="flex min-w-16 shrink-8 items-center gap-1.5">
-                        <ProjectMenu />
+                        <ProjectMenu extraItems={<BrowserControlOverviewItem />} />
                         {dirty && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-text-faint" />}
                     </div>
                 </>

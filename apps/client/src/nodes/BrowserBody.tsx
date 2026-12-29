@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Code, ExternalLink, Globe, Lock, RotateCw, Unplu
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { BrowserControlButton } from '@/browser/BrowserControlItems';
 import { BrowserPlate } from '@/browser/BrowserPlate';
 import { BrowserSignInPlate } from '@/browser/BrowserSignInPlate';
 import { BrowserStream } from '@/browser/BrowserStream';
@@ -166,6 +167,7 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
                 {native && <CapturePageButton id={id} disabled={!hasPage} />}
                 {native && <IconButton icon={Code} size="sm" label={t('browser.inspect')} disabled={!hasPage} onClick={() => browserRegistry.inspect(key)} />}
             </ButtonGroup>
+            {host?.kind === 'browser' && <BrowserControlButton id={id} kind={host.onCanvas ? 'node' : 'view'} endpointId={endpointId} focused={focused} />}
             <SlotRow place="browserToolbar" context={{ node: nodeInfoOf(id), url: state?.url ?? saved ?? '' }} />
             {/* The bar is the one piece a browser node and a browser view both mount, and the plate
                 it draws lands in the parked host either way, never in the bar itself. */}
@@ -361,7 +363,7 @@ export function BrowserFallback({ id, className }: { id: string; className?: str
     if (far) {
         return (
             <div className={clsx('min-h-0', className)}>
-                <BrowserPlate id={id} />
+                <BrowserPlate id={id} kind={host?.onCanvas === false ? 'view' : 'node'} />
             </div>
         );
     }

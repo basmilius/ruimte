@@ -28,13 +28,14 @@ class FakeGuest {
     }
 }
 
-function setup(answer: { leave?: boolean | null; leaveTakesMs?: number; open?: () => Promise<boolean> } = {}) {
+function setup(answer: { leave?: boolean | null; leaveTakesMs?: number; open?: () => Promise<boolean>; isAgentControlled?: () => boolean } = {}) {
     const guest = new FakeGuest();
     const clock = { now: 1_000 };
     const asked: string[] = [];
 
     const questions = new GuestQuestions<FakeGuest>(
         {
+            isAgentControlled: answer.isAgentControlled,
             askLeave: () => {
                 asked.push('leave');
                 clock.now += answer.leaveTakesMs ?? 0;
@@ -55,6 +56,22 @@ function setup(answer: { leave?: boolean | null; leaveTakesMs?: number; open?: (
 }
 
 describe('a page that asks to stay', () => {
+    test('keeps shell questions out of agent control and discards synthetic gestures after detachment', async () => {
+        let controlled = true;
+        const { guest, asked, questions } = setup({ leave: true, isAgentControlled: () => controlled });
+
+        guest.send('mouseDown');
+        expect(guest.leaves()).toBe(false);
+        expect(await questions.mayOpenApp(guest, MAIL)).toBe(false);
+        expect(asked).toEqual([]);
+
+        controlled = false;
+        expect(await questions.mayOpenApp(guest, MAIL)).toBe(false);
+        guest.send('mouseDown');
+        expect(await questions.mayOpenApp(guest, MAIL)).toBe(true);
+        expect(guest.leaves()).toBe(true);
+    });
+
     test('goes only when the person lets it', () => {
         const staying = setup({ leave: false });
         expect(staying.guest.leaves()).toBe(false);

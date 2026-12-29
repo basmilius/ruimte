@@ -26,6 +26,7 @@
         "@adecore/service": "catalog:",
         "@adecore/shell": "catalog:",
         "@adecore/utils": "catalog:",
+        "@ruimte/browser-control": "workspace:*",
         "@ruimte/contracts": "workspace:*",
         "@ruimte/csp": "workspace:*",
         "@ruimte/desktop-bridge": "workspace:*",

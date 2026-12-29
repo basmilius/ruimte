@@ -16,6 +16,7 @@ import { chatAttachmentsFolder, chatVisualsFolder, CHAT_VISUALS_SUFFIX, computer
  *   a client reads the open folders of the home and no more of it (`MachineHome`).
  */
 
+/* Only file-backed captures live here. Agent browser screenshots never create a file. */
 export function shotFolders(home: string): string[] {
     return [homeFolder(home, 'screenshots'), computerUseScreenshots(home), homeFolder(home, 'deviceCaptures')];
 }

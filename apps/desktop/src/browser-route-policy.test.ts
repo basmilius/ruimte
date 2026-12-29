@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { browserDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
+import { browserDestinationAllowed, controlDestinationAllowed, parseBrowserRoute } from './browser-route-policy';
 
 const remote = { webContentsId: 10, endpointId: 'remote' };
 const local = { ...remote, endpointId: 'local' };
@@ -55,4 +55,18 @@ test('IPC bindings require a valid guest id and a matching local owner identity'
     ]) {
         expect(parseBrowserRoute(value)).toBeNull();
     }
+});
+
+test('control refuses reserved destinations regardless of hostname and requires a current port list', () => {
+    for (const host of ['localhost', '127.1', '[::1]', 'example.org']) {
+        for (const scheme of ['http', 'https', 'ws', 'wss']) {
+            const url = scheme + '://' + host + ':4211/page';
+            expect(controlDestinationAllowed(url, [4211])).toBe(false);
+            expect(controlDestinationAllowed(url, undefined)).toBe(false);
+            expect(controlDestinationAllowed(url, [])).toBe(false);
+            expect(controlDestinationAllowed(url, [4210])).toBe(true);
+        }
+    }
+    expect(controlDestinationAllowed('https://example.org', [443])).toBe(false);
+    expect(controlDestinationAllowed('file:///example', [4211])).toBe(false);
 });

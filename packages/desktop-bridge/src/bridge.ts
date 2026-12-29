@@ -1,5 +1,7 @@
 import type { WindowControlsState } from '@adecore/shell/bridge';
+import type { BrowserControlBinding } from '@ruimte/contracts';
 import type { SessionLoginCode } from '@ruimte/pulsar';
+import type { BrowserControlAttachment, BrowserControlFromDesktop, BrowserControlPorts, BrowserControlToDesktop } from './browser-control.ts';
 import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
 import type { ExtensionsBridge } from './extensions.ts';
@@ -229,6 +231,14 @@ export interface DesktopBridge {
     // Remote projects and persisted owners require a host that guards guest-initiated navigation.
     bindBrowserRoute?(binding: BrowserRouteBinding): Promise<boolean>;
     onBrowserRouteBlocked?(listener: (event: BrowserRouteBlocked) => void): () => void;
+    attachBrowserControl?(attachment: BrowserControlAttachment): Promise<boolean>;
+    updateBrowserControlPorts?(ports: BrowserControlPorts): Promise<boolean>;
+    /** Stops input locally. The desktop confirms after releasing the binding. */
+    stopBrowserControl?(binding: BrowserControlBinding): Promise<boolean>;
+    /** Returns whether the preload queued the message. The reply or close acknowledgement arrives separately. */
+    sendBrowserControl?(message: BrowserControlToDesktop): boolean;
+    /** Unsubscribing removes the listener. The caller manages the binding's lifetime separately. */
+    onBrowserControl?(binding: BrowserControlBinding, listener: (event: BrowserControlFromDesktop) => void): () => void;
 
     /* The person is about to send this page somewhere from outside it, so the page may ask them again before it leaves. Goes ahead of the call itself. */
     browserDriven?(webContentsId: number): void;

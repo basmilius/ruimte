@@ -5,7 +5,7 @@ import type { AgentHost } from '../agent-calls/host.ts';
 import { ContextRefusal } from '../context/context-store.ts';
 import type { StartAgentEntry } from '../outbox/outbox.ts';
 import { agentChatOpening, startAgentWork } from '../outbox/start-agent.ts';
-import { agentHostFixture, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
+import { agentHostFixture, madeId, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
 import { callTool, catalog } from './catalog-test-helpers.ts';
 import { visibleExternalTools } from './external-catalog.ts';
 import { APPROVAL_TOOLS, TIER_TOOLS } from './external-tiers.ts';
@@ -103,6 +103,26 @@ describe('the tiers', () => {
 
         expect(refused).toBe(true);
         expect(text).toContain('refused unknown-tool');
+    });
+
+    test('the external route refuses browser tools even for an approved live page', async () => {
+        const id = await madeId(fx.invoke('node_new', { kind: 'browser' }));
+        fx.knobs.approvedBrowser = id;
+        const who = caller('machine', { approvals: true });
+
+        for (const [name, input] of [
+            ['browser_list', {}],
+            ['browser_connect', { id }],
+            ['browser_state', { id }],
+            ['browser_go', { id, url: 'https://example.com' }],
+            ['browser_history', { id, action: 'reload' }],
+            ['browser_shot', { id }]
+        ] as const) {
+            const { refused, text } = await call(who, name, { project: projectId, ...input });
+            expect(refused).toBe(true);
+            expect(text).toContain('refused unknown-tool');
+        }
+        expect(fx.driven).toEqual([]);
     });
 
     test('hides computer use while it is off', () => {
