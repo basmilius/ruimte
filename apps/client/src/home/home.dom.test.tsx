@@ -966,6 +966,32 @@ describe('the page of this device', () => {
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: next, text: 'Add my reviews' });
     });
 
+    test('the prompt box opens at the focus and hands it to the box of the next question', async () => {
+        answered('focus');
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Add to the message', page.host) !== null);
+        const editor = (): HTMLElement => page.host.querySelector<HTMLElement>('.cm-content')!;
+        const folded = (): boolean => editor().closest('[data-collapsed]') !== null;
+        expect(folded()).toBe(true);
+        expect(editor().contains(document.activeElement)).toBe(false);
+
+        const first = editor();
+        await act(async () => first.focus());
+        expect(folded()).toBe(false);
+
+        await act(async () => {
+            chats = [...chats, chatInfoOf('after-focus')];
+            changeHome({ next: { projectId: 'chats', chatId: 'after-focus' } });
+        });
+        await until(() => editor() !== null && editor() !== first);
+        expect(editor().contains(document.activeElement)).toBe(true);
+        expect(folded()).toBe(false);
+
+        await act(async () => (document.activeElement as HTMLElement).blur());
+        expect(folded()).toBe(true);
+    });
+
     test('what is typed while the last question took its chat waits in the box of the next one', async () => {
         const { next } = answered('typed');
         const ready = Promise.withResolvers<void>();

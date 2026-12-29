@@ -49,6 +49,8 @@ export function FirstQuestion({ endpointId, disabled, placeholder }: { endpointI
 
     return (
         <ComposerBox
+            collapsible
+            expanded={text.trim() !== '' || sending || failure !== null}
             className="@container/composer pointer-events-auto shadow-float backdrop-blur-[14px]"
             footer={
                 <>

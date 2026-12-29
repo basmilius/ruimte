@@ -3,13 +3,13 @@ import { Composer } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Dialog, IconButton } from '@adecore/ui';
 import { X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HiddenChat } from '@/nodes/HiddenChat';
 import { endpointKey } from '@/state/keys';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
-import { carryDraft, handOverDraft, setQuestion, useQuestion } from './asking';
+import { carryDraft, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
 import { conversationDialog } from './conversation';
 import { PageFailure } from './EmptyPage';
 import { FirstQuestion } from './FirstQuestion';
@@ -47,8 +47,42 @@ function Conversation({ endpointId, chatId, failure }: { endpointId: string; cha
     );
 }
 
+interface FocusKeeperProps {
+    endpointId: string;
+    onChange: (within: boolean) => void;
+    children: ReactNode;
+}
+
+/* Says whether the focus is in the box, a menu it opened included. */
+function FocusKeeper({ endpointId, onChange, children }: FocusKeeperProps) {
+    const leave = (event: FocusEvent): void => {
+        // A window that goes to the back gives the focus back later, and the box loses it by itself while it sends.
+        const comesBack = event.relatedTarget === null && (document.activeElement === event.target || questionOf(endpointId).sending);
+
+        if (!comesBack) {
+            onChange(false);
+        }
+    };
+
+    return (
+        <div className="contents" onFocus={() => onChange(true)} onBlur={leave}>
+            {children}
+        </div>
+    );
+}
+
+/* The composer of one chat, which takes the focus only from the box it replaces. Later changes would pull it out of the box's own controls. */
+function BoxComposer({ focused, ...props }: ComponentProps<typeof Composer>) {
+    const [startsFocused] = useState(focused);
+
+    return <Composer {...props} collapsible focused={startsFocused} />;
+}
+
 interface ChatBoxProps {
     endpointId: string;
+    /* Whether the focus is in the box now. */
+    focusWithin: boolean;
+    onFocusWithin: (within: boolean) => void;
     /* The chat of the last question, whose answer stands over the box. */
     last: string | null;
     /* The empty chat for the next one. */
@@ -81,7 +115,7 @@ function useBoxed(endpointId: string, last: string | null, next: string | null):
     return boxed;
 }
 
-function ChatBox({ endpointId, last, next, usable, placeholder }: ChatBoxProps) {
+function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
     const boxed = useBoxed(endpointId, last, next);
     const chatId = boxed?.chatId ?? null;
@@ -128,26 +162,29 @@ function ChatBox({ endpointId, last, next, usable, placeholder }: ChatBoxProps) 
     return (
         <>
             {last !== null && <LatestAnswer endpointId={endpointId} chatId={last} />}
-            {info === undefined || chatId === null ? (
-                <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
-            ) : (
-                <>
-                    {failure !== null && (
-                        <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
-                            {failure}
-                        </p>
-                    )}
-                    <Composer
-                        chatId={chatId}
-                        info={info}
-                        focused
-                        disabled={!usable}
-                        providerFixed={asks}
-                        onSend={send}
-                        onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
-                    />
-                </>
-            )}
+            <FocusKeeper endpointId={endpointId} onChange={onFocusWithin}>
+                {info === undefined || chatId === null ? (
+                    <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
+                ) : (
+                    <>
+                        {failure !== null && (
+                            <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
+                                {failure}
+                            </p>
+                        )}
+                        <BoxComposer
+                            key={chatId}
+                            chatId={chatId}
+                            info={info}
+                            focused={focusWithin}
+                            disabled={!usable}
+                            providerFixed={asks}
+                            onSend={send}
+                            onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
+                        />
+                    </>
+                )}
+            </FocusKeeper>
         </>
     );
 }
@@ -156,6 +193,8 @@ function ChatBox({ endpointId, last, next, usable, placeholder }: ChatBoxProps) 
 export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }) {
     const { t } = useTranslation('home');
     const talking = conversationDialog.useOpen();
+    // Kept here, since the box for the first question and the composer after it are two places on the page.
+    const [focusWithin, setFocusWithin] = useState(false);
     const last = page.state?.chat?.chatId ?? null;
     const next = page.state?.next?.chatId ?? null;
     const usable = page.standing === 'ready';
@@ -190,11 +229,21 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
         <>
             {last === null && next === null && (
                 // Outside the host of a chat, which needs a machine this client has a row for: its menu leads to another one.
-                <FirstQuestion key={machine.id} endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
+                <FocusKeeper endpointId={machine.id} onChange={setFocusWithin}>
+                    <FirstQuestion key={machine.id} endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
+                </FocusKeeper>
             )}
             {(last !== null || next !== null) && !talking && (
                 <HomeChatHost key={machine.id} endpointId={machine.id} box>
-                    <ChatBox endpointId={machine.id} last={last} next={next} usable={usable} placeholder={placeholder} />
+                    <ChatBox
+                        endpointId={machine.id}
+                        focusWithin={focusWithin}
+                        onFocusWithin={setFocusWithin}
+                        last={last}
+                        next={next}
+                        usable={usable}
+                        placeholder={placeholder}
+                    />
                 </HomeChatHost>
             )}
             {last !== null && <Conversation endpointId={machine.id} chatId={last} failure={page.failure} />}
