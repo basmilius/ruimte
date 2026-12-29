@@ -102,7 +102,7 @@ struct PhoneHome: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: showsField) { HomeTabBarField(home: home) }
+        .tabViewBottomAccessory(isEnabled: showsField) { HomeTabBarField(runtime: runtime, home: home) }
         .onChange(of: router.tab) { _, _ in home.typing = false }
         .task(id: homeRests) { await followRest() }
         .tabViewSearchActivation(.searchTabSelection)
@@ -129,10 +129,11 @@ struct PhoneHome: View {
             set: { if !$0, home.store?.kept.answer.opens == true { home.store?.kept.answer.fold() } })
     }
 
-    /// Whether Home shows with its composer at rest, so its line stands in the tab bar.
+    /// Whether Home shows with its composer at rest, or with no machine to ask yet, so its line stands in the tab bar.
     private var homeRests: Bool {
-        router.tab == .home && router.path(of: .home).isEmpty && home.session != nil && home.store?.tooOld == false
-            && home.store?.resting == true
+        guard router.tab == .home, router.path(of: .home).isEmpty else { return false }
+        if home.asksMachine(runtime) { return true }
+        return home.session != nil && home.store?.tooOld == false && home.store?.resting == true
     }
 
     /// The bar comes back only after a page over Home is gone, and a line that is there before it lies across the tabs.

@@ -11,6 +11,7 @@ struct HomePromptBox: View {
     /// Whether the person types in the box, kept by the page so it survives the first question making way for a chat.
     @Binding var focused: Bool
     let availableHeight: CGFloat
+    @Environment(\.homeFieldInTabBar) private var inTabBar
 
     private struct Waiting: Hashable {
         let store: ObjectIdentifier?
@@ -37,7 +38,7 @@ struct HomePromptBox: View {
                 } else {
                     HomeFirstQuestion(store: store, focused: $focused) { bar }
                 }
-            } else if runtime.machines.count > 1 || home.store?.tooOld == true {
+            } else if (home.asksMachine(runtime) && !inTabBar) || home.store?.tooOld == true {
                 bar.glassEffect(.regular, in: .rect(cornerRadius: 26))
             }
         }
@@ -131,20 +132,7 @@ private struct HomePromptBar: View {
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         if runtime.machines.count > 1 {
-            Menu {
-                Picker(
-                    "Machine",
-                    selection: Binding(
-                        get: { home.machineID ?? "" }, set: { home.pick($0, runtime: runtime) })
-                ) {
-                    ForEach(runtime.machines, id: \.id) { machine in
-                        Text(verbatim: runtime.session(for: machine).endpoint.label ?? machine.name).tag(machine.id)
-                    }
-                }
-            } label: {
-                label
-            }
-            .accessibilityIdentifier("home.machine")
+            HomeMachineMenu(runtime: runtime, home: home) { label }
         } else {
             label
         }
@@ -188,13 +176,53 @@ extension EnvironmentValues {
     @Entry var homeFieldInTabBar = false
 }
 
-/// The line in the tab bar that opens the prompt box, over the tabs or between them once a scroll folded them.
+private struct HomeMachineMenu<Words: View>: View {
+    let runtime: AppRuntime
+    let home: HomeModel
+    @ViewBuilder let label: Words
+
+    var body: some View {
+        Menu {
+            Picker(
+                "Machine",
+                selection: Binding(
+                    get: { home.machineID ?? "" }, set: { home.pick($0, runtime: runtime) })
+            ) {
+                ForEach(runtime.machines, id: \.id) { machine in
+                    Text(verbatim: runtime.session(for: machine).endpoint.label ?? machine.name).tag(machine.id)
+                }
+            }
+        } label: {
+            label
+        }
+        .accessibilityIdentifier("home.machine")
+    }
+}
+
+/// The line in the tab bar that opens the prompt box, over the tabs or between them once a scroll folded them. While
+/// Home has no machine to ask, it is where a person picks one.
 struct HomeTabBarField: View {
+    let runtime: AppRuntime
     let home: HomeModel
 
     private var view: HomeAnswerView { home.store?.kept.answer.view ?? .none }
 
     var body: some View {
+        if home.asksMachine(runtime) {
+            HomeMachineMenu(runtime: runtime, home: home) {
+                Label("Choose a machine", lucideIcon: "monitor", iconSize: 15)
+                    .font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         HStack(spacing: 0) {
             Button {
                 home.typing = true
