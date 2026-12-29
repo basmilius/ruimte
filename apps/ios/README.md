@@ -87,7 +87,7 @@ Every window, on the iPhone too, keeps the machine, project and view it stands o
 
 ## Splash screen
 
-A plain cold start plays the splash screen (`App/Splash`) in a window of its own over the first scene, while the app starts behind it. `SplashTimeline` holds its moments, `SplashScreen.plays` which starts play it: one from a notification, widget, Live Activity, quick action, intent or link goes straight to what it opens. The word lands on the view with `SplashLanding`, the wordmark of Home, and fades out in the middle where the app shows none. The launch screen is the same ground without the word (`SplashGround`).
+A plain cold start plays the splash screen (`App/Splash`) in a window of its own over the first scene, while the app starts behind it. `SplashTimeline` holds its moments, `SplashScreen.plays` which starts play it: one from a notification, widget, Live Activity, quick action, intent or link goes straight to what it opens. The word lands on the view with `SplashLanding`, the wordmark of Home, and fades out in the middle where the app shows none. It stays in the middle until `AppStart` says there is something to show, with a spinner under it after four seconds. Nothing else ends the wait, so a new way for a start to end or fail goes in there. The launch screen is the same ground without the word (`SplashGround`).
 
 ## First run and settings
 

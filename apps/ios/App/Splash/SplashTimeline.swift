@@ -7,8 +7,9 @@ enum SplashTimeline {
     static let haloAppears = 0.35
     /// The earliest the word leaves the middle, from the first frame.
     static let leaves = 1.42
-    /// The latest, so a start that fails or a machine that is silent never stays behind it.
-    static let patience = 5.0
+    /// A start that takes this long gets a spinner under the word, from the first frame.
+    static let spinner = 4.0
+    static let spinnerFade = 0.5
 
     /// From here on after the word left.
     static let flight = 0.6
@@ -20,16 +21,22 @@ enum SplashTimeline {
     static let shortest = leaves + ends
 }
 
-/// Lets the word go once the app is there, never before the light went over it and never later than `patience`.
+/// Lets the word go once the app has something to show, and never before the light went over it. Nothing else ends the
+/// wait, so every way a start can end has to say so (`AppStart`).
 @MainActor final class SplashWait {
     private let after: (Double, @escaping @MainActor () -> Void) -> Void
+    private let spin: () -> Void
     private let leave: () -> Void
     private var isLit = false
     private var appIsThere = false
     private var hasLeft = false
 
-    init(after: @escaping (Double, @escaping @MainActor () -> Void) -> Void, leave: @escaping () -> Void) {
+    init(
+        after: @escaping (Double, @escaping @MainActor () -> Void) -> Void, spin: @escaping () -> Void,
+        leave: @escaping () -> Void
+    ) {
         self.after = after
+        self.spin = spin
         self.leave = leave
     }
 
@@ -39,7 +46,9 @@ enum SplashTimeline {
             isLit = true
             if appIsThere { go() }
         }
-        after(SplashTimeline.patience - elapsed) { [self] in go() }
+        after(SplashTimeline.spinner - elapsed) { [self] in
+            if !hasLeft { spin() }
+        }
     }
 
     func appArrived() {

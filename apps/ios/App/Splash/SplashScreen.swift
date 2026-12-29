@@ -11,7 +11,8 @@ import UIKit
     @ObservationIgnored private var window: UIWindow?
     @ObservationIgnored private var view: SplashView?
     @ObservationIgnored private var wait: SplashWait?
-    @ObservationIgnored private var appIsThere = false
+    /// Whether the app had something to show since it started.
+    private(set) var appIsThere = false
     @ObservationIgnored fileprivate weak var wordmark: UIView?
 
     /// Only a plain start plays it. One that opens something, from a notification, a widget, a Live Activity, a quick
@@ -51,13 +52,14 @@ import UIKit
             after: { delay, run in
                 DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) { run() }
             },
+            spin: { [weak self] in self?.view?.spin() },
             leave: { [weak self] in self?.leave() })
         self.wait = wait
         view.play { started in wait.begin(elapsed: CACurrentMediaTime() - started) }
         if appIsThere { wait.appArrived() }
     }
 
-    /// The app has its first page, whichever that is.
+    /// The app has something to show, whichever page that is.
     func appArrived() {
         guard !appIsThere else { return }
         appIsThere = true

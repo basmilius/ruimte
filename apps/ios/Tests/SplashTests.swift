@@ -21,10 +21,12 @@ import XCTest
     }
 
     private let clock = Clock()
+    private var spun = 0
     private var left = 0
 
     private func makeWait() -> SplashWait {
-        SplashWait(after: { [clock] in clock.after($0, $1) }, leave: { [self] in left += 1 })
+        SplashWait(
+            after: { [clock] in clock.after($0, $1) }, spin: { [self] in spun += 1 }, leave: { [self] in left += 1 })
     }
 
     func testAnAppThatIsReadyAtOnceWaitsForTheWholeAnimation() {
@@ -47,10 +49,27 @@ import XCTest
         XCTAssertEqual(left, 1)
     }
 
-    func testAnAppThatIsNeverReadyIsNotKeptBehindIt() {
-        makeWait().begin()
-        clock.go(to: SplashTimeline.patience)
+    func testASlowStartHoldsTheWordAndGetsASpinnerAfterFourSeconds() {
+        let wait = makeWait()
+        wait.begin()
+        clock.go(to: 3.99)
+        XCTAssertEqual(spun, 0)
+        clock.go(to: 4)
+        XCTAssertEqual(spun, 1)
+        clock.go(to: 600)
+        XCTAssertEqual(spun, 1)
+        XCTAssertEqual(left, 0)
+        wait.appArrived()
         XCTAssertEqual(left, 1)
+    }
+
+    func testAnAppThatIsThereBeforeThatGetsNoSpinner() {
+        let wait = makeWait()
+        wait.begin()
+        clock.go(to: 3.9)
+        wait.appArrived()
+        clock.go(to: 60)
+        XCTAssertEqual(spun, 0)
     }
 
     func testItLeavesOnce() {
@@ -59,8 +78,24 @@ import XCTest
         wait.appArrived()
         clock.go(to: SplashTimeline.leaves)
         wait.appArrived()
-        clock.go(to: SplashTimeline.patience)
+        clock.go(to: 60)
         XCTAssertEqual(left, 1)
+    }
+
+    func testTheSpinnerStandsUnderTheWordAndSaysTheAppIsLoading() throws {
+        let view = SplashView(still: false)
+        view.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        view.layoutIfNeeded()
+        XCTAssertTrue(view.subviews.isEmpty)
+        view.spin()
+        view.spin()
+        XCTAssertEqual(view.subviews.count, 1)
+        let spinner = try XCTUnwrap(view.subviews.first as? SpinnerBodiesView)
+        XCTAssertEqual(spinner.frame.midX, view.bounds.midX)
+        let word = 254 * WordmarkPath.size.height / WordmarkPath.size.width
+        XCTAssertGreaterThan(spinner.frame.minY, view.bounds.midY + word / 2)
+        XCTAssertTrue(spinner.isAccessibilityElement)
+        XCTAssertEqual(spinner.accessibilityLabel, String(localized: "Loading"))
     }
 
     func testTheOutlineIsTheWordmarkItLandsOn() throws {

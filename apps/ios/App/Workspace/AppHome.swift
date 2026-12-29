@@ -85,6 +85,7 @@ struct AppHome: View {
             now.reconcile(runtime: runtime)
         }
         .background { NowFollower(runtime: runtime, now: now) }
+        .background { AppStartWatch(runtime: runtime, projects: projects, now: now, step: onboardingStep) }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
         .modifier(
             AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
@@ -94,6 +95,7 @@ struct AppHome: View {
         )
         .environment(\.machineSessions, MachineSessions(runtime: runtime))
         .onOpenURL { url in
+            SplashScreen.shared.skip()
             if url == VoiceLiveAttributes.url {
                 voiceScene.showPanel()
             } else {
@@ -105,15 +107,13 @@ struct AppHome: View {
             router = PhoneRouter()
             padRouter = PadRouter()
         }
-        .onChange(of: runtime.initialized || runtime.problem != nil, initial: true) { _, arrived in
-            if arrived { SplashScreen.shared.appArrived() }
-        }
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }
         .onChange(of: runtime.notifications.destination) { _, destination in
             // Every window hears of it, and the first one takes it.
             guard let destination, runtime.notifications.destination == destination else { return }
+            SplashScreen.shared.skip()
             settings = false
             addingMachine = false
             if MobileDevice.isPad {
