@@ -638,7 +638,10 @@ struct ChatScreen: View {
         if let workspace { return OutputContext(workspace: workspace) }
         return machineSession.map { OutputContext(session: $0, client: model.client) }
     }
-    private var scrollButtonBesideComposer: Bool { sizeClass == .regular && viewportWidth >= 640 }
+    private var scrollButtonBesideComposer: Bool {
+        // It stands outside the column, which stays in the middle, so both sides need the room.
+        sizeClass == .regular && viewportWidth >= MobileMetrics.chatColumn + 2 * (44 + 16 + 14)
+    }
 
     private var scrollToBottomButton: some View {
         Button {
@@ -659,53 +662,53 @@ struct ChatScreen: View {
     private var composerFolded: Bool { readsBack && !composerFocused && prompts.active == nil }
 
     private var composerDock: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(spacing: 0) {
-                if prompts.active == nil {
-                    if let proposals = machineSession?.proposals {
-                        ChatProposalDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                        ChatSecretDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                    }
-                    ChatLimitBanner(
-                        model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
-                    VStack(spacing: 0) {
-                        ChatGoalDock(model: model)
-                        ChatCompactionDock(model: model)
-                        ChatActivityChips(
-                            model: model, tasks: machineSession?.tasks,
-                            openAgents: { agentScope = .current },
-                            failure: $activityFailure,
-                            opened: $backgroundOutput,
-                            plans: machineSession?.plans,
-                            openPlans: { showingPlans = true }
-                        )
-                    }
-                    .modifier(ComposerHostedFold(open: !composerFolded, standsOver: true))
-                    ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
+        VStack(spacing: 0) {
+            if prompts.active == nil {
+                if let proposals = machineSession?.proposals {
+                    ChatProposalDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
+                    ChatSecretDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
                 }
-                ChatComposerRow(showsStop: model.working && prompts.active == nil && !composerFolded) {
-                    promptComposer
-                } stop: {
-                    stopButton
+                ChatLimitBanner(
+                    model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
+                VStack(spacing: 0) {
+                    ChatGoalDock(model: model)
+                    ChatCompactionDock(model: model)
+                    ChatActivityChips(
+                        model: model, tasks: machineSession?.tasks,
+                        openAgents: { agentScope = .current },
+                        failure: $activityFailure,
+                        opened: $backgroundOutput,
+                        plans: machineSession?.plans,
+                        openPlans: { showingPlans = true }
+                    )
                 }
-                if prompts.active == nil {
-                    ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
-                        .padding(.top, 4)
-                        .modifier(ComposerHostedFold(open: !composerFolded))
-                }
+                .modifier(ComposerHostedFold(open: !composerFolded, standsOver: true))
+                ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
             }
-            .frame(maxWidth: MobileMetrics.chatColumn)
+            ChatComposerRow(showsStop: model.working && prompts.active == nil && !composerFolded) {
+                promptComposer
+            } stop: {
+                stopButton
+            }
+            if prompts.active == nil {
+                ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
+                    .padding(.top, 4)
+                    .modifier(ComposerHostedFold(open: !composerFolded))
+            }
+        }
+        .frame(maxWidth: MobileMetrics.chatColumn)
+        .overlay(alignment: .bottomTrailing) {
             if scrollButtonBesideComposer {
                 scrollToBottomButton
                     .opacity(showScrollButton ? 1 : 0)
                     .allowsHitTesting(showScrollButton)
                     .accessibilityHidden(!showScrollButton)
                     .padding(.bottom, 8)
+                    .alignmentGuide(.trailing) { $0[.leading] - 16 }
             }
         }
-        .frame(maxWidth: scrollButtonBesideComposer ? MobileMetrics.chatColumn + 60 : MobileMetrics.chatColumn)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)

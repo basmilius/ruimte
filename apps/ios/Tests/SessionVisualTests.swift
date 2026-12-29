@@ -44,6 +44,25 @@ final class SessionVisualTests: XCTestCase {
         }
     }
 
+    /// The button to the latest message stands beside the composer in a wide window, and must not push it off center.
+    @MainActor func testTheComposerStandsInTheMiddleAtEveryWidth() async throws {
+        let client = VisualSessionClient()
+        var insets: [CGFloat] = []
+        for width in [700.0, 800, 1100] {
+            let host = UIHostingController(
+                rootView: NavigationStack { ChatScreen(client: client, chatID: "column-\(width)", title: "Column") })
+            let window = UIWindow.showing(host, size: CGSize(width: width, height: 768))
+            defer { window.close() }
+            window.traitOverrides.horizontalSizeClass = .regular
+            await client.waitFor(.providerList)
+            await displayFrames(12)
+            let field = try XCTUnwrap(host.view.descendant(of: UITextView.self))
+            insets.append(field.convert(field.bounds, to: window).minX - (width - MobileMetrics.chatColumn) / 2)
+        }
+        XCTAssertEqual(insets[1], insets[0], accuracy: 1)
+        XCTAssertEqual(insets[2], insets[0], accuracy: 1)
+    }
+
     @MainActor func testLongHostedMessagePixelsMoveWithTheScrollOffset() async throws {
         let client = VisualSessionClient()
         client.chatSnapshot = .object([
