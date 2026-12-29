@@ -11,14 +11,17 @@ struct UiBlockFooter: View {
     let framed: Bool
     @State private var fixesOpen = false
     @State private var hint: String?
+    @Environment(\.uiUnfinished) private var unfinished
 
     var body: some View {
         let model = context.model
         let live = UiLiveStatus.of(
             block: model.block, order: model.queryNames, readings: model.readings, reading: model.reading,
             lastReadAt: model.lastReadAt)
-        let fixes = UiBlockFix.list((model.block["diagnostics"]?.arrayValue ?? []) + model.diagnostics)
-        let unknown = shownAsText == nil ? UiBlockLayout.unknown(nodes) : []
+        let fixes =
+            unfinished
+            ? [] : UiBlockFix.list((model.block["diagnostics"]?.arrayValue ?? []) + model.diagnostics)
+        let unknown = shownAsText == nil && !unfinished ? UiBlockLayout.unknown(nodes) : []
         let notes = unknown.count + fixes.count
         let answered = answeredLabel
         if live != nil || answered != nil || notes > 0 || shownAsText != nil {

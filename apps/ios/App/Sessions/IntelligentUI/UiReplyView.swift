@@ -15,6 +15,7 @@ struct UiReplyView: View {
     /// The model of a block, kept by the caller across rows (`UiBlockModelCache`), created with the block it draws.
     let model: @MainActor (JSONValue) -> UiBlockModel?
     @AppStorage(Settings.chatStreaming) private var mode
+    @State private var seen = Seen()
     @Environment(\.chatContent) private var chat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -25,28 +26,12 @@ struct UiReplyView: View {
     }
 
     var body: some View {
-        let streaming = item.streaming
-        let text = item.text
+        let _ = seen.read(mode: mode, streaming: item.streaming)
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(written(paces ? pacer?.shown : nil), id: \.id) { part in
-                switch part.part {
-                case .text(let text):
-                    ChatStreamingMessage(
-                        text: text, shown: part.shown, streaming: streaming && part.isLast,
-                        arriving: pacer?.arriving == true, isFresh: pacer?.isFresh == true, mode: mode)
-                case .block(let block):
-                    let id = block["id"]?.stringValue ?? ""
-                    if let model = model(block) {
-                        UiReplyBlock(
-                            block: block, model: model, flash: highlight(block),
-                            frozen: trees?.frozen[id],
-                            answered: trees?.answered[id],
-                            source: UiReplyParts.source(text: text, block: block),
-                            localKey: "\(chat?.scopeID ?? "")\n\(chat?.chatID ?? "")\n\(item.id)\n\(id)"
-                        )
-                        .environment(\.markdownTableBleed, 0)
-                    }
-                }
+            if mode == .whole && item.streaming {
+                ChatLiveLabel(text: String(localized: "Writing…"))
+            } else {
+                parts.modifier(ChatBlockArrival(enabled: mode == .whole && seen.sawWriting))
             }
         }
         .onAppear { if paces { pacer?.resume(now: CACurrentMediaTime()) } else { pacer?.pause() } }
@@ -56,6 +41,35 @@ struct UiReplyView: View {
         // A thread that is read again has new records under the same rows.
         .onChange(of: pacer.map(ObjectIdentifier.init)) { _, _ in
             if paces { pacer?.resume(now: CACurrentMediaTime()) }
+        }
+    }
+
+    private var parts: some View {
+        let streaming = item.streaming
+        let text = item.text
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(written(paces ? pacer?.shown : nil), id: \.id) { part in
+                switch part.part {
+                case .text(let text):
+                    ChatStreamingMessage(
+                        text: text, shown: part.shown, streaming: streaming && part.isLast,
+                        arriving: pacer?.arriving == true, isFresh: pacer?.isFresh == true, mode: mode,
+                        parsesAtOnce: seen.sawWriting || seen.changedMode)
+                case .block(let block):
+                    let id = block["id"]?.stringValue ?? ""
+                    if let model = model(block) {
+                        UiReplyBlock(
+                            block: block, model: model, flash: highlight(block),
+                            frozen: trees?.frozen[id],
+                            answered: trees?.answered[id],
+                            source: UiReplyParts.source(text: text, block: block),
+                            localKey: "\(chat?.scopeID ?? "")\n\(chat?.chatID ?? "")\n\(item.id)\n\(id)",
+                            streaming: streaming
+                        )
+                        .environment(\.markdownTableBleed, 0)
+                    }
+                }
+            }
         }
     }
 
@@ -87,6 +101,19 @@ struct UiReplyView: View {
             target.revision == block.text("revision")
         else { return nil }
         return target.nonce
+    }
+
+    /// What this row drew before, read while it draws so nothing is drawn twice for it.
+    @MainActor private final class Seen {
+        private var firstMode: ChatStreamingMode?
+        private(set) var sawWriting = false
+        private(set) var changedMode = false
+
+        func read(mode: ChatStreamingMode, streaming: Bool) {
+            if streaming { sawWriting = true }
+            if mode != firstMode ?? mode { changedMode = true }
+            firstMode = firstMode ?? mode
+        }
     }
 
     private struct Part {
@@ -138,6 +165,7 @@ private struct UiReplyBlock: View {
     let answered: JSONValue?
     let source: String?
     let localKey: String
+    let streaming: Bool
 
     private struct Update: Equatable {
         let block: JSONValue
@@ -147,7 +175,7 @@ private struct UiReplyBlock: View {
     }
 
     var body: some View {
-        UiBlockView(model: model, localKey: localKey, flash: flash)
+        UiBlockView(model: model, localKey: localKey, flash: flash, isArriving: streaming)
             .task(latest: Update(block: block, frozen: frozen, answered: answered, source: source)) {
                 await model.update(block: block, frozen: frozen, answered: answered, source: source)
             }
