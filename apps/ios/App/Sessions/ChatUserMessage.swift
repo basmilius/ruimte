@@ -81,7 +81,7 @@ struct ChatUserMessage: View {
 
     /// A quote only leads somewhere while the message still opens with the blockquote it was sent with.
     @ViewBuilder private var text: some View {
-        if let source = item.quoteSource?.itemId, let quoted = ChatQuote.split(spelled) {
+        if let source = item.quotes?.first?.source?.itemId, let quoted = ChatQuote.split(spelled) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     presentation.requestQuote(messageID: item.id, sourceID: source)
