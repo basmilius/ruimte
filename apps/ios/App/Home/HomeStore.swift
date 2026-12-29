@@ -499,6 +499,9 @@ final class HomeModel {
 
     var machineName: String { session.map { $0.endpoint.label ?? $0.machine.name } ?? "" }
 
+    /// Whether a person has to pick the machine of this Home first.
+    func asksMachine(_ runtime: AppRuntime) -> Bool { session == nil && runtime.machines.count > 1 }
+
     static func machine(among ids: [String], picked: String?) -> String? {
         ids.count == 1 ? ids[0] : picked.flatMap { ids.contains($0) ? $0 : nil }
     }
