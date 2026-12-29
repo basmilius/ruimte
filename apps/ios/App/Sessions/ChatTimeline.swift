@@ -1194,8 +1194,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     /// Told from here, since the view in a cell that left the screen is kept for the next row and does not disappear.
     private func rowShows(_ shows: Bool, in cell: UICollectionViewCell) {
-        guard let id = (cell as? ChatHostingCell)?.entryID else { return }
-        items[id]?.items.forEach { $0.rowShows(shows) }
+        guard let id = (cell as? ChatHostingCell)?.entryID, let entry = items[id] else { return }
+        for record in entry.items { record.rowShows(shows) }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
