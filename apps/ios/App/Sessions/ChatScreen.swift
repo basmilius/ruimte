@@ -911,17 +911,19 @@ private struct ChatStateToolbar: ViewModifier {
     }
 }
 
-/// How the chat stands, with the mark its rows wear in the lists.
+/// What asks for attention in a chat, with the mark its rows wear in the lists.
 struct ChatStateMark: View {
     let tone: MobileTone
     let stop: NodeStop?
 
-    /// Nil for a chat at rest, which wears no mark.
+    /// Nil for a chat at rest or at work. Its last row and the stop button already say that it works.
     init?(_ info: ChatInfo, silent: Bool) {
         stop = NodeStop(info)
         switch AgentStatus(rawValue: info.status) {
         case .needsYou: tone = .waiting
-        case .running: tone = silent ? .silent : .working
+        case .running:
+            guard silent else { return nil }
+            tone = .silent
         case .error where stop == nil: tone = .failed
         default:
             guard let stop else { return nil }
