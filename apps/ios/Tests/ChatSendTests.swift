@@ -51,6 +51,23 @@ import XCTest
         XCTAssertEqual(model.draft, "And then")
     }
 
+    func testOnlyAMessageThatIsSentHereNowTakesTheThreadToItsEnd() async {
+        client.replies[.chatSend] = .object(["queued": .bool(true)])
+        model.draft = "For later"
+        await model.send()
+        XCTAssertEqual(model.presentation.latestRequest, 0, "It waits in the queue")
+        model.presentation.upsert(ChatWire.item("later", "user", at: 1, ["text": .string("For later")]).chatItem)
+        XCTAssertEqual(model.presentation.latestRequest, 0, "The queue or another device sent it")
+        client.replies[.chatSend] = .object(["queued": .bool(false)])
+        model.draft = "Now"
+        await model.send()
+        XCTAssertEqual(model.presentation.latestRequest, 1)
+        let waiting = ChatInfoQueueItem(id: "waiting", text: "Next", createdAt: 0)
+        model.info = queueInfo([waiting])
+        await model.queueAction(waiting, sendNow: true)
+        XCTAssertEqual(model.presentation.latestRequest, 2)
+    }
+
     /// A timeout while preparing says nothing about the message, which never left.
     func testAFailedPreparationSendsNothingAndPutsTheDraftBack() async throws {
         model.draft = "Show the release"

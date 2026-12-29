@@ -183,9 +183,11 @@ final class ChatModel {
         uiModels = ChatUiModels(
             scopeID: machineID,
             chatID: chatID,
-            cache: UiBlockModelCache { itemID, block in
+            cache: UiBlockModelCache { [presentation] itemID, block in
                 UiBlockModel(chatID: chatID, itemID: itemID, block: block) { type, payload in
-                    try await client.request(type, payload: payload)
+                    let answer = try await client.request(type, payload: payload)
+                    if type == .chatUiChoice { presentation.sent(answer) }
+                    return answer
                 }
             },
             imageSave: ImageSaveCoordinator(chatID: chatID) { type, payload in
@@ -243,12 +245,13 @@ final class ChatModel {
         sendProblem = nil
         defer { sending = false }
         do {
-            _ = try await client.request(
+            let answer = try await client.request(
                 .chatSend,
                 payload: target([
                     "text": .string(ChatResume.continuePrompt), "mentions": .array([]), "skills": .array([]),
                     "chats": .array([]), "attachments": .array([]),
                 ]))
+            presentation.sent(answer)
             AppUsage.count(.messageSent)
         } catch {
             continuedFor = nil
@@ -665,7 +668,7 @@ final class ChatModel {
             // An interrupted or killed client cannot know whether the machine accepted this request.
             sendUncertain = true
             await composition.flush()
-            _ = try await client.request(.chatSend, payload: target(values))
+            presentation.sent(try await client.request(.chatSend, payload: target(values)))
             AppUsage.count(.messageSent)
             sendUncertain = false
             composition.sent()
@@ -745,7 +748,9 @@ final class ChatModel {
             requestedRemoval = !sendNow
             _ = try await client.request(
                 sendNow ? .chatSendNow : .chatUnqueue, payload: target(["messageId": .string(message.id)]))
-            if !sendNow, let info {
+            if sendNow {
+                presentation.goToLatest()
+            } else if let info {
                 self.info = info.with(queue: queue.filter { $0.id != message.id })
             }
             if edit {

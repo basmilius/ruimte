@@ -27,7 +27,6 @@ struct ChatScreen: View {
     @State private var messagesBelow = false
     /// Whether a person reads back in the thread, where the composer shows its field alone.
     @State private var readsBack = false
-    @State private var scrollToLatest = 0
     @State private var viewportWidth: CGFloat = 0
     @State private var showingIndex = false
     @State private var indexOnScreen: Set<String> = []
@@ -101,7 +100,7 @@ struct ChatScreen: View {
                     latestButton: showScrollButton && !scrollButtonBesideComposer ? AnyView(scrollToBottomButton) : nil,
                     status: timelineStatus,
                     onViewportHeightChanged: { viewportHeight = $0 }, dismissKeyboard: { composerFocused = false },
-                    scrollToLatest: scrollToLatest, onMessagesBelowChanged: { messagesBelow = $0 },
+                    onMessagesBelowChanged: { messagesBelow = $0 },
                     onReadsBackChanged: { readsBack = $0 },
                     onNearTop: { model.loadOlderIfIdle() }
                 )
@@ -645,7 +644,7 @@ struct ChatScreen: View {
 
     private var scrollToBottomButton: some View {
         Button {
-            scrollToLatest += 1
+            model.presentation.goToLatest()
         } label: {
             Image(lucide: "arrow-down", size: 16)
                 .frame(width: 36, height: 36)

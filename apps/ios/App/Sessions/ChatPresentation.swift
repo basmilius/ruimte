@@ -361,7 +361,7 @@ final class ChatPresentation {
     private(set) var lastSettledTurnID: String?
     /// What the message index lists, kept apart from the rows so the screen does not read every streamed word.
     private(set) var marks: [ChatMessageMark] = []
-    /// Counts the messages that came in at the end, which take the list there; not those of a page or a new read.
+    /// Counts the messages that came in at the end, not those of a page or a new read.
     @ObservationIgnored private(set) var messagesAdded = 0
     @ObservationIgnored var clock: () -> Double = CACurrentMediaTime
     @ObservationIgnored var agentSources: ChatAgentSources?
@@ -396,6 +396,8 @@ final class ChatPresentation {
     /// The timeline entries on screen, answered by the timeline while it is there.
     @ObservationIgnored var visibleEntryIDs: () -> [String] = { [] }
     private(set) var scrollRequest = 0
+    /// Counts what takes the thread to its end wherever the reader is: the arrow, and a message they send here now.
+    private(set) var latestRequest = 0
     /// Whether the thread stays at the entry it was asked for while the turn goes on below.
     private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
@@ -537,6 +539,15 @@ final class ChatPresentation {
     func forkRefusal(turnID: String) -> String? {
         let cliCanFork = info.flatMap { info in machine.map { AgentDirectory.shared.canFork(info.provider, on: $0) } }
         return ChatForking.refusal(info: info, turn: records[turnID]?.item, cliCanFork: cliCanFork ?? true)
+    }
+
+    /// Takes the thread to its end, and keeps it there.
+    func goToLatest() { latestRequest += 1 }
+
+    /// The machine took a message this person sent here. One that waits in the queue has no row yet, and takes the
+    /// reader nowhere once it goes out.
+    func sent(_ answer: JSONValue) {
+        if answer["queued"]?.boolValue != true { goToLatest() }
     }
 
     /// Scrolls the timeline to an entry, as the message index asks; a jump that searched for it lights it up.
