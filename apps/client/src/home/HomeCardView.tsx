@@ -30,18 +30,24 @@ function CardProject({ endpointId, projectId }: { endpointId: string; projectId:
     );
 }
 
+/* Cards that come at once follow each other in, and a full page does not keep the last one waiting. */
+const STAGGER_MS = 60;
+const MOST_DELAYED = 6;
+
 interface HomeCardViewProps {
     endpointId: string;
     card: HomeCard;
-    /* New or moved since the page a person last saw. */
-    arrived: boolean;
+    /* How many cards come before it among those new or moved since the page a person last saw; null for one that stood there. */
+    arrival: number | null;
+    /* Written again since that page. */
+    changed: boolean;
     /* The page is no longer followed, so what the card says may be from before. */
     old: boolean;
     /* Why the machine can be asked nothing now, or null. */
     closed: string | null;
 }
 
-export function HomeCardView({ endpointId, card, arrived, old, closed }: HomeCardViewProps) {
+export function HomeCardView({ endpointId, card, arrival, changed, old, closed }: HomeCardViewProps) {
     const place = `cards:${endpointId}`;
     const folded = useFolded(place, card.id);
     const icon = cardIconOf(card);
@@ -51,8 +57,10 @@ export function HomeCardView({ endpointId, card, arrived, old, closed }: HomeCar
             collapsible
             open={!folded}
             onOpenChange={(open) => useHome.getState().setFolded(place, card.id, !open)}
-            className={clsx('shrink-0', arrived && 'motion-safe:animate-[home-card-in_240ms_ease-out]')}
+            className={clsx('relative shrink-0', arrival !== null && 'home-card-in')}
+            style={arrival === null ? undefined : { animationDelay: `${Math.min(arrival, MOST_DELAYED) * STAGGER_MS}ms` }}
         >
+            {changed && <span key={card.revision} aria-hidden className="home-card-changed" />}
             <Card.Header
                 title={
                     <span className="flex min-w-0 items-center gap-2">

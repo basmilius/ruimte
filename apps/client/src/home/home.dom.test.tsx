@@ -798,6 +798,26 @@ describe('the page of this device', () => {
         expect(sectionTitled('Builds')).toBe(builds);
     });
 
+    test('a row of a table opens the page it is about', async () => {
+        const rows = [{ project: 'Atlas', number: 41, title: 'Draw the start page', url: 'https://code.example/atlas/41' }];
+        home = {
+            ...home,
+            document: pageOf([
+                cardOf('pulls', 'Pulls', `<Table rows={${JSON.stringify(rows)}}><Column key="project"/><Column key="number"/><Column key="title"/></Table>`)
+            ])
+        };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        const opened: string[] = [];
+        installDesktop({ machine: machineBridge('none'), openExternal: async (url: string) => void opened.push(url) });
+
+        await open();
+        await until(() => sectionTitled('Pulls')?.textContent?.includes('#41') === true);
+        expect([...sectionTitled('Pulls')!.querySelectorAll('th')].map((head) => head.textContent)).toEqual(['Project', 'Number', 'Title']);
+
+        await clickOn(button('Draw the start page', sectionTitled('Pulls')!));
+        expect(opened).toEqual(['https://code.example/atlas/41']);
+    });
+
     test('a choice goes to the machine with the card, its revision and this device', async () => {
         home = { ...home, document: pageOf([cardOf('decide', 'Decide', '<Choices><Choice>Release now</Choice><Choice>Wait</Choice></Choices>')]) };
         studio.answer('home.choose', () => ({ queued: false }));

@@ -34,7 +34,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     useHomeHolds(machine?.id ?? null);
     const page = useHomePage(machine?.id ?? null);
     const document = page.state?.document ?? null;
-    const arrived = useArrivals(machine?.id ?? '', document);
+    const { arrived, changed } = useArrivals(machine?.id ?? '', document);
     const [measureDock, dock] = useContentSize();
     const old = page.standing === 'away' || page.standing === 'failed';
     const closed =
@@ -48,7 +48,15 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
         const placed = placeCards(document.cards, count);
         const draw = (cards: typeof document.cards) =>
             cards.map((card) => (
-                <HomeCardView key={`${machine.id}:${card.id}`} endpointId={machine.id} card={card} arrived={arrived.has(card.id)} old={old} closed={closed} />
+                <HomeCardView
+                    key={`${machine.id}:${card.id}`}
+                    endpointId={machine.id}
+                    card={card}
+                    arrival={arrived.get(card.id) ?? null}
+                    changed={changed.has(card.id)}
+                    old={old}
+                    closed={closed}
+                />
             ));
 
         return {

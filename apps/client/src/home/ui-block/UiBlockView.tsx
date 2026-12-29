@@ -8,12 +8,14 @@ import {
     uiInputValues,
     type UiBlock,
     type UiNode,
+    type UiProps,
     type UiViewNode
 } from '@adecore/intelligent-ui';
 import { ErrorBoundary } from '@adecore/ui';
 import { Fragment, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
+import { HomeTable } from './HomeTable';
 import type { UiBlockLink, UiBlockPort, UiReads } from './port';
 import { UiProse } from './UiProse';
 import { useBlockLinks } from './use-block-links';
@@ -124,9 +126,10 @@ interface NodesProps {
     parent: string;
     written: ReadonlySet<string>;
     context: UiRenderContext;
+    projectMark: UiBlockPort['projectMark'];
 }
 
-function NodeBody({ node, parent, written, context }: Omit<NodesProps, 'nodes'> & { node: UiViewNode }): ReactNode {
+function NodeBody({ node, parent, written, context, projectMark }: Omit<NodesProps, 'nodes'> & { node: UiViewNode }): ReactNode {
     if (node.type === '$text') {
         const text = String(node.props.text ?? '');
 
@@ -135,6 +138,10 @@ function NodeBody({ node, parent, written, context }: Omit<NodesProps, 'nodes'> 
 
     if (!isUiComponent(node.type) || node.error !== undefined) {
         return <Markdown text={node.fallback} fileLinks={false} />;
+    }
+
+    if (node.type === 'Table') {
+        return <HomeTable node={node as UiViewNode<UiProps<'Table'>>} context={context} projectMark={projectMark} />;
     }
 
     const Renderer = UI_RENDERERS[node.type] as ((props: UiRendererProps<Record<string, unknown>>) => ReactNode) | null;
@@ -146,16 +153,16 @@ function NodeBody({ node, parent, written, context }: Omit<NodesProps, 'nodes'> 
 
     return (
         <Renderer node={node} context={context}>
-            <Nodes nodes={node.children} parent={node.type} written={written} context={context} />
+            <Nodes nodes={node.children} parent={node.type} written={written} context={context} projectMark={projectMark} />
         </Renderer>
     );
 }
 
-function Nodes({ nodes, parent, written, context }: NodesProps): ReactNode {
+function Nodes({ nodes, parent, written, context, projectMark }: NodesProps): ReactNode {
     const draw = (node: UiViewNode): ReactNode => {
         const body = (
             <ErrorBoundary label={node.type} compact resetKeys={[node]}>
-                <NodeBody node={node} parent={parent} written={written} context={context} />
+                <NodeBody node={node} parent={parent} written={written} context={context} projectMark={projectMark} />
             </ErrorBoundary>
         );
         const live = context.liveNode?.(node.id);
@@ -310,9 +317,10 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, close
             <UiBlockFrame
                 nodes={evaluation.nodes}
                 phase="final"
-                draw={(nodes, parent) => <Nodes nodes={nodes} parent={parent} written={written} context={context} />}
+                draw={(nodes, parent) => <Nodes nodes={nodes} parent={parent} written={written} context={context} projectMark={port.projectMark} />}
                 context={context}
-                live={queries.status}
+                // A page of live cards that all say when they were read says nothing; one that could not read does.
+                live={queries.status?.state === 'fresh' ? null : queries.status}
                 shownAsText={readable ? null : t('blocks.unreadable')}
                 className="rounded-none! border-0! bg-transparent! shadow-none! not-has-[>[id]]:px-3.5 not-has-[>[id]]:pb-3"
             >

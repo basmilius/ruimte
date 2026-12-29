@@ -22,6 +22,9 @@
     "page": {
         "failed": "Je pagina kon niet worden gelezen. {{reason}}"
     },
+    "table": {
+        "empty": "Hier staat nu niets"
+    },
     "card": {
         "linkWithoutProject": "Deze link hoort niet bij een project",
         "choiceFailed": "Je keuze is niet verstuurd"

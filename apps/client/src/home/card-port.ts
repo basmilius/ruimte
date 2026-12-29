@@ -1,5 +1,6 @@
 import type { ChatUiLinkReading, HomeCard } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { createElement } from 'react';
 import { openUiLink } from '@/chat/ui-links';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { openSidebarTarget, showSidebarProject } from '@/project/sidebar-navigation';
@@ -8,6 +9,7 @@ import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 import { connectedTransport } from '@/workspace/reach';
 import { homeErrorOf, homeRefusal } from './home-errors';
+import { ProjectMark } from './ProjectMark';
 import type { UiBlockPort } from './ui-block/port';
 
 /* Home stands outside every project, so what a link names opens in its own project first. */
@@ -63,6 +65,7 @@ export function cardPort(endpointId: string, card: HomeCard): UiBlockPort<ChatUi
                 ...(reason === undefined ? {} : { description: homeErrorOf(reason) })
             }),
         openUrl: openHomeUrl,
+        projectMark: (projectId) => createElement(ProjectMark, { endpointId, projectId }),
         choose: async (choiceId, values, reads, requestId) => {
             try {
                 const { transport } = await connectedTransport(endpointId);

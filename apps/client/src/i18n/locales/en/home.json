@@ -22,6 +22,9 @@
     "page": {
         "failed": "Your page could not be read. {{reason}}"
     },
+    "table": {
+        "empty": "Nothing here right now"
+    },
     "card": {
         "linkWithoutProject": "This link belongs to no project",
         "choiceFailed": "Your choice was not sent"
