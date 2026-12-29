@@ -67,18 +67,21 @@ final class NowModel {
             let machineID = feed.session.machine.id
             let requests = attention.waits.mapValues { unanswered($0.requests, machineID: machineID) }
             let cards = feed.session.proposals.waiting
+            let delegated = feed.session.tasks.delegated(attention)
             return NowMachineInput(
                 machineID: machineID, machineName: feed.session.machine.name, projects: feed.projects,
                 attention: NowAttention(
-                    statuses: attention.statuses, unseen: attention.unseen, requests: requests,
+                    statuses: attention.statuses, unseen: attention.unseen.subtracting(delegated.held),
+                    requests: requests,
                     cards: Dictionary(grouping: cards.filter { $0.chatID != nil }) { $0.chatID ?? "" },
                     providers: attention.waits.mapValues(\.provider),
-                    delegating: attention.delegating.union(feed.session.tasks.parentsWithOpenTasks),
+                    delegating: attention.delegating.union(delegated.working),
                     waitingChildren: feed.session.tasks.waitingChildren {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
                     activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
-                    stops: attention.stops, silentSince: feed.session.alerts.silentSince),
+                    stops: attention.stops.merging(delegated.stops) { own, _ in own },
+                    silentSince: feed.session.alerts.silentSince),
                 snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
                 launches: feed.session.proposals.launchCards)
         }

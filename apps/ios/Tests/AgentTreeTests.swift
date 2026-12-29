@@ -225,6 +225,15 @@ import XCTest
         XCTAssertEqual(tree.agents[0].agents[0].state, .running)
     }
 
+    func testOneWhoseAgentsAllWaitOutALimitIsPausedAsWell() {
+        let limited = TaskWire.task(
+            "deep", parent: "child", child: "deep", created: 20, paused: .object(["kind": .string("usage")]))
+        let tree = AgentTree(
+            chatID: "lead", items: [row("child")],
+            sources: sources([task("lead", "child", 10), limited], statuses: ["child": .idle]))
+        XCTAssertEqual(tree.agents[0].state, .paused)
+    }
+
     func testARowFoldsAwayOnceAllOfItSettledAndNothingFailed() {
         let tree = { (own: String, below: String) in
             AgentTree(
