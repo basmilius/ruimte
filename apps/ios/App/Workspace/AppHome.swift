@@ -32,7 +32,7 @@ struct AppHome: View {
     private var hasWorkspace: Bool { runtime.account != nil || !runtime.machines.isEmpty }
     private var onboardingStep: OnboardingStep {
         onboarding.step(
-            signedIn: runtime.account != nil, machines: runtime.machines.count,
+            signedIn: runtime.account != nil, machines: runtime.machinesLoaded ? runtime.machines.count : 0,
             notificationsEnabled: runtime.notifications.enabled)
     }
     private var machineRevision: String {
