@@ -76,7 +76,7 @@ struct NowCard: View {
                 moreWait
             } else {
                 MobileRequestHeadline(
-                    text: entry.kind == "chat"
+                    text: entry.isChat
                         ? String(localized: "Waiting for your answer")
                         : String(localized: "Waiting for you in the terminal"))
             }
@@ -103,7 +103,7 @@ struct NowCard: View {
 
     private var openHint: String {
         switch entry.kind {
-        case "chat": String(localized: "Opens the chat")
+        case "chat", "design": String(localized: "Opens the chat")
         case "launch": String(localized: "Opens the launches")
         default: String(localized: "Opens the terminal")
         }
