@@ -44,6 +44,9 @@ final class NowModel {
 
     func reconnect(_ machineID: String) async { await feeds[machineID]?.retry() }
 
+    /// Whether any machine has a connection, which is before it answered anything.
+    var connected: Bool { feeds.values.contains { $0.session.connected } }
+
     /// Whether no machine answered yet and at least one failed to, so Home names them instead of waiting on.
     var unanswered: Bool {
         !loaded && feeds.values.contains { $0.session.lost || $0.problem != nil }
