@@ -47,7 +47,12 @@ final class AppRuntime {
         return voice
     }()
     private var sessions: [String: SharedMachineSession] = [:]
-    private var initialized = false
+    /// Whether the stored account is in, or there is none.
+    private(set) var initialized = false
+    /// Whether a start ran to its end, however it ended.
+    private(set) var startEnded = false
+    /// Whether the phone has no network at all, which leaves every request waiting for one.
+    private(set) var offline = false
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
     @ObservationIgnored private var startupTask: Task<Void, Never>?
     private var startupRevision = 0
@@ -68,6 +73,7 @@ final class AppRuntime {
         self.connections = connections ?? MachineConnections()
         self.pairings = StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
         self.lanDoors = LanDoors(defaults: defaults)
+        self.connections.reachability = { [weak self] in self?.offline = !$0 }
     }
 
     private static func addressBook() -> AddressBookClient {
@@ -121,6 +127,7 @@ final class AppRuntime {
     private func initialize(startup: Int, operation: Int) async {
         loading = true
         defer {
+            startEnded = true
             if startup == startupRevision {
                 startupTask = nil
                 loading = false

@@ -16,6 +16,7 @@ The rules of the React UI that hold across its folders. `README.md` is the map; 
     - A hook is called by its `use` name, never passed as a value.
     - A language or region change empties every compiled cache (`src/compiler-runtime.ts`).
 - Home and the workspace are separate chunks, and so is Home from the first load: nothing `main.tsx` or Home (`shell/HomeFrame.tsx`) imports statically may reach `shell/WorkspaceShell.tsx` or what only it draws. A panel, view or dialog not every workspace opens loads through `lazyNamed` or `lazyDialog` inside its `ErrorBoundary`. A chunk that fails to load reloads the page once (`src/stale-chunks.ts`), unless only a prefetch asked for it.
+- The splash screen (`src/splash`) is a script of its own that `splash-page.ts` puts before the app's chunks, on the desktop and Station but not in Bench, so it imports no React, store or token. `timeline.ts` holds its moments and `plays.ts` which starts play it. It has no limit: a page a window can start with, an error screen included, renders `<AppArrived />` or the splash screen stays over it for good. Home says so itself once it has something of the person's (`home/HomeArrived.tsx`). The word lands on whatever carries `data-splash-landing`.
 - UI uses only semantic tokens (`@adecore/ui/theme.css`, `@adecore/agents-react/theme.css`, `styles.css`), no raw colors.
     - A border is an alpha over what is behind it, and every surface clips its background to the padding box.
     - Tooltips are `Tooltip`, never `title`. Icon buttons are `IconButton`, related ones in a `ButtonGroup`.

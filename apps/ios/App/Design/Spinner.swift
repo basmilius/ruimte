@@ -30,13 +30,19 @@ private struct SpinnerBodies: UIViewRepresentable {
 
 final class SpinnerBodiesView: LoopingLayersView {
     private let bodies = [CALayer(), CALayer()]
+    /// Black does for a mask.
+    var color = UIColor.black {
+        didSet { paint() }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        for body in bodies {
-            body.backgroundColor = UIColor.black.cgColor
-            layer.addSublayer(body)
-        }
+        for body in bodies { layer.addSublayer(body) }
+        paint()
+    }
+
+    private func paint() {
+        for body in bodies { body.backgroundColor = color.cgColor }
     }
 
     override func place() {

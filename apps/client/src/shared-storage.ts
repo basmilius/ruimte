@@ -8,8 +8,10 @@ import { HOME_FOLDS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, reloadHome } from '@/
 import { LAST_SEEN_STORAGE_KEY, reloadLastSeen } from '@/state/last-seen';
 import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
 import { reloadRoutineFailures, ROUTINE_FAILURES_KEY } from '@/state/routine-failures';
-import { SETTINGS_STORAGE_KEY, useSettings } from '@/state/settings';
-import { THEME_STORAGE_KEY, useTheme } from '@/state/theme';
+import { useSettings } from '@/state/settings';
+import { SETTINGS_STORAGE_KEY } from '@/state/settings-key';
+import { useTheme } from '@/state/theme';
+import { THEME_STORAGE_KEY } from '@/state/theme-key';
 import { reloadViewPins, VIEW_PINS_STORAGE_KEY } from '@/state/view-pins';
 import { reloadOverrides, SHORTCUT_OVERRIDES_KEY } from '@/surface/shortcut-overrides';
 

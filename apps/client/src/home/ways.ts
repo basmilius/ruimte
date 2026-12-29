@@ -11,7 +11,7 @@ import { useOpenEndpoints } from '@/transport/status';
 
 export const addMachineDialog = createDialogState<'add' | 'link'>();
 
-interface Ways {
+export interface Ways {
     /* What a client without a machine of its own still waits for; null once a person can open something. */
     before: 'sign-in' | 'signing-in' | 'loading' | null;
     /* Signing in stands beside the other ways where this computer is a machine already. */
