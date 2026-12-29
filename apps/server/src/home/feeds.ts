@@ -5,6 +5,9 @@ import { boundedBytes, getPublic, NotPublicError, TooLargeError, type PublicResp
 /* A site is asked once in this time, however many cards and devices show its feed. */
 const KEEP_MS = 5 * 60_000;
 
+/* One that failed is asked again sooner, since the network of this machine may be what was gone. */
+const KEEP_FAILED_MS = 60_000;
+
 // Under what a reading of Home may take, so a person reads the reason from here.
 const FETCH_TIMEOUT_MS = 10_000;
 
@@ -201,7 +204,16 @@ function textIn(bytes: Uint8Array, contentType: string | null): string {
 
 interface KeptFeed {
     at: number;
-    items: FeedItem[];
+    /* The items, or why there are none. */
+    read: FeedItem[] | CodedError;
+}
+
+function answerOf({ read }: KeptFeed): FeedItem[] {
+    if (read instanceof CodedError) {
+        throw read;
+    }
+
+    return read;
 }
 
 /*
@@ -223,8 +235,8 @@ export class Feeds {
     async read(address: string): Promise<FeedItem[]> {
         const kept = this.kept.get(address);
 
-        if (kept !== undefined && this.clock.now() - kept.at < KEEP_MS) {
-            return kept.items;
+        if (kept !== undefined && this.clock.now() - kept.at < (kept.read instanceof CodedError ? KEEP_FAILED_MS : KEEP_MS)) {
+            return answerOf(kept);
         }
 
         const underway = this.pending.get(address);
@@ -233,19 +245,26 @@ export class Feeds {
             return await underway;
         }
 
-        const reading = this.fetch(address).finally(() => this.pending.delete(address));
+        const reading = this.readNow(address).finally(() => this.pending.delete(address));
         this.pending.set(address, reading);
-        const items = await reading;
+
+        return await reading;
+    }
+
+    private async readNow(address: string): Promise<FeedItem[]> {
+        const read = await this.fetch(address).catch((error: CodedError) => error);
+        const kept = { at: this.clock.now(), read };
         this.kept.delete(address);
-        this.kept.set(address, { at: this.clock.now(), items });
+        this.kept.set(address, kept);
 
         while (this.kept.size > MAX_KEPT) {
             this.kept.delete(this.kept.keys().next().value!);
         }
 
-        return items;
+        return answerOf(kept);
     }
 
+    /* Fails only with a `CodedError`. */
     private async fetch(address: string): Promise<FeedItem[]> {
         // Aborted at the end as well, which closes the connection of an answer that was not read to its end.
         const done = new AbortController();

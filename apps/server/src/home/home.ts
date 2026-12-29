@@ -16,6 +16,7 @@ import type {
     HomeTakePayload,
     ProjectNewChatPayload
 } from '@ruimte/contracts';
+import { bestEffort } from '../best-effort.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import { documentOf, homeCardOf } from './home-cards.ts';
 import type { HomeChats } from './home-chat.ts';
@@ -51,6 +52,9 @@ export class Home {
     private readonly choices = new Map<string, Promise<ChatSendResult>>();
     /* The card whose choice a chat was asked with, for as long as the chat is there. */
     private readonly pressed = new Map<string, { text: string; card: string }>();
+
+    /* One choice at a time goes out, so two pressed at once do not end up in the same empty chat. */
+    private sending: Promise<unknown> = Promise.resolve();
 
     constructor(deps: HomeDeps) {
         this.deps = deps;
@@ -232,10 +236,16 @@ export class Home {
     }
 
     private async chooseOnce(payload: HomeChoosePayload): Promise<ChatSendResult> {
-        const { chats, readings, reachable, send, sentUnder } = this.deps;
+        const { store, chats, readings, reachable, sentUnder } = this.deps;
         const { deviceId, cardId, revision, choiceId, values, reads, requestId = randomUUID() } = payload;
 
-        // Before the card, which its agent may have written again since: after a restart only the chat knows a choice was sent.
+        const kept = store.choice(requestId);
+
+        if (kept !== null) {
+            return kept;
+        }
+
+        // Before the card, which its agent may have written again since: the machine may have stopped before it kept the choice, and then only the chat knows.
         if (payload.requestId !== undefined && chats.of(deviceId).chat !== null) {
             const { chatId } = await chats.start(deviceId, {});
             const taken = sentUnder(chatId, requestId);
@@ -257,24 +267,39 @@ export class Home {
 
         const live = reachable();
         const { label, context, about } = await readings.choice(deviceId, pressed(), choiceId, live, values, reads);
-        const { chatId } = await chats.prepare(deviceId, {});
-        // Reading and starting take a while, in which a project may close, the card be written again and the switch be turned off.
-        await readings.requireOpen(about);
-        const card = pressed();
-
-        if (live && !reachable() && Object.keys(card.block.queries).length > 0) {
-            throw projectsNotReachable();
-        }
-
         const text = context === label ? label : `${label}\n\n${context}`;
+
+        const ask = async (): Promise<ChatSendResult> => {
+            const { chatId } = await chats.prepare(deviceId, {});
+            // Reading and starting take a while, in which a project may close, the card be written again and the switch be turned off.
+            await readings.requireOpen(about);
+            const card = pressed();
+
+            if (live && !reachable() && Object.keys(card.block.queries).length > 0) {
+                throw projectsNotReachable();
+            }
+
+            return await this.ask(chatId, { text, card: card.title }, requestId);
+        };
+        const asking = this.sending.then(ask);
+        this.sending = asking.catch(() => undefined);
+
+        return await asking;
+    }
+
+    /* Sends what a choice says, and keeps that it did past the chat it went to. */
+    private async ask(chatId: string, pressed: { text: string; card: string }, requestId: string): Promise<ChatSendResult> {
+        const { store, chats, send } = this.deps;
 
         for (const gone of [...this.pressed.keys()].filter((id) => !chats.has(id))) {
             this.pressed.delete(gone);
         }
 
-        this.pressed.set(chatId, { text, card: card.title });
+        this.pressed.set(chatId, pressed);
+        const result = await send(chatId, pressed.text, requestId);
+        await bestEffort('Keeping a choice on Home', (async () => store.keepChoice(requestId, result))());
 
-        return await send(chatId, text, requestId);
+        return result;
     }
 
     private stateOf(deviceId: string): HomeState {

@@ -244,6 +244,7 @@ export class HomeChats {
             await chats.create({ chatId, provider, ...account, cwd, selection: start.selection, ...(runtimeMode === undefined ? {} : { runtimeMode }) });
             store.setChats(deviceId, { [place]: chat });
         } catch (e) {
+            await bestEffort('Ending a Home chat', this.deps.end(chatId));
             await bestEffort('Removing the view of a Home chat', this.dropView(chat));
             await bestEffort('Removing the folder of a Home chat', rm(cwd, { recursive: true, force: true }));
             await bestEffort('Forgetting a Home chat', (async () => store.left(chatId))());
@@ -265,10 +266,14 @@ export class HomeChats {
             const { chatId } = chat;
 
             if (this.standing(chat) !== null) {
+                if (owed(chatId)) {
+                    continue;
+                }
+
                 // Only a loaded chat knows what it still has to do.
                 const info = chats.get(chatId)?.info ?? (await this.load(chat).catch(() => null));
 
-                if (info !== null && (chatActivity(info) !== 'settled' || info.resumeAt !== undefined || owed(chatId))) {
+                if (info !== null && (chatActivity(info) !== 'settled' || info.resumeAt !== undefined)) {
                     continue;
                 }
 

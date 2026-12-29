@@ -420,7 +420,10 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             work.endChildren.start();
             maintenance.start();
             // Beside the daemon answering: a turn a restart interrupted is taken up again without waiting for a client.
-            void chats.recoverInterrupted().catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)));
+            void chats
+                .recoverInterrupted()
+                .catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)))
+                .then(() => homeBundle.chats.sweepSoon());
 
             void network.brokerSwitch.publish();
             // After the API answers, so the deny list of the tunnels knows its port.

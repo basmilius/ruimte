@@ -99,9 +99,12 @@ describe('reading a feed', () => {
         feeds = new Feeds(web, clock);
     });
 
-    test('asks a site once in five minutes, and again right away after it failed', async () => {
+    test('asks a site once in five minutes, and again in a minute after it failed', async () => {
         await expect(feeds.read(NEWS)).rejects.toThrow('could not be reached');
         web.pages.set(NEWS, { body: rss(item('Rain')) });
+        await expect(feeds.read(NEWS)).rejects.toThrow('could not be reached');
+        expect(web.got).toHaveLength(1);
+        await clock.advance(60_000);
 
         await Promise.all([feeds.read(NEWS), feeds.read(NEWS)]);
         await clock.advance(4 * 60_000);
@@ -139,6 +142,7 @@ describe('reading a feed', () => {
         web.pages.set(NEWS, { status: 404 });
         await expect(feeds.read(NEWS)).rejects.toThrow('404');
 
+        await clock.advance(60_000);
         web.pages.set(NEWS, { body: new Uint8Array(5 * 1024 * 1024) });
         await expect(feeds.read(NEWS)).rejects.toThrow('too large');
     });

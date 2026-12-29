@@ -271,7 +271,14 @@ export class HomeReadings {
         }
 
         const source = this.deps.sources[name]!;
-        const args = source.args.parse(uiQueryArguments(card.block, query, values, {}, held)) as Record<string, unknown>;
+        const given = uiQueryArguments(card.block, query, values, {}, held);
+
+        // The address an agent wrote is the one its card was checked with, and nothing a person picks may change it.
+        if (name === 'feed' && given.url !== queries[query]!.args.url) {
+            throw new ChatUiRefusal('feed-moved', 'This card reads a feed whose address it makes up as it goes.');
+        }
+
+        const args = source.args.parse(given) as Record<string, unknown>;
         const project = projectOf(card, open);
         const all = args.project === null ? open.map(({ projectId }) => projectId).sort() : [];
         const named = typeof args.project === 'string' ? [openProject(open, args.project).projectId] : [];
