@@ -237,7 +237,7 @@ export function heaviestStatus(nodes: readonly Pick<SidebarNode, 'status'>[]): A
 
 /* A turn speaks for a folded canvas before sub-agents that go on alone, and those before commands left running. */
 export function heaviestWork(nodes: readonly SidebarNode[]): AgentWork | null {
-    for (const work of ['turn', 'delegating', 'background'] as const) {
+    for (const work of ['turn', 'delegating', 'background', 'held'] as const) {
         if (nodes.some((node) => node.work === work)) {
             return work;
         }

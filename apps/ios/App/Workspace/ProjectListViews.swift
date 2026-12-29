@@ -60,12 +60,14 @@ struct PhoneProjectList: View {
 
     private var markSources: ProjectMarkSources {
         let attention = workspace.session.attention
+        let delegated = workspace.session.tasks.delegated(attention)
         return ProjectMarkSources(
-            statuses: attention.statuses, unseen: attention.unseen,
-            delegating: attention.delegating.union(workspace.session.tasks.parentsWithOpenTasks),
+            statuses: attention.statuses, unseen: attention.unseen.subtracting(delegated.held),
+            delegating: attention.delegating.union(delegated.working), childAsks: delegated.asking,
             background: attention.activity.compactMapValues { $0.background.isEmpty ? nil : $0.background },
             drafts: state.drafts, warnings: workspace.session.alerts.nodes,
-            silentSince: workspace.session.alerts.silentSince, stops: attention.stops,
+            silentSince: workspace.session.alerts.silentSince, 
+            stops: attention.stops.merging(delegated.stops) { own, _ in own },
             shared: Set(workspace.header?.shared ?? []),
             snoozes: workspace.session.snoozes.standing, waits: attention.waits, finishedAt: attention.finishedAt,
             runningShells: attention.runningShells, providers: attention.agents.mapValues(\.provider))
@@ -311,6 +313,9 @@ struct ProjectRowMarksView: View {
                 )
                 .foregroundStyle(MobileStyle.faint)
                 .accessibilityLabel(ProjectListLogic.backgroundLine(background))
+            } else if marks.childAsks {
+                Circle().fill(MobileStyle.statusNeedsYou).frame(width: 6, height: 6)
+                    .accessibilityLabel("Sub-agent waiting")
             } else if marks.unseen && marks.stop == nil {
                 Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityLabel("New activity")
             }

@@ -246,9 +246,8 @@ final class NowBoardTests: XCTestCase {
         XCTAssertNil(NowCard.childLine(board.needsYou[1]))
     }
 
-    /// A child stopped on a usage limit asks nothing, and may stay paused after the limit lifted when no resume is owed,
-    /// so its parent works on, as on the desktop.
-    @MainActor func testAParentWhoseChildIsPausedOnALimitWorksOnAndNeedsNoAnswer() {
+    /// A child stopped on a usage limit asks nothing, so a parent another child works for stays among the working.
+    @MainActor func testAParentWithOneChildPausedOnALimitAndAnotherAtWorkNeedsNoAnswer() {
         let projects = [
             project("app", name: "Recept Maker", opened: 10, views: [view("lead", kind: "chat", name: "Release plan")])
         ]

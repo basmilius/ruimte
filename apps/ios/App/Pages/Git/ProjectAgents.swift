@@ -74,7 +74,7 @@ enum ProjectAgents {
             .compactMap { hiddenAgent($0, attention: attention) }
         let agents = placed + hidden
         let throughChild = tasks.waitingChildren { attention.needsYou($0) || attention.waits[$0] != nil }
-        let delegating = attention.delegating.union(tasks.parentsWithOpenTasks)
+        let delegating = attention.delegating.union(tasks.delegated(attention).working)
 
         return agents.compactMap { agent in
             var agent = agent
