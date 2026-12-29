@@ -28,10 +28,10 @@ import UIKit
         }
     }
 
-    /// ⌘K clears the terminal that has the keyboard, as on the desktop, and opens the palette anywhere else.
+    /// ⌘K clears the terminal that has the keyboard, as on the desktop, and goes to the field of the sidebar anywhere else.
     func search() {
         if TerminalContainer.clearFocused() { return }
-        router.palette = true
+        router.search()
     }
 }
 
@@ -89,20 +89,11 @@ struct PadCommands: Commands {
     }
 }
 
-/// The keys of the iPad's own commands, which the palette names beside them.
+/// The keys of the iPad's own commands.
 enum PadKey: CaseIterable {
     case search, newChat, settings, sidebar, previousView, nextView, needsYou, home
     // The desktop has no key for these.
     case files, git, stopTurn
-
-    /// The key of a command the palette lists; nil for one without a key.
-    init?(_ action: PaletteCommand.Action) {
-        switch action {
-        case .newChat: self = .newChat
-        case .settings: self = .settings
-        default: return nil
-        }
-    }
 
     var shortcut: KeyboardShortcut {
         switch self {
@@ -118,12 +109,5 @@ enum PadKey: CaseIterable {
         case .git: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .stopTurn: KeyboardShortcut(".", modifiers: .command)
         }
-    }
-
-    /// The shortcut as the system's menus write it, its modifiers in their order.
-    var label: String {
-        let glyphs: [(EventModifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
-        let modifiers = glyphs.filter { shortcut.modifiers.contains($0.0) }.map(\.1).joined()
-        return modifiers + shortcut.key.character.uppercased()
     }
 }

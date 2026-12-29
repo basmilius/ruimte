@@ -143,10 +143,14 @@ import UIKit
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        let navigation = router.openProject(fixture.workspace)
+        router.sidebar = .all
         router.showNeedsYou(waiting: ["other"])
         #expect(!router.needsYou, "The sidebar beside Home lists them itself")
-        #expect(router.path.isEmpty, "On top of its list")
+
+        let navigation = router.openProject(fixture.workspace)
+        router.showNeedsYou(waiting: ["other"])
+        #expect(router.needsYou, "The project covers that list")
+        router.needsYou = false
 
         router.show(view: "notes", in: navigation)
         router.showNeedsYou(waiting: ["notes"])
@@ -183,18 +187,53 @@ import UIKit
         #expect(Set(shortcuts).count == shortcuts.count)
     }
 
-    @Test func thePaletteWritesAShortcutAsTheMenusDo() {
-        #expect(PadKey(.newChat(machineID: "mac"))?.label == "⌥⌘N")
-        #expect(PadKey(.settings)?.label == "⌘,")
-        #expect(PadKey.needsYou.label == "⌥⇧⌘P")
-        #expect(PadKey.home.label == "⌥⌘O")
-        #expect(PadKey(.addMachine) == nil)
+    @Test func withoutATerminalInFrontTheSearchKeyGoesToTheFieldOfTheSidebar() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.openProject(fixture.workspace, view: "notes")
+        router.openProject(fixture.workspace)
+        router.sidebar = .detailOnly
+        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        #expect(router.searching)
+        #expect(router.sidebarShown)
+        #expect(router.path.isEmpty)
+        #expect(router.detail == .project, "The content stays")
     }
 
-    @Test func withoutATerminalInFrontTheSearchKeyOpensThePalette() {
+    /// On screen, since the field is the system's: the key has to bring back a hidden sidebar and land in it.
+    @Test func theSearchKeyPutsTheCursorInTheField() async throws {
+        guard MobileDevice.isPad else { return }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
         let router = PadRouter()
-        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
-        #expect(router.palette)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PadHome(
+                    runtime: design.runtime, projects: UnifiedProjects(), now: NowModel(), router: router,
+                    showSettings: {}, addMachine: {})))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        router.sidebar = .detailOnly
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!window.holdsTheCursorInSearch)
+
+        router.search()
+        for _ in 0..<40 where !window.holdsTheCursorInSearch { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(window.holdsTheCursorInSearch)
+        #expect(router.sidebar != .detailOnly)
+    }
+
+    @Test func whatSearchFindsOpensBesideTheResults() {
+        let fixture = ProjectRouterFixture()
+        defer { fixture.shutdown() }
+        let router = PadRouter()
+        router.sidebar = .all
+        router.search()
+        router.show(file: "/code/app/README.md", in: router.navigation(for: fixture.workspace))
+        #expect(router.file == "/code/app/README.md")
+        #expect(router.searching)
+        #expect(router.path.isEmpty)
     }
 
     @Test func theSearchKeyClearsTheTerminalThatHasTheKeyboard() {
@@ -211,8 +250,14 @@ import UIKit
         let router = PadRouter()
         PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
         #expect(cleared == 1)
-        #expect(!router.palette)
+        #expect(!router.searching)
         terminal.resignFirstResponder()
+    }
+}
+
+extension UIView {
+    fileprivate var holdsTheCursorInSearch: Bool {
+        (self is UISearchTextField && isFirstResponder) || subviews.contains(where: \.holdsTheCursorInSearch)
     }
 }
 
@@ -340,39 +385,6 @@ import UIKit
         #expect(session.lost, "A try that finds no way to the machine says so again")
         await now.reconnect(mac.machine.id)
         #expect(now.unanswered)
-    }
-}
-
-@Suite struct PaletteSelectionTests {
-    private let ids = ["view:a", "file:b", "command:c"]
-
-    @Test func theFirstRowIsMarkedUntilAnArrowMovesIt() {
-        #expect(PaletteSelection.current(nil, in: ids) == "view:a")
-        #expect(PaletteSelection.step(nil, by: 1, in: ids) == "file:b")
-        #expect(PaletteSelection.current("command:c", in: ids) == "command:c")
-    }
-
-    @Test func theSelectionCrossesGroupsAndStopsAtBothEnds() {
-        #expect(PaletteSelection.step("file:b", by: 1, in: ids) == "command:c")
-        #expect(PaletteSelection.step("command:c", by: 1, in: ids) == "command:c")
-        #expect(PaletteSelection.step("view:a", by: -1, in: ids) == "view:a")
-    }
-
-    @Test func aRowThatLeftHandsTheMarkToTheFirst() {
-        #expect(PaletteSelection.current("message:gone", in: ids) == "view:a")
-        #expect(PaletteSelection.current("view:a", in: []) == nil)
-        #expect(PaletteSelection.step("view:a", by: 1, in: []) == nil)
-    }
-
-    @Test func thePaletteStaysInsideItsWindowAndAboveTheKeyboard() {
-        #expect(PadPaletteFrame.size(in: CGSize(width: 1180, height: 820)) == CGSize(width: 600, height: 560))
-        for room in [
-            CGSize(width: 375, height: 700), CGSize(width: 1180, height: 360), CGSize(width: 320, height: 300),
-        ] {
-            let size = PadPaletteFrame.size(in: room)
-            #expect(size.width <= room.width - 2 * PadPaletteFrame.margin)
-            #expect(PadPaletteFrame.top(in: room) + size.height <= room.height - PadPaletteFrame.margin)
-        }
     }
 }
 

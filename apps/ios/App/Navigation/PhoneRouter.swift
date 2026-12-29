@@ -179,8 +179,8 @@ final class PhoneRouter {
     }
 }
 
-/// Where the palette's results go: on an iPhone the stack over the Search tab, on an iPad the sidebar's project and
-/// the content beside it.
+/// Where the results of Search go: on an iPhone the stack over the Search tab, on an iPad the content beside them or
+/// the stack in the sidebar.
 @MainActor protocol PaletteNavigator {
     func show(view target: ProjectViewTarget)
     func show(file: ProjectFileTarget)

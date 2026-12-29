@@ -12,7 +12,7 @@ private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].fla
 private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH_FILE"]
 
 /// Renders the iPad's home in landscape (Home, a chat with Git in its inspector, a canvas with the sidebar
-/// collapsed, the palette and Needs you as a popover) against machines that answer from the design's sample data.
+/// collapsed, Search and Needs you as a popover) against machines that answer from the design's sample data.
 /// Runs only on an iPad and when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignPadSnapshots {
     @Test(.enabled(if: designSnapshotFolder != nil)) func pad() async throws {
@@ -78,11 +78,11 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         router.path = []
         router.detail = .now
         try await Task.sleep(for: .milliseconds(1000))
-        router.palette = true
-        router.paletteQuery = "comp"
+        router.search()
+        router.query = "comp"
         try await Task.sleep(for: .milliseconds(2500))
         try window.saveDesign("D4")
-        router.palette = false
+        router.searching = false
         try await Task.sleep(for: .milliseconds(800))
         // Machines: the list and the machine beside it under one bar, then with the sidebar hidden.
         router.detail = .machines
@@ -140,7 +140,7 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         }
     }
 
-    /// A window with room for one column: the content on top, the sidebar in its place, and the palette, Git and
+    /// A window with room for one column: the content on top, the sidebar in its place, and Search, Git and
     /// Machines in that width.
     @Test(.enabled(if: designSnapshotFolder != nil)) func narrow() async throws {
         guard MobileDevice.isPad else { return }
@@ -181,10 +181,10 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         router.inspector = nil
         router.detail = .machines
         try await shoot(window, name: "N5-machines")
-        router.palette = true
-        router.paletteQuery = "comp"
-        try await shoot(window, name: "N6-palette")
-        router.palette = false
+        router.search()
+        router.query = "comp"
+        try await shoot(window, name: "N6-search")
+        router.searching = false
 
         // Wider and narrow again, as a window a person drags.
         router.openProject(ruimte.workspace(design.runtime), view: "composer-queue")

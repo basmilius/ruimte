@@ -2,8 +2,7 @@ import RuimtePulsar
 import SwiftUI
 
 /// The iPad: the iPhone's app as its sidebar, and beside it the page or view picked there. Files, Git and sub-agents
-/// stand in an inspector beside the content, the palette opens in the middle with ⌘K, and New chat, settings and adding
-/// a machine are sheets.
+/// stand in an inspector beside the content, and New chat, settings and adding a machine are sheets.
 struct PadHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -20,7 +19,7 @@ struct PadHome: View {
         NavigationSplitView(columnVisibility: $router.sidebar, preferredCompactColumn: $router.column) {
             PadSidebar(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
-                settingsLink: settingsLink, doors: doors
+                navigator: navigator, settingsLink: settingsLink, doors: doors
             )
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
@@ -32,26 +31,9 @@ struct PadHome: View {
         .mobileSheet(isPresented: $router.newChat) {
             NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
         }
-        .overlay {
-            if router.palette {
-                PadPalette(close: { router.palette = false }) {
-                    SearchPage(
-                        now: now, projects: projects, runtime: runtime, navigator: navigator,
-                        query: $router.paletteQuery,
-                        palette: true, showSettings: { closePalette(then: showSettings) },
-                        addMachine: { closePalette(then: addMachine) })
-                }
-            }
-        }
-        .focusedSceneValue(
-            \.padCommands,
-            PadCommandTarget(router: router, now: now, settings: { closePalette(then: showSettings) })
-        )
+        .focusedSceneValue(\.padCommands, PadCommandTarget(router: router, now: now, settings: showSettings))
         .onChange(of: sizeClass, initial: true) { _, size in router.compact = size == .compact }
-        .onChange(of: router.palette) { _, shown in
-            if !shown { router.paletteQuery = "" }
-        }
-        .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
+        .environment(\.openMobileWorkspace, router.openAction())
         .environment(router)
         .modifier(HomeKeeper(runtime: runtime, home: home))
         .environment(
@@ -69,9 +51,7 @@ struct PadHome: View {
 
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }
 
-    private var navigator: PadPaletteNavigator {
-        PadPaletteNavigator(runtime: runtime, router: router) { router.palette = false }
-    }
+    private var navigator: PadSearchNavigator { PadSearchNavigator(runtime: runtime, router: router) }
 
     private var doors: HomeDoors {
         HomeDoors(
@@ -96,12 +76,7 @@ struct PadHome: View {
 
     /// Opens a view of any project beside the sidebar.
     private func open(_ target: ProjectViewTarget) {
-        PadPaletteNavigator(runtime: runtime, router: router) {}.show(view: target)
-    }
-
-    private func closePalette(then action: () -> Void) {
-        router.palette = false
-        action()
+        navigator.show(view: target)
     }
 }
 
@@ -203,61 +178,13 @@ enum PadInspectorFrame {
     }
 }
 
-/// The palette's place in the room a window leaves it above the keyboard: at most 600 by 560.
-enum PadPaletteFrame {
-    static let margin: CGFloat = 16
-
-    static func top(in room: CGSize) -> CGFloat { min(80, max(margin, room.height * 0.1)) }
-
-    static func size(in room: CGSize) -> CGSize {
-        CGSize(
-            width: max(0, min(600, room.width - 2 * margin)),
-            height: max(0, min(560, room.height - top(in: room) - margin)))
-    }
-}
-
-/// Search as a palette in the middle of the window, over a dimmed page: a tap beside it or Escape closes it.
-private struct PadPalette<Content: View>: View {
-    let close: () -> Void
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.5)
-                .ignoresSafeArea()
-                .onTapGesture(perform: close)
-                .accessibilityHidden(true)
-            // The keyboard takes its part of the height here, so the palette shrinks above it.
-            GeometryReader { geometry in
-                let size = PadPaletteFrame.size(in: geometry.size)
-                content
-                    .frame(width: size.width, height: size.height)
-                    .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 28))
-                    .overlay(RoundedRectangle(cornerRadius: 28).stroke(MobileStyle.border))
-                    .clipShape(RoundedRectangle(cornerRadius: 28))
-                    .padding(.top, PadPaletteFrame.top(in: geometry.size))
-                    .frame(maxWidth: .infinity, alignment: .top)
-            }
-            Button("Close", action: close)
-                .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .accessibilityAddTraits(.isModal)
-    }
-}
-
-/// The palette on an iPad: what it finds opens in the sidebar's project and the content beside it, once the palette
-/// closed.
-struct PadPaletteNavigator: PaletteNavigator {
+/// Search on an iPad: a view or a file opens beside the results, and a project is pushed over them.
+struct PadSearchNavigator: PaletteNavigator {
     let runtime: AppRuntime
     let router: PadRouter
-    let close: () -> Void
 
     func show(view target: ProjectViewTarget) {
         guard let workspace = workspace(target.machineID, target.projectID) else { return }
-        close()
         if target.isLaunch {
             router.openProject(workspace).pendingSheet = .launches
         } else {
@@ -267,24 +194,20 @@ struct PadPaletteNavigator: PaletteNavigator {
 
     func show(file: ProjectFileTarget) {
         guard let workspace = workspace(file.machineID, file.projectID) else { return }
-        close()
-        router.show(file: file.path, in: router.openProject(workspace))
+        router.show(file: file.path, in: router.navigation(for: workspace))
     }
 
     func showMachine(_ id: String) {
-        close()
         router.machineID = id
         router.detail = .machines
     }
 
     func showRecentProjects() {
-        close()
         router.showRecentProjects()
     }
 
     func openProject(_ workspace: MobileWorkspace) -> WorkspaceNavigation {
-        close()
-        return router.openProject(workspace)
+        router.openProject(workspace)
     }
 
     private func workspace(_ machineID: String, _ projectID: String) -> MobileWorkspace? {

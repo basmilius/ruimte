@@ -48,7 +48,7 @@ final class PadRouter {
     var inspectorCovers = false
     /// The machine shown beside the list of machines.
     var machineID: String?
-    /// A file the palette or the Files inspector opened in the content column, by its absolute path.
+    /// A file Search or the Files inspector opened in the content column, by its absolute path.
     private(set) var file: String?
     /// The line `file` opened at, for a match of Find in files.
     private(set) var fileLine: Int?
@@ -70,8 +70,12 @@ final class PadRouter {
     func toggleSidebar() {
         if sidebarShown { hideSidebar() } else { showSidebar() }
     }
-    var palette = false
-    var paletteQuery = ""
+
+    /// What stands in the field of the sidebar, whose results take the place of the list while `searching`.
+    var query = ""
+    var searching = false
+    /// Goes up with every ⌘K, which puts the cursor in the field, also where the results stand already.
+    private(set) var searches = 0
     var newChat = false
     /// Needs you under the amber button of the content column.
     var needsYou = false
@@ -87,7 +91,7 @@ final class PadRouter {
     /// Pushes a project in the sidebar and leaves the content as it is, or with `view` opens that view beside the list
     /// once the project holds it. A project that is there already keeps its state.
     @discardableResult func openProject(_ workspace: MobileWorkspace, view: String? = nil) -> WorkspaceNavigation {
-        let navigation = held(workspace) ?? WorkspaceNavigation(workspace: workspace)
+        let navigation = navigation(for: workspace)
         if let view {
             if navigation.workspace.ready, let holder = navigation.opening(view) {
                 show(view: holder, in: navigation)
@@ -109,10 +113,18 @@ final class PadRouter {
         showSidebar()
     }
 
-    private func held(_ workspace: MobileWorkspace) -> WorkspaceNavigation? {
+    func search() {
+        path = []
+        showSidebar()
+        searching = true
+        searches += 1
+    }
+
+    /// The one that stands in the content or in the sidebar already, or a new one.
+    func navigation(for workspace: MobileWorkspace) -> WorkspaceNavigation {
         [project, listed].compactMap(\.self).first {
             $0.workspace.session === workspace.session && $0.workspace.projectID == workspace.projectID
-        }
+        } ?? WorkspaceNavigation(workspace: workspace)
     }
 
     /// The content goes on to another project, and what belonged to the one before leaves with it.
@@ -184,7 +196,7 @@ final class PadRouter {
     }
 
     /// Whether the content's bar leaves Needs you out: the sidebar beside Home has the cards themselves.
-    var listsNeedsYou: Bool { detail == .now && sidebarShown && path.isEmpty }
+    var listsNeedsYou: Bool { detail == .now && sidebarShown && path.isEmpty && !searching }
 
     /// Needs you hangs under the amber button of the content. Where that one is not there, the sidebar answers.
     func showNeedsYou(waiting: [String]) {
@@ -198,6 +210,7 @@ final class PadRouter {
     /// What waits stands on top of the list in the sidebar.
     private func showWaiting() {
         path = []
+        searching = false
         showSidebar()
     }
 

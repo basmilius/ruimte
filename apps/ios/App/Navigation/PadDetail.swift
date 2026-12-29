@@ -159,7 +159,7 @@ struct PadInspectorPane: View {
     }
 }
 
-/// What the sidebar's project shows beside it: its selected view, a file the palette opened, or the card that says
+/// What the sidebar's project shows beside it: its selected view, a file Search opened, or the card that says
 /// its machine stopped answering.
 private struct PadProjectCell<Bar: ToolbarContent>: View {
     let navigation: WorkspaceNavigation
