@@ -22,12 +22,13 @@ import UIKit
 /// The blocks a text that is still written starts with. A jump to the end builds its row anew, which would stand empty
 /// until the parse beside it is done.
 @MainActor private final class MarkdownFirstBlocks {
-    private var last: (text: String, blocks: [MarkdownBlock])?
+    private var last: (text: String, open: Bool, blocks: [MarkdownBlock])?
 
-    func blocks(for text: String) -> [MarkdownBlock] {
-        if let last, last.text == text { return last.blocks }
-        let blocks = MarkdownBlock.parse(text)
-        last = (text, blocks)
+    func blocks(for text: String, open: Bool) -> [MarkdownBlock] {
+        if let last, last.text == text, last.open == open { return last.blocks }
+        let parsed = MarkdownBlock.parse(text)
+        let blocks = open ? MarkdownOpenEnd.closed(parsed) : parsed
+        last = (text, open, blocks)
         return blocks
     }
 }
@@ -37,6 +38,8 @@ struct MarkdownMessage: View {
     var streaming = false
     /// Whether the last words of `text` are being written, and not put there whole.
     var arriving: Bool
+    /// Whether it takes the place of what is on screen, which would be empty until the parse beside it is done.
+    let parsesAtOnce: Bool
     @State private var blocks: [MarkdownBlock]
     /// Whether the blocks that were there from the start are drawn, after which a new one is written.
     @State private var hasStarted: Bool
@@ -45,10 +48,18 @@ struct MarkdownMessage: View {
     @Environment(\.markdownReferences) private var inheritedReferences
     @Environment(\.accessibilityReduceMotion) private var still
 
+    private struct Source: Equatable {
+        let text: String
+        let open: Bool
+    }
+
     /// `isFresh` for a text that begins on screen, whose first words arrive too.
-    init(text: String, streaming: Bool = false, arriving: Bool? = nil, isFresh: Bool = false) {
+    init(
+        text: String, streaming: Bool = false, arriving: Bool? = nil, isFresh: Bool = false, parsesAtOnce: Bool = false
+    ) {
         self.text = text
         self.streaming = streaming
+        self.parsesAtOnce = parsesAtOnce || streaming
         self.arriving = arriving ?? streaming
         _hasStarted = State(initialValue: isFresh)
         _blocks = State(initialValue: MarkdownParsedMessages.blocks(for: text) ?? [])
@@ -57,7 +68,7 @@ struct MarkdownMessage: View {
     var body: some View {
         let references = MarkdownInline.references(text)
         VStack(alignment: .leading, spacing: 14) {
-            let drawn = blocks.isEmpty && streaming ? first.blocks(for: text) : blocks
+            let drawn = blocks.isEmpty && parsesAtOnce ? first.blocks(for: text, open: streaming) : blocks
             if drawn.isEmpty && !text.isEmpty { Text(text).hidden().accessibilityHidden(true) }
             MarkdownBlocksView(blocks: drawn)
         }
@@ -65,12 +76,12 @@ struct MarkdownMessage: View {
         .environment(\.markdownReferences, references.isEmpty ? inheritedReferences : references)
         .environment(\.chatArriving, arriving && hasStarted && !still)
         .onChange(of: blocks.isEmpty, initial: true) { _, empty in if !empty { hasStarted = true } }
-        .task(latest: text) {
+        .task(latest: Source(text: text, open: streaming)) {
             if let known = MarkdownParsedMessages.blocks(for: text) {
                 if blocks != known { blocks = known }
                 return
             }
-            let parsed = await parser.parse(text)
+            let parsed = await parser.parse(text, open: streaming)
             guard !Task.isCancelled else { return }
             blocks = parsed
             if !streaming { MarkdownParsedMessages.remember(parsed, for: text) }
