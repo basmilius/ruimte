@@ -41,7 +41,6 @@ struct PadSidebar: View {
                     page(for: route).toolbar { NeedsYouToolbarItem() }
                 }
         }
-        .background { SidebarMark(marks: !router.compact) }
         .containerBackground(MobileStyle.canvas, for: .navigation)
         .mobileSheet(isPresented: $openingFolder) {
             OpenProjectSheet(runtime: runtime, projects: projects) { openWorkspace($0) }

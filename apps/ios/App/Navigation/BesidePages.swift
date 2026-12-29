@@ -28,8 +28,9 @@ private struct SidebarKey: UITraitBridgedEnvironmentKey {
     static func write(to traits: inout any UIMutableTraits, value: Bool) { traits[SidebarTrait.self] = value }
 }
 
-/// Behind the stack of the sidebar, to mark its column. In a window with one column that column holds the content too, so
-/// nothing is marked there.
+/// Behind the split view, to mark the column of its sidebar. Not in that column, where SwiftUI puts it on the first page,
+/// which is off screen under a pushed one. In a window with one column that column holds the content too, so nothing is
+/// marked there.
 struct SidebarMark: UIViewControllerRepresentable {
     let marks: Bool
 
@@ -38,6 +39,7 @@ struct SidebarMark: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: Marker, context: Context) {
         controller.marks = marks
         controller.mark()
+        controller.view.setNeedsLayout()
     }
 
     final class Marker: UIViewController {
@@ -48,10 +50,16 @@ struct SidebarMark: UIViewControllerRepresentable {
             mark()
         }
 
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            mark()
+        }
+
         func mark() {
-            guard let splitViewController else { return }
-            var column: UIViewController = self
-            while let parent = column.parent, parent !== splitViewController { column = parent }
+            let split = parent?.children.lazy.compactMap { $0 as? UISplitViewController }.first
+            guard let column = split?.viewController(for: .primary),
+                column.traitCollection[SidebarTrait.self] != marks
+            else { return }
             column.traitOverrides[SidebarTrait.self] = marks
         }
     }

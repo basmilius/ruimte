@@ -219,6 +219,11 @@ import UIKit
             try await Task.sleep(for: .milliseconds(50))
         }
         #expect(!files.traitCollection[SidebarTrait.self], "One column holds the content too")
+
+        window.traitOverrides.horizontalSizeClass = .regular
+        let marked = { window.pages(titled: "Files").first?.traitCollection[SidebarTrait.self] == true }
+        for _ in 0..<100 where !marked() { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(marked(), "It stands beside the content again")
     }
 
     @Test func whatSearchFindsOpensBesideTheResults() {

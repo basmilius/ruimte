@@ -26,6 +26,7 @@ struct PadHome: View {
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
                 doors: doors)
         }
+        .background { SidebarMark(marks: !router.compact) }
         .mobileSheet(isPresented: $router.newChat) {
             NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
         }
