@@ -531,7 +531,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var pendingUpdate: ([ChatTimelineEntry], Int)?
     private var displayLink: CADisplayLink?
     private var applyingSnapshot = false
-    private var composerHost: UIHostingController<AnyView>?
+    private var composerHost: ChatComposerHost?
     /// The composer on the keyboard, or half the home indicator's area up while none is up.
     private var composerBottom: NSLayoutConstraint?
     /// How far a docked keyboard reaches up into the view, read from the keyboard's own frame. This view's keyboard
@@ -714,7 +714,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let before = host.view.frame.height + foldedHeight
         composerMoves = true
         let move = {
-            host.rootView = content
+            host.content = content
             host.view.layoutIfNeeded()
             host.view.invalidateIntrinsicContentSize()
             self.view.layoutIfNeeded()
@@ -735,7 +735,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         loadViewIfNeeded()
         guard let content else {
             removeHost(&latestButtonHost)
-            removeHost(&composerHost)
+            if let composerHost { remove(composerHost) }
+            composerHost = nil
             composerBottom = nil
             applyKeyboard()
             view.keyboardLayoutGuide.keyboardDismissPadding = 0
@@ -750,11 +751,11 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             } else if foldingComposer != nil {
                 foldingComposer = content
             } else {
-                composerHost?.rootView = content
+                composerHost?.content = content
             }
         } else {
             composerFolded = folded
-            let host = ChatComposerHost(rootView: content)
+            let host = ChatComposerHost(content: content, width: view.bounds.width)
             host.laidOut = { [weak self] in self?.updateComposerCover() }
             install(host)
             composerHost = host
@@ -847,10 +848,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     private func removeHost(_ host: inout UIHostingController<AnyView>?) {
         guard let removing = host else { return }
-        removing.willMove(toParent: nil)
-        removing.view.removeFromSuperview()
-        removing.removeFromParent()
+        remove(removing)
         host = nil
+    }
+
+    private func remove(_ host: UIViewController) {
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -916,6 +921,11 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let local = view.convert(frame, from: screen.coordinateSpace)
         guard local.maxY >= view.bounds.maxY - 1 else { return 0 }
         return min(view.bounds.height, max(0, view.bounds.maxY - local.minY))
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        composerHost?.width = view.bounds.width
     }
 
     override func viewDidLayoutSubviews() {
@@ -1201,6 +1211,24 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 /// after the timeline's own pass, and the latest message would then sit under the field until the next one.
 private final class ChatComposerHost: UIHostingController<AnyView> {
     var laidOut: (() -> Void)?
+    var content: AnyView { didSet { show() } }
+    /// SwiftUI reports a new intrinsic size only when the size at no given width changes, and there a draft is one line
+    /// however long it is. At a width of its own the content has one height, so the host always takes that.
+    var width: CGFloat { didSet { if width != oldValue { show() } } }
+
+    init(content: AnyView, width: CGFloat) {
+        self.content = content
+        self.width = width
+        super.init(rootView: Self.sized(content, width))
+    }
+
+    @available(*, unavailable) required dynamic init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    private func show() { rootView = Self.sized(content, width) }
+
+    private static func sized(_ content: AnyView, _ width: CGFloat) -> AnyView {
+        AnyView(content.frame(width: width > 0 ? width : nil))
+    }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
