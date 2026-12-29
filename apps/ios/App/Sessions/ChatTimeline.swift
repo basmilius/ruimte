@@ -352,10 +352,14 @@ final class ChatTimelineCollection: UICollectionView {
         let end = geometry.bottom
         let now = clock()
         var shift: CGFloat? = 0
+        var shifts: [String: CGFloat] = [:]
         if let tops = followedTops {
             // The row that moved up the most holds its place: under one that grows the list has yet to go on, under one
             // that folds away it is at its end already.
-            if moved { shift = tops.compactMap { id, top in itemTop?(id).map { $0 - top } }.min() }
+            if moved {
+                for (id, top) in tops { shifts[id] = itemTop?(id).map { $0 - top } }
+                shift = shifts.values.min()
+            }
         } else {
             follow.rest(at: contentOffset.y)
             followedTops = [:]
@@ -369,6 +373,9 @@ final class ChatTimelineCollection: UICollectionView {
             if let wait { goOn(after: wait) }
             place(follow.position)
             if (follow.position, follow.end) != before { visibleCells.forEach(drawBehind) }
+            if let held = shifts.filter({ $0.value == shift }).keys.compactMap({ itemTop?($0) }).min() {
+                closeGap(above: held, shift: shift, shifts: shifts)
+            }
         } else {
             if now >= jumpsUntil { jumpsUntil = now + Self.settling }
             follow.rest(at: end)
@@ -419,21 +426,41 @@ final class ChatTimelineCollection: UICollectionView {
         guard followedTops != nil, abs(follow.end - drawn.position) >= 0.1 else {
             return cell.layer.removeAnimation(forKey: Self.followKey)
         }
-        let motion = CASpringAnimation(keyPath: "position.y")
-        motion.isAdditive = true
-        motion.fromValue = follow.position - drawn.position
         // Past its place while the list has yet to go on, and held there, so a late frame shows no step back.
-        motion.toValue = follow.position - follow.end
+        let motion = spring(
+            from: follow.position - drawn.position, to: follow.position - follow.end,
+            velocity: drawn.velocity / (follow.end - drawn.position))
         motion.fillMode = .forwards
         motion.isRemovedOnCompletion = follow.position == follow.end
+        motion.beginTime = cell.layer.convertTime(now, from: nil)
+        cell.layer.add(motion, forKey: Self.followKey)
+    }
+
+    /// A row that goes away between two others leaves the ones above it where they were too, and they go to their place
+    /// from there. Held to the row below, a question would jump down and come back up once its answer is done.
+    private func closeGap(above held: CGFloat, shift: CGFloat, shifts: [String: CGFloat]) {
+        for case let cell as ChatHostingCell in visibleCells {
+            guard let id = cell.entryID, let own = shifts[id], own - shift >= 0.5, let top = itemTop?(id), top < held
+            else { continue }
+            let motion = spring(from: shift - own, to: 0)
+            motion.beginTime = cell.layer.convertTime(clock(), from: nil)
+            cell.layer.add(motion, forKey: nil)
+        }
+    }
+
+    /// Moves a layer on the curve of the words, on top of where it is.
+    private func spring(from: CGFloat, to: CGFloat, velocity: CGFloat = 0) -> CASpringAnimation {
+        let motion = CASpringAnimation(keyPath: "position.y")
+        motion.isAdditive = true
+        motion.fromValue = from
+        motion.toValue = to
         motion.mass = 1
         motion.stiffness = ChatSpring.pace * ChatSpring.pace
         motion.damping = 2 * ChatSpring.pace
-        motion.initialVelocity = drawn.velocity / (follow.end - drawn.position)
+        motion.initialVelocity = velocity
         motion.duration = motion.settlingDuration
-        motion.beginTime = cell.layer.convertTime(now, from: nil)
         motion.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-        cell.layer.add(motion, forKey: Self.followKey)
+        return motion
     }
 
     /// Stops where the rows are drawn now, so whatever moves the list next starts from what a person sees.
@@ -1352,13 +1379,15 @@ final class ChatHostingCell: UICollectionViewListCell {
         }
         growsUpwards = false
         hosting.rootView = AnyView(
-            content()
-                .fixedSize(horizontal: false, vertical: true)
-                .onGeometryChange(for: CGSize.self) {
-                    $0.size
-                } action: { [weak self] size in
-                    self?.contentSizeChanged(size)
-                }
+            ChatRowTop {
+                content()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGSize.self) {
+                        $0.size
+                    } action: { [weak self] size in
+                        self?.contentSizeChanged(size)
+                    }
+            }
         )
         hosting.view.invalidateIntrinsicContentSize()
     }
@@ -1392,6 +1421,20 @@ final class ChatHostingCell: UICollectionViewListCell {
                 if let list { list.holdEnd(of: self, while: resize) } else { resize() }
             }
         }
+    }
+}
+
+/// Holds a row to the top of its cell. The cell takes the height of what it shows a pass later, and SwiftUI would center
+/// it in there until then, half a line too high while an answer grows.
+private struct ChatRowTop: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        guard let height = proposal.height, height < .greatestFiniteMagnitude else { return size }
+        return CGSize(width: size.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 
