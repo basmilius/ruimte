@@ -44,6 +44,7 @@ import { useProjectList } from '@/state/project-list';
 import { usePulsarMachines } from '@/state/pulsar-machines';
 import { leaveRoutines } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
+import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
 import { useUi } from '@/state/ui';
@@ -1095,6 +1096,22 @@ describe('the page of this device', () => {
         expect(text()).toContain('What is out?');
     });
 
+    test('a follow-up stays in the box when another window asked something since', async () => {
+        answered('other');
+        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'asked-elsewhere' }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('What is out?') && button('Add to the message', page.host) !== null);
+        await clickOn([...page.host.querySelectorAll('button')].find((found) => found.textContent?.includes('What is out?'))!);
+        await until(() => panel() !== null && button('Add to the message', page.host) !== null);
+        await type('Make that change');
+        await clickOn(button('Send'));
+
+        await until(() => text().includes('This just changed.'));
+        expect(studio.requests('chat.send')).toEqual([]);
+        await until(() => boxText() === 'Make that change');
+    });
+
     test('the prompt box opens at the focus and hands it to the box of the next question', async () => {
         answered('focus');
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -1375,6 +1392,35 @@ describe('a chat of Home that asks the person something', () => {
         await clickOn(button('Allow', sectionTitled('Needs you')!));
         await until(() => requestsOf('chat.approve').length === 1);
         expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: 'digger' });
+    });
+
+    test('a snoozed question of one sub-agent makes room for that of the next', async () => {
+        const subagents = [subagent('digger', 'Dig through the logs'), subagent('sweeper', 'Sweep the branches')];
+        await openWith(chatInfoOf(left.chatId, { status: 'running', subagents }), waiting('digger'), waiting('sweeper'));
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Dig through the logs') === true);
+
+        await act(async () => useSnoozes.getState().receive(STUDIO, [{ nodeId: 'digger', until: JUST_NOW + 24 * 60 * 60_000 }]));
+        release.push(() => useSnoozes.getState().receive(STUDIO, []));
+
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Sweep the branches') === true && button('Allow') !== null);
+        await clickOn(button('Allow', sectionTitled('Needs you')!));
+        await until(() => requestsOf('chat.approve').length === 1);
+        expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: 'sweeper' });
+    });
+
+    test('what the last question asks goes on in Needs you once a later one takes its place', async () => {
+        await openWith(waiting(last.chatId));
+        await until(() => button('Allow', dock()) !== null);
+        const reads = (): number => studio.requests('chat.attach').filter(({ chatId }) => chatId === last.chatId).length;
+        const before = reads();
+
+        await act(async () => void changeHome({ chat: next, next: null, leaving: [last] }));
+
+        // The box let go of the chat, so its card reads the chat itself from here.
+        await until(() => reads() > before && sectionTitled('Needs you') !== null && button('Allow', sectionTitled('Needs you')!) !== null);
+        const asked = reads();
+        await act(async () => studio.emit('chat.status', { chatId: last.chatId, info: waiting(last.chatId) }));
+        await until(() => reads() > asked);
     });
 
     test('a sub-agent of the last question asks at the prompt box while the chat itself works', async () => {

@@ -305,11 +305,16 @@ async function nextChat(machineId: string, payload: HomePreparePayload = {}): Pr
     return { ...(await transport.request('home.prepare', payload)), endpointId };
 }
 
-/* The chat of the last question, ready for another message. */
-async function lastChat(machineId: string): Promise<ReadyChat> {
+/* The chat of the last question, ready for another message. Another window may have asked something since, whose answer this message is not about. */
+async function lastChat(machineId: string, chatId: string): Promise<ReadyChat> {
     const { endpointId, transport } = await metMachine(machineId);
+    const last = await transport.request('home.start', {});
 
-    return { ...(await transport.request('home.start', {})), endpointId };
+    if (last.chatId !== chatId) {
+        throw new TransportError('chat-replaced', 'Another question took the place of this one');
+    }
+
+    return { ...last, endpointId };
 }
 
 /*
@@ -330,9 +335,9 @@ export async function askHome(machineId: string, text: string, extras?: ChatSend
     await sendTo(nextChat(machineId), text, extras);
 }
 
-/* Goes on in the chat of the last question. */
-export async function answerHome(machineId: string, text: string, extras?: ChatSendExtras): Promise<void> {
-    await sendTo(lastChat(machineId), text, extras);
+/* Goes on in the chat of the last question, the one the person has in front of them. */
+export async function answerHome(machineId: string, chatId: string, text: string, extras?: ChatSendExtras): Promise<void> {
+    await sendTo(lastChat(machineId, chatId), text, extras);
 }
 
 /*

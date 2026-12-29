@@ -5,6 +5,7 @@ import { useAskingNode } from '@/attention/asking-node';
 import { WaitingPrompt } from '@/attention/NeedsYouCard';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
 import type { HomeRow } from './own-rows';
@@ -34,11 +35,14 @@ export function WaitingAnswer({ row, onFocusEmpty }: { row: HomeRow; onFocusEmpt
         <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
             <ConnectionProvider connection={machine}>
                 <WaitingPrompt
+                    // A replaced chat keeps its card while another agent under it is the one that asks.
+                    key={endpointKey(asking.endpointId, asking.node.id)}
                     endpointId={asking.endpointId}
                     node={asking.node}
                     onOpen={onOpen}
                     onFocusEmpty={onFocusEmpty}
                     heading={false}
+                    readsItself
                     preferredKind={node.status === 'needs-you' ? node.wait?.kind : undefined}
                 />
             </ConnectionProvider>

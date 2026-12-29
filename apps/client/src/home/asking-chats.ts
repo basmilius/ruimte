@@ -11,13 +11,14 @@ export interface AskingChat {
 
 /*
  * The first chat that waits on a person: the one of Home, or an agent under it, which no list shows. An app an
- * agent asks for leaves its chat `running`, so those cards count beside the status.
+ * agent asks for leaves its chat `running`, so those cards count beside the status. One that `isPassed` is passed over.
  */
 export function askingChatOf(
     endpointId: string,
     homeChatId: string,
     chats: ChatStatuses,
-    approvals: readonly Pick<ComputerApproval, 'nodeId'>[] | undefined
+    approvals: readonly Pick<ComputerApproval, 'nodeId'>[] | undefined,
+    isPassed: (chatId: string) => boolean = () => false
 ): AskingChat | null {
     const found: AskingChat[] = [{ chatId: homeChatId, subagent: null }];
     const seen = new Set([homeChatId]);
@@ -25,7 +26,9 @@ export function askingChatOf(
     for (const chat of found) {
         const info = chats[endpointKey(endpointId, chat.chatId)]?.info;
 
-        if (info?.status === 'needs-you' || approvals?.some((approval) => approval.nodeId === chat.chatId)) {
+        const asks = info?.status === 'needs-you' || approvals?.some((approval) => approval.nodeId === chat.chatId);
+
+        if (asks && !isPassed(chat.chatId)) {
             return chat;
         }
 

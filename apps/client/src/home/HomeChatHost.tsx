@@ -1,15 +1,16 @@
 import { ChatHostProvider, type ChatHost, type ChatHostLayer } from '@adecore/agents-react';
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CHAT_HOST } from '@/chat/host';
 import { useRuimtePrompts, WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
+import { FollowsUp } from './asking';
 import { useAskingChatId } from './asking-chats';
 import { openHomeLink, openHomeUrl } from './card-port';
 import { HomeBoxMachine } from './HomeBoxMachine';
-import { useKeptHome, whenMet } from './pages';
+import { whenMet } from './pages';
 
 const NO_STATUS: ReturnType<NonNullable<ChatHost['useComposerStatus']>> = [];
 
@@ -52,10 +53,10 @@ const CONVERSATION_HOST: ChatHostLayer = {
     attachments: { saveToProject: undefined }
 };
 
-function useBoxPlaceholder(endpointId: string, chatId: string): string {
+function useBoxPlaceholder(): string {
     const { t } = useTranslation('home');
 
-    return t(useKeptHome(endpointId)?.chat?.chatId === chatId ? 'box.followUp' : 'box.placeholder');
+    return t(useContext(FollowsUp) ? 'box.followUp' : 'box.placeholder');
 }
 
 /* The cards of the chat and of an agent under it, whose requests the chat shows by itself. */

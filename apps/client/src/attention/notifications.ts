@@ -198,7 +198,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
         // Only a window that shows the project, or Home, knows whether a person is looking at the node.
         const isLeft = (): Promise<boolean> | boolean =>
-            node.ofHome ? isHomeLeftToAnotherWindow() : node.project !== null && isLeftToAnotherWindow(node.project);
+            node.ofHome ? isHomeLeftToAnotherWindow(splitKey(node.key).endpointId) : node.project !== null && isLeftToAnotherWindow(node.project);
 
         if (!node.here && (await isLeft())) {
             return;

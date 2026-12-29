@@ -12,8 +12,10 @@ function shownLock(key: string): string {
     return `ruimte-shown-project-${key}`;
 }
 
-/* Held by every window that shows Home, whichever machine keeps it. */
-const HOME_LOCK = 'ruimte-shown-home';
+/* Held by every window that shows the Home of this machine. */
+function homeLock(endpointId: string): string {
+    return `ruimte-shown-home-${endpointId}`;
+}
 
 function lockManager(): LockManager | null {
     return typeof navigator === 'undefined' ? null : ((navigator.locks as LockManager | undefined) ?? null);
@@ -22,9 +24,10 @@ function lockManager(): LockManager | null {
 /* One for each project this window keeps as a tab, and one of its own for the project or the Home on screen. */
 function windowLocks(): Set<string> {
     const shown = currentProjectKey();
+    const home = useHome.getState().shown;
     const tabs = useWindowTabs.getState().tabs.keys.map(tabLock);
 
-    return new Set([...tabs, ...(shown === null ? [] : [shownLock(shown)]), ...(useHome.getState().shown === null ? [] : [HOME_LOCK])]);
+    return new Set([...tabs, ...(shown === null ? [] : [shownLock(shown)]), ...(home === null ? [] : [homeLock(home)])]);
 }
 
 function hold(name: string): () => void {
@@ -69,11 +72,11 @@ export function holdWindowProjects(): () => void {
     };
 }
 
-/* Whether another window shows Home, and with it whether a person is looking at a chat of it. */
-export async function isHomeLeftToAnotherWindow(): Promise<boolean> {
+/* Whether another window shows the Home of this machine, and with it whether a person is looking at a chat of it. */
+export async function isHomeLeftToAnotherWindow(endpointId: string): Promise<boolean> {
     const { held = [] } = (await lockManager()?.query()) ?? {};
 
-    return held.some(({ name }) => name === HOME_LOCK);
+    return held.some(({ name }) => name === homeLock(endpointId));
 }
 
 /* Whether another window speaks for a project that is not on screen here: the one that shows it, else any that has it as a tab. */

@@ -129,7 +129,7 @@ export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, v
 
     const tell = (text: string): void => {
         setQuestion(endpointId, { failure: null });
-        answerHome(endpointId, text).catch(report);
+        answerHome(endpointId, chatId, text).catch(report);
     };
 
     const close = <IconButton icon={X} size="sm" label={t('common:action.close')} onClick={() => putAnswer(exchange.id, 'closed')} />;
