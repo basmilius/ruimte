@@ -71,6 +71,9 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.working.first?.title, "Lighthouse site")
         XCTAssertEqual(board.working.first?.target.viewID, "site")
         XCTAssertEqual(board.needsYou.map(\.target.itemID), ["board-later"])
+        let glyph = try XCTUnwrap(ProjectKinds.row("design")?.icon)
+        XCTAssertEqual(board.working.first?.iconName, glyph)
+        XCTAssertEqual(board.needsYou.first?.iconName, glyph)
 
         let target = try XCTUnwrap(NowBoard.locate("later", machineID: "mac", in: projects))
         XCTAssertEqual(target.viewID, "site")
@@ -83,6 +86,28 @@ final class NowBoardTests: XCTestCase {
             views: projects[0].views ?? [], attention: attention, snoozed: [])
         XCTAssertEqual(activity.working, 1)
         XCTAssertEqual(activity.needsYou, 1)
+    }
+
+    @MainActor func testTheFirstChatOfADesignIsAnsweredWhereItWaits() throws {
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", node("site", kind: "chat", title: "Lighthouse site"))
+        let request = try XCTUnwrap(
+            NowRequest(
+                .object([
+                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("approval"),
+                    "createdAt": .number(5),
+                    "approval": .object([
+                        "toolName": .string("Bash"), "subject": .string("bun install"), "description": .null,
+                        "command": .string("bun install"), "canAllowAlways": .bool(false),
+                    ]),
+                ])))
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "Lighthouse", opened: 1, views: [design])],
+                attention: NowAttention(statuses: ["site": .needsYou], requests: ["site": [request]]))
+        ])
+        XCTAssertNotNil(NowModel().request(of: try XCTUnwrap(board.needsYou.first)))
     }
 
     private func board(_ ids: [String], _ attention: NowAttention, snoozes: [String: Date] = [:]) -> NowBoard {

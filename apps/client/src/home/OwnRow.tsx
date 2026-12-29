@@ -32,6 +32,8 @@ export function AgentName({ row: { project, agent } }: { row: HomeRow }) {
             <span className={clsx(ICON_SLOT, 'text-text-muted')}>
                 {view === null ? (
                     <Icon icon={CalendarClock} size={14} />
+                ) : view.kind === 'canvas' && node.design === true ? (
+                    <ViewGlyph id={node.id} kind="design" />
                 ) : (
                     <ViewGlyph
                         id={view.id}

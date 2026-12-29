@@ -126,6 +126,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// Whether it waits on a person by its own status or through a child, snoozed or not.
     func waits(besides waiting: Set<String>) -> Bool { status == .needsYou || waitsOnChild(besides: waiting) }
 
+    /// Whether an AI chat answers here: a chat, or the first one of a design, which goes by the kind of its view.
+    var isChat: Bool { kind == "chat" || kind == "design" }
+
     var works: Bool { status == .running || delegating }
 
     /// Only commands, monitors or wakeups it left going between turns, which no agent works on.
@@ -340,7 +343,7 @@ struct NowBoard: Equatable {
                                 machineID: machine.machineID, projectID: projectID, viewID: viewID, itemID: itemID),
                             machineName: machine.machineName, projectName: projectName,
                             title: title.isEmpty ? ProjectKinds.label(kind) : title, kind: kind,
-                            iconName: WorkspaceViewIcon.name(kind: kind, chosen: row.icon),
+                            iconName: WorkspaceViewIcon.name(kind: row.design ? "design" : kind, chosen: row.icon),
                             status: machine.attention.statuses[itemID],
                             unseen: machine.attention.unseen.contains(itemID),
                             requests: asking.flatMap { machine.attention.requests[$0] } ?? own,
@@ -430,9 +433,14 @@ struct ProjectSidebarRow {
     var chats: [String] = []
     /// The design a later chat belongs to.
     var designID: String?
+    /// A design or a chat of one, whose row wears the icon of the design.
+    var design = false
 
     var laterChats: [ProjectSidebarRow] {
-        chats.map { ProjectSidebarRow(id: $0, kind: "chat", title: title, icon: icon, image: image, designID: id) }
+        chats.map {
+            ProjectSidebarRow(
+                id: $0, kind: "chat", title: title, icon: icon, image: image, designID: id, design: true)
+        }
     }
 }
 
@@ -448,12 +456,14 @@ extension ProjectSidebarView {
     var row: ProjectSidebarRow {
         ProjectSidebarRow(
             id: id, kind: design == true ? "design" : kind.rawValue, title: name, icon: icon?.value,
-            image: image.map(ViewImage.init), chats: itself?.chats ?? [])
+            image: image.map(ViewImage.init), chats: itself?.chats ?? [], design: design == true)
     }
 }
 
 extension ProjectSidebarNode {
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: title, icon: nil, chats: chats ?? [])
+        // Only a design lists its later chats, also when it has none.
+        ProjectSidebarRow(
+            id: id, kind: kind.rawValue, title: title, icon: nil, chats: chats ?? [], design: chats != nil)
     }
 }

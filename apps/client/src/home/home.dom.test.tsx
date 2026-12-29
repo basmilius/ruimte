@@ -54,7 +54,7 @@ import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpe
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
-import { chatView, projectSummary } from '../../testing/project-fixtures';
+import { canvasOf, chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
 import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
@@ -351,6 +351,29 @@ describe('the first column', () => {
         await until(() => sectionTitled('Finished') !== null);
 
         expect(sectionTitled('Finished')?.textContent).toContain('Write docs');
+    });
+
+    test('a design wears its own icon, on a canvas and for a later chat as well', async () => {
+        const later = [{ id: 'review', name: 'Review', node: {} }];
+        const site: ProjectView = { kind: 'design', id: 'site', name: 'Landing page', path: 'designs/site', node: { provider: 'claude' }, chats: later };
+        const board = canvasOf('board', [
+            { kind: 'design', id: 'poster', title: 'Poster', path: 'designs/poster', x: 0, y: 0, w: 480, h: 520 },
+            { kind: 'chat', id: 'notes', title: 'Notes', x: 500, y: 0, w: 480, h: 520 }
+        ]);
+        chats = ['review', 'poster', 'notes'].map((id) => chatInfoOf(id, { status: 'running', activeTurnId: 'turn' }));
+        addMachine(
+            machineWith(ATLAS, [site, board], () => chats),
+            STUDIO,
+            'Studio',
+            ATLAS
+        );
+        await open();
+        await until(() => sectionTitled('Working') !== null);
+
+        const wearsDesign = (title: string): boolean =>
+            [...sectionTitled('Working')!.querySelectorAll('button')].find((row) => row.textContent?.includes(title))!.querySelector('.lucide-swatch-book') !==
+            null;
+        expect(['Landing page', 'Poster', 'Notes'].map(wearsDesign)).toEqual([true, true, false]);
     });
 
     test('a folded list stays folded the next time, and what needs a person cannot fold', async () => {
