@@ -25,6 +25,7 @@ struct HomeOwnColumn: View {
     let openFolder: () -> Void
     @State private var followUp = LaunchFollowUp()
     @State private var stack = HomeStack()
+    @State private var turn = HomeCardTurn()
     @State private var allProjects = false
     @State private var rows = HomeOwnRows()
     @Environment(\.openMobileWorkspace) private var openWorkspace
@@ -77,42 +78,43 @@ struct HomeOwnColumn: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: MobileSpacing.small)
                 if waiting.count > 1 {
-                    step(-1, icon: "chevron-left", label: "Previous", enabled: index > 0, ids: ids)
+                    step(-1, icon: "chevron-left", label: "Previous")
                     Text("\(index + 1) of \(waiting.count)")
                         .font(.footnote).monospacedDigit().foregroundStyle(MobileStyle.muted)
-                    step(1, icon: "chevron-right", label: "Next", enabled: index < waiting.count - 1, ids: ids)
+                    step(1, icon: "chevron-right", label: "Next")
                 }
             }
             .frame(minHeight: 44)
             .padding(.leading, HomeRowMetrics.margin).padding(.trailing, MobileSpacing.xSmall)
-            let wait = waiting[index]
-            let entry = wait.entry
-            NowCard(
-                now: now, entry: entry, highlighted: true, project: HomeEntryProject(wait.root.target, now: now),
-                wait: wait, followUp: followUp
-            ) { open(entry) }
-            .contextMenu { menu(entry) }
-            .id(entry.id)
-            .background { HomeStackEdges(behind: waiting.count - 1) }
-            .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.cardPadding)
+            HomeCardDeck(waiting: waiting, stack: $stack, turn: turn) { wait in
+                let entry = wait.entry
+                NowCard(
+                    now: now, entry: entry, highlighted: true, project: HomeEntryProject(wait.root.target, now: now),
+                    wait: wait, followUp: followUp
+                ) { open(entry) }
+                .contextMenu { menu(entry) }
+                .id(entry.id)
+                .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.cardPadding)
+                .accessibilityIdentifier("now.\(entry.target.itemID)")
+            }
+            .background {
+                HomeStackEdges(behind: waiting.count - 1)
+                    .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.cardPadding)
+            }
             .padding(.bottom, HomeStackEdges.height(behind: waiting.count - 1) + MobileSpacing.small)
-            .accessibilityIdentifier("now.\(entry.target.itemID)")
         }
     }
 
-    private func step(
-        _ offset: Int, icon: String, label: LocalizedStringKey, enabled: Bool, ids: [String]
-    ) -> some View {
+    private func step(_ offset: Int, icon: String, label: LocalizedStringKey) -> some View {
         Button {
-            stack.step(offset, in: ids)
+            turn.ask(offset)
         } label: {
             Image(lucide: icon, size: 16)
-                .foregroundStyle(enabled ? MobileStyle.muted : MobileStyle.faint)
+                .foregroundStyle(MobileStyle.muted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
         .accessibilityLabel(Text(label))
     }
 
@@ -281,9 +283,9 @@ struct HomeOwnColumn: View {
 }
 
 /// The edges of the cards under the one in view.
-private struct HomeStackEdges: View {
+struct HomeStackEdges: View {
     let behind: Int
-    private static let drop: CGFloat = 6
+    static let drop: CGFloat = 6
 
     static func height(behind: Int) -> CGFloat { CGFloat(min(behind, 2)) * drop }
 

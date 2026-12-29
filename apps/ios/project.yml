@@ -225,7 +225,7 @@ targets:
     sources:
       - path: Watch
       - path: App/Assets.xcassets
-      - path: App/Design/Spinner.swift
+      - path: App/Design/SpinnerMotion.swift
       - path: App/PrivacyInfo.xcprivacy
       - path: ../../assets/AppIcon.icon
         type: file

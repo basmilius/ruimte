@@ -1,4 +1,4 @@
-import { Icon, Menu, ScrollArea, SectionLabel, SlidingColumn } from '@adecore/ui';
+import { Icon, Menu, ScrollArea, SectionLabel, SlidingColumn, markScrollFade } from '@adecore/ui';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -40,7 +40,6 @@ import { useUi } from '@/state/ui';
 import { carriesFiles, carriesPaths, dropEffectFor, droppedPaths } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
 import { dragStartOrigin } from '@/surface/drag-chip';
-import { markScrollFade } from '@/surface/scroll-fade';
 import {
     buildCombinedSidebar,
     buildSidebar,

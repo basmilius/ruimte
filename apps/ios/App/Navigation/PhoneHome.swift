@@ -154,7 +154,7 @@ struct PhoneHome: View {
         ) {
             page()
                 .navigationTitle(tab.title)
-                .navigationBarTitleDisplayMode(.large)
+                .navigationBarTitleDisplayMode(tab == .home ? .inline : .large)
                 .toolbar { tabToolbar(tab) }
                 .navigationDestination(for: PhoneRoute.self) { route in
                     // A project keeps the tab bar under its list of views; `TabBarPushes` slides it out with the push.
@@ -185,6 +185,17 @@ struct PhoneHome: View {
     }
 
     @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
+        if tab == .home {
+            ToolbarItem(id: "home.wordmark", placement: .topBarLeading) {
+                Image("RuimteWordmark").resizable().scaledToFit().frame(width: 84)
+                    .foregroundStyle(MobileStyle.text)
+                    .accessibilityHidden(true)
+            }
+            // No button, so without the glass of one.
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(id: "home.title", placement: .principal) { HomeTitle(home: home) }
+                .sharedBackgroundVisibility(.hidden)
+        }
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
                 Button {

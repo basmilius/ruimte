@@ -8,6 +8,7 @@ import {
     WorkspaceRailSeparator,
     WorkspaceRailSpacer,
     WorkspaceTopRow,
+    markScrollFade,
     useMeasuredWidth,
     useWindowControlsInset
 } from '@adecore/ui';
@@ -33,7 +34,6 @@ import { useUsagePeekShown } from '@/shell/usage-peek';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
-import { markScrollFade } from '@/surface/scroll-fade';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { failed } from '@/surface/surface-failure';
 import { Brand } from '@/ui/Brand';

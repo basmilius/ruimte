@@ -7,83 +7,70 @@ struct Spinner: View {
     /// What runs, read by VoiceOver. Left out where the words beside it already say so, which hides the spinner.
     var label: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var visible = false
 
     var body: some View {
-        TimelineView(
-            .animation(
-                minimumInterval: SpinnerMotion.step, paused: reduceMotion || !visible || scenePhase != .active)
-        ) { context in
-            let time = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-            Canvas { graphics, canvas in
-                let scale = canvas.width / SpinnerMotion.box
-                for body in SpinnerMotion.bodies(at: time) {
-                    let radius = body.radius * scale
-                    var layer = graphics
-                    layer.opacity = body.opacity
-                    layer.fill(
-                        Path(
-                            ellipseIn: CGRect(
-                                x: body.center.x * scale - radius, y: body.center.y * scale - radius,
-                                width: radius * 2, height: radius * 2)),
-                        with: .foreground)
-                }
-            }
-        }
-        .frame(width: size, height: size)
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
-        .accessibilityElement()
-        .accessibilityLabel(label ?? "")
-        .accessibilityAddTraits(.isImage)
-        .accessibilityHidden(label == nil)
+        // The bodies are the mask, since a layer cannot read the color of the text around it.
+        Rectangle().fill(.foreground)
+            .mask { SpinnerBodies(still: reduceMotion) }
+            .frame(width: size, height: size)
+            .accessibilityElement()
+            .accessibilityLabel(label ?? "")
+            .accessibilityAddTraits(.isImage)
+            .accessibilityHidden(label == nil)
     }
 }
 
-/// The geometry and timing of `.spinner` in `@adecore/ui/theme.css`, in units of its box of 24: two bodies half a turn
-/// apart on an ellipse whose plane slowly turns. A body on the far half shrinks and fades.
-enum SpinnerMotion {
-    struct Body: Equatable {
-        let center: CGPoint
-        let radius: CGFloat
-        let opacity: Double
+private struct SpinnerBodies: UIViewRepresentable {
+    let still: Bool
+
+    func makeUIView(context: Context) -> SpinnerBodiesView { SpinnerBodiesView() }
+
+    func updateUIView(_ view: SpinnerBodiesView, context: Context) { view.still = still }
+}
+
+final class SpinnerBodiesView: LoopingLayersView {
+    private let bodies = [CALayer(), CALayer()]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for body in bodies {
+            body.backgroundColor = UIColor.black.cgColor
+            layer.addSublayer(body)
+        }
     }
 
-    static let box: CGFloat = 24
-    /// The motion moves in steps, so a spinner does not draw at the display's rate for as long as anything works.
-    static let step: TimeInterval = 1.0 / 15
-
-    private static let turnSteps = 24.0
-    private static let planeSteps = 90.0
-    private static let orbit = CGSize(width: 6.5, height: 3.6)
-    private static let far = (scale: 0.62, opacity: 0.5)
-    private static let nearScale = 1.12
-
-    /// The bodies `time` seconds into the clock, which every spinner shares. At zero they stand as they rest.
-    static func bodies(at time: TimeInterval) -> [Body] {
-        // The margin keeps a time on a step from rounding down to the one before it.
-        let steps = (time / step + 1e-6).rounded(.down)
-        let turn = angle(steps, of: turnSteps)
-        let plane = angle(steps, of: planeSteps)
-        return [
-            body(at: turn, radius: 4.4, plane: plane),
-            body(at: turn + .pi, radius: 3.3, plane: plane),
-        ]
+    override func place() {
+        let scale = bounds.width / SpinnerMotion.box
+        for (layer, body) in zip(bodies, SpinnerMotion.bodies(at: 0)) {
+            let radius = body.radius * scale
+            layer.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+            layer.cornerRadius = radius
+            layer.position = CGPoint(x: body.center.x * scale, y: body.center.y * scale)
+            layer.opacity = Float(body.opacity)
+        }
     }
 
-    private static func angle(_ steps: Double, of count: Double) -> Double {
-        steps.truncatingRemainder(dividingBy: count) / count * 2 * .pi
+    override func loop() {
+        let scale = bounds.width / SpinnerMotion.box
+        for (index, layer) in bodies.enumerated() {
+            let steps = SpinnerMotion.loop.map { $0[index] }
+            let rest = steps[0].radius
+            let group = CAAnimationGroup()
+            group.animations = [
+                Self.steps("position", steps.map { CGPoint(x: $0.center.x * scale, y: $0.center.y * scale) }),
+                Self.steps("transform.scale", steps.map { $0.radius / rest }),
+                Self.steps("opacity", steps.map(\.opacity)),
+            ]
+            group.loops(every: SpinnerMotion.period, frames: Float(1 / SpinnerMotion.step))
+            layer.add(group, forKey: "spin")
+        }
     }
 
-    private static func body(at angle: Double, radius: CGFloat, plane: Double) -> Body {
-        let depth = (sin(angle) + 1) / 2
-        let x = -cos(angle) * orbit.width
-        let y = sin(angle) * orbit.height
-        return Body(
-            center: CGPoint(
-                x: box / 2 + x * cos(plane) - y * sin(plane), y: box / 2 + x * sin(plane) + y * cos(plane)),
-            radius: radius * (far.scale + (nearScale - far.scale) * depth),
-            opacity: far.opacity + (1 - far.opacity) * depth)
+    private static func steps(_ keyPath: String, _ values: [Any]) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: keyPath)
+        animation.values = values
+        animation.calculationMode = .discrete
+        animation.duration = SpinnerMotion.period
+        return animation
     }
 }
