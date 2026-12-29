@@ -2354,7 +2354,6 @@
         "fromDiskBody": "Kies een .rex-bestand. Je ziet wat het vraagt voordat je het installeert.",
         "chooseFile": "Bestand kiezen…",
         "reviewed": "beoordeeld op {{date}}",
-        "asksTo": "Deze extensie vraagt om",
         "trust": "Een extensie kan alles wat jij kunt, op al je machines. Installeer alleen wat je vertrouwt.",
         "install": "Installeren",
         "back": "Terug",

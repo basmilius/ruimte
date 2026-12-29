@@ -145,7 +145,6 @@
         "tab": {
             "close": "Close tab",
             "closeAll": "Close all tabs",
-            "closeNamed": "Close {{name}}",
             "closeOthers": "Close other tabs",
             "copyCommit": "Copy commit hash",
             "keepInSidebar": "Keep in sidebar",
@@ -987,139 +986,12 @@
             "ready": "{{title}}, for more code actions",
             "crashed": "{{title}}, which adds code actions, stopped: {{message}}"
         },
-        "hover": {
-            "quickFix": "Quick fix…",
-            "quickFixNone": "No quick fixes",
-            "definition": "Go to definition",
-            "references_one": "{{formatted}} reference",
-            "references_other": "{{formatted}} references",
-            "none": "No information here"
-        },
         "edit": {
             "staged_one": "{{count}} unsaved file",
             "staged_other": "{{count}} unsaved files",
             "stagedMore": "{{names}} and {{count}} more",
             "saveAll": "Save all",
             "notSaved": "Could not save {{name}}"
-        },
-        "actions": {
-            "show": "Show code actions",
-            "none": "No code actions here",
-            "unavailable": "No language server offers code actions here",
-            "organized": "Imports already organized",
-            "noFormatter": "No language server formats this file",
-            "readOnly": "This file is read only",
-            "failed": "Could not apply the action: {{message}}",
-            "refused": "The edit was refused",
-            "moreLines": "{{count}} more lines",
-            "otherFiles_one": "and {{count}} other file",
-            "otherFiles_other": "and {{count}} other files",
-            "moves_one": "moves {{count}} file",
-            "moves_other": "moves {{count}} files",
-            "groups": {
-                "quickfix": "Quick fix",
-                "rewrite": "Rewrite",
-                "extract": "Extract",
-                "inline": "Inline",
-                "move": "Move",
-                "refactor": "Refactor",
-                "source": "Source",
-                "other": "Other"
-            }
-        },
-        "rename": {
-            "unavailable": "No language server renames in this file",
-            "nothing": "Nothing to rename here",
-            "refused": "The language server refused the new name",
-            "stale": "The text changed during the rename",
-            "failed": "Could not rename: {{message}}",
-            "occurrences_one": "{{formatted}} occurrence",
-            "occurrences_other": "{{formatted}} occurrences",
-            "occurrencesFiles_one": "{{formatted}} occurrence in {{files}} files",
-            "occurrencesFiles_other": "{{formatted}} occurrences in {{files}} files",
-            "rename": "Rename",
-            "preview": "Preview",
-            "cancel": "Cancel",
-            "apply": "Rename",
-            "suggestions": "Suggestions · on device",
-            "useSuggestion": "Use suggestion"
-        },
-        "navigation": {
-            "unavailable": "No language server can look that up here",
-            "none": "Nothing found",
-            "failed": "Could not look it up: {{message}}",
-            "titles": {
-                "definition": "Definitions",
-                "declaration": "Declarations",
-                "typeDefinition": "Type definitions",
-                "implementation": "Implementations",
-                "symbol": "Matches"
-            }
-        },
-        "peek": {
-            "unavailable": "No language server finds references in this file",
-            "none": "No references found",
-            "failed": "Could not find references: {{message}}",
-            "references_one": "{{formatted}} reference",
-            "references_other": "{{formatted}} references",
-            "close": "Close",
-            "collapse": "Collapse",
-            "expand": "Expand",
-            "definitions_one": "{{formatted}} definition",
-            "definitions_other": "{{formatted}} definitions",
-            "noDefinition": "No definition found",
-            "unavailableDefinition": "No language server finds definitions in this file"
-        },
-        "codeVision": {
-            "usagesNone": "No usages",
-            "usages_one": "{{formatted}} usage",
-            "usages_other": "{{formatted}} usages",
-            "newCode": "new *",
-            "lines_one": "{{formatted}} line",
-            "lines_other": "{{formatted}} lines",
-            "uncommitted": "Uncommitted",
-            "latest": "Latest change",
-            "showCommit": "Show commit"
-        },
-        "symbols": {
-            "unavailable": "No language server knows the symbols of this file",
-            "failed": "Could not read the symbols: {{message}}",
-            "placeholder": "Go to symbol in {{file}}",
-            "navigate": "Navigate",
-            "open": "Open",
-            "workspace": "Workspace symbols",
-            "line": "Go to line",
-            "none": "No matching symbols",
-            "workspaceHint": "Type a symbol name",
-            "lineHint": "Type a line number",
-            "goToLine": "Go to line {{line}}",
-            "groups": {
-                "namespaces": "Namespaces",
-                "classes": "Classes",
-                "interfaces": "Interfaces",
-                "enums": "Enums",
-                "functions": "Functions",
-                "methods": "Methods",
-                "properties": "Properties",
-                "variables": "Variables",
-                "constants": "Constants",
-                "other": "Other"
-            }
-        },
-        "context": {
-            "refactor": "Refactor",
-            "cut": "Cut",
-            "copy": "Copy",
-            "paste": "Paste"
-        },
-        "completion": {
-            "insert": "Insert",
-            "replace": "Replace",
-            "details": "Details",
-            "none": "No suggestions"
-        },
-        "history": {
-            "recent": "Recent locations"
         },
         "ghost": {
             "accept": "Accept",

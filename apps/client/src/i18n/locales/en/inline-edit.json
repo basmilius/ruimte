@@ -24,8 +24,6 @@
         "discard": "Discard",
         "apply": "Apply",
         "close": "Close",
-        "removedLines_one": "{{count}} line removed",
-        "removedLines_other": "{{count}} lines removed",
         "stop": "Stop",
         "stopped": "Stopped",
         "stoppedEmpty": "Stopped before a proposal.",

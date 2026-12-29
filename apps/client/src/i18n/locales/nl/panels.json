@@ -145,7 +145,6 @@
         "tab": {
             "close": "Tab sluiten",
             "closeAll": "Alle tabs sluiten",
-            "closeNamed": "{{name}} sluiten",
             "closeOthers": "Andere tabs sluiten",
             "copyCommit": "Commit hash kopiëren",
             "keepInSidebar": "In zijbalk houden",
@@ -987,139 +986,12 @@
             "ready": "{{title}}, voor meer code actions",
             "crashed": "{{title}}, dat code actions toevoegt, is gestopt: {{message}}"
         },
-        "hover": {
-            "quickFix": "Quick fix…",
-            "quickFixNone": "Geen quick fixes",
-            "definition": "Ga naar definitie",
-            "references_one": "{{formatted}} referentie",
-            "references_other": "{{formatted}} referenties",
-            "none": "Geen informatie hier"
-        },
         "edit": {
             "staged_one": "{{count}} niet-opgeslagen bestand",
             "staged_other": "{{count}} niet-opgeslagen bestanden",
             "stagedMore": "{{names}} en nog {{count}}",
             "saveAll": "Alles opslaan",
             "notSaved": "Kon {{name}} niet opslaan"
-        },
-        "actions": {
-            "show": "Code actions tonen",
-            "none": "Geen code actions hier",
-            "unavailable": "Geen language server biedt hier code actions",
-            "organized": "Imports al georganiseerd",
-            "noFormatter": "Geen language server formatteert dit bestand",
-            "readOnly": "Dit bestand is alleen-lezen",
-            "failed": "Kon de actie niet toepassen: {{message}}",
-            "refused": "De wijziging is geweigerd",
-            "moreLines": "nog {{count}} regels",
-            "otherFiles_one": "en nog {{count}} bestand",
-            "otherFiles_other": "en nog {{count}} bestanden",
-            "moves_one": "verplaatst {{count}} bestand",
-            "moves_other": "verplaatst {{count}} bestanden",
-            "groups": {
-                "quickfix": "Quick fix",
-                "rewrite": "Herschrijven",
-                "extract": "Extraheren",
-                "inline": "Inline",
-                "move": "Verplaatsen",
-                "refactor": "Refactor",
-                "source": "Source",
-                "other": "Overig"
-            }
-        },
-        "rename": {
-            "unavailable": "Geen language server hernoemt in dit bestand",
-            "nothing": "Niets te hernoemen hier",
-            "refused": "De language server weigerde de nieuwe naam",
-            "stale": "De tekst veranderde tijdens het hernoemen",
-            "failed": "Kon niet hernoemen: {{message}}",
-            "occurrences_one": "{{formatted}} voorkomen",
-            "occurrences_other": "{{formatted}} voorkomens",
-            "occurrencesFiles_one": "{{formatted}} voorkomen in {{files}} bestanden",
-            "occurrencesFiles_other": "{{formatted}} voorkomens in {{files}} bestanden",
-            "rename": "Hernoem",
-            "preview": "Voorbeeld",
-            "cancel": "Annuleer",
-            "apply": "Hernoem",
-            "suggestions": "Suggesties · op het apparaat",
-            "useSuggestion": "Suggestie gebruiken"
-        },
-        "navigation": {
-            "unavailable": "Geen language server kan dat hier opzoeken",
-            "none": "Niets gevonden",
-            "failed": "Kon het niet opzoeken: {{message}}",
-            "titles": {
-                "definition": "Definities",
-                "declaration": "Declaraties",
-                "typeDefinition": "Typedefinities",
-                "implementation": "Implementaties",
-                "symbol": "Overeenkomsten"
-            }
-        },
-        "peek": {
-            "unavailable": "Geen language server vindt referenties in dit bestand",
-            "none": "Geen referenties gevonden",
-            "failed": "Kon geen referenties vinden: {{message}}",
-            "references_one": "{{formatted}} referentie",
-            "references_other": "{{formatted}} referenties",
-            "close": "Sluit",
-            "collapse": "Inklappen",
-            "expand": "Uitklappen",
-            "definitions_one": "{{formatted}} definitie",
-            "definitions_other": "{{formatted}} definities",
-            "noDefinition": "Geen definitie gevonden",
-            "unavailableDefinition": "Geen language server vindt definities in dit bestand"
-        },
-        "codeVision": {
-            "usagesNone": "Niet gebruikt",
-            "usages_one": "{{formatted}} keer gebruikt",
-            "usages_other": "{{formatted}} keer gebruikt",
-            "newCode": "nieuw *",
-            "lines_one": "{{formatted}} regel",
-            "lines_other": "{{formatted}} regels",
-            "uncommitted": "Niet gecommit",
-            "latest": "Laatste wijziging",
-            "showCommit": "Commit tonen"
-        },
-        "symbols": {
-            "unavailable": "Geen language server kent de symbolen van dit bestand",
-            "failed": "Kon de symbolen niet lezen: {{message}}",
-            "placeholder": "Ga naar symbool in {{file}}",
-            "navigate": "Navigeer",
-            "open": "Open",
-            "workspace": "Symbolen in het project",
-            "line": "Ga naar regel",
-            "none": "Geen symbolen gevonden",
-            "workspaceHint": "Typ een symboolnaam",
-            "lineHint": "Typ een regelnummer",
-            "goToLine": "Ga naar regel {{line}}",
-            "groups": {
-                "namespaces": "Namespaces",
-                "classes": "Classes",
-                "interfaces": "Interfaces",
-                "enums": "Enums",
-                "functions": "Functies",
-                "methods": "Methoden",
-                "properties": "Properties",
-                "variables": "Variabelen",
-                "constants": "Constanten",
-                "other": "Overig"
-            }
-        },
-        "context": {
-            "refactor": "Refactor",
-            "cut": "Knip",
-            "copy": "Kopieer",
-            "paste": "Plak"
-        },
-        "completion": {
-            "insert": "Invoegen",
-            "replace": "Vervangen",
-            "details": "Details",
-            "none": "Geen suggesties"
-        },
-        "history": {
-            "recent": "Recente plekken"
         },
         "ghost": {
             "accept": "Accepteren",

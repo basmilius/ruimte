@@ -1,10 +1,11 @@
 import { runtimeModeLabel, useChatPreferences, useNewAccountChoice } from '@adecore/agents-react/chat';
 import { AccountDot, AgentIcon } from '@adecore/agents-react/providers';
 import { useProviders } from '@adecore/agents-react/state';
+import { AccountMenuItem } from '@adecore/agents-react/usage';
 import { Icon, IconButton, Menu } from '@adecore/ui';
 import { separatesGroups, type AgentKind, type ProviderInfo } from '@ruimte/contracts';
 import { Bot, MessageSquare, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentTargetLabel } from '@/agents/nodes';
 import type { AgentTarget } from '@/state/agent-availability';
@@ -19,7 +20,7 @@ function Submenu({ label, icon, children }: { label: string; icon: ReactNode; ch
             <Menu.SubmenuTrigger>
                 {icon} {label}
             </Menu.SubmenuTrigger>
-            <Menu.Popup className="min-w-48">{children}</Menu.Popup>
+            <Menu.Popup className="min-w-64">{children}</Menu.Popup>
         </Menu.SubmenuRoot>
     );
 }
@@ -33,7 +34,10 @@ interface ChainProps {
     target: AgentTarget;
     provider: ProviderInfo;
     rest: ProviderInfo[];
-    hint: string | null;
+    /* Stands above the first row, and is left out with it. */
+    heading: ReactNode;
+    /* The id of what describes every row, since the arrow keys skip the heading. */
+    describedBy: string | undefined;
     onPick: PickAgent;
     drawn: Drawn;
     previous: AgentKind | undefined;
@@ -49,7 +53,7 @@ interface ChainProps {
  * mean, the project's default tagged. A known account always goes along, also the CLI's own: absent
  * would leave it to the project and the order of the accounts.
  */
-function ProviderChain({ target, provider, rest, hint, onPick, drawn, previous, waiting }: ChainProps) {
+function ProviderChain({ target, provider, rest, heading, describedBy, onPick, drawn, previous, waiting }: ChainProps) {
     const { t } = useTranslation('agents');
     const rule = useDocument((s) => s.accounts);
     const choice = useNewAccountChoice(provider.kind, rule);
@@ -59,23 +63,26 @@ function ProviderChain({ target, provider, rest, hint, onPick, drawn, previous, 
         // A machine without accounts for this CLI starts it under the CLI's own login.
         mine = 'row';
         own = (
-            <Menu.Item onClick={() => onPick(target, provider)}>
-                <AgentIcon kind={provider.kind} />
-                {provider.name}
-                <Menu.Hint>{hint}</Menu.Hint>
-            </Menu.Item>
+            <AccountMenuItem
+                kind={provider.kind}
+                mark={<AgentIcon kind={provider.kind} />}
+                name={provider.name}
+                aria-describedby={describedBy}
+                onClick={() => onPick(target, provider)}
+            />
         );
     } else if (choice.status === 'ready' && choice.offered.length === 1) {
         const entry = choice.offered[0]!;
         mine = 'row';
         own = (
-            <Menu.Item onClick={() => onPick(target, provider, entry.id)}>
-                <AgentIcon kind={provider.kind} />
-                <span className="truncate">
-                    {entry.isDefault ? provider.name : t('menu.onAccount', { provider: provider.name, account: choice.nameOf(entry) })}
-                </span>
-                <Menu.Hint>{hint}</Menu.Hint>
-            </Menu.Item>
+            <AccountMenuItem
+                kind={provider.kind}
+                account={entry.id}
+                mark={<AgentIcon kind={provider.kind} />}
+                name={entry.isDefault ? provider.name : t('menu.onAccount', { provider: provider.name, account: choice.nameOf(entry) })}
+                aria-describedby={describedBy}
+                onClick={() => onPick(target, provider, entry.id)}
+            />
         );
     } else if (choice.status === 'ready' && choice.offered.length > 1) {
         mine = 'group';
@@ -86,15 +93,22 @@ function ProviderChain({ target, provider, rest, hint, onPick, drawn, previous, 
                     {provider.name}
                 </Menu.GroupLabel>
                 {choice.offered.map((entry) => (
-                    <Menu.Item key={entry.id} onClick={() => onPick(target, provider, entry.id)}>
-                        {/* As wide as an agent's icon, so the names line up with the rows that have one. */}
-                        <span className="grid w-3.5 shrink-0 place-items-center">
-                            <AccountDot color={entry.account.color} />
-                        </span>
-                        <span className="truncate">{choice.nameOf(entry)}</span>
+                    <AccountMenuItem
+                        key={entry.id}
+                        kind={provider.kind}
+                        account={entry.id}
+                        mark={
+                            // As wide as an agent's icon, so the names line up with the rows that have one.
+                            <span className="grid w-3.5 shrink-0 place-items-center">
+                                <AccountDot color={entry.account.color} />
+                            </span>
+                        }
+                        name={choice.nameOf(entry)}
+                        aria-describedby={describedBy}
+                        onClick={() => onPick(target, provider, entry.id)}
+                    >
                         {entry.id === choice.projectDefault && <span className="shrink-0 text-xs text-text-faint">{t('menu.projectDefault')}</span>}
-                        <Menu.Hint>{hint}</Menu.Hint>
-                    </Menu.Item>
+                    </AccountMenuItem>
                 ))}
             </Menu.Group>
         );
@@ -107,6 +121,7 @@ function ProviderChain({ target, provider, rest, hint, onPick, drawn, previous, 
     const separated = mine === 'group' || drawn === 'group' || separatesGroups(previous, provider.kind);
     return (
         <>
+            {mine !== 'nothing' && drawn === 'nothing' && heading}
             {mine !== 'nothing' && drawn !== 'nothing' && separated && <Menu.Separator />}
             {own}
             {next === undefined ? (
@@ -117,7 +132,8 @@ function ProviderChain({ target, provider, rest, hint, onPick, drawn, previous, 
                     target={target}
                     provider={next}
                     rest={after}
-                    hint={hint}
+                    heading={heading}
+                    describedBy={describedBy}
                     onPick={onPick}
                     drawn={nextDrawn}
                     previous={nextPrevious}
@@ -148,24 +164,35 @@ function NoAgentRow({ connecting }: { connecting: boolean }) {
  * off, is left out: the Agents settings pane answers where it went, not a disabled row here.
  */
 function AgentRows({ target, onPick }: { target: AgentTarget; onPick: PickAgent }) {
+    const { t } = useTranslation('agents');
     const providers = useProviders((s) => s.providers);
     const loaded = useProviders((s) => s.loaded);
     const runtimeMode = useChatPreferences((s) => s.terminalRuntimeMode);
+    const modeId = useId();
     const rows = availableAgents(providers, target);
     useDetectProviders();
-    const hint = target === 'terminal' ? runtimeModeLabel(runtimeMode) : null;
 
     const [first, ...rest] = rows;
     if (first === undefined) {
         return <NoAgentRow connecting={!loaded} />;
     }
+    // Every terminal starts in the same mode, so it stands once above the rows and leaves their end to the account's use.
+    const heading = target === 'terminal' && (
+        <>
+            <Menu.Label id={modeId} className="flex items-center">
+                {t('menu.permissions')} <Menu.Hint>{runtimeModeLabel(runtimeMode)}</Menu.Hint>
+            </Menu.Label>
+            <Menu.Separator />
+        </>
+    );
     return (
         <ProviderChain
             key={first.kind}
             target={target}
             provider={first}
             rest={rest}
-            hint={hint}
+            heading={heading}
+            describedBy={target === 'terminal' ? modeId : undefined}
             onPick={onPick}
             drawn="nothing"
             previous={undefined}
@@ -189,7 +216,7 @@ export function ChatAgentMenu({
     return (
         <Menu.Root>
             <IconButton render={<Menu.Trigger />} icon={icon} size="sm" label={label} tabIndex={tabIndex} />
-            <Menu.Popup align="end" className="min-w-48">
+            <Menu.Popup align="end" className="min-w-64">
                 <AgentRows target="chat" onPick={(_target, provider, account) => onPick(provider, account)} />
             </Menu.Popup>
         </Menu.Root>

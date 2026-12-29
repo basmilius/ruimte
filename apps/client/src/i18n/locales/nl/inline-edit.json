@@ -24,8 +24,6 @@
         "discard": "Verwerpen",
         "apply": "Toepassen",
         "close": "Sluiten",
-        "removedLines_one": "{{count}} regel verwijderd",
-        "removedLines_other": "{{count}} regels verwijderd",
         "stop": "Stoppen",
         "stopped": "Gestopt",
         "stoppedEmpty": "Gestopt voordat er een voorstel was.",

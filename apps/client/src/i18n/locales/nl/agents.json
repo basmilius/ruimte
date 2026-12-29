@@ -26,6 +26,7 @@
         "connecting": "Verbinden…",
         "onAccount": "{{provider}} ({{account}})",
         "projectDefault": "Projectstandaard",
+        "permissions": "Permissies",
         "newChat": "Nieuwe chat",
         "setup": "Agents instellen",
         "defaultModel": "Standaardmodel"

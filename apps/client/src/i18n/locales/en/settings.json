@@ -2354,7 +2354,6 @@
         "fromDiskBody": "Choose a .rex file. You see what it asks for before you install it.",
         "chooseFile": "Choose file…",
         "reviewed": "reviewed {{date}}",
-        "asksTo": "This extension asks to",
         "trust": "An extension can do everything you can, on all your machines. Install only what you trust.",
         "install": "Install",
         "back": "Back",
