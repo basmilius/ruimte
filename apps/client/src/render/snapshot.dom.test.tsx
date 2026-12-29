@@ -295,6 +295,16 @@ describe('a snapshot', () => {
         expect(pdf).toContain('--render-page-content-width: 680px;');
     });
 
+    test('leaves room on the page for the block around a diagram, so a tall one is not cut off', async () => {
+        const html = await snapshot(containerOf('<div data-diagram-state="ready"><img alt="Diagram"></div>'), { format: 'pdf', theme: 'light' }, depsOf());
+        const picture = html.indexOf('max-height: var(--render-page-content-height, none);');
+        const diagram = html.search(/\[data-diagram-state\] img \{\s*max-height: calc\(var\(--render-page-content-height\) - 3rem\);/);
+
+        expect(picture).toBeGreaterThan(-1);
+        // After the rule for every picture, which it narrows.
+        expect(diagram).toBeGreaterThan(picture);
+    });
+
     test('lays the whole document on a ground of its own, its page margins too, and never one that breaks out', async () => {
         const deps = depsOf({ pageBackground: () => 'rgb(9, 9, 9)' });
         const papered = await snapshot(containerOf('<p>Paper</p>'), { format: 'pdf', theme: 'dark', ground: 'rgb(40, 40, 40)' }, deps);

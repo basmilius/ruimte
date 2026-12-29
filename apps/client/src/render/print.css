@@ -72,6 +72,15 @@ img,
     object-fit: contain;
 }
 
+/*
+ * A diagram stands in a block with a padding, a border and a margin around the picture, which has to fit on the page
+ * along with it: a block taller than a page breaks inside, and the diagram is cut off. In rem, as those are. Without a
+ * page there is no height to take it from, and the declaration falls away to `none`.
+ */
+[data-diagram-state] img {
+    max-height: calc(var(--render-page-content-height) - 3rem);
+}
+
 /* A long line of code breaks instead of running past the margin. */
 pre,
 code,
