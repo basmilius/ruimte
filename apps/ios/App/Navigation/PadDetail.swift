@@ -26,7 +26,7 @@ struct PadDetailColumn: View {
     @ViewBuilder private var content: some View {
         switch router.detail {
         case .now:
-            NavigationStack(path: $router.conversations) {
+            NavigationStack {
                 HomePage(
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
                     doors: HomeDoors(
@@ -35,15 +35,10 @@ struct PadDetailColumn: View {
                             scheduledPath = [route]
                             router.detail = .scheduled
                         },
-                        openProject: openProject, openConversation: { router.conversations = [$0] },
-                        addMachine: addMachine)
+                        openProject: openProject, addMachine: addMachine)
                 )
                 .toolbar {
                     sidebarToggle
-                }
-                .navigationDestination(for: HomeConversation.self) { conversation in
-                    HomeConversationPage(runtime: runtime, home: home, conversation: conversation, open: open)
-                        .id(conversation)
                 }
             }
         case .scheduled:

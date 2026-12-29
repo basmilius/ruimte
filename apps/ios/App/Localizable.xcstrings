@@ -31094,12 +31094,69 @@
         }
       }
     },
-    "Opens the whole conversation" : {
+    "home.answer.title" : {
+      "comment" : "The title over an answer, not the verb",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antwoord"
+          }
+        }
+      }
+    },
+    "Keep on Home" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opent het hele gesprek"
+            "value" : "Op Home bewaren"
+          }
+        }
+      }
+    },
+    "Ask a follow-up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stel een vervolgvraag"
+          }
+        }
+      }
+    },
+    "Home is updated" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home is bijgewerkt"
+          }
+        }
+      }
+    },
+    "Opens the answer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent het antwoord"
+          }
+        }
+      }
+    },
+    "Keep this answer on Home as a card." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaar dit antwoord als kaart op Home."
           }
         }
       }

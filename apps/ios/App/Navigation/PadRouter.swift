@@ -33,13 +33,8 @@ final class PadRouter {
     var browsing = false
     /// Whatever opens stands on top in a window with room for one column, also when it was the page already.
     var detail = PadDetail.now {
-        didSet {
-            column = .detail
-            conversations = []
-        }
+        didSet { column = .detail }
     }
-    /// The whole conversation, pushed over Home.
-    var conversations: [HomeConversation] = []
     /// Moves when a person asked for what waits on them, which is the first column of Home.
     private(set) var homeAsked = 0
     /// The column on top while the window has room for one.

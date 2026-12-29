@@ -361,6 +361,8 @@ final class ChatPresentation {
     /// The timeline entries on screen, answered by the timeline while it is there.
     @ObservationIgnored var visibleEntryIDs: () -> [String] = { [] }
     private(set) var scrollRequest = 0
+    /// Whether the thread stays at the entry it was asked for while the turn goes on below.
+    private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
@@ -499,8 +501,9 @@ final class ChatPresentation {
     }
 
     /// Scrolls the timeline to an entry, as the message index asks; a jump that searched for it lights it up.
-    func reveal(entryID: String, flashing: Bool = false) {
+    func reveal(entryID: String, flashing: Bool = false, staying: Bool = false) {
         requestedItemID = entryID
+        revealStays = staying
         scrollRequest += 1
         if flashing { flash = ChatRowFlash(entryID: entryID) }
     }

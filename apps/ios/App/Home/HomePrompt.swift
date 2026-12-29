@@ -2,30 +2,31 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The whole conversation behind Home, as a page of its own.
-struct HomeConversation: Hashable {
-    let machineID: String
-    let chatID: String
-}
-
-struct HomeConversationPage: View {
-    let runtime: AppRuntime
+/// The answer to the last question with the conversation it came from, as a sheet over Home or a column beside it.
+struct HomeAnswerPage: View {
     let home: HomeModel
-    let conversation: HomeConversation
     let open: (ProjectViewTarget) -> Void
     /// The link on which the machine had its chance to load the chat, which it puts away once it was quiet for a while.
     @State private var prepared: ObjectIdentifier?
     /// Why the machine did not load the chat, or a message did not go out.
     @State private var trouble: String?
 
-    private var store: HomeStore? { home.machineID == conversation.machineID ? home.store : nil }
-    /// The machine makes another chat where the view of this one went.
-    private var chatID: String { store?.state?.chat?.chatID ?? conversation.chatID }
+    private var store: HomeStore? { home.store }
 
     var body: some View {
-        if let session = runtime.session(machineID: conversation.machineID) {
+        NavigationStack { page }
+            .presentationDetents([.medium, .large])
+            // A swipe over the words reads them; the bar and the grabber size the sheet.
+            .presentationContentInteraction(.scrolls)
+    }
+
+    @ViewBuilder private var page: some View {
+        if let session = home.session, let chatID = store?.state?.chat?.chatID {
             ChatScreen(
-                client: session.rpc, chatID: chatID, title: String(localized: "Home"),
+                client: session.rpc, chatID: chatID,
+                title: String(
+                    localized: "home.answer.title", defaultValue: "Answer",
+                    comment: "The title over an answer, not the verb"),
                 isPrepared: prepared == ObjectIdentifier(session), blocksReady: store?.ready == true, session: session,
                 home: links
             )
@@ -42,8 +43,34 @@ struct HomeConversationPage: View {
                 }
                 prepared = ObjectIdentifier(session)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    CloseButton { store?.kept.answer.close() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(action: keep) {
+                        Image(lucide: "pin").accessibilityLabel("Keep on Home")
+                    }
+                    .disabled(!keepable)
+                    .accessibilityIdentifier("home.keep")
+                }
+            }
         } else {
             ContentUnavailableView(String(localized: "This machine is gone"), lucideIcon: "server-off")
+        }
+    }
+
+    private var keepable: Bool {
+        guard let store else { return false }
+        return store.connected && !store.kept.answer.working && store.kept.answer.exchange?.answered == true
+    }
+
+    private func keep() {
+        Task {
+            do {
+                try await standing().keepAnswer()
+                trouble = nil
+            } catch { trouble = HomeStore.message(for: error) }
         }
     }
 
@@ -51,9 +78,10 @@ struct HomeConversationPage: View {
         ChatHome(
             projectID: { store?.state?.chat?.projectID },
             openNode: { projectID, viewID, nodeID in
+                guard let machineID = home.machineID else { return }
+                store?.kept.answer.fold()
                 open(
-                    ProjectViewTarget(
-                        machineID: conversation.machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
+                    ProjectViewTarget(machineID: machineID, projectID: projectID, viewID: viewID, itemID: nodeID))
             },
             prepare: prepare, send: send, trouble: { trouble })
     }
@@ -81,7 +109,7 @@ struct HomeConversationPage: View {
     }
 }
 
-/// What the page behind Home draws anew for: another chat, or another link to it.
+/// What the page of the answer draws anew for: another chat, or another link to it.
 private struct HomeScreenID: Hashable {
     let session: ObjectIdentifier
     let chatID: String
@@ -90,44 +118,4 @@ private struct HomeScreenID: Hashable {
 private struct HomeLinkID: Hashable {
     let session: ObjectIdentifier
     let connected: Bool?
-}
-
-/// The end of the last turn, short, for above the prompt box.
-struct HomeAnswer: Equatable {
-    /// How long an answer is news once its turn ended.
-    static let freshSeconds: Double = 600
-
-    let id: String
-    let text: String
-    /// The turn ended on this error instead of an answer.
-    let failed: Bool
-
-    /// Nil once it is old, and for a turn that said nothing yet.
-    init?(items: [ChatItem], working: Bool, now: Date) {
-        for item in items.reversed() {
-            let said: (id: String, text: String, turnID: String?, at: Double, failed: Bool)
-            switch item {
-            case .user: return nil
-            case .assistant(let answer) where answer.parentToolUseId.present == nil:
-                said = (answer.id, answer.text, answer.turnId, answer.createdAt, false)
-            case .note(let note) where note.level == .error:
-                said = (note.id, note.text, note.turnId, note.createdAt, true)
-            default: continue
-            }
-            guard !said.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            // An answer starts long before its turn ends when the agent works on after its first words.
-            let endedAt = Self.end(of: said.turnID, in: items) ?? said.at
-            guard working || now.timeIntervalSince1970 - endedAt / 1000 < Self.freshSeconds else { return nil }
-            id = said.id
-            text = said.text
-            failed = said.failed
-            return
-        }
-        return nil
-    }
-
-    private static func end(of turnID: String?, in items: [ChatItem]) -> Double? {
-        for case .turn(let turn) in items.reversed() where turn.id == turnID { return turn.endedAt }
-        return nil
-    }
 }

@@ -41,8 +41,6 @@ enum PhoneRoute: Hashable {
     case routines(RoutineFilter)
     /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
-    /// The whole conversation behind Home.
-    case conversation(HomeConversation)
 
     var isProject: Bool {
         if case .project = self { true } else { false }
@@ -161,12 +159,6 @@ final class PhoneRouter {
             return
         }
         path.append(.routines(filter))
-    }
-
-    /// A second tap while the page slides in would push it twice.
-    func show(_ conversation: HomeConversation) {
-        guard path.last != .conversation(conversation) else { return }
-        path.append(.conversation(conversation))
     }
 
     func showRecentProjects() {

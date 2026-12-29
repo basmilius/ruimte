@@ -7,7 +7,6 @@ struct HomeDoors {
     let open: (ProjectViewTarget) -> Void
     let openRoutine: (ScheduledRoute) -> Void
     let openProject: (ProjectViewTarget) -> Void
-    let openConversation: (HomeConversation) -> Void
     let addMachine: () -> Void
 }
 

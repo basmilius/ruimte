@@ -333,10 +333,9 @@ private struct UiChartValues: ViewModifier {
 private struct UiChartValuesTable: View {
     let values: UiChartData.Values
     let unit: String?
-    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
+        ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                 GridRow {
                     Text(verbatim: "")
@@ -359,10 +358,8 @@ private struct UiChartValuesTable: View {
                 }
             }
             .padding(10)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
-        .frame(height: min(320, max(36, contentHeight)))
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
     }

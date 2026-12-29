@@ -38,7 +38,7 @@ struct PadHome: View {
         .navigationSplitViewStyle(.balanced)
         // The sidebar and the content carry a toggle of their own (`SidebarToggle`), never the system's beside it.
         .toolbar(removing: .sidebarToggle)
-        .modifier(PadInspectorHost(router: router))
+        .modifier(PadInspectorHost(router: router, home: home, open: open))
         .overlayPreferenceValue(SidebarBounds.self) { anchor in
             GeometryReader { geometry in
                 if let anchor, !router.compact, router.sidebar != .detailOnly {
@@ -108,6 +108,8 @@ struct PadHome: View {
 /// stood in it. Outside the split view, so its bar does not run into the content's.
 private struct PadInspectorHost: ViewModifier {
     let router: PadRouter
+    let home: HomeModel
+    let open: (ProjectViewTarget) -> Void
     /// What a person dragged the column to.
     @State private var width = PadInspectorFrame.ideal
     @State private var dragged: CGFloat?
@@ -116,7 +118,7 @@ private struct PadInspectorHost: ViewModifier {
     func body(content: Content) -> some View {
         HStack(spacing: 0) {
             content.frame(maxWidth: .infinity)
-            if router.showsInspector && !router.inspectorCovers {
+            if shows && !router.inspectorCovers {
                 pane
                     .frame(width: shownWidth)
                     .overlay(alignment: .leading) { handle }
@@ -131,9 +133,21 @@ private struct PadInspectorHost: ViewModifier {
         .mobileSheet(isPresented: covering) { pane }
     }
 
+    /// The answer to the last question of Home, which stands beside Home alone.
+    private var answers: Bool { router.detail == .now && home.store?.kept.answer.opens == true }
+
+    private var shows: Bool { router.showsInspector || answers }
+
     /// The content's bar already holds Needs you, so the inspector's pages leave it out.
     private var pane: some View {
-        PadInspectorPane(router: router).environment(\.needsYou, nil)
+        Group {
+            if answers {
+                HomeAnswerPage(home: home, open: open).modifier(InspectorEdge())
+            } else {
+                PadInspectorPane(router: router)
+            }
+        }
+        .environment(\.needsYou, nil)
     }
 
     /// What the content has to share with the inspector, which the sidebar takes its part of while it shows.
@@ -163,8 +177,11 @@ private struct PadInspectorHost: ViewModifier {
     /// The sheet also goes when the window grows, which closes nothing.
     private var covering: Binding<Bool> {
         Binding(
-            get: { router.showsInspector && router.inspectorCovers },
-            set: { if !$0, router.inspectorCovers { router.inspector = nil } })
+            get: { shows && router.inspectorCovers },
+            set: {
+                guard !$0, router.inspectorCovers else { return }
+                if answers { home.store?.kept.answer.fold() } else { router.inspector = nil }
+            })
     }
 }
 

@@ -57,10 +57,11 @@ struct HomePage: View {
         ScrollView {
             HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { column($0) }
                 .environment(\.homeColumnScrolls, false)
+                .withoutRefresh()
         }
         .contentMargins(.bottom, room.height, for: .scrollContent)
         .scrollPosition($scroll)
-        .refreshable { await home.store?.refresh() }
+        .refreshable { await home.store?.pull() }
         .onScrollGeometryChange(for: CGFloat.self) {
             max(0, $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
         } action: { _, height in
@@ -130,11 +131,19 @@ extension EnvironmentValues {
 }
 
 struct HomeColumnScroll<Content: View>: View {
+    /// What a pull does while the column scrolls by itself; the page has its own.
+    var refresh: (@MainActor () async -> Void)?
     @ViewBuilder let content: Content
     @Environment(\.homeColumnScrolls) private var scrolls
 
     var body: some View {
-        if scrolls { ScrollView { content } } else { content }
+        if !scrolls {
+            content
+        } else if let refresh {
+            ScrollView { content.withoutRefresh() }.refreshable { await refresh() }
+        } else {
+            ScrollView { content }
+        }
     }
 }
 

@@ -205,9 +205,11 @@ final class ChatTimelineCollection: UICollectionView {
         readingAnchor = nil
     }
 
-    func finishUserScroll() {
+    /// `staying` leaves the reader there while more comes in below, also where the end is in view.
+    func finishUserScroll(staying: Bool = false) {
         guard viewport.isInteracting else { return }
         viewport.finishInteraction(geometry: geometry, offset: contentOffset.y)
+        if staying { viewport.readHere() }
         readingAnchor = viewport.followsLatest ? nil : captureReadingAnchor?()
         setNeedsLayout()
     }
@@ -871,7 +873,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.beginUserScroll()
         collection.layoutIfNeeded()
         collection.scrollToItem(at: index, at: .top, animated: false)
-        collection.finishUserScroll()
+        collection.finishUserScroll(staying: presentation.revealStays)
     }
 
     /// A page that waits to go in has not moved the reader away from the top yet, so it asks for none.

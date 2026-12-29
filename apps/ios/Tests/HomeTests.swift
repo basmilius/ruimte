@@ -8,6 +8,24 @@ import UIKit
 
 @testable import Ruimte
 
+@MainActor @Suite struct HomeRefreshTests {
+    private func scrolls(in view: UIView) -> [UIScrollView] {
+        ([view as? UIScrollView].compactMap { $0 }) + view.subviews.flatMap(scrolls)
+    }
+
+    @Test func aPullBelongsToThePageAndNotToATableOnIt() {
+        let page = ScrollView {
+            ScrollView(.horizontal) { Text("Table").frame(width: 900, height: 80) }.withoutRefresh()
+        }
+        .refreshable {}
+        let window = UIWindow.showing(UIHostingController(rootView: page), size: CGSize(width: 400, height: 800))
+        defer { window.close() }
+        let found = scrolls(in: window)
+        #expect(found.count == 2)
+        #expect(found.filter { $0.refreshControl != nil }.count == 1)
+    }
+}
+
 @Suite struct HomePagerTests {
     private func pager(_ width: CGFloat, at column: Int = 0) -> HomePager {
         var pager = HomePager()
@@ -275,49 +293,110 @@ import UIKit
     }
 }
 
-@Suite struct HomeAnswerTests {
-    private func items(_ json: String) throws -> [ChatItem] {
-        try JSONDecoder().decode([ChatItem].self, from: Data(json.utf8))
+@Suite @MainActor struct HomeAnswerTests {
+    private func exchange(_ json: String...) throws -> HomeExchange? {
+        HomeExchange(
+            items: try JSONDecoder().decode([ChatItem].self, from: Data("[\(json.joined(separator: ","))]".utf8)))
     }
 
-    private let turn = #"""
-        [{"kind":"user","id":"u","createdAt":1000,"turnId":"t","text":"Show the release"},
-        {"kind":"assistant","id":"a","createdAt":2000,"turnId":"t","text":"It is on your Home.","streaming":false,
-        "parentToolUseId":null},
-        {"kind":"assistant","id":"s","createdAt":2500,"turnId":"t","text":"Read by a sub-agent","streaming":false,
-        "parentToolUseId":"tool"}]
-        """#
+    private let asked = #"{"kind":"user","id":"u","createdAt":1000,"turnId":"t","text":"Is the release out?"}"#
+    private let again = #"{"kind":"user","id":"v","createdAt":9000,"turnId":"w","text":"Since when?"}"#
+    private let failure =
+        #"{"kind":"note","id":"n","createdAt":3000,"turnId":"t","level":"error","text":"The model is overloaded"}"#
 
-    @Test func theAnswerOfTheChatItselfStandsWhileItIsFresh() throws {
-        let items = try items(turn)
-        #expect(HomeAnswer(items: items, working: false, now: Date(timeIntervalSince1970: 60))?.id == "a")
-        #expect(HomeAnswer(items: items, working: false, now: Date(timeIntervalSince1970: 700)) == nil)
-        #expect(HomeAnswer(items: items, working: true, now: Date(timeIntervalSince1970: 700))?.id == "a")
+    private func says(_ text: String, parent: String = "null") -> String {
+        #"{"kind":"assistant","id":"a","createdAt":2000,"turnId":"t","text":"\#(text)","streaming":false,"parentToolUseId":\#(parent)}"#
     }
 
-    @Test func aNewQuestionTakesTheOldAnswerAway() throws {
-        let items = try items(turn)
-        #expect(HomeAnswer(items: items + [items[0]], working: true, now: Date(timeIntervalSince1970: 60)) == nil)
+    private func calls(_ name: String, state: String = "done") -> String {
+        #"{"kind":"tool","id":"c","createdAt":1500,"turnId":"t","toolUseId":"c","name":"\#(name)","input":{},"output":null,"parentToolUseId":null,"state":"\#(state)"}"#
     }
 
-    @Test func anAnswerIsNewsFromTheEndOfItsTurn() throws {
-        let ended = ChatWire.item([
-            "kind": .string("turn"), "id": .string("t"), "turnId": .string("t"), "endedAt": .number(900_000),
-        ]).chatItem
-        let items = try items(turn) + [ended]
-        #expect(HomeAnswer(items: items, working: false, now: Date(timeIntervalSince1970: 1_400))?.id == "a")
-        #expect(HomeAnswer(items: items, working: false, now: Date(timeIntervalSince1970: 1_600)) == nil)
+    private func answer() throws -> HomeAnswer {
+        let defaults = try #require(UserDefaults(suiteName: "HomeAnswerTests.\(UUID().uuidString)"))
+        return HomeAnswer(defaults: defaults)
     }
 
-    @Test func aTurnThatEndedOnAnErrorSaysSo() throws {
-        let failure = ChatWire.item([
-            "kind": .string("note"), "id": .string("n"), "turnId": .string("t"), "createdAt": .number(3_000),
-            "level": .string("error"), "text": .string("The model is overloaded"),
-        ]).chatItem
-        let answer = HomeAnswer(
-            items: try items(turn) + [failure], working: false, now: Date(timeIntervalSince1970: 60))
-        #expect(answer?.text == "The model is overloaded")
-        #expect(answer?.failed == true)
+    @Test func anExchangeIsTheLastQuestionWithTheWordsOfItsOwnAgent() throws {
+        #expect(try exchange(says("Hello")) == nil)
+        let first = try #require(try exchange(asked, says("Read by a sub-agent", parent: #""tool""#)))
+        #expect(first.question == "Is the release out?")
+        #expect(!first.answered && !first.follows)
+        let second = try #require(try exchange(asked, says("Yes."), again))
+        #expect(second.id == "v" && second.follows && !second.answered)
+    }
+
+    @Test(arguments: ["mcp__ruimte__home_layout", "ruimte/home_fill", "home_card"])
+    func aShortReplyAfterAWriteOnlySaysThePageChanged(tool: String) throws {
+        #expect(try exchange(asked, calls(tool), says("Done."))?.changesPage == true)
+        #expect(
+            try exchange(asked, calls(tool), says(String(repeating: "word ", count: 80)))?.changesPage == false)
+        #expect(try exchange(asked, calls("mcp__ruimte__home_read"), says("Two cards."))?.changesPage == false)
+    }
+
+    @Test func aRefusedLastWriteIsNoChangeOfThePage() throws {
+        let refused = calls("ruimte/home_fill", state: "error")
+        #expect(
+            try exchange(asked, calls("ruimte/home_layout"), refused, says("Not possible."))?.changesPage == false)
+        #expect(try exchange(asked, refused, calls("ruimte/home_fill"), says("Done."))?.changesPage == true)
+    }
+
+    @Test func anAnswerOpensWhereItsQuestionRanAndStaysUntilItIsClosed() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked), working: true)
+        #expect(answer.view == .working)
+        answer.see(try exchange(asked, says("Let me look.")), working: true)
+        #expect(answer.view == .working, "The start of a change says something as well")
+        answer.see(try exchange(asked, says("Yes, since noon.")), working: false)
+        #expect(answer.view == .open)
+        answer.fold()
+        #expect(answer.view == .folded)
+        answer.open()
+        #expect(answer.view == .open)
+        answer.see(try exchange(asked, says("Yes, since noon."), again), working: true)
+        #expect(answer.view == .open, "A follow-up waits where the answer stood")
+        answer.close()
+        answer.see(try exchange(asked, says("Yes, since noon."), again), working: false)
+        #expect(answer.view == .none)
+    }
+
+    @Test func anAnswerThatDidNotRunHereWaitsAsALine() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked, says("Yes.")), working: false)
+        #expect(answer.view == .folded)
+    }
+
+    @Test func anAnswerThatCameWhileThePersonWasElsewhereWaitsAsALine() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked), working: true)
+        answer.leave()
+        answer.see(try exchange(asked, says("Yes.")), working: false)
+        #expect(answer.view == .folded)
+    }
+
+    @Test func aChangeOfThePageOpensNothing() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked, calls("home_layout")), working: true)
+        #expect(answer.view == .working)
+        answer.see(try exchange(asked, calls("home_layout"), says("Done.")), working: false)
+        #expect(answer.view == .updated)
+    }
+
+    @Test func aTurnThatFailedOpensWithItsError() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked), working: true)
+        answer.see(try exchange(asked, failure), working: false)
+        #expect(answer.view == .open)
+    }
+
+    @Test func aClosedAnswerStaysAwayAfterARestart() throws {
+        let defaults = try #require(UserDefaults(suiteName: "HomeAnswerTests.\(UUID().uuidString)"))
+        let answer = HomeAnswer(defaults: defaults)
+        answer.see(try exchange(asked, says("Yes.")), working: false)
+        answer.close()
+        let next = HomeAnswer(defaults: defaults)
+        next.see(try exchange(asked, says("Yes.")), working: false)
+        #expect(next.view == .none)
     }
 }
 

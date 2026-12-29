@@ -20,8 +20,8 @@ final class HomeKept {
     var draft = ""
     /// The first question is on its way, whichever store sent it.
     var asking = false
-    /// The answer over the prompt box they closed.
-    var dismissed: String?
+    let answer = HomeAnswer()
+
     /// Puts back what did not go out, above what was typed since.
     func restore(_ message: String) {
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -120,6 +120,13 @@ final class HomeStore {
     }
 
     func refresh() async { await live.refresh() }
+
+    /// A pull reads the page and the live data of every card on screen.
+    func pull() async {
+        await refresh()
+        let reads = blocks.values.map { block in Task { await block.model.refresh() } }
+        for read in reads { await read.value }
+    }
 
     private func load() async {
         tooOld = !client.machineAnswers(.homeWatch)
@@ -310,6 +317,25 @@ final class HomeStore {
         guard let chat = state?.chat, chat.chatID != model.chatID, model.composition.hasContent else { return }
         handOver(model)
         throw replaced
+    }
+
+    /// Asks the agent of the last question to make a card of its answer.
+    func keepAnswer() async throws {
+        guard let chat = try await wake() else { return }
+        _ = try await client.request(
+            .chatSend,
+            payload: .object([
+                "chatId": .string(chat.chatID),
+                "text": .string(String(localized: "Keep this answer on Home as a card.")),
+            ]))
+        AppUsage.count(.messageSent)
+    }
+
+    func stopAnswer() async {
+        guard let chat = state?.chat else { return }
+        do {
+            _ = try await client.request(.chatCancel, payload: .object(["chatId": .string(chat.chatID)]))
+        } catch { problem = Self.message(for: error) }
     }
 
     /// Leaves what is typed in a chat that made place for another to the composer of that one, but not its attachments.

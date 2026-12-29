@@ -37,8 +37,11 @@ struct PhoneHome: View {
                                 guard let workspace = workspace(for: target) else { return }
                                 router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                             },
-                            openConversation: { router.show($0) }, addMachine: addMachine)
+                            addMachine: addMachine)
                     )
+                    .mobileSheet(isPresented: answers) {
+                        HomeAnswerPage(home: home) { open($0, from: .home) }
+                    }
                     .environment(\.homeFieldInTabBar, true)
                 }
             } label: {
@@ -117,6 +120,13 @@ struct PhoneHome: View {
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
+    }
+
+    /// A sheet over another page would hold that one up.
+    private var answers: Binding<Bool> {
+        Binding(
+            get: { router.tab == .home && router.path(of: .home).isEmpty && home.store?.kept.answer.opens == true },
+            set: { if !$0, home.store?.kept.answer.opens == true { home.store?.kept.answer.fold() } })
     }
 
     /// Whether Home shows with its composer at rest, so its line stands in the tab bar.
@@ -219,10 +229,6 @@ struct PhoneHome: View {
                 filter: filter)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
-        case .conversation(let conversation):
-            HomeConversationPage(
-                runtime: runtime, home: home, conversation: conversation, open: { open($0, from: .home) }
-            ).id(conversation)
         }
     }
 

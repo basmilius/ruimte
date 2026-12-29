@@ -11,7 +11,6 @@ struct HomePromptBox: View {
     /// Whether the person types in the box, kept by the page so it survives the first question making way for a chat.
     @Binding var focused: Bool
     let availableHeight: CGFloat
-    let openConversation: (HomeConversation) -> Void
 
     private struct Waiting: Hashable {
         let store: ObjectIdentifier?
@@ -31,16 +30,15 @@ struct HomePromptBox: View {
                 if let state = store.state, state.chat != nil || state.next != nil {
                     HomeChatComposer(
                         store: store, session: session, focused: $focused, availableHeight: availableHeight,
-                        openConversation: state.chat.map(conversation)
-                    ) { bar(chat: state.chat) }
+                        openConversation: openConversation
+                    ) { bar }
                     // A new link brings a new session, whose chats the box has to hold instead of the old ones.
                     .id(ObjectIdentifier(session))
                 } else {
-                    HomeFirstQuestion(store: store, focused: $focused) { bar(chat: nil) }
+                    HomeFirstQuestion(store: store, focused: $focused) { bar }
                 }
             } else if runtime.machines.count > 1 || home.store?.tooOld == true {
-                bar(chat: nil)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 26))
+                bar.glassEffect(.regular, in: .rect(cornerRadius: 26))
             }
         }
         // A question takes the chat that waited for it, and the next one gets another.
@@ -59,15 +57,14 @@ struct HomePromptBox: View {
         home.pager.lit.contains(0) || (store.document == nil && home.pager.lit.contains(1))
     }
 
-    private func conversation(_ chat: HomeChat) -> () -> Void {
-        { [home, openConversation] in
-            guard let machineID = home.machineID else { return }
-            openConversation(HomeConversation(machineID: machineID, chatID: chat.chatID))
-        }
+    /// Nil before the first question, when there is no conversation.
+    private var openConversation: (() -> Void)? {
+        guard let answer = home.store?.kept.answer, answer.exchange != nil else { return nil }
+        return { answer.open() }
     }
 
-    private func bar(chat: HomeChat?) -> some View {
-        HomePromptBar(runtime: runtime, now: now, home: home, openConversation: chat.map(conversation))
+    private var bar: some View {
+        HomePromptBar(runtime: runtime, now: now, home: home, openConversation: openConversation)
     }
 
     private func problemLine(_ problem: String) -> some View {
@@ -195,17 +192,28 @@ extension EnvironmentValues {
 struct HomeTabBarField: View {
     let home: HomeModel
 
+    private var view: HomeAnswerView { home.store?.kept.answer.view ?? .none }
+
     var body: some View {
-        Button {
-            home.typing = true
-        } label: {
-            Text("Ask or change Home").font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1)
+        HStack(spacing: 0) {
+            Button {
+                home.typing = true
+            } label: {
+                Group {
+                    if view == .working || view == .updated {
+                        HomeAnswerWords(view: view)
+                    } else {
+                        Text("Ask or change Home").font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    }
+                }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .padding(.horizontal, 18)
                 .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("home.tabBarField")
+            if view == .working, let store = home.store { HomeStopButton(store: store) }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("home.tabBarField")
     }
 }
 
@@ -314,6 +322,7 @@ private struct HomeChatComposer<Bar: View>: View {
                             visible: visible)
                     )
                     .id(last.model.chatID)
+                HomeAnswerReader(model: last.model, answer: store.kept.answer)
             }
         }
         .onChange(of: store.draft, initial: true) { _, _ in takeDraft() }
@@ -327,6 +336,7 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         .onDisappear {
             visible = false
+            store.kept.answer.leave()
             chats.letGo()
         }
         .mobileSheet(isPresented: $sheets.settings) {
@@ -345,7 +355,7 @@ private struct HomeChatComposer<Bar: View>: View {
                     store: session.proposals, chatID: chat.chatID, client: chat.client, connected: chat.connected)
                 ChatSecretDock(
                     store: session.proposals, chatID: chat.chatID, client: chat.client, connected: chat.connected)
-                answer(chat)
+                HomeAnswerLine(store: store, inTabBar: inTabBar && !open)
             }
             trouble(model)
             if !session.lost {
@@ -417,68 +427,10 @@ private struct HomeChatComposer<Bar: View>: View {
         }
     }
 
-    private func answer(_ model: ChatModel) -> some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let answer = HomeAnswer(items: model.items, working: model.working, now: timeline.date)
-            if let answer, answer.id != store.kept.dismissed {
-                HStack(alignment: .top, spacing: 0) {
-                    Button {
-                        openConversation?()
-                    } label: {
-                        HomeAnswerText(text: answer.text, failed: answer.failed)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 13)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the whole conversation")
-                    if model.working {
-                        stop(model)
-                    } else {
-                        Button {
-                            store.kept.dismissed = answer.id
-                        } label: {
-                            Image(lucide: "x", size: 14)
-                        }
-                        .buttonStyle(.mobileIcon)
-                        .accessibilityLabel("Dismiss")
-                    }
-                }
-                .padding(.leading, 18).padding(.trailing, 2)
-                .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                .padding(.bottom, MobileSpacing.small)
-                .accessibilityIdentifier("home.answer")
-            } else if model.working {
-                HStack(spacing: MobileSpacing.small) {
-                    MobileStateMark(tone: .working)
-                    Text("Working").font(.footnote).foregroundStyle(MobileStyle.muted)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .overlay(alignment: .trailing) { stop(model) }
-                .frame(minHeight: 44)
-                .padding(.leading, 18).padding(.trailing, 2)
-                .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                .padding(.bottom, MobileSpacing.small)
-            }
-        }
-    }
-
-    private func stop(_ model: ChatModel) -> some View {
-        Button {
-            Task { await model.perform(.chatCancel) }
-        } label: {
-            Image(lucide: "square", size: 14)
-        }
-        .buttonStyle(.mobileIcon)
-        .accessibilityLabel("Stop")
-    }
-
     private func send(_ delivery: ChatDelivery?, in model: ChatModel) {
         guard model.canSend else { return }
         focused = false
         if runs(command: model.draft.trimmingCharacters(in: .whitespacesAndNewlines), in: model) { return }
-        store.kept.dismissed = nil
         Task { [store] in
             do { try await store.ask(delivery, in: model) } catch { store.problem = error.localizedDescription }
         }
@@ -500,22 +452,5 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         model.draft = ""
         return true
-    }
-}
-
-/// The start of an answer as running text, since a few lines have no room for a table or a list.
-private struct HomeAnswerText: View {
-    let text: String
-    let failed: Bool
-
-    var body: some View {
-        Text(styled).font(.subheadline).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.text)
-            .lineLimit(4)
-            .multilineTextAlignment(.leading)
-    }
-
-    private var styled: AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }

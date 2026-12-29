@@ -24,13 +24,12 @@ struct HomeAgentColumns: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HomeColumnScroll {
+        HomeColumnScroll(refresh: { await home.store?.pull() }) {
             content
                 .padding(.horizontal, HomeRowMetrics.margin)
                 .padding(.top, MobileSpacing.xSmall)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .refreshable { await home.store?.refresh() }
     }
 
     @ViewBuilder private var content: some View {

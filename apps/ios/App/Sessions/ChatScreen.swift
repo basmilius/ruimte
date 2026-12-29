@@ -31,6 +31,7 @@ struct ChatScreen: View {
     @State private var viewportWidth: CGFloat = 0
     @State private var showingIndex = false
     @State private var indexOnScreen: Set<String> = []
+    @State private var openedAtQuestion = false
     /// A fork asked for from the message index, shown once the index has gone.
     @State private var forkAfterIndex: String?
     @State private var showingBookmarks = false
@@ -191,6 +192,11 @@ struct ChatScreen: View {
             guard !showing, let id = renameAfterList else { return }
             renameAfterList = nil
             askBookmarkName(id)
+        }
+        .task(id: openingQuestion) {
+            guard let id = openingQuestion else { return }
+            openedAtQuestion = true
+            model.presentation.reveal(entryID: id, staying: true)
         }
         .task(id: model.presentation.uiChoiceRequest) { await revealRequestedChoice() }
         .task(id: model.presentation.quoteRequest) {
@@ -426,6 +432,12 @@ struct ChatScreen: View {
                 },
                 arrival: { await workspace.arrival(of: $0) })
         }
+    }
+
+    /// An answer of Home opens at its question, so a person reads it from the start.
+    private var openingQuestion: String? {
+        guard home != nil, holdingChat, !openedAtQuestion, !model.loading else { return nil }
+        return messageMarks.last?.id
     }
 
     private var messageMarks: [ChatMessageMark] { ChatForking.marks(entries: model.presentation.entries) }
@@ -755,6 +767,8 @@ struct ChatScreen: View {
         ChatComposerMorph(request: prompts.active) {
             ChatComposerView(
                 model: model, sheets: composerSheets, focused: $composerFocused, availableHeight: viewportHeight,
+                placeholder: home == nil
+                    ? String(localized: "Message the agent…") : String(localized: "Ask a follow-up"),
                 send: send)
         } prompt: { pending in
             let subject = prompts.subjects.first { $0.item == pending }

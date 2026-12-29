@@ -175,8 +175,8 @@ struct UiCellContent: View {
     }
 }
 
-/// Rows under a head that stays in place, scrolling inside 320 points and sideways when wider than the card. Rows
-/// arrive one by one while the block streams, without animation; past fifty a person asks for the rest. A head
+/// Rows under a head, as tall as they are, since a card never scrolls up and down inside the page around it. The table
+/// scrolls sideways when it is wider than the card. Rows arrive one by one while the block streams, without animation; past fifty a person asks for the rest. A head
 /// sorts by its column, from the order `sort` asked for until a person picks one. A note stands under the first cell of
 /// its row, and the total stays the last row whatever the order.
 struct UiTableView: View {
@@ -184,7 +184,6 @@ struct UiTableView: View {
     let context: UiRenderContext
     @State private var widths: [String: CGFloat] = [:]
     @State private var width: CGFloat = 0
-    @State private var contentHeight: CGFloat = 0
 
     private var sortKey: String { "table-sort:\(node.id)" }
 
@@ -207,27 +206,22 @@ struct UiTableView: View {
                 } ?? Array(rows.indices)
             let shown = all ? order : Array(order.prefix(UiTableColumn.rowsShown))
             VStack(alignment: .leading, spacing: 8) {
-                ScrollView([.horizontal, .vertical]) {
-                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        Section {
-                            ForEach(Array(shown.enumerated()), id: \.element) { place, index in
-                                row(
-                                    rows[index], at: index, columns: columns, first: place == 0,
-                                    note: node.string("note").flatMap { rows[index][$0] })
-                            }
-                            if let total = node.props["total"]?.objectValue {
-                                row(total, at: nil, columns: columns, first: rows.isEmpty, note: nil)
-                                    .fontWeight(.medium)
-                            }
-                        } header: {
-                            header(columns, sort: sort)
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        header(columns, sort: sort)
+                        ForEach(Array(shown.enumerated()), id: \.element) { place, index in
+                            row(
+                                rows[index], at: index, columns: columns, first: place == 0,
+                                note: node.string("note").flatMap { rows[index][$0] })
+                        }
+                        if let total = node.props["total"]?.objectValue {
+                            row(total, at: nil, columns: columns, first: rows.isEmpty, note: nil)
+                                .fontWeight(.medium)
                         }
                     }
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
                 }
-                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
-                .frame(height: min(320, max(36, contentHeight)))
                 .clipped().padding(.vertical, -6)
                 if !all && rows.count > UiTableColumn.rowsShown {
                     Button(String(localized: "Show all \(UiFormat.number(Double(rows.count))) rows")) {

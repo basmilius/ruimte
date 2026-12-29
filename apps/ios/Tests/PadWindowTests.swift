@@ -155,13 +155,6 @@ import UIKit
         #expect(router.detail == .project)
     }
 
-    @Test func homeAskedForAgainLeavesTheConversationOverIt() {
-        let router = PadRouter()
-        router.conversations = [HomeConversation(machineID: "mac", chatID: "home-chat")]
-        router.detail = .now
-        #expect(router.conversations.isEmpty)
-    }
-
     @Test func filesComesBackWithItsProjectFromAnotherPage() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
