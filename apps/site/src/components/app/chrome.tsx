@@ -26,16 +26,16 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
-import { AppIcon } from '../AppIcon.tsx';
 import { EASE } from '../film/playback.ts';
-import { type AgentStatus, ClaudeMark, StatusDot } from './canvas.tsx';
+import { Wordmark } from '../Wordmark.tsx';
+import { type AgentStatus, type Cli, CliMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, ProjectGlyph, Separator, TrafficLights } from './primitives.tsx';
 
 export interface SidebarRow {
     readonly id: string;
     readonly name: string;
-    /** A Lucide glyph, or the Claude mark for a chat or terminal that runs it. */
-    readonly icon: LucideIcon | 'claude';
+    /** A Lucide glyph, or the CLI whose mark a chat or terminal that runs it shows. */
+    readonly icon: LucideIcon | Cli;
     /** A node listed under its expanded canvas. */
     readonly nested?: boolean;
     readonly status?: AgentStatus;
@@ -48,7 +48,11 @@ export interface SidebarRow {
 }
 
 function RowIcon({ icon: Icon }: { readonly icon: SidebarRow['icon'] }) {
-    return <span className="grid size-4 shrink-0 place-items-center">{Icon === 'claude' ? <ClaudeMark /> : <Icon size={14} strokeWidth={1.75} />}</span>;
+    return (
+        <span className="grid size-4 shrink-0 place-items-center">
+            {typeof Icon === 'string' ? <CliMark cli={Icon} /> : <Icon size={14} strokeWidth={1.75} />}
+        </span>
+    );
 }
 
 function Row({ row }: { readonly row: SidebarRow }) {
@@ -156,10 +160,7 @@ export function TopRow({ view, trailing }: { readonly view?: { readonly icon: Si
             <TrafficLights className="absolute top-[18px] left-[17px]" />
             {/* As wide as the sidebar, so the line before the project stands in line with the edge of the work. */}
             <span className="flex w-[162px] shrink-0 items-center gap-2">
-                <span className="inline-flex h-6 items-center gap-1.75 font-brand text-[14px] font-semibold text-(--wordmark)">
-                    <AppIcon size={18} className="rounded-[4px]" />
-                    Ruimte
-                </span>
+                <Wordmark className="h-auto w-[68px] text-text" />
                 <IconButton icon={PanelLeftClose} />
                 <span className="grow" />
                 <Separator />

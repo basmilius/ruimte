@@ -1,5 +1,5 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, sentMessageOf, toolSummary, stripAnsi } from '@adecore/agents-react/chat';
+import { handbackReportOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -55,8 +55,51 @@ function contextCallLine(item: Extract<ChatThreadItem, { kind: 'tool' }>, nameOf
     return line + run.detail.slice(at);
 }
 
-/* What a reader can find in an item, part by part, in the order its row draws them. */
-function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = false): { field: ChatFindField; text: string }[] {
+interface SearchOptions {
+    nameOf?: CallNames;
+    /* Set for a thread that draws no tool lines. */
+    hideTools?: boolean;
+    /* The lines a card draws for its calls, by item id. */
+    cardLines?: ReadonlyMap<string, string>;
+}
+
+const NO_LINES: ReadonlyMap<string, string> = new Map();
+
+/* The steps of the one list each turn draws, by the call that began it. */
+function todoTexts(items: readonly ChatThreadItem[]): ReadonlyMap<string, readonly string[]> {
+    const texts = new Map<string, readonly string[]>();
+    const turns = new Map<string | null, ChatThreadItem[]>();
+
+    for (const item of items) {
+        const turnItems = turns.get(item.turnId);
+
+        if (turnItems === undefined) {
+            turns.set(item.turnId, [item]);
+        } else {
+            turnItems.push(item);
+        }
+    }
+
+    for (const turnItems of turns.values()) {
+        const list = todoListOf(turnItems);
+
+        if (list !== null) {
+            texts.set(
+                list.tool.id,
+                list.todos.map((todo) => todo.text)
+            );
+        }
+    }
+
+    return texts;
+}
+
+/* What a reader can find in an item, part by part, in the order its row draws them. Parts of one field stand in elements of their own, and no match runs from one into the next. */
+function findableFields(
+    item: ChatThreadItem,
+    todos: ReadonlyMap<string, readonly string[]>,
+    { nameOf, hideTools = false, cardLines = NO_LINES }: SearchOptions
+): { field: ChatFindField; text: string }[] {
     if (isChild(item)) {
         return [];
     }
@@ -66,6 +109,10 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
         case 'thinking':
             return [{ field: 'text', text: item.text }];
         case 'tool': {
+            // The updates of a list are drawn as that one list, where it began and as the last one left it.
+            if (todosOf(item) !== null) {
+                return (todos.get(item.id) ?? []).map((text) => ({ field: 'output', text }));
+            }
             const report = handbackReportOf(item);
             if (report !== null) {
                 return [{ field: 'text', text: report }];
@@ -79,8 +126,14 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
             if (hideTools) {
                 return [];
             }
+            const cardLine = cardLines.get(item.id);
+
+            if (cardLine !== undefined) {
+                return [{ field: 'summary', text: cardLine }];
+            }
+
             return [
-                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolSummary(item.name, item.input) },
+                { field: 'summary', text: contextCallLine(item, nameOf) ?? toolLine(item.name, item.input) },
                 { field: 'output', text: stripAnsi(item.output ?? '') }
             ];
         }
@@ -111,7 +164,7 @@ function findableFields(item: ChatThreadItem, nameOf?: CallNames, hideTools = fa
     }
 }
 
-export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, nameOf?: CallNames, hideTools = false): ChatSearch {
+export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, options: SearchOptions = {}): ChatSearch {
     const compiled = compileFind(query);
     if (compiled.kind === 'empty') {
         return NOTHING;
@@ -120,15 +173,27 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, n
         return { hits: [], invalid: true };
     }
     const hits: ChatHit[] = [];
+    const asking = questionCallsOf(items);
+    const todos = todoTexts(items);
+
     for (const item of items) {
-        for (const { field, text } of findableFields(item, nameOf, hideTools)) {
+        // The question itself stands in the thread, without a line for the call that asked it.
+        if (asking.has(item.id)) {
+            continue;
+        }
+
+        const counts = new Map<ChatFindField, number>();
+
+        for (const { field, text } of findableFields(item, todos, options)) {
             if (text === '') {
                 continue;
             }
             const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
-            for (let occurrence = 0; occurrence < matches.length; occurrence++) {
-                hits.push({ itemId: item.id, field, occurrence });
+            const before = counts.get(field) ?? 0;
+            for (let i = 0; i < matches.length; i++) {
+                hits.push({ itemId: item.id, field, occurrence: before + i });
             }
+            counts.set(field, before + matches.length);
             if (hits.length >= MATCH_LIMIT) {
                 return { hits, invalid: false };
             }
@@ -145,7 +210,7 @@ export function hitKey(hit: ChatHit): string {
 type HitPlace = { kind: 'row'; index: number } | { kind: 'group'; id: string } | { kind: 'turn'; turnId: string } | null;
 
 interface RowIndex {
-    /* The row an item is drawn in, or the closed run of tool calls it is in. */
+    /* The row an item is drawn in, or the run of tool calls it titles or is folded in. */
     rows: Map<string, number>;
     folds: Map<string, number>;
 }
@@ -154,9 +219,16 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
     rows.forEach((row, index) => {
-        if (row.kind === 'work-group' && !row.expanded) {
-            for (const tool of row.tools) {
-                byItem.set(tool.id, index);
+        if (row.kind === 'work-group') {
+            if (row.thought !== undefined) {
+                byItem.set(row.thought.id, index);
+            }
+
+            // An open run draws each call as a row of its own.
+            if (!row.expanded) {
+                for (const tool of row.tools) {
+                    byItem.set(tool.id, index);
+                }
             }
         } else if (row.kind === 'work-card') {
             byItem.set(row.id, index);
@@ -167,6 +239,10 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
             folds.set(row.turn.id, index);
         } else {
             byItem.set(row.id, index);
+
+            if (row.kind === 'work-live' && row.thought !== undefined) {
+                byItem.set(row.thought.id, index);
+            }
         }
     });
     return { rows: byItem, folds };
@@ -187,7 +263,17 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
     const own = index.rows.get(item.id);
     if (own !== undefined) {
         const row = rows[own]!;
-        return row.kind === 'work-group' || (row.kind === 'work-card' && !row.expanded) ? { kind: 'group', id: row.id } : { kind: 'row', index: own };
+
+        // A closed run shows only the first sentence of its thought, so it opens for a match in that too.
+        if ((row.kind === 'work-group' || row.kind === 'work-card') && !row.expanded) {
+            return { kind: 'group', id: row.kind === 'work-group' ? row.toggleId : row.id };
+        }
+
+        if (row.kind === 'todos' && !row.expanded) {
+            return { kind: 'group', id: row.toggleId };
+        }
+
+        return { kind: 'row', index: own };
     }
     return item.turnId !== null && index.folds.has(item.turnId) ? { kind: 'turn', turnId: item.turnId } : null;
 }

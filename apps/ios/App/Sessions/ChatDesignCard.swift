@@ -37,12 +37,10 @@ struct ChatDesignTaskCard: View {
         let inProgress = state == .running ? newestFirst.first : nil
         let shown = DesignAgentPages.cardPage(newestFirst, picked: picked, result: state == .done ? item.result : nil)
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                presentation.conversationRequest = SubagentCrumb(item)
-            } label: {
-                ChatTaskLine(item: item, sources: sources, open: false, line: line(state, pages: names, inProgress))
-            }
-            .buttonStyle(.plain)
+            ChatTaskLine(
+                item: item, sources: sources, press: .leads { presentation.conversationRequest = SubagentCrumb(item) },
+                line: line(state, pages: names, inProgress)
+            )
             .accessibilityHint("Opens the conversation")
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
             frame(shown, entries: entries, working: state == .running)
@@ -50,9 +48,7 @@ struct ChatDesignTaskCard: View {
             footer(names: names, shown: shown, inProgress: inProgress, stopped: state == .failed || state == .cancelled)
                 .padding(.horizontal, 12).padding(.vertical, 10)
         }
-        .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
+        .modifier(ChatCardFrame())
         .modifier(
             DesignListingWatch(
                 client: workspace.client, folder: folder, projectFolder: workspace.folder, listing: $listing))

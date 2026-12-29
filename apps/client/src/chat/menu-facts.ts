@@ -1,4 +1,5 @@
-import { focusedChatId } from '@/chat/focused-chat';
+import { hasAgentTree } from '@/chat/agents/open-trees';
+import { focusedChat, focusedChatId } from '@/chat/focused-chat';
 import { focusedChatTextSize } from '@/chat/text-size';
 import type { MenuFacts } from '@/commands/menu-context';
 import { moveTargetsOf } from '@/project/move-targets';
@@ -13,6 +14,8 @@ declare module '@/commands/menu-context' {
     interface MenuFacts {
         /* A chat has the focus: the chat view in the focused cell, or the chat node with the keyboard or selected alone (`focused-chat.ts`). */
         chat: boolean;
+        /* The focused chat has agents under it, which the pill over its composer opens. */
+        chatAgents: boolean;
         /* The reading size of the focused chat, 0 to 3, or null while no chat is focused. */
         chatTextSize: number | null;
         /* The chat in the focused cell runs a turn or waits on a person, so it cannot move now. */
@@ -24,12 +27,13 @@ declare module '@/commands/menu-context' {
     }
 }
 
-export function chatFacts(): Pick<MenuFacts, 'chat' | 'chatTextSize' | 'chatWorking' | 'moveProjects' | 'newChat'> {
+export function chatFacts(): Pick<MenuFacts, 'chat' | 'chatAgents' | 'chatTextSize' | 'chatWorking' | 'moveProjects' | 'newChat'> {
     const facts = activeViewFacts();
     const endpointId = currentEndpointId();
 
     return {
         chat: windowWorkspace() !== null && focusedChatId() !== null,
+        chatAgents: windowWorkspace() !== null && hasAgentTree(focusedChat()?.key ?? null),
         chatTextSize: windowWorkspace() !== null ? focusedChatTextSize() : null,
         chatWorking: facts?.working ?? false,
         moveProjects:

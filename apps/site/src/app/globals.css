@@ -24,13 +24,19 @@
     --ansi-cyan: #67e8f9;
     --note-yellow: #3b3416;
     --skill: #c084fc;
-    --wordmark: #b4b4c0;
     --app-edge: rgb(255 255 255 / 0.068);
+    /* The ground of the page itself. `--bg` stays the app's, since the scenes are drawn on it. */
+    --ground: var(--bg);
     /* Links in the documentation, readable on the dark ground. */
     --link: #79b8ff;
 }
 
+[data-theme='dark']:has([data-ground='black']) {
+    --ground: #000;
+}
+
 @theme inline {
+    --color-ground: var(--ground);
     --color-canvas-bg: var(--canvas-bg);
     --color-term-bg: var(--term-bg);
     --color-term-fg: var(--term-fg);
@@ -46,7 +52,6 @@
     --color-white: #ffffff;
     --color-black: #000000;
     --font-display: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
-    --font-brand: var(--font-geist), -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: ui-monospace, var(--font-jetbrains), 'SF Mono', Menlo, monospace;
     --font-hand: var(--font-kalam), 'Comic Sans MS', cursive;
     --shadow-node: var(--node-shadow);
@@ -56,6 +61,13 @@
     --radius-lg: 8px;
     --radius-xl: 11px;
     --radius-2xl: 15px;
+    /* The site's own, larger than the app's since its controls are: a quarter of the height of a 36, a 44 and a 52px
+       control. A card is 8px of padding around a 44px button, and a picture lies between the two. */
+    --radius-control: 9px;
+    --radius-button: 12px;
+    --radius-action: 14px;
+    --radius-picture: 16px;
+    --radius-card: 20px;
 }
 
 @layer base {
@@ -64,7 +76,7 @@
     }
 
     html {
-        background: var(--bg);
+        background: var(--ground);
         color: var(--text);
         scroll-behavior: smooth;
         scroll-padding-top: 88px;
@@ -72,6 +84,7 @@
     }
 
     body {
+        background: var(--ground);
         font-family: var(--font-sans);
     }
 
@@ -104,6 +117,21 @@
             scroll-behavior: auto;
         }
     }
+}
+
+/* Stays in place with the galaxy: dark under the menu, and black where its canvas ends. */
+.galaxy-edge {
+    background:
+        linear-gradient(to bottom, rgb(0 0 0 / 0.75), transparent 120px),
+        linear-gradient(to bottom, transparent calc(var(--sky) * 1.2), #000 calc(var(--sky) * 1.5));
+}
+
+/* Scrolls with the page: dims the galaxy behind the words, whatever it does there, and is solid black from the scene
+   under them on. The dimming follows the shape of the disk and starts far outside the words, so no edge of it shows. */
+.galaxy-shade {
+    background:
+        radial-gradient(max(46vw, 360px) calc(var(--sky) * 0.4) at 50% calc(var(--sky) * 1.16), rgb(0 0 0 / 0.74), rgb(0 0 0 / 0.52) 45%, transparent),
+        linear-gradient(to bottom, transparent calc(var(--sky) * 0.86), rgb(0 0 0 / 0.5) calc(var(--sky) * 1.14), #000 calc(var(--sky) * 1.5));
 }
 
 /* The canvas ground: a 1px dot on a 24px pitch, as `Canvas.tsx` draws it at zoom 1. */
@@ -188,6 +216,17 @@
     .shine {
         animation: none;
     }
+}
+
+/* A signal on its way round a ring, along the `offset-path` it is given. */
+@keyframes orbit {
+    to {
+        offset-distance: 100%;
+    }
+}
+
+.orbit {
+    animation: orbit linear infinite;
 }
 
 @keyframes progress-sweep {

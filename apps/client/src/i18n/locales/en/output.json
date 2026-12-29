@@ -151,7 +151,7 @@
     },
     "card": {
         "saved": "Saved to Output",
-        "savedVersion": "Version {{number}} saved to Output",
+        "version": "version {{number}}",
         "row": "{{title}}, {{what}}",
         "showAll": "Show all",
         "showLess": "Show less"

@@ -3,6 +3,7 @@ import { BROWSER_CONTROL_DIALOGS } from '@/browser/control-ui';
 import { CANVAS_DIALOGS } from '@/canvas/dialogs';
 import { CAPTURE_DIALOGS } from '@/capture/dialogs';
 import { CHAT_WORKSPACE_DIALOGS } from '@/chat/workspace-dialogs';
+import { COMPUTER_DIALOGS } from '@/computer/dialogs';
 import { CONFLICT_DIALOGS } from '@/conflicts/dialog';
 import { DATABASE_DIALOGS } from '@/database/dialogs';
 import { DESIGN_DIALOGS } from '@/design/dialogs';
@@ -25,6 +26,7 @@ export function installWorkspaceDialogs(): void {
         ...CANVAS_DIALOGS,
         ...BROWSER_CONTROL_DIALOGS,
         ...CHAT_WORKSPACE_DIALOGS,
+        ...COMPUTER_DIALOGS,
         ...NODE_DIALOGS,
         ...VIEW_DIALOGS,
         ...AGENT_WORKSPACE_DIALOGS,

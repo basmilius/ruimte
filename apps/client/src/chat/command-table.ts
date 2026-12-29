@@ -38,7 +38,12 @@ export const CHAT_COMMANDS = {
         menu: { menu: 'kind', group: 'chat', order: 10 }
     },
     'chat-restart': { key: 'restartAgentSession', icon: RotateCw, palette: true, menu: { menu: 'kind', group: 'chat', order: 20 } },
-    'chat-agent-tree': { key: 'agentTree', icon: ListTree, palette: true, menu: { menu: 'kind', group: 'chat', order: 25 } },
+    'chat-agent-tree': {
+        key: 'agentTree',
+        icon: ListTree,
+        palette: true,
+        menu: { menu: 'kind', group: 'chat', order: 25, when: (context) => context.chatAgents }
+    },
     'chat-effort-up': {
         key: 'raiseEffort',
         icon: ChevronsUp,

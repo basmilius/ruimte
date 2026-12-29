@@ -27,12 +27,15 @@ async function openWheel(): Promise<void> {
     await until(() => swatch('Teal') !== null);
 }
 
+const { palette, accent } = useSettings.getState();
+
 beforeEach(async () => {
     await act(async () => useSettings.getState().update({ palette: 'default', accent: 'blue' }));
 });
 
 afterEach(async () => {
     await page.unmount();
+    await act(async () => useSettings.getState().update({ palette, accent }));
 });
 
 describe('Settings > Appearance > Palette', () => {

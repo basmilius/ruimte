@@ -230,6 +230,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `gitDiff` = "git.diff"
     case `gitDiscard` = "git.discard"
     case `gitFetchBundle` = "git.fetchBundle"
+    case `gitFindCommits` = "git.findCommits"
     case `gitIdentity` = "git.identity"
     case `gitIgnoredFiles` = "git.ignoredFiles"
     case `gitLog` = "git.log"

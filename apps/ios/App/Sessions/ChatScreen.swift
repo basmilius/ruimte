@@ -11,7 +11,7 @@ struct ChatScreen: View {
     @State private var openedShared = false
     @State private var showingClear = false
     @State private var clearDraft: String?
-    @State private var showingSubagents = false
+    @State private var agentScope: ChatAgentScope?
     @State private var showingPlans = false
     @State private var renaming = false
     @State private var renameText = ""
@@ -199,6 +199,12 @@ struct ChatScreen: View {
             handle(request)
         }
         .alert(
+            "This commit is no longer on this machine.",
+            isPresented: Bindable(model.presentation.commits).gone
+        ) {
+            Button("OK", role: .cancel) {}
+        }
+        .alert(
             namingBookmark.flatMap { model.presentation.bookmarks[$0]?.name } == nil
                 ? "Name this bookmark" : "Rename bookmark",
             isPresented: $namingBookmark.isPresent()
@@ -258,15 +264,20 @@ struct ChatScreen: View {
         .mobileSheet(item: $backgroundOutput) { route in
             ChatBackgroundOutputSheet(model: model, task: route.task)
         }
-        .navigationDestination(isPresented: $showingSubagents) {
-            SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession, chatTitle: title)
+        .mobileSheet(item: $agentScope) { scope in
+            ChatAgentSheet(
+                model: model, tasks: machineSession?.tasks, attention: machineSession?.attention, scope: scope
+            ) { model.presentation.conversationRequest = $0 }
         }
         .navigationDestination(
             item: Binding(
                 get: { inspector == nil ? model.presentation.conversationRequest : nil },
                 set: { model.presentation.conversationRequest = $0 })
         ) { crumb in
-            SubagentConversationPage(model: model, crumb: crumb, session: machineSession)
+            SubagentOpener(model: model, crumb: crumb, session: machineSession) { opener in
+                SubagentConversationPage(
+                    model: opener, crumb: crumb, session: machineSession, root: model.presentation)
+            }
         }
         .navigationDestination(item: Bindable(model.presentation).designRequest) { design in
             if let workspace {
@@ -364,14 +375,7 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
-        model.presentation.agentSources = ChatAgentSources(
-            tasks: machineSession?.tasks, attention: machineSession?.attention
-        ) { [weak chat] provider in
-            chat?.providers.first { $0.kind == provider }?.models ?? []
-        }
-        model.presentation.agentSources?.workspace = workspace
-        model.presentation.computer = machineSession?.computer
-        model.presentation.chatModels = { [weak chat] in chat?.models ?? [] }
+        model.furnish(session: machineSession, workspace: workspace)
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
         if let workspace {
@@ -454,7 +458,7 @@ struct ChatScreen: View {
             }
             if model.hasSubagentRows {
                 Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
-                    showingSubagents = true
+                    agentScope = .all
                 }
                 .accessibilityIdentifier("chat.subagents")
             }
@@ -631,7 +635,7 @@ struct ChatScreen: View {
                         model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
-                        openList: { showingSubagents = true },
+                        openAgents: { agentScope = .current },
                         failure: $activityFailure,
                         opened: $backgroundOutput,
                         plans: machineSession?.plans,

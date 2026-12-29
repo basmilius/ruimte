@@ -73,10 +73,17 @@
             "infra": "Infrastructuur",
             "data": "Data & wetenschap",
             "hardware": "Hardware",
-            "design": "Ontwerp & media",
+            "design": "Ontwerp & kleur",
+            "media": "Beeld & geluid",
             "writing": "Schrijven & leren",
             "planning": "Planning",
-            "life": "Leven & wereld"
+            "business": "Zaken & geld",
+            "games": "Spel & feest",
+            "home": "Wonen",
+            "health": "Gezondheid",
+            "food": "Eten & drinken",
+            "travel": "Reizen",
+            "nature": "Natuur & weer"
         }
     },
     "status": {

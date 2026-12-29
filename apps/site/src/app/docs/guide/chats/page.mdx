@@ -101,21 +101,26 @@ Settings, Agents, Chats, Show what an agent reads and runs hides or shows the fi
 
 ## Agents and cost
 
-When a chat started other agents, a line above the composer says how far they are. Click it to see every agent with its model, what it does now, its status and its cost, and the agents it started below it. The top shows the total. For a chat without that line, run **Show agents and cost of this chat** from the command palette.
+When a chat started other agents, a line above the composer says how far they are. Click it to see every agent under the one that started it, with its state and its time. You can also run **Show sub-agents of this chat** from the command palette, which only offers it for a chat that has sub-agents.
 
-Click an agent to open its chat. When Ruimte already cleaned up that chat, the click opens the result of its task.
+Finished agents fold into one line at the end of the list. A branch opens by itself when an agent in it waits for you, or when an agent failed below one that is done.
+
+Click an agent to open its chat. When Ruimte already cleaned up that chat, the click opens the result of its task. To stop a running agent, point at its row and click the stop button.
+
+Point at an agent to see its model and its cost:
 
 | Cost | Meaning |
 | --- | --- |
 | ≈ $1.20 | Estimated from tokens at list prices in US dollars. With a subscription you do not pay this. |
-| ≈ $1.20 and up | Part of the work has no list price or no known cost. |
-| Tokens only | The model has no list price. |
-| Unknown | The agent runs on another machine, or this machine has no usage of it. |
-| With its chat | A sub-agent of the CLI itself. The chat above it includes its tokens. |
+| ≈ $1.20 and up | Part of the work has no list price. |
+| no price | The model has no list price. |
+| cost unknown | The agent runs on another machine, or this machine has no usage of it. |
+
+A sub-agent of the CLI itself shows no cost of its own. The chat above it includes its tokens.
 
 A Claude fork shares messages with its original, so the split between those two is not exact.
 
-Ruimte reads the cost when you open the list. Click **Read the cost again** for the latest.
+Ruimte reads the cost each time you open the list.
 
 ## Usage limits
 

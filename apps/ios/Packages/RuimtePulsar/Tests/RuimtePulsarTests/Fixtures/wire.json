@@ -309,6 +309,7 @@
     "git.diff",
     "git.discard",
     "git.fetchBundle",
+    "git.findCommits",
     "git.identity",
     "git.ignoredFiles",
     "git.log",

@@ -58,7 +58,7 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
         );
 
     return (
-        <div data-design-card={row.item.id} className="mb-1 flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised bg-clip-padding">
+        <div data-design-card={row.item.id} className="flex flex-col overflow-hidden rounded-lg border border-border">
             <div className="px-3 pt-2 pb-1">
                 <TaskRowHead item={row.item} task={row.task} open={row.open} onPress={row.onPress} line={line} />
             </div>

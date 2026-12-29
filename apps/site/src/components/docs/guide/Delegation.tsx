@@ -2,12 +2,12 @@
 
 import { CircleCheck, GitBranch, LoaderCircle } from 'lucide-react';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, ToolRow, UserBubble } from '../../app/chat.tsx';
+import { AssistantText, TaskRow, TurnHeader, UserBubble, WentOn } from '../../app/chat.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
 const STEPS = [1600, 2200, 2400, 4600] as const;
-const LEAD = { x: 24, y: 110, w: 300, h: 280 };
+const LEAD = { x: 24, y: 38, w: 300, h: 408 };
 const TASKS = [
     {
         title: 'Query analysis',
@@ -51,7 +51,27 @@ function DelegationScene() {
             <CanvasNode rect={LEAD} kind="chat" agent title="Slow checkout" status={step === 3 ? 'idle' : 'running'}>
                 <div className="space-y-3 px-4 py-3">
                     <UserBubble>Checkout takes 4 seconds. Find out why.</UserBubble>
-                    <ToolRow tool="bash" label="Team" detail="--label Slow checkout --roles … --task" />
+                    <TurnHeader seconds={6} state={step === 0 ? 'working' : 'done'} counts={step === 0 ? undefined : '2 tasks'} />
+                    {step >= 1 && (
+                        <div>
+                            {TASKS.map(({ title, doneAt }) => (
+                                <TaskRow
+                                    key={title}
+                                    cli="claude"
+                                    title={title}
+                                    model="Opus 5.6"
+                                    time={step >= doneAt ? '52s' : '14s'}
+                                    running={step < doneAt}
+                                />
+                            ))}
+                        </div>
+                    )}
+                    {step === 3 && (
+                        <>
+                            <WentOn>Went on, 2 tasks are done</WentOn>
+                            <TurnHeader seconds={9} state="done" />
+                        </>
+                    )}
                     <AssistantText shown={step === 3} text="Load the cart once and batch the shipping request. Both agents found the same waste." />
                 </div>
             </CanvasNode>

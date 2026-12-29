@@ -86,7 +86,6 @@ describe('a ruimte-context call in a chat', () => {
 
     test('reads as the part of Ruimte it works on, without the program and the shell around it', () => {
         expect(lineOf('call-click')).toBe('Ruimte Computer Useclick "Ruimte Dev" --element 438 --state+ head');
-        expect(page.host.querySelector('[data-find-item="call-click"] .font-semibold')?.textContent).toBe('Ruimte');
         expect(lineOf('call-plain')).toBe('Bashls -la');
     });
 
@@ -101,16 +100,17 @@ describe('a ruimte-context call in a chat', () => {
         expect(hidden).toEqual(['#', 'browser-3f2a9k1d', '#', 'main']);
     });
 
-    test('a notify reads as the message it sent, to whom and how it went, and says so of a node that went', () => {
+    test('a notify reads as the message it sent and to whom, says when it still waits, and opened that its node went', async () => {
         const row = page.host.querySelector('[data-find-item="call-note"]')!;
         expect(row.textContent).toContain('Pick it up');
-        expect(row.textContent).toContain('To');
-        expect(row.parentElement?.textContent).toContain('Delivered');
+        expect(row.textContent).toContain('To Downloads');
+        expect(row.textContent).not.toContain('waiting');
         expect(row.textContent).not.toContain('Ruimte Message');
 
         const gone = page.host.querySelector('[data-find-item="call-gone"]')!;
+        expect(gone.textContent).toContain('waiting');
+        await clickOn(gone.querySelector('button'));
         expect(gone.textContent).toContain('Not in this project');
-        expect(gone.parentElement?.textContent).toContain('Waiting for its next turn');
     });
 });
 
@@ -128,7 +128,6 @@ describe('a tool of the machine in a chat', () => {
     test('reads as the part of Ruimte it works on, with its fields, in place of the MCP name', () => {
         const line = lineOf('call-new')!;
         expect(line).toBe('Ruimte Canvasnode new kind=note title="Open punten" view=#Feature: Viewsmain');
-        expect(page.host.querySelector('[data-find-item="call-new"] .font-semibold')?.textContent).toBe('Ruimte');
         expect(line).not.toContain('mcp__ruimte__node_new');
     });
 

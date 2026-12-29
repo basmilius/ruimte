@@ -163,13 +163,12 @@ final class ChatSecretTests: XCTestCase {
 
     func testTheRecordReadsItsOutcome() {
         let words = ChatSecretItemOutcome.allCases.map {
-            ChatSecretRecord.line(ChatSecretItem(id: "i", createdAt: 1, turnId: nil, label: "Stripe key", outcome: $0))
+            ChatSecretRecord.words($0)
         }
         XCTAssertEqual(
             words,
             [
-                "Stripe key · Saved", "Stripe key · Declined", "Stripe key · Not answered in time",
-                "Stripe key · No longer needed",
+                "saved", "declined", "not answered in time", "no longer needed",
             ])
     }
 }

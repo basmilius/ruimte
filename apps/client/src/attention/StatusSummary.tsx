@@ -15,10 +15,10 @@ import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { useProjectNodes, type ProjectNodeRef } from '@/state/view-nodes';
+import { waitAskLine } from '@/state/wait-ask';
 import { oldestWaitingFirst, useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { StatusDot } from '@/surface/StatusDot';
 import { useCardWaits } from './card-waits';
-import { waitAskLine } from './wait-ask';
 
 function Walker({ label, detail, count, ids, children }: { label: string; detail?: ReactNode; count: number; ids: string[]; children: ReactNode }) {
     const canvasStore = useCanvasStore();

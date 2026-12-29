@@ -1,5 +1,6 @@
 import { sendFromComposer, stepEffortFromComposer, stepTimelineMessage } from '@adecore/agents-react/chat';
 import { isInFloatingLayer } from '@adecore/ui';
+import { hasAgentTree, openAgentTree } from '@/chat/agents/open-trees';
 import { focusedChat, focusedChatComposerKey, focusedChatId, keyboardChatKey } from '@/chat/focused-chat';
 import { askToMoveChat, leavingChatId } from '@/chat/leaving-chat';
 import { openForkDialog } from '@/chat/open-fork';
@@ -8,9 +9,7 @@ import { focusedChatTextSize, stepChatTextSize } from '@/chat/text-size';
 import { stepChatTurn } from '@/chat/turn-step';
 import { defineBehaviors, takeKey, type CommandBehavior, type KeyHandler } from '@/commands/behavior';
 import { canStepChatTextSize } from '@/state/chat-text-size';
-import { endpointOfNodeId } from '@/state/node-endpoint';
 import { useUi } from '@/state/ui';
-import { agentTreeDialog } from '@/surface/agent-tree-dialog';
 import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { activeViewFacts } from '@/views/active-view';
 
@@ -73,7 +72,11 @@ export const CHAT_BEHAVIORS = defineBehaviors({
     // A frame later, so the keyboard the new chat takes is not handed back to the old one as the palette closes.
     'chat-send-new': { run: withChat(({ key }) => sendFromComposer(key, 'and-new')), ...onFocusedChat, afterClose: true },
     'chat-restart': { run: withChat(({ id }) => void restartChatSession(id)), ...onFocusedChat },
-    'chat-agent-tree': { run: withChat(({ id }) => agentTreeDialog.set({ endpointId: endpointOfNodeId(id), chatId: id })), ...onFocusedChat, afterClose: true },
+    'chat-agent-tree': {
+        run: withChat(({ key }) => openAgentTree(key)),
+        offered: (moment) => moment.inWorkspace && hasAgentTree(focusedChat()?.key ?? null),
+        afterClose: true
+    },
     'chat-effort-up': steppingEffort('up'),
     'chat-effort-down': steppingEffort('down'),
     'chat-text-larger': steppingTextSize(1),

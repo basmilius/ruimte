@@ -238,6 +238,8 @@ struct CodeMessage: View {
     /// Stands in place of the language, such as the chip of the file the code is from.
     var header: AnyView?
     var lines: CodeLines?
+    /// False inside a card that already has a frame.
+    var framed = true
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chatReplySource) private var replySource
     @State private var colors = CodeHighlightState()
@@ -294,8 +296,8 @@ struct CodeMessage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) }
+            .background(framed ? MobileStyle.panel : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { if framed { RoundedRectangle(cornerRadius: 12).strokeBorder(MobileStyle.border) } }
             .contextMenu {
                 Button(String(localized: "Copy"), lucideIcon: "copy") { UIPasteboard.general.string = text }
             }

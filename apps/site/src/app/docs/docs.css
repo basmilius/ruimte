@@ -91,7 +91,7 @@
     overflow-x: auto;
     padding: 1rem 1.25rem;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius-picture);
     background: var(--surface-sunken) !important;
     font-family: var(--font-mono);
     font-size: 13px;
@@ -152,7 +152,7 @@
 }
 
 /* A scene from `components/docs` keeps the same distance to the words below it as a code block. */
-.prose [role='img'] {
+.prose div[role='img'] {
     margin-bottom: 1.5rem;
 }
 

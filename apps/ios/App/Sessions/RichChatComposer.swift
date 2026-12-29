@@ -14,6 +14,8 @@ struct RichChatComposer: UIViewRepresentable {
     var maximumHeight: CGFloat = 144
     var importItems: (([NSItemProvider]) -> Void)?
     var pasteLongText: ((String) -> Void)?
+    /// What names the chips of the picked files, skills and references, and of the models and accounts.
+    var chips = ChatComposerChips()
     /// The files the text names, each drawn on its one character.
     var pills: [ChatComposerPillLook] = []
     /// Takes a person's edit in place of `text`, with the span it replaced, and answers with the pills it leaves.
@@ -100,13 +102,37 @@ struct RichChatComposer: UIViewRepresentable {
         /// The span UIKit is about to replace, which tells two touching pills apart where comparing texts cannot.
         var pendingEdit: ChatTextEdit?
         private var lastStyle: String?
+        private var tokens: [ChatDraftToken] = []
+        private var chipLooks: [ChatComposerChipLook] = []
+        /// The selection before the one UIKit reports, which tells the way the caret went.
+        private var lastSelection = NSRange(location: 0, length: 0)
         private var art = ComposerPillArt()
 
         init(_ parent: RichChatComposer) { self.parent = parent }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            pendingEdit = updating ? nil : ChatTextEdit(range: range, length: (text as NSString).length)
+            guard !updating else {
+                pendingEdit = nil
+                return true
+            }
+            let whole = ComposerChipRanges.grown(range, in: textView.textStorage)
+            guard whole == range else {
+                replace(whole, with: text, in: textView)
+                return false
+            }
+            pendingEdit = ChatTextEdit(range: range, length: (text as NSString).length)
             return true
+        }
+
+        /// Replaces chips whole where UIKit would have cut into one, still as one step to undo.
+        private func replace(_ range: NSRange, with text: String, in textView: UITextView) {
+            guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+                let end = textView.position(from: start, offset: range.length),
+                let span = textView.textRange(from: start, to: end)
+            else { return }
+            pendingEdit = ChatTextEdit(range: range, length: (text as NSString).length)
+            textView.replace(span, withText: text)
+            if textView.text != known { textViewDidChange(textView) }
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -123,7 +149,27 @@ struct RichChatComposer: UIViewRepresentable {
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             guard !updating else { return }
+            if textView.markedTextRange == nil {
+                let snapped = ComposerChipRanges.snapped(
+                    textView.selectedRange, from: lastSelection, in: textView.textStorage)
+                if snapped != textView.selectedRange {
+                    updating = true
+                    textView.selectedRange = snapped
+                    updating = false
+                }
+                // UIKit takes the attributes of the character before the caret, which would draw what is typed next as
+                // a part of the chip there.
+                textView.typingAttributes = Self.typing(textView)
+            }
+            lastSelection = textView.selectedRange
             parent.selection = textView.selectedRange
+        }
+
+        private static func typing(_ view: UITextView) -> [NSAttributedString.Key: Any] {
+            [
+                .font: UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection),
+                .foregroundColor: MobileStyle.textColor,
+            ]
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
@@ -141,13 +187,16 @@ struct RichChatComposer: UIViewRepresentable {
             let pillSignature = looks.map { "\($0.location):\($0.upload.id):\($0.n):\($0.named)" }
             let signature =
                 "\(view.text ?? "")\u{0}\(parent.mentions)\(parent.skills)\(parent.references)\(font.pointSize)\(parent.colorScheme)\(pillSignature)"
-            guard signature != lastStyle else { return }
+            if signature != lastStyle { tokens = found(in: view.text) }
+            let source = view.textStorage.string as NSString
+            // A catalog or a project that loads later names a chip anew without a change to the text.
+            let looks = tokens.map { parent.chips.look($0, spelled: source.substring(with: $0.range)) }
+            guard signature != lastStyle || looks != chipLooks else { return }
             lastStyle = signature
+            chipLooks = looks
             let selected = view.selectedRange
             let offset = view.contentOffset
-            let attributes = ChatDraftStyle.attributed(
-                view.text, font: font, mentions: parent.mentions, skills: parent.skills,
-                references: parent.references)
+            let attributes = ChatDraftStyle.attributed(view.text, font: font)
             let wasUpdating = updating
             updating = true
             defer { updating = wasUpdating }
@@ -159,8 +208,15 @@ struct RichChatComposer: UIViewRepresentable {
             attributes.enumerateAttributes(in: NSRange(location: 0, length: attributes.length)) { values, range, _ in
                 view.textStorage.addAttributes(values, range: range)
             }
-            let source = view.textStorage.string as NSString
-            for look in looks
+            for (token, look) in zip(tokens, looks) {
+                // Plain under the chip, so what the Markdown around it does never shows there.
+                view.textStorage.setAttributes(
+                    [
+                        .font: font, .foregroundColor: MobileStyle.textColor,
+                        ComposerChipRanges.key: ComposerChip(look, font: font, traits: view.traitCollection),
+                    ], range: token.range)
+            }
+            for look in self.looks
             where look.location < source.length && source.character(at: look.location) == ChatAttachmentText.objectUnit
             {
                 view.textStorage.addAttribute(
@@ -168,9 +224,17 @@ struct RichChatComposer: UIViewRepresentable {
                     range: NSRange(location: look.location, length: 1))
             }
             view.textStorage.endEditing()
-            view.typingAttributes = [.font: font, .foregroundColor: MobileStyle.textColor]
+            view.typingAttributes = Self.typing(view)
             view.selectedRange = selected
             view.setContentOffset(offset, animated: false)
+            lastSelection = view.selectedRange
+        }
+
+        private func found(in text: String) -> [ChatDraftToken] {
+            guard text.utf16.count <= ChatDraftStyle.limit else { return [] }
+            let picked = ChatDraftSyntax.tokens(
+                in: text, mentions: parent.mentions, skills: parent.skills, references: parent.references)
+            return ChatDraftSyntax.allTokens(in: text, picked: picked)
         }
     }
 }
@@ -237,6 +301,18 @@ final class ComposerTextView: UITextView {
         guard let labeled = labeledSelection() else { return super.cut(sender) }
         UIPasteboard.general.string = labeled
         deleteBackward()
+    }
+
+    // A delete that reaches the field without asking its delegate asks it here, which takes a chip whole.
+    override func deleteBackward() {
+        let last = NSRange(location: selectedRange.location - 1, length: 1)
+        if selectedRange.length == 0, markedTextRange == nil,
+            ComposerChipRanges.chip(at: last.location, in: textStorage) != nil,
+            delegate?.textView?(self, shouldChangeTextIn: last, replacementText: "") == false
+        {
+            return
+        }
+        super.deleteBackward()
     }
 
     private func labeledSelection() -> String? {
@@ -383,56 +459,86 @@ final class ComposerPillAttachment: NSTextAttachment {
     }
 }
 
-private final class ComposerLayoutManager: NSLayoutManager {
-    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
-        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+/// Lays a chip out as one glyph as wide as the chip: its first character makes room and the rest take none, so the text
+/// keeps the characters that are sent.
+private final class ComposerLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
+    override init() {
+        super.init()
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+        properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>, font: UIFont,
+        forGlyphRange glyphRange: NSRange
+    ) -> Int {
+        guard let storage = textStorage else { return 0 }
+        var changed = Array(UnsafeBufferPointer(start: properties, count: glyphRange.length))
+        var chips = false
+        for offset in 0..<glyphRange.length {
+            let character = characterIndexes[offset]
+            guard let range = ComposerChipRanges.chip(at: character, in: storage)?.range else { continue }
+            chips = true
+            changed[offset] = character == range.location ? .controlCharacter : .null
+        }
+        guard chips else { return 0 }
+        setGlyphs(
+            glyphs, properties: changed, characterIndexes: characterIndexes, font: font, forGlyphRange: glyphRange)
+        return glyphRange.length
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction,
+        forControlCharacterAt index: Int
+    ) -> NSLayoutManager.ControlCharacterAction {
+        guard let storage = textStorage, ComposerChipRanges.chip(at: index, in: storage) != nil else { return action }
+        return .whitespace
+    }
+
+    func layoutManager(
+        _ layoutManager: NSLayoutManager, boundingBoxForControlGlyphAt glyphIndex: Int,
+        for textContainer: NSTextContainer, proposedLineFragment proposed: CGRect, glyphPosition: CGPoint,
+        characterIndex: Int
+    ) -> CGRect {
+        guard let storage = textStorage, let chip = ComposerChipRanges.chip(at: characterIndex, in: storage)?.chip
+        else { return .zero }
+        return CGRect(
+            x: glyphPosition.x, y: glyphPosition.y, width: Self.width(of: chip, in: textContainer),
+            height: proposed.height)
+    }
+
+    /// A chip wider than the field is cut to it, and its label with it.
+    private static func width(of chip: ComposerChip, in container: NSTextContainer) -> CGFloat {
+        container.size.width > 0 ? min(chip.width, container.size.width) : chip.width
+    }
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
         guard let storage = textStorage else { return }
         let characters = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
-        storage.enumerateAttribute(ChatDraftStyle.badge, in: characters) { value, range, _ in
-            guard let color = value as? UIColor else { return }
-            let glyphs = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            self.enumerateLineFragments(forGlyphRange: glyphs) { _, _, container, line, _ in
-                let intersection = NSIntersectionRange(glyphs, line)
-                var bounds = self.boundingRect(forGlyphRange: intersection, in: container)
-                bounds = bounds.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: 0, dy: -1)
-                color.setFill()
-                let path = UIBezierPath(roundedRect: bounds, cornerRadius: 5)
-                path.fill()
-                if let border = storage.attribute(ChatDraftStyle.badgeBorder, at: range.location, effectiveRange: nil)
-                    as? UIColor
-                {
-                    border.setStroke()
-                    let edge = UIBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 4.5)
-                    edge.lineWidth = 1
-                    edge.stroke()
-                }
-            }
-        }
-        // Over the sigil, which the attributes leave transparent, as the thread draws the mark of a skill in its place.
-        storage.enumerateAttribute(ChatDraftStyle.ruimteMark, in: characters) { value, range, _ in
-            guard let side = value as? CGFloat, let mark = UIImage(named: "RuimteMark") else { return }
-            let glyphs = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
-            guard let container = self.textContainer(forGlyphAt: glyphs.location, effectiveRange: nil) else { return }
-            let sigil = self.boundingRect(forGlyphRange: glyphs, in: container).offsetBy(dx: origin.x, dy: origin.y)
-            let frame = CGRect(x: sigil.minX + 2, y: sigil.midY - side / 2, width: side, height: side)
-            mark.withTintColor(MobileStyle.textColor, renderingMode: .alwaysOriginal).draw(in: frame)
+        storage.enumerateAttribute(ComposerChipRanges.key, in: characters) { value, range, _ in
+            guard let chip = value as? ComposerChip else { return }
+            let glyph = self.glyphIndexForCharacter(at: range.location)
+            guard let container = self.textContainer(forGlyphAt: glyph, effectiveRange: nil) else { return }
+            let line = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let place = self.location(forGlyphAt: glyph)
+            chip.draw(
+                at: origin.x + line.minX + place.x, baseline: origin.y + line.minY + place.y,
+                width: Self.width(of: chip, in: container))
         }
     }
 }
 
 private enum ChatDraftStyle {
-    static let badge = NSAttributedString.Key("RuimteComposerBadge")
-    static let badgeBorder = NSAttributedString.Key("RuimteComposerBadgeBorder")
-    /// The side of Ruimte's mark drawn over the sigil of a skill Ruimte ships.
-    static let ruimteMark = NSAttributedString.Key("RuimteComposerMark")
+    /// Full-document matching competes with typing on pasted logs, so a longer text stays plain.
+    static let limit = 32_000
 
-    static func attributed(
-        _ text: String, font: UIFont, mentions: [String], skills: [String], references: [ChatDraftReference]
-    ) -> NSAttributedString {
+    static func attributed(_ text: String, font: UIFont) -> NSAttributedString {
         let result = NSMutableAttributedString(
             string: text, attributes: [.font: font, .foregroundColor: MobileStyle.textColor])
-        // Full-document Markdown matching competes with typing on pasted logs; keep those in plain text.
-        guard text.utf16.count <= 32_000 else { return result }
+        guard text.utf16.count <= limit else { return result }
         let code = ChatDraftSyntax.codeRanges(in: text)
         func apply(_ pattern: String, _ values: [NSAttributedString.Key: Any]) {
             for match in ChatDraftSyntax.matches(pattern, in: text)
@@ -457,28 +563,6 @@ private enum ChatDraftStyle {
                     .font: UIFont.monospacedSystemFont(ofSize: font.pointSize, weight: .regular),
                     .backgroundColor: UIColor.secondarySystemFill,
                 ], range: range)
-        }
-        let picked = ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, references: references)
-        for token in ChatDraftSyntax.allTokens(in: text, picked: picked) {
-            if token.kind == "#" {
-                // Neutral, so a reference never reads as a file or a skill.
-                result.addAttributes(
-                    [
-                        .font: weight(.traitBold), badge: MobileStyle.textColor.withAlphaComponent(0.08),
-                        badgeBorder: MobileStyle.textColor.withAlphaComponent(0.16),
-                    ], range: token.range)
-            } else {
-                result.addAttributes(
-                    [.font: weight(.traitBold), badge: UIColor.tertiarySystemFill], range: token.range)
-                if token.kind == "$", RuimteSkillNames.title(of: token.value) != nil {
-                    // The text keeps its `$`, which is what a person deletes and copies; the mark only covers it.
-                    let side = round(font.pointSize * 0.8)
-                    let sigil = ("$" as NSString).size(withAttributes: [.font: weight(.traitBold)]).width
-                    result.addAttributes(
-                        [.foregroundColor: UIColor.clear, ruimteMark: side, .kern: max(0, side + 4 - sigil)],
-                        range: NSRange(location: token.range.location, length: 1))
-                }
-            }
         }
         return result
     }

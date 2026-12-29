@@ -484,6 +484,35 @@ export const GitLogResultSchema = z.object({
 });
 export type GitLogResult = z.infer<typeof GitLogResultSchema>;
 
+export const GIT_FIND_COMMITS_MAX = 100;
+
+/* The hashes a chat names, to tell which are commits this machine has. */
+export const GitFindCommitsPayloadSchema = z.object({
+    // Where the agent works, asked first.
+    cwd: z.string().min(1),
+    // The project folder, whose other repositories are asked after it.
+    folder: z.string().min(1).optional(),
+    hashes: z
+        .array(z.string().regex(/^[0-9a-f]{7,64}$/))
+        .min(1)
+        .max(GIT_FIND_COMMITS_MAX)
+});
+
+export const GitFoundCommitSchema = z.object({
+    // As it was asked, often abbreviated.
+    hash: z.string(),
+    sha: z.string(),
+    subject: z.string(),
+    // The checkout that has it.
+    cwd: z.string()
+});
+export type GitFoundCommit = z.infer<typeof GitFoundCommitSchema>;
+
+export const GitFindCommitsResultSchema = z.object({
+    // Only the hashes that name one.
+    commits: z.array(GitFoundCommitSchema)
+});
+
 /* `git.authors`: the GitHub accounts behind the addresses that wrote the repository's recent commits, as GitHub itself linked them. */
 export const GitAuthorsResultSchema = z.object({
     // Empty when the repository is not on GitHub or gh cannot reach it.
@@ -1081,6 +1110,7 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.refs': { payload: GitCwdPayloadSchema, result: GitRefsResultSchema },
     'git.repos': { payload: GitReposPayloadSchema, result: GitReposResultSchema },
     'git.log': { payload: GitLogPayloadSchema, result: GitLogResultSchema },
+    'git.findCommits': { payload: GitFindCommitsPayloadSchema, result: GitFindCommitsResultSchema },
     'git.authors': { payload: GitCwdPayloadSchema, result: GitAuthorsResultSchema },
     'git.action': { payload: GitActionPayloadSchema, result: GitActionResultSchema },
     'git.cancel': { payload: GitCancelPayloadSchema, result: EmptySchema },

@@ -5,53 +5,45 @@ import SwiftUI
 enum ComputerStageLayout {
     /// Room around a whole window, so its corners show.
     private static let margin: CGFloat = 12
-    /// A close-up a little under the size the app draws at, which stays readable and shows more of the window.
-    private static let closeUpScale: CGFloat = 0.85
 
-    /// The whole window, never larger than it is on the Mac, or the part around the cursor.
-    static func box(in room: CGSize, of picture: ComputerFramePicture, closeUp: Bool) -> CGRect {
+    /// The whole window in the middle, never larger than it is on the Mac.
+    static func box(in room: CGSize, of picture: ComputerFramePicture) -> CGRect {
         guard picture.scale > 0, picture.width > 0, picture.height > 0 else { return .zero }
         let points = CGSize(width: picture.width / picture.scale, height: picture.height / picture.scale)
-        let fit =
-            closeUp
-            ? closeUpScale
-            : max(0, min(1, (room.width - margin * 2) / points.width, (room.height - margin * 2) / points.height))
+        let fit = max(
+            0, min(1, (room.width - margin * 2) / points.width, (room.height - margin * 2) / points.height))
         let size = CGSize(width: (points.width * fit).rounded(), height: (points.height * fit).rounded())
         return CGRect(
             origin: CGPoint(
-                x: along(room.width, size.width, at: picture.cursor?.x ?? 0),
-                y: along(room.height, size.height, at: picture.cursor?.y ?? 0)),
+                x: ((room.width - size.width) / 2).rounded(),
+                y: ((room.height - size.height) / 2).rounded()),
             size: size)
-    }
-
-    private static func along(_ room: CGFloat, _ length: CGFloat, at fraction: CGFloat) -> CGFloat {
-        guard length > room else { return ((room - length) / 2).rounded() }
-        return min(0, max(room - length, room / 2 - fraction * length)).rounded()
     }
 }
 
-/// The window an agent works in, whole or as a close-up that follows its cursor.
+/// The whole window an agent works in.
 struct ComputerStage: View {
     let window: ComputerWindow?
-    let closeUp: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
             if let shot = window?.shot {
-                let box = ComputerStageLayout.box(in: geometry.size, of: shot.picture, closeUp: closeUp)
+                let box = ComputerStageLayout.box(in: geometry.size, of: shot.picture)
                 picture(shot)
                     .overlay(alignment: .topLeading) {
                         if let cursor = shot.picture.cursor, window?.locked != true {
                             ComputerCursor(thinking: cursor.state == "think")
                                 .offset(x: cursor.x * box.width - 3, y: cursor.y * box.height - 3)
+                                .animation(
+                                    reduceMotion ? nil : .easeOut(duration: 0.2),
+                                    value: CGPoint(x: cursor.x, y: cursor.y))
                         }
                     }
                     .frame(width: box.width, height: box.height)
-                    .clipShape(.rect(cornerRadius: closeUp ? 0 : 6))
+                    .clipShape(.rect(cornerRadius: 6))
                     .opacity(window?.locked == true ? 0.4 : 1)
                     .offset(x: box.minX, y: box.minY)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: box)
             }
         }
         .background { Rectangle().fill(MobileStyle.inset) }

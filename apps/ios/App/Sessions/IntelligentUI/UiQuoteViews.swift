@@ -9,10 +9,10 @@ struct UiQuoteView: View {
         let tone = node.tone ?? .neutral
         let mono = node.bool("mono") == true
         HStack(alignment: .top, spacing: 12) {
-            Capsule().fill(UiToneStyle.color(tone)).frame(width: 3).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            Capsule().fill(UiToneStyle.color(tone)).frame(width: 2).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(mono ? node.nodeText.trimmingCharacters(in: .whitespacesAndNewlines) : node.label)
-                    .font(mono ? .system(.footnote, design: .monospaced) : .subheadline)
+                    .font(mono ? .system(.caption, design: .monospaced) : nil)
                     .foregroundStyle(MobileStyle.text).textSelection(.enabled)
                 if let source = node.string("source"), !source.isEmpty {
                     Text(source).font(.caption).foregroundStyle(MobileStyle.muted)
@@ -22,7 +22,6 @@ struct UiQuoteView: View {
         }
         // The bar takes the height of the words, not all the height it is offered.
         .fixedSize(horizontal: false, vertical: true)
-        .uiTile(vertical: 10)
         .accessibilityElement(children: .combine)
         .accessibilityValue(UiToneStyle.word(tone))
     }

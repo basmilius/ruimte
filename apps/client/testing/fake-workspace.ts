@@ -1,3 +1,4 @@
+import { useUsageStore } from '@adecore/agents-react/state';
 import type { ProjectDocument, ProjectLocal, ProjectSummary, ProjectView } from '@ruimte/contracts';
 import { dropClientLocal } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
@@ -9,7 +10,7 @@ import { connectFakeMachine, type FakeMachine } from './fake-machine';
 import { projectSummary } from './project-fixtures';
 import { closedAfterTest } from './test-scope';
 
-const FAKE_PROJECT = projectSummary('project-atlas', 'Atlas', '/work/atlas');
+export const FAKE_PROJECT = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 
 // The web client has no machine of its own to open a project on, so the project is on a machine of the list.
 const ENDPOINT: Endpoint = {
@@ -60,6 +61,7 @@ export async function openFakeWorkspace(
         useProjectList.getState().forgetProjects(endpointId);
         forgetCachedList(endpointId);
         textDrafts.forget(endpointId);
+        useUsageStore.getState().forget(endpointId);
         if (endpointId === ENDPOINT.id) {
             useEndpoints.getState().remove(ENDPOINT.id);
         }

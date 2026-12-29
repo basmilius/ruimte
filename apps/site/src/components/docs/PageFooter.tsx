@@ -7,7 +7,8 @@ import { usePathname } from 'next/navigation';
 import { neighborsOf } from '@/lib/docs/navigation';
 
 /* A title wraps within its half rather than push the other link off a phone's screen. */
-const LINK = 'flex min-h-8 min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text';
+const LINK =
+    'flex min-h-9 min-w-0 items-center gap-2 rounded-control px-2.5 py-1.5 text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text';
 
 export function PageFooter() {
     const { previous, next } = neighborsOf(usePathname());

@@ -126,7 +126,7 @@ export const ComputerPictureSchema = z.object({
     stamp: z.string(),
     width: z.number(),
     height: z.number(),
-    // How many of its pixels are one point of the window, so a close-up can show text at the size the app draws it.
+    // How many of its pixels are one point of the window, so a client never shows the window larger than the app draws it.
     scale: z.number(),
     title: z.string().nullable(),
     // The agent's cursor as fractions of the picture, with what it shows; null while it stands outside the window.

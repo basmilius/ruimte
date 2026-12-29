@@ -151,7 +151,7 @@
     },
     "card": {
         "saved": "Bewaard in Output",
-        "savedVersion": "Versie {{number}} bewaard in Output",
+        "version": "versie {{number}}",
         "row": "{{title}}, {{what}}",
         "showAll": "Alles tonen",
         "showLess": "Minder tonen"

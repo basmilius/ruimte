@@ -60,29 +60,26 @@ enum ChatVisuals {
 
     /// When what a row shows began, as the desktop's timeline reads it; nil for a row that only follows the one
     /// before it (a turn's changed files and forks, a selection switch, a note, a report, a message the agent sent).
-    /// The working row closes its turn.
     @MainActor static func rowTime(_ entry: ChatTimelineEntry) -> Double? {
         switch entry.kind {
-        case .activity: return .infinity
-        case .turnFold, .turnStart, .subagent, .tools, .todos, .computer: return entry.items.first?.item.createdAt
+        case .activity: return entry.startedAt
+        case .turnFold, .turnStart, .subagent, .call, .tools, .todos, .computer:
+            return entry.items.first?.item.createdAt
         case .changedFiles, .forks, .visual, .output, .selectionSwitch: return nil
-        // It stands for the call it is repeated over, which it carries after the thought.
-        case .liveThought: return entry.items.last?.item.createdAt
         case .message:
             guard let item = entry.items.first?.item else { return nil }
             switch item {
-            case .user, .assistant, .thinking, .approval, .question, .unknown: return item.createdAt
+            case .user, .assistant, .thinking, .approval, .question, .secret: return item.createdAt
             case .tool(let tool):
                 return ChatSubagents.handbackReport(item) == nil && RuimteCommandLook.sent(of: tool) == nil
                     ? item.createdAt : nil
-            case .subagent, .turn, .note, .compaction, .secret: return nil
+            case .subagent, .turn, .note, .compaction, .unknown: return nil
             }
         }
     }
 
     /// The thread's rows with the visuals and Output cards among them, each right before the first row that began
-    /// after it: in a folded turn under the fold and above the answer, in a running one between its calls, and always
-    /// above the working row. A visual comes first among those of the same moment. While an earlier page of the thread
+    /// after it: in a folded turn under the fold and above the answer, in a running one between its calls. A visual comes first among those of the same moment. While an earlier page of the thread
     /// is not read yet, a visual from before `heldFrom` waits for it.
     @MainActor static func placed(
         _ rows: [ChatTimelineEntry], visuals: [ChatVisual], cards: [ChatOutputCard] = [], heldFrom: Double?

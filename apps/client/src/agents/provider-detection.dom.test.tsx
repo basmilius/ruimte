@@ -55,7 +55,9 @@ describe('looking for agent CLIs again', () => {
         });
         await until(() => machine.requests('provider.detect').length === 1);
 
-        await clickOn(page.host.querySelector('[aria-label="Add"]') as HTMLElement);
+        // The canvas is a chunk of its own, which may still be loading.
+        await until(() => page.host.querySelector('[aria-label="Add"]') !== null);
+        await clickOn(page.host.querySelector('[aria-label="Add"]'));
         await until(() => document.querySelector('[role="menu"]') !== null);
         await openSubmenu('Agent (Chat)');
         await until(() => menuLabels().includes('Grok'));

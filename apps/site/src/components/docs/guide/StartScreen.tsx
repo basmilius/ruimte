@@ -4,8 +4,8 @@ import { SectionLabel, Tile } from '@adecore/ui';
 import { FolderOpen, Laptop, MessageSquarePlus, Monitor, MonitorSmartphone, Server, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ProjectGlyph, TrafficLights } from '../../app/primitives.tsx';
-import { AppIcon } from '../../AppIcon.tsx';
 import { Stage } from '../../film/Stage.tsx';
+import { Wordmark } from '../../Wordmark.tsx';
 import { Shortcut } from '../Shortcut.tsx';
 
 const ROW = 'flex min-h-10 w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5';
@@ -40,12 +40,9 @@ export function StartScreen() {
                 </div>
                 <div className="relative min-h-0 grow">
                     <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-8 pt-2">
-                        <header className="flex flex-col items-center gap-4 py-2 text-center">
-                            <AppIcon size={72} />
-                            <div className="flex flex-col items-center gap-1">
-                                <h2 className="font-brand text-4xl font-semibold text-text">Ruimte</h2>
-                                <p className="text-base text-text-muted">Space for AI Engineering.</p>
-                            </div>
+                        <header className="flex flex-col items-center gap-4 py-6 text-center">
+                            <Wordmark className="h-auto w-[236px] text-text" />
+                            <p className="text-base text-text-muted">Space for AI Engineering.</p>
                         </header>
                         <div className="grid grid-cols-2 items-start gap-10">
                             <div className="flex min-w-0 flex-col gap-8">

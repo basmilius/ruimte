@@ -1,6 +1,6 @@
 import { lazyDialog } from '@adecore/ui';
-import { foundTextDialog } from '@/palette/found-text';
 import type { DialogContribution } from '@/registry/dialogs';
+import { foundTextDialog } from '@/surface/found-text';
 
 const FoundTextDialog = lazyDialog(
     () => import('@/palette/FoundTextDialog'),
