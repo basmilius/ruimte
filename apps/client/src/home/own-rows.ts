@@ -60,7 +60,7 @@ export function homeGroups(projects: readonly HomeProject[], stores: Pick<AgentS
         projects.map((project) => [project.key, { project, agents: new Map(agentsIn(project.project).map((agent) => [agent.node.id, agent])) }])
     );
 
-    for (const entry of queueEntries(projects, stores)) {
+    for (const entry of queueEntries(projects, { ...stores, parentsWork: true })) {
         const place = known.get(entry.projectKey);
         const agent = place?.agents.get(entry.node.id);
 

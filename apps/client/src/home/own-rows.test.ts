@@ -72,6 +72,12 @@ describe('the rows of the first column', () => {
         });
     });
 
+    test('an agent whose child agents go on is still working', () => {
+        const views = [view('lead', { self: node('lead', { work: 'delegating' }) })];
+
+        expect(rows(homeGroups([project(views)], LIVE, new Set()))).toEqual({ waiting: [], working: ['lead'], stopped: [], finished: [] });
+    });
+
     test('what finished last stands first', () => {
         const views = [
             view('unknown', { self: node('unknown', { finished: true }) }),

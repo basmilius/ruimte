@@ -550,7 +550,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     {task && !renaming && showsTaskMark(task, work, unseen) && <TaskMark task={task} />}
                     {/* Looking clears it, so this is for a canvas zoomed out and a window beside another app. */}
                     {/* A paused chat says so in the pill of its limit. */}
-                    {stop?.state !== 'paused' && !renaming && <EndMark status={status} stop={stop} finished={unseen} />}
+                    {stop?.state !== 'paused' && !renaming && <EndMark status={status} stop={stop} finished={unseen && work === null} />}
                     {!renaming && <ProcessAlertMark alerts={processAlerts} />}
                     {unsavedFile && (
                         <Tooltip label={t('file.unsaved')}>

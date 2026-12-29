@@ -23,7 +23,10 @@ export interface QueueEntry {
     target: SidebarTarget | null;
 }
 
-type LiveAgents = Pick<AgentStores, 'sessions' | 'chats'>;
+interface LiveAgents extends Pick<AgentStores, 'sessions' | 'chats'> {
+    /* Counts an agent that waits for its child agents as working, for a list where those have no row. */
+    parentsWork?: boolean;
+}
 
 /* One open project as the queue reads it. */
 export interface QueueProject {
@@ -34,9 +37,10 @@ export interface QueueProject {
     project: SidebarProject;
 }
 
-function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId: string, { sessions, chats }: LiveAgents): QueueGroup | null {
+function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId: string, { sessions, chats, parentsWork }: LiveAgents): QueueGroup | null {
     // As the toolbar counts it: a chat that only waits for an agent it gave a task is not at work itself, and that agent has its own row.
-    const working = node.work === 'turn' || nodeWorking({ id: node.id, kind: node.kind }, sessions, chats, node.endpointId ?? endpointId);
+    const delegates = parentsWork === true && node.work === 'delegating' && !node.childWait;
+    const working = delegates || node.work === 'turn' || nodeWorking({ id: node.id, kind: node.kind }, sessions, chats, node.endpointId ?? endpointId);
     const groups = attentionGroupsOf({
         status: node.status,
         waits: waitsForPerson(node, listed),

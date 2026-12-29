@@ -67,8 +67,8 @@ export function agentNode(
         draft: (node.kind === 'chat' || node.kind === 'design') && drafts.includes(node.id),
         alert: alerts.length > 0,
         silentSince: alerts.find((alert) => alert.kind === 'silent')?.since ?? null,
-        // What a machine holds unread may be a wait, and the row says that itself.
-        finished: work !== 'turn' && status !== 'needs-you' && isUnseen(unseen, machine, node.id),
+        // Work it left running wakes it again, so it has not finished. What a machine holds unread may also be a wait, and the row says that itself.
+        finished: work === null && status !== 'needs-you' && isUnseen(unseen, machine, node.id),
         task: childTask(tasks[machine], node.id),
         snoozedUntil: snoozeOf(snoozes, machine, node.id),
         activity: activityOf(activities, machine, node.id)
