@@ -51,6 +51,15 @@ test('a disk that gets low is told once, however its room moves, and again when 
     expect(toasts()).toHaveLength(1);
 });
 
+test('the toast that is up follows the room on the disk', () => {
+    receive(volume(1));
+    const [first] = toasts();
+    receive(volume(1, 3 * GB));
+
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]!.description).not.toBe(first!.description);
+});
+
 test('a page that loads again does not repeat what was told', () => {
     receive(volume(1));
     useToasts.getState().dismiss(toasts()[0]!.id);
