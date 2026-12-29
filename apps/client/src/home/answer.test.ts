@@ -1,39 +1,95 @@
 import { describe, expect, test } from 'bun:test';
-import { showsAnswer, wordsOf } from './answer';
+import type { ChatState } from '@adecore/agents-react/state';
+import { answerView, lastExchange, partsOf, type Exchange } from './answer';
 
-const MINUTE = 60_000;
-const said = { status: 'idle', answer: { id: 'answer', createdAt: 0 }, endedAt: null, dismissed: null, now: MINUTE };
+function threadOf(...items: Record<string, unknown>[]): Pick<ChatState, 'items' | 'order'> {
+    const all = items.map((item, index) => ({ id: `item-${index}`, createdAt: index, parentToolUseId: null, ...item }));
 
-describe('the latest answer over the prompt box', () => {
-    test('stands for a while after the chat is done, and goes once a person put it away', () => {
-        expect(showsAnswer(said)).toBe(true);
-        expect(showsAnswer({ ...said, now: 11 * MINUTE })).toBe(false);
-        expect(showsAnswer({ ...said, dismissed: 'answer' })).toBe(false);
-        expect(showsAnswer({ ...said, dismissed: 'the one before' })).toBe(true);
+    return { order: all.map(({ id }) => id), items: Object.fromEntries(all.map((item) => [item.id, item])) } as unknown as ChatState;
+}
+
+const asks = (text: string) => ({ kind: 'user', text });
+const says = (text: string, more = {}) => ({ kind: 'assistant', text, ...more });
+const calls = (name: string) => ({ kind: 'tool', name });
+
+describe('the last question of a chat', () => {
+    test('has the last words of its own turn, and not those of a sub-agent or of the question before', () => {
+        const thread = threadOf(
+            asks('First?'),
+            says('One.'),
+            asks('Second?'),
+            says('Let me look.'),
+            says('Two.'),
+            says('Inside.', { parentToolUseId: 'task' })
+        );
+
+        expect(lastExchange(thread)).toMatchObject({ question: 'Second?', before: 'First?', answer: { text: 'Two.' }, failure: null, changesPage: false });
+        expect(lastExchange(threadOf(asks('First?'), says('One.'), asks('Second?')))?.answer).toBeNull();
+        expect(lastExchange(undefined)).toBeNull();
     });
 
-    test('counts from the end of the turn, which began its answer long before', () => {
-        expect(showsAnswer({ ...said, now: 31 * MINUTE, endedAt: 30 * MINUTE })).toBe(true);
-        expect(showsAnswer({ ...said, now: 41 * MINUTE, endedAt: 30 * MINUTE })).toBe(false);
+    test('failed only while nothing was said after the error', () => {
+        const failed = [asks('What broke?'), says('Two builds.'), { kind: 'note', level: 'error', text: 'Out of room.' }];
+
+        expect(lastExchange(threadOf(...failed))).toMatchObject({ answer: { text: 'Two builds.' }, failure: 'Out of room.' });
+        expect(lastExchange(threadOf(...failed, says('Both are fixed.')))).toMatchObject({ answer: { text: 'Both are fixed.' }, failure: null });
     });
 
-    test('stays however old it is while the chat works or waits for the person', () => {
-        const old = { ...said, now: 60 * MINUTE };
-        expect(showsAnswer({ ...old, status: 'running' })).toBe(true);
-        expect(showsAnswer({ ...old, status: 'needs-you' })).toBe(true);
+    test('is a change of the page once a tool wrote it, unless the reply answers something too', () => {
+        const wrote = [asks('Show my reviews'), calls('mcp__ruimte__home_layout')];
+
+        expect(lastExchange(threadOf(...wrote, says('Your reviews are on the page.')))?.changesPage).toBe(true);
+        expect(lastExchange(threadOf(asks('Show my reviews'), calls('ruimte/home_fill'), says('Done.')))?.changesPage).toBe(true);
+        expect(lastExchange(threadOf(...wrote, says('Three wait.', { ui: [{}] })))?.changesPage).toBe(false);
+        expect(lastExchange(threadOf(asks('What is there?'), calls('mcp__ruimte__home_read'), says('Two cards.')))?.changesPage).toBe(false);
     });
 });
 
-describe('the words of an answer', () => {
+describe('the parts of an answer', () => {
     const text = 'Nine changed.\n\n<block>\n\nMostly fixes.';
     const start = text.indexOf('<block>');
 
-    test('leave its UI blocks out and keep what stands around them', () => {
-        expect(wordsOf({ text })).toBe(text);
-        expect(wordsOf({ text, ui: [{ start, end: start + 7, complete: true }] })).toBe('Nine changed.\n\nMostly fixes.');
+    test('keep its blocks between the words around them', () => {
+        const block = { start, end: start + 7, complete: true };
+
+        expect(partsOf({ text })).toEqual([{ kind: 'words', text }]);
+        expect(partsOf({ text, ui: [block] })).toEqual([
+            { kind: 'words', text: 'Nine changed.' },
+            { kind: 'block', block },
+            { kind: 'words', text: 'Mostly fixes.' }
+        ]);
     });
 
     test('end at a block that is still being written', () => {
-        expect(wordsOf({ text, ui: [{ start, end: start + 3, complete: false }] })).toBe('Nine changed.');
+        expect(partsOf({ text, ui: [{ start, end: start + 3, complete: false }] })).toEqual([{ kind: 'words', text: 'Nine changed.' }]);
+    });
+});
+
+describe('how the last question stands over the prompt box', () => {
+    const answered = { answer: { text: 'Three.' }, before: null, failure: null, changesPage: false } as Exchange;
+    const silent = { ...answered, answer: null };
+    const standing = { exchange: answered, running: false, put: undefined, followed: true };
+
+    test('is a line until there are words, and then open', () => {
+        expect(answerView({ ...standing, exchange: silent, running: true })).toBe('working');
+        expect(answerView({ ...standing, running: true })).toBe('open');
+        expect(answerView({ ...standing, exchange: { ...silent, before: 'Which ones?' }, running: true })).toBe('open');
+        expect(answerView(standing)).toBe('open');
+    });
+
+    test('is folded for an answer from before Home opened, and as the person put it otherwise', () => {
+        expect(answerView({ ...standing, followed: false })).toBe('folded');
+        expect(answerView({ ...standing, followed: false, put: 'open' })).toBe('open');
+        expect(answerView({ ...standing, put: 'folded' })).toBe('folded');
+        expect(answerView({ ...standing, put: 'closed' })).toBe('none');
+    });
+
+    test('says that the page changed only when it just did', () => {
+        const changed = { ...answered, changesPage: true };
+
+        expect(answerView({ ...standing, exchange: changed, running: true })).toBe('working');
+        expect(answerView({ ...standing, exchange: changed })).toBe('updated');
+        expect(answerView({ ...standing, exchange: changed, followed: false })).toBe('none');
+        expect(answerView({ ...standing, exchange: { ...changed, failure: 'Out of room.' } })).toBe('open');
     });
 });

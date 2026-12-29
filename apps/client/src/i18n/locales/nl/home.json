@@ -52,6 +52,7 @@
     },
     "box": {
         "placeholder": "Vraag iets of pas Home aan",
+        "followUp": "Stel een vervolgvraag",
         "away": "{{machine}} is niet verbonden",
         "label": "Bericht aan Home",
         "menu": "{{machine}}, opties voor Home",
@@ -61,7 +62,12 @@
         "label": "Laatste antwoord",
         "working": "Bezig…",
         "stop": "Stoppen",
-        "whole": "Hele antwoord tonen"
+        "menu": "Meer voor dit antwoord",
+        "copy": "Antwoord kopiëren",
+        "keep": "Op Home bewaren",
+        "keepRequest": "Bewaar dit antwoord als kaart op Home.",
+        "again": "Opnieuw proberen",
+        "updated": "Home is bijgewerkt"
     },
     "conversation": {
         "open": "Gesprek tonen",

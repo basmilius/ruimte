@@ -52,6 +52,7 @@
     },
     "box": {
         "placeholder": "Ask something or change Home",
+        "followUp": "Ask a follow-up",
         "away": "{{machine}} is not connected",
         "label": "Message to Home",
         "menu": "{{machine}}, options for Home",
@@ -61,7 +62,12 @@
         "label": "Latest answer",
         "working": "Working…",
         "stop": "Stop",
-        "whole": "Show the whole answer"
+        "menu": "More for this answer",
+        "copy": "Copy answer",
+        "keep": "Keep on Home",
+        "keepRequest": "Keep this answer on Home as a card.",
+        "again": "Try again",
+        "updated": "Home is updated"
     },
     "conversation": {
         "open": "Show conversation",

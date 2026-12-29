@@ -56,6 +56,7 @@ import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { machineBridge } from '../../testing/machine-bridge';
 import { chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
+import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
 import { conversationDialog } from './conversation';
 import { askHome, whenMet } from './pages';
@@ -224,6 +225,8 @@ afterEach(async () => {
     useTasks.setState({ byEndpoint: {} });
     useHome.setState({ machine: null, folded: {} });
     forgetQuestions();
+    localStorage.removeItem(HOME_CLOSED_STORAGE_KEY);
+    reloadAnswerStandings();
     removeDesktop();
 });
 
@@ -943,6 +946,7 @@ describe('the page of this device', () => {
             items:
                 chatId === last
                     ? [
+                          { kind: 'user', id: `asked-${name}`, createdAt: JUST_NOW - 1, text: 'What is out?' } as unknown as ChatItem,
                           {
                               kind: 'assistant',
                               id: 'said',
@@ -958,12 +962,15 @@ describe('the page of this device', () => {
         return { last, next };
     }
 
-    test('a next question goes to a chat of its own, with the latest answer over the box until then', async () => {
+    const panel = (): HTMLElement | null => page.host.querySelector('[aria-label="Latest answer"]');
+
+    test('a next question goes to a chat of its own while the last one is folded', async () => {
         const { next } = answered('own');
         studio.answer('home.prepare', () => home.next!);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
-        await until(() => text().includes('The page now lists your releases.'));
+        await until(() => text().includes('What is out?'));
+        expect(text()).not.toContain('The page now lists your releases.');
         await until(() => button('Add to the message', page.host) !== null);
         await type('Add my reviews');
         await clickOn(button('Send'));
@@ -974,6 +981,29 @@ describe('the page of this device', () => {
             'chat.send'
         ]);
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: next, text: 'Add my reviews' });
+    });
+
+    test('an open answer is followed up in its own chat, and folds when the person goes on with the page', async () => {
+        const { last } = answered('follow');
+        studio.answer('home.start', () => home.chat!);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('What is out?') && button('Add to the message', page.host) !== null);
+        await clickOn([...page.host.querySelectorAll('button')].find((found) => found.textContent?.includes('What is out?'))!);
+        await until(() => panel()?.textContent?.includes('The page now lists your releases.') === true);
+        await until(() => studio.requests('chat.attach').some(({ chatId }) => chatId === last) && button('Add to the message', page.host) !== null);
+        await type('Since when?');
+        await clickOn(button('Send'));
+        await until(() => studio.requests('chat.send').length === 1);
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: last, text: 'Since when?' });
+
+        await clickOn(button('Keep on Home', panel()!));
+        await until(() => studio.requests('chat.send').length === 2);
+        expect(studio.requests('chat.send')[1]).toMatchObject({ chatId: last, text: 'Keep this answer on Home as a card.' });
+
+        await clickOn(page.host.querySelector('[data-home-page] [data-columns]')!);
+        await until(() => panel() === null);
+        expect(text()).toContain('What is out?');
     });
 
     test('the prompt box opens at the focus and hands it to the box of the next question', async () => {
@@ -1037,8 +1067,8 @@ describe('the page of this device', () => {
         studio.answer('home.start', () => home.chat!);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
-        await until(() => text().includes('The page now lists your releases.'));
-        await clickOn(button('Show conversation')!);
+        await until(() => text().includes('What is out?'));
+        await act(async () => conversationDialog.set(true));
         const editor = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"] .cm-content');
         await until(() => editor() !== null);
         await act(async () => {
@@ -1055,11 +1085,15 @@ describe('the page of this device', () => {
     test('a question that runs is stopped over the box, which already takes the next one', async () => {
         const { last } = answered('busy');
         chats = [chatInfoOf(last, { status: 'running', activeTurnId: 'turn-1' }), chats[1]!];
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId)!,
+            items: chatId === last ? [{ kind: 'user', id: 'asked-busy', createdAt: JUST_NOW, text: 'What is out?' } as unknown as ChatItem] : []
+        }));
         studio.answer('chat.cancel', () => ({}));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
-        await until(() => page.host.querySelector('[aria-label="Latest answer"]') !== null);
-        await clickOn(button('Stop', page.host.querySelector('[aria-label="Latest answer"]')!));
+        await until(() => text().includes('Working…'));
+        await clickOn(button('Stop', page.host));
         await until(() => studio.requests('chat.cancel').length === 1);
 
         expect(studio.requests('chat.cancel')[0]).toMatchObject({ chatId: last });
@@ -1071,19 +1105,23 @@ describe('the page of this device', () => {
         chats = [chatInfoOf('quiet-chat')];
         studio.answer('chat.attach', () => ({
             info: chatInfoOf('quiet-chat'),
-            items: [{ kind: 'assistant', id: 'told', createdAt: JUST_NOW, text: 'Nothing broke tonight.', streaming: false } as unknown as ChatItem]
+            items: [
+                { kind: 'user', id: 'asked-quiet', createdAt: JUST_NOW - 1, text: 'What broke?' } as unknown as ChatItem,
+                { kind: 'assistant', id: 'told', createdAt: JUST_NOW, text: 'Nothing broke tonight.', streaming: false } as unknown as ChatItem
+            ]
         }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
-        await until(() => text().includes('Nothing broke tonight.'));
-        await clickOn(button('Close', page.host.querySelector('[aria-label="Latest answer"]')!));
-        await until(() => !text().includes('Nothing broke tonight.'));
+        await until(() => text().includes('What broke?'));
+        await clickOn(button('Close', page.host));
+        await until(() => !text().includes('What broke?'));
 
         await page.unmount();
+        reloadAnswerStandings();
         await open();
         await until(() => page.host.querySelector('.cm-content') !== null);
         await until(() => useChats.getState().byKey[endpointKey(STUDIO, 'quiet-chat')]?.items.told !== undefined);
-        expect(text()).not.toContain('Nothing broke tonight.');
+        expect(text()).not.toContain('What broke?');
     });
 
     test('words keep the space beside a tag, and get none before a comma', async () => {

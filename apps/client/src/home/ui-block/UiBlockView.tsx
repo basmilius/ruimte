@@ -217,6 +217,8 @@ interface UiBlockViewProps<Link extends UiBlockLink> {
     block: UiBlock;
     name: string;
     port: UiBlockPort<Link>;
+    /* The chat message that holds the block, whose attachments it may show. */
+    message?: { scopeId: string; chatId: string; itemId: string };
     /* Why the host can be asked nothing now, which closes the choices too; null while it can. */
     closed?: string | null;
 }
@@ -226,7 +228,7 @@ interface UiBlockViewProps<Link extends UiBlockLink> {
  * a card that has one. `name` is the block's for as long as it is on the page, whatever its revision; a view of
  * another name is another view, so it goes in the `key` too.
  */
-export function UiBlockView<Link extends UiBlockLink>({ block, name, port, closed = null }: UiBlockViewProps<Link>) {
+export function UiBlockView<Link extends UiBlockLink>({ block, name, port, message, closed = null }: UiBlockViewProps<Link>) {
     // The state changes in place and only its snapshot says so; compiled, the first evaluation would stay.
     'use no memo';
     const { t } = useTranslation('agent-chat');
@@ -297,9 +299,7 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, close
     };
 
     const context: UiRenderContext = {
-        scopeId: name,
-        chatId: name,
-        itemId: name,
+        ...(message ?? { scopeId: name, chatId: name, itemId: name }),
         blockId: block.id,
         phase: 'final',
         answer: holds ? { choiceId: answered ?? '', state: answer.state === 'sending' || answer.state === 'queued' ? answer.state : 'sent' } : null,

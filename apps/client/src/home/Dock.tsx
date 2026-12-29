@@ -2,6 +2,7 @@ import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@ad
 import { Composer } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Dialog, IconButton } from '@adecore/ui';
+import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import { HiddenChat } from '@/nodes/HiddenChat';
 import { endpointKey } from '@/state/keys';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
+import { AnswerPanel } from './AnswerPanel';
 import { carryDraft, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
 import { conversationDialog } from './conversation';
 import { PageFailure } from './EmptyPage';
@@ -16,8 +18,8 @@ import { FirstQuestion } from './FirstQuestion';
 import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
-import { LatestAnswer } from './LatestAnswer';
 import { answerHome, askHome, prepareHomeChat, switchHomeChat, type HomePage } from './pages';
+import { useAnswer } from './use-answer';
 
 function Conversation({ endpointId, chatId, failure }: { endpointId: string; chatId: string; failure: string | null }) {
     const { t } = useTranslation(['home', 'common']);
@@ -96,20 +98,23 @@ interface Boxed {
     chatId: string;
     /* The person is asked something in the last chat, which its own composer lets them answer. */
     asks: boolean;
+    /* The next message goes on in the last chat: its answer is open, or it asks the person something. */
+    follows: boolean;
 }
 
 /* The chat whose composer the box shows. It stays until the one after it was read, so the box never loses its controls between two questions. */
-function useBoxed(endpointId: string, last: string | null, next: string | null): Boxed | null {
+function useBoxed(endpointId: string, last: string | null, next: string | null, answerOpen: boolean): Boxed | null {
     const asks = useChats((state) => last !== null && state.statusByKey[endpointKey(endpointId, last)]?.info.status === 'needs-you');
-    const chatId = asks ? last : (next ?? last);
+    const follows = asks || answerOpen;
+    const chatId = follows ? last : (next ?? last);
     const [boxed, setBoxed] = useState<Boxed | null>(null);
     const isRead = (id: string | null) => (state: ReturnType<typeof useChats.getState>) =>
         id !== null && state.byKey[endpointKey(endpointId, id)]?.info !== undefined;
     const read = useChats(isRead(chatId));
     const stays = useChats(isRead(boxed?.chatId ?? null));
 
-    if (chatId !== null && (read || !stays) && (boxed?.chatId !== chatId || boxed.asks !== asks)) {
-        setBoxed({ chatId, asks });
+    if (chatId !== null && (read || !stays) && (boxed?.chatId !== chatId || boxed.asks !== asks || boxed.follows !== follows)) {
+        setBoxed({ chatId, asks, follows });
     }
 
     return boxed;
@@ -117,9 +122,10 @@ function useBoxed(endpointId: string, last: string | null, next: string | null):
 
 function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
-    const boxed = useBoxed(endpointId, last, next);
+    const answer = useAnswer(last);
+    const boxed = useBoxed(endpointId, last, next, answer.view === 'open');
     const chatId = boxed?.chatId ?? null;
-    const asks = boxed?.asks === true;
+    const follows = boxed?.follows === true;
     const info = useChatRow(chatId ?? '', (row) => row?.info);
     const { failure, sending, draft } = useQuestion(endpointId);
     const before = useRef<Boxed | null>(null);
@@ -131,12 +137,12 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
 
     // The box for the first question makes room while that question may still be refused.
     useEffect(() => {
-        if (read && chatId !== null && !asks && !sending && draft !== '') {
+        if (read && chatId !== null && !follows && !sending && draft !== '') {
             handOverDraft(endpointId, chatId);
         }
-    }, [read, sending, draft, endpointId, chatId, asks]);
+    }, [read, sending, draft, endpointId, chatId, follows]);
 
-    // What a person typed while the box went on to another chat is meant for their next question.
+    // What a person typed goes along to the chat their next message goes to, and stays where it is while they answer one.
     useEffect(() => {
         if (boxed !== null && before.current !== null && before.current.chatId !== boxed.chatId && !boxed.asks && !before.current.asks) {
             carryDraft(before.current.chatId, boxed.chatId);
@@ -149,7 +155,7 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
             setQuestion(endpointId, { failure: null });
-            await (asks ? answerHome : askHome)(endpointId, text, extras);
+            await (follows ? answerHome : askHome)(endpointId, text, extras);
 
             return 'sent';
         } catch (e) {
@@ -161,30 +167,30 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
 
     return (
         <>
-            {last !== null && <LatestAnswer endpointId={endpointId} chatId={last} />}
-            <FocusKeeper endpointId={endpointId} onChange={onFocusWithin}>
-                {info === undefined || chatId === null ? (
-                    <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
-                ) : (
-                    <>
-                        {failure !== null && (
-                            <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
-                                {failure}
-                            </p>
-                        )}
+            {failure !== null && info !== undefined && answer.view !== 'open' && (
+                <p role="alert" className="pointer-events-auto mb-2 rounded-lg bg-surface px-3 py-2 text-xs text-status-error">
+                    {failure}
+                </p>
+            )}
+            <div className={clsx('relative', answer.view !== 'none' && 'home-joined')}>
+                {last !== null && <AnswerPanel endpointId={endpointId} chatId={last} answer={answer} refusal={failure} closed={usable ? null : placeholder} />}
+                <FocusKeeper endpointId={endpointId} onChange={onFocusWithin}>
+                    {info === undefined || chatId === null ? (
+                        <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
+                    ) : (
                         <BoxComposer
                             key={chatId}
                             chatId={chatId}
                             info={info}
                             focused={focusWithin}
                             disabled={!usable}
-                            providerFixed={asks}
+                            providerFixed={follows}
                             onSend={send}
                             onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
                         />
-                    </>
-                )}
-            </FocusKeeper>
+                    )}
+                </FocusKeeper>
+            </div>
         </>
     );
 }

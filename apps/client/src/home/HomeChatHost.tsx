@@ -8,7 +8,7 @@ import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
 import { openHomeLink, openHomeUrl } from './card-port';
 import { HomeBoxMachine } from './HomeBoxMachine';
-import { whenMet } from './pages';
+import { useKeptHome, whenMet } from './pages';
 
 const NO_STATUS: ReturnType<NonNullable<ChatHost['useComposerStatus']>> = [];
 
@@ -50,8 +50,10 @@ const CONVERSATION_HOST: ChatHostLayer = {
     attachments: { saveToProject: undefined }
 };
 
-function useBoxPlaceholder(): string {
-    return useTranslation('home').t('box.placeholder');
+function useBoxPlaceholder(endpointId: string, chatId: string): string {
+    const { t } = useTranslation('home');
+
+    return t(useKeptHome(endpointId)?.chat?.chatId === chatId ? 'box.followUp' : 'box.placeholder');
 }
 
 const BOX_HOST: ChatHostLayer = { ComposerSlot: HomeBoxMachine, useComposerPlaceholder: useBoxPlaceholder };

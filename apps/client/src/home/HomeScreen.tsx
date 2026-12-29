@@ -80,7 +80,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     };
 
     return (
-        <div className="relative h-full min-w-0" style={{ '--home-dock': `${dock.height}px` } as CSSProperties}>
+        <div data-home-page className="relative h-full min-w-0" style={{ '--home-dock': `${dock.height}px` } as CSSProperties}>
             {working && <div aria-hidden className="home-working" />}
             {createPortal(
                 // A control in the column out of view brings it in view once it has the focus.
@@ -94,7 +94,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
             <Pager count={count} ownHost={ownHost} page={layOut()} covered={machine === null ? 0 : dock.height + 24} />
             {machine !== null && (
                 <div className={clsx('pointer-events-none absolute bottom-4 z-10', count === HOME_COLUMNS ? 'inset-x-6' : 'inset-x-4')}>
-                    <div ref={measureDock} className="mx-auto max-w-[680px]">
+                    <div ref={measureDock} data-home-dock className="mx-auto max-w-[680px]">
                         <ErrorBoundary label={t('box.failed')} compact resetKeys={[machine.id]}>
                             <LazyBoundary fallback={<div className="h-28" />}>
                                 <Dock machine={machine} page={page} />
