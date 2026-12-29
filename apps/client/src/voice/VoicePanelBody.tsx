@@ -1,5 +1,5 @@
 import { FadingWords } from '@adecore/agents-react/chat/ui';
-import { Button, EmptyState, FormError, Icon, IconButton, ScrollArea, useNow } from '@adecore/ui';
+import { Button, EmptyState, FormError, Icon, IconButton, ScrollArea, markScrollFade, useNow } from '@adecore/ui';
 import { formatClockDuration } from '@adecore/ui/format';
 import clsx from 'clsx';
 import {
@@ -209,7 +209,7 @@ export function VoicePanelBody() {
                 </PanelHeaderActions>
             </PanelHeaderSlot>
             <VoiceWaveform phase={phase} />
-            <ScrollArea className="grow" viewportClassName="px-4 py-5" role="log" aria-live="polite">
+            <ScrollArea className="grow" viewportRef={markScrollFade} viewportClassName="scroll-fade-top px-4 py-5" role="log" aria-live="polite">
                 {timeline.length === 0 &&
                     (active ? (
                         <EmptyState className="min-h-48">{t('empty.listening')}</EmptyState>
