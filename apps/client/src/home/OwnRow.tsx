@@ -53,8 +53,25 @@ export function AgentName({ row: { project, agent } }: { row: HomeRow }) {
     );
 }
 
-export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolean }) {
+/* The ways to open what a row stands for, in its context menu. */
+export function OpenRowItems({ row }: { row: HomeRow }) {
     const { t } = useTranslation(['shell', 'common']);
+
+    return (
+        <>
+            <ContextMenu.Item onClick={() => openRow(row)}>
+                <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
+            </ContextMenu.Item>
+            {canOpenWindows() && (
+                <ContextMenu.Item onClick={() => openRowInNewWindow(row)}>
+                    <Icon icon={AppWindow} size={14} /> {t('projectMenu.openInNewWindow')}
+                </ContextMenu.Item>
+            )}
+        </>
+    );
+}
+
+export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolean }) {
     const place = placeOf(row.project, showMachine);
     const gone = targetOf(row) === null;
     // No machine says when a turn began. Its last change for a person is that moment, until somebody opens the agent.
@@ -80,14 +97,7 @@ export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolea
                 </ContextMenu.Trigger>
             </Tooltip>
             <ContextMenu.Popup>
-                <ContextMenu.Item onClick={() => openRow(row)}>
-                    <Icon icon={FolderOpen} size={14} /> {t('common:action.open')}
-                </ContextMenu.Item>
-                {canOpenWindows() && (
-                    <ContextMenu.Item onClick={() => openRowInNewWindow(row)}>
-                        <Icon icon={AppWindow} size={14} /> {t('projectMenu.openInNewWindow')}
-                    </ContextMenu.Item>
-                )}
+                <OpenRowItems row={row} />
             </ContextMenu.Popup>
         </ContextMenu.Root>
     );

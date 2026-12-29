@@ -228,21 +228,35 @@ struct HomeTabBarField: View {
             Button {
                 home.typing = true
             } label: {
-                Group {
-                    if view == .working || view == .updated {
-                        HomeAnswerWords(view: view)
-                    } else {
-                        Text("Ask or change Home").font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                HStack(spacing: MobileSpacing.small) {
+                    Group {
+                        if view == .working || view == .updated {
+                            HomeAnswerWords(view: view)
+                        } else {
+                            Text("Ask or change Home").font(.subheadline).foregroundStyle(MobileStyle.muted)
+                                .lineLimit(1)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if view != .working { send }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .padding(.horizontal, 18)
+                .frame(maxHeight: .infinity)
+                .padding(.leading, 18).padding(.trailing, view == .working ? 18 : 6)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("home.tabBarField")
             if view == .working, let store = home.store { HomeStopButton(store: store) }
         }
+    }
+
+    /// The send button of the composer while it is empty. A tap on it opens the composer, as one on the words does.
+    private var send: some View {
+        Image(lucide: "arrow-up", size: 18)
+            .foregroundStyle(MobileStyle.muted)
+            .frame(width: 36, height: 36)
+            .background(MobileStyle.inset, in: .circle)
+            .accessibilityHidden(true)
     }
 }
 

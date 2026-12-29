@@ -218,7 +218,9 @@ export function playSplash(): void {
 
     const cool = haloLight(paint, paint.halo);
     const halo = box(`left:${-HALO / 2}px;top:${-HALO / 2}px;width:${HALO}px;height:${HALO}px;opacity:0`, cool);
-    const sky = box(`inset:0;overflow:hidden;background:${paint.ground}`, halo);
+    // The flight moves this one, since the halo itself is still on its way with the light when the word leaves.
+    const haloFlight = box('inset:0', halo);
+    const sky = box(`inset:0;overflow:hidden;background:${paint.ground}`, haloFlight);
     const word = box(`left:${left}px;top:${top}px;width:${width}px;height:${height}px;transform-origin:0 0`);
     const waiting = box(`left:0;right:0;top:${top + height + SPINNER_BELOW}px;text-align:center;color:${paint.text}`);
     const splash = box('position:fixed;inset:0;z-index:2147483647;overflow:hidden;contain:strict;cursor:default', sky, word, waiting);
@@ -271,7 +273,7 @@ export function playSplash(): void {
             (part) => `translate(${mix(0, rect.x - left, part)}px, ${mix(0, rect.y - top, part)}px) scale(${mix(1, rect.width / width, part)})`,
             SPLASH.flight
         );
-        move(halo, between(haloTo, target), SPLASH.flight);
+        move(haloFlight, between({ x: 0, y: 0 }, { x: target.x - haloTo.x, y: target.y - haloTo.y }), SPLASH.flight);
         fade(halo, 1, 0, SPLASH.haloFade, SPLASH.haloFades);
 
         if (glow !== null) {

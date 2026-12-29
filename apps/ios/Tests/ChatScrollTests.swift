@@ -83,12 +83,13 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(list.contentOffset.y, 300, accuracy: 1)
     }
 
-    @MainActor func testScrollToLatestTakesOverInteractionAndIgnoresItsLateCompletion() {
+    @MainActor func testGoingToLatestTakesOverInteractionAndIgnoresItsLateCompletion() {
         let fixture = ChatLayoutFixture()
         let list = fixture.list
         list.beginUserScroll()
         list.contentOffset.y = 200
-        list.scrollToLatest(animated: false)
+        list.goToLatest()
+        fixture.relayout()
         XCTAssertFalse(list.viewport.isInteracting)
         XCTAssertTrue(list.viewport.followsLatest)
         XCTAssertEqual(list.contentOffset.y, 900, accuracy: 1)
@@ -111,7 +112,7 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertFalse(list.viewport.followsLatest)
     }
 
-    @MainActor func testScrollToLatestCancelsAnActiveNativeScrollAnimation() async {
+    @MainActor func testGoingToLatestCancelsAnActiveNativeScrollAnimation() async {
         let fixture = ChatHostingFixture()
         defer { fixture.close() }
         fixture.state.height = 1200
@@ -123,7 +124,7 @@ final class ChatScrollTests: XCTestCase {
         // Take over in the turn the animation starts; on a slow runner a few frames are enough to finish it.
         list.setContentOffset(CGPoint(x: 0, y: 400), animated: true)
         XCTAssertTrue(list.isScrollAnimating)
-        list.scrollToLatest(animated: false)
+        list.goToLatest()
         XCTAssertFalse(list.isScrollAnimating)
         await fixture.renderFrames()
         XCTAssertEqual(list.contentOffset.y, list.geometry.bottom, accuracy: 1)
@@ -304,6 +305,194 @@ final class ChatScrollTests: XCTestCase {
         fixture.relayout()
         XCTAssertEqual(list.contentOffset.y, 420, accuracy: 1)
     }
+
+    @MainActor func testAListOnScreenFlowsToItsNewEnd() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        XCTAssertEqual(list.contentOffset.y, 900)
+        fixture.layout.heights[11] = 140
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 940)
+        let motion = try XCTUnwrap(fixture.lastRowMotion())
+        XCTAssertEqual(motion.fromValue as? Double ?? 0, 40, accuracy: 0.001, "Drawn where it was")
+        XCTAssertEqual(motion.toValue as? Double, 0)
+        fixture.now += 3
+        fixture.layout.heights[11] = 180
+        fixture.relayout()
+        XCTAssertEqual(fixture.lastRowMotion()?.fromValue as? Double ?? 0, 40, accuracy: 0.2)
+    }
+
+    @MainActor func testABlockTallerThanTheRoomAboveIsNoReaderWhoScrolledBack() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[11] = 350
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 999)
+        XCTAssertEqual(fixture.list.settledOffset, 1150)
+        let motion = try XCTUnwrap(fixture.lastRowMotion())
+        XCTAssertEqual(motion.fromValue as? Double ?? 0, 99, accuracy: 0.5)
+        XCTAssertEqual(motion.toValue as? Double ?? 0, -151, accuracy: 0.5, "Drawn on to the end, ahead of the list")
+        for _ in 0..<24 {
+            fixture.now += ChatFollow.frame
+            fixture.relayout()
+        }
+        XCTAssertEqual(fixture.list.contentOffset.y, 1150, accuracy: 0.5)
+        fixture.list.beginUserScroll()
+        XCTAssertEqual(fixture.list.contentOffset.y, 1150, accuracy: 3, "Drawn there a fifth of a second later")
+    }
+
+    @MainActor func testTheListStandsAsFarAheadAsNoRowOnScreenIsDropped() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        XCTAssertEqual(fixture.list.contentOffset.y, 900, accuracy: 0.5)
+        fixture.layout.heights[11] = 300
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 999, accuracy: 0.5, "The row that ends at 1000 is still drawn")
+
+        // Under a long answer there is nothing to drop, and one offset takes it to the end.
+        fixture.now += 5
+        fixture.layout.heights[11] = 1000
+        fixture.relayout()
+        fixture.now += 5
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, fixture.list.geometry.bottom, accuracy: 0.5)
+        fixture.layout.heights[11] = 1250
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, fixture.list.geometry.bottom, accuracy: 0.5)
+        XCTAssertNotNil(fixture.lastRowMotion())
+    }
+
+    @MainActor func testAFingerStopsTheListWhereItIsDrawnAndFollowingResumesFromThere() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        fixture.layout.heights[11] = 140
+        fixture.relayout()
+        fixture.now += 0.05
+        list.beginUserScroll()
+        let held = list.contentOffset.y
+        XCTAssertGreaterThan(held, 905)
+        XCTAssertLessThan(held, 935)
+        XCTAssertNil(fixture.lastRowMotion(), "No motion is left to fight the finger")
+        fixture.layout.heights[11] = 160
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, held)
+        list.finishUserScroll()
+        XCTAssertTrue(list.viewport.followsLatest)
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 960, accuracy: 0.5)
+        XCTAssertEqual(fixture.lastRowMotion()?.fromValue as? Double ?? 0, 960 - held, accuracy: 0.5)
+    }
+
+    @MainActor func testARowThatFoldsAboveTheEndMovesNothingOnScreen() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[9] = 40
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 840, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
+
+    @MainActor func testGoingToLatestStandsThereAtOnceAlsoForRowsThatMeasureLate() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        list.beginUserScroll()
+        list.contentOffset.y = 100
+        list.finishUserScroll()
+        list.goToLatest()
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 900, accuracy: 0.5)
+        fixture.now += 0.1
+        fixture.layout.heights[11] = 160
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, 960, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+        fixture.now += 1
+        fixture.layout.heights[11] = 180
+        fixture.relayout()
+        XCTAssertNotNil(fixture.lastRowMotion(), "An answer after it flows again")
+    }
+
+    @MainActor func testAReaderStaysInPlaceWhileAnAnswerGrowsUntilTheyGoToLatest() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        let list = fixture.list
+        list.beginUserScroll()
+        list.contentOffset.y = 300
+        list.finishUserScroll()
+        for step in 1...30 {
+            fixture.now += 1.0 / 60
+            fixture.layout.heights[11] = 100 + CGFloat(step) * 10
+            fixture.relayout()
+            XCTAssertEqual(list.contentOffset.y, 300, accuracy: 0.5, "step \(step)")
+        }
+        XCTAssertFalse(list.viewport.followsLatest)
+        list.goToLatest()
+        fixture.relayout()
+        XCTAssertEqual(list.contentOffset.y, list.geometry.bottom, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
+
+    @MainActor func testAPersonsOwnMessageStandsAtTheEndInTheFrameItAppears() async throws {
+        for readsBack in [false, true] {
+            let presentation = ChatPresentation()
+            presentation.ownThread = true
+            let paragraph = String(repeating: "The queue holds one entry per file. ", count: 12)
+            presentation.replace(
+                (0..<8).flatMap { index in
+                    [
+                        ChatWire.item(
+                            "q\(index)", "user", turn: "t\(index)", at: Double(index), ["text": .string("Why?")]),
+                        ChatWire.item(
+                            "a\(index)", "assistant", turn: "t\(index)", at: Double(index),
+                            ["text": .string(paragraph)]),
+                    ]
+                }.map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("t7")]).chatInfo)
+            presentation.setConnected(true)
+            let host = UIHostingController(
+                rootView: ChatTimeline(presentation: presentation, client: ScriptedMachine([:]), chatID: "chat"))
+            let window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+            defer { window.close() }
+            await displayFrames(20)
+            let list = try XCTUnwrap(host.view.descendant(of: ChatTimelineCollection.self))
+            if readsBack {
+                list.beginUserScroll()
+                list.contentOffset.y = 60
+                list.finishUserScroll()
+                await displayFrames(4)
+            }
+            XCTAssertEqual(list.viewport.followsLatest, !readsBack)
+            let rows = list.numberOfItems(inSection: 0)
+            presentation.upsert(
+                ChatWire.item("sent", "user", turn: "t9", at: 9, ["text": .string(paragraph)]).chatItem)
+            for _ in 0..<30 where list.numberOfItems(inSection: 0) == rows { await displayFrames(1) }
+            XCTAssertGreaterThan(list.numberOfItems(inSection: 0), rows)
+            for frame in 0..<6 {
+                XCTAssertEqual(list.contentOffset.y, list.geometry.bottom, accuracy: 1, "frame \(frame)")
+                XCTAssertTrue(
+                    list.visibleCells.allSatisfy { $0.layer.animation(forKey: "follow") == nil }, "frame \(frame)")
+                await displayFrames(1)
+            }
+            XCTAssertTrue(list.viewport.followsLatest)
+        }
+    }
+
+    @MainActor func testMoreThanAScreenOrWhatWasMissedIsTakenAtOnce() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        fixture.layout.heights[11] = 500
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 1300, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+        fixture.now += 5
+        fixture.list.jumpToEnd(for: 1)
+        fixture.layout.heights[11] = 600
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 1400, accuracy: 0.5)
+        XCTAssertNil(fixture.lastRowMotion())
+    }
 }
 
 @MainActor @Observable
@@ -388,26 +577,50 @@ private final class ChatLayoutFixture: NSObject, UICollectionViewDataSource {
     var ids = (0..<12).map { "message-\($0)" }
     let layout: ChatMeasuredLayout
     let list: ChatTimelineCollection
+    var now = 0.0
+    private var window: UIWindow?
+
+    /// In a window, where the list flows, past the time its rows get to settle.
+    static func onScreen() throws -> ChatLayoutFixture {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled || UIAccessibility.isVoiceOverRunning)
+        let fixture = ChatLayoutFixture()
+        let window = UIWindow(windowScene: testScene)
+        window.addSubview(fixture.list)
+        window.isHidden = false
+        fixture.window = window
+        fixture.relayout()
+        fixture.now = 10
+        fixture.relayout()
+        fixture.now = 20
+        return fixture
+    }
+
+    func close() { window?.isHidden = true }
+
+    func lastRowMotion() -> CASpringAnimation? {
+        let row = list.cellForItem(at: IndexPath(item: ids.count - 1, section: 0))
+        return row?.layer.animation(forKey: "follow") as? CASpringAnimation
+    }
 
     override init() {
         let layout = ChatMeasuredLayout()
         self.layout = layout
         list = ChatTimelineCollection(frame: CGRect(x: 0, y: 0, width: 320, height: 300), collectionViewLayout: layout)
         super.init()
+        list.clock = { [weak self] in self?.now ?? 0 }
         list.contentInsetAdjustmentBehavior = .never
         list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "message")
         list.dataSource = self
         list.captureReadingAnchor = { [weak self] in
             guard let self else { return nil }
             let top = self.list.contentOffset.y + self.list.adjustedContentInset.top
-            for index in self.list.indexPathsForVisibleItems.sorted() {
+            let rows = self.list.indexPathsForVisibleItems.sorted().compactMap { index -> ChatReadingAnchor.Row? in
                 guard self.ids.indices.contains(index.item),
                     let attributes = self.layout.layoutAttributesForItem(at: index), attributes.frame.maxY > top
-                else { continue }
-                return ChatReadingAnchor(
-                    rows: [.init(id: self.ids[index.item], distanceFromTop: attributes.frame.minY - top)])
+                else { return nil }
+                return .init(id: self.ids[index.item], distanceFromTop: attributes.frame.minY - top)
             }
-            return nil
+            return rows.isEmpty ? nil : ChatReadingAnchor(rows: rows)
         }
         list.itemTop = { [weak self] id in
             guard let self, let index = self.ids.firstIndex(of: id) else { return nil }

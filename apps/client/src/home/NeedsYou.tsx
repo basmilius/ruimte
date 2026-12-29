@@ -1,13 +1,16 @@
-import { ButtonGroup, ErrorBoundary, Icon, IconButton, LazyBoundary, lazyNamed } from '@adecore/ui';
+import { ButtonGroup, ContextMenu, ErrorBoundary, Icon, IconButton, LazyBoundary, lazyNamed } from '@adecore/ui';
 import { formatNumber, useFormatLocale } from '@adecore/ui/format';
 import clsx from 'clsx';
 import { ChevronLeft, ChevronRight, ExternalLink, Hand } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { WaitAge } from '@/attention/WaitLabel';
-import { waitOf } from '@/surface/sidebar-rows';
+import { isTypingTarget } from '@/surface/canvas/typing-target';
+import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
+import { snoozeTargetOf, waitOf } from '@/surface/sidebar-rows';
+import { SnoozeMenuItems } from '@/surface/Snooze';
 import type { HomeRow } from './own-rows';
-import { AgentName } from './OwnRow';
+import { AgentName, OpenRowItems } from './OwnRow';
 import { openRow, placeOf, targetOf } from './row-target';
 
 const WaitingAnswer = lazyNamed(() => import('./WaitingAnswer'), 'WaitingAnswer');
@@ -70,27 +73,44 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                     </ButtonGroup>
                 )}
             </div>
-            <div className="relative z-1 overflow-hidden rounded-xl border border-status-needs-you/50 bg-surface-raised">
-                <div className="flex min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
-                    <AgentName row={row} />
-                    <span className="sr-only">{placeOf(row.project, showMachine)}</span>
-                    <span className="grow" />
-                    {since !== undefined && (
-                        <span className="shrink-0 text-xs text-status-needs-you">
-                            <WaitAge since={since} />
-                        </span>
-                    )}
-                    {targetOf(row) !== null && (
-                        <IconButton icon={ExternalLink} size="sm" label={t('shell:attention.openSession')} onClick={() => openRow(row)} />
-                    )}
-                </div>
-                {row.asks !== null && <p className="px-3 pt-1 text-xs text-text-muted">{t('needsYou.subagent', { title: row.asks })}</p>}
-                <ErrorBoundary label={t('canvas:promptStack.failed')} compact resetKeys={[row.key]}>
-                    <LazyBoundary fallback={<p className="p-3 text-sm text-text-muted">{t('shell:sidebar.promptLoading')}</p>}>
-                        <WaitingAnswer key={row.key} row={row} onFocusEmpty={() => stack.current?.focus()} />
-                    </LazyBoundary>
-                </ErrorBoundary>
-            </div>
+            {/* By the row, so a menu that is open never acts on the card that comes after. */}
+            <ContextMenu.Root key={row.key}>
+                <ContextMenu.Trigger
+                    className="relative z-1 overflow-hidden rounded-xl border border-status-needs-you/50 bg-surface-raised"
+                    onContextMenu={(event) => {
+                        ignorePortalContextMenu(event);
+
+                        // A right-click in the answer being typed is for its text.
+                        if (isTypingTarget(event.target)) {
+                            event.preventBaseUIHandler();
+                        }
+                    }}
+                >
+                    <div className="flex min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
+                        <AgentName row={row} />
+                        <span className="sr-only">{placeOf(row.project, showMachine)}</span>
+                        <span className="grow" />
+                        {since !== undefined && (
+                            <span className="shrink-0 text-xs text-status-needs-you">
+                                <WaitAge since={since} />
+                            </span>
+                        )}
+                        {targetOf(row) !== null && (
+                            <IconButton icon={ExternalLink} size="sm" label={t('shell:attention.openSession')} onClick={() => openRow(row)} />
+                        )}
+                    </div>
+                    {row.asks !== null && <p className="px-3 pt-1 text-xs text-text-muted">{t('needsYou.subagent', { title: row.asks })}</p>}
+                    <ErrorBoundary label={t('canvas:promptStack.failed')} compact resetKeys={[row.key]}>
+                        <LazyBoundary fallback={<p className="p-3 text-sm text-text-muted">{t('shell:sidebar.promptLoading')}</p>}>
+                            <WaitingAnswer key={row.key} row={row} onFocusEmpty={() => stack.current?.focus()} />
+                        </LazyBoundary>
+                    </ErrorBoundary>
+                </ContextMenu.Trigger>
+                <ContextMenu.Popup>
+                    <SnoozeMenuItems endpointId={row.project.endpointId} nodeId={snoozeTargetOf(row.entry.node)} needsYou />
+                    {targetOf(row) !== null && <OpenRowItems row={row} />}
+                </ContextMenu.Popup>
+            </ContextMenu.Root>
             {EDGES.slice(0, rows.length - 1).map((edge) => (
                 <div
                     key={edge}
