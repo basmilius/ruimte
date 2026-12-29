@@ -119,13 +119,16 @@ struct AppHome: View {
             SplashScreen.shared.skip()
             settings = false
             addingMachine = false
+            let place = HomeChatMemory().place(
+                of: destination.nodeID, on: destination.machineID,
+                subagents: runtime.session(machineID: destination.machineID)?.attention.subagents ?? [:])
             if MobileDevice.isPad {
-                padRouter.open(destination)
+                padRouter.open(destination, onHome: place)
             } else {
                 let waits = now.board.needsYou.contains {
                     $0.target.machineID == destination.machineID && $0.target.itemID == destination.nodeID
                 }
-                router.open(destination, waits: waits)
+                router.open(destination, waits: waits, onHome: place)
             }
             runtime.notifications.destination = nil
         }

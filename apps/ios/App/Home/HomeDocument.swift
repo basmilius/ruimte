@@ -155,6 +155,8 @@ struct HomeState: Equatable {
     var chat: HomeChat?
     /// The empty chat that waits for the next question, which makes it `chat`.
     var next: HomeChat?
+    /// The chats a later question took the place of, while they still have something to do. An older machine names none.
+    let leaving: [HomeChat]
     let document: HomeDocument
     let devices: [HomeDeviceEntry]
 
@@ -163,6 +165,7 @@ struct HomeState: Equatable {
         self.deviceID = deviceID
         chat = HomeChat(json["chat"])
         next = HomeChat(json["next"])
+        leaving = (json["leaving"]?.arrayValue ?? []).compactMap(HomeChat.init)
         document = HomeDocument(json["document"])
         devices = HomeDeviceEntry.distinct((json["devices"]?.arrayValue ?? []).compactMap(HomeDeviceEntry.init))
     }

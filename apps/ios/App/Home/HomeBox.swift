@@ -98,7 +98,8 @@ struct HomeBox: View {
         ZStack {
             // With every column in view there is none to go to, and with the keyboard up the box needs the room.
             if !home.pager.showsAll && !home.typing && (showsBars || voiceOver) {
-                HomeBars(home: home, waiting: now.waiting(with: scheduled)).transition(.opacity)
+                HomeBars(home: home, waiting: now.waiting(with: scheduled.board(now: .now), of: home.standing))
+                    .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsBars && !home.typing)

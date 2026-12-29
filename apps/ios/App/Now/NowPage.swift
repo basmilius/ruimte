@@ -25,17 +25,23 @@ struct NowWatch: ViewModifier {
 struct NowEntryMenu: View {
     let now: NowModel
     let entry: ProjectViewEntry
-    let open: () -> Void
-    let openProject: () -> Void
+    /// Nil for a chat of Home, which opens nowhere.
+    let open: (() -> Void)?
+    let openProject: (() -> Void)?
     /// Nil for an entry with nothing left to read.
     let markRead: (() -> Void)?
     let mute: () -> Void
 
     var body: some View {
-        Button(
-            entry.kind == "chat" ? String(localized: "Open chat") : String(localized: "Open", comment: "Opens a view"),
-            lucideIcon: entry.iconName, action: open)
-        Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
+        if let open {
+            Button(
+                entry.kind == "chat"
+                    ? String(localized: "Open chat") : String(localized: "Open", comment: "Opens a view"),
+                lucideIcon: entry.iconName, action: open)
+        }
+        if let openProject {
+            Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
+        }
         if let markRead {
             Button(String(localized: "Mark as read"), lucideIcon: "check", action: markRead)
         }

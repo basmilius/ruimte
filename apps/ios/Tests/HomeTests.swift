@@ -1115,6 +1115,23 @@ import UIKit
         #expect(HomeModel.machine(among: ["mac", "mini"], picked: "gone") == nil)
     }
 
+    /// A notification may open the app before Home was read.
+    @Test func theChatsOfHomeAreKnownAfterARestart() throws {
+        try withDefaults { defaults in
+            let state = try #require(
+                HomeState(HomeWire.state(chat: "last", next: "next", leaving: ["before"], rev: 1, cards: [])))
+            HomeChatMemory(defaults: defaults).keep(state, on: "mac")
+            let memory = HomeChatMemory(defaults: defaults)
+            #expect(memory.place(of: "last", on: "mac") == .box)
+            #expect(memory.place(of: "next", on: "mac") == .box, "The question that takes it may end while away")
+            #expect(memory.place(of: "before", on: "mac") == .needsYou)
+            #expect(memory.place(of: "elsewhere", on: "mac") == nil)
+            #expect(memory.place(of: "last", on: "mini") == nil)
+            let agents = ["before": [HomeAskingWire.agent("helper", "Read the logs")]]
+            #expect(memory.place(of: "helper", on: "mac", subagents: agents) == .needsYou)
+        }
+    }
+
     @Test func aFoldStaysAndTheOneOfACardThatWentIsForgotten() throws {
         try withDefaults { defaults in
             let folds = HomeFolds(defaults: defaults)
@@ -1232,7 +1249,8 @@ enum HomeWire {
     }
 
     static func state(
-        device: String = "phone", chat: String? = nil, next: String? = nil, rev: Int, heading: JSONValue = .null,
+        device: String = "phone", chat: String? = nil, next: String? = nil, leaving: [String]? = nil, rev: Int,
+        heading: JSONValue = .null,
         cards: [JSONValue]
     ) -> JSONValue {
         func entry(_ id: String, _ name: String, _ kind: String) -> JSONValue {
@@ -1244,7 +1262,7 @@ enum HomeWire {
         func home(_ id: String?) -> JSONValue {
             id.map { .object(["projectId": .string("chats"), "chatId": .string($0)]) } ?? .null
         }
-        return .object([
+        var state: [String: JSONValue] = [
             "deviceId": .string(device), "chat": home(chat), "next": home(next),
             "document": .object([
                 "rev": .number(Double(rev)), "updatedAt": rev == 0 ? .null : .number(1), "heading": heading,
@@ -1254,7 +1272,9 @@ enum HomeWire {
                 entry("phone", "Ruimte on iPhone", "iphone"), entry("mac", "MacBook Pro", "desktop"),
                 entry("tablet", "Ruimte on iPad", "ipad"),
             ]),
-        ])
+        ]
+        if let leaving { state["leaving"] = .array(leaving.map(home)) }
+        return .object(state)
     }
 }
 

@@ -407,6 +407,16 @@
         }
       }
     },
+    "This is shortened." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is ingekort."
+          }
+        }
+      }
+    },
     "This is shortened. The rest is in the chat." : {
       "localizations" : {
         "nl" : {
@@ -433,6 +443,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit verzoek is al beantwoord."
+          }
+        }
+      }
+    },
+    "This shows 1 of %lld files." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit toont 1 van %lld bestanden."
           }
         }
       }
@@ -27751,6 +27771,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Je tekening is hier opgeslagen en synchroniseert zodra je weer verbonden bent. %@"
+          }
+        }
+      }
+    },
+    "Earlier question" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerdere vraag"
           }
         }
       }

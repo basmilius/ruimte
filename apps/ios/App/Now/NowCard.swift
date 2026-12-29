@@ -19,7 +19,8 @@ struct NowCard: View {
     var wait: HomeWait?
     /// Held by the page, since a launch that starts outlives its card.
     let followUp: LaunchFollowUp
-    let open: () -> Void
+    /// Nil for a chat of Home, which opens nowhere, so everything it asks is answered on the card.
+    let open: (() -> Void)?
     @FocusState private var replyFocused: Bool
 
     /// The agent the card names; what is answered and opened stays `entry`.
@@ -60,7 +61,7 @@ struct NowCard: View {
             openHint: openHint,
             open: open
         ) {
-            if let task = now.task(for: named.target) { TaskMark(task: task) }
+            if !named.ofHome, let task = now.task(for: named.target) { TaskMark(task: task) }
         } content: {
             if !askerFollows { asker }
             if let request {
@@ -139,9 +140,9 @@ struct NowCard: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if let diff = approval.diff {
-            MobileRequestCode(text: diff, diff: true, missing: approval.missing, open: open)
+            MobileRequestCode(text: diff, diff: true, missing: approval.missing(inChat: open != nil), open: open)
         } else if let command = approval.command {
-            MobileRequestCode(text: command, missing: approval.missing, open: open)
+            MobileRequestCode(text: command, missing: approval.missing(inChat: open != nil), open: open)
         }
         if draft.wrappedValue.replying {
             replyField(String(localized: "Tell the agent what to do instead")) {
@@ -161,9 +162,13 @@ struct NowCard: View {
     }
 
     /// One question answered on the card: a choice goes at once, several picked go with Send, and Reply types an answer
-    /// of its own. A request with more questions is answered in the chat.
+    /// of its own. A request with more questions is answered in the chat, or one after another where none opens.
     @ViewBuilder private func questionBody(_ request: NowRequest) -> some View {
-        if let question = request.inlineQuestion {
+        if let question = question(of: request) {
+            if request.questions.count > 1 {
+                Text("\(draft.wrappedValue.given.count + 1) of \(request.questions.count)")
+                    .font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted)
+            }
             MobileRequestHeadline(text: question.text)
             if askerFollows { asker }
             if answerField && !question.multiSelect {
@@ -171,22 +176,18 @@ struct NowCard: View {
                     UiFlowLayout(spacing: MobileSpacing.small) {
                         ForEach(question.choices, id: \.label) { choice in
                             MobileChoiceButton(label: choice.label, hint: choice.description) {
-                                guard let answers = draft.wrappedValue.answer(question, choice: choice.label) else {
-                                    return
-                                }
-                                send { await now.answer(entry, request, with: answers) }
+                                answer(request, draft.wrappedValue.answer(question, choice: choice.label))
                             }
                         }
                     }
                     Spacer(minLength: 0)
-                    Button("Open", action: open).buttonStyle(.mobileCapsule)
+                    if let open { Button("Open", action: open).buttonStyle(.mobileCapsule) }
                 }
                 .disabled(!enabled)
                 answerRow(question, request)
             } else if draft.wrappedValue.replying || question.choices.isEmpty {
                 replyField(String(localized: "Your answer")) {
-                    guard let answers = draft.wrappedValue.answer(question) else { return }
-                    send { await now.answer(entry, request, with: answers) }
+                    answer(request, draft.wrappedValue.answer(question))
                 }
             } else {
                 UiFlowLayout(spacing: MobileSpacing.small) {
@@ -198,8 +199,8 @@ struct NowCard: View {
                         ) {
                             if question.multiSelect {
                                 draft.wrappedValue.toggle(choice.label)
-                            } else if let answers = draft.wrappedValue.answer(question, choice: choice.label) {
-                                send { await now.answer(entry, request, with: answers) }
+                            } else {
+                                answer(request, draft.wrappedValue.answer(question, choice: choice.label))
                             }
                         }
                     }
@@ -210,8 +211,7 @@ struct NowCard: View {
                     HStack {
                         Spacer(minLength: 0)
                         MobileSendButton(title: String(localized: "Send"), sending: sending) {
-                            guard let answers = draft.wrappedValue.answer(question) else { return }
-                            send { await now.answer(entry, request, with: answers) }
+                            answer(request, draft.wrappedValue.answer(question))
                         }
                         .disabled(!enabled || draft.wrappedValue.answer(question) == nil)
                     }
@@ -220,8 +220,18 @@ struct NowCard: View {
         } else {
             MobileRequestHeadline(text: request.headline)
             if askerFollows { asker }
-            Button("Answer in the chat", action: open).buttonStyle(.mobileCapsule)
+            if let open { Button("Answer in the chat", action: open).buttonStyle(.mobileCapsule) }
         }
+    }
+
+    private func question(of request: NowRequest) -> NowRequest.Question? {
+        guard open == nil else { return request.inlineQuestion }
+        return request.questions.first { draft.wrappedValue.given[$0.id] == nil }
+    }
+
+    private func answer(_ request: NowRequest, _ answers: [String: String]?) {
+        guard let answers, let all = draft.wrappedValue.take(answers, of: request) else { return }
+        send { await now.answer(entry, request, with: all) }
     }
 
     private func replyField(_ prompt: String, send: @escaping () -> Void) -> some View {
@@ -252,7 +262,7 @@ struct NowCard: View {
         let submit = {
             guard !typed.isEmpty else { return }
             replyFocused = false
-            send { await now.answer(entry, request, with: [question.id: typed]) }
+            answer(request, [question.id: typed])
         }
         return HStack(spacing: MobileSpacing.small) {
             TextField(String(localized: "Your answer"), text: draft.reply)

@@ -14,8 +14,10 @@ struct HomeOwnRows: Equatable {
         let task: AgentTask?
     }
 
-    @MainActor init(now: NowModel, routines: ScheduledBoard, projects: [UnifiedProjectRow]) {
-        let board = now.home(with: routines)
+    @MainActor init(
+        now: NowModel, routines: ScheduledBoard, home: HomeStanding? = nil, projects: [UnifiedProjectRow]
+    ) {
+        let board = now.home(with: routines, of: home)
         let entries = board.needsYou.map(\.root) + HomeSection.allCases.flatMap { board.entries(in: $0) }
         self.init(
             board: board, projects: projects,
@@ -57,6 +59,7 @@ struct HomeOwnRowsReader: View {
     let now: NowModel
     let scheduled: ScheduledModel
     let projects: UnifiedProjects
+    var home: HomeModel?
     let covered: Bool
     @Binding var rows: HomeOwnRows
     @State private var waitingSince: ContinuousClock.Instant?
@@ -85,7 +88,8 @@ struct HomeOwnRowsReader: View {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     let change = Change(
                         rows: HomeOwnRows(
-                            now: now, routines: scheduled.board(now: timeline.date), projects: projects.lastUsed),
+                            now: now, routines: scheduled.board(now: timeline.date), home: home?.standing,
+                            projects: projects.lastUsed),
                         loaded: now.loaded)
                     Color.clear
                         .onAppear { catchUp(change) }

@@ -61,7 +61,8 @@ struct PadSidebar: View {
                     router.path.append(.machines)
                 }
                 HomeOwnColumn(
-                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: .shared, doors: doors,
+                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: .shared,
+                    doors: doors,
                     calledAway: router.listsNeedsYou ? home.away : nil, shownID: markedID,
                     chats: projects.chats, covered: covered || router.searching,
                     newChat: runtime.machines.isEmpty ? nil : { router.newChat = true },

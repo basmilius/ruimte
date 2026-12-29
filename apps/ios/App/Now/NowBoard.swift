@@ -109,6 +109,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var silentSince: Double?
     /// The run of a routine this stands for, whose chat no project lists.
     var run: RoutineRunPlace?
+    /// A chat of Home a later question took the place of. It is answered on its card and opens nowhere, since Home keeps
+    /// no conversations.
+    var ofHome = false
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
     /// The image a view wears over `iconName`; nil for a node and a view without one.
@@ -413,7 +416,7 @@ struct NowBoard: Equatable {
         return ProjectViewPreview(item: item, projectName: projectName(project.summary))
     }
 
-    private static func projectName(_ summary: ProjectSummary) -> String {
+    static func projectName(_ summary: ProjectSummary) -> String {
         summary.isChats
             ? String(localized: "Chats", comment: "Name of the project that holds the chats outside any project")
             : summary.name

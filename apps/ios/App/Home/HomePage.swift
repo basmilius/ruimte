@@ -117,7 +117,8 @@ struct HomePage: View {
         switch slot {
         case .own:
             HomeOwnColumn(
-                runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: folds, doors: doors,
+                runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: folds,
+                doors: doors,
                 calledAway: home.pager.shows(.first) ? home.away : nil, covered: covered, newChat: { newChat = true },
                 openFolder: { openingFolder = true })
         case .first: agents(.first)

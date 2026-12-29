@@ -16,7 +16,8 @@ import SwiftUI
 }
 
 /// The two chats at the prompt box: the one of the last question, whose answer stands over the box, and the empty one
-/// for the next, whose composer the box shows. A question takes the empty one, so another follows at once.
+/// for the next, whose composer the box shows. A question takes the empty one, so another follows at once. While a card
+/// of the last one waits, the box shows that one, since another question would take the card away.
 @MainActor @Observable
 final class HomeBoxChats {
     private(set) var last: HomeLastChat?
@@ -25,8 +26,12 @@ final class HomeBoxChats {
     private(set) var boxed: ChatModel?
     /// The chat the box goes to.
     private var coming: ChatModel?
+    /// A card of the last chat, or of an agent under it, waits on the person.
+    private var held = false
+    /// Whether a message goes on in the last chat.
+    var continues: Bool { held && boxed != nil && boxed === last?.model }
     @ObservationIgnored private let session: SharedMachineSession
-    @ObservationIgnored private var held: [String: ChatModel] = [:]
+    @ObservationIgnored private var models: [String: ChatModel] = [:]
 
     init(session: SharedMachineSession) { self.session = session }
 
@@ -36,12 +41,13 @@ final class HomeBoxChats {
         return boxed == nil || (coming.info != nil && boxed?.sending == false)
     }
 
-    func follow(chat: HomeChat?, next: HomeChat?) {
+    func follow(chat: HomeChat?, next: HomeChat?, held: Bool) {
+        self.held = held
         if last?.model.chatID != chat?.chatID {
             last?.feed.stop()
             last = chat.map { HomeLastChat(model: hold($0.chatID), session: session) }
         }
-        coming = (next ?? chat).map { hold($0.chatID) }
+        coming = (held ? chat ?? next : next ?? chat).map { hold($0.chatID) }
         turn()
     }
 
@@ -51,21 +57,21 @@ final class HomeBoxChats {
             boxed = coming
         }
         let standing = [last?.model, coming, boxed].compactMap(\.self)
-        for (id, model) in held where !standing.contains(where: { $0 === model }) {
-            held.removeValue(forKey: id)
+        for (id, model) in models where !standing.contains(where: { $0 === model }) {
+            models.removeValue(forKey: id)
             session.releaseChat(model)
         }
     }
 
     /// Reads what the machine refused to say before it had the chat loaded.
     func attach() {
-        for model in held.values where !model.isAttached { model.attach() }
+        for model in models.values where !model.isAttached { model.attach() }
     }
 
     func letGo() {
         last?.feed.stop()
-        held.values.forEach(session.releaseChat)
-        held = [:]
+        models.values.forEach(session.releaseChat)
+        models = [:]
         last = nil
         boxed = nil
         coming = nil
@@ -73,11 +79,11 @@ final class HomeBoxChats {
 
     /// Takes the chat the session holds, so the draft here is the one every other screen of it has.
     private func hold(_ id: String) -> ChatModel {
-        if let model = held[id] { return model }
+        if let model = models[id] { return model }
         let model = session.retainChat(ChatModel(client: session.rpc, chatID: id, machineID: session.machine.id))
         model.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
         model.ruimteSkills = { [weak session] in session?.skills.skills ?? [] }
-        held[id] = model
+        models[id] = model
         return model
     }
 
