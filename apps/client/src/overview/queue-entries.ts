@@ -2,7 +2,7 @@ import type { AgentStores } from '@/sidebar/agent-node';
 import { nodeWorking } from '@/state/agent-work';
 import { attentionGroupsOf } from '@/state/attention';
 import { compareWaits } from '@/state/waiting';
-import { agentsIn, idsOf, waitOf, waitsForPerson, type SidebarNode, type SidebarProject } from '@/surface/sidebar-rows';
+import { agentsIn, idsOf, waitOf, waitsForPerson, type ProjectAgent, type SidebarNode, type SidebarProject } from '@/surface/sidebar-rows';
 import type { SidebarTarget } from '@/surface/sidebar-target';
 
 /* The most urgent first, and every agent in one group only. */
@@ -65,23 +65,29 @@ function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId
     return groups.includes('paused') ? 'paused' : groups.includes('working') ? 'working' : groups.includes('finished') ? 'finished' : null;
 }
 
+/* `view` is null for a run of a routine, which opens in Routines. */
+export function entryOf(
+    { key, endpointId, projectId, place }: Omit<QueueProject, 'project'>,
+    { node, view }: Pick<ProjectAgent, 'node' | 'view'>,
+    group: QueueGroup
+): QueueEntry {
+    const opens = view === null || !view.hidden || view.drawnBy !== undefined;
+    const target = { endpointId, projectId, viewId: view?.id ?? '', nodeId: node.id, ...(node.run ? { run: node.run } : {}) };
+
+    return { key: `${key}:${node.id}`, projectKey: key, group, node, endpointId, place, target: opens ? target : null };
+}
+
 export function queueEntries(projects: readonly QueueProject[], live: LiveAgents): QueueEntry[] {
-    const entries = projects.flatMap(({ key, endpointId, projectId, place, project }) => {
-        const agents = agentsIn(project);
+    const entries = projects.flatMap((queued) => {
+        const agents = agentsIn(queued.project);
         const listed = idsOf(agents);
 
-        return agents.flatMap(({ node, view }): QueueEntry[] => {
+        return agents.flatMap((agent): QueueEntry[] => {
+            const { node, view } = agent;
             // A hidden canvas is no place of the project, so its nodes count nowhere.
-            const group = view?.hidden && view.kind === 'canvas' ? null : queueGroupOf(node, listed, endpointId, live);
+            const group = view?.hidden && view.kind === 'canvas' ? null : queueGroupOf(node, listed, queued.endpointId, live);
 
-            if (group === null) {
-                return [];
-            }
-
-            const opens = view === null || !view.hidden || view.drawnBy !== undefined;
-            const target = { endpointId, projectId, viewId: view?.id ?? '', nodeId: node.id, ...(node.run ? { run: node.run } : {}) };
-
-            return [{ key: `${key}:${node.id}`, projectKey: key, group, node, endpointId, place, target: opens ? target : null }];
+            return group === null ? [] : [entryOf(queued, agent, group)];
         });
     });
     const waits = entries.filter((entry) => entry.group === 'waiting').sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));

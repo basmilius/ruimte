@@ -7,6 +7,7 @@ import { IncompleteSources, type IncompleteSource } from '@/sidebar/IncompleteSo
 import { useSidebarGroups } from '@/sidebar/sidebar-groups';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
+import { useFinishedAt } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
 import { NeedsYou } from './NeedsYou';
@@ -42,6 +43,7 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
 export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
+    const finishedAt = useFinishedAt();
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
     const away = useAwayMachines(incomplete);
     const { before } = useWays();
@@ -59,7 +61,7 @@ export function OwnColumn({ homeChatIds }: { homeChatIds: readonly string[] }) {
             machineLabel: group.machineLabel
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
-    const lists = homeGroups(projects, stores, new Set(homeChatIds));
+    const lists = homeGroups(projects, { ...stores, finishedAt }, new Set(homeChatIds));
     const waiting = lists.waiting.length;
 
     useEffect(() => {

@@ -340,6 +340,16 @@ describe('the first column', () => {
         expect(useProject.getState().current).toBeNull();
     });
 
+    test('an agent stands under Finished after it was read', async () => {
+        chats = [chatInfoOf('docs')];
+        studio.answer('push.attention', () => ({ entries: [{ nodeId: 'docs', issuedAt: 100, readThrough: 100, finishedAt: 100 }], marksFrom: 0, turns: true }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Finished') !== null);
+
+        expect(sectionTitled('Finished')?.textContent).toContain('Write docs');
+    });
+
     test('a folded list stays folded the next time, and what needs a person cannot fold', async () => {
         chats = [waiting('build'), chatInfoOf('docs', { status: 'running', activeTurnId: 'turn' })];
         addMachine(studio, STUDIO, 'Studio', ATLAS);

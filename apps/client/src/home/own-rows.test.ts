@@ -4,7 +4,7 @@ import { projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
 import { homeGroups, type HomeGroups, type HomeProject } from './own-rows';
 
-const LIVE = { sessions: {}, chats: {} };
+const LIVE = { sessions: {}, chats: {}, finishedAt: {} };
 
 function node(id: string, patch: Partial<SidebarNode> = {}): SidebarNode {
     return { id, title: id, kind: 'chat', provider: 'claude', status: 'idle', draft: false, ...patch };
@@ -86,6 +86,26 @@ describe('the rows of the first column', () => {
         ];
 
         expect(rows(homeGroups([project(views)], LIVE, new Set())).finished).toEqual(['newer', 'older', 'unknown']);
+    });
+
+    test('what a person read stays among the last ten that finished, and what goes on does not', () => {
+        const read = Array.from({ length: 12 }, (_, index) => view(`read-${index}`, { self: node(`read-${index}`) }));
+        const views = [
+            ...read,
+            view('unread', { self: node('unread', { finished: true }) }),
+            view('works', { self: node('works', { status: 'running', work: 'turn' }) }),
+            view('snoozed', { self: node('snoozed', { ...asks, snoozedUntil: 9 }) }),
+            view('helper', { self: node('helper', { task: taskOf('Write tests', { parentId: 'read-0', childId: 'helper' }) }) })
+        ];
+        const finishedAt = Object.fromEntries([
+            ...read.map(({ id }, index) => [`studio:${id}`, 100 + index]),
+            ...['unread', 'works', 'snoozed', 'helper'].map((id) => [`studio:${id}`, 1])
+        ]);
+
+        expect(rows(homeGroups([project(views)], { ...LIVE, finishedAt }, new Set())).finished).toEqual([
+            ...Array.from({ length: 10 }, (_, index) => `read-${11 - index}`),
+            'unread'
+        ]);
     });
 
     test('a chat that is answered elsewhere on Home has no row', () => {

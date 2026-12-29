@@ -56,7 +56,8 @@ export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolea
     const place = placeOf(row.project, showMachine);
     const gone = targetOf(row) === null;
     // No machine says when a turn began. Its last change for a person is that moment, until somebody opens the agent.
-    const workingSince = row.entry.group === 'working' ? (row.agent.node.activity ?? null) : null;
+    const since = row.entry.group === 'working' ? (row.agent.node.activity ?? null) : row.finishedAt;
+    const read = row.entry.group === 'finished' && row.agent.node.finished !== true;
 
     return (
         <ContextMenu.Root disabled={gone}>
@@ -69,8 +70,10 @@ export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolea
                     <span className="sr-only">{place}</span>
                     <span className="grow" />
                     <span className="flex shrink-0 items-center gap-2">
-                        {workingSince !== null && <ElapsedTime since={workingSince} />}
-                        <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} timed={workingSince === null} />
+                        {since !== null && <ElapsedTime since={since} />}
+                        <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} timed={since === null} />
+                        {/* The room of the mark it had, so the times stay in one column. */}
+                        {read && <span aria-hidden className="size-3" />}
                     </span>
                 </ContextMenu.Trigger>
             </Tooltip>
