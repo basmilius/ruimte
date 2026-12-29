@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NODE_ACCENT_NAMES, nodeColorOf, nodeColorPatch, notePaperOf } from './node-accents.ts';
+import { accentStrengthOf, NODE_ACCENT_NAMES, nodeColorOf, nodeColorPatch, notePaperOf } from './node-accents.ts';
 
 describe('notePaperOf', () => {
     test('reads the four old papers as the accent of their name, and gray as the neutral paper', () => {
@@ -42,5 +42,32 @@ describe('nodeColorPatch', () => {
     test('leaves a color key alone on any node that is not a note', () => {
         expect(nodeColorPatch({ kind: 'terminal' }, 'teal')).toEqual({ accent: 'teal' });
         expect('color' in nodeColorPatch({ kind: 'terminal' }, null)).toBe(false);
+    });
+
+    test('writes bold and never quiet, and keeps the strength a node has when none is named', () => {
+        const bold = { kind: 'chat', accentStrength: 'bold' };
+        expect(nodeColorPatch({ kind: 'chat' }, 'teal', 'bold')).toEqual({ accent: 'teal', accentStrength: 'bold' });
+        expect(nodeColorPatch(bold, 'teal', 'quiet')).toEqual({ accent: 'teal', accentStrength: undefined });
+        expect(nodeColorPatch(bold, 'red')).toEqual({ accent: 'red', accentStrength: 'bold' });
+        expect(nodeColorPatch(bold, null, 'bold')).toEqual({ accent: undefined, accentStrength: undefined });
+    });
+
+    test('writes no strength on a note or a group', () => {
+        expect('accentStrength' in nodeColorPatch({ kind: 'note' }, 'teal', 'bold')).toBe(false);
+        expect('accentStrength' in nodeColorPatch({ kind: 'group' }, 'teal', 'bold')).toBe(false);
+    });
+});
+
+describe('accentStrengthOf', () => {
+    test('is quiet for a node from before the field, and for a strength this version does not know', () => {
+        expect(accentStrengthOf({ kind: 'chat', accent: 'blue' })).toBe('quiet');
+        expect(accentStrengthOf({ kind: 'chat', accent: 'blue', accentStrength: 'neon' })).toBe('quiet');
+    });
+
+    test('is bold only on a colored node that takes a strength', () => {
+        expect(accentStrengthOf({ kind: 'chat', accent: 'blue', accentStrength: 'bold' })).toBe('bold');
+        expect(accentStrengthOf({ kind: 'chat', accentStrength: 'bold' })).toBe('quiet');
+        expect(accentStrengthOf({ kind: 'note', accent: 'blue', accentStrength: 'bold' })).toBe('quiet');
+        expect(accentStrengthOf({ kind: 'group', accent: 'blue', accentStrength: 'bold' })).toBe('quiet');
     });
 });

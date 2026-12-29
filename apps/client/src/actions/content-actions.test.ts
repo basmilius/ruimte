@@ -214,6 +214,30 @@ describe('node colors', () => {
         });
     });
 
+    test('a strength is a change of its own, stays with the next color and goes with none, and undo takes back one step', async () => {
+        const { registry } = fakes();
+        const color = async (input: { color: 'teal' | 'red' | null; strength?: 'quiet' | 'bold' }) =>
+            completed(await registry.execute('node.setColor', { viewId: 'main', nodeId: 'shell', ...input }, PERSON_ACTION_CALL));
+        await color({ color: 'teal' });
+        expect(canvas().nodes.shell?.accentStrength).toBeUndefined();
+
+        const bold = await color({ color: 'teal', strength: 'bold' });
+        expect(bold.output.changed).toBe(true);
+        expect(canvas().nodes.shell).toMatchObject({ accent: 'teal', accentStrength: 'bold' });
+        expect(await registry.undo(bold.undoToken!, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(canvas().nodes.shell).toMatchObject({ accent: 'teal', accentStrength: undefined });
+
+        await color({ color: 'teal', strength: 'bold' });
+        await color({ color: 'red' });
+        expect(canvas().nodes.shell).toMatchObject({ accent: 'red', accentStrength: 'bold' });
+        expect((await color({ color: 'red', strength: 'bold' })).output.changed).toBe(false);
+
+        const none = await color({ color: null });
+        expect(canvas().nodes.shell).toMatchObject({ accent: undefined, accentStrength: undefined });
+        expect(await registry.undo(none.undoToken!, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(canvas().nodes.shell).toMatchObject({ accent: 'red', accentStrength: 'bold' });
+    });
+
     test('an undo after the canvas moved on is refused and keeps the color', async () => {
         const { registry } = fakes();
         const colored = completed(await registry.execute('node.setColor', { viewId: 'main', nodeId: 'memo', color: 'pink' }, VOICE_ACTION_CALL));
