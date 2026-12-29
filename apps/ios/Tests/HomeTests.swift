@@ -220,13 +220,12 @@ import UIKit
         #expect(stack.index(in: ["x", "y"]) == 0)
     }
 
-    @Test func theArrowsStopAtBothEnds() {
+    @Test func theCardsGoRound() {
         var stack = HomeStack()
-        stack.step(-1, in: ["a", "b"])
-        #expect(stack.index(in: ["a", "b"]) == 0)
-        stack.step(1, in: ["a", "b"])
-        stack.step(1, in: ["a", "b"])
-        #expect(stack.index(in: ["a", "b"]) == 1)
+        stack.step(-1, in: ["a", "b", "c"])
+        #expect(stack.index(in: ["a", "b", "c"]) == 2)
+        stack.step(1, in: ["a", "b", "c"])
+        #expect(stack.index(in: ["a", "b", "c"]) == 0)
     }
 }
 

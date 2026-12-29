@@ -593,6 +593,7 @@
 		C6A9AF487E555D31CDFBBF25 /* pele.js in Resources */ = {isa = PBXBuildFile; fileRef = 91557ECBC916E8A6930F19E1 /* pele.js */; };
 		C6D413800C46944C57D951B5 /* EclipseStars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D5CDF11702A94CAD3FAE682 /* EclipseStars.swift */; };
 		C753D5E02FBD111AD87DB0EC /* ChatDraftTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9AC34FA6BB3E2D39E24D463 /* ChatDraftTests.swift */; };
+		C68353FE894E40430FE11221 /* HomeCardDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38DC51B382BC70BA59459310 /* HomeCardDeck.swift */; };
 		C7B1C89782EBA8CF74012E0C /* RuimteShared in Frameworks */ = {isa = PBXBuildFile; productRef = 74083C446A4511040022EC1E /* RuimteShared */; };
 		C7FB859B4CE1EDA8A7906FE0 /* MachineDevicePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA47C6A96B4F7241EE6B652 /* MachineDevicePreview.swift */; };
 		C81AED68D1D59B9F20EFA3C5 /* NowCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C313F3BEFC69407AE4E76C7 /* NowCard.swift */; };
@@ -1009,6 +1010,7 @@
 		39056D51C8E87E6BB0A1342B /* CanvasEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasEditing.swift; sourceTree = "<group>"; };
 		3A2764A51BCE359F3B4CCA36 /* UsageWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageWidget.swift; sourceTree = "<group>"; };
 		3A9CD1A1B9D6518A8F9D6D44 /* ProposalStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalStore.swift; sourceTree = "<group>"; };
+		38DC51B382BC70BA59459310 /* HomeCardDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCardDeck.swift; sourceTree = "<group>"; };
 		3ADF9EDED24291297CDF6751 /* CanvasDock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasDock.swift; sourceTree = "<group>"; };
 		3AF3495D5A07C491525B7DFC /* ruimte-tine-chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-tine-chime.wav"; sourceTree = "<group>"; };
 		3B0EDAF1EE9B7348359CB521 /* AppDoorWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDoorWatch.swift; sourceTree = "<group>"; };
@@ -1955,6 +1957,7 @@
 				697CA9AB582C1D29799D3DC8 /* HomePromptBox.swift */,
 				52283B9097D49BDD45554982 /* HomeStore.swift */,
 				09E3CBBA1CC98B2A1D0483D2 /* HomeTable.swift */,
+				38DC51B382BC70BA59459310 /* HomeCardDeck.swift */,
 			);
 			path = Home;
 			sourceTree = "<group>";
@@ -3489,6 +3492,7 @@
 				18A51EB344036AEE9CD41AE7 /* InnerScroll.swift in Sources */,
 				D5AD7478042A9EA365B9FB66 /* LaunchAddress.swift in Sources */,
 				64B0B6575555C22B05018FC8 /* LaunchDevice.swift in Sources */,
+				C68353FE894E40430FE11221 /* HomeCardDeck.swift in Sources */,
 				BA0600DD7F0BEB97CB88E30D /* LaunchEditing.swift in Sources */,
 				06196DC3AE8B98374122DB81 /* LaunchEditorSheet.swift in Sources */,
 				2078E1D5C84F273F381AA240 /* LaunchModel.swift in Sources */,

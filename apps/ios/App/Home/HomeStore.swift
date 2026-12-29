@@ -487,6 +487,8 @@ final class HomeModel {
     var pager = HomePager()
     /// Whether the person types in the prompt box, which a tap on the field in the tab bar starts.
     var typing = false
+    /// How much of the title in the bar of an iPhone shows; it comes as the page starts to scroll.
+    var titleOpacity = 0.0
     private(set) var session: SharedMachineSession?
     @ObservationIgnored private var kept: [String: HomeKept] = [:]
     @ObservationIgnored private var active = false

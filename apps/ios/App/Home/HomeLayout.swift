@@ -84,9 +84,10 @@ struct HomeStack: Equatable {
         shownID = ids.isEmpty ? nil : ids[place]
     }
 
+    /// Goes round, so the first card comes after the last.
     mutating func step(_ offset: Int, in ids: [String]) {
         guard !ids.isEmpty else { return }
-        place = min(max(0, index(in: ids) + offset), ids.count - 1)
+        place = ((index(in: ids) + offset) % ids.count + ids.count) % ids.count
         shownID = ids[place]
     }
 }

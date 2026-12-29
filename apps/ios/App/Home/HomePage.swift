@@ -35,7 +35,7 @@ struct HomePage: View {
         }
         .modifier(MobilePageSurface())
         .navigationTitle(String(localized: "Home"))
-        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
+        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .inline)
         .onAppear { AppUsage.screen(.screenNow) }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
             if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
@@ -55,18 +55,27 @@ struct HomePage: View {
     /// One column in view. The whole page scrolls as one, so the bars and the title do what they do on every page.
     private var narrow: some View {
         ScrollView {
-            HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { column($0) }
-                .environment(\.homeColumnScrolls, false)
-                .withoutRefresh()
+            HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { slot in
+                // Part of the page, so a finger on it still turns to another column.
+                column(slot).padding(.bottom, room.height)
+            }
+            .environment(\.homeColumnScrolls, false)
+            .withoutRefresh()
         }
-        .contentMargins(.bottom, room.height, for: .scrollContent)
         .scrollPosition($scroll)
         .refreshable { await home.store?.pull() }
+        // The insets are already off it.
         .onScrollGeometryChange(for: CGFloat.self) {
-            max(0, $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom)
+            $0.containerSize.height
         } action: { _, height in
             visible = height
         }
+        .onScrollGeometryChange(for: Double.self) {
+            HomeTitle.opacity(scrolled: $0.contentOffset.y + $0.contentInsets.top)
+        } action: { _, opacity in
+            home.titleOpacity = opacity
+        }
+        .onDisappear { home.titleOpacity = 0 }
         .onChange(of: home.pager.leftmost) { _, _ in
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { scroll.scrollTo(edge: .top) }
         }
@@ -123,6 +132,20 @@ struct HomePage: View {
             newChat: { newChat = true }, openFolder: { openingFolder = true })
     }
 
+}
+
+/// The name of the page in the bar of an iPhone. At rest the wordmark says enough.
+struct HomeTitle: View {
+    let home: HomeModel
+    private static let fade: CGFloat = 20
+
+    var body: some View {
+        Text("Home").font(.headline)
+            .opacity(home.titleOpacity)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    static func opacity(scrolled: CGFloat) -> Double { Double(min(max(scrolled / fade, 0), 1)) }
 }
 
 extension EnvironmentValues {
