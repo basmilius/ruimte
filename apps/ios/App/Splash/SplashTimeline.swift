@@ -2,9 +2,9 @@ import Foundation
 
 /// The moments of the splash screen, in seconds. `apps/client/src/splash/timeline.ts` holds the same ones for the desktop.
 enum SplashTimeline {
-    /// The light goes over the word.
-    static let light = 0.95
-    static let haloAppears = 0.25
+    /// The light goes over the word and on past it, so the word is whole at 0.77 of this, which is when it leaves.
+    static let light = 1.3
+    static let haloAppears = 0.34
     /// The earliest the word leaves the middle, from the first frame.
     static let leaves = 1.0
     /// A start that takes this long gets a spinner under the word, from the first frame.
