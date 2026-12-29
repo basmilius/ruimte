@@ -5,8 +5,9 @@ export const SPLASH = {
     haloAppears: 350,
     /* The earliest the word leaves the middle, from the first frame. */
     leaves: 1420,
-    /* The latest, so a start that fails or a machine that is silent never stays behind it. */
-    patience: 5000,
+    /* A start that takes this long gets a spinner under the word, from the first frame. */
+    spinner: 4000,
+    spinnerFade: 500,
 
     /* From here on after the word left. */
     flight: 600,
@@ -20,6 +21,7 @@ export const SHORTEST_SPLASH = SPLASH.leaves + SPLASH.ends;
 
 interface SplashWaitOptions {
     after(ms: number, run: () => void): void;
+    spin(): void;
     leave(): void;
 }
 
@@ -29,8 +31,11 @@ interface SplashWait {
     appArrived(): void;
 }
 
-/* Lets the word go once the app is there, never before the light went over it and never later than `patience`. */
-export function createSplashWait({ after, leave }: SplashWaitOptions): SplashWait {
+/*
+ * Lets the word go once the app has something to show, and never before the light went over it. Nothing else ends the
+ * wait, so every way a start can end has to say so (`arrival.ts`).
+ */
+export function createSplashWait({ after, spin, leave }: SplashWaitOptions): SplashWait {
     let lit = false;
     let arrived = false;
     let left = false;
@@ -51,7 +56,11 @@ export function createSplashWait({ after, leave }: SplashWaitOptions): SplashWai
                     go();
                 }
             });
-            after(SPLASH.patience - elapsed, go);
+            after(SPLASH.spinner - elapsed, () => {
+                if (!left) {
+                    spin();
+                }
+            });
         },
         appArrived() {
             arrived = true;

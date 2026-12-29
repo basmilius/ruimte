@@ -424,6 +424,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/selection.ts',
     'state/server.ts',
     'state/sessions.ts',
+    'state/settings-key.ts',
     'state/settings.ts',
     'state/show-toast.ts',
     'state/snooze.ts',

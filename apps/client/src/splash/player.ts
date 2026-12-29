@@ -1,5 +1,8 @@
-import { APP_ARRIVED } from '@/splash/arrival';
+import { watchArrival } from '@/splash/arrival';
+import { drawSpinner } from '@/splash/spinner';
 import { createSplashWait, SPLASH } from '@/splash/timeline';
+import { loadingWord } from '@/splash/words';
+import { SETTINGS_STORAGE_KEY } from '@/state/settings-key';
 import { THEME_STORAGE_KEY } from '@/state/theme-key';
 import { WORDMARK_HEIGHT, WORDMARK_PARTS, WORDMARK_VIEW_BOX, WORDMARK_WIDTH } from '@/ui/wordmark';
 
@@ -8,6 +11,10 @@ const SVG = 'http://www.w3.org/2000/svg';
 /* The word in the middle, and on a window too narrow for it the part of the width it has on an iPhone. */
 const WORD_WIDTH = 389;
 const WORD_SHARE = 0.632;
+
+const SPINNER = 20;
+const SPINNER_BELOW = 36;
+const SPINNER_STRENGTH = 0.55;
 
 const HALO = 754;
 const HALO_BEFORE = 331;
@@ -51,17 +58,20 @@ interface Point {
     y: number;
 }
 
-function themeAtStart(): keyof typeof PAINTS {
-    let stored: string | null = null;
-
+function stored(key: string): string | null {
     try {
-        stored = localStorage.getItem(THEME_STORAGE_KEY);
+        return localStorage.getItem(key);
     } catch {
         // A browser that blocks storage follows the system, as the client does.
+        return null;
     }
+}
 
-    if (stored === 'light' || stored === 'dark') {
-        return stored;
+function themeAtStart(): keyof typeof PAINTS {
+    const theme = stored(THEME_STORAGE_KEY);
+
+    if (theme === 'light' || theme === 'dark') {
+        return theme;
     }
 
     return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -210,9 +220,13 @@ export function playSplash(): void {
     const halo = box(`left:${-HALO / 2}px;top:${-HALO / 2}px;width:${HALO}px;height:${HALO}px;opacity:0`, cool);
     const sky = box(`inset:0;overflow:hidden;background:${paint.ground}`, halo);
     const word = box(`left:${left}px;top:${top}px;width:${width}px;height:${height}px;transform-origin:0 0`);
-    const splash = box('position:fixed;inset:0;z-index:2147483647;overflow:hidden;contain:strict;cursor:default', sky, word);
+    const waiting = box(`left:0;right:0;top:${top + height + SPINNER_BELOW}px;text-align:center;color:${paint.text}`);
+    const splash = box('position:fixed;inset:0;z-index:2147483647;overflow:hidden;contain:strict;cursor:default', sky, word, waiting);
 
-    splash.setAttribute('aria-hidden', 'true');
+    sky.setAttribute('aria-hidden', 'true');
+    word.setAttribute('aria-hidden', 'true');
+    // There from the start, since a screen reader only announces what comes into a region it knows.
+    waiting.setAttribute('role', 'status');
 
     const haloFrom: Point = { x: left - HALO_BEFORE, y: innerHeight / 2 };
     const haloTo: Point = { x: left + width + HALO_PAST, y: innerHeight / 2 };
@@ -269,6 +283,11 @@ export function playSplash(): void {
         }
     };
 
+    const spin = (): void => {
+        waiting.append(drawSpinner(SPINNER, loadingWord(stored(SETTINGS_STORAGE_KEY), window.ruimteDesktop?.systemLanguages ?? navigator.languages)));
+        fade(waiting, 0, SPINNER_STRENGTH, SPLASH.spinnerFade);
+    };
+
     const leave = (): void => {
         const landing = findLanding(splash);
         const duration = SPLASH.ends - SPLASH.appBegins;
@@ -281,12 +300,14 @@ export function playSplash(): void {
             fade(word, 1, 0, duration, SPLASH.appBegins);
         }
 
+        // Before the app shows through, whatever the spinner had faded in to.
+        fade(waiting, Number(getComputedStyle(waiting).opacity), 0, SPLASH.appBegins);
         void fade(sky, 1, 0, duration, SPLASH.appBegins).finished.then(end);
     };
 
-    const wait = createSplashWait({ after: (ms, run) => void setTimeout(run, ms), leave });
+    const wait = createSplashWait({ after: (ms, run) => void setTimeout(run, ms), spin, leave });
 
-    addEventListener(APP_ARRIVED, () => wait.appArrived(), { once: true });
+    watchArrival(window, () => wait.appArrived());
     root.dataset.splash = '';
     document.head.append(style);
     document.body.append(splash);
