@@ -233,7 +233,8 @@ struct HomeTabBarField: View {
                         if view == .working || view == .updated {
                             HomeAnswerWords(view: view)
                         } else {
-                            Text("Ask or change Home").font(.subheadline).foregroundStyle(MobileStyle.muted)
+                            Text(home.store?.continues == true ? "Ask a follow-up" : "Ask or change Home")
+                                .font(.subheadline).foregroundStyle(MobileStyle.muted)
                                 .lineLimit(1)
                         }
                     }
@@ -438,6 +439,7 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         .modifier(HomeRestingField(rests: !open && asked == nil && inTabBar))
         .onChange(of: !open && asked == nil, initial: true) { _, resting in store.resting = resting }
+        .onChange(of: chats.continues, initial: true) { _, continues in store.continues = continues }
         // Out of the way of the page until a person asks something.
         if asked == nil {
             ChatComposerPills(model: model, sheets: sheets, focused: $focused, switchAgent: switchAgent)

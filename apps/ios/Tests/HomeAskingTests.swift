@@ -97,6 +97,31 @@ enum HomeAskingWire {
         #expect(needsYou.first?.entry.title == "Release notes")
     }
 
+    /// The amber button of a page over Home, and what it opens.
+    @Test func aReplacedChatWaitsUnderTheButtonOfOtherPages() {
+        defer { stop() }
+        tell("last", "needs-you")
+        tell("before", "running")
+        #expect(now.board(of: standing).needsYou.isEmpty)
+        tell("before", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        #expect(now.board(of: standing).needsYou.map(\.target.itemID) == ["before"])
+        #expect(now.board(of: nil).needsYou.isEmpty)
+    }
+
+    /// Codex counts its requests from zero in every chat.
+    @Test func anAnswerLeavesTheSameRequestOfAnotherChatStanding() async {
+        defer { stop() }
+        let two = HomeStanding(machineID: machine.id, last: nil, replaced: [chat("before"), chat("other")])
+        for id in ["before", "other"] {
+            tell(id, "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        }
+        await now.answers.send(
+            .chatAnswer, payload: .object([:]),
+            key: NowAnswers.key(machineID: machine.id, chatID: "before", requestID: "ask"), client: ScriptedMachine())
+        let asked = now.board(of: two).needsYou.filter { now.request(of: $0) != nil }
+        #expect(asked.map(\.target.itemID) == ["other"])
+    }
+
     @Test func theLastChatCountsOnTheBadgeAndHasNoCard() {
         defer { stop() }
         tell("last", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])

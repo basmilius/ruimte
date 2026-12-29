@@ -86,7 +86,8 @@ export function NeedsYou({ rows, showMachine }: { rows: readonly HomeRow[]; show
                         }
                     }}
                 >
-                    <div className="flex min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
+                    {/* As tall as one with a button, so nothing moves on the way to a card that opens nowhere. */}
+                    <div className="flex min-h-9.5 min-w-0 items-center gap-2 px-3 pt-2.5 text-sm">
                         <AgentName row={row} />
                         <span className="sr-only">{placeOf(row.project, showMachine)}</span>
                         <span className="grow" />

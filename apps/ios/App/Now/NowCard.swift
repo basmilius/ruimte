@@ -26,9 +26,7 @@ struct NowCard: View {
     /// The agent the card names; what is answered and opened stays `entry`.
     private var named: ProjectViewEntry { wait?.root ?? entry }
     private var request: NowRequest? { now.request(of: entry) }
-    private var key: String {
-        NowAnswers.key(machineID: entry.target.machineID, requestID: request?.requestID ?? "")
-    }
+    private var key: String { NowAnswers.key(entry, request) }
     private var draft: Binding<NowRequestDraft> {
         Binding(get: { now.answers.drafts[key] ?? NowRequestDraft() }, set: { now.answers.drafts[key] = $0 })
     }

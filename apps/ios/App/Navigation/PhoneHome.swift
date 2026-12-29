@@ -109,7 +109,7 @@ struct PhoneHome: View {
         .task(id: homeRests) { await followRest() }
         .tabViewSearchActivation(.searchTabSelection)
         .sheet(isPresented: $router.needsYou) {
-            NeedsYouSheet(now: now, focus: router.needsYouFocus) { open($0, from: router.tab) }
+            NeedsYouSheet(now: now, home: home, focus: router.needsYouFocus) { open($0, from: router.tab) }
         }
         .mobileSheet(isPresented: $openingProject) {
             OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
@@ -166,7 +166,7 @@ struct PhoneHome: View {
 
     private var needsYou: NeedsYouPresenter {
         NeedsYouPresenter(
-            waiting: { [now] in now.board.needsYou.map(\.target.itemID) },
+            waiting: { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) },
             present: { [router] in router.needsYou = true })
     }
 

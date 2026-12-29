@@ -68,7 +68,10 @@ final class NowModel {
         feeds.values.map { feed in
             let attention = feed.session.attention
             let machineID = feed.session.machine.id
-            let requests = attention.waits.mapValues { unanswered($0.requests, machineID: machineID) }
+            let requests = Dictionary(
+                uniqueKeysWithValues: attention.waits.map { chatID, wait in
+                    (chatID, unanswered(wait.requests, of: chatID, on: machineID))
+                })
             let cards = feed.session.proposals.waiting
             return NowMachineInput(
                 machineID: machineID, machineName: feed.session.machine.name, projects: feed.projects,
@@ -91,8 +94,10 @@ final class NowModel {
     var liveRequests: Set<String> {
         Set(
             feeds.values.flatMap { feed in
-                feed.session.attention.waits.values.flatMap(\.requests).map {
-                    NowAnswers.key(machineID: feed.session.machine.id, requestID: $0.requestId)
+                feed.session.attention.waits.flatMap { chatID, wait in
+                    wait.requests.map {
+                        NowAnswers.key(machineID: feed.session.machine.id, chatID: chatID, requestID: $0.requestId)
+                    }
                 }
             })
     }
@@ -120,14 +125,14 @@ final class NowModel {
         await answers.send(
             .chatApprove,
             payload: request.approvePayload(chatID: entry.requestChatID, decision: decision, message: message),
-            key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
+            key: NowAnswers.key(entry, request), client: session.rpc)
     }
 
     func answer(_ entry: ProjectViewEntry, _ request: NowRequest, with answers: [String: String]) async {
         guard let session = feeds[entry.target.machineID]?.session else { return }
         await self.answers.send(
             .chatAnswer, payload: request.answerPayload(chatID: entry.requestChatID, answers: answers),
-            key: NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID), client: session.rpc)
+            key: NowAnswers.key(entry, request), client: session.rpc)
     }
 
     /// A routine run that waits on a person as an entry a card answers, from what its machine's attention store holds
@@ -137,7 +142,7 @@ final class NowModel {
         let machineID = wait.item.machineID
         let chat = feeds[machineID]?.session.attention.waits[chatID]
         var entry = ProjectViewEntry(run: wait.run, of: wait.item)
-        entry.requests = unanswered(chat?.requests ?? [], machineID: machineID)
+        entry.requests = unanswered(chat?.requests ?? [], of: chatID, on: machineID)
         entry.cards = feeds[machineID]?.session.proposals.waiting.filter { $0.chatID == chatID } ?? []
         entry.repliesWithMessage = chat.map { feeds[machineID]?.denyReason.contains($0.provider) == true } ?? false
         return entry
@@ -170,7 +175,7 @@ final class NowModel {
             projectName: project.map { NowBoard.projectName($0.summary) } ?? "",
             title: attention.titles[chat.chatID].map(VisibleText.of) ?? String(localized: "Earlier question"),
             kind: "chat", iconName: "message-square", status: .needsYou)
-        entry.requests = unanswered(wait?.requests ?? [], machineID: machineID)
+        entry.requests = unanswered(wait?.requests ?? [], of: asker.chatID, on: machineID)
         entry.cards = feed.session.proposals.waiting.filter { $0.chatID == asker.chatID }
         entry.repliesWithMessage = wait.map { feed.denyReason.contains($0.provider) } ?? false
         entry.agent = attention.agents[chat.chatID]
@@ -186,21 +191,29 @@ final class NowModel {
     func home(
         with routines: ScheduledBoard, of standing: HomeStanding?, failures: RoutineFailures = .shared
     ) -> HomeBoard {
-        let replaced = (standing?.replaced ?? []).compactMap { chat in
-            standing.flatMap { entry(forReplaced: chat, on: $0.machineID) }
-        }
-        return HomeBoard(
-            board(with: routines, failures: failures).adding(replaced), entries: entries,
+        HomeBoard(
+            board(with: routines, failures: failures).adding(replaced(in: standing)), entries: entries,
             away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), task: task(for:))
+    }
+
+    /// What waits under the amber button of every other page, the earlier chats of Home among it.
+    func board(of standing: HomeStanding?) -> NowBoard { board.adding(replaced(in: standing)) }
+
+    private func replaced(in standing: HomeStanding?) -> [ProjectViewEntry] {
+        guard let standing else { return [] }
+        return standing.replaced.compactMap { entry(forReplaced: $0, on: standing.machineID) }
     }
 
     /// Whether every machine said what its agents do, without which nobody can say that nothing waits.
     var complete: Bool { feeds.values.allSatisfy { $0.loaded && !$0.session.lost && $0.problem == nil } }
 
     /// A request answered from this device leaves its card before the machine says it settled.
-    private func unanswered(_ requests: [ChatInfoRequestsItem], machineID: String) -> [NowRequest] {
+    private func unanswered(_ requests: [ChatInfoRequestsItem], of chatID: String, on machineID: String)
+        -> [NowRequest]
+    {
         requests.compactMap(NowRequest.init).filter {
-            !answers.answered.contains(NowAnswers.key(machineID: machineID, requestID: $0.requestID))
+            !answers.answered.contains(
+                NowAnswers.key(machineID: machineID, chatID: chatID, requestID: $0.requestID))
         }
     }
 

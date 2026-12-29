@@ -64,7 +64,7 @@ struct NowEntryMenu: View {
             }
             if entry.repliesWithMessage {
                 Button(String(localized: "Deny with a message"), lucideIcon: "message-square-x") {
-                    let key = NowAnswers.key(machineID: entry.target.machineID, requestID: request.requestID)
+                    let key = NowAnswers.key(entry, request)
                     now.answers.drafts[key, default: NowRequestDraft()].replying = true
                 }
             }
