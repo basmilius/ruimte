@@ -53,6 +53,38 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    func testALaterChatOfADesignStandsAsItselfAndOpensInTheDesign() throws {
+        func holding(_ chats: [String], _ item: JSONValue) -> JSONValue {
+            item.setting("chats", .array(chats.map(JSONValue.string)))
+        }
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", holding(["later", "idle"], node("site", kind: "chat", title: "Lighthouse site")))
+        let canvas = view(
+            "canvas", kind: "canvas", name: "Main",
+            nodes: [holding(["board-later"], node("board", kind: "chat", title: "Board"))])
+        let projects = [project("app", name: "Lighthouse", opened: 1, views: [design, canvas])]
+        let attention = NowAttention(statuses: ["later": .running, "board-later": .needsYou])
+        let board = NowBoard.build([
+            NowMachineInput(machineID: "mac", machineName: "MacBook Pro", projects: projects, attention: attention)
+        ])
+        XCTAssertEqual(board.working.map(\.target.itemID), ["later"])
+        XCTAssertEqual(board.working.first?.title, "Lighthouse site")
+        XCTAssertEqual(board.working.first?.target.viewID, "site")
+        XCTAssertEqual(board.needsYou.map(\.target.itemID), ["board-later"])
+
+        let target = try XCTUnwrap(NowBoard.locate("later", machineID: "mac", in: projects))
+        XCTAssertEqual(target.viewID, "site")
+        XCTAssertEqual(NowBoard.preview(target, in: projects)?.item.id, "site")
+        let onCanvas = try XCTUnwrap(NowBoard.locate("board-later", machineID: "mac", in: projects))
+        XCTAssertEqual(onCanvas.viewID, "canvas")
+        XCTAssertEqual(NowBoard.preview(onCanvas, in: projects)?.item.id, "board")
+
+        let activity = ProjectOverview.activity(
+            views: projects[0].views ?? [], attention: attention, snoozed: [])
+        XCTAssertEqual(activity.working, 1)
+        XCTAssertEqual(activity.needsYou, 1)
+    }
+
     private func board(_ ids: [String], _ attention: NowAttention, snoozes: [String: Date] = [:]) -> NowBoard {
         NowBoard.build([
             NowMachineInput(

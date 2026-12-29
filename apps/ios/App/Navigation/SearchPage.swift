@@ -127,12 +127,14 @@ struct SearchPage: View {
 
     private func results(_ commands: [PaletteCommand]) -> [PaletteItemGroup] {
         let typed = typed
-        let views = PaletteRanking.rank(now.entries, query: typed, text: \.title, extra: \.projectName)
-            .prefix(8).map { entry in
-                PaletteItem.view(
-                    entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))",
-                    tone: palette ? ProjectOverview.tone(entry) : nil)
-            }
+        let views = PaletteRanking.rank(
+            now.entries.filter { $0.designID == nil }, query: typed, text: \.title, extra: \.projectName
+        )
+        .prefix(8).map { entry in
+            PaletteItem.view(
+                entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))",
+                tone: palette ? ProjectOverview.tone(entry) : nil)
+        }
         let found = PaletteRanking.rank(
             projects.open + projects.recent, query: typed, text: { $0.summary.name }, extra: { $0.machine.name }
         ).prefix(4).map(PaletteItem.project)

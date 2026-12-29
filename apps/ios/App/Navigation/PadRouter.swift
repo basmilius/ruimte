@@ -102,8 +102,8 @@ final class PadRouter {
             browsing = view == nil
         }
         if let view {
-            if navigation.workspace.ready, navigation.workspace.item(view) != nil {
-                show(view: view)
+            if navigation.workspace.ready, let holder = navigation.opening(view) {
+                show(view: holder)
             } else {
                 navigation.pendingViewID = view
                 detail = .project
