@@ -45,12 +45,7 @@ struct PadSidebar: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
-            // The sidebar's own toggle stands first in its bar, where the system's would stand last.
-            .toolbar(removing: .sidebarToggle)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    SidebarToggle(router: router, hides: true)
-                }
                 if !runtime.machines.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -88,8 +83,6 @@ struct PadSidebar: View {
             .navigationDestination(isPresented: browsing) {
                 if let project = router.project {
                     WorkspacePage(navigation: project, navigator: router).id(project.id)
-                        // Pushed in the sidebar, it would bring the system's toggle back for the length of the pop.
-                        .toolbar(removing: .sidebarToggle)
                 }
             }
         }
@@ -179,26 +172,6 @@ struct PadProjectMenu: View {
     private func inspect(_ workspace: MobileWorkspace, _ panel: PadInspector) {
         router.openProject(workspace)
         router.inspector = panel
-    }
-}
-
-/// Hides the sidebar from its own bar, and shows it again from the content's bar while it is hidden. Which one it is
-/// follows from where it stands, so it never asks for the state the sidebar already has.
-struct SidebarToggle: View {
-    let router: PadRouter
-    /// In the sidebar's own bar it hides the sidebar; in the content's bar it shows it.
-    let hides: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button {
-            withAnimation(reduceMotion ? nil : .smooth) {
-                if hides { router.hideSidebar() } else { router.showSidebar() }
-            }
-        } label: {
-            Image(lucide: "panel-left").accessibilityLabel(hides ? "Hide sidebar" : "Show sidebar")
-        }
-        .accessibilityIdentifier(hides ? "pad.hideSidebar" : "pad.showSidebar")
     }
 }
 

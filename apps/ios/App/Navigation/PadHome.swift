@@ -22,35 +22,14 @@ struct PadHome: View {
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router,
                 gitLines: gitLines, settingsLink: settingsLink, openPalette: { router.palette = true }, open: open
             )
-            .anchorPreference(key: SidebarBounds.self, value: .bounds) { $0 }
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
             PadDetailColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
                 open: open, addMachine: addMachine
             )
-            .onGeometryChange(for: Bool.self) {
-                $0.frame(in: .global).minX < 1
-            } action: {
-                router.contentAtEdge = $0
-            }
         }
-        .navigationSplitViewStyle(.balanced)
-        // The sidebar and the content carry a toggle of their own (`SidebarToggle`), never the system's beside it.
-        .toolbar(removing: .sidebarToggle)
         .modifier(PadInspectorHost(router: router, home: home, open: open))
-        .overlayPreferenceValue(SidebarBounds.self) { anchor in
-            GeometryReader { geometry in
-                if let anchor, !router.compact, router.sidebar != .detailOnly {
-                    let bounds = geometry[anchor]
-                    if bounds.minX >= 0 && bounds.maxX > 1 && bounds.maxX < geometry.size.width {
-                        SidebarDivider().offset(x: bounds.maxX - 1)
-                    }
-                }
-            }
-            .ignoresSafeArea(.container, edges: .vertical)
-            .allowsHitTesting(false)
-        }
         .overlay {
             if router.palette {
                 PadPalette(close: { router.palette = false }) {

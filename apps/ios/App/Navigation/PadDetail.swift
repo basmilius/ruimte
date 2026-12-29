@@ -37,9 +37,6 @@ struct PadDetailColumn: View {
                         },
                         openProject: openProject, addMachine: addMachine)
                 )
-                .toolbar {
-                    sidebarToggle
-                }
             }
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
@@ -90,7 +87,6 @@ struct PadDetailColumn: View {
     /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        sidebarToggle
         NeedsYouToolbarItem(nodeID: router.shownID)
         if let voiceScene, runtime.showsVoice(in: voiceScene) {
             ToolbarItem(placement: .topBarTrailing) {
@@ -106,13 +102,6 @@ struct PadDetailColumn: View {
             ToolbarItem(placement: .topBarTrailing) {
                 inspectorButton(.files, icon: "folder", label: "Files", id: "pad.files")
             }
-        }
-    }
-
-    @ToolbarContentBuilder private var sidebarToggle: some ToolbarContent {
-        // In a window with one column the system's back button leads to the sidebar.
-        if !router.sidebarShown && !router.compact {
-            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
         }
     }
 

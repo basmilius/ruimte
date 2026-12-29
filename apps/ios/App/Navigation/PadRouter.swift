@@ -53,12 +53,9 @@ final class PadRouter {
     /// A sub-agent of a chat opened as a view of its own, which lives on this iPad only, as on the desktop.
     private(set) var subagent: PadSubagent?
     var sidebar = NavigationSplitViewVisibility.automatic
-    /// Whether the content starts at the window's leading edge, so no sidebar stands beside it: hidden by a person, or
-    /// by an iPad held upright. Read from the content's own frame, which says it without doubt while the sidebar's own
-    /// appearances overlap as it is built again.
-    var contentAtEdge = false
-    /// Whether the sidebar shows, beside the content or in its place; the content offers to show it while it does not.
-    var sidebarShown: Bool { compact ? column == .sidebar : sidebar != .detailOnly && !contentAtEdge }
+    /// Whether the sidebar shows, beside the content or in its place. The split view writes the state it picked itself
+    /// back, so an iPad held upright counts as one without a sidebar.
+    var sidebarShown: Bool { compact ? column == .sidebar : sidebar != .detailOnly }
 
     func showSidebar() {
         if compact { column = .sidebar } else { sidebar = .all }

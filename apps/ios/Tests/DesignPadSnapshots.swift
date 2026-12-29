@@ -7,6 +7,9 @@ import UIKit
 
 @testable import Ruimte
 
+/// How long `hold` keeps the iPad's home up; nil leaves it out.
+private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].flatMap(Double.init)
+
 /// Renders the iPad's home in landscape (Home, a chat with Git in its inspector, a canvas with the sidebar
 /// collapsed, the palette and Needs you as a popover) against machines that answer from the design's sample data.
 /// Runs only on an iPad and when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
@@ -89,6 +92,27 @@ import UIKit
         try window.saveDesign("D-machines-hidden")
         router.sidebar = .all
         design.report()
+    }
+
+    /// Keeps the iPad's home on screen with the sample machines for `RUIMTE_PAD_HOLD` seconds, for a person or an agent
+    /// to use it in the simulator: turn it, resize it, type in it.
+    @Test(.enabled(if: padHold != nil)) func hold() async throws {
+        guard MobileDevice.isPad, let padHold else { return }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let projects = UnifiedProjects()
+        let now = NowModel()
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PadHome(
+                    runtime: design.runtime, projects: projects, now: now, router: PadRouter(), showSettings: {},
+                    addMachine: {})))
+        // Behind the menus and alerts of the system.
+        window.windowLevel = .normal + 1
+        defer { window.close() }
+        projects.reconcile(runtime: design.runtime)
+        now.reconcile(runtime: design.runtime)
+        try await Task.sleep(for: .seconds(padHold))
     }
 
     /// A window with room for one column: the content on top, the sidebar in its place, and the palette, Git and

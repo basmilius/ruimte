@@ -393,9 +393,6 @@ struct PadMachinesPage: View {
             runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: selectedID
         )
         .toolbar {
-            if !router.sidebarShown && !router.compact {
-                ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
-            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button(action: addMachine) {
                     Image(lucide: "plus").accessibilityLabel("Add machine")
