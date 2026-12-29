@@ -64,6 +64,8 @@ final class HomeStore {
     var problem: String?
     /// Whether the composer has nothing to show, so a line in the tab bar stands in for it.
     var resting = false
+    /// The next message goes on in the last chat, which the line in the tab bar says as the composer does.
+    var continues = false
     let kept: HomeKept
     var draft: String {
         get { kept.draft }
