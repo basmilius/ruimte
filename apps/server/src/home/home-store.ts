@@ -18,6 +18,8 @@ const StoredCardSchema = z.looseObject({
     projectId: z.string().optional(),
     /* The project of the agent that wrote it, for one that works in a project. */
     writtenFrom: z.string().optional(),
+    /* The chat that laid the card out and has yet to fill it, until when `ui` is empty. */
+    pendingBy: z.string().optional(),
     ui: z.string()
 });
 export type StoredCard = z.infer<typeof StoredCardSchema>;
@@ -48,6 +50,14 @@ export type PageContent = Pick<StoredPage, 'heading' | 'cards'>;
 
 const EMPTY_PAGE: StoredPage = { rev: 0, updatedAt: null, heading: null, cards: [] };
 
+export function isPending({ pendingBy }: StoredCard): boolean {
+    return pendingBy !== undefined;
+}
+
+export function filledCards({ cards }: Pick<PageContent, 'cards'>): StoredCard[] {
+    return cards.filter((card) => !isPending(card));
+}
+
 export function isEmptyPage(page: PageContent): boolean {
     return page.heading === null && page.cards.length === 0;
 }
@@ -75,6 +85,14 @@ export class HomeStore {
         }
 
         this.state = read ?? { revision: 0, chat: null, devices: [] };
+
+        // Whoever laid them out stopped with the machine, and lays them out again if it goes on.
+        if (this.state.devices.some(({ page }) => page.cards.some(isPending))) {
+            this.state = {
+                ...this.state,
+                devices: this.state.devices.map((device) => ({ ...device, page: { ...device.page, cards: filledCards(device.page) } }))
+            };
+        }
     }
 
     get revision(): number {

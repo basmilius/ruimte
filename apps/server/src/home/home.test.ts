@@ -36,8 +36,8 @@ describe('the pages', () => {
         const { chatId } = await start();
         await mac.watch(MAC);
         await phone.watch(PHONE);
-        await machine.tool(chatId, 'home_write', { devices: ['desktop'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
-        await machine.tool(chatId, 'home_write', { devices: ['phone-1'], cards: [card('train', 'The train leaves at nine')] });
+        await machine.page(chatId, { devices: ['desktop'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
+        await machine.page(chatId, { devices: ['phone-1'], cards: [card('train', 'The train leaves at nine')] });
         const [macBefore, phoneBefore] = [mac.heard.length, phone.heard.length];
 
         const written = await machine.tool(chatId, 'home_card', { devices: ['mac-1', 'phone-1'], card: card('review', 'Two changes wait for you') });
@@ -58,16 +58,16 @@ describe('the pages', () => {
         const { chatId } = await start();
         await mac.watch(MAC);
         const written = machine.clock.now();
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
         await machine.clock.advance(60_000);
         await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'One build fails') });
 
         expect(mac.heard.at(-1)!.document).toMatchObject({ updatedAt: written + 60_000, heading: { title: 'A calm morning', at: written } });
 
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [] });
+        await machine.page(chatId, { devices: ['mac-1'], cards: [] });
         expect(mac.heard.at(-1)!.document.heading).not.toBeNull();
 
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: '', cards: [] });
+        await machine.page(chatId, { devices: ['mac-1'], heading: '', cards: [] });
         expect(mac.heard.at(-1)!.document.heading).toBeNull();
         // An empty page is one there is nothing to take over from.
         expect(mac.heard.at(-1)!.devices).toMatchObject([{ id: MAC.id, updatedAt: null }]);
@@ -77,12 +77,12 @@ describe('the pages', () => {
         const { chatId } = await start();
         await mac.watch(MAC);
         const { document } = await phone.watch(PHONE);
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
 
         const taken = resultOf(await phone.ask<HomeState>('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }));
 
         expect(titles(taken)).toEqual(['All builds pass']);
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [card('builds', 'One build fails')] });
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'One build fails')] });
         expect(titles(await phone.watch(PHONE))).toEqual(['All builds pass']);
         expect(refusalOf(await phone.ask('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }))).toBe('rev-conflict');
         expect(titles(await phone.watch(PHONE))).toEqual(['All builds pass']);
@@ -120,7 +120,7 @@ describe('the pages', () => {
     test('stay after a restart, and a file that does not read is kept beside the empty Home', async () => {
         const { chatId } = await start();
         await mac.watch(MAC);
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
 
         await machine.restart();
         expect(titles(await machine.client().watch(MAC))).toEqual(['All builds pass']);
@@ -363,12 +363,78 @@ describe('the Home chat', () => {
     });
 });
 
+describe('a page that fills while its agent works', () => {
+    const heads = (...ids: string[]) => ids.map((id) => ({ id, column: 'first', title: `About ${id}` }));
+    const shown = () => mac.heard.at(-1)!.document.cards.map(({ id, title, pending }) => [id, title, pending === true]);
+
+    test('shows its cards at once, and each one as it is filled, also after another one failed', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+
+        const laid = await machine.tool(chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'news') });
+        expect(laid).toContain('empty\tbuilds\tnews');
+        expect(shown()).toEqual([
+            ['builds', 'About builds', true],
+            ['news', 'About news', true]
+        ]);
+
+        const failed = await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'builds', ui: '<Teleport/>' });
+        expect(failed[0]).toStartWith('refused\tbad-ui');
+        const filled = await machine.tool(chatId, 'home_fill', {
+            devices: ['mac-1'],
+            id: 'news',
+            title: 'It snows',
+            ui: 'All day.',
+            heading: 'A white morning'
+        });
+        expect(filled).toContain('empty\tbuilds');
+        expect(shown()).toEqual([
+            ['builds', 'About builds', true],
+            ['news', 'It snows', false]
+        ]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('A white morning');
+    });
+
+    test('keeps no empty card once the turn ends, and gives back what stood there before it', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
+
+        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], heading: '', cards: heads('train', 'news') });
+        await machine.say(mac, chat, 'Never mind');
+        expect(shown()).toEqual([['builds', 'All builds pass', false]]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('A calm morning');
+
+        await machine.tool(chat.chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'train', 'news') });
+        await machine.tool(chat.chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        await machine.say(mac, chat, 'That will do');
+        expect(shown()).toEqual([
+            ['builds', 'All builds pass', false],
+            ['news', 'About news', false]
+        ]);
+    });
+
+    test('has no empty card after a restart, nor on a device that takes it over', async () => {
+        const { chatId } = await start();
+        const { document } = await phone.watch(PHONE);
+        await mac.watch(MAC);
+        await machine.tool(chatId, 'home_layout', { devices: ['mac-1'], cards: heads('builds', 'news') });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+
+        const taken = resultOf(await phone.ask<HomeState>('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }));
+        expect(titles(taken)).toEqual(['About news']);
+
+        await machine.restart();
+        expect(titles(await machine.client().watch(MAC))).toEqual(['About news']);
+    });
+});
+
 describe('the tools', () => {
     test('are listed for the Home chat and a routine run in Chats, and for no other chat', async () => {
         const chat = await start();
         await mac.watch(MAC);
 
-        expect(await homeTools(chat.chatId)).toEqual(['home_read', 'home_write', 'home_card']);
+        expect(await homeTools(chat.chatId)).toEqual(['home_read', 'home_layout', 'home_fill', 'home_card']);
         expect(await homeTools('lexer')).toEqual([]);
 
         const run = async (projectId: string): Promise<string> => {
@@ -397,11 +463,11 @@ describe('the tools', () => {
         const inChats = await run(chat.projectId);
         const inProject = await run(machine.projects.parser);
 
-        expect(await homeTools(inChats)).toEqual(['home_read', 'home_write', 'home_card']);
+        expect(await homeTools(inChats)).toEqual(['home_read', 'home_layout', 'home_fill', 'home_card']);
         expect(await homeTools(inProject)).toEqual([]);
-        expect((await machine.tool(inChats, 'home_write', { cards: [] }))[0]).toStartWith('refused\tdevice-required');
+        expect((await machine.tool(inChats, 'home_layout', { cards: [] }))[0]).toStartWith('refused\tdevice-required');
 
-        await machine.tool(inChats, 'home_write', { devices: ['desktop'], heading: 'Good morning', cards: [card('builds', 'All builds pass')] });
+        await machine.page(inChats, { devices: ['desktop'], heading: 'Good morning', cards: [card('builds', 'All builds pass')] });
 
         expect((await mac.watch(MAC)).document.heading).toEqual({ title: 'Good morning', from: 'Morning page', routine: true, at: machine.clock.now() });
     });
@@ -413,7 +479,7 @@ describe('the tools', () => {
         const run = (name: string, input: unknown) => machine.tool('lexer', 'tool_run', { id: name, input: JSON.stringify(input) });
         const offered = (await machine.tool('lexer', 'tool_list')).map((line) => line.split('\t')[1]);
 
-        expect(offered).toEqual(expect.arrayContaining(['home_read', 'home_write', 'home_card']));
+        expect(offered).toEqual(expect.arrayContaining(['home_read', 'home_layout', 'home_fill', 'home_card']));
         expect((await machine.tool('lexer', 'guide', { topic: 'home' })).join('\n')).toContain('`tool_run`');
         expect((await run('home_card', { card: card('lexer', 'The lexer is done') }))[0]).toStartWith('refused\tdevice-required');
         expect((await run('home_card', { devices: ['desktop', 'iphone'], card: { id: 'lexer' } }))[0]).toStartWith('refused\tbad-');
@@ -428,12 +494,16 @@ describe('the tools', () => {
     test('hide what other projects wrote from an agent that may not reach them, and still let it keep those cards', async () => {
         const { chatId } = await start();
         await mac.watch(MAC);
-        await machine.tool(chatId, 'home_write', { devices: ['mac-1'], heading: 'The cart is broken', cards: [card('cart', 'Fix the cart today')] });
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'The cart is broken', cards: [card('cart', 'Fix the cart today')] });
 
         const read = async () => (await machine.tool('lexer', 'tool_run', { id: 'home_read', input: '{"device":"mac-1"}' })).join('\n');
-        const write = (input: unknown) => machine.tool('lexer', 'tool_run', { id: 'home_write', input: JSON.stringify(input) });
+        const run = (name: string, input: unknown) =>
+            machine.tool('lexer', 'tool_run', { id: name, input: JSON.stringify({ devices: ['mac-1'], ...(input as object) }) });
 
-        await write({ devices: ['mac-1'], cards: [{ id: 'cart' }, card('lexer', 'The lexer is done')] });
+        await run('home_layout', { cards: [{ id: 'cart' }, { id: 'lexer', column: 'first', title: 'The lexer' }] });
+        await run('home_fill', { id: 'lexer', title: 'The lexer is done', ui: 'It passes.' });
+        // Filling keeps the head of a card, which would tell what it is about.
+        expect((await run('home_fill', { id: 'cart', ui: 'Mine now.' }))[0]).toStartWith('refused\tcard-hidden');
 
         expect(titles(mac.heard.at(-1))).toEqual(['Fix the cart today', 'The lexer is done']);
         expect(mac.heard.at(-1)?.document.heading?.title).toBe('The cart is broken');
@@ -478,9 +548,9 @@ describe('the tools', () => {
         await phone.watch(PHONE);
         const read = JSON.parse((await machine.tool(chatId, 'home_read')).join('\n')) as { revision: number };
 
-        const broken = await machine.tool(chatId, 'home_write', {
+        const broken = await machine.tool(chatId, 'home_card', {
             devices: ['mac-1'],
-            cards: [card('fine', 'Fine'), card('broken', 'Broken', { ui: '<Summary>Fine</Summary>\n<Teleport/>' })]
+            card: card('broken', 'Broken', { ui: '<Summary>Fine</Summary>\n<Teleport/>' })
         });
         expect(broken[0]).toStartWith('refused\tbad-ui');
         expect(broken[1]).toStartWith('error\tbroken\tline 2: ');

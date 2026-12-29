@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { UI_CATALOG_VERSION, UI_HOST_LIMITS, compileUiBlock, uiLinkTargets, type UiBlock, type UiDiagnostic, type UiNode } from '@adecore/intelligent-ui';
 import type { HomeCard, HomeDocument } from '@ruimte/contracts';
 import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
-import type { StoredCard, StoredPage } from './home-store.ts';
+import { isPending, type StoredCard, type StoredPage } from './home-store.ts';
 
 /* A card is compiled once per object the store holds, since every push of a page needs the block again. */
 const compiled = new WeakMap<StoredCard, HomeCard>();
@@ -24,7 +24,7 @@ export function homeCardOf(stored: StoredCard): HomeCard {
     }
 
     const { id, column, wide, title, detail, note, icon, tone, projectId, ui } = stored;
-    const head = { id, column, wide, title, detail, note, icon, tone, projectId };
+    const head = { id, column, wide, title, detail, note, icon, tone, projectId, ...(isPending(stored) ? { pending: true } : {}) };
     const revision = createHash('sha256')
         .update(JSON.stringify([UI_CATALOG_VERSION, head, ui]))
         .digest('hex');
@@ -70,7 +70,7 @@ export function problemsOf(stored: StoredCard): CardProblems {
     const warnings = block.diagnostics.filter((diagnostic) => diagnostic.severity === 'warning').map(said);
     const queries = Object.entries(block.queries);
 
-    if (block.nodes.length === 0 && errors.length === 0) {
+    if (block.nodes.length === 0 && errors.length === 0 && !isPending(stored)) {
         errors.push('ui draws nothing');
     }
 

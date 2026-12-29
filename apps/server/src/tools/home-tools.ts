@@ -3,8 +3,7 @@ import { HOME_MAX_CARDS } from '@ruimte/contracts';
 import { z } from 'zod';
 import { homeNote } from '../context/context-note.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
-import type { HomeAgent, HomeCardInput, HomeWritten } from '../home/home-agent.ts';
-import type { StoredCard } from '../home/home-store.ts';
+import type { HomeAgent, HomeCardPlace, HomeWritten } from '../home/home-agent.ts';
 import { jsonLines } from './action-tool.ts';
 import { defineTool, defineToolkit, REVISION_INPUT, type Tool, type ToolCall } from './tool.ts';
 
@@ -13,10 +12,11 @@ const COUNTER = 'ui';
 
 const TONES = ['neutral', 'info', 'success', 'warning', 'danger'] as const;
 
-const CARD_FIELDS = {
+const UI_INPUT = z.string().min(1).max(65_536).describe('The body as Ruimte UI markup, without a fence');
+
+const HEAD_FIELDS = {
     column: z.enum(['first', 'second']),
     title: z.string().trim().min(1).max(200),
-    ui: z.string().min(1).max(65_536).describe('The body as Ruimte UI markup, without a fence'),
     wide: z.boolean().optional().describe('Over both columns'),
     detail: z.string().trim().min(1).max(300).optional().describe('A line under the title'),
     note: z.string().trim().min(1).max(60).optional().describe('A few words at the end of the head'),
@@ -27,10 +27,12 @@ const CARD_FIELDS = {
 
 const CARD_ID = z.string().trim().min(1).max(64);
 
-const CardInput = z.strictObject({ id: CARD_ID, ...CARD_FIELDS });
+const CardInput = z.strictObject({ id: CARD_ID, ...HEAD_FIELDS, ui: UI_INPUT });
 
-/* Every field but the id may stay out, which keeps the card; what is written halfway is refused by name. */
-const ListedCardInput = z.strictObject({ id: CARD_ID, ...z.strictObject(CARD_FIELDS).partial().shape });
+/* Every field but the id may stay out, which keeps the card; a head written halfway is refused by name. */
+const PlacedCardInput = z.strictObject({ id: CARD_ID, ...z.strictObject(HEAD_FIELDS).partial().shape });
+
+const HEADING_INPUT = z.string().trim().max(300).optional().describe('One sentence over the page; left out, the old one stays, and empty removes it');
 
 const DEVICES_INPUT = z
     .array(z.string().trim().min(1).max(64))
@@ -49,29 +51,36 @@ function homeOf(call: ToolCall): HomeAgent {
     return home;
 }
 
-function storedCard({ project, ...card }: z.infer<typeof CardInput>): StoredCard {
+function stored<Card extends { project?: string }>({ project, ...card }: Card) {
     return { ...card, ...(project === undefined ? {} : { projectId: project }) };
 }
 
-function listedCard(card: z.infer<typeof ListedCardInput>): HomeCardInput {
+function placedCard(card: z.infer<typeof PlacedCardInput>): HomeCardPlace {
     if (Object.keys(card).length === 1) {
         return { id: card.id };
     }
 
-    const { column, title, ui } = card;
-    const missing = Object.entries({ column, title, ui }).flatMap(([name, value]) => (value === undefined ? [name] : []));
+    const { column, title } = card;
 
-    if (column === undefined || title === undefined || ui === undefined) {
-        throw new ToolRefusal('bad-arguments', `card ${card.id} misses ${missing.join(', ')}; write it whole, or give only its id to keep it as it is`);
+    if (column === undefined || title === undefined) {
+        const missing = Object.entries({ column, title }).flatMap(([name, value]) => (value === undefined ? [name] : []));
+
+        throw new ToolRefusal('bad-arguments', `card ${card.id} misses ${missing.join(', ')}; name them too, or give only its id to keep it as it is`);
     }
 
-    return storedCard({ ...card, column, title, ui });
+    return stored({ ...card, column, title });
 }
 
-function writtenLines({ revision, devices, warnings }: HomeWritten): string[] {
+/* A field left out keeps what the head says, which one written as undefined would not. */
+function given<Fields extends object>(fields: Fields): Fields {
+    return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Fields;
+}
+
+function writtenLines({ revision, pending, devices, warnings }: HomeWritten): string[] {
     return [
         `revision\t${revision}`,
         ...devices.map((device) => `written\t${device.id}\t${field(device.name)}`),
+        ...(pending.length === 0 ? [] : [`empty\t${pending.join('\t')}`, 'next\tFill each with home_fill as soon as you know what it says']),
         ...warnings.map((warning) => `warning\t${warning}`)
     ];
 }
@@ -86,19 +95,40 @@ const homeRead = defineTool('home', {
     run: async (input, call) => jsonLines(homeOf(call).read(call.caller, input.device))
 });
 
-const homeWrite = defineTool('home', {
-    name: 'home_write',
+const homeLayout = defineTool('home', {
+    name: 'home_layout',
     counter: COUNTER,
-    description: 'Writes the whole page of one or more devices: its heading and every card in order. A card left out is removed; one with only an id stays.',
+    description:
+        'Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one with only an id stays as it is.',
     annotations: { destructive: true },
     audience: 'home',
     input: z.object({
         devices: DEVICES_INPUT,
-        heading: z.string().trim().max(300).optional().describe('One sentence over the page; left out, the old one stays, and empty removes it'),
-        cards: z.array(ListedCardInput).max(HOME_MAX_CARDS),
+        heading: HEADING_INPUT,
+        cards: z.array(PlacedCardInput).max(HOME_MAX_CARDS),
         revision: REVISION_INPUT
     }),
-    run: async ({ cards, ...input }, call) => writtenLines(await homeOf(call).write(call.caller, { ...input, cards: cards.map(listedCard) }))
+    run: async ({ cards, ...input }, call) => writtenLines(await homeOf(call).layout(call.caller, { ...input, cards: cards.map(placedCard) }))
+});
+
+const homeFill = defineTool('home', {
+    name: 'home_fill',
+    counter: COUNTER,
+    description: 'Fills one card of a layout, or writes what a card that stands there says. The other fields replace those of its head.',
+    annotations: { destructive: true },
+    audience: 'home',
+    input: z.object({
+        devices: DEVICES_INPUT,
+        id: CARD_ID,
+        ui: UI_INPUT,
+        title: HEAD_FIELDS.title.optional(),
+        detail: HEAD_FIELDS.detail,
+        note: HEAD_FIELDS.note,
+        icon: HEAD_FIELDS.icon,
+        tone: HEAD_FIELDS.tone,
+        heading: HEADING_INPUT
+    }),
+    run: async ({ devices, heading, id, ...body }, call) => writtenLines(await homeOf(call).fill(call.caller, { devices, heading, id, body: given(body) }))
 });
 
 const homeCard = defineTool('home', {
@@ -119,13 +149,13 @@ const homeCard = defineTool('home', {
             throw new ToolRefusal('bad-arguments', 'home_card takes card or remove, one of the two');
         }
 
-        return writtenLines(await homeOf(call).put(call.caller, { ...input, ...(card === undefined ? { remove } : { card: storedCard(card), before }) }));
+        return writtenLines(await homeOf(call).put(call.caller, { ...input, ...(card === undefined ? { remove } : { card: stored(card), before }) }));
     }
 });
 
 export const homeToolkit = defineToolkit(
     'home',
-    [homeRead, homeWrite, homeCard],
+    [homeRead, homeLayout, homeFill, homeCard],
     [{ name: 'home', lines: (host) => [homeNote('visitor', host.reach?.enabled() === true, RUIMTE_UI_FENCE)] }]
 );
 

@@ -2,8 +2,9 @@
     "callers": {
         "homeAlone": [
             "home_card",
-            "home_read",
-            "home_write"
+            "home_fill",
+            "home_layout",
+            "home_read"
         ],
         "chat": [
             "agent_answer",
@@ -1940,10 +1941,6 @@
                             "title": {
                                 "type": "string"
                             },
-                            "ui": {
-                                "type": "string",
-                                "description": "The body as Ruimte UI markup, without a fence"
-                            },
                             "wide": {
                                 "type": "boolean",
                                 "description": "Over both columns"
@@ -1973,6 +1970,10 @@
                             "project": {
                                 "type": "string",
                                 "description": "The id of the project its git and launch queries and file links read"
+                            },
+                            "ui": {
+                                "type": "string",
+                                "description": "The body as Ruimte UI markup, without a fence"
                             }
                         },
                         "required": [
@@ -2001,25 +2002,68 @@
             "audience": "home"
         },
         {
-            "name": "home_read",
-            "description": "Lists the person's devices with a Home and prints the page of one as it was written, never the data its cards read.",
+            "name": "home_fill",
+            "description": "Fills one card of a layout, or writes what a card that stands there says. The other fields replace those of its head.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "device": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "ui": {
                         "type": "string",
-                        "description": "An id or a kind; default the device you were asked from"
+                        "description": "The body as Ruimte UI markup, without a fence"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "string",
+                        "description": "A line under the title"
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "A few words at the end of the head"
+                    },
+                    "icon": {
+                        "type": "string",
+                        "description": "A Lucide icon name"
+                    },
+                    "tone": {
+                        "type": "string",
+                        "enum": [
+                            "neutral",
+                            "info",
+                            "success",
+                            "warning",
+                            "danger"
+                        ]
+                    },
+                    "heading": {
+                        "type": "string",
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
                     }
-                }
+                },
+                "required": [
+                    "id",
+                    "ui"
+                ]
             },
             "annotations": {
-                "readOnlyHint": true
+                "destructiveHint": true
             },
             "audience": "home"
         },
         {
-            "name": "home_write",
-            "description": "Writes the whole page of one or more devices: its heading and every card in order. A card left out is removed; one with only an id stays.",
+            "name": "home_layout",
+            "description": "Sets which cards stand where on one or more devices, in order, each empty until home_fill. A card left out is removed; one with only an id stays as it is.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -2051,10 +2095,6 @@
                                 },
                                 "title": {
                                     "type": "string"
-                                },
-                                "ui": {
-                                    "type": "string",
-                                    "description": "The body as Ruimte UI markup, without a fence"
                                 },
                                 "wide": {
                                     "type": "boolean",
@@ -2102,6 +2142,23 @@
             },
             "annotations": {
                 "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_read",
+            "description": "Lists the person's devices with a Home and prints the page of one as it was written, never the data its cards read.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "device": {
+                        "type": "string",
+                        "description": "An id or a kind; default the device you were asked from"
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true
             },
             "audience": "home"
         },

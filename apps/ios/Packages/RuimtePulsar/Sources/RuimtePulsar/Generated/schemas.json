@@ -59007,6 +59007,9 @@
                   "type": "string",
                   "minLength": 1
                 },
+                "pending": {
+                  "type": "boolean"
+                },
                 "block": {
                   "type": "object",
                   "properties": {
@@ -59452,6 +59455,9 @@
                 "projectId": {
                   "type": "string",
                   "minLength": 1
+                },
+                "pending": {
+                  "type": "boolean"
                 },
                 "block": {
                   "type": "object",
@@ -114493,6 +114499,9 @@
                 "projectId": {
                   "type": "string",
                   "minLength": 1
+                },
+                "pending": {
+                  "type": "boolean"
                 },
                 "block": {
                   "type": "object",

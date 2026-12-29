@@ -146,7 +146,7 @@ describe('toolsNote', () => {
 
     test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat only where to read it', () => {
         const chat = { sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
-        const blocks = 'Components by group';
+        const blocks = 'XML-like component tags';
         const home = chatPrompt({ ...chat, home: 'chat' });
 
         expect(chatPrompt(chat)).not.toContain('home_');
@@ -154,8 +154,8 @@ describe('toolsNote', () => {
         expect(home).not.toContain('`guide` topic `home`');
         expect(home.split(blocks)).toHaveLength(2);
         // Without this an overview is answered in the chat, where Home shows only its words.
-        expect(home).toContain('goes on the page with `home_card`');
-        expect(home).toContain('let it fill card by card');
+        expect(home).toContain('goes on the page, also when they do not name Home');
+        expect(home).toContain('call `home_layout` before you look anything up');
         expect(home).toContain('Agents may reach all open projects');
         expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
 

@@ -798,6 +798,18 @@ describe('the page of this device', () => {
         expect(sectionTitled('Builds')).toBe(builds);
     });
 
+    test('a card shows its title while its agent still writes it, and then what it says', async () => {
+        home = { ...home, document: pageOf([cardOf('news', 'The news', '', { pending: true })]) };
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('The news')?.querySelector('[aria-busy]') !== null);
+
+        await act(async () => studio.emit('home.changed', { ...home, document: pageOf([cardOf('news', 'It snows', 'All day.', { revision: '2' })], 2) }));
+        await until(() => text().includes('All day.'));
+
+        expect(sectionTitled('It snows')?.querySelector('[aria-busy]')).toBeNull();
+    });
+
     test('a row of a table opens the page it is about', async () => {
         const rows = [{ project: 'Atlas', number: 41, title: 'Draw the start page', url: 'https://code.example/atlas/41' }];
         home = {

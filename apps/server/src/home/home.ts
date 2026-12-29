@@ -21,7 +21,7 @@ import type { SessionEvent, SessionSink } from '../wire.ts';
 import { documentOf, homeCardOf } from './home-cards.ts';
 import type { HomeChats } from './home-chat.ts';
 import { projectsNotReachable, type HomeReadings } from './home-readings.ts';
-import { isEmptyPage, type HomeStore, type PageContent, type StoredDevice } from './home-store.ts';
+import { filledCards, isEmptyPage, type HomeStore, type PageContent, type StoredDevice } from './home-store.ts';
 import type { MessageIdentity, PromptDevices, PromptOrigin } from './prompt-devices.ts';
 
 interface HomeDeps {
@@ -96,7 +96,7 @@ export class Home {
             throw new CodedError('rev-conflict', 'This page was written again. Look at it before you replace it.');
         }
 
-        this.write(new Map([[deviceId, { heading: source.page.heading, cards: source.page.cards }]]));
+        this.write(new Map([[deviceId, { heading: source.page.heading, cards: filledCards(source.page) }]]));
 
         return this.stateOf(deviceId);
     }

@@ -1,8 +1,10 @@
+import { useChats } from '@adecore/agents-react/state';
 import { ErrorBoundary, LazyBoundary, lazyNamed, useContentSize } from '@adecore/ui';
 import clsx from 'clsx';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { endpointKey } from '@/state/keys';
 import { HOME_COLUMNS, placeCards, type ColumnCount } from './columns';
 import { EmptySecond, PageFailure, StartTiles } from './EmptyPage';
 import { useHomeHolds, useHomeMachine } from './home-machine';
@@ -36,6 +38,10 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     const document = page.state?.document ?? null;
     const { arrived, changed } = useArrivals(machine?.id ?? '', document);
     const [measureDock, dock] = useContentSize();
+    const homeChat = page.state?.chat?.chatId;
+    const working = useChats(
+        (state) => machine !== null && homeChat !== undefined && state.statusByKey[endpointKey(machine.id, homeChat)]?.info.status === 'running'
+    );
     const old = page.standing === 'away' || page.standing === 'failed';
     const closed =
         page.standing === 'ready' ? null : page.failure !== null ? t('page.failed', { reason: page.failure }) : t('box.away', { machine: machine?.name ?? '' });
@@ -53,7 +59,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
                     endpointId={machine.id}
                     card={card}
                     arrival={arrived.get(card.id) ?? null}
-                    changed={changed.has(card.id)}
+                    changed={changed.get(card.id) ?? null}
                     old={old}
                     closed={closed}
                 />
@@ -74,6 +80,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
 
     return (
         <div className="relative h-full min-w-0" style={{ '--home-dock': `${dock.height}px` } as CSSProperties}>
+            {working && <div aria-hidden className="home-working" />}
             {createPortal(
                 // A control in the column out of view brings it in view once it has the focus.
                 <div onFocus={() => showColumn(0)}>

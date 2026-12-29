@@ -22,7 +22,7 @@ test('a write goes to the device it was asked from, also when another one speaks
         now: () => 0
     });
 
-    const writing = agent.write('home', { cards: [{ id: 'news', column: 'first', title: 'News', ui: '<Summary>News</Summary>' }] });
+    const writing = agent.layout('home', { cards: [{ id: 'news', column: 'first', title: 'News' }] });
     asking = PHONE.id;
     projects.resolve([]);
 

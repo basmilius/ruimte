@@ -79,7 +79,7 @@ const UI_CHILDREN_NOTE =
  * The catalog of UI blocks and how to use it, said only to an agent a person reads in a thread: a
  * hidden task child's answer reaches its parent as text, where a block would be source.
  */
-function uiNote(databases: boolean, uiFence: string | undefined): string {
+function uiNote(databases: boolean, uiFence: string | undefined, onHome: boolean): string {
     // The default name of the library would teach a fence the chat core does not compile.
     if (uiFence === undefined) {
         throw new Error('A chat told about UI blocks needs the fence its core compiles them under (ChatCore.uiFence)');
@@ -89,7 +89,8 @@ function uiNote(databases: boolean, uiFence: string | undefined): string {
         .join(', ');
     // The note ends its example with the closing fence on a line of its own, which the rest must not join.
     return (
-        uiSessionNote({ fenceLanguage: uiFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) +
+        // A person watches Home while its chat works, which looking up the props would hold up.
+        uiSessionNote({ fenceLanguage: uiFence, catalog: onHome ? 'props' : 'names', detailHint: UI_DETAIL_HINT }) +
         [
             'Write a block when the answer has structure a person scans or acts on (numbers to compare, rows, steps, a status, shortcuts after finished work); what a sentence or a short list says stays prose.',
             UI_CHILDREN_NOTE,
@@ -105,13 +106,13 @@ const DESIGN_WORK_NOTE =
     'Design work the person asks for and wants to iterate on goes to `agent_start` with `design` and `task`, or to a new chat in a design they referenced.';
 
 /* What an AI chat is told while visual replies are on; `ui` adds the block catalog, which keeps pages for what it cannot draw. */
-function visualNote(ui: boolean, databases: boolean, designs: boolean, uiFence: string | undefined): string {
+function visualNote(ui: boolean, databases: boolean, designs: boolean, uiFence: string | undefined, onHome: boolean): string {
     const sketch = designs ? 'a quick sketch' : 'a mockup';
     const page = ui
         ? `Keep an HTML visual for what the catalog cannot draw (a free diagram, a collage, ${sketch}, local images): show a self-contained page above your reply`
         : `When a chart, a table, a diagram, a collage of images or ${sketch} would say more than prose, show a self-contained HTML page above your reply`;
     return [
-        ...(ui ? [uiNote(databases, uiFence)] : []),
+        ...(ui ? [uiNote(databases, uiFence, onHome)] : []),
         `${page} with \`visual_show\`, and let the reply add only what the page does not say.`,
         ...(designs ? [DESIGN_WORK_NOTE] : []),
         VISUAL_FILES_NOTE,
@@ -197,7 +198,7 @@ export function toolsNote({
     const ui = depth === 0;
     const closing = [
         ...(reach ? [REACH_NOTE] : []),
-        ...(visuals ? [visualNote(ui, databases, designs && depth < MAX_AGENT_DEPTH, uiFence)] : []),
+        ...(visuals ? [visualNote(ui, databases, designs && depth < MAX_AGENT_DEPTH, uiFence, onHome)] : []),
         ...(databases ? [databaseNote(visuals && ui)] : []),
         ...(computer ? [COMPUTER_NOTE] : []),
         ...(device ? [DEVICE_NOTE] : []),
@@ -369,10 +370,10 @@ export function designTaskNote(path: string): string {
 export type HomeNoteRole = 'chat' | 'routine';
 
 const HOME_ROLE_NOTES: Record<HomeNoteRole | 'visitor', string> = {
-    chat: 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them. The person looks at that page while they ask, and of your reply they see only its words, for a few minutes, above the prompt box. So whatever they ask to see or to follow ("Show what changed this week", an overview, a list, numbers) goes on the page with `home_card`, also when they do not name Home. Then reply in one or two sentences without a UI block. Answer in the chat alone only what a few sentences settle.',
+    chat: 'You are the one chat of Home, shared by every device. A line in front of a message says which device it came from. A change goes to that device, unless the person names others or asks for all of them. The person looks at that page while they ask, and of your reply they see only its words, for a few minutes, above the prompt box. So whatever they ask to see or to follow ("Show what changed this week", an overview, a list, numbers) goes on the page, also when they do not name Home. Then reply in one or two sentences without a UI block. Answer in the chat alone only what a few sentences settle.',
     routine: 'This run may write Home. It has no device it was asked from, so name the devices your brief means in `devices`, after `home_read` lists them.',
     visitor:
-        'Change Home only when the person asks you to. `tool_list` prints these three tools and `tool_run` runs them. Nobody asks you from a device, so name the ones the person means in `devices`, after `home_read` lists them; it also prints the id of your own project. Add or change one card with `home_card`, and use `home_write` only for a page the person wants written anew. A card marked hidden is not yours to read: keep it by giving only its id.'
+        'Change Home only when the person asks you to. `tool_list` prints these four tools and `tool_run` runs them. Nobody asks you from a device, so name the ones the person means in `devices`, after `home_read` lists them; it also prints the id of your own project. Add or change one card with `home_card`, and use `home_layout` only for a page the person wants written anew. A card marked hidden is not yours to read: keep it by giving only its id.'
 };
 
 /*
@@ -385,9 +386,9 @@ export function homeNote(role: HomeNoteRole | 'visitor', reach: boolean, catalog
         .join('; ');
 
     return [
-        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both while all three fit. A narrower screen shows one or two columns at a time, which the person pages through in that order, and a wide card then leads `first`, so put what matters most in `first`. `home_read` lists the devices and prints a page, `home_card` puts one card on, replaces it or takes it off and leaves the rest alone, and `home_write` writes a whole page with its heading.",
+        "Home is the page a person opens Ruimte on, one per device and each with cards of its own. Beside Ruimte's own column it has two columns you fill, `first` and `second`; a card with `wide` takes both while all three fit. A narrower screen shows one or two columns at a time, which the person pages through in that order, and a wide card then leads `first`, so put what matters most in `first`. `home_read` lists the devices and prints a page, `home_layout` sets which cards stand where, `home_fill` fills one of them, and `home_card` puts one card on, replaces it or takes it off and leaves the rest alone.",
         HOME_ROLE_NOTES[role],
-        'A title says the news in one short sentence ("Two pull requests wait for your review"), never a label such as "Pull requests". A person may be watching the page while you work, so let it fill card by card: first the cards that only read live data, which need no looking up, then one `home_card` as soon as you have what it says, before you look up the next. Never save the cards up for one `home_write` at the end. To write a page anew, start with a `home_write` of its heading and those first cards, and add the others after it. Keep to a few cards a person takes in at a glance, keep the id of a card you write again, and leave cards nobody asked you to change as they are.',
+        'A title says the news in one short sentence ("Two pull requests wait for your review"), never a label such as "Pull requests". A person may be watching the page while you work and wants to see something at once. So for more than one card, call `home_layout` before you look anything up, with a short working title per card. Then call `home_fill` for one card at a time, first those that only read live data, which need no looking up, then each other card as soon as you know what it says and before you look up the next. Give a card its news title as you fill it, and the page its heading with the last one. A card still empty when your turn ends goes. Keep to a few cards a person takes in at a glance, keep the id of a card you write again, and leave cards nobody asked you to change as they are.',
         ...(catalogFence === undefined
             ? []
             : [uiSessionNote({ fenceLanguage: catalogFence, catalog: 'names', detailHint: UI_DETAIL_HINT }) + UI_CHILDREN_NOTE]),

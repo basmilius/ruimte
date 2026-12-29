@@ -114,6 +114,19 @@ export class HomeMachine {
         };
     }
 
+    /* A whole page as an agent writes one: laid out, then filled card by card. Answers the last call, or the first refusal. */
+    async page(caller: string, { cards, ...input }: Record<string, unknown> & { cards: Record<string, unknown>[] }): Promise<string[]> {
+        let said = await this.tool(caller, 'home_layout', { ...input, cards: cards.map(({ ui: _ui, ...head }) => head) });
+
+        for (const { id, ui } of cards) {
+            if (ui !== undefined && !said[0]!.startsWith('refused')) {
+                said = await this.tool(caller, 'home_fill', { ...(input.devices === undefined ? {} : { devices: input.devices }), id, ui });
+            }
+        }
+
+        return said;
+    }
+
     /* A tool as the agent of a chat calls it. */
     tool(caller: string, name: string, input: Record<string, unknown> = {}): Promise<string[]> {
         return invokeTool(this.daemon, caller, name, input);

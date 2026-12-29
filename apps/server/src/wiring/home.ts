@@ -135,6 +135,9 @@ export function wireHome({ home: folder, identity, providers, agents, projects, 
         }
     });
     lifecycle.on('placed', () => home.chatMoved());
+    lifecycle.on('turnEnded', (chatId) => agent.settle(chatId));
+    lifecycle.on('exited', (nodeId) => agent.settle(nodeId));
+    lifecycle.on('closed', (nodeId) => agent.settle(nodeId));
 
     return {
         home,

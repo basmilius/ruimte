@@ -26,6 +26,8 @@ export const HomeCardSchema = z.object({
     tone: z.string().max(32).optional(),
     // The project on the machine of this Home the card is about, whose links and repository its block reads.
     projectId: ProjectIdSchema.optional(),
+    // The agent gave it a place and still writes what it says, so its block is empty.
+    pending: z.boolean().optional(),
     block: UiBlockSchema,
     // Names this version of the card in `home.query`, `home.link` and `home.choose`.
     revision: z.string().min(1).max(128)

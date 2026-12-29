@@ -134,7 +134,9 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            annotations: tool.annotations
+            annotations: tool.annotations,
+            // A person watches Home while its chat works, so Claude Code does not have to look these up first.
+            ...(tool.audience === 'home' ? { _meta: { 'anthropic/alwaysLoad': true } } : {})
         }))
     }));
 
