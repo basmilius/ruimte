@@ -153,8 +153,9 @@ describe('toolsNote', () => {
         expect(chatPrompt(chat)).toContain('`guide` topic `home`');
         expect(home).not.toContain('`guide` topic `home`');
         expect(home.split(blocks)).toHaveLength(2);
-        // Without this an overview is answered in the chat, where Home shows only its words.
-        expect(home).toContain('goes on the page, also when they do not name Home');
+        // Without the first a question rewrites the page, and without the second an overview is answered in the chat.
+        expect(home).toContain('Answer it in your reply and leave the page as it is');
+        expect(home).toContain('also when they do not name Home. Put that on the page');
         expect(home).toContain('is `home_layout`, also for a single one, in your first call and before you look anything up');
         expect(home).toContain('What no source gives you look up now');
         expect(home).toContain('Agents may reach all open projects');
