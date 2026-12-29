@@ -225,7 +225,10 @@ final class SplashView: UIView {
         color.duration = flight
         fill.add(held(color), forKey: "color")
 
-        halo.add(move("position.x", from: halo.position.x, to: landing.midX, in: flight), forKey: "light")
+        // On top of the light, which is still on its way when the word leaves.
+        let along = move("position.x", from: 0, to: landing.midX - halo.position.x, in: flight)
+        along.isAdditive = true
+        halo.add(along, forKey: "x")
         halo.add(move("position.y", from: halo.position.y, to: landing.midY, in: flight), forKey: "y")
         let out = fade("opacity", from: paint.haloStrength, to: 0, in: SplashTimeline.haloFade)
         out.beginTime = begin(after: SplashTimeline.haloFades)

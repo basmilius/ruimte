@@ -1,10 +1,10 @@
 /* The moments of the splash screen, in milliseconds. `apps/ios/App/Splash/SplashTimeline.swift` holds the same ones for the iPhone. */
 export const SPLASH = {
-    /* The light goes over the word. */
-    light: 1350,
-    haloAppears: 350,
+    /* The light goes over the word and on past it, so the word is whole at 0.77 of this, which is when it leaves. */
+    light: 1300,
+    haloAppears: 340,
     /* The earliest the word leaves the middle, from the first frame. */
-    leaves: 1420,
+    leaves: 1000,
     /* A start that takes this long gets a spinner under the word, from the first frame. */
     spinner: 4000,
     spinnerFade: 500,
