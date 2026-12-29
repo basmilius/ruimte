@@ -118,7 +118,6 @@
         "text": "Text"
     },
     "canvasMenu": {
-        "addHere": "Add here",
         "newNode": "New node",
         "file": "File…",
         "routine": "Routine…",
