@@ -115,7 +115,10 @@ enum MobileStyle {
 }
 
 struct MobilePageSurface: ViewModifier {
-    @Environment(\.pageGround) private var ground
+    @Environment(\.inSidebar) private var inSidebar
+
+    /// The iPad's sidebar is a shade off its content.
+    private var ground: Color { inSidebar ? MobileStyle.canvas : MobileStyle.surface }
 
     func body(content: Content) -> some View {
         content
@@ -123,11 +126,6 @@ struct MobilePageSurface: ViewModifier {
             .background(ground.ignoresSafeArea(.container))
             .containerBackground(ground, for: .navigation)
     }
-}
-
-extension EnvironmentValues {
-    /// What a page stands on. The iPad's sidebar is a shade off its content.
-    @Entry var pageGround = MobileStyle.surface
 }
 
 struct MobileList<Content: View>: View {

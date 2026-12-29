@@ -29,6 +29,9 @@ struct MobileSheetSurface: ViewModifier {
             .presentationBackground(MobileStyle.surface)
             // A form sheet over the iPad's sidebar and content; an iPhone's sheet is the width of the screen anyway.
             .presentationSizing(.form)
+            // A sheet over the iPad's sidebar pushes in itself, not in the content under it.
+            .environment(\.inSidebar, false)
+            .environment(\.sidebarRouter, nil)
     }
 }
 

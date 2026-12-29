@@ -101,18 +101,3 @@ private struct MobileSidebarButtonSurface<Label: View>: View {
             .onHover { hovered = $0 }
     }
 }
-
-/// The hairline on an inspector's edge against the content. An alpha of the text over whatever the pane shows, so it
-/// reads the same over a surface, a panel or a chat.
-struct InspectorEdge: ViewModifier {
-    @Environment(\.displayScale) private var displayScale
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .leading) {
-            MobileStyle.text.opacity(0.12).frame(width: 1 / displayScale)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}

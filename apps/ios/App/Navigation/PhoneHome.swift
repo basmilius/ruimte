@@ -39,9 +39,11 @@ struct PhoneHome: View {
                             },
                             addMachine: addMachine)
                     )
-                    .mobileSheet(isPresented: answers) {
-                        HomeAnswerPage(home: home) { open($0, from: .home) }
-                    }
+                    .modifier(
+                        HomeAnswerSheet(home: home, shows: router.tab == .home && router.path(of: .home).isEmpty) {
+                            open($0, from: .home)
+                        }
+                    )
                     .environment(\.homeFieldInTabBar, true)
                 }
             } label: {
@@ -120,13 +122,6 @@ struct PhoneHome: View {
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
-    }
-
-    /// A sheet over another page would hold that one up.
-    private var answers: Binding<Bool> {
-        Binding(
-            get: { router.tab == .home && router.path(of: .home).isEmpty && home.store?.kept.answer.opens == true },
-            set: { if !$0, home.store?.kept.answer.opens == true { home.store?.kept.answer.fold() } })
     }
 
     /// Whether Home shows with its composer at rest, or with no machine to ask yet, so its line stands in the tab bar.
@@ -225,7 +220,7 @@ struct PhoneHome: View {
         case .recentProjects:
             RecentProjectsPage(runtime: runtime, projects: projects)
         case .machine(let id):
-            MachineRoutePage(runtime: runtime, machineID: id, settingsLink: settingsLink)
+            MachineRoutePage(runtime: runtime, machineID: id)
         case .file(let target):
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
         case .routines(let filter):
@@ -254,8 +249,7 @@ struct PhoneHome: View {
     }
 }
 
-/// What the avatar needs to open Settings. Only the iPhone hands it to a page, through the page's route, so the bar
-/// has the avatar from the first pass of the push; the iPad keeps Settings in its sidebar.
+/// What the avatar needs to open Settings.
 struct SettingsLink {
     let account: Account?
     /// Nil while it loads, and for an account no provider hands a picture out for.

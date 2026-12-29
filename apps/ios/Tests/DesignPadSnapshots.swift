@@ -11,7 +11,7 @@ import UIKit
 private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].flatMap(Double.init)
 private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH_FILE"]
 
-/// Renders the iPad's home in landscape (Home, a chat with Git in its inspector, a canvas with the sidebar
+/// Renders the iPad's home in landscape (Home, a chat beside Git, a canvas with the sidebar
 /// collapsed, Search and Needs you as a popover) against machines that answer from the design's sample data.
 /// Runs only on an iPad and when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignPadSnapshots {
@@ -51,11 +51,10 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
 
         let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
         router.openProject(ruimte.workspace(design.runtime), view: "composer-queue")
-        router.inspector = .git
+        router.toggle(.git)
         try await Task.sleep(for: .milliseconds(3000))
         try window.saveDesign("D2")
 
-        router.inspector = nil
         router.needsYou = true
         try await Task.sleep(for: .milliseconds(2000))
         try window.saveDesign("D5")
@@ -85,7 +84,8 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         router.searching = false
         try await Task.sleep(for: .milliseconds(800))
         // Machines: the list and the machine beside it under one bar, then with the sidebar hidden.
-        router.detail = .machines
+        router.path = [.machines]
+        router.detail = .machine(design.machines[0].id)
         try await Task.sleep(for: .milliseconds(2000))
         try window.saveDesign("D-machines")
         router.sidebar = .detailOnly
@@ -178,8 +178,7 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         #expect(router.column == .detail)
         router.toggle(.git)
         try await shoot(window, name: "N4-git")
-        router.inspector = nil
-        router.detail = .machines
+        router.path = [.machines]
         try await shoot(window, name: "N5-machines")
         router.search()
         router.query = "comp"
@@ -199,20 +198,19 @@ private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH
         #expect(router.column == .detail)
         #expect(router.shownID == "composer-queue")
 
-        // The inspector keeps standing over a resize, as a column and as a sheet.
+        // Git keeps standing in the sidebar over a resize.
         window.frame.size.width = 1180
         controller.traitOverrides.horizontalSizeClass = .regular
-        router.inspector = .git
+        router.toggle(.git)
         try await shoot(window, name: "N9-wide-git")
         window.frame.size.width = 400
         controller.traitOverrides.horizontalSizeClass = .compact
         try await shoot(window, name: "N10-narrow-git")
-        #expect(router.inspector == .git)
+        #expect(router.listed?.showingGit == true)
         window.frame.size.width = 1180
         controller.traitOverrides.horizontalSizeClass = .regular
         try await shoot(window, name: "N11-wide-git-again")
-        #expect(router.inspector == .git)
-        router.inspector = nil
+        #expect(router.listed?.showingGit == true)
         window.frame.size.width = 400
         controller.traitOverrides.horizontalSizeClass = .compact
         try await shoot(window, name: "N12-narrow-chat")

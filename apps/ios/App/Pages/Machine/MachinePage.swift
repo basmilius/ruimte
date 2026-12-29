@@ -8,7 +8,6 @@ import SwiftUI
 struct MachinePage: View {
     @Bindable var session: SharedMachineSession
     let runtime: AppRuntime
-    var settingsLink: SettingsLink?
     @State private var lease: MachineNavigationLease?
     @State private var filesTrail = FilesTrail()
     @State private var projects: MachineProjectList
@@ -30,10 +29,9 @@ struct MachinePage: View {
         case account(kind: String, id: String)
     }
 
-    init(session: SharedMachineSession, runtime: AppRuntime, settingsLink: SettingsLink? = nil) {
+    init(session: SharedMachineSession, runtime: AppRuntime) {
         self.session = session
         self.runtime = runtime
-        self.settingsLink = settingsLink
         _projects = State(initialValue: MachineProjectList(session: session))
         _agents = State(initialValue: MachineAgentsModel(client: session.rpc))
         _newClients = State(initialValue: MachineNewClients(client: session.rpc, machineID: session.machine.id))
@@ -94,8 +92,8 @@ struct MachinePage: View {
             }
         }
         .navigationTitle(name)
-        .modifier(PhoneSubtitle(text: MobileDevice.isPad ? nil : endpoint.version.map { "Ruimte \($0)" }))
-        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .automatic : .inline)
+        .modifier(PhoneSubtitle(text: endpoint.version.map { "Ruimte \($0)" }))
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .projects: MachineProjectsPage(session: session, list: projects)
@@ -109,25 +107,15 @@ struct MachinePage: View {
                 MachineAccountPage(session: session, model: agents, kind: kind, accountID: id)
             }
         }
-        // An iPhone's bar keeps room for the name: Open folder goes in the menu, and settings stay on the tabs' pages.
+        // The bar keeps room for the name: Open folder goes in the menu, and settings stay on the tabs' pages.
         .toolbar {
-            if MobileDevice.isPad {
-                ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
-                    Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
-                        .disabled(!session.connected)
-                }
-            }
             ToolbarItem(id: "machine.menu", placement: .topBarTrailing) {
                 Menu {
                     Group {
-                        if MobileDevice.isPad {
-                            Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
-                        } else {
-                            Button(String(localized: "Name and icon"), lucideIcon: "square-pen") { naming = true }
-                            Button(String(localized: "Access"), lucideIcon: "key-round") { access = true }
-                            Button(String(localized: "Open folder as project…"), lucideIcon: "folder-open") {
-                                openingFolder = true
-                            }
+                        Button(String(localized: "Name and icon"), lucideIcon: "square-pen") { naming = true }
+                        Button(String(localized: "Access"), lucideIcon: "key-round") { access = true }
+                        Button(String(localized: "Open folder as project…"), lucideIcon: "folder-open") {
+                            openingFolder = true
                         }
                     }
                     .disabled(!session.connected)
@@ -145,9 +133,6 @@ struct MachinePage: View {
                 } label: {
                     Image(lucide: "ellipsis").accessibilityLabel("Machine")
                 }
-            }
-            if MobileDevice.isPad, let settingsLink {
-                SettingsToolbarItem(link: settingsLink)
             }
         }
         .task {
@@ -179,9 +164,7 @@ struct MachinePage: View {
         }
         .mobileSheet(isPresented: $openingFolder) { OpenFolderSheet(session: session) }
         .mobileSheet(isPresented: $naming) {
-            MachineIdentitySheet(
-                endpoint: endpoint, fallbackName: name,
-                access: MobileDevice.isPad ? (session: session, runtime: runtime) : nil)
+            MachineIdentitySheet(endpoint: endpoint, fallbackName: name)
         }
         .mobileSheet(isPresented: $access) { MachineAccessSheet(session: session, runtime: runtime, name: name) }
         .mobileSheet(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
@@ -225,51 +208,35 @@ struct MachinePage: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 MobileStatus(title: reach, color: session.connected ? MobileStyle.positive : MobileStyle.faint)
-                // On an iPhone the version stands under the page's title.
-                if MobileDevice.isPad, let version = endpoint.version {
-                    Text("Ruimte \(version)").font(.caption).foregroundStyle(MobileStyle.muted)
-                }
             }
         }
         .modifier(MachinePageRow())
     }
 
-    /// The machine's tools: pills under the title on an iPhone, as a project's are, and rows beside the iPad's list.
-    @ViewBuilder private var pills: some View {
-        if MobileDevice.isPad {
-            MobileRowGroup(items: links) { link in
-                row(link.title, icon: link.icon, value: link.value, highlighted: link.running) {
-                    destination = link.destination
-                }
-                .disabled(link.disabled)
-            }
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: MobileSpacing.small) {
-                    ForEach(links) { link in
-                        MobilePill(title: link.title, count: link.count, icon: link.icon) {
-                            destination = link.destination
-                        }
-                        .disabled(link.disabled)
+    /// The machine's tools as pills under the title, as a project's are.
+    private var pills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: MobileSpacing.small) {
+                ForEach(links) { link in
+                    MobilePill(title: link.title, count: link.count, icon: link.icon) {
+                        destination = link.destination
                     }
+                    .disabled(link.disabled)
                 }
-                .padding(.horizontal, PageMetrics.margin)
-                .padding(.vertical, MobileSpacing.xSmall)
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
+            .padding(.horizontal, PageMetrics.margin)
+            .padding(.vertical, MobileSpacing.xSmall)
         }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 
-    /// One tool: a pill shows its `count`, a row its `value`.
     private struct MachineLink: Identifiable {
         let destination: Destination
         let title: String
         let icon: String
         var count = 0
-        var value: String?
-        var running = false
         var disabled = false
 
         var id: Destination { destination }
@@ -280,13 +247,11 @@ struct MachinePage: View {
         let running = devices.runningCount
         var links = [
             MachineLink(
-                destination: .projects, title: String(localized: "Projects"), icon: "folders", count: listed,
-                value: listed > 0 ? "\(listed)" : nil),
+                destination: .projects, title: String(localized: "Projects"), icon: "folders", count: listed),
             MachineLink(
                 destination: .files, title: String(localized: "Files"), icon: "folder", disabled: !session.connected),
             MachineLink(
-                destination: .devices, title: String(localized: "Devices"), icon: "tablet-smartphone", count: running,
-                value: devicesValue, running: running > 0),
+                destination: .devices, title: String(localized: "Devices"), icon: "tablet-smartphone", count: running),
             MachineLink(destination: .processes, title: String(localized: "Processes"), icon: "activity"),
             // Its bars stand on Machines and in Usage itself, not here.
             MachineLink(destination: .usage, title: String(localized: "Usage"), icon: "chart-no-axes-column"),
@@ -358,12 +323,6 @@ struct MachinePage: View {
     private var connectionValue: String {
         guard session.connected else { return String(localized: "Not connected") }
         return session.route?.label ?? String(localized: "Connected")
-    }
-
-    private var devicesValue: String? {
-        if !endpoint.streamingAllowed || devices.streamingOff { return String(localized: "Streaming off") }
-        return devices.runningCount > 0
-            ? String(localized: "\(devices.runningCount) running", comment: "Devices running") : nil
     }
 
     private var usageMachines: [UsageMachine] {
@@ -440,11 +399,9 @@ struct MachinePage: View {
         Task { await endpoint.setKeepAwake(next) }
     }
 
-    private func row(
-        _ title: String, icon: String, value: String? = nil, highlighted: Bool = false, action: @escaping () -> Void
-    ) -> some View {
+    private func row(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            MachineLinkLabel(title: title, icon: icon, value: value, highlighted: highlighted)
+            MachineLinkLabel(title: title, icon: icon)
         }
         .buttonStyle(.plain)
     }
@@ -515,18 +472,12 @@ struct MachineProblemRow: View {
 struct MachineLinkLabel: View {
     let title: String
     let icon: String
-    var value: String?
-    var highlighted = false
 
     var body: some View {
         HStack(spacing: MobileSpacing.medium) {
             MobileStatusGlyph(tone: .idle, symbol: icon).accessibilityHidden(true)
             Text(verbatim: title).font(.subheadline).foregroundStyle(MobileStyle.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let value {
-                Text(verbatim: value).font(.caption).monospacedDigit()
-                    .foregroundStyle(highlighted ? MobileStyle.positive : MobileStyle.muted)
-            }
             Image(lucide: "chevron-right", size: 12).foregroundStyle(MobileStyle.faint).accessibilityHidden(true)
         }
         .modifier(MachinePageRow())

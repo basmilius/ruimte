@@ -2,7 +2,25 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The answer to the last question with the conversation it came from, as a sheet over Home or a column beside it.
+/// The answer to the last question as a sheet over Home.
+struct HomeAnswerSheet: ViewModifier {
+    let home: HomeModel
+    /// Whether Home itself is in view. A sheet over another page would hold that one up.
+    let shows: Bool
+    let open: (ProjectViewTarget) -> Void
+
+    func body(content: Content) -> some View {
+        content.mobileSheet(isPresented: opens) { HomeAnswerPage(home: home, open: open) }
+    }
+
+    private var opens: Binding<Bool> {
+        Binding(
+            get: { shows && home.store?.kept.answer.opens == true },
+            set: { if !$0, home.store?.kept.answer.opens == true { home.store?.kept.answer.fold() } })
+    }
+}
+
+/// The answer to the last question with the conversation it came from.
 struct HomeAnswerPage: View {
     let home: HomeModel
     let open: (ProjectViewTarget) -> Void

@@ -71,7 +71,7 @@ extension PadRouter {
         switch detail {
         case .project:
             project.map { place(of: $0, viewID: $0.selectedViewID ?? $0.pendingViewID, alone: listed !== $0) }
-        case .machines: machineID.map { ScenePlace(machineID: $0) }
+        case .machine(let id): ScenePlace(machineID: id)
         default: listed.map { place(of: $0) }
         }
     }
@@ -85,8 +85,8 @@ extension PadRouter {
     func restore(_ place: ScenePlace, runtime: AppRuntime) {
         guard let session = runtime.session(machineID: place.machineID) else { return }
         guard let projectID = place.projectID else {
-            machineID = place.machineID
-            detail = .machines
+            path = [.machines]
+            detail = .machine(place.machineID)
             return
         }
         let workspace = MobileWorkspace(session: session, projectID: projectID)

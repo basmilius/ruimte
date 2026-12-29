@@ -119,7 +119,7 @@ struct MachineFilesPage: View {
         .navigationTitle(title)
         .modifier(PhoneSubtitle(text: subtitle))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selectedEntry) { entry in
+        .contentDestination(item: $selectedEntry, beside: { !$0.directory }) { entry in
             Group {
                 if entry.directory {
                     MachineFilesPage(client: client, path: entry.path, project: project, marks: marks)
@@ -132,7 +132,7 @@ struct MachineFilesPage: View {
         .navigationDestination(isPresented: $finding) {
             FileGrepPage(client: client, cwd: listing?.path ?? path, project: project, query: search)
         }
-        .navigationDestination(item: $diff) { target in
+        .contentDestination(item: $diff) { target in
             GitDiffPage(client: client, target: target, project: project)
                 .toolbar { NeedsYouToolbarItem() }
         }
@@ -213,15 +213,12 @@ struct MachineFilesPage: View {
         ForEach(found.paths, id: \.self) { relative in
             let absolute = root + "/" + relative
             Button {
-                if let openFile = project?.openFile {
-                    openFile(absolute, nil)
-                } else {
-                    selectedEntry = FileDestination(path: absolute, directory: false)
-                }
+                selectedEntry = FileDestination(path: absolute, directory: false)
             } label: {
                 FileMatchRow(path: relative, query: search, mark: fileMarks.mark(path: absolute, directory: false))
             }
             .buttonStyle(.plain)
+            .markedBeside(FileDestination(path: absolute, directory: false))
         }
         Button {
             finding = true
@@ -244,18 +241,12 @@ struct MachineFilesPage: View {
             let directory = entry.kind == .directory
             let mark = fileMarks.mark(path: entry.path, directory: directory)
             Button {
-                if !directory, let openFile = project?.openFile {
-                    openFile(entry.path, nil)
-                } else {
-                    selectedEntry = FileDestination(path: entry.path, directory: directory)
-                }
+                selectedEntry = FileDestination(path: entry.path, directory: directory)
             } label: {
                 FileRowLabel(entry: entry, mark: mark)
             }
             .buttonStyle(.plain)
-            .background {
-                if !directory && entry.path == project?.shownFile { MobileStyle.fill }
-            }
+            .markedBeside(FileDestination(path: entry.path, directory: directory))
             .contextMenu { if let project { entryMenu(entry, directory: directory, project: project) } }
         }
         if listing != nil && ordered.isEmpty {
@@ -272,11 +263,7 @@ struct MachineFilesPage: View {
     @ViewBuilder private func entryMenu(_ entry: FsEntry, directory: Bool, project: FilesProject) -> some View {
         let entryPath = entry.path
         Button(String(localized: "Open"), lucideIcon: "file") {
-            if !directory, let openFile = project.openFile {
-                openFile(entryPath, nil)
-            } else {
-                selectedEntry = FileDestination(path: entryPath, directory: directory)
-            }
+            selectedEntry = FileDestination(path: entryPath, directory: directory)
         }
         if !directory, let target = changeTarget(entryPath) {
             Button(String(localized: "Open changes"), lucideIcon: "file-diff") { diff = target }

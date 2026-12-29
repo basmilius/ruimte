@@ -18,6 +18,7 @@ struct PadSidebar: View {
     @State private var covered = false
     @FocusState private var typing: Bool
     @State private var returns = 0
+    @State private var gitLines = ProjectGitLines()
     @Environment(\.openMobileWorkspace) private var openWorkspace
 
     var body: some View {
@@ -37,13 +38,10 @@ struct PadSidebar: View {
                 .toolbar(removing: .title)
                 .toolbar { toolbar }
                 .navigationDestination(for: PadRoute.self) { route in
-                    switch route {
-                    case .project(let navigation): WorkspacePage(navigation: navigation, navigator: router)
-                    case .recentProjects: RecentProjectsPage(runtime: runtime, projects: projects)
-                    }
+                    page(for: route).toolbar { NeedsYouToolbarItem() }
                 }
         }
-        .environment(\.pageGround, MobileStyle.canvas)
+        .background { SidebarMark(marks: !router.compact) }
         .containerBackground(MobileStyle.canvas, for: .navigation)
         .mobileSheet(isPresented: $openingFolder) {
             OpenProjectSheet(runtime: runtime, projects: projects) { openWorkspace($0) }
@@ -53,12 +51,19 @@ struct PadSidebar: View {
     private var list: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                row(String(localized: "Home"), icon: "house", detail: .now, id: "sidebar.now")
-                row(String(localized: "Routines"), icon: "calendar-clock", detail: .scheduled, id: "sidebar.routines")
-                row(String(localized: "Machines"), icon: "server", detail: .machines, id: "sidebar.machines")
+                row(
+                    String(localized: "Home"), icon: "house", id: "sidebar.now",
+                    picked: router.detail == .now && router.top == nil && !router.compact
+                ) { router.detail = .now }
+                row(String(localized: "Routines"), icon: "calendar-clock", id: "sidebar.routines", leads: true) {
+                    router.path.append(.routines(nil))
+                }
+                row(String(localized: "Machines"), icon: "server", id: "sidebar.machines", leads: true) {
+                    router.path.append(.machines)
+                }
                 HomeOwnColumn(
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: .shared, doors: doors,
-                    calledAway: router.listsNeedsYou ? home.away : nil, shownID: router.shownID,
+                    calledAway: router.listsNeedsYou ? home.away : nil, shownID: markedID,
                     chats: projects.chats, covered: covered || router.searching, openFolder: { openingFolder = true })
             }
             .padding(.bottom, MobileSpacing.xLarge)
@@ -81,7 +86,7 @@ struct PadSidebar: View {
     private var results: some View {
         SearchPage(
             now: now, projects: projects, runtime: runtime, navigator: navigator, query: $router.query,
-            shownID: router.shownID, returns: returns, showSettings: settingsLink.show, addMachine: doors.addMachine)
+            shownID: markedID, returns: returns, showSettings: settingsLink.show, addMachine: doors.addMachine)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -99,20 +104,54 @@ struct PadSidebar: View {
         SettingsToolbarItem(link: settingsLink)
     }
 
-    private func row(_ title: String, icon: String, detail: PadDetail, id: String) -> some View {
-        Button {
-            // With one column the list of machines is a page of its own, so its row leads there and not to a machine.
-            if router.compact, detail == .machines { router.machineID = nil }
-            router.detail = detail
-        } label: {
+    private func row(
+        _ title: String, icon: String, id: String, picked: Bool = false, leads: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
             HomeRow(title: title) {
                 LucideIcon(name: icon, size: HomeRowMetrics.icon).foregroundStyle(MobileStyle.muted)
             } trailing: {
-                EmptyView()
+                if leads { PageChevron() }
             }
-            .homeRowPicked(router.detail == detail && !router.compact)
+            .homeRowPicked(picked)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
+    }
+
+    @ViewBuilder private func page(for route: PadRoute) -> some View {
+        switch route {
+        case .project(let navigation):
+            WorkspacePage(
+                navigation: navigation, navigator: router, gitLines: gitLines, runtime: runtime,
+                besideContent: !router.compact && router.detail == .project && router.project === navigation)
+        case .recentProjects:
+            RecentProjectsPage(runtime: runtime, projects: projects)
+        case .machines:
+            MachinesPage(
+                runtime: runtime, addMachine: doors.addMachine, open: { router.detail = .machine($0) },
+                selectedID: shownMachineID
+            )
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(id: "machines.add", placement: .topBarTrailing) {
+                    Button(action: doors.addMachine) {
+                        Image(lucide: "plus").accessibilityLabel("Add machine")
+                    }
+                }
+            }
+        case .routines(let filter):
+            ScheduledPage(
+                runtime: runtime, model: scheduled, open: doors.openRoutine, addMachine: doors.addMachine,
+                filter: filter)
+        }
+    }
+
+    /// What the content shows, marked only while it stands beside the list.
+    private var markedID: String? { router.compact ? nil : router.shownID }
+
+    private var shownMachineID: String? {
+        if !router.compact, case .machine(let id) = router.detail, router.top == nil { id } else { nil }
     }
 }

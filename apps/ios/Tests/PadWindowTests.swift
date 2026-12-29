@@ -75,30 +75,6 @@ import UIKit
         #expect(router.path == [.project(navigation)])
     }
 
-    @Test func aViewOpenedFromTheInspectorIsNotLeftUnderItsSheet() {
-        let fixture = ProjectRouterFixture()
-        defer { fixture.shutdown() }
-        let router = PadRouter()
-        router.openProject(fixture.workspace, view: "notes")
-        router.toggle(.files)
-        router.show(file: "/repo/pool.ts")
-        #expect(router.inspector == .files, "A column beside the content covers nothing")
-
-        router.inspectorCovers = true
-        #expect(router.showsInspector)
-        router.show(file: "/repo/pool.ts")
-        #expect(router.inspector == nil)
-    }
-
-    @Test func theInspectorLeavesTheContentRoomOrCoversIt() {
-        #expect(!PadInspectorFrame.fits(in: 400))
-        #expect(PadInspectorFrame.fits(in: 834))
-        #expect(PadInspectorFrame.width(340, in: 834) == 340)
-        #expect(PadInspectorFrame.width(900, in: 1180) == 520)
-        #expect(PadInspectorFrame.width(520, in: 700) == 380)
-        #expect(PadInspectorFrame.width(100, in: 834) == 300)
-    }
-
     @Test func aSheetOfTheProjectShowsOverItsListOfViews() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
@@ -167,20 +143,6 @@ import UIKit
         #expect(router.needsYou, "Without the list Home has the button too")
     }
 
-    @Test func filesComesBackWithItsProjectFromAnotherPage() {
-        let fixture = ProjectRouterFixture()
-        defer { fixture.shutdown() }
-        let router = PadRouter()
-        router.openProject(fixture.workspace, view: "notes")
-        router.toggle(.files)
-        router.detail = .now
-        router.toggle(.files)
-        #expect(router.showsInspector)
-        #expect(router.detail == .project)
-        router.toggle(.files)
-        #expect(router.inspector == nil)
-    }
-
     @Test func everyShortcutHasAModifierAndItsOwnKey() {
         let shortcuts = PadKey.allCases.map(\.shortcut)
         #expect(shortcuts.allSatisfy { !$0.modifiers.isEmpty })
@@ -224,14 +186,49 @@ import UIKit
         #expect(router.sidebar != .detailOnly)
     }
 
+    /// On screen, since a page pushed in a column of a split view does not take the environment of its own stack.
+    @Test func aPagePushedDeepInTheSidebarKnowsWhereItStands() async throws {
+        guard MobileDevice.isPad else { return }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let router = PadRouter()
+        let projects = UnifiedProjects()
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: PadHome(
+                    runtime: design.runtime, projects: projects, now: NowModel(), router: router,
+                    showSettings: {}, addMachine: {})))
+        defer { window.close() }
+        projects.reconcile(runtime: design.runtime)
+        for _ in 0..<100 where !projects.open.contains(where: { $0.summary.projectId == "ruimte" }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
+        router.sidebar = .all
+        router.openProject(ruimte.workspace(design.runtime))
+        router.toggle(.files)
+        for _ in 0..<100 where window.pages(titled: "Files").isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let files = try #require(window.pages(titled: "Files").first)
+        #expect(files.traitCollection[SidebarTrait.self])
+        #expect(window.rootViewController?.traitCollection[SidebarTrait.self] == false)
+
+        window.traitOverrides.horizontalSizeClass = .compact
+        for _ in 0..<100 where files.traitCollection[SidebarTrait.self] {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!files.traitCollection[SidebarTrait.self], "One column holds the content too")
+    }
+
     @Test func whatSearchFindsOpensBesideTheResults() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
         router.sidebar = .all
         router.search()
-        router.show(file: "/code/app/README.md", in: router.navigation(for: fixture.workspace))
-        #expect(router.file == "/code/app/README.md")
+        router.open(BesidePage(id: "README.md") { EmptyView() })
+        #expect(router.shows("README.md"))
         #expect(router.searching)
         #expect(router.path.isEmpty)
     }
@@ -258,6 +255,16 @@ import UIKit
 extension UIView {
     fileprivate var holdsTheCursorInSearch: Bool {
         (self is UISearchTextField && isFirstResponder) || subviews.contains(where: \.holdsTheCursorInSearch)
+    }
+}
+
+extension UIWindow {
+    /// The pages with this title, wherever they are pushed.
+    fileprivate func pages(titled title: String) -> [UIViewController] {
+        func found(in controller: UIViewController) -> [UIViewController] {
+            (controller.navigationItem.title == title ? [controller] : []) + controller.children.flatMap(found)
+        }
+        return rootViewController.map(found) ?? []
     }
 }
 
@@ -307,13 +314,12 @@ extension UIView {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.machineID = mac.machine.id
-        router.detail = .machines
+        router.detail = .machine(mac.machine.id)
         let place = try #require(router.place)
         let next = PadRouter()
         next.restore(place, runtime: mac.runtime)
-        #expect(next.detail == .machines)
-        #expect(next.machineID == mac.machine.id)
+        #expect(next.detail == .machine(mac.machine.id))
+        #expect(next.path == [.machines])
     }
 
     @Test func theIPhoneComesBackAtAProjectAViewOnItsOwnAndAMachine() throws {

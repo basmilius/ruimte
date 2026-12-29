@@ -12,11 +12,9 @@ enum ProjectPlacement {
     var highlightedViewID: String? { get }
     /// Shows a view or a node of the project, once the project holds it.
     func open(view id: String, in navigation: WorkspaceNavigation, animation: Animation?)
-    /// Puts a sheet of the project up: where the page has a place for its content instead, that place takes it.
-    func present(_ sheet: ProjectSheet, in navigation: WorkspaceNavigation)
     /// Leaves the project; `dismiss` is the way back of a page that was pushed.
     func leave(_ navigation: WorkspaceNavigation, dismiss: () -> Void)
-    /// Shows a sub-agent of a chat beside it. Only a `beside` placement has the room; a pushed chat opens the
+    /// Shows a sub-agent in a sheet over its chat, in a `beside` placement only; a pushed chat opens the
     /// sub-agent in its own stack.
     func inspect(_ pane: PadSubagentPane)
 }
@@ -43,10 +41,6 @@ extension PhoneRouter: ProjectNavigator {
         }
     }
 
-    func present(_ sheet: ProjectSheet, in navigation: WorkspaceNavigation) {
-        navigation.show(sheet)
-    }
-
     func leave(_ navigation: WorkspaceNavigation, dismiss: () -> Void) {
         dismiss()
     }
@@ -61,14 +55,6 @@ extension PadRouter: ProjectNavigator {
     func open(view id: String, in navigation: WorkspaceNavigation, animation: Animation?) {
         guard navigation.workspace.canOpen(id) else { return }
         show(view: id, in: navigation)
-    }
-
-    func present(_ sheet: ProjectSheet, in navigation: WorkspaceNavigation) {
-        switch sheet {
-        case .files: inspector = .files
-        case .git: inspector = .git
-        default: navigation.show(sheet)
-        }
     }
 
     func leave(_ navigation: WorkspaceNavigation, dismiss: () -> Void) {

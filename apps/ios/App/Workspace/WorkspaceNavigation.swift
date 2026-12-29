@@ -48,6 +48,15 @@ final class WorkspaceNavigation: Hashable, Identifiable {
         return holder
     }
 
+    /// Takes down what stands over the list of views.
+    func showViews() {
+        showingUsage = false
+        showingFiles = false
+        showingGit = false
+        showingLaunches = false
+        showingOutput = false
+    }
+
     func show(_ sheet: ProjectSheet) {
         switch sheet {
         case .newChat: newChat = true
