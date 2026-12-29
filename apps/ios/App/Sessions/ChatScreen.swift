@@ -440,7 +440,7 @@ struct ChatScreen: View {
         return messageMarks.last?.id
     }
 
-    private var messageMarks: [ChatMessageMark] { ChatForking.marks(entries: model.presentation.entries) }
+    private var messageMarks: [ChatMessageMark] { model.presentation.marks }
 
     private var forkOf: String? { model.info?.forkOf?.chatId }
     private var originalTitle: String? { forkOf.flatMap { model.presentation.places?.title($0) } }

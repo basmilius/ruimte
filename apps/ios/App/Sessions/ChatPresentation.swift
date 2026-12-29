@@ -329,6 +329,8 @@ final class ChatPresentation {
     /// The last turn that ended, which is where a fork from the conversation menu goes on after; kept for the same
     /// reason.
     private(set) var lastSettledTurnID: String?
+    /// What the message index lists, kept apart from the rows so the screen does not read every streamed word.
+    private(set) var marks: [ChatMessageMark] = []
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
@@ -625,6 +627,8 @@ final class ChatPresentation {
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
         let latestRun = rows.last { $0.kind == .computer }?.id
         if latestRun != latestComputerRun { latestComputerRun = latestRun }
+        let marks = ChatForking.marks(entries: rows)
+        if marks != self.marks { self.marks = marks }
         guard rows != entries else { return }
         entries = rows
         revision += 1
