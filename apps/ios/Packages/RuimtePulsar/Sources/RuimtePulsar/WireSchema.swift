@@ -362,7 +362,13 @@ public enum WireSchema {
             }
             for (key, property) in properties {
                 if let input = object[key] {
-                    result[key] = try parse(input, schema: property, path: "\(path).\(key)", definitions: definitions)
+                    let path = "\(path).\(key)"
+                    if property["x-catch"] == .bool(true) {
+                        // What a newer machine says there is no reason to refuse what it stands in.
+                        result[key] = try? parse(input, schema: property, path: path, definitions: definitions)
+                    } else {
+                        result[key] = try parse(input, schema: property, path: path, definitions: definitions)
+                    }
                 } else if let fallback = property["default"] {
                     result[key] = fallback
                 } else if required.contains(.string(key)) {
