@@ -48,6 +48,7 @@ import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { dropMachine, showStart } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
+import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
@@ -265,6 +266,29 @@ describe('the first column', () => {
         await until(() => sectionTitled('Needs you')?.textContent?.includes('2 of 2') === true);
         expect(names()).toHaveLength(1);
         expect(names()).not.toEqual(first);
+    });
+
+    test('a right-click on a card snoozes what waits there or opens it in a new window', async () => {
+        const opened: unknown[][] = [];
+        installDesktop({ machine: machineBridge('none'), openWindow: (...asked) => void opened.push(asked) });
+        studio.answer('snooze.set', () => ({}));
+        chats = [waiting('build')];
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Allow') !== null);
+
+        await openContextMenu(button('Allow')!);
+        await clickOn(menuItem('Open in new window'));
+        expect(opened).toEqual([[`${STUDIO}:${ATLAS.projectId}`, 'build', undefined]]);
+
+        await until(() => document.querySelector('[role="menu"]') === null);
+        await openContextMenu(button('Allow')!);
+        await clickOn(menuItem('Snooze'));
+        await until(() => menuItem('1 hour') !== null);
+        await clickOn(menuItem('1 hour'));
+        await until(() => sectionTitled('Needs you') === null);
+        expect(studio.requests('snooze.set')).toMatchObject([{ nodeId: 'build' }]);
+        expect(studio.requests('chat.approve')).toEqual([]);
     });
 
     test('one that comes in keeps the card being answered on screen', async () => {
