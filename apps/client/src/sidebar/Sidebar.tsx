@@ -40,6 +40,7 @@ import { useUi } from '@/state/ui';
 import { carriesFiles, carriesPaths, dropEffectFor, droppedPaths } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
 import { dragStartOrigin } from '@/surface/drag-chip';
+import { markScrollFade } from '@/surface/scroll-fade';
 import {
     buildCombinedSidebar,
     buildSidebar,
@@ -339,6 +340,17 @@ export function Sidebar() {
         );
     };
 
+    // A closed sidebar draws no list, so the fade starts over with every list that mounts.
+    const holdList = (element: HTMLDivElement | null): (() => void) => {
+        listRef.current = element;
+        const stopFade = markScrollFade(element);
+
+        return () => {
+            listRef.current = null;
+            stopFade?.();
+        };
+    };
+
     // The list owns navigation so status updates do not replace every row's handlers.
     const moveFocus = (delta: -1 | 1): void => {
         const next = rowAfterArrow(rows, roving, delta);
@@ -374,9 +386,10 @@ export function Sidebar() {
                 >
                     <HeldRoutines endpointIds={[endpointId, ...groups.map((group) => group.endpointId)]} />
                     <ScrollArea
-                        viewportRef={listRef}
+                        viewportRef={holdList}
                         className="mt-2 grow"
-                        viewportClassName="px-2"
+                        // The scroll padding keeps a row the arrow keys move to out of the fade.
+                        viewportClassName="scroll-fade-y scroll-py-6 px-2"
                         onFocusCapture={(event) => {
                             listHadFocus.current = true;
                             const row = (event.target as HTMLElement).closest<HTMLElement>('[data-sidebar-row]');

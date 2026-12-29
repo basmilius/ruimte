@@ -33,6 +33,7 @@ import { useUsagePeekShown } from '@/shell/usage-peek';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
+import { markScrollFade } from '@/surface/scroll-fade';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { failed } from '@/surface/surface-failure';
 import { Brand } from '@/ui/Brand';
@@ -139,7 +140,8 @@ export function HomeFrame() {
             sidebar={
                 beside && (
                     <div className="h-full shrink-0" style={{ width: OWN_WIDTH_PX }}>
-                        <ScrollArea className="h-full" viewportClassName="px-2 pt-2 pb-6">
+                        {/* The scroll padding keeps what the keyboard moves to out of the fade. The bottom runs to the window's edge and has none. */}
+                        <ScrollArea className="h-full" viewportRef={markScrollFade} viewportClassName="scroll-fade-top scroll-pt-6 px-2 pt-2 pb-6">
                             <OwnPlace host={ownHost} />
                         </ScrollArea>
                     </div>
