@@ -227,6 +227,7 @@ struct MachinePage: View {
             .padding(.horizontal, PageMetrics.margin)
             .padding(.vertical, MobileSpacing.xSmall)
         }
+        .scrollClipDisabled()
         .listRowInsets(EdgeInsets())
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)
