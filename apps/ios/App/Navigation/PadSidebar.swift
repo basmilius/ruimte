@@ -1,182 +1,104 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad's sidebar: New chat and the avatar in its bar, Search as a field that opens the palette, Home, Machines
-/// and Routines, then the open projects with what moves in each under it. A view opened from here stands in the
-/// content and leaves the list where it is; a project opened itself is pushed in it with all its views, and going
-/// back brings the list again.
+/// The iPad's sidebar, which is the iPhone's app: the first column of Home under the rows that lead to the rest, with a
+/// project pushed over it as on the iPhone. What a person opens from it stands beside it.
 struct PadSidebar: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     @Bindable var router: PadRouter
-    let gitLines: ProjectGitLines
     let settingsLink: SettingsLink
-    let openPalette: () -> Void
-    let open: (ProjectViewTarget) -> Void
+    let doors: HomeDoors
+    @State private var openingFolder = false
+    @Environment(\.openMobileWorkspace) private var openWorkspace
 
     var body: some View {
-        NavigationStack {
-            ProjectsPage(
-                runtime: runtime, projects: projects, now: now, gitLines: gitLines, shown: shown,
-                showRecent: { router.detail = .recentlyClosed }
-            ) {
-                Section {
-                    SidebarSearchField(open: openPalette)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 22, bottom: MobileSpacing.small, trailing: 22))
-                    row(String(localized: "Home"), icon: "house", detail: .now, id: "sidebar.now") {
-                        let waiting = now.waiting(with: scheduled)
-                        if waiting > 0 {
-                            PageCount(count: waiting).accessibilityLabel("\(waiting) need you")
-                        }
-                    }
-                    row(String(localized: "Machines"), icon: "server", detail: .machines, id: "sidebar.machines") {
-                        EmptyView()
-                    }
-                    row(
-                        String(localized: "Routines"), icon: "calendar-clock", detail: .scheduled,
-                        id: "sidebar.routines"
-                    ) {
-                        EmptyView()
+        NavigationStack(path: $router.path) {
+            list
+                .navigationTitle(String(localized: "Home"))
+                .navigationBarTitleDisplayMode(.inline)
+                // The wordmark says where this is; the title is for the way back to it.
+                .toolbar(removing: .title)
+                .toolbar { toolbar }
+                .navigationDestination(for: PadRoute.self) { route in
+                    switch route {
+                    case .project(let navigation): WorkspacePage(navigation: navigation, navigator: router)
+                    case .recentProjects: RecentProjectsPage(runtime: runtime, projects: projects)
                     }
                 }
-                .listSectionSeparator(.hidden)
-            }
-            .navigationTitle("")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if !runtime.machines.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            router.newChat = true
-                        } label: {
-                            Image(lucide: "message-square-plus").accessibilityLabel("New chat")
-                        }
-                        .accessibilityIdentifier("pad.newChat")
-                        .popover(isPresented: $router.newChat, arrowEdge: .top) {
-                            NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
-                                .frame(minWidth: 380, idealWidth: 420, minHeight: 480)
-                                .modifier(MobileSheetSurface())
-                        }
-                    }
-                }
-                SettingsToolbarItem(link: settingsLink)
-            }
-            .alert(
-                String(localized: "Close this project?"), isPresented: $router.closingProject.isPresent(),
-                presenting: router.closingProject
-            ) { row in
-                Button(String(localized: "Close project"), role: .destructive) { close(row) }
-                Button(String(localized: "Cancel"), role: .cancel) {}
-            } message: { _ in
-                Text("Its terminals and chats stop on the machine, unless another window has it open.")
-            }
-            .alert(
-                String(localized: "Could not close the project"), isPresented: $router.closeProblem.isPresent(),
-                presenting: router.closeProblem
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { problem in
-                Text(problem)
-            }
-            .navigationDestination(isPresented: browsing) {
-                if let project = router.project {
-                    WorkspacePage(navigation: project, navigator: router).id(project.id)
-                }
-            }
         }
-        .containerBackground(MobileStyle.surface, for: .navigation)
+        .environment(\.pageGround, MobileStyle.canvas)
+        .containerBackground(MobileStyle.canvas, for: .navigation)
+        .mobileSheet(isPresented: $openingFolder) {
+            OpenProjectSheet(runtime: runtime, projects: projects) { openWorkspace($0) }
+        }
     }
 
-    private func row<Trailing: View>(
-        _ title: String, icon: String, detail: PadDetail, id: String, @ViewBuilder trailing: () -> Trailing
-    ) -> some View {
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PadSearchField { router.palette = true }
+                    .padding(.horizontal, HomeRowMetrics.margin - MobileSpacing.small)
+                    .padding(.bottom, MobileSpacing.small)
+                row(String(localized: "Home"), icon: "house", detail: .now, id: "sidebar.now")
+                row(String(localized: "Routines"), icon: "calendar-clock", detail: .scheduled, id: "sidebar.routines")
+                row(String(localized: "Machines"), icon: "server", detail: .machines, id: "sidebar.machines")
+                HomeOwnColumn(
+                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: .shared, doors: doors,
+                    calledAway: router.listsNeedsYou ? home.away : nil, shownID: router.shownID,
+                    chats: projects.chats, openFolder: { openingFolder = true })
+            }
+            .padding(.bottom, MobileSpacing.xLarge)
+            .withoutRefresh()
+        }
+        .environment(\.homeColumnScrolls, false)
+        .refreshable {
+            await runtime.refreshMachines()
+            projects.reconcile(runtime: runtime)
+            await projects.refresh()
+            await now.refresh()
+        }
+        .modifier(MobilePageSurface())
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        HomeWordmark()
+        if !runtime.machines.isEmpty {
+            ToolbarItem(id: "pad.newChat", placement: .topBarTrailing) {
+                Button {
+                    router.newChat = true
+                } label: {
+                    Image(lucide: "message-square-plus").accessibilityLabel("New chat")
+                }
+                .accessibilityIdentifier("pad.newChat")
+            }
+        }
+        SettingsToolbarItem(link: settingsLink)
+    }
+
+    private func row(_ title: String, icon: String, detail: PadDetail, id: String) -> some View {
         Button {
             // With one column the list of machines is a page of its own, so its row leads there and not to a machine.
             if router.compact, detail == .machines { router.machineID = nil }
             router.detail = detail
         } label: {
-            HStack(spacing: 12) {
-                Image(lucide: icon).frame(width: 20, height: 20).frame(width: 32)
-                Text(title).frame(maxWidth: .infinity, alignment: .leading)
-                trailing()
+            HomeRow(title: title) {
+                LucideIcon(name: icon, size: HomeRowMetrics.icon).foregroundStyle(MobileStyle.muted)
+            } trailing: {
+                EmptyView()
             }
-            .modifier(MobileSidebarLabel())
+            .homeRowPicked(router.detail == detail && !router.compact)
         }
-        .modifier(MobileSidebarRow(selected: router.detail == detail))
+        .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-    }
-
-    /// The view in the content, which stands under its project even while it rests.
-    private var shown: SidebarShownView? {
-        guard router.detail == .project, let navigation = router.project, let id = router.shownID,
-            let item = navigation.workspace.item(id)
-        else { return nil }
-        let workspace = navigation.workspace
-        return SidebarShownView(
-            project: UnifiedProjectRow.ID(machineID: workspace.session.machine.id, projectID: workspace.projectID),
-            item: item)
-    }
-
-    /// Where New chat starts one: the project in the content, or the person picks.
-    private var chatProject: NowChatProject? {
-        guard let workspace = router.project?.workspace, !workspace.isScratch else { return nil }
-        return NowChatProject(
-            machineID: workspace.session.machine.id, projectID: workspace.projectID, name: workspace.title)
-    }
-
-    private func close(_ row: UnifiedProjectRow) {
-        Task {
-            await router.close(row, runtime: runtime)
-            await projects.refresh()
-        }
-    }
-
-    private var browsing: Binding<Bool> {
-        Binding(get: { router.browsing && router.project != nil }, set: { router.browsing = $0 })
-    }
-}
-
-/// A project row's long-press menu in the sidebar, the iPhone's Projects menu opening where the iPad does: Files and
-/// Git in the inspector, the rest on the project.
-struct PadProjectMenu: View {
-    let runtime: AppRuntime
-    let overview: ProjectOverviewRow
-    let router: PadRouter
-
-    var body: some View {
-        let workspace = overview.row.workspace(runtime)
-        if overview.isChats {
-            Button(String(localized: "New chat"), lucideIcon: "message-square-plus") { router.newChat = true }
-        } else {
-            Button(String(localized: "New view"), lucideIcon: "plus") { open(workspace, sheet: .newView) }
-            Divider()
-            Button(String(localized: "Files"), lucideIcon: "folder") { inspect(workspace, .files) }
-            Button(String(localized: "Git"), lucideIcon: "git-branch") { inspect(workspace, .git) }
-            Button(String(localized: "Launches"), lucideIcon: "rocket") { open(workspace, sheet: .launches) }
-            Divider()
-            Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
-                open(workspace, sheet: .settings)
-            }
-            Button(String(localized: "Close project…"), lucideIcon: "x", role: .destructive) {
-                router.closingProject = overview.row
-            }
-        }
-    }
-
-    private func open(_ workspace: MobileWorkspace, sheet: ProjectSheet) {
-        router.openForSheet(workspace).pendingSheet = sheet
-    }
-
-    private func inspect(_ workspace: MobileWorkspace, _ panel: PadInspector) {
-        router.openProject(workspace)
-        router.inspector = panel
     }
 }
 
 /// Search at the top of the sidebar, which opens the palette as ⌘K does.
-private struct SidebarSearchField: View {
+private struct PadSearchField: View {
     let open: () -> Void
 
     var body: some View {
@@ -194,8 +116,6 @@ private struct SidebarSearchField: View {
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
         .accessibilityLabel("Search")
         .accessibilityIdentifier("pad.search")
     }

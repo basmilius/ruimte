@@ -51,7 +51,7 @@ struct PadCommands: Commands {
             button("Settings", .settings) { $0.settings() }
         }
         CommandGroup(after: .newItem) {
-            button("New chat", .newChat) { $0.router.startNewChat() }
+            button("New chat", .newChat) { $0.router.newChat = true }
             Button("Open in new window") {
                 if let place = router?.place { openWindow(value: NewWindow(place: place)) }
             }

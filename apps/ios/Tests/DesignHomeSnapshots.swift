@@ -10,7 +10,7 @@ import UIKit
 /// Renders Home against machines that answer from invented data: each page on an iPhone, and on an iPad two and three
 /// columns, all light and dark. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder.
 @Suite(.serialized) @MainActor struct DesignHomeSnapshots {
-    private static let machineKey = "ruimte.ios.home.machine"
+    static let machineKey = "ruimte.ios.home.machine"
 
     @Test(.enabled(if: designSnapshotFolder != nil)) func phone() async throws {
         guard !MobileDevice.isPad else { return }
@@ -22,7 +22,7 @@ import UIKit
         try await stage.load()
         for style in [UIUserInterfaceStyle.dark, .light] {
             window.overrideUserInterfaceStyle = style
-            for column in 0..<HomePager.columns {
+            for column in HomePager().columns.indices {
                 try await turn(window, to: column)
                 try window.saveDesign("H\(column + 1)-iphone-\(style == .dark ? "dark" : "light")")
             }
@@ -38,7 +38,7 @@ import UIKit
         window.overrideUserInterfaceStyle = .dark
         defer { window.isHidden = true }
         try await stage.load()
-        for column in 1..<HomePager.columns {
+        for column in HomePager().columns.indices.dropFirst() {
             try await turn(window, to: column)
             try window.saveDesign("H\(column + 1)-iphone-empty")
         }

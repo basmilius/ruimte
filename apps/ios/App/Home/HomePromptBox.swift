@@ -55,7 +55,7 @@ struct HomePromptBox: View {
     /// Whether a column in view already names the machine that is away: the first always does, and the one after it
     /// while there is no page to show.
     private func saysAway(_ store: HomeStore) -> Bool {
-        home.pager.lit.contains(0) || (store.document == nil && home.pager.lit.contains(1))
+        home.pager.shows(.own) || (store.document == nil && home.pager.shows(.first))
     }
 
     /// Nil before the first question, when there is no conversation.
@@ -99,7 +99,8 @@ private struct HomePromptBar: View {
             machine
             Spacer(minLength: MobileSpacing.small)
             if openConversation != nil || !devices.isEmpty { more }
-            if let voiceScene, runtime.showsVoice(in: voiceScene) {
+            // The bar over the content of an iPad has the mic on every page.
+            if !MobileDevice.isPad, let voiceScene, runtime.showsVoice(in: voiceScene) {
                 VoiceMicButton(voice: runtime.voice, scene: voiceScene, target: runtime.voiceStartingPoint(now: now))
                     .foregroundStyle(MobileStyle.muted)
                     .frame(width: 44, height: 44)

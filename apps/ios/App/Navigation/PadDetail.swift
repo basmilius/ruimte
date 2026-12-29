@@ -10,10 +10,9 @@ struct PadDetailColumn: View {
     let scheduled: ScheduledModel
     let home: HomeModel
     @Bindable var router: PadRouter
-    let open: (ProjectViewTarget) -> Void
-    let addMachine: () -> Void
+    @Binding var scheduledPath: [ScheduledRoute]
+    let doors: HomeDoors
     @State private var diagnostics = false
-    @State private var scheduledPath: [ScheduledRoute] = []
     @Environment(\.voiceScene) private var voiceScene
 
     var body: some View {
@@ -28,20 +27,18 @@ struct PadDetailColumn: View {
         case .now:
             NavigationStack {
                 HomePage(
-                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home,
-                    doors: HomeDoors(
-                        open: open,
-                        openRoutine: { route in
-                            scheduledPath = [route]
-                            router.detail = .scheduled
-                        },
-                        openProject: openProject, addMachine: addMachine)
+                    runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, doors: doors
                 )
+                .toolbar {
+                    HomeTitleItem(home: home)
+                    toolbar
+                }
             }
         case .scheduled:
             NavigationStack(path: $scheduledPath) {
                 ScheduledPage(
-                    runtime: runtime, model: scheduled, open: { scheduledPath.append($0) }, addMachine: addMachine
+                    runtime: runtime, model: scheduled, open: { scheduledPath.append($0) },
+                    addMachine: doors.addMachine
                 )
                 .modifier(MobilePageSurface())
                 .navigationTitle(String(localized: "Routines"))
@@ -68,15 +65,10 @@ struct PadDetailColumn: View {
                 }
             }
         case .machines:
-            PadMachinesPage(runtime: runtime, router: router, addMachine: addMachine)
-        case .recentlyClosed:
-            NavigationStack {
-                RecentProjectsPage(runtime: runtime, projects: projects)
-                    .toolbar { toolbar }
-            }
+            PadMachinesPage(runtime: runtime, router: router, addMachine: doors.addMachine)
         case .notification(let destination):
             NavigationStack {
-                NotificationRoutePage(runtime: runtime, now: now, destination: destination, open: open)
+                NotificationRoutePage(runtime: runtime, now: now, destination: destination, open: doors.open)
                     .toolbar { toolbar }
             }
             .id(destination.id)
@@ -84,10 +76,9 @@ struct PadDetailColumn: View {
     }
 
     /// What every page beside the sidebar has in its bar before its own: Needs you, the mic, and Git and Files while a
-    /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
-    /// project's launches and Output are in its menu.
+    /// project folder is open, each lit while it stands in the inspector.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        NeedsYouToolbarItem(nodeID: router.shownID)
+        if !router.listsNeedsYou { NeedsYouToolbarItem(nodeID: router.shownID) }
         if let voiceScene, runtime.showsVoice(in: voiceScene) {
             ToolbarItem(placement: .topBarTrailing) {
                 VoiceMicButton(
@@ -129,11 +120,6 @@ struct PadDetailColumn: View {
         }
         return (VoiceTarget(workspace, shown: navigation.selectedViewID), workspace.session)
     }
-
-    private func openProject(_ target: ProjectViewTarget) {
-        guard let session = runtime.session(machineID: target.machineID) else { return }
-        router.openProject(MobileWorkspace(session: session, projectID: target.projectID))
-    }
 }
 
 /// The inspector beside the content, which stands on the split view itself: inside the content column it shared that
@@ -157,12 +143,12 @@ struct PadInspectorPane: View {
                 switch router.inspector {
                 case .files:
                     ProjectFilesPage(
-                        workspace: workspace, openView: { router.show(view: $0) },
+                        workspace: workspace, openView: { router.show(view: $0, in: navigation) },
                         openFile: { router.show(file: $0, line: $1) }, shownFile: router.file)
                 case .git:
                     GitPage(
                         client: workspace.client, folder: workspace.folder, workspace: workspace,
-                        openView: { router.show(view: $0) })
+                        openView: { router.show(view: $0, in: navigation) })
                 case .subagent, nil:
                     EmptyView()
                 }
@@ -197,11 +183,10 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         .allowsHitTesting(!workspace.session.lost)
         .overlay {
             if workspace.session.lost {
-                MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
+                MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.close(navigation) }
             }
         }
-        // A view opened from the sidebar's projects, Home or a notification leaves the project's page unpushed, so
-        // the content opens the project and the view itself.
+        // The project need not stand in the sidebar, so the content opens it and the view itself.
         .task { workspace.start() }
         // Not a task with an id: in a window with one column that one does not start again once the project is there.
         .onChange(of: workspace.ready, initial: true) { _, ready in
@@ -227,11 +212,13 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         if let path = router.file {
             FileContentPage(
                 client: workspace.client, path: path, initialLine: router.fileLine,
-                project: FilesProject(workspace: workspace, openView: { router.show(view: $0) }))
+                project: FilesProject(workspace: workspace, openView: { router.show(view: $0, in: navigation) }))
         } else if !workspace.ready {
             opening
         } else if let subagent = router.subagent {
-            PadSubagentPage(workspace: workspace, subagent: subagent) { router.show(view: subagent.chatID) }
+            PadSubagentPage(workspace: workspace, subagent: subagent) {
+                router.show(view: subagent.chatID, in: navigation)
+            }
         } else if let id = navigation.selectedViewID, let item = workspace.item(id) {
             // The sidebar does not name the project above the content, so the title does.
             ProjectItemPage(

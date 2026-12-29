@@ -1,14 +1,18 @@
 import CoreGraphics
 
-/// The three columns of Home and the ones in view: this device's agents, then the two an agent writes.
+/// The columns of Home and the ones in view: this device's agents, then the two an agent writes. On an iPad the agents
+/// of this device are the sidebar, so only the two of the agent stand here.
 struct HomePager: Equatable {
     /// What the row of pages holds. With everything in view the two agent columns are one, since a heading and a wide
     /// card stand over both.
     enum Slot: Hashable { case own, first, second, both }
 
-    static let columns = 3
     private static let twoFrom: CGFloat = 640
-    private static let threeFrom: CGFloat = 1080
+
+    /// Whether the agents of this device are the first of the columns.
+    let own: Bool
+
+    init(own: Bool = true) { self.own = own }
 
     private(set) var width: CGFloat = 0
     /// The leftmost column a person paged to. A wide window may show an earlier one first, and a narrow one comes back
@@ -17,27 +21,20 @@ struct HomePager: Equatable {
     /// Moves with every bar a person tapped, for the row to scroll there. A swipe already stands where it went.
     private(set) var asked = 0
 
-    static func inView(width: CGFloat) -> Int { width >= threeFrom ? 3 : width >= twoFrom ? 2 : 1 }
-
-    var inView: Int { Self.inView(width: width) }
-    private var last: Int { Self.columns - inView }
+    var columns: [Slot] { own ? [.own, .first, .second] : [.first, .second] }
+    var inView: Int { width >= Self.twoFrom ? 2 : 1 }
+    private var last: Int { columns.count - inView }
     var first: Int { min(leftmost, last) }
     var lit: Range<Int> { first..<(first + inView) }
-    var showsAll: Bool { inView == Self.columns }
+    var showsAll: Bool { inView == columns.count }
+    var columnWidth: CGFloat { width / CGFloat(inView) }
 
-    /// With all three in view the agents of this device take less than a third.
-    var ownWidth: CGFloat { showsAll ? min(max(316, width * 0.24), 328) : columnWidth }
-    var columnWidth: CGFloat { showsAll ? (width - ownWidth) / 2 : width / CGFloat(inView) }
+    var slots: [Slot] { showsAll ? [.both] : columns }
 
-    var slots: [Slot] { showsAll ? [.own, .both] : [.own, .first, .second] }
+    func width(of slot: Slot) -> CGFloat { slot == .both ? width : columnWidth }
 
-    func width(of slot: Slot) -> CGFloat {
-        switch slot {
-        case .own: ownWidth
-        case .both: width - ownWidth
-        case .first, .second: columnWidth
-        }
-    }
+    /// Whether a column is in view, also as a part of both.
+    func shows(_ column: Slot) -> Bool { columns[lit].contains(column) }
 
     mutating func ask(for column: Int) {
         // Where every column shows there is nothing to go to, and the one a person left it at is kept.
@@ -54,7 +51,7 @@ struct HomePager: Equatable {
 
 /// Where the cards stand for the columns in view.
 struct HomePlacement: Equatable {
-    /// Over both agent columns, under the heading. Only with all three in view.
+    /// Over both agent columns, under the heading. Only with both in one page.
     var across: [HomeCard] = []
     var first: [HomeCard] = []
     var second: [HomeCard] = []

@@ -13,8 +13,7 @@ import UIKit
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
-        router.showSidebar()
-        #expect(router.column == .sidebar)
+        #expect(router.column == .sidebar, "It starts on the list, as the iPhone does")
         #expect(router.sidebarShown)
 
         router.detail = .now
@@ -22,11 +21,13 @@ import UIKit
         #expect(!router.sidebarShown)
 
         router.showSidebar()
-        router.openProject(mac.workspace(), view: "chat")
+        let navigation = router.openProject(mac.workspace(), view: "chat")
         #expect(router.column == .detail)
 
-        router.showSidebar()
-        router.show(view: "chat")
+        router.openProject(mac.workspace())
+        #expect(router.column == .sidebar, "A project opens in the list")
+
+        router.show(view: "chat", in: navigation)
         #expect(router.column == .detail)
     }
 
@@ -35,14 +36,14 @@ import UIKit
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         router.compact = true
-        router.openProject(mac.workspace())
-        router.closeProject()
+        router.close(router.openProject(mac.workspace(), view: "chat"))
         #expect(router.column == .sidebar)
         #expect(router.detail == .now)
     }
 
     @Test func theToggleMovesTheColumnInANarrowWindowAndTheSidebarInAWideOne() {
         let router = PadRouter()
+        router.detail = .now
         router.sidebar = .all
         router.toggleSidebar()
         #expect(router.sidebar == .detailOnly)
@@ -62,21 +63,23 @@ import UIKit
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.show(view: "notes")
+        let navigation = router.openProject(fixture.workspace)
+        router.show(view: "notes", in: navigation)
         router.compact = true
         #expect(router.column == .detail)
         #expect(router.shownID == "notes")
+        #expect(router.path == [.project(navigation)])
         router.compact = false
         #expect(router.detail == .project)
         #expect(router.shownID == "notes")
+        #expect(router.path == [.project(navigation)])
     }
 
     @Test func aViewOpenedFromTheInspectorIsNotLeftUnderItsSheet() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
+        router.openProject(fixture.workspace, view: "notes")
         router.toggle(.files)
         router.show(file: "/repo/pool.ts")
         #expect(router.inspector == .files, "A column beside the content covers nothing")
@@ -100,10 +103,13 @@ import UIKit
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
+        router.sidebar = .detailOnly
+        router.openProject(mac.workspace()).pendingSheet = .launches
+        #expect(router.sidebar == .all, "The page that puts the sheet up stands in the sidebar")
         router.compact = true
-        _ = router.openForSheet(mac.workspace())
+        router.detail = .now
+        router.openProject(mac.workspace())
         #expect(router.column == .sidebar)
-        #expect(router.browsing)
     }
 }
 
@@ -113,9 +119,9 @@ import UIKit
         defer { fixture.shutdown() }
         let router = PadRouter()
         #expect(!router.canStep)
-        router.openProject(fixture.workspace)
-        #expect(router.canStep)
-        router.show(view: "canvas")
+        let navigation = router.openProject(fixture.workspace)
+        #expect(router.canStep, "Also from a page of no project, through the list")
+        router.show(view: "canvas", in: navigation)
         router.step(1)
         #expect(router.shownID == "notes")
         router.step(1)
@@ -128,38 +134,40 @@ import UIKit
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
-        router.show(view: "chat")
+        router.show(view: "chat", in: router.openProject(fixture.workspace))
         router.step(1)
         #expect(router.shownID == "notes")
     }
 
-    @Test func needsYouOpensWhereItsButtonStandsAndHomeElsewhere() {
+    @Test func needsYouOpensWhereItsButtonStandsAndTheListAnswersElsewhere() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
+        let navigation = router.openProject(fixture.workspace)
         router.showNeedsYou(waiting: ["other"])
-        #expect(!router.needsYou, "Home lists them itself")
-        #expect(router.homeAsked == 1, "In its first column, whichever one it was left at")
+        #expect(!router.needsYou, "The sidebar beside Home lists them itself")
+        #expect(router.path.isEmpty, "On top of its list")
 
-        router.openProject(fixture.workspace)
-        router.show(view: "notes")
+        router.show(view: "notes", in: navigation)
         router.showNeedsYou(waiting: ["notes"])
-        #expect(!router.needsYou)
-        #expect(router.detail == .now)
-        #expect(router.homeAsked == 2)
+        #expect(!router.needsYou, "A chat does not point at its own question")
 
-        router.show(view: "notes")
         router.showNeedsYou(waiting: ["notes", "other"])
         #expect(router.needsYou)
         #expect(router.detail == .project)
+
+        router.needsYou = false
+        router.detail = .now
+        router.hideSidebar()
+        router.showNeedsYou(waiting: ["other"])
+        #expect(router.needsYou, "Without the list Home has the button too")
     }
 
     @Test func filesComesBackWithItsProjectFromAnotherPage() {
         let fixture = ProjectRouterFixture()
         defer { fixture.shutdown() }
         let router = PadRouter()
-        router.openProject(fixture.workspace)
+        router.openProject(fixture.workspace, view: "notes")
         router.toggle(.files)
         router.detail = .now
         router.toggle(.files)
@@ -229,7 +237,25 @@ import UIKit
         next.restore(place, runtime: mac.runtime)
         #expect(next.place == place)
         #expect(next.detail == .project)
-        #expect(!next.browsing)
+        #expect(next.path.isEmpty)
+    }
+
+    @Test func theProjectInTheSidebarComesBackWithItsViewAndWithout() throws {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        router.openProject(mac.workspace())
+        let listed = try #require(router.place)
+        #expect(listed == ScenePlace(machineID: mac.machine.id, projectID: "app"))
+        router.openProject(mac.workspace(), view: "chat")
+        let both = try #require(router.place)
+        #expect(!both.alone)
+        for place in [listed, both] {
+            let next = PadRouter()
+            next.restore(place, runtime: mac.runtime)
+            #expect(next.place == place)
+            #expect(next.listed?.workspace.projectID == "app")
+        }
     }
 
     @Test func theIPadComesBackAtItsMachine() throws {

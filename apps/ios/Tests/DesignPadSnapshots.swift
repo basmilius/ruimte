@@ -9,6 +9,7 @@ import UIKit
 
 /// How long `hold` keeps the iPad's home up; nil leaves it out.
 private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].flatMap(Double.init)
+private let padWidthFile = ProcessInfo.processInfo.environment["RUIMTE_PAD_WIDTH_FILE"]
 
 /// Renders the iPad's home in landscape (Home, a chat with Git in its inspector, a canvas with the sidebar
 /// collapsed, the palette and Needs you as a popover) against machines that answer from the design's sample data.
@@ -64,7 +65,7 @@ private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].fla
         router.sidebar = .detailOnly
         UserDefaults.standard.set(true, forKey: Settings.canvasMinimap.name)
         defer { UserDefaults.standard.removeObject(forKey: Settings.canvasMinimap.name) }
-        router.show(view: "main")
+        router.openProject(ruimte.workspace(design.runtime), view: "main")
         try await Task.sleep(for: .milliseconds(3000))
         try window.saveDesign("D3")
         UserDefaults.standard.removeObject(forKey: Settings.canvasMinimap.name)
@@ -74,7 +75,7 @@ private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].fla
         router.openProject(ruimte.workspace(design.runtime))
         try await Task.sleep(for: .milliseconds(2000))
         try window.saveDesign("D-project")
-        router.browsing = false
+        router.path = []
         router.detail = .now
         try await Task.sleep(for: .milliseconds(1000))
         router.palette = true
@@ -95,24 +96,48 @@ private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].fla
     }
 
     /// Keeps the iPad's home on screen with the sample machines for `RUIMTE_PAD_HOLD` seconds, for a person or an agent
-    /// to use it in the simulator: turn it, resize it, type in it.
+    /// to use it in the simulator: turn it, type in it. The number in `RUIMTE_PAD_WIDTH_FILE` is how many points wide
+    /// it is, read again all the time, so the window grows and shrinks while it is used.
     @Test(.enabled(if: padHold != nil)) func hold() async throws {
         guard MobileDevice.isPad, let padHold else { return }
-        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        let design = DesignMachines.pair(
+            { request, payload in
+                switch request {
+                case .homeWatch: DesignHomeSample.named(DesignHomeSample.answered)
+                case .homeUnwatch: .object([:])
+                case .homeStart, .homePrepare: DesignHomeSample.chat
+                case .chatAttach where payload.text("chatId") == "home-chat": DesignHomeSample.thread
+                default: nil
+                }
+            }, DesignOutsideSample.answer, DesignPagesSample.answer)
         defer { design.shutdown() }
+        let picked = UserDefaults.standard.string(forKey: DesignHomeSnapshots.machineKey)
+        UserDefaults.standard.set(design.machines[0].id, forKey: DesignHomeSnapshots.machineKey)
+        defer { UserDefaults.standard.set(picked, forKey: DesignHomeSnapshots.machineKey) }
         let projects = UnifiedProjects()
         let now = NowModel()
         let window = UIWindow.showing(
             UIHostingController(
                 rootView: PadHome(
                     runtime: design.runtime, projects: projects, now: now, router: PadRouter(), showSettings: {},
-                    addMachine: {})))
+                    addMachine: {}
+                )
+                .environment(\.scenePhase, .active)))
         // Behind the menus and alerts of the system.
         window.windowLevel = .normal + 1
         defer { window.close() }
         projects.reconcile(runtime: design.runtime)
         now.reconcile(runtime: design.runtime)
-        try await Task.sleep(for: .seconds(padHold))
+        let full = window.frame
+        let end = ContinuousClock.now + .seconds(padHold)
+        while ContinuousClock.now < end {
+            let asked = padWidthFile.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
+            let width = asked.flatMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? full.width
+            let turned = window.windowScene?.coordinateSpace.bounds ?? full
+            window.traitOverrides.horizontalSizeClass = width < 700 ? .compact : .regular
+            window.frame = CGRect(x: 0, y: 0, width: min(width, turned.width), height: turned.height)
+            try await Task.sleep(for: .milliseconds(300))
+        }
     }
 
     /// A window with room for one column: the content on top, the sidebar in its place, and the palette, Git and
@@ -162,7 +187,7 @@ private let padHold = ProcessInfo.processInfo.environment["RUIMTE_PAD_HOLD"].fla
         router.palette = false
 
         // Wider and narrow again, as a window a person drags.
-        router.show(view: "composer-queue")
+        router.openProject(ruimte.workspace(design.runtime), view: "composer-queue")
         window.frame.size.width = 1180
         controller.traitOverrides.horizontalSizeClass = .regular
         try await shoot(window, name: "N7-wide")

@@ -175,33 +175,6 @@ final class SessionVisualTests: XCTestCase {
         runtime.connections.disconnectAll()
     }
 
-    @MainActor func testInitialProjectLoadingState() async throws {
-        try NativePresentationProbe.enableAccessibility()
-        let suite = "SessionVisualTests.loading.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let runtime = AppRuntime(defaults: defaults, connections: MachineConnections(monitorPaths: false))
-        runtime.account = Account(id: "loading-fixture", provider: .github, login: "basmilius")
-        runtime.loading = true
-        let host = UIHostingController(
-            rootView: NavigationStack {
-                ProjectsPage(
-                    runtime: runtime, projects: UnifiedProjects(defaults: defaults), now: NowModel(),
-                    gitLines: ProjectGitLines(), showRecent: {}
-                ) {
-                    EmptyView()
-                }
-            }.tint(MobileStyle.accent))
-        let window = UIWindow.showing(host, size: CGSize(width: 402, height: 874))
-        await displayFrames(20)
-        XCTAssertTrue(NativePresentationProbe.contains("projects.loading", in: host.view))
-        XCTAssertTrue(NativePresentationProbe.labels(in: host.view).contains { $0.contains("Loading projects") })
-        capture(window, name: "projects-loading")
-        runtime.loading = false
-        window.close()
-        runtime.connections.disconnectAll()
-    }
-
     private func visualProject(
         _ id: String, name: String, opened: Double, closed: Double? = nil, available: Bool = true
     ) -> JSONValue {

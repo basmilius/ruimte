@@ -1,9 +1,9 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad: a sidebar with Home, the machines, the routines and the open projects with what moves in them, and
-/// beside it the page or view picked there. Files, Git and sub-agents stand in an inspector beside the content, the
-/// palette opens in the middle with ⌘K, and settings and adding a machine are form sheets.
+/// The iPad: the iPhone's app as its sidebar, and beside it the page or view picked there. Files, Git and sub-agents
+/// stand in an inspector beside the content, the palette opens in the middle with ⌘K, and New chat, settings and adding
+/// a machine are sheets.
 struct PadHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -11,25 +11,27 @@ struct PadHome: View {
     @Bindable var router: PadRouter
     let showSettings: () -> Void
     let addMachine: () -> Void
-    @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
-    @State private var home = HomeModel()
+    @State private var scheduledPath: [ScheduledRoute] = []
+    @State private var home = HomeModel(own: false)
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         NavigationSplitView(columnVisibility: $router.sidebar, preferredCompactColumn: $router.column) {
             PadSidebar(
-                runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router,
-                gitLines: gitLines, settingsLink: settingsLink, openPalette: { router.palette = true }, open: open
+                runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
+                settingsLink: settingsLink, doors: doors
             )
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
             PadDetailColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, router: router,
-                open: open, addMachine: addMachine
-            )
+                scheduledPath: $scheduledPath, doors: doors)
         }
         .modifier(PadInspectorHost(router: router, home: home, open: open))
+        .mobileSheet(isPresented: $router.newChat) {
+            NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
+        }
         .overlay {
             if router.palette {
                 PadPalette(close: { router.palette = false }) {
@@ -51,7 +53,7 @@ struct PadHome: View {
         }
         .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
         .environment(router)
-        .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
+        .modifier(HomeKeeper(runtime: runtime, home: home))
         .environment(
             \.needsYou,
             NeedsYouPresenter(
@@ -69,6 +71,27 @@ struct PadHome: View {
 
     private var navigator: PadPaletteNavigator {
         PadPaletteNavigator(runtime: runtime, router: router) { router.palette = false }
+    }
+
+    private var doors: HomeDoors {
+        HomeDoors(
+            open: open,
+            openRoutine: { route in
+                scheduledPath = [route]
+                router.detail = .scheduled
+            },
+            openProject: { target in
+                guard let session = runtime.session(machineID: target.machineID) else { return }
+                router.openProject(MobileWorkspace(session: session, projectID: target.projectID))
+            },
+            addMachine: addMachine)
+    }
+
+    /// Where New chat starts one: the project in the content, or the person picks.
+    private var chatProject: NowChatProject? {
+        guard let workspace = (router.listed ?? router.project)?.workspace, !workspace.isScratch else { return nil }
+        return NowChatProject(
+            machineID: workspace.session.machine.id, projectID: workspace.projectID, name: workspace.title)
     }
 
     /// Opens a view of any project beside the sidebar.
@@ -236,7 +259,7 @@ struct PadPaletteNavigator: PaletteNavigator {
         guard let workspace = workspace(target.machineID, target.projectID) else { return }
         close()
         if target.isLaunch {
-            router.openForSheet(workspace).pendingSheet = .launches
+            router.openProject(workspace).pendingSheet = .launches
         } else {
             router.openProject(workspace, view: target.itemID)
         }
@@ -245,8 +268,7 @@ struct PadPaletteNavigator: PaletteNavigator {
     func show(file: ProjectFileTarget) {
         guard let workspace = workspace(file.machineID, file.projectID) else { return }
         close()
-        router.openProject(workspace)
-        router.show(file: file.path)
+        router.show(file: file.path, in: router.openProject(workspace))
     }
 
     func showMachine(_ id: String) {
@@ -257,12 +279,12 @@ struct PadPaletteNavigator: PaletteNavigator {
 
     func showRecentProjects() {
         close()
-        router.detail = .recentlyClosed
+        router.showRecentProjects()
     }
 
     func openProject(_ workspace: MobileWorkspace) -> WorkspaceNavigation {
         close()
-        return router.openForSheet(workspace)
+        return router.openProject(workspace)
     }
 
     private func workspace(_ machineID: String, _ projectID: String) -> MobileWorkspace? {

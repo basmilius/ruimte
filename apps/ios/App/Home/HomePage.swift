@@ -3,7 +3,7 @@ import RuimteShared
 import SwiftUI
 
 /// Home: this device's agents and the two columns an agent writes, as pages on a narrow screen and beside each other
-/// where there is room, with the prompt box over them.
+/// where there is room, with the prompt box over them. On an iPad this device's agents are the sidebar instead.
 struct HomePage: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -35,7 +35,7 @@ struct HomePage: View {
         }
         .modifier(MobilePageSurface())
         .navigationTitle(String(localized: "Home"))
-        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .inline)
+        .toolbarTitleDisplayMode(.inline)
         .onAppear { AppUsage.screen(.screenNow) }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
             if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
@@ -49,10 +49,10 @@ struct HomePage: View {
     }
 
     @ViewBuilder private var pages: some View {
-        if home.pager.inView > 1 { wide } else { narrow }
+        if home.pager.inView > 1 && !home.pager.showsAll { wide } else { narrow }
     }
 
-    /// One column in view. The whole page scrolls as one, so the bars and the title do what they do on every page.
+    /// One column in view, or both of the agent as one. The whole page scrolls as one, so the bars and the title do what they do on every page.
     private var narrow: some View {
         ScrollView {
             HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { slot in
@@ -83,15 +83,13 @@ struct HomePage: View {
         .overlay { box }
     }
 
-    /// Columns beside each other, each with a scroll of its own under the bar.
+    /// Two of the three columns beside each other, as on an iPhone on its side, each with a scroll of its own under the
+    /// bar.
     private var wide: some View {
         HomePagerView(pager: $home.pager, turning: $turning.now) { slot in
-            // The rows run on under the box, and the last one still scrolls clear of it. With all columns in view the
-            // box stands beside the first one.
+            // The rows run on under the box, and the last one still scrolls clear of it.
             column(slot)
-                .contentMargins(
-                    .bottom, (home.pager.showsAll && slot == .own ? 0 : room.covered) + MobileSpacing.xLarge
-                )
+                .contentMargins(.bottom, room.covered + MobileSpacing.xLarge)
                 .clipped()
         }
         .onGeometryChange(for: CGRect.self) {
@@ -113,17 +111,12 @@ struct HomePage: View {
         case .own:
             HomeOwnColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: folds, doors: doors,
-                calledAway: calledAway, newChat: { newChat = true }, openFolder: { openingFolder = true })
+                calledAway: home.pager.shows(.first) ? home.away : nil, newChat: { newChat = true },
+                openFolder: { openingFolder = true })
         case .first: agents(.first)
         case .second: agents(.second)
         case .both: agents(.both)
         }
-    }
-
-    /// The machine of this Home while the column beside the first one says it is away.
-    private var calledAway: String? {
-        guard home.pager.lit.contains(1), case .away = HomeAgentState(home) else { return nil }
-        return home.machineID
     }
 
     private func agents(_ part: HomeAgentColumns.Part) -> some View {
@@ -134,7 +127,28 @@ struct HomePage: View {
 
 }
 
-/// The name of the page in the bar of an iPhone. At rest the wordmark says enough.
+struct HomeWordmark: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(id: "home.wordmark", placement: .topBarLeading) {
+            Image("RuimteWordmark").resizable().scaledToFit().frame(width: 84)
+                .foregroundStyle(MobileStyle.text)
+                .accessibilityHidden(true)
+        }
+        // No button, so without the glass of one.
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+struct HomeTitleItem: ToolbarContent {
+    let home: HomeModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(id: "home.title", placement: .principal) { HomeTitle(home: home) }
+            .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// The name of the page in the bar, once it scrolls. At rest the wordmark says enough.
 struct HomeTitle: View {
     let home: HomeModel
     private static let fade: CGFloat = 20
@@ -197,7 +211,7 @@ struct HomePagerView<Column: View>: View {
                         }
                         .background(ground(slot))
                         .overlay(alignment: .leading) {
-                            if pager.inView > 1 && slot != .own {
+                            if pager.inView > 1 && !pager.showsAll && slot != .own {
                                 Rectangle().fill(MobileStyle.separator).frame(width: 1).ignoresSafeArea()
                             }
                         }
@@ -265,18 +279,18 @@ struct HomeBars: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(0..<HomePager.columns, id: \.self) { column in
+            ForEach(home.pager.columns.indices, id: \.self) { column in
                 Button {
                     home.pager.ask(for: column)
                 } label: {
-                    bar(column, lit: home.pager.lit.contains(column))
+                    bar(home.pager.columns[column], lit: home.pager.lit.contains(column))
                         .padding(.horizontal, 5)
                         .frame(minHeight: 28)
                         // A finger gets the room around the glass as well.
                         .contentShape(Rectangle().inset(by: -8))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(label(column))
+                .accessibilityLabel(label(home.pager.columns[column]))
                 .accessibilityAddTraits(home.pager.lit.contains(column) ? .isSelected : [])
                 .accessibilityIdentifier("home.bar.\(column)")
             }
@@ -286,8 +300,8 @@ struct HomeBars: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: home.pager.lit)
     }
 
-    @ViewBuilder private func bar(_ column: Int, lit: Bool) -> some View {
-        if column == 0 && waiting > 0 {
+    @ViewBuilder private func bar(_ column: HomePager.Slot, lit: Bool) -> some View {
+        if column == .own && waiting > 0 {
             HStack(spacing: 3) {
                 Image(lucide: "hand", size: 12)
                 Text(waiting, format: .number).font(.caption.weight(.semibold)).monospacedDigit()
@@ -302,10 +316,10 @@ struct HomeBars: View {
         }
     }
 
-    private func label(_ column: Int) -> Text {
+    private func label(_ column: HomePager.Slot) -> Text {
         switch column {
-        case 0: waiting > 0 ? Text("Your agents, \(waiting) need you") : Text("Your agents")
-        case 1: Text("First column")
+        case .own: waiting > 0 ? Text("Your agents, \(waiting) need you") : Text("Your agents")
+        case .first: Text("First column")
         default: Text("Second column")
         }
     }
@@ -338,7 +352,7 @@ struct HomeKeeper: ViewModifier {
     let runtime: AppRuntime
     let home: HomeModel
     /// Moves when a person asked for what waits on them.
-    let asked: Int
+    var asked = 0
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {

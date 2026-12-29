@@ -56,11 +56,11 @@ extension PhoneRouter: ProjectNavigator {
 
 extension PadRouter: ProjectNavigator {
     var placement: ProjectPlacement { .beside }
-    var highlightedViewID: String? { detail == .project ? shownID : nil }
+    var highlightedViewID: String? { shownID }
 
     func open(view id: String, in navigation: WorkspaceNavigation, animation: Animation?) {
-        guard project === navigation, navigation.workspace.canOpen(id) else { return }
-        show(view: id)
+        guard navigation.workspace.canOpen(id) else { return }
+        show(view: id, in: navigation)
     }
 
     func present(_ sheet: ProjectSheet, in navigation: WorkspaceNavigation) {
@@ -72,6 +72,6 @@ extension PadRouter: ProjectNavigator {
     }
 
     func leave(_ navigation: WorkspaceNavigation, dismiss: () -> Void) {
-        closeProject()
+        close(navigation)
     }
 }

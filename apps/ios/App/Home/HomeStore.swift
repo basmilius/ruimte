@@ -484,10 +484,10 @@ final class HomeModel {
     private(set) var machineID: String?
     private(set) var store: HomeStore?
     /// Here and not on the page, which goes when an iPad shows something else.
-    var pager = HomePager()
+    var pager: HomePager
     /// Whether the person types in the prompt box, which a tap on the field in the tab bar starts.
     var typing = false
-    /// How much of the title in the bar of an iPhone shows; it comes as the page starts to scroll.
+    /// How much of the title in the bar shows; it comes as the page starts to scroll.
     var titleOpacity = 0.0
     private(set) var session: SharedMachineSession?
     @ObservationIgnored private var kept: [String: HomeKept] = [:]
@@ -495,7 +495,13 @@ final class HomeModel {
     @ObservationIgnored private let defaults: UserDefaults
     private static let machineKey = "ruimte.ios.home.machine"
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(own: Bool = true, defaults: UserDefaults = .standard) {
+        pager = HomePager(own: own)
+        self.defaults = defaults
+    }
+
+    /// The machine of this Home while its columns say that it is away.
+    var away: String? { if case .away = HomeAgentState(self) { machineID } else { nil } }
 
     var machineName: String { session.map { $0.endpoint.label ?? $0.machine.name } ?? "" }
 

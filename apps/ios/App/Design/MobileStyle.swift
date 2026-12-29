@@ -115,12 +115,19 @@ enum MobileStyle {
 }
 
 struct MobilePageSurface: ViewModifier {
+    @Environment(\.pageGround) private var ground
+
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MobileStyle.surface.ignoresSafeArea(.container))
-            .containerBackground(MobileStyle.surface, for: .navigation)
+            .background(ground.ignoresSafeArea(.container))
+            .containerBackground(ground, for: .navigation)
     }
+}
+
+extension EnvironmentValues {
+    /// What a page stands on. The iPad's sidebar is a shade off its content.
+    @Entry var pageGround = MobileStyle.surface
 }
 
 struct MobileList<Content: View>: View {
@@ -136,25 +143,6 @@ struct MobileList<Content: View>: View {
                         trailing: MobileSpacing.margin))
         }
         .mobileFormList()
-        .buttonStyle(MobileListActionStyle())
-        .font(.callout)
-        .foregroundStyle(MobileStyle.text)
-    }
-}
-
-/// The iPad's sidebar: rows that light up when picked, without lines between them.
-struct MobileSidebarPage<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 32, bottom: 8, trailing: 32))
-        }
-        .modifier(MobileSidebarList())
         .buttonStyle(MobileListActionStyle())
         .font(.callout)
         .foregroundStyle(MobileStyle.text)

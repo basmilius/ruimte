@@ -204,3 +204,13 @@ struct PhoneProjectsPage: View {
         }
     }
 }
+
+/// A status, not a control, so it wears no glass and leaves the buttons beside it their own.
+struct ProjectsUpdatingItem: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(id: "projects.updating", placement: .topBarTrailing) {
+            MobileLoadingRow(String(localized: "Updating projects"))
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+}
