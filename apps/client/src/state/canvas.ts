@@ -1,4 +1,13 @@
-import type { ProjectCanvasLine, ProjectCanvasView, ProjectLayout, ProjectViewLocal, NodeAccent, NodeKind, NodeTitleSource } from '@ruimte/contracts';
+import type {
+    ProjectCanvasLine,
+    ProjectCanvasView,
+    ProjectLayout,
+    ProjectViewLocal,
+    NodeAccent,
+    NodeAccentStrength,
+    NodeKind,
+    NodeTitleSource
+} from '@ruimte/contracts';
 import { DEFAULT_TITLES, NODE_SIZE, isAgentKind } from '@ruimte/contracts';
 import { createStore, useStore, type StoreApi } from 'zustand';
 import { createCameraSlice, onlyCameraMoved, type CameraSlice } from '@/canvas-model/camera-slice';
@@ -164,8 +173,8 @@ export interface CanvasState extends CameraSlice {
     setPanning(panning: boolean): void;
     setHoverGroup(id: string | null): void;
     bringToFront(id: string): void;
-    /* One of the accents or none; a note takes its paper from it. One undo step. */
-    setNodeColor(id: string, accent: NodeAccent | null): void;
+    /* One of the accents or none; a note takes its paper from it. Without a strength the node keeps its own. One undo step. */
+    setNodeColor(id: string, accent: NodeAccent | null, strength?: NodeAccentStrength | null): void;
     /* A rename is a person's unless the session that named itself says otherwise. A null source
        unnames the node, so its own source may name it again. */
     renameNode(id: string, title: string, source?: NodeTitleSource | null): void;

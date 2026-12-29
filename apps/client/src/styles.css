@@ -348,6 +348,59 @@
         outline-offset: 2px;
     }
 
+    /* A node that wears its color boldly: the header (`boldHeaderStyle`) runs on as a frame of 4px around the whole node.
+       3px of it are a shadow outside the box (`BOLD_FRAME_PX`), so its content keeps every pixel and a terminal its size.
+       The color under the header lies behind the top corners of the content as well, which rounds inside the frame. */
+    .node-bold {
+        border-color: var(--node-accent);
+        background: linear-gradient(var(--node-accent) 60px, var(--surface) 0) padding-box;
+        box-shadow:
+            0 0 0 3px var(--node-accent),
+            var(--node-shadow);
+    }
+    .node-bold > header + * {
+        border-radius: 9px 9px 0 0;
+    }
+    .node-bold > [data-node-body] {
+        background-color: var(--surface);
+    }
+    /* Room between the frame and the ring (`BOLD_RING_GAP_PX`), which are both blue on a blue node. */
+    .node-bold.node-selected,
+    .node-bold:focus-visible {
+        outline-offset: 5px;
+    }
+    /* Zoomed out the frame grows inward over the content, which nobody reads there, and stays 2 to 3 pixels on screen
+       (`boldFrameStep`). The rest of the color stands outside, so each width here is without those 4px. */
+    :is([data-frame-step='1'], [data-frame-step='2'], [data-frame-step='3'], [data-frame-step='4']) > .node-bold > [data-node-body]::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        border: 0 solid var(--node-accent);
+        pointer-events: none;
+    }
+    [data-frame-step='1'] > .node-bold > [data-node-body]::after {
+        border-width: 0 2px 2px;
+    }
+    [data-frame-step='2'] > .node-bold > [data-node-body]::after {
+        border-width: 0 5px 5px;
+    }
+    [data-frame-step='3'] > .node-bold > [data-node-body]::after {
+        border-width: 0 10px 10px;
+    }
+    [data-frame-step='4'] > .node-bold > [data-node-body]::after {
+        border-width: 0 17px 17px;
+    }
+    [data-frame-step='2'] > .node-bold.node-selected {
+        outline-offset: 8px;
+    }
+    [data-frame-step='3'] > .node-bold.node-selected {
+        outline-offset: 11px;
+    }
+    [data-frame-step='4'] > .node-bold.node-selected {
+        outline-offset: 16px;
+    }
+
     /* The wheel over a body nobody works in pans the canvas, so its scroller only moves from code
        (`scrollTop`, the overlay bars). Hidden, Chromium does not composite it: a hundred composited
        scrollers in sight made every frame of a zoomed-out pan merge layers for 17 ms. The native bar

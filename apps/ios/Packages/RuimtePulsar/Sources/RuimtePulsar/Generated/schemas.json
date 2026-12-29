@@ -68774,6 +68774,9 @@
                           "accent": {
                             "type": "string"
                           },
+                          "accentStrength": {
+                            "type": "string"
+                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -69795,6 +69798,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -70344,6 +70350,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {
@@ -73884,6 +73893,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -74423,6 +74435,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {
@@ -76663,6 +76678,9 @@
                           "accent": {
                             "type": "string"
                           },
+                          "accentStrength": {
+                            "type": "string"
+                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -77683,6 +77701,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -78231,6 +78252,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {
@@ -81764,6 +81788,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -82302,6 +82329,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {
@@ -115968,6 +115998,9 @@
                           "accent": {
                             "type": "string"
                           },
+                          "accentStrength": {
+                            "type": "string"
+                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -116989,6 +117022,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -117538,6 +117574,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {
@@ -121078,6 +121117,9 @@
                         "accent": {
                           "type": "string"
                         },
+                        "accentStrength": {
+                          "type": "string"
+                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -121617,6 +121659,9 @@
                           ]
                         },
                         "accent": {
+                          "type": "string"
+                        },
+                        "accentStrength": {
                           "type": "string"
                         },
                         "artifact": {

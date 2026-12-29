@@ -1,9 +1,12 @@
-import { groupMemberIds, type CanvasNodeKind, type GroupFrame } from '@ruimte/contracts';
+import { accentStrengthOf, groupMemberIds, type CanvasNodeKind, type GroupFrame } from '@ruimte/contracts';
+import { BOLD_FRAME_PX, BOLD_RING_GAP_PX } from '@/canvas-model/bold-frame';
 import { intersects, type Rect } from '@/canvas-model/math';
 import type { PageHole } from '@/canvas-model/page-clip';
 
 export interface StackedNode extends Rect, Pick<GroupFrame, 'collapsed' | 'memberIds' | 'expandedHeight'> {
     kind: CanvasNodeKind;
+    accent?: string;
+    accentStrength?: string;
 }
 
 /*
@@ -119,7 +122,8 @@ export function nodesOverBrowsers(
                 if (candidate === undefined || !intersects(node, candidate)) {
                     return [];
                 }
-                const grown = ringed.has(other) ? RING_PX : 0;
+                const frame = accentStrengthOf(candidate) === 'bold' ? BOLD_FRAME_PX : 0;
+                const grown = frame + (ringed.has(other) ? RING_PX + (frame === 0 ? 0 : BOLD_RING_GAP_PX) : 0);
                 return [
                     {
                         x: candidate.x - grown,

@@ -126,6 +126,16 @@ import Testing
         #expect(CanvasEditing.coloring(canvas, id: "u", accent: "teal").list("nodes")[2] == canvas.list("nodes")[2])
     }
 
+    @Test func aColorKeepsTheStrengthTheDesktopGaveItAndNoneTakesItOff() {
+        let bold = JSONValue.object([
+            "nodes": .array([node("b", "chat").setting("accent", .string("blue")).setting("accentStrength", .string("bold"))])
+        ])
+        let recolored = CanvasEditing.coloring(bold, id: "b", accent: "red").list("nodes")[0]
+        #expect(recolored["accent"] == .string("red"))
+        #expect(recolored["accentStrength"] == .string("bold"))
+        #expect(CanvasEditing.coloring(bold, id: "b", accent: nil).list("nodes")[0]["accentStrength"] == nil)
+    }
+
     @Test func aGroupFramesItsMembersOnTheGridWithRoomForItsTitle() throws {
         let canvas: JSONValue = .object([
             "nodes": .array([

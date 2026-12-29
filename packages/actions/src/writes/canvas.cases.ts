@@ -114,6 +114,9 @@ export const cases: WriteCases = {
             'a color off the set': { viewId: 'board', nodeId: 'note-1', color: '#ff0000' },
             'no color at all': { viewId: 'board', nodeId: 'note-1' },
             'an empty node': { viewId: 'board', nodeId: '', color: null }
+        },
+        restricted: {
+            strength: { value: 'bold', actors: ['person'] }
         }
     },
     'node.duplicate': {

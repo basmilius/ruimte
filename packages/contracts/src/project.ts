@@ -115,6 +115,8 @@ export const ProjectNodeSchema = keepingUnknown(
         w: z.number().positive(),
         h: z.number().positive(),
         accent: z.string().optional(),
+        // `bold` wears the accent itself; absent, or a name this version does not know, is the quiet tint (`accentStrengthOf`).
+        accentStrength: z.string().optional(),
         // Terminal and chat: where the shell or the agent starts. Relative to the project folder on disk.
         cwd: z.string().optional(),
         // Terminal only: typed into the shell as its first line.
@@ -821,6 +823,7 @@ const STANDALONE_FIELDS = {
     providerFixed: true,
     runtimeMode: true,
     accent: true,
+    accentStrength: true,
     artifact: true
 } as const;
 const STANDALONE_KEYS = Object.keys(STANDALONE_FIELDS) as (keyof typeof STANDALONE_FIELDS)[];

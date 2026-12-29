@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { NODE_ACCENTS } from '@/canvas-model/accents';
-import { accentContrast, contrastOf, THEME_SURFACE } from './accent-contrast';
+import { contrastOf } from '@/canvas-model/contrast';
+import { accentContrast, THEME_SURFACE } from './accent-contrast';
 
 const COLORS = [
     ...NODE_ACCENTS.map((entry) => ({ name: entry.id as string, color: entry.color })),

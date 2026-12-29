@@ -43,7 +43,7 @@ const COUPLED_FIELDS: readonly (readonly string[])[] = [
     ['x', 'y', 'endX', 'endY'],
     ['h', 'collapsed', 'expandedHeight'],
     ['title', 'titleSource', 'raw'],
-    ['color', 'accent'],
+    ['color', 'accent', 'accentStrength'],
     ['from', 'to', 'fromSide', 'toSide']
 ];
 

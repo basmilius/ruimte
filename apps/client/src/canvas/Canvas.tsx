@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { createTextAction } from '@/action-port/person-actions';
+import { boldFrameStep } from '@/canvas-model/bold-frame';
 import { gapOffsets, type EditableGap } from '@/canvas-model/editable-gaps';
 import { groundPlacement, snapToGrid, toWorld, type Camera, type Point, type Rect } from '@/canvas-model/math';
 import { resizedSelection } from '@/canvas-model/selection-resize';
@@ -275,6 +276,10 @@ export function Canvas() {
                 const { backgroundSize, backgroundImage } = groundPlacement(camera);
                 root.style.backgroundSize = backgroundSize;
                 root.style.backgroundImage = backgroundImage;
+                const step = String(boldFrameStep(camera.zoom));
+                if (world.dataset.frameStep !== step) {
+                    world.dataset.frameStep = step;
+                }
             }
             root.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
             const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;

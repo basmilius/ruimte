@@ -162,26 +162,27 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     : {})
             };
         },
-        'node.setColor': ({ viewId, nodeId, color }) => {
+        'node.setColor': ({ viewId, nodeId, color, strength }) => {
             const { canvas } = canvasOnScreen(document, viewId);
             const node = canvas.nodes[nodeId];
             if (!node || isUnknownNode(node)) {
                 throw new ActionRefusal('unknown-node', `No node with id “${nodeId}” exists on this canvas to color.`);
             }
-            const patch = nodeColorPatch(node, color);
+            const patch = nodeColorPatch(node, color, strength);
             // A note that already shows the color still changes when an old paper goes, so the file says what it shows.
-            const changed = node.accent !== patch.accent || ('color' in patch && node.color !== undefined);
+            const strengthAfter = 'accentStrength' in patch ? patch.accentStrength : node.accentStrength;
+            const changed = node.accent !== patch.accent || node.accentStrength !== strengthAfter || ('color' in patch && node.color !== undefined);
             const output = { viewId, nodeId, kind: node.kind, color, previousColor: nodeColorOf(node), changed };
             if (!changed) {
                 return { output };
             }
             const colorAfter = 'color' in patch ? undefined : node.color;
-            canvas.setNodeColor(nodeId, color);
+            canvas.setNodeColor(nodeId, color, strength);
             return {
                 output,
                 undo: historyUndo(viewId, (current) => {
                     const now = current.nodes[nodeId];
-                    return now !== undefined && now.accent === patch.accent && now.color === colorAfter;
+                    return now !== undefined && now.accent === patch.accent && now.accentStrength === strengthAfter && now.color === colorAfter;
                 })
             };
         },

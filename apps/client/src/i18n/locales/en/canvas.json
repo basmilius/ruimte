@@ -97,6 +97,11 @@
         "startAgentFromNote": "Start agent from note",
         "color": "Color",
         "noAccent": "None",
+        "accentStrength": {
+            "label": "Color strength",
+            "quiet": "Quiet",
+            "bold": "Bold"
+        },
         "stopWaiting": "Stop waiting",
         "showRuns": "Show runs",
         "makeDefaultSize": "Set as default size",

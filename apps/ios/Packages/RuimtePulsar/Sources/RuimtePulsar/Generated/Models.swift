@@ -20304,6 +20304,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
     public let `w`: Double
     public let `h`: Double
     public let `accent`: String?
+    public let `accentStrength`: String?
     public let `cwd`: String?
     public let `command`: String?
     public let `resume`: String?
@@ -20329,7 +20330,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
     public let `routine`: String?
     public let `chats`: [[String: JSONValue]]?
 
-    public init(`id`: String, `kind`: StoredNodeKind, `title`: String, `titleSource`: StoredNodeTitleSource? = nil, `x`: Double, `y`: Double, `w`: Double, `h`: Double, `accent`: String? = nil, `cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `url`: String? = nil, `browserOwner`: String? = nil, `device`: StoredNodeDevice? = nil, `collapsed`: Bool? = nil, `memberIds`: [String]? = nil, `membersListed`: Bool? = nil, `expandedHeight`: Double? = nil, `worktree`: StoredNodeWorktree? = nil, `body`: String? = nil, `color`: String? = nil, `viewId`: String? = nil, `path`: String? = nil, `raw`: [String: JSONValue]? = nil, `machine`: String? = nil, `artifact`: StoredNodeArtifact? = nil, `routine`: String? = nil, `chats`: [[String: JSONValue]]? = nil) {
+    public init(`id`: String, `kind`: StoredNodeKind, `title`: String, `titleSource`: StoredNodeTitleSource? = nil, `x`: Double, `y`: Double, `w`: Double, `h`: Double, `accent`: String? = nil, `accentStrength`: String? = nil, `cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `url`: String? = nil, `browserOwner`: String? = nil, `device`: StoredNodeDevice? = nil, `collapsed`: Bool? = nil, `memberIds`: [String]? = nil, `membersListed`: Bool? = nil, `expandedHeight`: Double? = nil, `worktree`: StoredNodeWorktree? = nil, `body`: String? = nil, `color`: String? = nil, `viewId`: String? = nil, `path`: String? = nil, `raw`: [String: JSONValue]? = nil, `machine`: String? = nil, `artifact`: StoredNodeArtifact? = nil, `routine`: String? = nil, `chats`: [[String: JSONValue]]? = nil) {
         self.`id` = `id`
         self.`kind` = `kind`
         self.`title` = `title`
@@ -20339,6 +20340,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         self.`w` = `w`
         self.`h` = `h`
         self.`accent` = `accent`
+        self.`accentStrength` = `accentStrength`
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -20376,6 +20378,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         `w` = try container.decode(Double.self, forKey: .`w`)
         `h` = try container.decode(Double.self, forKey: .`h`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
         `cwd` = try container.decodeIfPresent(String.self, forKey: .`cwd`)
         `command` = try container.decodeIfPresent(String.self, forKey: .`command`)
         `resume` = try container.decodeIfPresent(String.self, forKey: .`resume`)
@@ -20413,6 +20416,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         try container.encode(`w`, forKey: .`w`)
         try container.encode(`h`, forKey: .`h`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
         try container.encodeIfPresent(`cwd`, forKey: .`cwd`)
         try container.encodeIfPresent(`command`, forKey: .`command`)
         try container.encodeIfPresent(`resume`, forKey: .`resume`)
@@ -20449,6 +20453,7 @@ public struct StoredNode: Codable, Sendable, Equatable {
         case `w` = "w"
         case `h` = "h"
         case `accent` = "accent"
+        case `accentStrength` = "accentStrength"
         case `cwd` = "cwd"
         case `command` = "command"
         case `resume` = "resume"
@@ -21187,9 +21192,10 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
     public let `providerFixed`: Bool?
     public let `runtimeMode`: String?
     public let `accent`: String?
+    public let `accentStrength`: String?
     public let `artifact`: StoredChatViewNodeArtifact?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredChatViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `accentStrength`: String? = nil, `artifact`: StoredChatViewNodeArtifact? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -21198,6 +21204,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         self.`providerFixed` = `providerFixed`
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
+        self.`accentStrength` = `accentStrength`
         self.`artifact` = `artifact`
     }
 
@@ -21211,6 +21218,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         `providerFixed` = try container.decodeIfPresent(Bool.self, forKey: .`providerFixed`)
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
         `artifact` = try container.decodeIfPresent(StoredChatViewNodeArtifact.self, forKey: .`artifact`)
     }
 
@@ -21224,6 +21232,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`providerFixed`, forKey: .`providerFixed`)
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
     }
 
@@ -21236,6 +21245,7 @@ public struct StoredChatViewNode: Codable, Sendable, Equatable {
         case `providerFixed` = "providerFixed"
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
+        case `accentStrength` = "accentStrength"
         case `artifact` = "artifact"
     }
 }
@@ -21446,9 +21456,10 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
     public let `providerFixed`: Bool?
     public let `runtimeMode`: String?
     public let `accent`: String?
+    public let `accentStrength`: String?
     public let `artifact`: StoredTerminalViewNodeArtifact?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredTerminalViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `accentStrength`: String? = nil, `artifact`: StoredTerminalViewNodeArtifact? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -21457,6 +21468,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         self.`providerFixed` = `providerFixed`
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
+        self.`accentStrength` = `accentStrength`
         self.`artifact` = `artifact`
     }
 
@@ -21470,6 +21482,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         `providerFixed` = try container.decodeIfPresent(Bool.self, forKey: .`providerFixed`)
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
         `artifact` = try container.decodeIfPresent(StoredTerminalViewNodeArtifact.self, forKey: .`artifact`)
     }
 
@@ -21483,6 +21496,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`providerFixed`, forKey: .`providerFixed`)
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
     }
 
@@ -21495,6 +21509,7 @@ public struct StoredTerminalViewNode: Codable, Sendable, Equatable {
         case `providerFixed` = "providerFixed"
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
+        case `accentStrength` = "accentStrength"
         case `artifact` = "artifact"
     }
 }
@@ -22866,9 +22881,10 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
     public let `providerFixed`: Bool?
     public let `runtimeMode`: String?
     public let `accent`: String?
+    public let `accentStrength`: String?
     public let `artifact`: StoredArtifactViewNodeArtifact?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredArtifactViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `accentStrength`: String? = nil, `artifact`: StoredArtifactViewNodeArtifact? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -22877,6 +22893,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         self.`providerFixed` = `providerFixed`
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
+        self.`accentStrength` = `accentStrength`
         self.`artifact` = `artifact`
     }
 
@@ -22890,6 +22907,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         `providerFixed` = try container.decodeIfPresent(Bool.self, forKey: .`providerFixed`)
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
         `artifact` = try container.decodeIfPresent(StoredArtifactViewNodeArtifact.self, forKey: .`artifact`)
     }
 
@@ -22903,6 +22921,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`providerFixed`, forKey: .`providerFixed`)
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
     }
 
@@ -22915,6 +22934,7 @@ public struct StoredArtifactViewNode: Codable, Sendable, Equatable {
         case `providerFixed` = "providerFixed"
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
+        case `accentStrength` = "accentStrength"
         case `artifact` = "artifact"
     }
 }
@@ -23135,9 +23155,10 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
     public let `providerFixed`: Bool?
     public let `runtimeMode`: String?
     public let `accent`: String?
+    public let `accentStrength`: String?
     public let `artifact`: StoredDesignViewNodeArtifact?
 
-    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `artifact`: StoredDesignViewNodeArtifact? = nil) {
+    public init(`cwd`: String? = nil, `command`: String? = nil, `resume`: String? = nil, `provider`: String? = nil, `account`: String? = nil, `providerFixed`: Bool? = nil, `runtimeMode`: String? = nil, `accent`: String? = nil, `accentStrength`: String? = nil, `artifact`: StoredDesignViewNodeArtifact? = nil) {
         self.`cwd` = `cwd`
         self.`command` = `command`
         self.`resume` = `resume`
@@ -23146,6 +23167,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         self.`providerFixed` = `providerFixed`
         self.`runtimeMode` = `runtimeMode`
         self.`accent` = `accent`
+        self.`accentStrength` = `accentStrength`
         self.`artifact` = `artifact`
     }
 
@@ -23159,6 +23181,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         `providerFixed` = try container.decodeIfPresent(Bool.self, forKey: .`providerFixed`)
         `runtimeMode` = try container.decodeIfPresent(String.self, forKey: .`runtimeMode`)
         `accent` = try container.decodeIfPresent(String.self, forKey: .`accent`)
+        `accentStrength` = try container.decodeIfPresent(String.self, forKey: .`accentStrength`)
         `artifact` = try container.decodeIfPresent(StoredDesignViewNodeArtifact.self, forKey: .`artifact`)
     }
 
@@ -23172,6 +23195,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`providerFixed`, forKey: .`providerFixed`)
         try container.encodeIfPresent(`runtimeMode`, forKey: .`runtimeMode`)
         try container.encodeIfPresent(`accent`, forKey: .`accent`)
+        try container.encodeIfPresent(`accentStrength`, forKey: .`accentStrength`)
         try container.encodeIfPresent(`artifact`, forKey: .`artifact`)
     }
 
@@ -23184,6 +23208,7 @@ public struct StoredDesignViewNode: Codable, Sendable, Equatable {
         case `providerFixed` = "providerFixed"
         case `runtimeMode` = "runtimeMode"
         case `accent` = "accent"
+        case `accentStrength` = "accentStrength"
         case `artifact` = "artifact"
     }
 }
