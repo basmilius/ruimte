@@ -87,21 +87,22 @@ struct ChatElapsed: View {
 }
 
 /// The header of a turn: how long it takes or took and what it did, over a hairline that sets it apart from its work.
-/// The counts go under the title where a phone has no room for both.
-private struct ChatTurnHeader<Icon: View, Title: View>: View {
-    let counts: AttributedString
+/// The status (the counts, and on a turn the agent opened by itself how long it took) goes under the title where a phone
+/// has no room for both.
+private struct ChatTurnHeader<Icon: View, Title: View, Status: View>: View {
     var icon: Icon?
     @ViewBuilder var title: Title
+    @ViewBuilder var status: Status
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) {
                 lead
-                if !counts.characters.isEmpty { Text(counts).lineLimit(1) }
+                status.lineLimit(1)
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: ChatLineMetrics.gap) { lead }
-                Text(counts).padding(.leading, icon == nil ? 0 : ChatLineMetrics.indent)
+                status.padding(.leading, icon == nil ? 0 : ChatLineMetrics.indent)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -170,21 +171,45 @@ struct ChatWorkingRow: View {
         let tokens = presentation.thinkingTokens(turn: entry.turnID)
         let counts =
             entry.counts?.line(canceled: presentation.canceledTasks(entry.counts), thinkingTokens: tokens) ?? ""
-        ChatTurnHeader(counts: counts, icon: mark(waiting: waiting != nil)) {
-            if !presentation.connected {
-                Text("Connection lost")
-            } else if let waiting {
-                ChatElapsed(startedAt: waiting) {
-                    String(localized: "Waiting for you, \($0)", comment: "%@ is how long, as 1m 21s")
-                }
-            } else if let startedAt {
-                ChatElapsed(startedAt: startedAt) {
-                    String(localized: "Working, \($0)", comment: "%@ is how long a turn works so far, as 1m 58s")
+        if let start = entry.start?.item.turnItem {
+            // Why it went on leads the line, and the spinner already says it works, so only the time follows.
+            let header = ChatTurnHeader(icon: mark(waiting: waiting != nil)) {
+                Text(ChatPresentation.agentTurnLabel(start))
+            } status: {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    if !presentation.connected {
+                        Text("Connection lost")
+                    } else if let waiting {
+                        ChatElapsed(startedAt: waiting) {
+                            String(localized: "Waiting for you, \($0)", comment: "%@ is how long, as 1m 21s")
+                        }
+                    } else if let startedAt {
+                        ChatElapsed(startedAt: startedAt)
+                    }
+                    if !counts.characters.isEmpty { Text(ChatTurnStatus.separator + counts) }
                 }
             }
+            ChatTurnOpener(task: start.taskToolUseId, presentation: presentation) { header }
+                .accessibilityIdentifier("chat.working")
+        } else {
+            ChatTurnHeader(icon: mark(waiting: waiting != nil)) {
+                if !presentation.connected {
+                    Text("Connection lost")
+                } else if let waiting {
+                    ChatElapsed(startedAt: waiting) {
+                        String(localized: "Waiting for you, \($0)", comment: "%@ is how long, as 1m 21s")
+                    }
+                } else if let startedAt {
+                    ChatElapsed(startedAt: startedAt) {
+                        String(localized: "Working, \($0)", comment: "%@ is how long a turn works so far, as 1m 58s")
+                    }
+                }
+            } status: {
+                if !counts.characters.isEmpty { Text(counts) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("chat.working")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("chat.working")
     }
 
     @ViewBuilder private func mark(waiting: Bool) -> some View {
@@ -207,28 +232,102 @@ struct ChatTurnFoldRow: View {
         if let record = entry.items.first, let turn = record.item.turnItem {
             let turnID = turn.turnId ?? turn.id
             let counts = entry.counts?.line(canceled: presentation.canceledTasks(entry.counts)) ?? ""
-            let header = ChatTurnHeader(
-                counts: counts,
-                icon: entry.expandable
-                    ? Image(lucide: entry.expanded ? "chevron-down" : "chevron-right", size: 12) : nil
-            ) {
-                Text(ChatPresentation.turnLabel(turn, items: entry.items.map(\.item)))
-                    .foregroundStyle(turn.state == .error ? MobileStyle.statusError : MobileStyle.text)
-            }
-            Group {
-                if entry.expandable {
-                    ChatExpansionButton(expanding: !entry.expanded) {
-                        presentation.toggleTurn(turnID)
-                    } label: {
-                        header
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(entry.expanded ? "Expanded" : "Collapsed")
-                } else {
-                    header.accessibilityElement(children: .combine)
+            let label = ChatPresentation.turnLabel(turn, items: entry.items.map(\.item))
+            if let start = entry.start?.item.turnItem {
+                let task = start.taskToolUseId.flatMap { $0.isEmpty ? nil : $0 }
+                let header = ChatTurnHeader(icon: startMark(start)) {
+                    Text(ChatPresentation.agentTurnLabel(start))
+                } status: {
+                    Text(ChatTurnStatus.took(turn, label: label) + counts.prefixed(by: ChatTurnStatus.separator))
                 }
+                // A line that folds can open the sub-agent behind it only from its menu.
+                if entry.expandable {
+                    fold(header, turnID: turnID)
+                        .modifier(
+                            ChatForkMenu(
+                                presentation: presentation, turnID: record.id,
+                                openAgent: task.map { task in { presentation.openSubagent(toolUseID: task) } }))
+                } else {
+                    ChatTurnOpener(task: task, presentation: presentation) { header }
+                        .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
+                }
+            } else {
+                let header = ChatTurnHeader(
+                    icon: entry.expandable
+                        ? Image(lucide: entry.expanded ? "chevron-down" : "chevron-right", size: 12) : nil
+                ) {
+                    Text(label).foregroundStyle(turn.state == .error ? MobileStyle.statusError : MobileStyle.text)
+                } status: {
+                    if !counts.characters.isEmpty { Text(counts) }
+                }
+                Group {
+                    if entry.expandable {
+                        fold(header, turnID: turnID)
+                    } else {
+                        header.accessibilityElement(children: .combine)
+                    }
+                }
+                .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
             }
-            .modifier(ChatForkMenu(presentation: presentation, turnID: record.id))
+        }
+    }
+
+    private func fold(_ header: some View, turnID: String) -> some View {
+        ChatExpansionButton(expanding: !entry.expanded) {
+            presentation.toggleTurn(turnID)
+        } label: {
+            header
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(entry.expanded ? "Expanded" : "Collapsed")
+    }
+
+    /// The agent's mark, which gives way to the chevron while the work stands open.
+    private func startMark(_ start: ChatTurnItem) -> Image {
+        if entry.expanded { return Image(lucide: "chevron-down", size: 12) }
+        return Image(lucide: start.wakeup == true ? "clock" : "bot", size: ChatLineMetrics.icon)
+    }
+}
+
+/// The words after the label of a turn the agent opened by itself.
+enum ChatTurnStatus {
+    static let separator = AttributedString(" · ")
+
+    /// Why the agent went on already leads the line, so a turn that went well says only how long it took.
+    static func took(_ turn: ChatTurnItem, label: String) -> AttributedString {
+        guard turn.state != .done else {
+            return AttributedString(
+                Format.elapsedShort(milliseconds: (turn.endedAt ?? turn.createdAt) - turn.createdAt))
+        }
+        var words = AttributedString(label)
+        if turn.state == .error { words.foregroundColor = MobileStyle.statusError }
+        return words
+    }
+}
+
+extension AttributedString {
+    /// Nothing for an empty text, so a line without counts ends without a separator.
+    fileprivate func prefixed(by prefix: AttributedString) -> AttributedString {
+        characters.isEmpty ? self : prefix + self
+    }
+}
+
+/// A header that took in the line of why the agent went on, and leads to the sub-agent whose work woke the turn.
+private struct ChatTurnOpener<Content: View>: View {
+    let task: String?
+    let presentation: ChatPresentation
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if let task, !task.isEmpty {
+            Button {
+                presentation.openSubagent(toolUseID: task)
+            } label: {
+                content
+            }
+            .buttonStyle(.plain)
+        } else {
+            content.accessibilityElement(children: .combine)
         }
     }
 }

@@ -313,8 +313,8 @@ final class ChatPresentationTests: XCTestCase {
         let second = item("second", "turn").setting("turnId", .string("second")).setting("state", .string("running"))
             .setting("origin", .string("agent"))
         presentation.replace([first, agent, second].map(\.chatItem), info: nil)
-        // A settled sub-agent stands beside its turn's fold, and the running turn closes on its working row.
-        XCTAssertEqual(presentation.entries.map(\.id), ["agent", "start-second", "working-second"])
+        // A settled sub-agent stands beside its turn's fold, and the running turn opens on its working row.
+        XCTAssertEqual(presentation.entries.map(\.id), ["agent", "working-second"])
         presentation.openSubagent(toolUseID: "spawn")
         XCTAssertTrue(presentation.expandedSubagents.contains("agent"))
         XCTAssertEqual(presentation.requestedItemID, "agent")

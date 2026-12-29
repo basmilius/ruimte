@@ -237,6 +237,9 @@ extension AdecorePortTests {
         case .selectionSwitch: words = ["selection-switch", entry.id]
         case .visual, .output, .computer: words = ["\(entry.kind)", entry.id]
         }
+        if let start = entry.start?.item.turnItem {
+            words.append("start=\"\(ChatPresentation.agentTurnLabel(start))\"")
+        }
         if let thought = entry.thought { words.append("thought=\(thought.id)") }
         if entry.opens { words.append("opens") }
         return words.filter { !$0.isEmpty }.joined(separator: " ")

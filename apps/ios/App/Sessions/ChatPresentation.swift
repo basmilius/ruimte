@@ -132,6 +132,9 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var turnID: String?
     /// Whether what another node or Ruimte said opened the turn, as a person's message does.
     var opens = false
+    /// The turn the agent opened by itself, on a `turnFold` or `activity` that took in the `turnStart` right above it,
+    /// so the turn opens on one line.
+    var start: ChatItemState?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.kind == rhs.kind
@@ -141,7 +144,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
-            && lhs.opens == rhs.opens
+            && lhs.opens == rhs.opens && lhs.start === rhs.start
     }
 }
 
