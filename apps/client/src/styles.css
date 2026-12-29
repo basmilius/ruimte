@@ -522,10 +522,11 @@
             opacity: 1;
         }
     }
-    /* The last answer and the prompt box under it are one surface, and the border of the box parts them. */
-    .home-joined [data-collapsible] {
-        border-top-left-radius: 0;
-        border-top-right-radius: 0;
+    /* The answer floats over the page, whose text fades out around it. */
+    .home-answer {
+        box-shadow:
+            0 0 48px 32px var(--color-surface),
+            var(--float-shadow);
     }
     @media (prefers-reduced-motion: reduce) {
         .home-card-in,

@@ -2,7 +2,6 @@ import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@ad
 import { Composer } from '@adecore/agents-react/chat/ui';
 import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Dialog, IconButton } from '@adecore/ui';
-import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type FocusEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -172,24 +171,27 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
                     {failure}
                 </p>
             )}
-            <div className={clsx('relative', answer.view !== 'none' && 'home-joined')}>
+            <div className="relative">
                 {last !== null && <AnswerPanel endpointId={endpointId} chatId={last} answer={answer} refusal={failure} closed={usable ? null : placeholder} />}
-                <FocusKeeper endpointId={endpointId} onChange={onFocusWithin}>
-                    {info === undefined || chatId === null ? (
-                        <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
-                    ) : (
-                        <BoxComposer
-                            key={chatId}
-                            chatId={chatId}
-                            info={info}
-                            focused={focusWithin}
-                            disabled={!usable}
-                            providerFixed={follows}
-                            onSend={send}
-                            onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
-                        />
-                    )}
-                </FocusKeeper>
+                {/* Over the fade around the answer. */}
+                <div className="relative">
+                    <FocusKeeper endpointId={endpointId} onChange={onFocusWithin}>
+                        {info === undefined || chatId === null ? (
+                            <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
+                        ) : (
+                            <BoxComposer
+                                key={chatId}
+                                chatId={chatId}
+                                info={info}
+                                focused={focusWithin}
+                                disabled={!usable}
+                                providerFixed={follows}
+                                onSend={send}
+                                onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
+                            />
+                        )}
+                    </FocusKeeper>
+                </div>
             </div>
         </>
     );

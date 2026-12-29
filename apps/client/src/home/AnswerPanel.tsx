@@ -25,7 +25,7 @@ function Line({ className, ...props }: ComponentProps<'div'>) {
     return (
         <div
             className={clsx(
-                'pointer-events-auto flex min-h-11 items-center gap-2 rounded-t-2xl border border-b-0 border-border bg-surface-raised pr-2 pl-5 text-sm',
+                'pointer-events-auto mb-2 flex min-h-11 items-center gap-2 rounded-2xl border border-border bg-surface-raised pr-2 pl-5 text-sm',
                 className
             )}
             {...props}
@@ -100,7 +100,7 @@ interface AnswerPanelProps {
     closed: string | null;
 }
 
-/* The last question over the prompt box and what the agent said to it, as one surface with the box. */
+/* The last question over the prompt box and what the agent said to it. */
 export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, view }, refusal, closed }: AnswerPanelProps) {
     const { t } = useTranslation(['home', 'common']);
     const id = exchange?.id ?? null;
@@ -172,7 +172,7 @@ export function AnswerPanel({ endpointId, chatId, answer: { exchange, running, v
         <section
             ref={panel}
             aria-label={t('answer.label')}
-            className="home-card-shown pointer-events-auto absolute inset-x-0 bottom-full flex flex-col rounded-t-2xl border border-b-0 border-border bg-surface-raised shadow-float"
+            className="home-card-shown home-answer pointer-events-auto absolute inset-x-0 bottom-full mb-2 flex flex-col overflow-hidden rounded-2xl border border-border bg-surface-raised"
         >
             {exchange.before !== null && (
                 <button
