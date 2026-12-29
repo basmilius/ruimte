@@ -105,6 +105,9 @@ struct AppHome: View {
             router = PhoneRouter()
             padRouter = PadRouter()
         }
+        .onChange(of: runtime.initialized || runtime.problem != nil, initial: true) { _, arrived in
+            if arrived { SplashScreen.shared.appArrived() }
+        }
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }

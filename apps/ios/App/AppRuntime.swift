@@ -47,7 +47,8 @@ final class AppRuntime {
         return voice
     }()
     private var sessions: [String: SharedMachineSession] = [:]
-    private var initialized = false
+    /// Whether the stored account is in, or there is none.
+    private(set) var initialized = false
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
     @ObservationIgnored private var startupTask: Task<Void, Never>?
     private var startupRevision = 0
