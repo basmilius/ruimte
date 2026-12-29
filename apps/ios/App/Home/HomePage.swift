@@ -134,11 +134,15 @@ struct HomePage: View {
 }
 
 struct HomeWordmark: ToolbarContent {
+    /// What the bar of a sidebar leaves short of the margin its rows start at.
+    var inset: CGFloat = 0
+
     var body: some ToolbarContent {
         ToolbarItem(id: "home.wordmark", placement: .topBarLeading) {
             Image("RuimteWordmark").resizable().scaledToFit().frame(width: 84)
                 .foregroundStyle(MobileStyle.text)
                 .modifier(SplashLanding())
+                .padding(.leading, inset)
                 .accessibilityHidden(true)
         }
         // No button, so without the glass of one.

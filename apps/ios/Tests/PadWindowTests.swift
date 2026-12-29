@@ -205,6 +205,7 @@ import UIKit
         }
         let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
         router.sidebar = .all
+        #expect(router.glowHex == nil, "Home takes the accent")
         router.openProject(ruimte.workspace(design.runtime))
         router.toggle(.files)
         for _ in 0..<100 where window.pages(titled: "Files").isEmpty {
@@ -212,6 +213,7 @@ import UIKit
         }
         let files = try #require(window.pages(titled: "Files").first)
         #expect(files.traitCollection[SidebarTrait.self])
+        #expect(router.glowHex == ruimte.summary.color)
         #expect(window.rootViewController?.traitCollection[SidebarTrait.self] == false)
 
         window.traitOverrides.horizontalSizeClass = .compact

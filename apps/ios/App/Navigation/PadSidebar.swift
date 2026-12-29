@@ -63,7 +63,9 @@ struct PadSidebar: View {
                 HomeOwnColumn(
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: .shared, doors: doors,
                     calledAway: router.listsNeedsYou ? home.away : nil, shownID: markedID,
-                    chats: projects.chats, covered: covered || router.searching, openFolder: { openingFolder = true })
+                    chats: projects.chats, covered: covered || router.searching,
+                    newChat: runtime.machines.isEmpty ? nil : { router.newChat = true },
+                    openFolder: { openingFolder = true })
             }
             .padding(.bottom, MobileSpacing.xLarge)
             .withoutRefresh()
@@ -89,17 +91,7 @@ struct PadSidebar: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        HomeWordmark()
-        if !runtime.machines.isEmpty {
-            ToolbarItem(id: "pad.newChat", placement: .topBarTrailing) {
-                Button {
-                    router.newChat = true
-                } label: {
-                    Image(lucide: "message-square-plus").accessibilityLabel("New chat")
-                }
-                .accessibilityIdentifier("pad.newChat")
-            }
-        }
+        HomeWordmark(inset: 11)
         SettingsToolbarItem(link: settingsLink)
     }
 

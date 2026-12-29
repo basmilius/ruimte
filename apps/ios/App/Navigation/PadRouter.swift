@@ -87,6 +87,14 @@ final class PadRouter {
         path.lazy.reversed().compactMap { if case .project(let navigation) = $0 { navigation } else { nil } }.first
     }
 
+    /// The color of the project this window shows, which lights the sidebar; nil without one, and for the chats outside
+    /// a project.
+    var glowHex: String? {
+        let shown = listed ?? (detail == .project ? project : nil)
+        guard let summary = shown?.workspace.summary, !summary.isChats else { return nil }
+        return summary.color
+    }
+
     /// The view or node in the content, which its row in the sidebar marks.
     var shownID: String? { detail == .project && top == nil ? project?.selectedViewID : nil }
 

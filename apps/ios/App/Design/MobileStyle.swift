@@ -117,14 +117,16 @@ enum MobileStyle {
 struct MobilePageSurface: ViewModifier {
     @Environment(\.inSidebar) private var inSidebar
 
-    /// The iPad's sidebar is a shade off its content.
-    private var ground: Color { inSidebar ? MobileStyle.canvas : MobileStyle.surface }
-
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(ground.ignoresSafeArea(.container))
-            .containerBackground(ground, for: .navigation)
+            .background {
+                Group {
+                    if inSidebar { WorkspaceGround() } else { MobileStyle.surface }
+                }
+                .ignoresSafeArea(.container)
+            }
+            .containerBackground(inSidebar ? MobileStyle.canvas : MobileStyle.surface, for: .navigation)
     }
 }
 
@@ -231,6 +233,7 @@ extension View {
             .listSectionSpacing(MobileSpacing.small)
             .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
             .scrollContentBackground(.hidden)
+            .modifier(PageColumn())
             .modifier(MobilePageSurface())
             .font(.callout)
             .foregroundStyle(MobileStyle.text)
