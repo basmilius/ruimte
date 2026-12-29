@@ -25,6 +25,8 @@ struct HomeOwnColumn: View {
     var shownID: String?
     /// The Chats projects, on an iPad, which has no tab of projects to find them in.
     var chats: [UnifiedProjectRow] = []
+    /// Another page or tab stands over Home.
+    var covered = false
     /// Nil where the bar over the column starts one.
     var newChat: (() -> Void)?
     let openFolder: () -> Void
@@ -59,7 +61,7 @@ struct HomeOwnColumn: View {
             }
         }
         .background {
-            HomeOwnRowsReader(now: now, scheduled: scheduled, projects: projects, rows: $rows)
+            HomeOwnRowsReader(now: now, scheduled: scheduled, projects: projects, covered: covered, rows: $rows)
         }
         .modifier(NowWatch(now: now, followUp: followUp))
     }
@@ -94,7 +96,7 @@ struct HomeOwnColumn: View {
             HomeCardDeck(waiting: waiting, stack: $stack, turn: turn) { wait in
                 let entry = wait.entry
                 NowCard(
-                    now: now, entry: entry, highlighted: true, project: HomeEntryProject(wait.root.target, now: now),
+                    now: now, entry: entry, highlighted: true, project: rows.around[wait.root.id]?.project,
                     wait: wait, followUp: followUp
                 ) { open(entry) }
                 .contextMenu { menu(entry) }
@@ -147,8 +149,7 @@ struct HomeOwnColumn: View {
                 open(entry)
             } label: {
                 HomeEntryRow(
-                    entry: entry, project: HomeEntryProject(entry.target, now: now),
-                    task: now.task(for: entry.target), date: date
+                    entry: entry, project: rows.around[entry.id]?.project, task: rows.around[entry.id]?.task, date: date
                 )
                 .homeRowPicked(entry.target.itemID == shownID)
             }
@@ -465,7 +466,7 @@ extension View {
 }
 
 /// The project a row stands in, which only its icon and VoiceOver tell, and the canvas around a node.
-struct HomeEntryProject {
+struct HomeEntryProject: Equatable {
     let summary: ProjectSummary?
     let session: SharedMachineSession?
     let canvas: String?
@@ -478,6 +479,10 @@ struct HomeEntryProject {
             target.viewID == target.itemID ? nil : project?.views?.first { $0.id == target.viewID }?.name
     }
 
+    static func == (one: Self, other: Self) -> Bool {
+        one.summary == other.summary && one.session === other.session && one.canvas == other.canvas
+    }
+
     @MainActor func badge(size: CGFloat) -> ProjectBadge? {
         guard let summary, let session else { return nil }
         return ProjectBadge(summary: summary, session: session, chats: summary.isChats, size: size, tile: false)
@@ -486,16 +491,16 @@ struct HomeEntryProject {
 
 private struct HomeEntryRow: View {
     let entry: ProjectViewEntry
-    let project: HomeEntryProject
+    let project: HomeEntryProject?
     let task: AgentTask?
     let date: Date
 
     var body: some View {
         HomeRow(
-            title: entry.title, detail: project.canvas,
-            spoken: [entry.title, project.canvas, entry.place].compactMap(\.self).joined(separator: ", ")
+            title: entry.title, detail: project?.canvas,
+            spoken: [entry.title, project?.canvas, entry.place].compactMap(\.self).joined(separator: ", ")
         ) {
-            project.badge(size: HomeRowMetrics.icon)
+            project?.badge(size: HomeRowMetrics.icon)
             ViewGlyph(entry: entry)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {

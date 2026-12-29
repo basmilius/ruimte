@@ -19,6 +19,8 @@ struct HomePage: View {
     @State private var scroll = ScrollPosition()
     /// How tall the page is between the bars.
     @State private var visible: CGFloat = 0
+    /// Another page or tab stands over Home, until a swipe back shows the first of it again.
+    @State private var covered = false
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -36,7 +38,11 @@ struct HomePage: View {
         .modifier(MobilePageSurface())
         .navigationTitle(String(localized: "Home"))
         .toolbarTitleDisplayMode(.inline)
-        .onAppear { AppUsage.screen(.screenNow) }
+        .onAppear {
+            AppUsage.screen(.screenNow)
+            covered = false
+        }
+        .onDisappear { covered = true }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
             if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
         }
@@ -111,7 +117,7 @@ struct HomePage: View {
         case .own:
             HomeOwnColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, folds: folds, doors: doors,
-                calledAway: home.pager.shows(.first) ? home.away : nil, newChat: { newChat = true },
+                calledAway: home.pager.shows(.first) ? home.away : nil, covered: covered, newChat: { newChat = true },
                 openFolder: { openingFolder = true })
         case .first: agents(.first)
         case .second: agents(.second)

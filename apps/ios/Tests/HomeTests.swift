@@ -1038,6 +1038,60 @@ import UIKit
     }
 }
 
+@Suite(.serialized) @MainActor struct HomeCoveredTests {
+    @Observable final class Page {
+        var covered = false
+        var rows = HomeOwnRows()
+    }
+
+    private struct Reader: View {
+        let now = NowModel()
+        let scheduled = ScheduledModel()
+        let projects: UnifiedProjects
+        @Bindable var page: Page
+
+        var body: some View {
+            HomeOwnRowsReader(
+                now: now, scheduled: scheduled, projects: projects, covered: page.covered,
+                rows: $page.rows)
+        }
+    }
+
+    /// Under a chat Home draws nothing, and it says what changed meanwhile as soon as it shows.
+    @Test func homeRestsUnderAnotherPageAndCatchesUpAtOnce() async throws {
+        let domain = "HomeCoveredTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let machines = ["mac", "mini"].map {
+            Machine(
+                id: $0, name: $0, icon: nil, publicKey: String(repeating: "A", count: 43),
+                brokerUrl: "wss://broker.test", lastSeenAt: nil)
+        }
+        for machine in machines {
+            let summary = ProjectRowWire.summary("project-\(machine.id)", name: machine.name, opened: 1)
+            defaults.set(try JSONValue.array([summary]).encoded(), forKey: "ruimte.ios.projects.\(machine.id)")
+            defaults.set(machine.publicKey, forKey: "ruimte.ios.projects.\(machine.id).publicKey")
+        }
+        let projects = UnifiedProjects(defaults: defaults)
+        projects.reconcile(machines: [machines[0]], contextID: "test", connect: nil)
+        let page = Page()
+        let window = UIWindow.showing(UIHostingController(rootView: Reader(projects: projects, page: page)))
+        defer { window.close() }
+        await displayFrames(5)
+        #expect(page.rows.projects.map(\.summary.name) == ["mac"])
+
+        page.covered = true
+        await displayFrames(5)
+        projects.reconcile(machines: machines, contextID: "test", connect: nil)
+        await displayFrames(60)
+        #expect(page.rows.projects.count == 1, "Nothing reads the rows while another page covers them")
+
+        page.covered = false
+        await displayFrames(3)
+        #expect(page.rows.projects.count == 2)
+    }
+}
+
 @Suite @MainActor struct HomeMemoryTests {
     private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
         let domain = "HomeMemoryTests.\(UUID().uuidString)"
