@@ -64,9 +64,54 @@ enum DeviceKeyRoute: Equatable {
     case pass
 }
 
+struct DeviceKeyStroke: Equatable {
+    let usage: Int
+    var shift = false
+}
+
+enum DeviceTyping: Equatable {
+    case keys([DeviceKeyStroke])
+    case text(String)
+}
+
 enum DeviceKeys {
     static let keyV = 0x19
+    static let shift = 0xE1
     static let commandKeys: Set<Int> = [0xE3, 0xE7]
+    /// The keys of a US keyboard from usage 0x1E on, without and with shift. The simulator reads usages as that layout.
+    private static let symbols: [(usage: Int, plain: String, shifted: String)] = [
+        (0x1E, "1234567890", "!@#$%^&*()"), (0x2D, "-=[]\\", "_+{}|"), (0x33, ";'`,./", ":\"~<>?"),
+    ]
+    private static let strokes: [Character: DeviceKeyStroke] = {
+        var strokes: [Character: DeviceKeyStroke] = [
+            "\u{8}": DeviceKeyStroke(usage: 0x2A), "\n": DeviceKeyStroke(usage: 0x28),
+            "\t": DeviceKeyStroke(usage: 0x2B), " ": DeviceKeyStroke(usage: 0x2C),
+        ]
+        let letters: (usage: Int, plain: String, shifted: String) = (
+            0x04, "abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        )
+        for row in symbols + [letters] {
+            for (offset, key) in row.plain.enumerated() { strokes[key] = DeviceKeyStroke(usage: row.usage + offset) }
+            for (offset, key) in row.shifted.enumerated() {
+                strokes[key] = DeviceKeyStroke(usage: row.usage + offset, shift: true)
+            }
+        }
+        return strokes
+    }()
+
+    /// Text as the keys that write it, with what no key writes in between as text.
+    static func typed(_ text: String) -> [DeviceTyping] {
+        var parts: [DeviceTyping] = []
+        for character in text {
+            switch (strokes[character], parts.last) {
+            case (let stroke?, .keys(let run)): parts[parts.count - 1] = .keys(run + [stroke])
+            case (let stroke?, _): parts.append(.keys([stroke]))
+            case (nil, .text(let run)): parts[parts.count - 1] = .text(run + String(character))
+            case (nil, _): parts.append(.text(String(character)))
+            }
+        }
+        return parts
+    }
 
     /// Every chord with ⌘ stays the app's, as on the desktop, except paste.
     static func route(usage: Int, command: Bool) -> DeviceKeyRoute {

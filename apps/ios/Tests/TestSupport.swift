@@ -268,10 +268,12 @@ final class MemorySessionStore: SessionStore {
 
 /// A machine that answers from a table per request type and records what it was asked. A request type can be held
 /// until the test releases it.
-@MainActor final class ScriptedMachine: MachineEvents, MachineRequesting {
+@MainActor final class ScriptedMachine: MachineEvents, MachineRequesting, MachineFeatures {
     var answers: [WireRequest: (JSONValue) throws -> JSONValue] = [:]
     /// Request types the machine refuses, with the error code it refuses them with.
     var refusals: [WireRequest: String] = [:]
+    /// Request types the machine names as ones it answers.
+    var features: Set<WireRequest> = []
     private(set) var sent: [(type: WireRequest, payload: JSONValue)] = []
     private var held = Set<WireRequest>()
     private var pending: [WireRequest: CheckedContinuation<Void, Never>] = [:]
@@ -296,6 +298,8 @@ final class MemorySessionStore: SessionStore {
         if let code = refusals[type] { throw MachineClientError.server(code: code, message: code) }
         return try answers[type]?(payload) ?? .object([:])
     }
+
+    func answers(_ type: WireRequest) -> Bool { features.contains(type) }
 
     func hold(_ type: WireRequest) { held.insert(type) }
 

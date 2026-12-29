@@ -17819,16 +17819,6 @@
         }
       }
     },
-    "Open it as a view to see its screen." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open het als weergave om het scherm te zien."
-          }
-        }
-      }
-    },
     "Its process ended." : {
       "localizations" : {
         "nl" : {
@@ -21378,22 +21368,142 @@
         }
       }
     },
+    "Volume up" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume omhoog"
+          }
+        }
+      }
+    },
+    "Volume down" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume omlaag"
+          }
+        }
+      }
+    },
+    "Power" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aan/uit"
+          }
+        }
+      }
+    },
+    "Play or pause" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afspelen of pauzeren"
+          }
+        }
+      }
+    },
+    "Simulate memory warning" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geheugenwaarschuwing nabootsen"
+          }
+        }
+      }
+    },
+    "Show keyboard" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbord tonen"
+          }
+        }
+      }
+    },
+    "Fold" : {
+      "comment" : "Fold or unfold a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vouwen"
+          }
+        }
+      }
+    },
+    "Folded shut" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dicht"
+          }
+        }
+      }
+    },
+    "Tent" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tent"
+          }
+        }
+      }
+    },
+    "Tabletop" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tafel"
+          }
+        }
+      }
+    },
+    "Book" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boek"
+          }
+        }
+      }
+    },
+    "Fully open" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helemaal open"
+          }
+        }
+      }
+    },
     "Read-only preview" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voorbeeld, alleen lezen"
-          }
-        }
-      }
-    },
-    "Read-only preview. Open it as a view in a project to use it." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alleen-lezen voorbeeld. Open het als weergave in een project om het te gebruiken."
           }
         }
       }

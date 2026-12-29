@@ -6,7 +6,7 @@ import UIKit
 
 /// The picture of one running device, read-only: frames over `device.open` with `stream: events`, never input. Only
 /// JPEG is asked for, which an iOS simulator streams; a device that streams video answers
-/// `device-format-unsupported` and shows its picture in its view instead.
+/// `device-format-unsupported`.
 @MainActor @Observable
 final class MachineDevicePreview {
     private(set) var image: UIImage?
@@ -63,7 +63,8 @@ final class MachineDevicePreview {
         } catch {
             guard live.isStarted else { return }
             if error.machineCode == .deviceFormatUnsupported {
-                unavailable = String(localized: "Open it as a view to see its screen.")
+                unavailable = String(
+                    localized: "This app cannot show the screen of \(device.name) yet. Simulators do work.")
             } else {
                 unavailable = error.localizedDescription
             }

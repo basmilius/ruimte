@@ -21,6 +21,7 @@ final class WorkspaceNavigation: Hashable, Identifiable {
     var showingGit = false
     var showingLaunches = false
     var showingOutput = false
+    var showingDevices = false
     var showingSettings = false
     /// A kind of view to make once the project is there, as a command from Search asks.
     var pendingKind: String?
@@ -55,6 +56,7 @@ final class WorkspaceNavigation: Hashable, Identifiable {
         showingGit = false
         showingLaunches = false
         showingOutput = false
+        showingDevices = false
     }
 
     func show(_ sheet: ProjectSheet) {
