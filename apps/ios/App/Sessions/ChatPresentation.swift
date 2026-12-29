@@ -202,25 +202,6 @@ struct ChatQuoteJump: Equatable {
     let nonce = UUID()
 }
 
-/// A message that opens with the blockquote it was sent with, apart from what the person wrote under it.
-enum ChatQuote {
-    /// The message as it goes out: the quote as a blockquote, a blank line, then what was typed. Mirrors the shared
-    /// composer's `withQuote`.
-    static func with(_ quote: String, text: String) -> String {
-        guard !quote.isEmpty else { return text }
-        let block = quote.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
-        return text.isEmpty ? block : block + "\n\n" + text
-    }
-
-    static func split(_ text: String) -> (quote: String, rest: String)? {
-        let lines = text.components(separatedBy: "\n")
-        let end = lines.firstIndex { $0 != ">" && !$0.hasPrefix("> ") } ?? lines.count
-        guard end > 0, end == lines.count || lines[end].isEmpty else { return nil }
-        let quote = lines[..<end].map { String($0.dropFirst(2)) }.joined(separator: "\n")
-        return (quote, lines.dropFirst(end + 1).joined(separator: "\n"))
-    }
-}
-
 extension ChatTimelineEntry {
     /// A line of work (a call, a thought, an agent, a question it asked) sits tight against the lines around it, as the
     /// desktop's list rhythm has them; prose and cards keep a block's gap (`BLOCK_KINDS` in `chat/logic/timeline.ts`),
@@ -408,6 +389,7 @@ final class ChatPresentation {
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
+    /// The quoted replies a jump found gone, which every message that quotes one says.
     private(set) var goneQuotes: Set<String> = []
     /// The calls that wait on a person's answer to an approval of them, by tool use id.
     private(set) var awaitingApproval: Set<String> = []
@@ -574,13 +556,13 @@ final class ChatPresentation {
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
     func requestQuote(messageID: String, sourceID: String) {
-        goneQuotes.remove(messageID)
+        goneQuotes.remove(sourceID)
         quoteRequest = ChatQuoteJump(messageID: messageID, sourceID: sourceID)
     }
 
-    /// Settles a quote's jump; one whose reply is gone says so on its message.
+    /// Settles a quote's jump.
     func finishQuote(_ jump: ChatQuoteJump, gone: Bool) {
-        if gone { goneQuotes.insert(jump.messageID) }
+        if gone { goneQuotes.insert(jump.sourceID) }
         if quoteRequest == jump { quoteRequest = nil }
     }
 

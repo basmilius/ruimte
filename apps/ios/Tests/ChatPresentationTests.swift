@@ -703,21 +703,11 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(jump.sourceID, "a1")
         presentation.finishQuote(jump, gone: true)
         XCTAssertNil(presentation.quoteRequest)
-        XCTAssertEqual(presentation.goneQuotes, ["u2"])
+        XCTAssertEqual(presentation.goneQuotes, ["a1"])
         presentation.requestQuote(messageID: "u2", sourceID: "a1")
         XCTAssertEqual(presentation.goneQuotes, [])
     }
 
-    func testAMessageSplitsIntoItsQuoteAndTheRest() {
-        let split = { (text: String) in ChatQuote.split(text).map { [$0.quote, $0.rest] } }
-        XCTAssertEqual(
-            split("> One.\n>\n> Two.\n>     code\n\nWhy?\n\nAnd more."),
-            ["One.\n\nTwo.\n    code", "Why?\n\nAnd more."])
-        XCTAssertEqual(split("> One."), ["One.", ""])
-        XCTAssertNil(split("Why?"))
-        XCTAssertNil(split(">no space"))
-        XCTAssertNil(split("> One.\nno blank line"))
-    }
 }
 
 final class ChatToolPresentationTests: XCTestCase {
