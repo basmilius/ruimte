@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:
 import { useChats } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
 import { compileUiBlock } from '@adecore/intelligent-ui';
+import { isApplePlatform } from '@adecore/ui';
 import { EditorView } from '@codemirror/view';
 import {
     projectSidebarViews,
@@ -314,6 +315,29 @@ describe('the first column', () => {
         await until(() => sectionTitled('Working') !== null);
         expect(useProject.getState().current).toBeNull();
         expect(studio.requests('project.close')).toEqual([]);
+    });
+
+    test('a row opens its project in a new window at its view, from its menu or with the modifier', async () => {
+        const opened: unknown[][] = [];
+        installDesktop({ machine: machineBridge('none'), openWindow: (...asked) => void opened.push(asked) });
+        chats = [chatInfoOf('docs', { status: 'running', activeTurnId: 'turn' })];
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => sectionTitled('Working') !== null);
+        const docs = (): HTMLElement => [...sectionTitled('Working')!.querySelectorAll('button')].find((row) => row.textContent?.includes('Write docs'))!;
+
+        await act(async () => {
+            docs().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40, button: 2 }));
+        });
+        await until(() => menuItem('Open in new window') !== null);
+        await clickOn(menuItem('Open in new window'));
+        await act(async () => {
+            docs().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: isApplePlatform(), ctrlKey: !isApplePlatform() }));
+        });
+
+        const asked = [`${STUDIO}:${ATLAS.projectId}`, 'docs', undefined];
+        expect(opened).toEqual([asked, asked]);
+        expect(useProject.getState().current).toBeNull();
     });
 
     test('a folded list stays folded the next time, and what needs a person cannot fold', async () => {

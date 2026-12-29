@@ -7,7 +7,14 @@ import { showColumn, usePager } from './pager-state';
 
 /* What is under the prompt box has faded out where the box begins, 16px over the bottom, however high it is. */
 const FADE = 'mask-[linear-gradient(black_calc(100%-var(--home-dock)-88px),transparent_calc(100%-var(--home-dock)-16px))]';
-const UNDER_DOCK = `pb-[calc(var(--home-dock)+88px)] ${FADE}`;
+
+/*
+ * The room under the prompt box at the end of a column, held over the whole fade while there is more to scroll, so
+ * nothing there can be pressed. It stands in the column, or the wheel would not scroll over it.
+ */
+function FadeCover() {
+    return <div aria-hidden className="sticky bottom-0 z-10 h-[calc(var(--home-dock)+88px)]" />;
+}
 
 /* The columns side by side, a page of one column wide, scrolled sideways by a trackpad or a finger and snapped to a column. */
 function useColumnScroll(count: ColumnCount, step: number) {
@@ -102,7 +109,8 @@ export function Pager({ count, ownHost, page: { lead, first, second }, covered }
     const scroll = useColumnScroll(count, step);
     const whole = count === HOME_COLUMNS;
     const column = { width: step } satisfies CSSProperties;
-    const area = { coveredBottom: covered, viewportClassName: covered === 0 ? 'pb-6' : UNDER_DOCK };
+    const area = { coveredBottom: covered, viewportClassName: covered === 0 ? 'pb-6' : FADE };
+    const cover = covered === 0 ? null : <FadeCover />;
 
     return (
         <div ref={measure} data-columns={count} className="h-full min-w-0">
@@ -123,12 +131,14 @@ export function Pager({ count, ownHost, page: { lead, first, second }, covered }
                                 <div className="flex min-w-0 flex-col gap-4">{second}</div>
                             </div>
                         </div>
+                        {cover}
                     </ScrollArea>
                 ) : (
                     <>
                         <div className="h-full shrink-0 snap-start" style={column}>
                             <ScrollArea className="h-full" {...area}>
                                 <OwnPlace host={ownHost} className="px-3 pt-2" />
+                                {cover}
                             </ScrollArea>
                         </div>
                         {/* A control in a column out of view brings that column in view once it has the focus. */}
@@ -138,11 +148,13 @@ export function Pager({ count, ownHost, page: { lead, first, second }, covered }
                                     {lead}
                                     {first}
                                 </div>
+                                {cover}
                             </ScrollArea>
                         </div>
                         <div className="h-full shrink-0 snap-start" style={column} onFocus={() => showColumn(2)}>
                             <ScrollArea className="h-full" {...area}>
                                 <div className={clsx('flex flex-col gap-4 pt-5 pr-4', count === 1 ? 'pl-4' : 'pl-1')}>{second}</div>
+                                {cover}
                             </ScrollArea>
                         </div>
                     </>

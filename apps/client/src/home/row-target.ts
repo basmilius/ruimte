@@ -1,4 +1,5 @@
 import { openSidebarTarget } from '@/project/sidebar-navigation';
+import { openInNewWindow } from '@/project/windows';
 import type { SidebarTarget } from '@/surface/sidebar-target';
 import type { HomeRow } from './own-rows';
 
@@ -16,6 +17,16 @@ export function openRow(row: HomeRow): void {
 
     if (target !== null) {
         void openSidebarTarget(target);
+    }
+}
+
+/* The project of a row in a window of its own, at the view of the row. A window that has the project already comes to the front with it. */
+export function openRowInNewWindow(row: HomeRow): void {
+    const target = targetOf(row);
+
+    if (target !== null) {
+        // A run stands in Routines, which no address of a window names.
+        openInNewWindow(target.endpointId, target.projectId, { viewId: target.run === undefined ? target.viewId : undefined });
     }
 }
 

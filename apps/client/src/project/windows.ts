@@ -29,8 +29,8 @@ export function openNewWindow(): void {
     desktop()?.openWindow?.(null);
 }
 
-export function openInNewWindow(endpointId: string, projectId: string, at?: WindowPoint): void {
-    desktop()?.openWindow?.(endpointKey(endpointId, projectId), undefined, at);
+export function openInNewWindow(endpointId: string, projectId: string, { viewId, at }: { viewId?: string; at?: WindowPoint } = {}): void {
+    desktop()?.openWindow?.(endpointKey(endpointId, projectId), viewId, at);
 }
 
 // The last window stays open on the start screen when its last project closes.
@@ -224,7 +224,7 @@ export async function tearOffTab(key: string, at: WindowPoint): Promise<void> {
     // Let go of first: the shell raises a window that still keeps the project instead of opening one.
     dropWindowTab(key);
     const { endpointId, id } = splitKey(key);
-    openInNewWindow(endpointId, id, at);
+    openInNewWindow(endpointId, id, { at });
 }
 
 export function canDragTabs(): boolean {
