@@ -80,6 +80,7 @@ final class ChatPacer {
 
     func write(now: Double) {
         guard isBehind else { return }
+        guard characters.count - reveal.position <= ChatReveal.burst else { return showAll() }
         reveal.advance(to: characters.count, now: now, finished: !live)
         let next = ChatReveal.boundaryCount(characters, position: reveal.position, finished: !live)
         if next > shownCount {

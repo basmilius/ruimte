@@ -10,29 +10,61 @@ import XCTest
 /// How evenly a streamed answer moves and what it costs the main thread, in real time. Asserts nothing, and runs only
 /// when `RUIMTE_CHAT_MOTION` is set (`TEST_RUNNER_RUIMTE_CHAT_MOTION` through `xcodebuild`).
 final class ChatMotionMeasure: XCTestCase {
-    @MainActor func testAStreamedAnswer() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["RUIMTE_CHAT_MOTION"] != nil)
-        let presentation = ChatPresentation()
-        presentation.replace(
-            [
-                ChatWire.item("before", "user", turn: "t0", at: 1, ["text": .string("How does the list settle?")]),
-                ChatWire.item(
-                    "earlier", "assistant", turn: "t0", at: 2,
-                    ["text": .string(Array(repeating: Self.paragraphs[0], count: 6).joined(separator: "\n\n"))]),
-                ChatWire.item("asked", "user", at: 3, ["text": .string("What did you change?")]),
-                Self.reply("", streaming: true),
-            ].map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("t1")]).chatInfo)
-        let controller = UIHostingController(
-            rootView: ChatTimeline(
-                presentation: presentation, client: SilentMachineClient(), chatID: "chat", topInset: 100,
-                bottomInset: 120
-            )
-            .environment(\.scenePhase, .active))
-        let window = UIWindow.showing(controller, size: CGSize(width: 402, height: 874))
+    /// How long it takes until the list is drawn at its new end, from the moment something comes in.
+    @MainActor func testTheTimeToTheEnd() async throws {
+        let (presentation, list, window) = try await chat()
         defer { window.close() }
-        try await Task.sleep(for: .seconds(2))
-        let list = try XCTUnwrap(controller.view.descendant(of: ChatTimelineCollection.self))
+        var text = ""
+        func answer(_ more: String) {
+            text += more
+            presentation.upsert(Self.reply(text, streaming: true).chatItem, textOnly: true)
+        }
+        func settles(_ name: String, _ change: () -> Void) async throws {
+            let recorder = MotionRecorder(list)
+            let from = list.geometry.bottom
+            let began = CACurrentMediaTime()
+            change()
+            try await Task.sleep(for: .seconds(1.2))
+            recorder.stop()
+            print("CHAT-END \(name): \(recorder.settled(since: began, from: from))")
+        }
+        answer("The first words. ")
+        try await Task.sleep(for: .seconds(1))
+        try await settles("sentence") { answer(Self.paragraphs[0] + "\n\n") }
+        try await settles("table") { answer(Self.blocks[2] + "\n\n") }
+        try await settles("code") { answer(Self.blocks[1] + "\n\n") }
+        // As a model writes prose, 160 characters a second.
+        let prose = Array(repeating: Self.paragraphs[1], count: 5).joined(separator: "\n\n")
+        let steady = MotionRecorder(list)
+        for start in stride(from: 0, to: prose.count, by: 8) {
+            answer(String(prose.dropFirst(start).prefix(8)))
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        steady.stop()
+        print(
+            "CHAT-END steady stream: at most \(steady.behind.points) pt behind and \(steady.behind.seconds * 1000) ms")
+        try await Task.sleep(for: .seconds(1))
+        try await settles("tool row") {
+            presentation.upsert(ChatWire.item("call", "tool", at: 5, ["name": .string("Bash")]).chatItem)
+        }
+        try await settles("own message") {
+            presentation.upsert(ChatWire.item("sent", "user", at: 6, ["text": .string("And the cache?")]).chatItem)
+        }
+        presentation.upsert(
+            ChatWire.item("next", "assistant", at: 7, ["text": .string("Yes. "), "streaming": .bool(true)]).chatItem)
+        try await Task.sleep(for: .seconds(1))
+        let burst = String(Array(repeating: Self.paragraphs[1], count: 10).joined(separator: "\n\n").prefix(2000))
+        try await settles("burst of \(burst.count) characters") {
+            presentation.upsert(
+                ChatWire.item(
+                    "next", "assistant", at: 7, ["text": .string("Yes. " + burst), "streaming": .bool(true)]
+                ).chatItem, textOnly: true)
+        }
+    }
 
+    @MainActor func testAStreamedAnswer() async throws {
+        let (presentation, list, window) = try await chat()
+        defer { window.close() }
         let answer = (0..<3).flatMap { _ in Self.paragraphs + Self.blocks }.joined(separator: "\n\n")
         var random = SplitMix(state: 7)
         let recorder = MotionRecorder(list)
@@ -53,6 +85,30 @@ final class ChatMotionMeasure: XCTestCase {
         try await Task.sleep(for: .seconds(2))
         recorder.stop()
         print(recorder.report(seconds: streamed, mainThread: spent, distance: list.geometry.bottom))
+    }
+
+    @MainActor private func chat() async throws -> (ChatPresentation, ChatTimelineCollection, UIWindow) {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["RUIMTE_CHAT_MOTION"] != nil)
+        let presentation = ChatPresentation()
+        presentation.ownThread = true
+        presentation.replace(
+            [
+                ChatWire.item("before", "user", turn: "t0", at: 1, ["text": .string("How does the list settle?")]),
+                ChatWire.item(
+                    "earlier", "assistant", turn: "t0", at: 2,
+                    ["text": .string(Array(repeating: Self.paragraphs[0], count: 6).joined(separator: "\n\n"))]),
+                ChatWire.item("asked", "user", at: 3, ["text": .string("What did you change?")]),
+                Self.reply("", streaming: true),
+            ].map(\.chatItem), info: ChatWire.info(["activeTurnId": .string("t1")]).chatInfo)
+        let controller = UIHostingController(
+            rootView: ChatTimeline(
+                presentation: presentation, client: SilentMachineClient(), chatID: "chat", topInset: 100,
+                bottomInset: 120
+            )
+            .environment(\.scenePhase, .active))
+        let window = UIWindow.showing(controller, size: CGSize(width: 402, height: 874))
+        try await Task.sleep(for: .seconds(2))
+        return (presentation, try XCTUnwrap(controller.view.descendant(of: ChatTimelineCollection.self)), window)
     }
 
     private static func reply(_ text: String, streaming: Bool) -> JSONValue {
@@ -104,7 +160,7 @@ private struct SplitMix: RandomNumberGenerator {
 @MainActor private final class MotionRecorder: NSObject {
     private let list: ChatTimelineCollection
     private var link: CADisplayLink?
-    private var samples: [(at: Double, offset: Double)] = []
+    private var samples: [(at: Double, offset: Double, end: Double)] = []
 
     init(_ list: ChatTimelineCollection) {
         self.list = list
@@ -116,7 +172,31 @@ private struct SplitMix: RandomNumberGenerator {
 
     func stop() { link?.invalidate() }
 
-    @objc private func sample(_ link: CADisplayLink) { samples.append((link.timestamp, list.shownOffset)) }
+    @objc private func sample(_ link: CADisplayLink) {
+        samples.append((max(link.timestamp, CACurrentMediaTime()), list.shownOffset, list.geometry.bottom))
+    }
+
+    func settled(since began: Double, from: Double) -> String {
+        guard let end = samples.last?.end else { return "nothing" }
+        let last = samples.lastIndex { abs($0.offset - end) > 2 } ?? -1
+        let there = samples[min(last + 1, samples.count - 1)].at
+        let moves = samples.first { abs($0.end - from) > 2 }
+        return """
+            at its end after \(Int((there - began) * 1000)) ms, \
+            the new end there after \(moves.map { Int(($0.at - began) * 1000) } ?? 0) ms, \
+            \(Int(end - from)) pt
+            """
+    }
+
+    /// The most the drawing is behind the end, and the longest it takes to get where the end was.
+    var behind: (points: Double, seconds: Double) {
+        var seconds = 0.0
+        for (index, sample) in samples.enumerated() {
+            guard let there = samples[index...].first(where: { $0.offset >= sample.end - 2 }) else { continue }
+            seconds = max(seconds, there.at - sample.at)
+        }
+        return (samples.map { $0.end - $0.offset }.max() ?? 0, seconds)
+    }
 
     func report(seconds: Double, mainThread: Double, distance: Double) -> String {
         let steps = zip(samples, samples.dropFirst()).map { abs($1.offset - $0.offset) }
@@ -137,7 +217,8 @@ private struct SplitMix: RandomNumberGenerator {
             frames \(samples.count), late frames \(late), frames that move \(moving.count), \
             largest step \(steps.max() ?? 0) pt, steps over 4 pt \(steps.filter { $0 > 4 }.count), \
             backward steps \(zip(samples, samples.dropFirst()).filter { $1.offset < $0.offset - 0.5 }.count), \
-            speed \(mean) pt/s, spread \(spread) pt/s, end \(samples.last?.offset ?? 0) of \(distance)
+            speed \(mean) pt/s, spread \(spread) pt/s, end \(samples.last?.offset ?? 0) of \(distance), \
+            at most \(behind.points) pt behind and \(behind.seconds * 1000) ms
             """
     }
 }

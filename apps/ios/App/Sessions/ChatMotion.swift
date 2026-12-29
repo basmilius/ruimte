@@ -6,7 +6,7 @@ import Foundation
 /// target that only grows.
 struct ChatSpring: Equatable {
     /// How far it closes in per second. Behind a steady flow it runs 2 / pace seconds late.
-    static let pace = 6.0
+    static let pace = 36.0
 
     var position: Double
     var velocity = 0.0
@@ -22,9 +22,11 @@ struct ChatSpring: Equatable {
 }
 
 /// How much of an answer is on screen, in characters, while the rest of what arrived catches up. It writes a step ahead
-/// of the clock and the words of that step fade in one after another, so the text is laid out ten times a second.
+/// of the clock and the words of that step fade in one after another, so the text is laid out fifteen times a second.
 struct ChatReveal {
-    static let step = 0.1
+    static let step = 1.0 / 15
+    /// More than this at once, a few lines, is no writing to follow and shows whole.
+    static let burst = 200
 
     private var spring: ChatSpring
     private var writtenUntil: Double?
@@ -44,7 +46,7 @@ struct ChatReveal {
         writtenUntil = now + Self.step
         let before = spring.position
         spring.advance(to: Double(target), elapsed: elapsed)
-        spring.position = min(Double(target), max(spring.position, before + elapsed * (finished ? 120 : 40)))
+        spring.position = min(Double(target), max(spring.position, before + elapsed * (finished ? 600 : 240)))
         if position == target {
             spring.velocity = 0
             writtenUntil = nil
@@ -67,7 +69,7 @@ struct ChatReveal {
 
 /// When each word of a growing text starts to fade in: the words of one step spread evenly over it.
 struct ChatWordArrivals {
-    static let fade = 0.3
+    static let fade = 0.15
 
     /// By the place of the word in the text.
     private(set) var begins: [Int: Double] = [:]
@@ -106,47 +108,55 @@ struct ChatWordArrivals {
     }
 }
 
-/// How a list follows its end. The list itself stands ahead, at `position`, and its rows are drawn behind that by a lag
-/// that runs out on the curve of the words, so nothing has to happen between two changes.
-struct ChatFollow {
+/// How a list follows its end. What is drawn runs to the end on the curve of the words. The list itself stands ahead of
+/// that, at `position`, so nothing has to happen between two changes.
+struct ChatFollow: Equatable {
     /// How long it waits before it goes back up. Markdown that settles takes a line or two less room for a moment.
-    static let patience = 0.5
+    static let patience = 0.25
+    /// How soon it goes on while the end is further than the list may stand ahead.
+    static let frame = 1.0 / 120
 
     private(set) var position = 0.0
-    private var lag = ChatSpring(position: 0)
+    private(set) var end = 0.0
+    private var spring = ChatSpring(position: 0)
     private var readAt = 0.0
     private var droppedAt: Double?
 
     mutating func rest(at offset: Double) {
         self = ChatFollow()
         position = offset
+        end = offset
+        spring.position = offset
     }
 
-    func lag(at now: Double) -> ChatSpring {
-        var lag = lag
-        lag.advance(to: 0, elapsed: max(0, now - readAt))
-        return abs(lag.position) < 0.1 && abs(lag.velocity) < 1 ? ChatSpring(position: 0) : lag
+    /// Where the rows are drawn, as an offset of the list.
+    func drawn(at now: Double) -> ChatSpring {
+        var drawn = spring
+        drawn.advance(to: end, elapsed: max(0, now - readAt))
+        return abs(drawn.position - end) < 0.1 && abs(drawn.velocity) < 1 ? ChatSpring(position: end) : drawn
     }
 
-    func shown(at now: Double) -> Double { position + lag(at: now).position }
-
-    /// Goes on to `end` at the speed it has, once the rows on screen moved by `shift` in the list. It gets no more than
-    /// `lead` ahead of what is drawn, since the list drops the rows above it. Returns after how long to go on, if it is
-    /// not there yet.
-    mutating func go(to end: Double, shift: Double, lead: Double, now: Double) -> Double? {
-        lag = lag(at: now)
+    /// Goes on to `next` at the speed it has, once the rows on screen moved by `shift` in the list. The list gets no
+    /// more than `lead` ahead of what is drawn, since it drops the rows above it. Returns after how long to go on, if
+    /// it is not there yet.
+    mutating func go(to next: Double, shift: Double, lead: Double, now: Double) -> Double? {
+        spring = drawn(at: now)
         readAt = now
+        spring.position += shift
         position += shift
-        if end < position - 0.5 {
+        end += shift
+        var wait: Double?
+        if next < end - 0.5 {
             let since = droppedAt ?? now
             droppedAt = since
             let waits = Self.patience - (now - since)
-            if waits > 0.001 { return waits }
+            if waits > 0.001 { wait = waits }
         }
-        droppedAt = nil
-        let next = end < position ? end : max(position, min(end, position + lag.position + lead))
-        lag.position += position - next
-        position = next
-        return next < end ? ChatReveal.step : nil
+        if wait == nil {
+            droppedAt = nil
+            end = next
+        }
+        position = end < position ? end : max(position, min(end, spring.position + lead))
+        return position < end ? Self.frame : wait
     }
 }

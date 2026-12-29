@@ -331,6 +331,8 @@ final class ChatPresentation {
     private(set) var lastSettledTurnID: String?
     /// What the message index lists, kept apart from the rows so the screen does not read every streamed word.
     private(set) var marks: [ChatMessageMark] = []
+    /// Counts the messages that came in at the end, which take the list there; not those of a page or a new read.
+    @ObservationIgnored private(set) var messagesAdded = 0
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
@@ -450,6 +452,7 @@ final class ChatPresentation {
         } else {
             records[item.id] = ChatItemState(item)
             order.append(item.id)
+            if item.userItem != nil { messagesAdded += 1 }
         }
         refreshActivity()
         rebuild()

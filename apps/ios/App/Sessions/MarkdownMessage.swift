@@ -19,6 +19,19 @@ import UIKit
     }
 }
 
+/// The blocks a text that is still written starts with. A jump to the end builds its row anew, which would stand empty
+/// until the parse beside it is done.
+@MainActor private final class MarkdownFirstBlocks {
+    private var last: (text: String, blocks: [MarkdownBlock])?
+
+    func blocks(for text: String) -> [MarkdownBlock] {
+        if let last, last.text == text { return last.blocks }
+        let blocks = MarkdownBlock.parse(text)
+        last = (text, blocks)
+        return blocks
+    }
+}
+
 struct MarkdownMessage: View {
     let text: String
     var streaming = false
@@ -28,6 +41,7 @@ struct MarkdownMessage: View {
     /// Whether the blocks that were there from the start are drawn, after which a new one is written.
     @State private var hasStarted: Bool
     @State private var parser = MarkdownBlockCache()
+    @State private var first = MarkdownFirstBlocks()
     @Environment(\.markdownReferences) private var inheritedReferences
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -43,8 +57,9 @@ struct MarkdownMessage: View {
     var body: some View {
         let references = MarkdownInline.references(text)
         VStack(alignment: .leading, spacing: 14) {
-            if blocks.isEmpty && !text.isEmpty { Text(text).hidden().accessibilityHidden(true) }
-            MarkdownBlocksView(blocks: blocks)
+            let drawn = blocks.isEmpty && streaming ? first.blocks(for: text) : blocks
+            if drawn.isEmpty && !text.isEmpty { Text(text).hidden().accessibilityHidden(true) }
+            MarkdownBlocksView(blocks: drawn)
         }
         .lineSpacing(4).textSelection(.enabled)
         .environment(\.markdownReferences, references.isEmpty ? inheritedReferences : references)
@@ -67,7 +82,8 @@ private struct MarkdownBlocksView: View {
     let blocks: [MarkdownBlock]
     var body: some View {
         ForEach(Array(MarkdownBlock.grouped(blocks).enumerated()), id: \.offset) { _, group in
-            if group.count == 1, let block = group.first {
+            // By kind and not by count, or the second item of a list has the first one built and faded in again.
+            if let block = group.first, block.kind != .list {
                 MarkdownBlockView(block: block)
             } else {
                 VStack(alignment: .leading, spacing: MarkdownBlock.itemSpacing) {

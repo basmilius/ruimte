@@ -190,6 +190,8 @@ final class ChatTimelineCollection: UICollectionView {
     private var contentChangePending = true
     /// How long rows that just came on screen take to measure themselves.
     static let settling = 0.6
+    /// The same after a jump to the end, short enough to leave an answer that starts right after it its motion.
+    static let arriving = 0.25
     private static let followKey = "follow"
     private var follow = ChatFollow()
     private var followPending = false
@@ -262,15 +264,15 @@ final class ChatTimelineCollection: UICollectionView {
         stopScrollingAndZooming()
     }
 
-    func scrollToLatest(animated: Bool) {
+    /// Stands at the end from the next layout pass on, wherever it was. Rows that come on screen for it measure themselves
+    /// only then, and the end they move is taken at once too.
+    func goToLatest() {
         cancelProgrammaticScroll()
         expansion = nil
         readingAnchor = nil
-        // Suppress anchor restoration while pending self-sizing catches up to the explicit scroll command.
-        scrollingToTarget = true
-        layoutIfNeeded()
         viewport.followLatest()
-        scroll(to: geometry.bottom, animated: animated)
+        jumpToEnd(for: Self.arriving)
+        setNeedsLayout()
     }
 
     func scrollToTop(animated: Bool) {
@@ -358,12 +360,14 @@ final class ChatTimelineCollection: UICollectionView {
             follow.rest(at: contentOffset.y)
             followedTops = [:]
         }
-        if let shift, abs(end - follow.shown(at: now) - shift) <= bounds.height, now >= jumpsUntil, easesFollowing {
-            let before = follow.position + shift
+        if let shift, abs(end - follow.drawn(at: now).position - shift) <= bounds.height, now >= jumpsUntil,
+            easesFollowing
+        {
+            let before = (position: follow.position + shift, end: follow.end + shift)
             let wait = follow.go(to: end, shift: shift, lead: max(60, adjustedContentInset.top), now: now)
             if let wait { goOn(after: wait) }
             place(follow.position)
-            if follow.position != before { visibleCells.forEach(drawBehind) }
+            if (follow.position, follow.end) != before { visibleCells.forEach(drawBehind) }
         } else {
             if now >= jumpsUntil { jumpsUntil = now + Self.settling }
             follow.rest(at: end)
@@ -401,16 +405,21 @@ final class ChatTimelineCollection: UICollectionView {
     /// every frame would have SwiftUI go through every row on screen each time.
     func drawBehind(_ cell: UICollectionViewCell) {
         let now = clock()
-        let lag = followedTops == nil ? ChatSpring(position: 0) : follow.lag(at: now)
-        guard abs(lag.position) >= 0.1 else { return cell.layer.removeAnimation(forKey: Self.followKey) }
+        let drawn = follow.drawn(at: now)
+        guard followedTops != nil, abs(follow.end - drawn.position) >= 0.1 else {
+            return cell.layer.removeAnimation(forKey: Self.followKey)
+        }
         let motion = CASpringAnimation(keyPath: "position.y")
         motion.isAdditive = true
-        motion.fromValue = -lag.position
-        motion.toValue = 0
+        motion.fromValue = follow.position - drawn.position
+        // Past its place while the list has yet to go on, and held there, so a late frame shows no step back.
+        motion.toValue = follow.position - follow.end
+        motion.fillMode = .forwards
+        motion.isRemovedOnCompletion = follow.position == follow.end
         motion.mass = 1
         motion.stiffness = ChatSpring.pace * ChatSpring.pace
         motion.damping = 2 * ChatSpring.pace
-        motion.initialVelocity = -lag.velocity / lag.position
+        motion.initialVelocity = drawn.velocity / (follow.end - drawn.position)
         motion.duration = motion.settlingDuration
         motion.beginTime = cell.layer.convertTime(now, from: nil)
         motion.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
@@ -420,15 +429,15 @@ final class ChatTimelineCollection: UICollectionView {
     /// Stops where the rows are drawn now, so whatever moves the list next starts from what a person sees.
     func stopFollowing() {
         guard followedTops != nil else { return }
-        place(follow.shown(at: clock()))
+        place(follow.drawn(at: clock()).position)
         followedTops = nil
         visibleCells.forEach(drawBehind)
     }
 
     /// A touch lands on what is drawn, which is not where the list has its rows while they move.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let lag = followedTops == nil ? 0 : follow.lag(at: clock()).position
-        return super.hitTest(CGPoint(x: point.x, y: point.y + lag), with: event)
+        let behind = followedTops == nil ? 0 : follow.position - follow.drawn(at: clock()).position
+        return super.hitTest(CGPoint(x: point.x, y: point.y - behind), with: event)
     }
 
     func jumpToEnd(for seconds: Double) { jumpsUntil = clock() + seconds }
@@ -515,6 +524,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     ) {
         self.presentation = presentation
         self.lastItemScrollCommand = presentation.scrollRequest
+        messagesShown = presentation.messagesAdded
         self.client = client
         self.chatID = chatID
         self.uiModels = uiModels
@@ -528,6 +538,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var items: [String: ChatTimelineEntry] = [:]
     private var paddings: [String: ChatRowPadding] = [:]
     private var lastRevision = -1
+    private var messagesShown = 0
     private var pendingUpdate: ([ChatTimelineEntry], Int)?
     private var displayLink: CADisplayLink?
     private var applyingSnapshot = false
@@ -656,6 +667,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         self.presentation = presentation
         collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
+        messagesShown = presentation.messagesAdded
         requestedItem = nil
         lastRevision = -1
         items = [:]
@@ -993,7 +1005,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         guard command != lastScrollCommand else { return }
         lastScrollCommand = command
         loadViewIfNeeded()
-        collection.scrollToLatest(animated: !UIAccessibility.isReduceMotionEnabled)
+        collection.goToLatest()
+        collection.layoutIfNeeded()
     }
 
     func scrollToItem(_ id: String?, command: Int) {
@@ -1084,6 +1097,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let held = collection.userIsScrolling && prepends ? visibleAnchor() : nil
         pendingUpdate = nil
         collection.prepareForContentChange()
+        // What a person sent, or a message of the queue that was taken up, shows right away, unless a finger holds the
+        // list. In the thread of a sub-agent the messages are those of its parent.
+        let sent =
+            presentation.messagesAdded != messagesShown && !collection.userIsScrolling
+            && (presentation.ownThread || collection.viewport.followsLatest)
+        messagesShown = presentation.messagesAdded
+        if sent { collection.goToLatest() }
         let interactionRevision = collection.viewport.interactionRevision
         let previous = items
         let previousPaddings = paddings
@@ -1128,6 +1148,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             // later, and that frame would show the shifted rows. While the snapshot still counts as applying, so the
             // offset of the moment before the shift asks for no page.
             if let held { collection.keepInPlace(held) }
+            if sent { collection.layoutIfNeeded() }
         }
     }
 
