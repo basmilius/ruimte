@@ -57,8 +57,8 @@ struct ProjectFileTarget: Hashable {
     let path: String
 }
 
-/// Where the iPhone stands: the tab under the stack and the pages pushed over it. A project opened from a machine goes
-/// to Projects and a view opened from Home stays under Home.
+/// Where the iPhone stands: the tab under the stack and the pages pushed over it. What a person opens from Home stays
+/// under Home, and a project opened anywhere else goes to Projects.
 ///
 /// Every route is a value of `path`, which the stack only shortens once a pop settles; a swipe back the person takes
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
@@ -107,17 +107,18 @@ final class PhoneRouter {
     /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
     var searching = false
 
-    /// The project open over Projects.
+    /// The project open over the selected tab.
     var project: WorkspaceNavigation? {
         if case .project(let navigation) = path.first { return navigation }
         return nil
     }
 
-    /// Opens a project over Projects, and with `view` that view once the project holds it.
+    /// Opens a project over Home when a person is there, else over Projects, and with `view` that view once the project
+    /// holds it.
     @discardableResult func openProject(_ workspace: MobileWorkspace, view: String? = nil) -> WorkspaceNavigation {
         let navigation = WorkspaceNavigation(workspace: workspace)
         navigation.pendingViewID = view
-        tab = .projects
+        if tab != .home { tab = .projects }
         path = [.project(navigation)]
         return navigation
     }

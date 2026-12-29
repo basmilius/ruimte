@@ -27,34 +27,34 @@ struct HomeOwnColumn: View {
     @State private var followUp = LaunchFollowUp()
     @State private var stack = HomeStack()
     @State private var allProjects = false
+    @State private var rows = HomeOwnRows()
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let projectLimit = 6
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let board = now.home(with: scheduled.board(now: timeline.date))
-            let lines = lines(of: board)
-            HomeColumnScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    if !now.loaded && board.isEmpty {
-                        HomeMachines(runtime: runtime, now: now)
-                    } else {
-                        needsYou(board.needsYou)
-                        ForEach(lines) { line($0, date: timeline.date) }
-                        missingMachines
+        let lines = lines(of: rows.board)
+        HomeColumnScroll {
+            VStack(alignment: .leading, spacing: 0) {
+                if !now.loaded && rows.board.isEmpty {
+                    HomeMachines(runtime: runtime, now: now)
+                } else {
+                    needsYou(rows.board.needsYou)
+                    // The words of a time change as it passes.
+                    TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(lines) { line($0, date: timeline.date) }
+                        }
                     }
-                    openProjects
-                    ways
+                    missingMachines
                 }
-                .animation(
-                    // The first answers fill the page, which is no change to follow.
-                    reduceMotion || !now.loaded ? nil : .smooth(duration: 0.35),
-                    value: board.needsYou.map(\.id) + lines.map(\.id)
-                        + projects.lastUsed.map { "\($0.id)/\($0.recent)" }
-                )
+                openProjects
+                ways
             }
+        }
+        .background {
+            HomeOwnRowsReader(now: now, scheduled: scheduled, projects: projects, rows: $rows)
         }
         .modifier(NowWatch(now: now, followUp: followUp))
     }
@@ -208,8 +208,8 @@ struct HomeOwnColumn: View {
 
     /// The open projects, the last used first. The closed ones come after them once a person asks for all.
     @ViewBuilder private var openProjects: some View {
-        let open = projects.lastUsed.filter { !$0.recent }
-        let closed = projects.lastUsed.filter(\.recent)
+        let open = rows.projects.filter { !$0.recent }
+        let closed = rows.projects.filter(\.recent)
         let some = Array(open.prefix(Self.projectLimit))
         let shown = allProjects ? open + closed : some
         let several = Set(shown.map(\.id.machineID)).count > 1

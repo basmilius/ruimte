@@ -114,6 +114,7 @@ extension PhoneRouter {
                 ProjectViewTarget(
                     machineID: place.machineID, projectID: projectID, viewID: viewID, itemID: viewID), from: .home)
         } else {
+            tab = .projects
             openProject(MobileWorkspace(session: session, projectID: projectID), view: place.viewID)
         }
     }

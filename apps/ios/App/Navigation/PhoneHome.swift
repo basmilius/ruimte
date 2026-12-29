@@ -21,6 +21,9 @@ struct PhoneHome: View {
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
     @State private var home = HomeModel()
+    @State private var waiting = 0
+    @State private var showsField = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -41,7 +44,7 @@ struct PhoneHome: View {
             } label: {
                 Label(String(localized: "Home"), lucideIcon: "house")
             }
-            .badge(now.waiting(with: scheduled))
+            .badge(waiting)
 
             Tab(value: PhoneTab.projects) {
                 stack(.projects) {
@@ -96,7 +99,9 @@ struct PhoneHome: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: homeRests) { HomeTabBarField(home: home) }
+        .tabViewBottomAccessory(isEnabled: showsField) { HomeTabBarField(home: home) }
+        .onChange(of: router.tab) { _, _ in home.typing = false }
+        .task(id: homeRests) { await followRest() }
         .tabViewSearchActivation(.searchTabSelection)
         .sheet(isPresented: $router.needsYou) {
             NeedsYouSheet(now: now, focus: router.needsYouFocus) { open($0, from: router.tab) }
@@ -106,6 +111,7 @@ struct PhoneHome: View {
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
+        .background { HomeWaitingReader(now: now, scheduled: scheduled, waiting: $waiting) }
         .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
@@ -117,6 +123,13 @@ struct PhoneHome: View {
     private var homeRests: Bool {
         router.tab == .home && router.path(of: .home).isEmpty && home.session != nil && home.store?.tooOld == false
             && home.store?.resting == true
+    }
+
+    /// The bar comes back only after a page over Home is gone, and a line that is there before it lies across the tabs.
+    private func followRest() async {
+        if homeRests { await TabBarPushes.barReturned() }
+        guard !Task.isCancelled, showsField != homeRests else { return }
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsField = homeRests }
     }
 
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.
@@ -278,5 +291,19 @@ struct SettingsToolbarItem: ToolbarContent {
             .accessibilityLabel("Settings")
             .accessibilityIdentifier("home.settings")
         }
+    }
+}
+
+/// Counts what waits on Home for the badge of its tab. In a view of its own, since the count is made again on every
+/// event of a machine and would draw all tabs along with it.
+private struct HomeWaitingReader: View {
+    let now: NowModel
+    let scheduled: ScheduledModel
+    @Binding var waiting: Int
+
+    var body: some View {
+        Color.clear
+            .onChange(of: now.waiting(with: scheduled), initial: true) { _, count in waiting = count }
+            .accessibilityHidden(true)
     }
 }

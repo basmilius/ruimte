@@ -22,7 +22,6 @@ struct ChatScreen: View {
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
     @State private var composerFocused = false
-    @State private var composerFade = ChatComposerFadeLink()
     @State private var draftFocus = ChatDraftFocusHandoff()
     @State private var composerSheets = ChatComposerSheets()
     @State private var messagesBelow = false
@@ -97,7 +96,7 @@ struct ChatScreen: View {
                 ChatTimeline(
                     presentation: model.presentation, client: model.client, chatID: model.chatID,
                     uiModels: model.uiModels, workspace: workspace,
-                    topInset: insets.top, composer: AnyView(composerDock), composerFade: composerFade,
+                    topInset: insets.top, composer: AnyView(composerDock), composerFolded: composerFolded,
                     latestButton: showScrollButton && !scrollButtonBesideComposer ? AnyView(scrollToBottomButton) : nil,
                     status: timelineStatus,
                     onViewportHeightChanged: { viewportHeight = $0 }, dismissKeyboard: { composerFocused = false },
@@ -645,7 +644,7 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.scroll-to-bottom")
     }
 
-    private nonisolated static let composerDockSpace = "chat.composer.dock"
+    private var composerFolded: Bool { readsBack && !composerFocused && prompts.active == nil }
 
     private var composerDock: some View {
         HStack(alignment: .bottom, spacing: 16) {
@@ -657,35 +656,32 @@ struct ChatScreen: View {
                         ChatSecretDock(
                             store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
                     }
-                    ChatGoalDock(model: model)
-                    ChatCompactionDock(model: model)
                     ChatLimitBanner(
                         model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
-                    ChatActivityChips(
-                        model: model, tasks: machineSession?.tasks,
-                        openAgents: { agentScope = .current },
-                        failure: $activityFailure,
-                        opened: $backgroundOutput,
-                        plans: machineSession?.plans,
-                        openPlans: { showingPlans = true }
-                    )
+                    VStack(spacing: 0) {
+                        ChatGoalDock(model: model)
+                        ChatCompactionDock(model: model)
+                        ChatActivityChips(
+                            model: model, tasks: machineSession?.tasks,
+                            openAgents: { agentScope = .current },
+                            failure: $activityFailure,
+                            opened: $backgroundOutput,
+                            plans: machineSession?.plans,
+                            openPlans: { showingPlans = true }
+                        )
+                    }
+                    .modifier(ComposerHostedFold(open: !composerFolded, standsOver: true))
                     ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
                 }
-                ChatComposerRow(showsStop: model.working && prompts.active == nil) {
+                ChatComposerRow(showsStop: model.working && prompts.active == nil && !composerFolded) {
                     promptComposer
                 } stop: {
                     stopButton
                 }
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .named(Self.composerDockSpace)).minY
-                } action: { top in
-                    // From the dock's own top padding on, so chips and messages above the field stay out of the fade.
-                    composerFade.update(max(0, top - 12))
-                }
                 if prompts.active == nil {
                     ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
                         .padding(.top, 4)
-                        .modifier(ComposerFold(open: composerFocused || !readsBack))
+                        .modifier(ComposerHostedFold(open: !composerFolded))
                 }
             }
             .frame(maxWidth: MobileMetrics.chatColumn)
@@ -702,7 +698,6 @@ struct ChatScreen: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
-        .coordinateSpace(.named(Self.composerDockSpace))
     }
 
     /// Reports a gap that is still there after the reporter's delay; `gap` is read again then.

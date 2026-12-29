@@ -124,12 +124,22 @@ final class PhoneRouterTests: XCTestCase {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PhoneRouter()
-        router.showRecentProjects()
+        router.tab = .machines
         router.openProject(mac.workspace(), view: "chat")
         XCTAssertEqual(router.tab, .projects)
         XCTAssertEqual(router.path.count, 1)
         XCTAssertEqual(router.project?.workspace.projectID, "app")
         XCTAssertEqual(router.project?.pendingViewID, "chat")
+    }
+
+    @MainActor func testAProjectOpenedFromHomeStaysUnderHome() {
+        let project = ProjectRouterFixture()
+        defer { project.shutdown() }
+        let router = PhoneRouter()
+        let navigation = router.openProject(project.workspace)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.path, [.project(navigation)])
+        XCTAssertEqual(router.path(of: .projects), [], "Projects keeps its own list")
     }
 
     @MainActor func testAProjectPageOpensANodeOnItsOwnAndRemembersTheCanvasItStandsOn() {

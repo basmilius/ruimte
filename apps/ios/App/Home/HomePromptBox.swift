@@ -209,6 +209,16 @@ struct HomeTabBarField: View {
     }
 }
 
+/// Folds the composer away while its line stands in the tab bar. Disabled as well, or UIKit gives the field its focus
+/// back when a person returns to the tab.
+private struct HomeRestingField: ViewModifier {
+    let rests: Bool
+
+    func body(content: Content) -> some View {
+        content.disabled(rests).modifier(ComposerFold(open: !rests))
+    }
+}
+
 private struct HomeFirstQuestion<Bar: View>: View {
     @Bindable var store: HomeStore
     @Binding var focused: Bool
@@ -252,7 +262,7 @@ private struct HomeFirstQuestion<Bar: View>: View {
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
         .disabled(store.asking)
-        .modifier(ComposerFold(open: open || !inTabBar))
+        .modifier(HomeRestingField(rests: !open && inTabBar))
         .onChange(of: open, initial: true) { _, open in store.resting = !open }
         .onChange(of: editing) { _, editing in focused = editing }
         .onChange(of: focused) { _, focused in if editing != focused { editing = focused } }
@@ -362,7 +372,7 @@ private struct HomeChatComposer<Bar: View>: View {
                     hasDraft: model.composition.hasContent, availableHeight: availableHeight, source: subject?.source)
             }
         }
-        .modifier(ComposerFold(open: open || asked != nil || !inTabBar))
+        .modifier(HomeRestingField(rests: !open && asked == nil && inTabBar))
         .onChange(of: !open && asked == nil, initial: true) { _, resting in store.resting = resting }
         // Out of the way of the page until a person asks something.
         if asked == nil {

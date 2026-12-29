@@ -13,7 +13,7 @@ struct HomeWait: Identifiable, Equatable {
 
 /// The board as the first column of Home lists it, by the rules of `own-rows.ts` on the desktop. Each thing that waits
 /// keeps a card of its own, so the count is the one of the board. Everywhere else a sub-agent has no row.
-struct HomeBoard {
+struct HomeBoard: Equatable {
     private static let finishedLimit = 10
 
     let needsYou: [HomeWait]

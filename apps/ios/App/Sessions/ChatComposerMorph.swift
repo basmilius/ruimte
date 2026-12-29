@@ -111,7 +111,8 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
                     .accessibilityHidden(target != 1)
             }
         }
-        .frame(height: draftHeight > 0 ? height : nil, alignment: .bottom)
+        // Without a request the draft gives its own height, or a change of it shows a frame late and without animation.
+        .frame(height: draftHeight > 0 && (retained ?? request) != nil ? height : nil, alignment: .bottom)
         // Keep the visible action and its hit target together above the scroll edge effect.
         .overlayPreferenceValue(ChatComposerActionBoundsKey.self) { bounds in
             GeometryReader { geometry in

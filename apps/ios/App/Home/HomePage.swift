@@ -14,24 +14,15 @@ struct HomePage: View {
     @State private var link: HomeLink?
     @State private var newChat = false
     @State private var openingFolder = false
-    @State private var bounds = CGRect.zero
-    @State private var boxTop: CGFloat?
-    /// The bars show when the app starts and while a person turns a page.
-    @State private var showsBars = true
-    @State private var turning = false
+    @State private var room = HomeBoxRoom()
+    @State private var turning = HomeTurning()
     @State private var scroll = ScrollPosition()
     /// How tall the page is between the bars.
     @State private var visible: CGFloat = 0
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-
     private var folds: HomeFolds { .shared }
-    private var typing: Bool { home.typing }
-
-    /// How much of the columns the box covers, with what stands under it.
-    private var covered: CGFloat { max(0, bounds.maxY - (boxTop ?? bounds.maxY)) }
 
     var body: some View {
         Group {
@@ -64,9 +55,10 @@ struct HomePage: View {
     /// One column in view. The whole page scrolls as one, so the bars and the title do what they do on every page.
     private var narrow: some View {
         ScrollView {
-            HomePagerView(pager: $home.pager, turning: $turning, minHeight: visible) { column($0) }
+            HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { column($0) }
                 .environment(\.homeColumnScrolls, false)
         }
+        .contentMargins(.bottom, room.height, for: .scrollContent)
         .scrollPosition($scroll)
         .refreshable { await home.store?.refresh() }
         .onScrollGeometryChange(for: CGFloat.self) {
@@ -77,44 +69,33 @@ struct HomePage: View {
         .onChange(of: home.pager.leftmost) { _, _ in
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { scroll.scrollTo(edge: .top) }
         }
-        .overlay { if typing { typingShield } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { box }
-        .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global)
-        } action: {
-            bounds = $0
-        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .overlay { box }
     }
 
     /// Columns beside each other, each with a scroll of its own under the bar.
     private var wide: some View {
-        HomePagerView(pager: $home.pager, turning: $turning) { slot in
+        HomePagerView(pager: $home.pager, turning: $turning.now) { slot in
             // The rows run on under the box, and the last one still scrolls clear of it. With all columns in view the
             // box stands beside the first one.
             column(slot)
                 .contentMargins(
-                    .bottom, (home.pager.showsAll && slot == .own ? 0 : covered) + MobileSpacing.xLarge
+                    .bottom, (home.pager.showsAll && slot == .own ? 0 : room.covered) + MobileSpacing.xLarge
                 )
                 .clipped()
         }
         .onGeometryChange(for: CGRect.self) {
             $0.frame(in: .global)
         } action: {
-            bounds = $0
+            room.columns = $0
         }
-        .ignoresSafeArea(.container, edges: .bottom)
-        .overlay { if typing { typingShield } }
-        .overlay(alignment: .bottom) { box }
+        .ignoresSafeArea(.all, edges: .bottom)
+        .overlay { box }
     }
 
-    /// While a person types, a tap or drag on the columns only puts the keyboard away.
-    private var typingShield: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onTapGesture { home.typing = false }
-            .gesture(DragGesture(minimumDistance: 10).onChanged { _ in home.typing = false })
-            .accessibilityLabel("Close the keyboard")
-            .accessibilityAddTraits(.isButton)
+    private var box: some View {
+        HomeBox(
+            runtime: runtime, now: now, scheduled: scheduled, home: home, doors: doors, room: room, turning: turning)
     }
 
     @ViewBuilder private func column(_ slot: HomePager.Slot) -> some View {
@@ -141,44 +122,6 @@ struct HomePage: View {
             newChat: { newChat = true }, openFolder: { openingFolder = true })
     }
 
-    private var box: some View {
-        HomePromptBox(
-            runtime: runtime, now: now, home: home, focused: $home.typing, availableHeight: bounds.height,
-            openConversation: doors.openConversation
-        )
-        .onGeometryChange(for: CGFloat.self) {
-            $0.frame(in: .global).minY
-        } action: {
-            boxTop = $0
-        }
-        // With all columns in view it stands under the ones it changes.
-        .frame(maxWidth: home.pager.showsAll ? .infinity : MobileMetrics.chatColumn)
-        .padding(.horizontal, HomeRowMetrics.margin).padding(.top, MobileSpacing.medium).padding(
-            .bottom, MobileSpacing.small
-        )
-        .padding(.leading, home.pager.showsAll ? home.pager.ownWidth : 0)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { bars.alignmentGuide(.top) { $0[.bottom] } }
-        .task(id: turning) {
-            if turning {
-                showsBars = true
-            } else {
-                try? await Task.sleep(for: .seconds(1.5))
-                if !Task.isCancelled { showsBars = false }
-            }
-        }
-    }
-
-    /// Over the page, so nothing under them moves when they come and go. VoiceOver goes by them, so there they stay.
-    private var bars: some View {
-        ZStack {
-            // With every column in view there is none to go to, and with the keyboard up the box needs the room.
-            if !home.pager.showsAll && !typing && (showsBars || voiceOver) {
-                HomeBars(home: home, waiting: now.waiting(with: scheduled)).transition(.opacity)
-            }
-        }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsBars && !typing)
-    }
 }
 
 extension EnvironmentValues {

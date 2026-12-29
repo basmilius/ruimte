@@ -39,7 +39,7 @@ extension ProjectIcon {
     }
 }
 
-struct UnifiedProjectRow: Identifiable {
+struct UnifiedProjectRow: Identifiable, Equatable {
     struct ID: Hashable {
         let machineID: String
         let projectID: String

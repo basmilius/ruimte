@@ -21,7 +21,8 @@ struct ChatTimeline: UIViewControllerRepresentable {
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
     var composer: AnyView?
-    var composerFade: ChatComposerFadeLink?
+    /// Whether the last row of the composer is folded away.
+    var composerFolded = false
     var latestButton: AnyView?
     var status: AnyView?
     var onViewportHeightChanged: (CGFloat) -> Void = { _ in }
@@ -49,8 +50,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
         controller.onReadsBackChanged = onReadsBackChanged
         controller.onNearTop = onNearTop
         controller.onViewportHeightChanged = onViewportHeightChanged
-        composerFade?.attach(controller)
-        controller.setComposer(composer, latestButton: latestButton)
+        controller.setComposer(composer, folded: composerFolded, latestButton: latestButton)
         controller.setStatus(status)
         context.animate {
             controller.setViewportInsets(top: topInset, bottom: bottomInset)
@@ -72,26 +72,6 @@ struct ChatToolCallsSetting: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onChange(of: hides, initial: true) { _, hides in presentation.setHidesToolCalls(hides) }
-    }
-}
-
-/// How far below the composer's top the timeline starts to fade, so it keeps showing behind what stands above the
-/// field. It goes straight to the controller: as view state it re-rendered the screen from the composer's own layout
-/// pass, and the app hung in that loop.
-@MainActor final class ChatComposerFadeLink {
-    private weak var controller: ChatTimelineController?
-    private var start: CGFloat = 0
-
-    func update(_ start: CGFloat) {
-        guard abs(start - self.start) >= 0.5 else { return }
-        self.start = start
-        controller?.setComposerFadeStart(start)
-    }
-
-    fileprivate func attach(_ controller: ChatTimelineController) {
-        guard self.controller !== controller else { return }
-        self.controller = controller
-        controller.setComposerFadeStart(start)
     }
 }
 
@@ -397,6 +377,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var requestedItem: String?
     private var messagesBelow = false
     private var readsBack = false
+    private var composerFolded = false
+    private var foldingComposer: AnyView?
+    private var composerMoves = false
+    private var foldedHeight: CGFloat = 0
     private let client: any MachineRequesting
     private let chatID: String
     private let uiModels: ChatUiModels?
@@ -425,9 +409,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var displayLink: CADisplayLink?
     private var applyingSnapshot = false
     private var composerHost: UIHostingController<AnyView>?
-    private var composerFade: ChatComposerFade?
-    private var composerFadeTop: NSLayoutConstraint?
-    private var composerFadeStart: CGFloat = 0
     /// The composer on the keyboard, or half the home indicator's area up while none is up.
     private var composerBottom: NSLayoutConstraint?
     /// How far a docked keyboard reaches up into the view, read from the keyboard's own frame. This view's keyboard
@@ -590,27 +571,59 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.layoutIfNeeded()
     }
 
-    /// How much of the timeline's bottom the composer covers, the gap under it included.
+    /// How much of the timeline's bottom the composer covers, the gap under it included, as if nothing of it were
+    /// folded: the messages stay where they are while it folds.
     private var composerCover: CGFloat? {
-        composerHost.map { max(0, collection.frame.maxY - $0.view.frame.minY) }
+        composerHost.map { max(0, collection.frame.maxY - $0.view.frame.minY) + foldedHeight }
     }
 
-    func setComposer(_ content: AnyView?, latestButton: AnyView?) {
+    /// Slides the composer to its new height as one move of its layer. The messages take no part in it.
+    private func foldComposer() {
+        guard let content = foldingComposer, let host = composerHost else { return }
+        foldingComposer = nil
+        let before = host.view.frame.height + foldedHeight
+        composerMoves = true
+        let move = {
+            host.rootView = content
+            host.view.layoutIfNeeded()
+            host.view.invalidateIntrinsicContentSize()
+            self.view.layoutIfNeeded()
+        }
+        if view.window == nil || UIAccessibility.isReduceMotionEnabled {
+            move()
+        } else {
+            UIView.animate(
+                springDuration: 0.35, bounce: 0, options: [.allowUserInteraction, .beginFromCurrentState],
+                animations: move)
+        }
+        composerMoves = false
+        foldedHeight = composerFolded ? max(0, before - host.view.frame.height) : 0
+        updateComposerCover()
+    }
+
+    func setComposer(_ content: AnyView?, folded: Bool = false, latestButton: AnyView?) {
         loadViewIfNeeded()
         guard let content else {
             removeHost(&latestButtonHost)
             removeHost(&composerHost)
-            composerFade?.removeFromSuperview()
-            composerFade = nil
-            composerFadeTop = nil
             composerBottom = nil
             applyKeyboard()
             view.keyboardLayoutGuide.keyboardDismissPadding = 0
             return
         }
-        if let composerHost {
-            composerHost.rootView = content
+        if composerHost != nil {
+            if folded != composerFolded {
+                composerFolded = folded
+                foldingComposer = content
+                // Out of the update that brought it, or the host renders later and jumps to its new size.
+                DispatchQueue.main.async { [weak self] in self?.foldComposer() }
+            } else if foldingComposer != nil {
+                foldingComposer = content
+            } else {
+                composerHost?.rootView = content
+            }
         } else {
+            composerFolded = folded
             let host = ChatComposerHost(rootView: content)
             host.laidOut = { [weak self] in self?.updateComposerCover() }
             install(host)
@@ -620,23 +633,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             // pills close to the edge without meeting its corners. The timeline keeps running behind the composer.
             let bottom = host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             composerBottom = bottom
-            let fade = ChatComposerFade()
-            view.insertSubview(fade, aboveSubview: collection)
-            composerFade = fade
-            let fadeTop = fade.topAnchor.constraint(equalTo: host.view.topAnchor)
-            composerFadeTop = fadeTop
             NSLayoutConstraint.activate([
                 host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                 bottom,
-                fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                fadeTop,
-                fade.bottomAnchor.constraint(equalTo: collection.bottomAnchor),
             ])
             applyKeyboard()
         }
-        composerFadeTop?.constant = composerFadeStart + ChatComposerFade.band
         if let latestButton, let composerHost {
             if let latestButtonHost {
                 latestButtonHost.rootView = latestButton
@@ -797,7 +800,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         }
         updateComposerCover()
         let height = max(0, collection.bounds.height - viewportInsets.top)
-        if height != reportedViewportHeight {
+        // A finger that drags the keyboard away changes it on every frame, and each report draws the whole screen again.
+        if height != reportedViewportHeight, !collection.isTracking {
             reportedViewportHeight = height
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -808,6 +812,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     }
 
     private func updateComposerCover() {
+        guard !composerMoves else { return }
         updateViewportInsets()
         // The cover differs by a rounding error from one layout to the next, which set the padding anew on nearly
         // every frame of a dragged keyboard.
@@ -842,11 +847,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         super.didMove(toParent: parent)
         let name = parent.map { String(describing: type(of: $0)) } ?? "no parent"
         chatPresentationLog.notice("timeline moved to \(name, privacy: .public)")
-    }
-
-    func setComposerFadeStart(_ start: CGFloat) {
-        composerFadeStart = start
-        composerFadeTop?.constant = start + ChatComposerFade.band
     }
 
     func scrollToLatest(command: Int) {
@@ -1004,6 +1004,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         collection.targetOffset(proposedContentOffset)
     }
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        // Reports the height the drag left out.
+        view.setNeedsLayout()
         if !decelerate {
             collection.finishUserScroll()
             scheduleUpdate()
@@ -1080,39 +1082,6 @@ private final class ChatTimelineRootView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         chatPresentationLog.notice("timeline \(self.window == nil ? "left" : "entered", privacy: .public) the window")
-    }
-}
-
-/// Covers the timeline under the composer and fades it out along the composer's top edge, so a message does not show
-/// through the glass. A cover rather than a mask on the timeline, which would render every scrolled frame offscreen.
-@MainActor
-private final class ChatComposerFade: UIView {
-    static let band: CGFloat = 72
-    private let edge = UIView()
-    private let gradient = CAGradientLayer()
-
-    init() {
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        isUserInteractionEnabled = false
-        backgroundColor = MobileStyle.surfaceColor
-        edge.backgroundColor = MobileStyle.surfaceColor
-        // Eased, so a message stays readable well into the field before it goes.
-        gradient.colors = [0, 0.2, 0.55, 1].map { UIColor.black.withAlphaComponent($0).cgColor }
-        gradient.locations = [0, 0.4, 0.75, 1]
-        edge.layer.mask = gradient
-        addSubview(edge)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        edge.frame = CGRect(x: 0, y: -Self.band, width: bounds.width, height: Self.band)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradient.frame = edge.bounds
-        CATransaction.commit()
     }
 }
 
