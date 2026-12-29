@@ -176,7 +176,9 @@ enum ChatForking {
                 return ChatMessageMark(
                     id: entry.id, kind: .person, text: text, createdAt: message.createdAt, turnID: message.turnId)
             }
-            if entry.kind == .turnStart, let turn = item.turnItem, turn.taskIds?.isEmpty == false {
+            // A header that took in the line of its start stands in for it.
+            let opener = entry.kind == .turnStart ? item.turnItem : entry.start?.item.turnItem
+            if let turn = opener, turn.taskIds?.isEmpty == false {
                 return ChatMessageMark(
                     id: entry.id, kind: .wake, text: ChatPresentation.agentTurnLabel(turn), createdAt: turn.createdAt,
                     turnID: turn.id)
