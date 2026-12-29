@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { runtimeModeLabel, useChatPreferences } from '@adecore/agents-react/chat';
-import { useProviderAccountsStore, useUsageStore } from '@adecore/agents-react/state';
+import { useProviderAccountsStore } from '@adecore/agents-react/state';
 import type { EventMap, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
@@ -134,6 +134,12 @@ function limitsOf(kind: 'claude' | 'codex' | 'antigravity', id: string, windows:
     };
 }
 
+/* What a screen reader says after the name of a row. */
+function descriptionOf(item: HTMLElement): string {
+    const ids = item.getAttribute('aria-describedby')?.split(' ') ?? [];
+    return ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+}
+
 function tooltips(): string[] {
     return [...document.querySelectorAll('[role="tooltip"]')].map((tooltip) => tooltip.textContent ?? '');
 }
@@ -161,7 +167,6 @@ afterEach(async () => {
     workspace?.close();
     // The next test's window has not heard from the machine yet either.
     useProviderAccountsStore.getState().forget(FAKE_MACHINE);
-    useUsageStore.getState().forget(FAKE_MACHINE);
 });
 
 describe('the agent submenu', () => {
@@ -255,7 +260,14 @@ describe('how much of an account is used', () => {
         await until(() => menuItem('Codex')?.textContent === 'Codex17%');
         expect(submenuRows().map((row) => row.textContent)).toEqual(['Side', 'Work71%', 'Codex17%']);
         const menu = [...document.querySelectorAll('[role="menu"]')].at(-1)!;
-        expect(menu.textContent).toStartWith(`Permissions${runtimeModeLabel(useChatPreferences.getState().terminalRuntimeMode)}Claude Code`);
+        const mode = `Permissions ${runtimeModeLabel(useChatPreferences.getState().terminalRuntimeMode)}`;
+        expect(menu.textContent).toStartWith(`${mode}Claude Code`);
+        // The row under the focus also has its tooltip in the description.
+        expect(submenuRows().every((row) => descriptionOf(row).startsWith(mode))).toBe(true);
+
+        await act(async () => menuItem('Codex')!.focus());
+        await until(() => tooltips().includes('Weekly17%-'));
+        expect(descriptionOf(menuItem('Codex')!)).toBe(`${mode} Weekly17%-`);
     });
 });
 

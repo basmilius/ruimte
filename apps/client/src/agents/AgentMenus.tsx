@@ -5,7 +5,7 @@ import { AccountMenuItem } from '@adecore/agents-react/usage';
 import { Icon, IconButton, Menu } from '@adecore/ui';
 import { separatesGroups, type AgentKind, type ProviderInfo } from '@ruimte/contracts';
 import { Bot, MessageSquare, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentTargetLabel } from '@/agents/nodes';
 import type { AgentTarget } from '@/state/agent-availability';
@@ -36,6 +36,8 @@ interface ChainProps {
     rest: ProviderInfo[];
     /* Stands above the first row, and is left out with it. */
     heading: ReactNode;
+    /* The id of what describes every row, since the arrow keys skip the heading. */
+    describedBy: string | undefined;
     onPick: PickAgent;
     drawn: Drawn;
     previous: AgentKind | undefined;
@@ -51,7 +53,7 @@ interface ChainProps {
  * mean, the project's default tagged. A known account always goes along, also the CLI's own: absent
  * would leave it to the project and the order of the accounts.
  */
-function ProviderChain({ target, provider, rest, heading, onPick, drawn, previous, waiting }: ChainProps) {
+function ProviderChain({ target, provider, rest, heading, describedBy, onPick, drawn, previous, waiting }: ChainProps) {
     const { t } = useTranslation('agents');
     const rule = useDocument((s) => s.accounts);
     const choice = useNewAccountChoice(provider.kind, rule);
@@ -60,7 +62,15 @@ function ProviderChain({ target, provider, rest, heading, onPick, drawn, previou
     if (choice.status === 'unsupported') {
         // A machine without accounts for this CLI starts it under the CLI's own login.
         mine = 'row';
-        own = <AccountMenuItem kind={provider.kind} mark={<AgentIcon kind={provider.kind} />} name={provider.name} onClick={() => onPick(target, provider)} />;
+        own = (
+            <AccountMenuItem
+                kind={provider.kind}
+                mark={<AgentIcon kind={provider.kind} />}
+                name={provider.name}
+                aria-describedby={describedBy}
+                onClick={() => onPick(target, provider)}
+            />
+        );
     } else if (choice.status === 'ready' && choice.offered.length === 1) {
         const entry = choice.offered[0]!;
         mine = 'row';
@@ -70,6 +80,7 @@ function ProviderChain({ target, provider, rest, heading, onPick, drawn, previou
                 account={entry.id}
                 mark={<AgentIcon kind={provider.kind} />}
                 name={entry.isDefault ? provider.name : t('menu.onAccount', { provider: provider.name, account: choice.nameOf(entry) })}
+                aria-describedby={describedBy}
                 onClick={() => onPick(target, provider, entry.id)}
             />
         );
@@ -93,6 +104,7 @@ function ProviderChain({ target, provider, rest, heading, onPick, drawn, previou
                             </span>
                         }
                         name={choice.nameOf(entry)}
+                        aria-describedby={describedBy}
                         onClick={() => onPick(target, provider, entry.id)}
                     >
                         {entry.id === choice.projectDefault && <span className="shrink-0 text-xs text-text-faint">{t('menu.projectDefault')}</span>}
@@ -121,6 +133,7 @@ function ProviderChain({ target, provider, rest, heading, onPick, drawn, previou
                     provider={next}
                     rest={after}
                     heading={heading}
+                    describedBy={describedBy}
                     onPick={onPick}
                     drawn={nextDrawn}
                     previous={nextPrevious}
@@ -155,6 +168,7 @@ function AgentRows({ target, onPick }: { target: AgentTarget; onPick: PickAgent 
     const providers = useProviders((s) => s.providers);
     const loaded = useProviders((s) => s.loaded);
     const runtimeMode = useChatPreferences((s) => s.terminalRuntimeMode);
+    const modeId = useId();
     const rows = availableAgents(providers, target);
     useDetectProviders();
 
@@ -165,9 +179,8 @@ function AgentRows({ target, onPick }: { target: AgentTarget; onPick: PickAgent 
     // Every terminal starts in the same mode, so it stands once above the rows and leaves their end to the account's use.
     const heading = target === 'terminal' && (
         <>
-            <Menu.Label className="flex items-center">
-                {t('menu.permissions')}
-                <Menu.Hint>{runtimeModeLabel(runtimeMode)}</Menu.Hint>
+            <Menu.Label id={modeId} className="flex items-center">
+                {t('menu.permissions')} <Menu.Hint>{runtimeModeLabel(runtimeMode)}</Menu.Hint>
             </Menu.Label>
             <Menu.Separator />
         </>
@@ -179,6 +192,7 @@ function AgentRows({ target, onPick }: { target: AgentTarget; onPick: PickAgent 
             provider={first}
             rest={rest}
             heading={heading}
+            describedBy={target === 'terminal' ? modeId : undefined}
             onPick={onPick}
             drawn="nothing"
             previous={undefined}
