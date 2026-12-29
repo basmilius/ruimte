@@ -119,6 +119,7 @@ struct ChatSentMessage: View {
     let at: Double
     let client: any MachineRequesting
     let chatID: String
+    let presentation: ChatPresentation
     @Environment(\.chatReferenceLookup) private var lookup
 
     var body: some View {
@@ -144,7 +145,7 @@ struct ChatSentMessage: View {
             }
         } foot: {
             if held {
-                ChatHeldMessageState(client: client, chatID: chatID)
+                ChatHeldMessageState(client: client, chatID: chatID, presentation: presentation)
             } else if let state = message.state {
                 Text(
                     state == .waiting
@@ -187,6 +188,7 @@ enum ChatHeldMessages {
 struct ChatHeldMessageState: View {
     let client: any MachineRequesting
     let chatID: String
+    let presentation: ChatPresentation
     @State private var sending = false
     @State private var problem: String?
 
@@ -198,6 +200,7 @@ struct ChatHeldMessageState: View {
                     Task {
                         sending = true
                         problem = await ChatHeldMessages.deliver(chatID: chatID, client: client)
+                        if problem == nil { presentation.goToLatest() }
                         sending = false
                     }
                 } label: {

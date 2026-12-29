@@ -213,35 +213,37 @@ struct ChatStreamingMessage: View {
     let arriving: Bool
     /// Whether the answer began on screen.
     let isFresh: Bool
+    /// How the text comes in. In the mode that waits for the whole answer it is drawn only once that is there.
     let mode: ChatStreamingMode
+    /// Whether what it draws takes the place of text that is on screen, or of an answer a person waited for.
+    let parsesAtOnce: Bool
     @State private var sawWriting: Bool
     /// The blocks that were there when the text came on screen, which never fade in.
     @State private var firstBlocks = ChatKept<Int?>(nil)
 
-    init(text: String, shown: String, streaming: Bool, arriving: Bool, isFresh: Bool, mode: ChatStreamingMode) {
+    init(
+        text: String, shown: String, streaming: Bool, arriving: Bool, isFresh: Bool, mode: ChatStreamingMode,
+        parsesAtOnce: Bool
+    ) {
         self.text = text
         self.shown = shown
         self.streaming = streaming
         self.arriving = arriving
         self.isFresh = isFresh
         self.mode = mode
+        self.parsesAtOnce = parsesAtOnce
         _sawWriting = State(initialValue: streaming)
     }
 
     var body: some View {
         Group {
-            if mode == .whole {
-                if streaming {
-                    ChatLiveLabel(text: String(localized: "Writing…"))
-                } else {
-                    MarkdownMessage(text: text).modifier(ChatBlockArrival(enabled: sawWriting))
-                }
-            } else if mode == .blocks {
+            if mode == .blocks {
                 let chunks = streaming ? MarkdownSegments.settled(text) : MarkdownSegments.split(text)
                 let first = blocksAtFirst()
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
-                        MarkdownMessage(text: chunk).modifier(ChatBlockArrival(enabled: sawWriting && index >= first))
+                        MarkdownMessage(text: chunk, parsesAtOnce: parsesAtOnce)
+                            .modifier(ChatBlockArrival(enabled: sawWriting && index >= first))
                     }
                     if streaming { ChatLiveLabel(text: String(localized: "Writing…")) }
                 }
@@ -250,7 +252,7 @@ struct ChatStreamingMessage: View {
             } else {
                 MarkdownMessage(
                     text: shown, streaming: streaming || shown.utf8.count < text.utf8.count, arriving: arriving,
-                    isFresh: arriving)
+                    isFresh: arriving, parsesAtOnce: parsesAtOnce)
             }
         }
         .onChange(of: streaming) { _, live in

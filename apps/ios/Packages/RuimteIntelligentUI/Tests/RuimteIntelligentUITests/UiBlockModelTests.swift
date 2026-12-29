@@ -422,4 +422,36 @@ private actor UiRequestRecorder {
         #expect(calls.last?.1["values"]?["$limit"] == .number(3))
         #expect(!model.queryInputsDirty)
     }
+
+    /// A card without nodes folds shut, which showed for a frame at the end of a turn and when a chat opened.
+    @Test func aFinishedBlockKeepsWhatItShowedUntilItIsRead() async throws {
+        guard case .object(let finished) = try block(2) else { return }
+        var written = finished
+        written["complete"] = .bool(false)
+        written["revision"] = nil
+        written["id"] = .string("kept")
+        let last = JSONValue.object(finished.merging(["id": .string("kept")]) { _, id in id })
+        func model(_ block: JSONValue) -> UiBlockModel {
+            UiBlockModel(chatID: "chat", itemID: "kept", block: block) { _, _ in .null }
+        }
+        let first = model(.object(written))
+        #expect(!first.isCurrent)
+        await first.update(block: .object(written))
+        #expect(!first.nodes.isEmpty)
+        let update = Task { await first.update(block: last) }
+        while !first.complete { await Task.yield() }
+        #expect(!first.nodes.isEmpty)
+        #expect(!first.canChoose)
+        await update.value
+        #expect(first.isCurrent)
+
+        let reopened = model(last)
+        #expect(reopened.nodes == first.nodes)
+        var other = finished
+        other["id"] = .string("other")
+        let next = Task { await reopened.update(block: .object(other)) }
+        while reopened.block["id"] != .string("other") { await Task.yield() }
+        #expect(reopened.nodes.isEmpty || reopened.isCurrent, "Another block is another card")
+        await next.value
+    }
 }

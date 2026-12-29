@@ -12,6 +12,8 @@ public final class UiBlockModel {
     public typealias Request = @MainActor @Sendable (WireRequest, JSONValue) async throws -> JSONValue
     public private(set) var block: JSONValue
     private(set) var result: JSONValue = .object([:])
+    /// Whether `nodes` are of this revision of the block, and not what the one before it left until they are read.
+    public private(set) var isCurrent = false
     private(set) var values: JSONValue = .object([:])
     public private(set) var readings: [String: JSONValue] = [:]
     public private(set) var answer: JSONValue?
@@ -67,6 +69,25 @@ public final class UiBlockModel {
         self.readInterval = readInterval
         self.pollInterval = pollInterval
         self.request = request
+        if complete, let last = Self.lastResults[resultKey] {
+            result = last
+            values = last["values"] ?? values
+            isCurrent = true
+        }
+    }
+
+    /// What finished blocks read as the last time, so a chat that opens again has its cards at once.
+    private static var lastResults: [String: JSONValue] = [:]
+    private static var lastResultKeys: [String] = []
+
+    private var resultKey: String {
+        [chatID, itemID, block["id"]?.stringValue ?? "", block["revision"]?.stringValue ?? ""].joined(separator: "\n")
+    }
+
+    private func rememberResult() {
+        guard complete else { return }
+        if Self.lastResults.updateValue(result, forKey: resultKey) == nil { Self.lastResultKeys.append(resultKey) }
+        while Self.lastResultKeys.count > 64 { Self.lastResults[Self.lastResultKeys.removeFirst()] = nil }
     }
 
     /// Answers for a read the daemon never tried; while a value stands they say nothing about it.
@@ -113,7 +134,7 @@ public final class UiBlockModel {
     }
     public var complete: Bool { block["complete"]?.boolValue == true && block["revision"]?.stringValue != nil }
     public var canChoose: Bool {
-        complete && connected && !sending && !reading && !queryInputsDirty && answer == nil
+        complete && isCurrent && connected && !sending && !reading && !queryInputsDirty && answer == nil
             && queries.keys.allSatisfy {
                 readTickets[$0] != nil && readings[$0]?["state"] != .string("refused")
             }
@@ -132,8 +153,11 @@ public final class UiBlockModel {
         let replaced = self.block != block
         if replaced { generation += 1 }
         let changed = self.block["id"] != block["id"] || self.block["revision"] != block["revision"]
+        // The last result of the same block stands until the new one is there, or its card folds shut meanwhile.
+        if self.block["id"] != block["id"] { result = .object([:]) }
         self.block = block
         if changed {
+            isCurrent = false
             failedChoiceID = nil
             failedShown = nil
             choiceFailure = nil
@@ -144,7 +168,6 @@ public final class UiBlockModel {
             queryInputsDirty = false
             answer = nil
             lastRead = nil
-            result = .object([:])
             resolvedLinks = [:]
             diffs = [:]
             lastReadAt = [:]
@@ -164,7 +187,7 @@ public final class UiBlockModel {
             answer = answered
             values = answered["values"] ?? values
         }
-        await evaluate()
+        if await evaluate() { rememberResult() }
         if let frozen, frozen["revision"] == block["revision"], resolvedLinks.isEmpty,
             (values.objectValue ?? [:]).allSatisfy({ block["defaults"]?[$0.key] == $0.value }),
             (frozen["readings"]?.objectValue ?? [:]).allSatisfy({ $0.value["value"] == queryValues[$0.key] })
@@ -343,7 +366,7 @@ public final class UiBlockModel {
         let current = generation
         let queriedValues = values
         let previousQueryValues = queryValues
-        let before = liveProps()
+        let before = isCurrent ? liveProps() : [:]
         var allFresh = true
         let live = { self.visible && self.connected && current == self.generation && !Task.isCancelled }
         defer {
@@ -465,7 +488,7 @@ public final class UiBlockModel {
     }
 
     private func apply(change: JSONValue? = nil, action: String? = nil) async {
-        guard complete, answer == nil, !sending else { return }
+        guard complete, isCurrent, answer == nil, !sending else { return }
         let previous = values
         generation += 1
         // A change the interpreter refuses leaves the block as it was; only a block that cannot be read says so.
@@ -495,6 +518,7 @@ public final class UiBlockModel {
                 block: block, values: values, queries: .object(queryValues), change: change, action: action)
             guard current == evaluationGeneration else { return false }
             self.result = result
+            isCurrent = true
             values = result["values"] ?? .object([:])
             error = nil
             return true
@@ -503,6 +527,8 @@ public final class UiBlockModel {
             return false
         } catch {
             guard current == evaluationGeneration, reportsFailure else { return false }
+            if !isCurrent { result = .object([:]) }
+            isCurrent = true
             self.error = String(describing: error)
             return false
         }

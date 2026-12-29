@@ -464,9 +464,22 @@ final class ChatScrollTests: XCTestCase {
                 await displayFrames(4)
             }
             XCTAssertEqual(list.viewport.followsLatest, !readsBack)
-            let rows = list.numberOfItems(inSection: 0)
+            var rows = list.numberOfItems(inSection: 0)
+            if readsBack {
+                // From the queue or from another device.
+                let before = list.contentOffset.y
+                presentation.upsert(
+                    ChatWire.item("queued", "user", turn: "t8", at: 8, ["text": .string(paragraph)]).chatItem)
+                for _ in 0..<30 where list.numberOfItems(inSection: 0) == rows { await displayFrames(1) }
+                await displayFrames(6)
+                XCTAssertGreaterThan(list.numberOfItems(inSection: 0), rows)
+                XCTAssertEqual(list.contentOffset.y, before, accuracy: 1)
+                XCTAssertFalse(list.viewport.followsLatest)
+                rows = list.numberOfItems(inSection: 0)
+            }
             presentation.upsert(
                 ChatWire.item("sent", "user", turn: "t9", at: 9, ["text": .string(paragraph)]).chatItem)
+            if readsBack { presentation.sent(.object(["queued": .bool(false)])) }
             for _ in 0..<30 where list.numberOfItems(inSection: 0) == rows { await displayFrames(1) }
             XCTAssertGreaterThan(list.numberOfItems(inSection: 0), rows)
             for frame in 0..<6 {

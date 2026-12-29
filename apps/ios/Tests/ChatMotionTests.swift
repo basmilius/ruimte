@@ -1,3 +1,4 @@
+import RuimteIntelligentUI
 import RuimtePulsar
 import SwiftUI
 import XCTest
@@ -528,6 +529,45 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertGreaterThan(ChatStage.fades(stage.window.layer), 0)
     }
 
+    @MainActor func testAnAnswerThatWaitsUntilItIsCompleteShowsOnlyTheWritingLine() async throws {
+        let stage = try ChatReplyStage(.whole)
+        defer { stage.close() }
+        await stage.show("Before the card\n\n", card: stage.card(complete: true), "\n\nAfter the card", streaming: true)
+        XCTAssertEqual(stage.words, ["Writing…"])
+        await stage.show(
+            "Before the card\n\n", card: stage.card(complete: true), "\n\nAfter the card", streaming: false)
+        XCTAssertFalse(stage.shows("Writing…"))
+        for words in ["Before the card", "Four suites pass", "After the card"] {
+            XCTAssertTrue(stage.shows(words), words)
+        }
+    }
+
+    @MainActor func testACardThatIsStillWrittenFailsNothing() async throws {
+        for mode in [ChatStreamingMode.words, .blocks] {
+            let stage = try ChatReplyStage(mode)
+            defer { stage.close() }
+            let failed = String(localized: "Could not show this part")
+            await stage.show("Before\n\n", card: stage.card(complete: false), "", streaming: true)
+            XCTAssertTrue(stage.shows("Four suites pass"))
+            XCTAssertFalse(stage.shows(failed) || stage.shows("<Tab") || stage.shows("Tab"), "\(stage.words)")
+            await stage.show("Before\n\n", card: stage.card(complete: false), "", streaming: false)
+            XCTAssertTrue(stage.shows("<Tab"), "\(stage.words)")
+        }
+    }
+
+    /// The parse of new Markdown is done beside the main thread, which stood empty meanwhile.
+    @MainActor func testAnotherWayToShowRepliesLeavesNoRowEmpty() async throws {
+        let stage = try ChatReplyStage(.words)
+        defer { stage.close() }
+        await stage.show("The first part\n\nThe second part", card: nil, "", streaming: false)
+        XCTAssertTrue(stage.shows("The first part"))
+        for mode in [ChatStreamingMode.blocks, .whole, .words] {
+            stage.change(to: mode)
+            XCTAssertTrue(stage.shows("The first part") && stage.shows("The second part"), mode.rawValue)
+            await displayFrames(4)
+        }
+    }
+
     @MainActor private func fades(_ layer: CALayer) -> Int {
         (layer.animation(forKey: "fade") == nil ? 0 : 1) + (layer.sublayers ?? []).reduce(0) { $0 + fades($1) }
     }
@@ -538,6 +578,92 @@ final class ChatMotionTests: XCTestCase {
         pacer.receive("After", live: true, now: 5)
         XCTAssertEqual(pacer.shown, "After")
     }
+}
+
+/// One reply as its row draws it, with a card in it, in one of the ways to show replies.
+@MainActor private final class ChatReplyStage {
+    @MainActor @Observable final class Source {
+        var item: ChatAssistantItem?
+    }
+
+    private struct Reply: View {
+        let source: Source
+        let cache: UiBlockModelCache
+
+        var body: some View {
+            if let item = source.item {
+                UiReplyView(item: item, trees: UiReplyTrees(item), pacer: nil) { block in
+                    cache.model(itemID: item.id, block: block)
+                }
+            }
+        }
+    }
+
+    private let domain = "chat-reply-\(UUID().uuidString)"
+    private let defaults: UserDefaults
+    private let source = Source()
+    private let window: UIWindow
+    private let host: UIViewController
+
+    init(_ mode: ChatStreamingMode) throws {
+        try NativePresentationProbe.enableAccessibility()
+        defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defaults.set(mode.rawValue, forKey: Settings.chatStreaming.name)
+        let cache = UiBlockModelCache { itemID, block in
+            UiBlockModel(chatID: "stage", itemID: itemID, block: block) { _, _ in .object([:]) }
+        }
+        host = UIHostingController(
+            rootView: Reply(source: source, cache: cache).defaultAppStorage(defaults)
+                .environment(\.scenePhase, .active))
+        window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+    }
+
+    func close() {
+        window.close()
+        defaults.removePersistentDomain(forName: domain)
+    }
+
+    /// A card whose table nobody can read.
+    func card(complete: Bool) -> [String: JSONValue] {
+        guard case .object(var table) = UiWire.node("table", "Tab", [:]) else { return [:] }
+        table["fallback"] = .string("<Tab")
+        var card: [String: JSONValue] = [
+            "id": .string("card"), "catalogVersion": .number(1), "complete": .bool(complete),
+            "nodes": .array([
+                UiWire.node(
+                    "head", "Summary", [:], [UiWire.node("words", "$text", ["text": .string("Four suites pass")])]),
+                .object(table),
+            ]),
+            "defaults": .object([:]), "queries": .object([:]), "diagnostics": .array([]), "fallback": .string("Card"),
+        ]
+        if complete { card["revision"] = .string("1") }
+        return card
+    }
+
+    func show(_ before: String, card: [String: JSONValue]?, _ after: String, streaming: Bool) async {
+        let fence = card == nil ? "" : "```ruimte-ui\ncard\n```"
+        var fields: [String: JSONValue] = [
+            "text": .string(before + fence + after), "streaming": .bool(streaming),
+        ]
+        if var card {
+            card["start"] = .number(Double(before.utf16.count))
+            card["end"] = .number(Double((before + fence).utf16.count))
+            fields["ui"] = .array([.object(card)])
+        }
+        source.item = ChatWire.item("answer", "assistant", at: 2, fields).chatItem.assistantItem
+        await displayFrames(30)
+    }
+
+    /// Draws it in the same turn of the main thread, before anything beside it is done.
+    func change(to mode: ChatStreamingMode) {
+        defaults.set(mode.rawValue, forKey: Settings.chatStreaming.name)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+    }
+
+    var words: [String] { NativePresentationProbe.labels(in: host.view).filter { !$0.isEmpty } }
+
+    func shows(_ text: String) -> Bool { words.contains { $0.contains(text) } }
 }
 
 /// Writes an answer as its row does, on a clock of its own.

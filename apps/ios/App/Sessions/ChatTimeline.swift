@@ -27,7 +27,6 @@ struct ChatTimeline: UIViewControllerRepresentable {
     var status: AnyView?
     var onViewportHeightChanged: (CGFloat) -> Void = { _ in }
     var dismissKeyboard: () -> Void = {}
-    var scrollToLatest = 0
     var onMessagesBelowChanged: (Bool) -> Void = { _ in }
     var onReadsBackChanged: (Bool) -> Void = { _ in }
     /// Called on every pass that finds the reader near the top with nothing waiting to go in.
@@ -57,7 +56,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
         }
         controller.update(entries: presentation.entries, revision: presentation.revision)
         controller.askForEarlierNearTop()
-        controller.scrollToLatest(command: scrollToLatest)
+        controller.scrollToLatest(command: presentation.latestRequest)
         controller.scrollToItem(presentation.requestedItemID, command: presentation.scrollRequest)
     }
 }
@@ -561,6 +560,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     ) {
         self.presentation = presentation
         self.lastItemScrollCommand = presentation.scrollRequest
+        lastScrollCommand = presentation.latestRequest
         messagesShown = presentation.messagesAdded
         self.client = client
         self.chatID = chatID
@@ -705,6 +705,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         self.presentation = presentation
         collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
+        lastScrollCommand = presentation.latestRequest
         messagesShown = presentation.messagesAdded
         requestedItem = nil
         lastRevision = -1
@@ -1135,11 +1136,8 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let held = collection.userIsScrolling && prepends ? visibleAnchor() : nil
         pendingUpdate = nil
         collection.prepareForContentChange()
-        // What a person sent, or a message of the queue that was taken up, shows right away, unless a finger holds the
-        // list. In the thread of a sub-agent the messages are those of its parent.
-        let sent =
-            presentation.messagesAdded != messagesShown && !collection.userIsScrolling
-            && (presentation.ownThread || collection.viewport.followsLatest)
+        // Whoever sent it, a message shows right away to a reader at the end. One who reads back stays where they are.
+        let sent = presentation.messagesAdded != messagesShown && collection.viewport.followsLatest
         messagesShown = presentation.messagesAdded
         if sent { collection.goToLatest() }
         let interactionRevision = collection.viewport.interactionRevision
@@ -1721,7 +1719,9 @@ private struct ChatTimelineRow: View {
                 ChatQuestionHistoryLines(asked: asked)
             case .note(let note):
                 if let message = note.message {
-                    ChatSentMessage(message: message, at: note.createdAt, client: client, chatID: chatID)
+                    ChatSentMessage(
+                        message: message, at: note.createdAt, client: client, chatID: chatID, presentation: presentation
+                    )
                 } else if note.said == true {
                     ChatRuimteSaid(text: note.text, at: note.createdAt)
                 } else {
