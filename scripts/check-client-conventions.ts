@@ -37,7 +37,9 @@ const DESIGN_OPTIONS: DesignOptions = {
     // accents a person and an agent pick from (xterm reads them as literals), and scenes drawn in WebGL or a
     // canvas that no theme reaches, the pets' pixel art among them. The contrast math measures colors against
     // the theme's two grounds and the two texts it can print on an accent, which only exist as values here.
+    // The splash screen draws before the stylesheet with the tokens is there.
     colorExempt: [
+        'apps/client/src/splash/player.ts',
         'apps/client/src/code-themes.ts',
         'apps/client/src/state/accent-contrast.ts',
         'apps/client/src/canvas-model/accents.ts',

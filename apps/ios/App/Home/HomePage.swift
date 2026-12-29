@@ -138,6 +138,7 @@ struct HomeWordmark: ToolbarContent {
         ToolbarItem(id: "home.wordmark", placement: .topBarLeading) {
             Image("RuimteWordmark").resizable().scaledToFit().frame(width: 84)
                 .foregroundStyle(MobileStyle.text)
+                .modifier(SplashLanding())
                 .accessibilityHidden(true)
         }
         // No button, so without the glass of one.

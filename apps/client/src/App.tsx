@@ -12,6 +12,7 @@ import { windowDialogs } from '@/registry/dialogs';
 import { allSettingsSections } from '@/settings/sections';
 import { useAppShortcuts } from '@/shell/app-shortcuts';
 import { useNativeMenu } from '@/shell/menu/native-menu';
+import { AppArrived } from '@/splash/AppArrived';
 import { activeViewOf, useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
@@ -54,6 +55,7 @@ function WindowContent() {
             <ErrorBoundary label={failed('firstRun')}>
                 <LazyBoundary fallback={BLANK}>
                     <FirstRunScreen />
+                    <AppArrived />
                 </LazyBoundary>
             </ErrorBoundary>
         );
@@ -62,6 +64,7 @@ function WindowContent() {
         return (
             <LazyBoundary fallback={BLANK}>
                 <WorkspaceShell workspace={content.workspace} />
+                <AppArrived />
             </LazyBoundary>
         );
     }
