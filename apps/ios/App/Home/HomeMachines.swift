@@ -3,15 +3,18 @@ import RuimteShared
 import SwiftUI
 
 /// The first column before any machine answered: connecting while each is on its first try, and the machines with
-/// Reconnect once one of them failed.
+/// Reconnect once one of them failed or the phone has no network.
 struct HomeMachines: View {
     let runtime: AppRuntime
     let now: NowModel
 
     var body: some View {
-        if now.unanswered {
+        if now.unanswered || runtime.offline {
             ForEach(runtime.machines, id: \.id) { machine in
-                HomeMachineRow(session: runtime.session(for: machine), problem: now.problem(on: machine.id)) {
+                HomeMachineRow(
+                    session: runtime.session(for: machine), offline: runtime.offline,
+                    problem: now.problem(on: machine.id)
+                ) {
                     Task { await now.reconnect(machine.id) }
                 }
             }
@@ -24,6 +27,8 @@ struct HomeMachines: View {
 
 private struct HomeMachineRow: View {
     let session: SharedMachineSession
+    /// The phone has no network, which an attempt that waits for one does not say yet.
+    let offline: Bool
     /// Why a machine that is connected still gave no answer.
     let problem: String?
     let reconnect: () -> Void
@@ -46,7 +51,7 @@ private struct HomeMachineRow: View {
 
     private var state: String {
         if let problem { return problem }
-        guard session.lost else { return String(localized: "Connecting") }
+        guard session.lost || offline else { return String(localized: "Connecting") }
         return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
     }
 }

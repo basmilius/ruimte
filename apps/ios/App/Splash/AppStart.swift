@@ -14,7 +14,7 @@ struct AppStart: Equatable {
     var machines = 0
     /// Whether there are projects to list, those this phone kept of an earlier start included.
     var hasProjects = false
-    /// Whether a machine answered, or one of them could not be reached.
+    /// Whether a machine has a connection, or one of them could not be reached.
     var heardMachines = false
 
     var hasSomething: Bool {
@@ -39,7 +39,7 @@ struct AppStartWatch: View {
             step: step, accountKnown: runtime.initialized, stopped: runtime.startEnded,
             failed: runtime.problem != nil || runtime.offline, machinesKnown: runtime.machinesLoaded,
             machines: runtime.machines.count, hasProjects: !projects.lastUsed.isEmpty,
-            heardMachines: now.loaded || now.unanswered)
+            heardMachines: now.connected || now.unanswered)
     }
 
     var body: some View {
