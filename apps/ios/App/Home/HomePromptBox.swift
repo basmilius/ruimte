@@ -209,24 +209,6 @@ struct HomeTabBarField: View {
     }
 }
 
-/// Folds a part of the box away until a person asks something. It stays in place, since what it has up would go with
-/// it and a composer that is gone takes no focus.
-private struct HomeBarFold: ViewModifier {
-    let open: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .frame(height: open ? nil : 0, alignment: .top)
-            // Open, it leaves the shadow of the glass alone.
-            .clipShape(Rectangle().inset(by: open ? -40 : 0))
-            .opacity(open ? 1 : 0)
-            .allowsHitTesting(open)
-            .accessibilityHidden(!open)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: open)
-    }
-}
-
 private struct HomeFirstQuestion<Bar: View>: View {
     @Bindable var store: HomeStore
     @Binding var focused: Bool
@@ -266,11 +248,11 @@ private struct HomeFirstQuestion<Bar: View>: View {
                 .accessibilityLabel("Send message")
             }
             .padding(.leading, 20).padding(.trailing, 6)
-            bar.modifier(HomeBarFold(open: open))
+            bar.modifier(ComposerFold(open: open))
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
         .disabled(store.asking)
-        .modifier(HomeBarFold(open: open || !inTabBar))
+        .modifier(ComposerFold(open: open || !inTabBar))
         .onChange(of: open, initial: true) { _, open in store.resting = !open }
         .onChange(of: editing) { _, editing in focused = editing }
         .onChange(of: focused) { _, focused in if editing != focused { editing = focused } }
@@ -289,7 +271,6 @@ private struct HomeChatComposer<Bar: View>: View {
     @State private var chats: HomeBoxChats
     @State private var visible = false
     @State private var sheets = ChatComposerSheets()
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.homeFieldInTabBar) private var inTabBar
 
     init(
@@ -370,7 +351,7 @@ private struct HomeChatComposer<Bar: View>: View {
                     placeholder: String(localized: "Ask or change Home")
                 ) { send($0, in: model) }
                 .id(model.chatID)
-                bar.modifier(HomeBarFold(open: open))
+                bar.modifier(ComposerFold(open: open))
             }
         } prompt: { pending in
             if let last {
@@ -381,15 +362,15 @@ private struct HomeChatComposer<Bar: View>: View {
                     hasDraft: model.composition.hasContent, availableHeight: availableHeight, source: subject?.source)
             }
         }
-        .modifier(HomeBarFold(open: open || asked != nil || !inTabBar))
+        .modifier(ComposerFold(open: open || asked != nil || !inTabBar))
         .onChange(of: !open && asked == nil, initial: true) { _, resting in store.resting = resting }
         // Out of the way of the page until a person asks something.
-        if asked == nil && open {
+        if asked == nil {
             ChatComposerPills(model: model, sheets: sheets, focused: $focused) { agent, model in
                 Task { [store] in await store.switchNext(to: agent.kind, model: model.slug) }
             }
             .padding(.top, MobileSpacing.small)
-            .transition(reduceMotion ? .identity : .opacity)
+            .modifier(ComposerFold(open: open))
         }
     }
 

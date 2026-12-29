@@ -28,6 +28,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
     var dismissKeyboard: () -> Void = {}
     var scrollToLatest = 0
     var onMessagesBelowChanged: (Bool) -> Void = { _ in }
+    var onReadsBackChanged: (Bool) -> Void = { _ in }
     /// Called on every pass that finds the reader near the top with nothing waiting to go in.
     var onNearTop: () -> Void = {}
 
@@ -45,6 +46,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
         controller.bind(presentation)
         controller.dismissKeyboard = dismissKeyboard
         controller.onMessagesBelowChanged = onMessagesBelowChanged
+        controller.onReadsBackChanged = onReadsBackChanged
         controller.onNearTop = onNearTop
         controller.onViewportHeightChanged = onViewportHeightChanged
         composerFade?.attach(controller)
@@ -104,6 +106,9 @@ struct ChatViewportGeometry: Equatable {
     /// Within one and a half screens of the top, so the page before is there before the reader reaches the edge.
     func isNearTop(_ offset: CGFloat) -> Bool { offset + topInset < height * 1.5 }
     func isNearBottom(_ offset: CGFloat) -> Bool { bottom - offset <= 80 }
+    /// Whether the reader left the end for good. It leaves the inset out and turns back later than it starts, since the
+    /// composer that folds on it changes the inset and would turn it back by itself.
+    func readsBack(_ offset: CGFloat, before: Bool) -> Bool { contentHeight - height - offset > (before ? -40 : 40) }
 
     func revealing(_ frame: CGRect, from offset: CGFloat) -> CGFloat {
         let available = max(0, height - topInset - bottomInset - 16)
@@ -383,6 +388,7 @@ final class ChatTimelineCollection: UICollectionView {
 @MainActor
 final class ChatTimelineController: UIViewController, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     var dismissKeyboard: () -> Void = {}
+    var onReadsBackChanged: (Bool) -> Void = { _ in }
     var onMessagesBelowChanged: (Bool) -> Void = { _ in }
     var onNearTop: () -> Void = {}
     var onViewportHeightChanged: (CGFloat) -> Void = { _ in }
@@ -390,6 +396,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var lastItemScrollCommand = 0
     private var requestedItem: String?
     private var messagesBelow = false
+    private var readsBack = false
     private let client: any MachineRequesting
     private let chatID: String
     private let uiModels: ChatUiModels?
@@ -877,6 +884,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     private func reportViewportPosition() {
         askForEarlierNearTop()
+        let back = collection.geometry.readsBack(collection.contentOffset.y, before: readsBack)
+        if back != readsBack {
+            readsBack = back
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onReadsBackChanged(self.readsBack)
+            }
+        }
         let below = !collection.geometry.isNearBottom(collection.contentOffset.y)
         guard below != messagesBelow else { return }
         messagesBelow = below

@@ -14,6 +14,16 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertFalse(geometry.isNearTop(1_400))
     }
 
+    func testComposerThatFoldsWhileReadingBackDoesNotOpenAgainByItself() {
+        let open = ChatViewportGeometry(contentHeight: 2_000, height: 600, topInset: 80, bottomInset: 120)
+        XCTAssertFalse(open.readsBack(1_520, before: false))
+        XCTAssertFalse(open.readsBack(1_400, before: false))
+        XCTAssertTrue(open.readsBack(1_350, before: false))
+        let folded = ChatViewportGeometry(contentHeight: 2_000, height: 600, topInset: 80, bottomInset: 70)
+        XCTAssertTrue(folded.readsBack(1_400, before: true))
+        XCTAssertFalse(folded.readsBack(1_470, before: true))
+    }
+
     func testExpansionRevealsOnlyWhatIsOutsideTheReadableViewport() {
         let geometry = ChatViewportGeometry(contentHeight: 2000, height: 600, topInset: 80, bottomInset: 120)
         func offset(_ top: CGFloat, _ height: CGFloat) -> CGFloat {

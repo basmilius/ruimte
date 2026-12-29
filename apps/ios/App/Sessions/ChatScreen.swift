@@ -26,6 +26,8 @@ struct ChatScreen: View {
     @State private var draftFocus = ChatDraftFocusHandoff()
     @State private var composerSheets = ChatComposerSheets()
     @State private var messagesBelow = false
+    /// Whether a person reads back in the thread, where the composer shows its field alone.
+    @State private var readsBack = false
     @State private var scrollToLatest = 0
     @State private var viewportWidth: CGFloat = 0
     @State private var showingIndex = false
@@ -100,6 +102,7 @@ struct ChatScreen: View {
                     status: timelineStatus,
                     onViewportHeightChanged: { viewportHeight = $0 }, dismissKeyboard: { composerFocused = false },
                     scrollToLatest: scrollToLatest, onMessagesBelowChanged: { messagesBelow = $0 },
+                    onReadsBackChanged: { readsBack = $0 },
                     onNearTop: { model.loadOlderIfIdle() }
                 )
                 .modifier(ChatToolCallsSetting(presentation: model.presentation))
@@ -682,6 +685,7 @@ struct ChatScreen: View {
                 if prompts.active == nil {
                     ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
                         .padding(.top, 4)
+                        .modifier(ComposerFold(open: composerFocused || !readsBack))
                 }
             }
             .frame(maxWidth: MobileMetrics.chatColumn)

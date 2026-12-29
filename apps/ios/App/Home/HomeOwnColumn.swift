@@ -45,7 +45,7 @@ struct HomeOwnColumn: View {
                         ForEach(lines) { line($0, date: timeline.date) }
                         missingMachines
                     }
-                    openProjects(date: timeline.date)
+                    openProjects
                     ways
                 }
                 .animation(
@@ -207,7 +207,7 @@ struct HomeOwnColumn: View {
     }
 
     /// The open projects, the last used first. The closed ones come after them once a person asks for all.
-    @ViewBuilder private func openProjects(date: Date) -> some View {
+    @ViewBuilder private var openProjects: some View {
         let open = projects.lastUsed.filter { !$0.recent }
         let closed = projects.lastUsed.filter(\.recent)
         let some = Array(open.prefix(Self.projectLimit))
@@ -223,7 +223,7 @@ struct HomeOwnColumn: View {
                         openWorkspace(row.workspace(runtime))
                     } label: {
                         HomeRow(
-                            title: row.summary.name, detail: several ? machineName(row) : nil,
+                            title: row.summary.name,
                             spoken: [
                                 row.summary.name, several ? machineName(row) : nil,
                                 row.recent ? String(localized: "Closed", comment: "A project that is not open") : nil,
@@ -235,9 +235,13 @@ struct HomeOwnColumn: View {
                             )
                             .grayscale(row.recent ? 1 : 0).opacity(row.recent ? 0.5 : 1)
                         } trailing: {
-                            Text(
-                                verbatim: MobileTime.since(
-                                    Date(timeIntervalSince1970: row.summary.lastUsedAt / 1000), now: date))
+                            if several {
+                                LucideIcon(
+                                    name: runtime.session(for: row.machine).icons.icon?.value ?? row.machine.icon?.value
+                                        ?? "server", size: 14
+                                )
+                                .foregroundStyle(MobileStyle.faint)
+                            }
                         }
                     }
                     .buttonStyle(.plain)
