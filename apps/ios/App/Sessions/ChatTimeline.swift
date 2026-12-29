@@ -360,11 +360,12 @@ final class ChatTimelineCollection: UICollectionView {
             follow.rest(at: contentOffset.y)
             followedTops = [:]
         }
-        if let shift, abs(end - follow.drawn(at: now).position - shift) <= bounds.height, now >= jumpsUntil,
+        let drawn = follow.drawn(at: now).position
+        if let shift, abs(end - drawn - shift) <= bounds.height, now >= jumpsUntil,
             easesFollowing
         {
             let before = (position: follow.position + shift, end: follow.end + shift)
-            let wait = follow.go(to: end, shift: shift, lead: max(60, adjustedContentInset.top), now: now)
+            let wait = follow.go(to: end, shift: shift, lead: lead(from: drawn + shift), now: now)
             if let wait { goOn(after: wait) }
             place(follow.position)
             if (follow.position, follow.end) != before { visibleCells.forEach(drawBehind) }
@@ -378,6 +379,15 @@ final class ChatTimelineCollection: UICollectionView {
         followedTops = Dictionary(
             captureReadingAnchor?()?.rows.map { ($0.id, $0.distanceFromTop + inset) } ?? [],
             uniquingKeysWith: { first, _ in first })
+    }
+
+    /// How far the list may stand ahead of `drawn`: it drops a row it has passed, which is still on screen there. Under a
+    /// long answer it can stand at the end right away, since every offset it takes costs SwiftUI a pass through that row.
+    private func lead(from drawn: CGFloat) -> CGFloat {
+        // What is under the header may go.
+        let least = max(60, adjustedContentInset.top)
+        let bottom = visibleCells.lazy.map(\.frame.maxY).filter { $0 > drawn + least + 1 }.min()
+        return max(least, (bottom ?? 0) - 1 - drawn)
     }
 
     /// Text that moves while VoiceOver reads it would move under its cursor.
@@ -616,6 +626,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         let registration = UICollectionView.CellRegistration<ChatHostingCell, String> {
             [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
+            cell.entryID = id
             cell.host(in: self) {
                 ChatEntryView(
                     entry: item, presentation: self.presentation, client: self.client, chatID: self.chatID,
@@ -1163,6 +1174,28 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath
     ) {
         collection.drawBehind(cell)
+        rowShows(true, in: cell)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath
+    ) {
+        // A row that is built again may show in its new cell before the old one goes.
+        let id = (cell as? ChatHostingCell)?.entryID
+        guard !collection.visibleCells.contains(where: { $0 !== cell && ($0 as? ChatHostingCell)?.entryID == id })
+        else { return }
+        rowShows(false, in: cell)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        for cell in collection.visibleCells { rowShows(true, in: cell) }
+    }
+
+    /// Told from here, since the view in a cell that left the screen is kept for the next row and does not disappear.
+    private func rowShows(_ shows: Bool, in cell: UICollectionViewCell) {
+        guard let id = (cell as? ChatHostingCell)?.entryID else { return }
+        items[id]?.items.forEach { $0.rowShows(shows) }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }
@@ -1203,6 +1236,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         chatPresentationLog.notice("timeline disappeared")
         displayLink?.invalidate()
         displayLink = nil
+        for cell in collection.visibleCells { rowShows(false, in: cell) }
     }
 }
 
@@ -1280,6 +1314,7 @@ private final class ChatTimelineRootView: UIView {
 }
 
 final class ChatHostingCell: UICollectionViewListCell {
+    var entryID: String?
     private let hosting = UIHostingController(rootView: AnyView(EmptyView()))
     private var resizePending = false
     private var growsUpwards = false
@@ -1605,14 +1640,13 @@ private struct ChatTimelineRow: View {
             case .user(let message):
                 ChatUserMessage(item: message, client: client, chatID: chatID, presentation: presentation)
             case .assistant(let reply):
-                Group {
-                    if let trees = record.replyTrees, let uiModels, uiModels.chatID == chatID {
-                        UiReplyView(item: reply, trees: trees, presentation: presentation) { block in
-                            uiModels.cache.model(itemID: reply.id, block: block)
-                        }
-                    } else {
-                        ChatStreamingMessage(text: reply.text, streaming: reply.streaming)
-                    }
+                let models = uiModels?.chatID == chatID ? uiModels : nil
+                let trees = record.replyTrees
+                UiReplyView(
+                    item: reply, trees: models == nil ? nil : trees,
+                    pacer: models == nil && trees != nil ? nil : record.pacer, presentation: presentation
+                ) { block in
+                    models?.cache.model(itemID: reply.id, block: block)
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)

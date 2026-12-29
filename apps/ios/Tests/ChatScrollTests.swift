@@ -328,11 +328,11 @@ final class ChatScrollTests: XCTestCase {
         defer { fixture.close() }
         fixture.layout.heights[11] = 350
         fixture.relayout()
-        XCTAssertEqual(fixture.list.contentOffset.y, 960)
+        XCTAssertEqual(fixture.list.contentOffset.y, 999)
         XCTAssertEqual(fixture.list.settledOffset, 1150)
         let motion = try XCTUnwrap(fixture.lastRowMotion())
-        XCTAssertEqual(motion.fromValue as? Double ?? 0, 60, accuracy: 0.5)
-        XCTAssertEqual(motion.toValue as? Double ?? 0, -190, accuracy: 0.5, "Drawn on to the end, ahead of the list")
+        XCTAssertEqual(motion.fromValue as? Double ?? 0, 99, accuracy: 0.5)
+        XCTAssertEqual(motion.toValue as? Double ?? 0, -151, accuracy: 0.5, "Drawn on to the end, ahead of the list")
         for _ in 0..<24 {
             fixture.now += ChatFollow.frame
             fixture.relayout()
@@ -340,6 +340,27 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(fixture.list.contentOffset.y, 1150, accuracy: 0.5)
         fixture.list.beginUserScroll()
         XCTAssertEqual(fixture.list.contentOffset.y, 1150, accuracy: 3, "Drawn there a fifth of a second later")
+    }
+
+    @MainActor func testTheListStandsAsFarAheadAsNoRowOnScreenIsDropped() throws {
+        let fixture = try ChatLayoutFixture.onScreen()
+        defer { fixture.close() }
+        XCTAssertEqual(fixture.list.contentOffset.y, 900, accuracy: 0.5)
+        fixture.layout.heights[11] = 300
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, 999, accuracy: 0.5, "The row that ends at 1000 is still drawn")
+
+        // Under a long answer there is nothing to drop, and one offset takes it to the end.
+        fixture.now += 5
+        fixture.layout.heights[11] = 1000
+        fixture.relayout()
+        fixture.now += 5
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, fixture.list.geometry.bottom, accuracy: 0.5)
+        fixture.layout.heights[11] = 1250
+        fixture.relayout()
+        XCTAssertEqual(fixture.list.contentOffset.y, fixture.list.geometry.bottom, accuracy: 0.5)
+        XCTAssertNotNil(fixture.lastRowMotion())
     }
 
     @MainActor func testAFingerStopsTheListWhereItIsDrawnAndFollowingResumesFromThere() throws {

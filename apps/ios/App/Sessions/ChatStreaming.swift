@@ -12,22 +12,24 @@ enum ChatStreamingMode: String, CaseIterable {
     }
 }
 
-/// Writes out an answer at an even pace while it comes in, however unevenly the machine sends it. It runs only while
-/// something is left to write.
+/// Writes out an answer at an even pace while it comes in, however unevenly the machine sends it. The record of the
+/// answer keeps it, so a row that is built again does not write again.
 @MainActor @Observable
 final class ChatPacer {
-    /// What comes in this soon after a return was missed, in seconds.
+    /// What comes in this soon after a return was missed, in seconds. An answer nobody looked at for as long is too.
     nonisolated static let missedWindow = 1.5
 
     private(set) var shown: String
     /// Whether part of what arrived is still to be written.
-    private(set) var isBehind = false
+    private(set) var isBehind: Bool
     /// Whether the last words of `shown` were written, and not put there whole.
     private(set) var arriving: Bool
-    /// The blocks that were there when the answer came on screen, which never fade in.
-    @ObservationIgnored private(set) lazy var firstBlocks = isFresh ? 0 : MarkdownSegments.settled(text).count
-    /// Whether the answer began on screen, so its first words are written too.
-    @ObservationIgnored let isFresh: Bool
+    /// Whether its row is off the screen after it stood there.
+    private(set) var isAway = false
+    /// Whether the answer began on this screen and has not left it.
+    @ObservationIgnored private(set) var isFresh: Bool
+    /// When it began, until a row shows it.
+    @ObservationIgnored private var began: Double?
     @ObservationIgnored private var text: String
     @ObservationIgnored private var live: Bool
     @ObservationIgnored private var paused = true
@@ -38,30 +40,50 @@ final class ChatPacer {
     @ObservationIgnored private lazy var shownCount = shown.count
     @ObservationIgnored private lazy var reveal = ChatReveal(position: shown.count)
 
-    init(text: String, live: Bool) {
+    /// `began` for an answer that came in just now, which is written from its first word. Any other stands there whole.
+    init(text: String, live: Bool, began: Double? = nil) {
         self.text = text
         self.live = live
-        // An answer this short began just now. One that is reopened later stands there whole.
-        isFresh = live && text.utf8.count <= 40
-        arriving = isFresh
-        wasAway = !isFresh
-        shown = isFresh ? "" : text
-        isBehind = shown != text
+        self.began = began
+        isFresh = began != nil
+        arriving = began != nil
+        wasAway = began == nil
+        shown = began == nil ? text : ""
+        isBehind = began != nil && !text.isEmpty
     }
 
     func pause() {
         paused = true
         wasAway = true
+        began = nil
         showAll()
+        if arriving { arriving = false }
     }
+
+    /// Its row left the screen, and has nothing to write of what is here once it is back.
+    func leave() {
+        pause()
+        isFresh = false
+        isAway = true
+    }
+
+    func enter() { if isAway { isAway = false } }
 
     func resume(now: Double) {
         guard paused else { return }
+        if let began, now - began > Self.missedWindow {
+            pause()
+            isFresh = false
+        }
+        began = nil
         paused = false
         if wasAway { resumedAt = now }
+        write(now: now)
     }
 
-    func receive(_ next: String, live: Bool, now: Double) {
+    /// `missed` for what a reattach brings. `isCut` for an answer with blocks, whose source leaves the text once the
+    /// machine knows it for one.
+    func receive(_ next: String, live: Bool, now: Double, missed: Bool = false, isCut: Bool = false) {
         let added = next.utf8.count - text.utf8.count
         let grows = next.hasPrefix(text)
         self.live = live
@@ -70,17 +92,23 @@ final class ChatPacer {
             characters = Array(next)
         }
         // What was missed while the app or the chat was away is no writing.
-        let missed = added > 200 && now - resumedAt < Self.missedWindow
-        if paused || !grows || missed {
-            showAll()
-        } else if shownCount < characters.count {
-            isBehind = true
+        if missed || (added > 200 && now - resumedAt < Self.missedWindow) || (paused && began == nil) {
+            began = nil
+            return showAll()
         }
+        if !grows {
+            if !next.hasPrefix(shown) {
+                guard isCut else { return showAll() }
+                shown = shown.commonPrefix(with: next, options: .literal)
+                shownCount = shown.count
+            }
+            reveal.move(to: shownCount)
+        }
+        isBehind = shownCount < characters.count
     }
 
     func write(now: Double) {
-        guard isBehind else { return }
-        guard characters.count - reveal.position <= ChatReveal.burst else { return showAll() }
+        guard isBehind, !paused else { return }
         reveal.advance(to: characters.count, now: now, finished: !live)
         let next = ChatReveal.boundaryCount(characters, position: reveal.position, finished: !live)
         if next > shownCount {
@@ -93,34 +121,42 @@ final class ChatPacer {
     }
 
     private func showAll() {
-        if shown != text {
-            arriving = false
-            shown = text
+        guard shown != text else {
+            if isBehind { isBehind = false }
+            return
         }
+        arriving = false
+        shown = text
         shownCount = characters.count
         reveal.jump(to: shownCount)
         isBehind = false
     }
 }
 
+/// The prose of a reply, or one part of it between two blocks.
 struct ChatStreamingMessage: View {
     let text: String
+    /// How much of it is written, in the mode that goes word by word.
+    let shown: String
     let streaming: Bool
-    @AppStorage(Settings.chatStreaming) private var mode
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var pacer: ChatPacer
+    /// Whether the last words of `shown` were written, and not put there whole.
+    let arriving: Bool
+    /// Whether the answer began on screen.
+    let isFresh: Bool
+    let mode: ChatStreamingMode
     @State private var sawWriting: Bool
+    /// The blocks that were there when the text came on screen, which never fade in.
+    @State private var firstBlocks = ChatKept<Int?>(nil)
 
-    init(text: String, streaming: Bool) {
+    init(text: String, shown: String, streaming: Bool, arriving: Bool, isFresh: Bool, mode: ChatStreamingMode) {
         self.text = text
+        self.shown = shown
         self.streaming = streaming
-        _pacer = State(initialValue: ChatPacer(text: text, live: streaming))
+        self.arriving = arriving
+        self.isFresh = isFresh
+        self.mode = mode
         _sawWriting = State(initialValue: streaming)
     }
-
-    private var paces: Bool { scenePhase == .active && !reduceMotion && !voiceOver && mode == .words }
 
     var body: some View {
         Group {
@@ -132,35 +168,31 @@ struct ChatStreamingMessage: View {
                 }
             } else if mode == .blocks {
                 let chunks = streaming ? MarkdownSegments.settled(text) : MarkdownSegments.split(text)
+                let first = blocksAtFirst()
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
-                        MarkdownMessage(text: chunk).modifier(
-                            ChatBlockArrival(enabled: sawWriting && index >= pacer.firstBlocks))
+                        MarkdownMessage(text: chunk).modifier(ChatBlockArrival(enabled: sawWriting && index >= first))
                     }
                     if streaming { ChatLiveLabel(text: String(localized: "Writing…")) }
                 }
-            } else if pacer.shown.isEmpty && streaming {
+            } else if shown.isEmpty && streaming {
                 ChatLiveLabel(text: String(localized: "Writing…")).font(.body)
             } else {
                 MarkdownMessage(
-                    text: pacer.shown, streaming: streaming || pacer.isBehind, arriving: pacer.arriving,
-                    isFresh: pacer.isFresh)
+                    text: shown, streaming: streaming || shown.utf8.count < text.utf8.count, arriving: arriving,
+                    isFresh: arriving)
             }
-        }
-        .onChange(of: paces, initial: true) { _, paces in
-            if paces { pacer.resume(now: CACurrentMediaTime()) } else { pacer.pause() }
         }
         .onChange(of: streaming) { _, live in
-            pacer.receive(text, live: live, now: CACurrentMediaTime())
             if live { sawWriting = true }
         }
-        .onChange(of: text) { _, text in pacer.receive(text, live: streaming, now: CACurrentMediaTime()) }
-        .task(id: paces && pacer.isBehind) {
-            while paces, pacer.isBehind, !Task.isCancelled {
-                pacer.write(now: CACurrentMediaTime())
-                do { try await Task.sleep(for: .seconds(ChatReveal.step)) } catch { return }
-            }
-        }
+    }
+
+    private func blocksAtFirst() -> Int {
+        if let first = firstBlocks.value { return first }
+        let first = streaming && (isFresh || text.utf8.count <= 40) ? 0 : MarkdownSegments.settled(text).count
+        firstBlocks.value = first
+        return first
     }
 }
 
@@ -243,7 +275,7 @@ struct ChatFadingText: View {
         let plain = String(text.characters)
         arrivals.value.read(plain, arriving: arriving, now: CACurrentMediaTime())
         let begins = arrivals.value.begins
-        return rendered(plain, begins: begins)
+        return rendered(plain, begins: begins.keys.sorted())
             .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
                 if !begins.isEmpty {
                     GeometryReader { geometry in
@@ -255,8 +287,8 @@ struct ChatFadingText: View {
             }
     }
 
-    @ViewBuilder private func rendered(_ plain: String, begins: [Int: Double]) -> some View {
-        let output = words(plain, from: begins.keys.min())
+    @ViewBuilder private func rendered(_ plain: String, begins: [Int]) -> some View {
+        let output = words(plain, begins: begins)
         if text.runs[ChatPillAttribute.self].contains(where: { $0.0 != nil }) {
             output.textRenderer(ChatPillRenderer())
         } else {
@@ -264,15 +296,19 @@ struct ChatFadingText: View {
         }
     }
 
-    /// The text, with every word from `first` on marked by its place, so the layout says where it stands.
-    private func words(_ plain: String, from first: Int?) -> Text {
+    /// The text, with every word that fades in marked by its place in `begins`, so the layout says where it stands.
+    private func words(_ plain: String, begins: [Int]) -> Text {
         let runs = text.runs[ChatPillAttribute.self]
-        guard first != nil || runs.contains(where: { $0.0 != nil }) else { return Text(text) }
-        let ends = first == nil ? [] : ChatWordArrivals.wordEnds(plain)
-        var word = first ?? 0
-        var wordEnd = ends.indices.contains(word) ? ends[word] : .max
+        guard !begins.isEmpty || runs.contains(where: { $0.0 != nil }) else { return Text(text) }
+        let ends = begins.isEmpty ? [] : ChatWordArrivals.wordEnds(plain)
+        func opens(_ place: Int) -> Int {
+            guard begins.indices.contains(place) else { return .max }
+            return begins[place] == 0 ? 0 : ends[begins[place] - 1]
+        }
+        var place = 0
+        var wordEnd = opens(1)
         var offset = 0
-        let settled = first.map { $0 == 0 ? 0 : ends[$0 - 1] } ?? .max
+        let settled = opens(0)
         var output = Text(verbatim: "")
         for (pill, range) in runs {
             let sigil = pill?.hasMark == true ? text.characters.index(after: range.lowerBound) : nil
@@ -284,12 +320,13 @@ struct ChatFadingText: View {
                 let marked = offset >= settled
                 let end = pill != nil ? runEnd : min(runEnd, marked ? wordEnd : settled)
                 let next = text.characters.index(start, offsetBy: end - offset)
-                output = Text("\(output)\(piece(start..<next, pill: pill, sigil: sigil, word: marked ? word : nil))")
+                output = Text(
+                    "\(output)\(piece(start..<next, pill: pill, sigil: sigil, word: marked ? begins[place] : nil))")
                 start = next
                 offset = end
                 while offset >= wordEnd {
-                    word += 1
-                    wordEnd = ends.indices.contains(word) ? ends[word] : .max
+                    place += 1
+                    wordEnd = opens(place + 1)
                 }
             }
         }

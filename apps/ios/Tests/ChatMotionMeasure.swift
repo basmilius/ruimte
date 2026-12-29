@@ -62,6 +62,55 @@ final class ChatMotionMeasure: XCTestCase {
         }
     }
 
+    /// How an answer that comes in one piece is written, and whether that holds a frame up.
+    @MainActor func testLumps() async throws {
+        let (presentation, list, window) = try await chat()
+        defer { window.close() }
+        let markdown = (0..<4).flatMap { _ in Self.paragraphs + Self.blocks }.joined(separator: "\n\n")
+        let prose = Array(repeating: Self.paragraphs[1], count: 14).joined(separator: "\n\n")
+        var place = 5.0
+        func answer(_ id: String, _ text: Substring, streaming: Bool, textOnly: Bool = false) {
+            presentation.upsert(
+                ChatWire.item(
+                    id, "assistant", at: place, ["text": .string(String(text)), "streaming": .bool(streaming)]
+                ).chatItem, textOnly: textOnly)
+        }
+        func written(_ name: String, _ change: (String) async throws -> Void) async throws {
+            place += 1
+            let id = "lump-\(place)"
+            let recorder = MotionRecorder(list)
+            recorder.pacer = { presentation.entries.first { $0.id == id }?.items.first?.pacer }
+            let began = CACurrentMediaTime()
+            let cpu = mainThreadSeconds()
+            try await change(id)
+            try await Task.sleep(for: .seconds(1.5))
+            recorder.stop()
+            print(
+                "CHAT-LUMP \(name): \(recorder.lump(since: began)), main thread \(Int((mainThreadSeconds() - cpu) * 1000)) ms"
+            )
+            try await Task.sleep(for: .seconds(0.5))
+        }
+        for round in 1...2 {
+            for count in [200, 600, 2000, 2700] {
+                try await written("\(count) of prose, done, \(round)") {
+                    answer($0, prose.prefix(count), streaming: false)
+                }
+            }
+            try await written("2000 of markdown, done, \(round)") {
+                answer($0, markdown.prefix(2000), streaming: false)
+            }
+            try await written("0, 2090 after 12 ms, 694 in 2.2 s, \(round)") { id in
+                answer(id, "", streaming: true)
+                try await Task.sleep(for: .milliseconds(12))
+                answer(id, markdown.prefix(2090), streaming: true, textOnly: true)
+                for delta in 1...22 {
+                    try await Task.sleep(for: .milliseconds(100))
+                    answer(id, markdown.prefix(2090 + 694 * delta / 22), streaming: delta < 22, textOnly: delta < 22)
+                }
+            }
+        }
+    }
+
     @MainActor func testAStreamedAnswer() async throws {
         let (presentation, list, window) = try await chat()
         defer { window.close() }
@@ -106,6 +155,10 @@ final class ChatMotionMeasure: XCTestCase {
                 bottomInset: 120
             )
             .environment(\.scenePhase, .active))
+        // The app behind it draws a page of its own on the main thread.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for other in scene.windows { other.rootViewController = nil }
+        }
         let window = UIWindow.showing(controller, size: CGSize(width: 402, height: 874))
         try await Task.sleep(for: .seconds(2))
         return (presentation, try XCTUnwrap(controller.view.descendant(of: ChatTimelineCollection.self)), window)
@@ -161,6 +214,9 @@ private struct SplitMix: RandomNumberGenerator {
     private let list: ChatTimelineCollection
     private var link: CADisplayLink?
     private var samples: [(at: Double, offset: Double, end: Double)] = []
+    /// What writes the answer that is measured, and what it had on screen on every frame.
+    var pacer: (() -> ChatPacer?)?
+    private var shown: [(at: Double, count: Int, isBehind: Bool)] = []
 
     init(_ list: ChatTimelineCollection) {
         self.list = list
@@ -173,7 +229,9 @@ private struct SplitMix: RandomNumberGenerator {
     func stop() { link?.invalidate() }
 
     @objc private func sample(_ link: CADisplayLink) {
-        samples.append((max(link.timestamp, CACurrentMediaTime()), list.shownOffset, list.geometry.bottom))
+        let now = max(link.timestamp, CACurrentMediaTime())
+        samples.append((now, list.shownOffset, list.geometry.bottom))
+        if let pacer = pacer?() { shown.append((now, pacer.shown.utf8.count, pacer.isBehind)) }
     }
 
     func settled(since began: Double, from: Double) -> String {
@@ -185,6 +243,22 @@ private struct SplitMix: RandomNumberGenerator {
             at its end after \(Int((there - began) * 1000)) ms, \
             the new end there after \(moves.map { Int(($0.at - began) * 1000) } ?? 0) ms, \
             \(Int(end - from)) pt
+            """
+    }
+
+    func lump(since began: Double) -> String {
+        func after(_ time: Double?) -> Int { time.map { Int(($0 - began) * 1000) } ?? -1 }
+        let first = shown.first { $0.count > 0 }
+        let steps = zip(shown, shown.dropFirst()).filter { $1.count != $0.count }
+        let end = samples.last?.end ?? 0
+        let settled = samples.lastIndex { abs($0.offset - end) > 2 }.map { samples[min($0 + 1, samples.count - 1)].at }
+        let gaps = zip(samples, samples.dropFirst()).map { $1.at - $0.at }
+        return """
+            first \(first?.count ?? 0) bytes after \(after(first?.at)) ms, \
+            2000 after \(after(shown.first { $0.count >= 2000 }?.at)) ms, \
+            all after \(after(steps.last?.1.at)) ms in \(steps.count + 1) steps, list at its end after \(after(settled)) ms, \
+            longest frame \(Int((gaps.max() ?? 0) * 1000)) ms, frames over 25 ms \(gaps.filter { $0 > 0.025 }.count) \
+            of \(gaps.count)
             """
     }
 

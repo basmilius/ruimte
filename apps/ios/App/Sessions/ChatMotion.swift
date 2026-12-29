@@ -25,31 +25,54 @@ struct ChatSpring: Equatable {
 /// of the clock and the words of that step fade in one after another, so the text is laid out fifteen times a second.
 struct ChatReveal {
     static let step = 1.0 / 15
-    /// More than this at once, a few lines, is no writing to follow and shows whole.
-    static let burst = 200
+    /// More characters than this between two steps are no even flow. Claude often sends most of an answer in one piece.
+    static let lump = 100
 
     private var spring: ChatSpring
     private var writtenUntil: Double?
+    private var target: Int
+    /// Characters per second while a lump is written, since the spring alone would have it there in a few steps.
+    private var limit: Double?
 
-    init(position: Int) { spring = ChatSpring(position: Double(position)) }
+    init(position: Int) {
+        spring = ChatSpring(position: Double(position))
+        target = position
+    }
 
     var position: Int { Int(spring.position) }
 
-    mutating func jump(to position: Int) {
-        spring = ChatSpring(position: Double(position))
-        writtenUntil = nil
+    /// How long a lump may take: a longer one takes longer, up to where a person would wait for it.
+    static func seconds(for count: Double) -> Double { min(0.65, 0.3 * (count / 200).squareRoot()) }
+
+    mutating func jump(to position: Int) { self = ChatReveal(position: position) }
+
+    /// Goes on from another place at the speed it has.
+    mutating func move(to position: Int) {
+        spring.position = Double(position)
+        target = position
     }
 
     /// Without a floor the last characters of a gap crawl. A finished answer waits for nothing, so its tail goes faster.
-    mutating func advance(to target: Int, now: Double, finished: Bool) {
+    mutating func advance(to next: Int, now: Double, finished: Bool) {
         let elapsed = min(3 * Self.step, max(0, now + Self.step - (writtenUntil ?? now)))
         writtenUntil = now + Self.step
         let before = spring.position
-        spring.advance(to: Double(target), elapsed: elapsed)
-        spring.position = min(Double(target), max(spring.position, before + elapsed * (finished ? 600 : 240)))
-        if position == target {
+        let grown = Double(max(0, next - target))
+        let gap = Double(next) - before
+        target = next
+        let isLump = grown > Double(Self.lump)
+        if isLump { limit = max(limit ?? 0, gap / Self.seconds(for: gap)) }
+        spring.advance(to: Double(next), elapsed: elapsed)
+        spring.position = min(Double(next), max(spring.position, before + elapsed * (finished ? 600 : 240)))
+        // What flows in meanwhile goes on top, so it does not hold the lump up.
+        if let limit, spring.position > before + limit * elapsed + (isLump ? 0 : grown) {
+            spring.position = before + limit * elapsed + (isLump ? 0 : grown)
+            spring.velocity = min(spring.velocity, limit)
+        }
+        if position == next {
             spring.velocity = 0
             writtenUntil = nil
+            limit = nil
         }
     }
 
@@ -70,8 +93,11 @@ struct ChatReveal {
 /// When each word of a growing text starts to fade in: the words of one step spread evenly over it.
 struct ChatWordArrivals {
     static let fade = 0.15
+    /// As many as a step has frames at 120 Hz. More words than that go in groups, which nobody sees and which saves a
+    /// long step most of its work.
+    static let groups = 8
 
-    /// By the place of the word in the text.
+    /// By the place of the word in the text, or of the first word of a group, which goes on to the next one here.
     private(set) var begins: [Int: Double] = [:]
     private var count: Int?
     private var spreadUntil = 0.0
@@ -86,7 +112,8 @@ struct ChatWordArrivals {
         guard arriving, ends.count > known, let last = ends.last else { return }
         let from = known == 0 ? 0 : ends[known - 1]
         let start = min(max(now, spreadUntil), now + ChatReveal.step)
-        for word in known..<ends.count {
+        let size = (ends.count - known + Self.groups - 1) / Self.groups
+        for word in stride(from: known, to: ends.count, by: size) {
             let before = Double((word == known ? from : ends[word - 1]) - from)
             begins[word] = start + ChatReveal.step * before / Double(max(1, last - from))
         }

@@ -1,3 +1,4 @@
+import RuimtePulsar
 import SwiftUI
 import XCTest
 
@@ -39,14 +40,23 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertGreaterThan(longest, 0)
     }
 
-    func testAFinishedAnswerIsWrittenOutWithinAFifthOfASecond() {
-        var reveal = ChatReveal(position: 0)
-        var now = 0.0
-        while reveal.position < 200 {
-            reveal.advance(to: 200, now: now, finished: true)
-            now += ChatReveal.step
+    func testALumpTakesTheTimeItsLengthNeeds() {
+        for (count, longest) in [(200, 0.4), (600, 0.65), (2000, 0.8), (10000, 0.87)] {
+            for finished in [false, true] {
+                var reveal = ChatReveal(position: 0)
+                var now = 0.0
+                var largest = 0
+                while reveal.position < count, now < 5 {
+                    let before = reveal.position
+                    reveal.advance(to: count, now: now, finished: finished)
+                    largest = max(largest, reveal.position - before)
+                    now += ChatReveal.step
+                }
+                XCTAssertLessThanOrEqual(now, longest + 0.001, "\(count) characters")
+                XCTAssertGreaterThan(now, longest / 2, "\(count) characters are seen being written")
+                XCTAssertLessThan(largest, count / 3, "\(count) characters")
+            }
         }
-        XCTAssertLessThanOrEqual(now, 0.2 + 0.001)
     }
 
     func testWordsOfAStepFadeInOneAfterAnotherAndTheNextStepGoesOnFromThere() {
@@ -61,6 +71,15 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertEqual(arrivals.begins[4] ?? 0, 1 + ChatReveal.step, accuracy: 0.0001)
         arrivals.read("Already here one four next ", arriving: true, now: 1.16)
         XCTAssertEqual(arrivals.begins.keys.sorted(), [3, 4], "A word that faded in is a word like any other")
+    }
+
+    func testManyWordsAtOnceFadeInAsAFewGroups() {
+        var arrivals = ChatWordArrivals()
+        arrivals.read("One ", arriving: true, now: 0)
+        arrivals.read("One " + String(repeating: "word ", count: 30), arriving: true, now: 1)
+        XCTAssertEqual(arrivals.begins.keys.sorted(), [1, 5, 9, 13, 17, 21, 25, 29])
+        XCTAssertEqual(arrivals.begins[1] ?? 0, 1, accuracy: 0.0001)
+        XCTAssertLessThan(arrivals.begins[29] ?? 2, 1 + ChatReveal.step)
     }
 
     func testTheFirstWordsOfATextThatJustCameInFadeInToo() {
@@ -131,15 +150,120 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertEqual(follow.drawn(at: 0.05).position, shown - 100, accuracy: 0.001)
     }
 
-    @MainActor func testABurstOfManyLinesShowsWhole() {
-        let pacer = ChatPacer(text: "The first ", live: true)
-        pacer.resume(now: 0)
-        pacer.write(now: 0)
-        let burst = "The first " + String(repeating: "and more ", count: 220)
-        pacer.receive(burst, live: true, now: 2)
-        pacer.write(now: 2)
-        XCTAssertEqual(pacer.shown, burst)
-        XCTAssertFalse(pacer.isBehind)
+    @MainActor func testALumpThatIsThereAtTheFirstDrawIsWrittenFromItsFirstWord() {
+        let writer = ChatWriter()
+        writer.receive("", at: 0)
+        writer.receive(ChatWriter.lump, at: 0.012)
+        writer.draw(at: 0.02)
+        XCTAssertFalse(writer.shown.isEmpty, "The first words are in the first frame")
+        XCTAssertLessThan(writer.shown.count, ChatWriter.lump.count / 5)
+        writer.run(until: 0.9)
+        XCTAssertEqual(writer.shown, String(ChatWriter.lump.dropLast("list.".count)), "The last word may still grow")
+    }
+
+    @MainActor func testAnAnswerThatIsDoneAtTheFirstDrawIsWrittenToItsEnd() {
+        let writer = ChatWriter()
+        writer.receive("All forty samples pass", streaming: false, at: 0)
+        writer.draw(at: 0.02)
+        XCTAssertTrue(writer.pacer.arriving)
+        writer.run(until: 0.3)
+        XCTAssertEqual(writer.shown, "All forty samples pass")
+
+        let long = ChatWriter()
+        long.receive(ChatWriter.lump, streaming: false, at: 0)
+        long.draw(at: 0.02)
+        XCTAssertLessThan(long.shown.count, ChatWriter.lump.count / 5)
+        long.run(until: 0.9)
+        XCTAssertEqual(long.shown, ChatWriter.lump)
+    }
+
+    /// As Claude sent one answer: the item, 2,090 characters 12 ms later and the last 694 in 22 deltas over 2.2 s.
+    @MainActor func testAnAnswerThatStartsWithALumpGoesOnWithWhatStreamsAfterIt() {
+        let text = String(Array(repeating: ChatWriter.lump, count: 2).joined(separator: "\n\n").prefix(2784))
+        let writer = ChatWriter()
+        writer.receive("", at: 0)
+        writer.receive(String(text.prefix(2090)), at: 0.012)
+        writer.draw(at: 0.016)
+        var steps: [Int] = []
+        for delta in 1...22 {
+            let before = writer.shown.count
+            writer.run(until: 0.012 + Double(delta) * 0.1)
+            steps.append(writer.shown.count - before)
+            let sent = 2090 + 694 * delta / 22
+            if delta == 8 { XCTAssertGreaterThan(writer.shown.count, 2090, "The lump is written after 0.8 s") }
+            if delta > 10 {
+                XCTAssertLessThan(2090 + 694 * (delta - 1) / 22 - writer.shown.count, 32 + 12, "delta \(delta)")
+            }
+            writer.receive(String(text.prefix(sent)), streaming: delta < 22, at: 0.012 + Double(delta) * 0.1)
+        }
+        XCTAssertTrue(steps.prefix(7).allSatisfy { $0 > 100 && $0 < 500 }, "\(steps)")
+        writer.run(until: 2.6)
+        XCTAssertEqual(writer.shown, text)
+    }
+
+    @MainActor func testARowThatScrollsBackAndAReopenedChatWriteNothingAgain() {
+        let writer = ChatWriter()
+        writer.receive(ChatWriter.lump, at: 0)
+        writer.draw(at: 0)
+        writer.run(until: 0.2)
+        XCTAssertLessThan(writer.shown.count, ChatWriter.lump.count)
+        writer.pacer.leave()
+        writer.draw(at: 0.4)
+        XCTAssertEqual(writer.shown, ChatWriter.lump)
+        XCTAssertFalse(writer.pacer.arriving)
+        XCTAssertFalse(writer.pacer.isFresh)
+
+        let items = writer.presentation.values
+        writer.presentation.replace(items, info: nil)
+        writer.draw(at: 0.5)
+        XCTAssertEqual(writer.shown, ChatWriter.lump)
+        XCTAssertFalse(writer.pacer.arriving)
+    }
+
+    @MainActor func testOnlyWhatBeganOnScreenIsWritten() {
+        let reattached = ChatWriter()
+        reattached.presentation.batch { reattached.receive(ChatWriter.lump, at: 0) }
+        reattached.draw(at: 0)
+        XCTAssertEqual(reattached.shown, ChatWriter.lump)
+
+        let missed = ChatWriter()
+        missed.receive("The first words ", at: 0)
+        missed.draw(at: 0)
+        missed.presentation.batch { missed.receive("The first words " + ChatWriter.lump, at: 3) }
+        XCTAssertEqual(missed.shown, "The first words " + ChatWriter.lump)
+        XCTAssertFalse(missed.pacer.arriving)
+
+        let below = ChatWriter()
+        below.receive(ChatWriter.lump, at: 0)
+        below.draw(at: 4)
+        XCTAssertEqual(below.shown, ChatWriter.lump, "A reader scrolled down to it later")
+        XCTAssertFalse(below.pacer.arriving)
+    }
+
+    @MainActor func testTheSourceOfABlockLeavesTheProseWhereItIsWritten() {
+        let prose = String(repeating: "The slow part was the sort. ", count: 20) + "\n\n"
+        let fence = "```ruimte-ui\nCard\n```\n"
+        let writer = ChatWriter()
+        writer.receive(prose, at: 0)
+        writer.draw(at: 0)
+        writer.run(until: 0.15)
+        let before = writer.shown
+        XCTAssertLessThan(before.count, prose.count)
+        let block = (prose.utf16.count, fence.utf16.count)
+        writer.receive(prose + fence, at: 0.15, block: block)
+        XCTAssertEqual(writer.shown, before)
+        writer.receive(prose + fence + "And then it went on.", streaming: false, at: 0.16, block: block)
+        writer.run(until: 1.2)
+        XCTAssertEqual(writer.shown, prose + "And then it went on.")
+
+        let late = ChatWriter()
+        late.receive(prose + fence, at: 0)
+        late.draw(at: 0)
+        late.run(until: 1.2)
+        XCTAssertTrue(late.shown.contains("ruimte-ui"))
+        late.receive(prose + fence + "More ", at: 1.2, block: block)
+        XCTAssertEqual(late.shown, prose, "Its source goes and nothing is written again")
+        XCTAssertTrue(late.pacer.isBehind)
     }
 
     @MainActor func testAnAnswerThatIsReopenedWhileItIsWrittenStandsThereWhole() {
@@ -162,9 +286,9 @@ final class ChatMotionTests: XCTestCase {
     }
 
     @MainActor func testANewAnswerIsWrittenFromItsFirstWordAndStopsOnceItCaughtUp() {
-        let pacer = ChatPacer(text: "The first", live: true)
-        pacer.resume(now: 0)
+        let pacer = ChatPacer(text: "The first", live: true, began: 0)
         XCTAssertEqual(pacer.shown, "")
+        pacer.resume(now: 0)
         XCTAssertTrue(pacer.arriving)
         var now = 0.0
         while pacer.isBehind, now < 5 {
@@ -182,7 +306,7 @@ final class ChatMotionTests: XCTestCase {
     }
 
     @MainActor func testWhatComesInWhileTheAppIsAwayIsThereAtOnce() {
-        let pacer = ChatPacer(text: "The first", live: true)
+        let pacer = ChatPacer(text: "The first", live: true, began: 0)
         pacer.resume(now: 0)
         pacer.pause()
         XCTAssertEqual(pacer.shown, "The first")
@@ -226,6 +350,80 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertNotEqual(height(streaming: true, text), height(streaming: false, text))
     }
 
+    @MainActor func testALumpThatIsThereAtTheFirstDrawIsWritten() async throws {
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        stage.receive("", streaming: true)
+        stage.receive(ChatWriter.lump, streaming: true, textOnly: true)
+        let words = await stage.mostFading()
+        XCTAssertGreaterThan(words, 5)
+    }
+
+    @MainActor func testAnAnswerThatIsDoneAtTheFirstDrawIsWritten() async throws {
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        stage.receive(ChatWriter.lump, streaming: false)
+        let words = await stage.mostFading()
+        XCTAssertGreaterThan(words, 5)
+    }
+
+    @MainActor func testALumpInARowThatWaitsForItsFirstWordsIsWritten() async throws {
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        stage.receive("", streaming: true)
+        await displayFrames(20)
+        stage.receive(ChatWriter.lump, streaming: true, textOnly: true)
+        let words = await stage.mostFading()
+        XCTAssertGreaterThan(words, 5)
+    }
+
+    @MainActor func testARowThatScrollsBackHalfwayFadesNothingInAgain() async throws {
+        let stage = try await ChatStage(earlier: ChatWriter.lump + "\n\n" + ChatWriter.lump)
+        defer { stage.close() }
+        stage.receive(ChatWriter.lump, streaming: false)
+        let words = await stage.mostFading(frames: 8)
+        XCTAssertGreaterThan(words, 5)
+        let list = try XCTUnwrap(stage.window.descendant(of: ChatTimelineCollection.self))
+        list.beginUserScroll()
+        list.contentOffset.y = 0
+        list.finishUserScroll()
+        await displayFrames(6)
+        XCTAssertFalse(stage.pacer.isFresh)
+        list.goToLatest()
+        let again = await stage.mostFading(frames: 20)
+        XCTAssertEqual(again, 0)
+        XCTAssertEqual(stage.pacer.shown, ChatWriter.lump)
+    }
+
+    @MainActor func testAChatThatIsOpenedAgainHalfwayAnAnswerFadesNothingIn() async throws {
+        let stage = try await ChatStage()
+        stage.receive(ChatWriter.lump, streaming: false)
+        let words = await stage.mostFading(frames: 8)
+        XCTAssertGreaterThan(words, 5)
+        stage.close()
+        await displayFrames(4)
+        let again = try await ChatStage(presentation: stage.presentation, frames: 1)
+        defer { again.close() }
+        let more = await again.mostFading()
+        XCTAssertEqual(more, 0)
+        XCTAssertEqual(again.pacer.shown, ChatWriter.lump)
+    }
+
+    @MainActor func testABlockThatArrivesLeavesTheProseBeforeItBeingWritten() async throws {
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        stage.receive("The ", streaming: true)
+        await displayFrames(20)
+        let prose = "The " + String(repeating: "slow part was the sort, ", count: 8) + "\n\n"
+        stage.receive(prose, streaming: true, textOnly: true)
+        for _ in 0..<20 where ChatStage.fades(stage.window.layer) == 0 { await displayFrames(1) }
+        XCTAssertGreaterThan(ChatStage.fades(stage.window.layer), 0)
+        let fence = "```ruimte-ui\nCard\n"
+        stage.receive(prose + fence, streaming: true, textOnly: true, block: (prose.utf16.count, fence.utf16.count))
+        await displayFrames(2)
+        XCTAssertGreaterThan(ChatStage.fades(stage.window.layer), 0)
+    }
+
     @MainActor private func fades(_ layer: CALayer) -> Int {
         (layer.animation(forKey: "fade") == nil ? 0 : 1) + (layer.sublayers ?? []).reduce(0) { $0 + fades($1) }
     }
@@ -235,5 +433,116 @@ final class ChatMotionTests: XCTestCase {
         pacer.resume(now: 0)
         pacer.receive("After", live: true, now: 5)
         XCTAssertEqual(pacer.shown, "After")
+    }
+}
+
+/// Writes an answer as its row does, on a clock of its own.
+@MainActor private final class ChatWriter {
+    static let lump = Array(
+        repeating: "The slow part was the sort, which ran on every keystroke over the whole list.", count: 26
+    ).joined(separator: "\n\n")
+
+    let presentation = ChatPresentation()
+    private var now = 0.0
+    private var writesAt = 0.0
+
+    init() { presentation.clock = { [unowned self] in now } }
+
+    var pacer: ChatPacer { presentation.entries.first { $0.id == "answer" }!.items[0].pacer }
+    var shown: String { pacer.shown }
+
+    func receive(_ text: String, streaming: Bool = true, at time: Double, block: (start: Int, length: Int)? = nil) {
+        now = time
+        presentation.upsert(ChatWire.answer(text, streaming: streaming, block: block))
+    }
+
+    func draw(at time: Double) {
+        now = time
+        writesAt = time + ChatReveal.step
+        pacer.resume(now: time)
+    }
+
+    func run(until end: Double) {
+        while writesAt <= end {
+            now = writesAt
+            pacer.write(now: now)
+            writesAt += ChatReveal.step
+        }
+        now = end
+    }
+}
+
+extension ChatWire {
+    /// `block` is where a block of UI starts in the text, and how long its source is.
+    fileprivate static func answer(
+        _ text: String, streaming: Bool, block: (start: Int, length: Int)? = nil
+    ) -> ChatItem {
+        var fields: [String: JSONValue] = ["text": .string(text), "streaming": .bool(streaming)]
+        if let block {
+            fields["ui"] = .array([
+                .object([
+                    "id": .string("card"), "catalogVersion": .number(1), "complete": .bool(true),
+                    "revision": .string("1"),
+                    "nodes": .array([UiWire.node("words", "$text", ["text": .string("Card")])]),
+                    "defaults": .object([:]), "queries": .object([:]), "diagnostics": .array([]),
+                    "fallback": .string("Card"), "start": .number(Double(block.start)),
+                    "end": .number(Double(block.start + block.length)),
+                ])
+            ])
+        }
+        return item("answer", "assistant", at: 2, fields).chatItem
+    }
+}
+
+/// A chat on screen with one question, whose answer comes in as events.
+@MainActor private final class ChatStage {
+    let presentation: ChatPresentation
+    let window: UIWindow
+    private let model = ChatModel(client: ScriptedMachine([:]), chatID: "chat")
+
+    var pacer: ChatPacer { presentation.entries.first { $0.id == "answer" }!.items[0].pacer }
+
+    convenience init(earlier: String? = nil) async throws {
+        let presentation = ChatPresentation()
+        presentation.ownThread = true
+        presentation.replace(
+            (earlier.map { [ChatWire.item("earlier", "assistant", turn: "t0", at: 0, ["text": .string($0)])] } ?? [])
+                .map(\.chatItem)
+                + [ChatWire.item("asked", "user", at: 1, ["text": .string("What did you change?")]).chatItem],
+            info: ChatWire.info(["activeTurnId": .string("t1")]).chatInfo)
+        presentation.setConnected(true)
+        try await self.init(presentation: presentation, frames: 20)
+    }
+
+    init(presentation: ChatPresentation, frames: Int) async throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        self.presentation = presentation
+        let host = UIHostingController(
+            rootView: ChatTimeline(
+                presentation: presentation, client: ScriptedMachine([:]), chatID: "chat", uiModels: model.uiModels
+            )
+            .environment(\.scenePhase, .active))
+        window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+        await displayFrames(frames)
+    }
+
+    func close() { window.close() }
+
+    func receive(_ text: String, streaming: Bool, textOnly: Bool = false, block: (start: Int, length: Int)? = nil) {
+        presentation.upsert(ChatWire.answer(text, streaming: streaming, block: block), textOnly: textOnly)
+    }
+
+    /// The most words that fade in at once over the next frames.
+    func mostFading(frames: Int = 20) async -> Int {
+        var most = 0
+        for _ in 0..<frames {
+            await displayFrames(1)
+            most = max(most, Self.fades(window.layer))
+        }
+        return most
+    }
+
+    static func fades(_ layer: CALayer) -> Int {
+        (layer.animation(forKey: "fade") == nil ? 0 : 1) + (layer.sublayers ?? []).reduce(0) { $0 + fades($1) }
     }
 }

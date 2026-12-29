@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 import RuimteIntelligentUI
 import RuimtePulsar
 import RuimteShared
@@ -11,6 +12,7 @@ final class ChatItemState: Identifiable {
     private(set) var item: ChatItem
     @ObservationIgnored private var trees: (key: TreeKey, trees: UiReplyTrees)?
     @ObservationIgnored private var readSent: ChatAgentSent??
+    @ObservationIgnored private var keptPacer: ChatPacer?
 
     // The tree never reads prose; keeping the whole reply would pin text from an earlier update.
     private struct TreeKey: Equatable {
@@ -30,10 +32,38 @@ final class ChatItemState: Identifiable {
         self.item = item
     }
 
-    func update(_ item: ChatItem) {
+    /// `missed` for a change a reattach brings, which happened while nobody could see it.
+    func update(_ item: ChatItem, now: Double = 0, missed: Bool = false) {
         self.item = item
         readSent = nil
         if item.assistantItem?.ui?.isEmpty != false { trees = nil }
+        guard let keptPacer, let reply = item.assistantItem else { return }
+        keptPacer.receive(prose(of: reply), live: reply.streaming, now: now, missed: missed, isCut: replyTrees != nil)
+    }
+
+    /// Marks a reply that came in just now, so the row that shows it writes it.
+    func begin(now: Double) {
+        guard let reply = item.assistantItem else { return }
+        keptPacer = ChatPacer(text: prose(of: reply), live: reply.streaming, began: now)
+    }
+
+    /// How much of a reply is written on screen, without the source of its blocks.
+    var pacer: ChatPacer {
+        if let keptPacer { return keptPacer }
+        let reply = item.assistantItem
+        let pacer = ChatPacer(text: reply.map(prose) ?? "", live: reply?.streaming == true)
+        keptPacer = pacer
+        return pacer
+    }
+
+    /// The row of the reply comes on screen, or goes off it.
+    func rowShows(_ shows: Bool) {
+        if shows { keptPacer?.enter() } else { keptPacer?.leave() }
+    }
+
+    private func prose(of reply: ChatAssistantItem) -> String {
+        guard let replyTrees else { return reply.text }
+        return replyTrees.parts(of: reply).map { if case .text(let text) = $0 { text } else { "" } }.joined()
     }
 
     /// The message this call sent another node, read once per update since every rebuild of the rows asks for it.
@@ -333,6 +363,7 @@ final class ChatPresentation {
     private(set) var marks: [ChatMessageMark] = []
     /// Counts the messages that came in at the end, which take the list there; not those of a page or a new read.
     @ObservationIgnored private(set) var messagesAdded = 0
+    @ObservationIgnored var clock: () -> Double = CACurrentMediaTime
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
@@ -447,10 +478,13 @@ final class ChatPresentation {
 
     func upsert(_ item: ChatItem, textOnly: Bool = false) {
         if let existing = records[item.id] {
-            existing.update(item)
+            existing.update(item, now: clock(), missed: batching)
             if textOnly { return }
         } else {
-            records[item.id] = ChatItemState(item)
+            let record = ChatItemState(item)
+            // What a reattach brings began while this chat was away.
+            if !batching { record.begin(now: clock()) }
+            records[item.id] = record
             order.append(item.id)
             if item.userItem != nil { messagesAdded += 1 }
         }
