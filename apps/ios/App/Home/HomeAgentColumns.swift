@@ -211,8 +211,8 @@ struct HomeCardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var entered: Bool
-    /// The card says something else than it did.
-    @State private var rewritten = false
+    /// Moves when the card says something else than it did.
+    @State private var rewrites = 0
 
     init(
         card: HomeCard, store: HomeStore, folds: HomeFolds, project: ProjectSummary?, session: SharedMachineSession?,
@@ -256,17 +256,14 @@ struct HomeCardView: View {
             RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline, lineWidth: 1)
         }
         .overlay {
-            RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
-                .strokeBorder(MobileStyle.accent, lineWidth: 1.5)
-                .opacity(rewritten ? 0.8 : 0)
-                .allowsHitTesting(false)
+            HomeCardLight(rewrites: rewrites).allowsHitTesting(false).accessibilityHidden(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
         .opacity(entered ? 1 : 0)
         .offset(y: entered || reduceMotion ? 0 : 14)
         .onAppear(perform: enter)
         .onChange(of: card) { old, new in
-            if old.revision != new.revision && !old.pending && !new.pending { light() }
+            if old.revision != new.revision && !old.pending && !new.pending && !reduceMotion { rewrites += 1 }
         }
         .accessibilityIdentifier("home.card.\(card.id)")
     }
@@ -276,15 +273,6 @@ struct HomeCardView: View {
         guard !entered else { return }
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.45).delay(delay ?? 0)) {
             entered = true
-        }
-    }
-
-    private func light() {
-        guard !reduceMotion else { return }
-        rewritten = true
-        Task { @MainActor in
-            await Task.yield()
-            withAnimation(.easeOut(duration: 1.4)) { rewritten = false }
         }
     }
 
@@ -515,5 +503,41 @@ private struct HomeExamples: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Lights the edge of a card that was rewritten and lets it fade. Core Animation runs the fade outside the app, where
+/// SwiftUI would draw Home again for every frame of it.
+private struct HomeCardLight: UIViewRepresentable {
+    let rewrites: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(seen: rewrites) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.layer.cornerRadius = MobileMetrics.cardRadius
+        view.layer.cornerCurve = .continuous
+        view.layer.borderWidth = 1.5
+        view.layer.opacity = 0
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        guard context.coordinator.seen != rewrites else { return }
+        context.coordinator.seen = rewrites
+        view.layer.borderColor = MobileStyle.accentColor.resolvedColor(with: view.traitCollection).cgColor
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0.8
+        fade.toValue = 0
+        fade.duration = 1.4
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        view.layer.add(fade, forKey: "light")
+    }
+
+    final class Coordinator {
+        var seen: Int
+
+        init(seen: Int) { self.seen = seen }
     }
 }

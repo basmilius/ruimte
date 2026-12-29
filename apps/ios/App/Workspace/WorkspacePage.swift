@@ -406,7 +406,7 @@ struct WorkspacePage: View {
     /// A view, or on an iPhone a node its canvas lists, which opens on its own over the list.
     @ViewBuilder private func viewDestination(_ id: String) -> some View {
         if let item = workspace.item(id) {
-            ProjectItemPage(workspace: workspace, item: item).id(id)
+            ProjectItemPage(workspace: workspace, item: item, designChat: navigation.designChats[id]).id(id)
                 .toolbar { NeedsYouToolbarItem(nodeID: id) }
                 .toolbar(.hidden, for: .tabBar)
         } else {

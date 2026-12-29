@@ -245,7 +245,10 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
             PadSubagentPage(workspace: workspace, subagent: subagent) { router.show(view: subagent.chatID) }
         } else if let id = navigation.selectedViewID, let item = workspace.item(id) {
             // The sidebar does not name the project above the content, so the title does.
-            ProjectItemPage(workspace: workspace, item: item, showsProject: true, canvasPreset: canvasPreset).id(id)
+            ProjectItemPage(
+                workspace: workspace, item: item, showsProject: true, canvasPreset: canvasPreset,
+                designChat: navigation.designChats[id]
+            ).id(id)
         } else {
             ContentUnavailableView(
                 String(localized: "Select a view"), lucideIcon: "panel-left",

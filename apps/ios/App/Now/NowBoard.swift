@@ -95,6 +95,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// The chat whose requests and cards it holds when that is not this one: a child that waits on a person while this
     /// one asks nothing itself, as the desktop's Needs you card shows what a hidden sub-agent asks.
     var asking: String?
+    /// The design this is a later chat of. Such a chat is no view or node of its own and goes by the design's name.
+    var designID: String?
     var snoozedUntil: Date?
     /// Whether a denial of this chat's approval can tell the agent why.
     var repliesWithMessage = false
@@ -322,7 +324,7 @@ struct NowBoard: Equatable {
             let projectName = Self.projectName(summary)
             for view in views where !view.isDivider {
                 let viewID = view.id
-                let rows = [view.row] + view.nodes.map(\.row)
+                let rows = ([view.row] + view.nodes.map(\.row)).flatMap { [$0] + $0.laterChats }
                 for row in rows {
                     let itemID = row.id
                     guard !itemID.isEmpty, seen.insert("\(machine.machineID):\(itemID)").inserted else { continue }
@@ -346,6 +348,7 @@ struct NowBoard: Equatable {
                             delegating: Self.delegates(machine.attention, itemID),
                             waitingChild: child,
                             asking: asking,
+                            designID: row.designID,
                             snoozedUntil: machine.snoozes[itemID],
                             repliesWithMessage: machine.attention.providers[asking ?? itemID].map {
                                 machine.denyReason.contains($0)
@@ -356,7 +359,7 @@ struct NowBoard: Equatable {
                             silentSince: machine.attention.silentSince[itemID],
                             agent: machine.attention.agents[itemID],
                             artwork: ViewArtworkPlace(machineID: machine.machineID, projectID: projectID)
-                                .reference(viewID: itemID, image: row.image)))
+                                .reference(viewID: row.designID ?? itemID, image: row.image)))
                 }
             }
         }
@@ -388,7 +391,7 @@ struct NowBoard: Equatable {
         guard !itemID.isEmpty else { return nil }
         for project in projects {
             guard let views = project.views else { continue }
-            for view in views where view.id == itemID || view.nodes.contains(where: { $0.id == itemID }) {
+            for view in views where view.holder(of: itemID) != nil {
                 return ProjectViewTarget(
                     machineID: machineID, projectID: project.summary.projectId, viewID: view.id, itemID: itemID)
             }
@@ -402,10 +405,8 @@ struct NowBoard: Equatable {
             let project = projects.first(where: { $0.summary.projectId == target.projectID }),
             let view = project.views?.first(where: { $0.id == target.viewID })
         else { return nil }
-        let item =
-            view.id == target.itemID
-            ? ProjectItem(view) : view.nodes.first(where: { $0.id == target.itemID }).map(ProjectItem.init)
-        guard let item else { return nil }
+        guard let holder = view.holder(of: target.itemID) else { return nil }
+        let item = view.nodes.first { $0.id == holder }.map(ProjectItem.init) ?? ProjectItem(view)
         return ProjectViewPreview(item: item, projectName: projectName(project.summary))
     }
 
@@ -425,18 +426,34 @@ struct ProjectSidebarRow {
     let icon: String?
     /// The image a person gave a view; a node has none.
     var image: ViewImage?
+    /// The later chats of a design, whose first chat goes by the design's own id.
+    var chats: [String] = []
+    /// The design a later chat belongs to.
+    var designID: String?
+
+    var laterChats: [ProjectSidebarRow] {
+        chats.map { ProjectSidebarRow(id: $0, kind: "chat", title: title, icon: icon, image: image, designID: id) }
+    }
 }
 
 extension ProjectSidebarView {
+    /// The view or node that `id` opens in: itself, or the design a later chat belongs to.
+    func holder(of id: String) -> String? {
+        if self.id == id || itself?.chats?.contains(id) == true { return self.id }
+        return nodes.first { $0.id == id || $0.chats?.contains(id) == true }?.id
+    }
+
     var isDivider: Bool { ProjectKinds.isDivider(kind.rawValue) }
 
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: name, icon: icon?.value, image: image.map(ViewImage.init))
+        ProjectSidebarRow(
+            id: id, kind: design == true ? "design" : kind.rawValue, title: name, icon: icon?.value,
+            image: image.map(ViewImage.init), chats: itself?.chats ?? [])
     }
 }
 
 extension ProjectSidebarNode {
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: title, icon: nil)
+        ProjectSidebarRow(id: id, kind: kind.rawValue, title: title, icon: nil, chats: chats ?? [])
     }
 }

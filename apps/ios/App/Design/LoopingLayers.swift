@@ -52,6 +52,7 @@ extension CAAnimation {
         repeatCount = .infinity
         // Otherwise the app going to the background takes it away.
         isRemovedOnCompletion = false
-        preferredFrameRateRange = CAFrameRateRange(minimum: min(10, frames), maximum: 30, preferred: frames)
+        preferredFrameRateRange = CAFrameRateRange(
+            minimum: min(10, frames), maximum: max(30, frames), preferred: frames)
     }
 }
