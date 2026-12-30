@@ -162,7 +162,7 @@ export function Sidebar() {
     const empty = !combined && project.views.every((view) => view.hidden);
     const rows = sidebarRowOrder(sections, separators, hidden, empty);
     const roving = rovingId !== null && rows.includes(rovingId) ? rovingId : (rows[0] ?? null);
-    // The browser scrolls to what takes the focus, so it goes to the row beside the one that went and the list stays where it is.
+    // The focus goes to the row beside the one that went, without scrolling, since a person may have scrolled away from it.
     useEffect(() => {
         if (rovingId === null || rows.includes(rovingId)) {
             listedRows.current = rows;
@@ -173,7 +173,7 @@ export function Sidebar() {
         }
         const next = rowInPlaceOf(rovingId, listedRows.current, rows);
         if (next !== null) {
-            listRef.current?.querySelector<HTMLElement>(`[data-sidebar-row=${CSS.escape(next)}]`)?.focus();
+            listRef.current?.querySelector<HTMLElement>(`[data-sidebar-row=${CSS.escape(next)}]`)?.focus({ preventScroll: true });
         }
     }, [rows, rovingId]);
 
