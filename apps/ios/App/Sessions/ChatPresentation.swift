@@ -102,7 +102,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
         /// call and `tools` the line of a run of them.
         case message, call, tools, activity, turnFold, turnStart, selectionSwitch, changedFiles, subagent, forks,
             visual,
-            output, todos, computer
+            output, todos, computer, limit
     }
     let id: String
     let kind: Kind
@@ -111,6 +111,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var branch: ChatSubagentBranch?
     var output: ChatOutputCard?
     var todos: ChatTodoList?
+    var limit: ChatLimitRun?
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
@@ -144,7 +145,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
-            && lhs.opens == rhs.opens && lhs.start === rhs.start
+            && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
     }
 }
 
@@ -208,7 +209,7 @@ extension ChatTimelineEntry {
     /// so a run of work lines stands apart where it meets them.
     @MainActor var isWorkLine: Bool {
         switch kind {
-        case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks: return true
+        case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks, .limit: return true
         case .selectionSwitch, .changedFiles, .visual, .output, .todos, .computer: return false
         case .message:
             switch items.first?.item {
@@ -426,7 +427,9 @@ final class ChatPresentation {
         }
         // By the items of a turn, since a page may start inside one and leave out the turn's own item.
         expandedTurns.formIntersection(values.compactMap(\.turnId))
-        let toggles = order.flatMap { [ChatTimelineRows.groupID($0), "todos-\($0)", "computer-\($0)"] }
+        let toggles = order.flatMap {
+            [ChatTimelineRows.groupID($0), "todos-\($0)", "computer-\($0)", ChatLimitRun.rowID($0)]
+        }
         expandedGroups.formIntersection(toggles + toggles.map(ChatTimelineRows.openByItself))
         openCalls.formIntersection(order)
         expandedSubagents.formIntersection(order)
@@ -547,15 +550,21 @@ final class ChatPresentation {
         if flashing { flash = ChatRowFlash(entryID: entryID) }
     }
 
-    /// Scrolls to a message, unfolding the turn that hides it. False while the message is not loaded.
+    /// Scrolls to a message, or to the line that gathered it, unfolding the turn that hides it. False while the message
+    /// is not loaded.
     func revealItem(_ id: String, flashing: Bool = false) -> Bool {
         guard let record = records[id] else { return false }
-        if !entries.contains(where: { $0.id == id }), let turnID = record.item.turnId {
+        if landing(id) == nil, let turnID = record.item.turnId {
             expandedTurns.insert(turnID)
             rebuild()
         }
-        reveal(entryID: id, flashing: flashing)
+        reveal(entryID: landing(id) ?? id, flashing: flashing)
         return true
+    }
+
+    /// The entry a jump to an item lands on; nil while none shows it.
+    private func landing(_ id: String) -> String? {
+        entries.contains { $0.id == id } ? id : ChatLimitRefusals.rowIDs(entries)[id]
     }
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
@@ -602,6 +611,15 @@ final class ChatPresentation {
         rebuild()
     }
 
+    func toggleLimit(_ run: ChatLimitRun) {
+        if expandedGroups.isDisjoint(with: run.toggleIDs) {
+            expandedGroups.formUnion(run.toggleIDs)
+        } else {
+            expandedGroups.subtract(run.toggleIDs)
+        }
+        rebuild()
+    }
+
     /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
     func toggleCall(_ id: String, holds: String? = nil) {
         if let holds { expandedGroups.insert(holds) }
@@ -634,6 +652,15 @@ final class ChatPresentation {
         // An agent another agent opened is drawn in the row of the one that opened it.
         requestedItemID = entries.first { $0.branch?.contains(toolUseID: toolUseID) == true }?.id ?? agent.id
         scrollRequest += 1
+    }
+
+    /// Opens the conversation of a sub-agent as its own row does; one without a conversation has only that row to show.
+    func openConversation(toolUseID: String) {
+        guard let agent = subagent(toolUseID: toolUseID)?.item.subagentItem, ChatSubagents.canOpen(agent) else {
+            openSubagent(toolUseID: toolUseID)
+            return
+        }
+        conversationRequest = SubagentCrumb(agent)
     }
 
     private func rebuild() {

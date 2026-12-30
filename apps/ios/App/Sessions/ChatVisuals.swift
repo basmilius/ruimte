@@ -59,13 +59,14 @@ enum ChatVisuals {
     static func parse(_ values: [JSONValue]) -> [ChatVisual] { values.compactMap(ChatVisual.init) }
 
     /// When what a row shows began, as the desktop's timeline reads it; nil for a row that only follows the one
-    /// before it (a turn's changed files and forks, a selection switch, a note, a report, a message the agent sent).
+    /// before it (a turn's changed files and forks, a selection switch, a note, refused requests, a report, a message
+    /// the agent sent).
     @MainActor static func rowTime(_ entry: ChatTimelineEntry) -> Double? {
         switch entry.kind {
         case .activity: return entry.startedAt
         case .turnFold, .turnStart, .subagent, .call, .tools, .todos, .computer:
             return entry.items.first?.item.createdAt
-        case .changedFiles, .forks, .visual, .output, .selectionSwitch: return nil
+        case .changedFiles, .forks, .visual, .output, .selectionSwitch, .limit: return nil
         case .message:
             guard let item = entry.items.first?.item else { return nil }
             switch item {

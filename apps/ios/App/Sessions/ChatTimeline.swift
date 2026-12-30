@@ -1569,6 +1569,10 @@ struct ChatEntryView: View {
                 if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
             case .computer:
                 ChatComputerCard(entry: entry, presentation: presentation, client: client, chatID: chatID)
+            case .limit:
+                if let run = entry.limit {
+                    ChatLimitRunRow(run: run, expanded: entry.expanded, presentation: presentation)
+                }
             }
         }
         .modifier(

@@ -69,7 +69,9 @@ struct ChatTurnCounts: Equatable {
             guard let turnID else {
                 let conversation = Self.conversation(items)
                 let todos = Self.todosRow(conversation, running: activeTurnID != nil || live)
-                rows += Self.openingWords(shown(rowsFor(conversation, todos: todos, children: children)))
+                let refusals = ChatLimitRefusals(turn: nil, items: conversation.map(\.item))
+                rows += Self.openingWords(
+                    shown(rowsFor(conversation, todos: todos, children: children, refusals: refusals)))
                 continue
             }
             let turn = items.first { $0.item.turnItem != nil }
@@ -94,13 +96,17 @@ struct ChatTurnCounts: Equatable {
             let active = turnID == activeTurnID || turnItem?.state == .running
             let turnRows =
                 if let turn, let turnItem, !active {
-                    settledRows(turnID, turn: turn, turnItem: turnItem, items: items, children: children)
+                    settledRows(
+                        turnID, turn: turn, turnItem: turnItem, items: items, children: children, start: start,
+                        toldByLimit: start != nil
+                            && ChatLimitRefusals.woke(turnItem, items: items, above: rows, thread: all))
                 } else {
-                    activeRows(turnID, turn: turn, items: items, active: active, children: children)
+                    Self.joined(
+                        start, activeRows(turnID, turn: turn, items: items, active: active, children: children))
                 }
-            rows += Self.joined(start, turnRows)
+            rows += turnRows
         }
-        return rows
+        return ChatLimitRefusals.gathered(rows, thread: all, expandedGroups: expandedGroups)
     }
 
     /// The line of why the agent went on, taken into the header of its work right under it, so the turn opens on one
@@ -193,8 +199,9 @@ struct ChatTurnCounts: Equatable {
         let todos = Self.todosRow(conversation, running: active || (turn == nil && (activeTurnID != nil || live)))
         let start = active ? Self.workStart(conversation) : 0
         let work = Array(conversation[start...])
+        let refusals = ChatLimitRefusals(turn: turn?.item.turnItem, items: conversation.map(\.item))
         var rows = Self.openingWords(
-            shown(rowsFor(Array(conversation[..<start]), todos: todos, children: children)))
+            shown(rowsFor(Array(conversation[..<start]), todos: todos, children: children, refusals: refusals)))
         if active {
             var header = ChatTimelineEntry(id: "working-\(turnID)", kind: .activity, items: [turn].compactMap { $0 })
             header.turnID = turnID
@@ -202,20 +209,31 @@ struct ChatTurnCounts: Equatable {
             header.counts = ChatTurnCounts(work)
             rows.append(header)
         }
-        return rows + shown(rowsFor(work, todos: todos, children: children))
+        return rows + shown(rowsFor(work, todos: todos, children: children, refusals: refusals))
     }
 
+    /// `start` is the line of why the agent went on, which goes when `toldByLimit` and the turn did nothing but join the
+    /// line above it.
     private func settledRows(
         _ turnID: String, turn: ChatItemState, turnItem: ChatTurnItem, items: [ChatItemState],
-        children: [String: [ChatItemState]]
+        children: [String: [ChatItemState]], start opening: ChatTimelineEntry?, toldByLimit: Bool
     ) -> [ChatTimelineEntry] {
         let conversation = Self.conversation(items)
         let todos = Self.todosRow(conversation, running: false)
         let start = Self.workStart(conversation)
-        var rows = Self.openingWords(
-            shown(rowsFor(Array(conversation[..<start]), todos: todos, children: children)))
         let rest = Array(conversation[start...])
-        let work = rowsFor(rest, todos: todos, children: children)
+        var refusals = ChatLimitRefusals(turn: turnItem, items: conversation.map(\.item))
+        // Such a turn has no header to open.
+        let refused = refusals.areAll(of: turnItem, work: rest.map(\.item))
+        var rows = Self.openingWords(
+            shown(rowsFor(Array(conversation[..<start]), todos: todos, children: children, refusals: refusals)))
+        // A turn the machine took up again keeps the messages and tasks of the one before it, and its header names
+        // those first.
+        let headedByLabel =
+            turnItem.origin == .agent && turnItem.label?.isEmpty == false && turnItem.messageFrom?.isEmpty != false
+            && turnItem.taskIds?.isEmpty != false
+        if refused && (toldByLimit || headedByLabel) { refusals.takeRetryNotices(rest.map(\.item)) }
+        let work = rowsFor(rest, todos: todos, children: children, refusals: refusals)
         // The closing answer stays in sight; the work after the last input folds behind the header.
         // A turn the machine ended mid-call has no closing answer, but what it last said is still the most a person can
         // read of it.
@@ -232,14 +250,14 @@ struct ChatTurnCounts: Equatable {
         let trailing = kept.last.map { Self.trailingRows(work[($0 + 1)...]) } ?? []
         let keptIDs = Set(kept.map { work[$0].id })
         let visible = { (row: ChatTimelineEntry) in
-            keptIDs.contains(row.id) || trailing.contains(row.id) || row.id == failure || Self.stands(row)
+            refused || keptIDs.contains(row.id) || trailing.contains(row.id) || row.id == failure || Self.stands(row)
         }
         let hidden = work.filter { !visible($0) }
         // With the tool lines left out, a turn that only ran tools has nothing behind its header to open.
         let expandable = !shown(hidden).isEmpty
         let expanded = expandable && expandedTurns.contains(turnID)
         // A turn that ended badly says so, also when nothing is behind its header.
-        if !hidden.isEmpty || turnItem.state != .done {
+        if !refused && (!hidden.isEmpty || turnItem.state != .done) {
             let notes = conversation.filter { $0.item.noteItem != nil }
             var header = ChatTimelineEntry(id: "fold-\(turnID)", kind: .turnFold, items: [turn] + notes)
             header.expandable = expandable
@@ -247,7 +265,10 @@ struct ChatTurnCounts: Equatable {
             header.counts = ChatTurnCounts(rest)
             rows.append(header)
         }
-        rows += work.filter { visible($0) || (expanded && !(hidesToolCalls && Self.isToolLine($0))) }
+        var inSight = work.filter { visible($0) || (expanded && !(hidesToolCalls && Self.isToolLine($0))) }
+        // Last of the turn, so it stands beside the failures that came right after and gathers them.
+        let stoppedOn = inSight.last?.kind == .limit ? inSight.removeLast() : nil
+        rows += inSight
         let edits = conversation.filter {
             guard case .tool(let tool) = $0.item else { return false }
             return tool.state == .done && ChatToolPresentation.changesFiles(tool.name)
@@ -259,7 +280,8 @@ struct ChatTurnCounts: Equatable {
         if forkedTurns.contains(turnID) {
             rows.append(ChatTimelineEntry(id: "forks-\(turnID)", kind: .forks, items: [turn]))
         }
-        return rows
+        if let stoppedOn { rows.append(stoppedOn) }
+        return Self.joined(refused && toldByLimit ? nil : opening, rows)
     }
 
     // A generated image is a call but reads as the turn's result, so it stays.
@@ -311,7 +333,8 @@ struct ChatTurnCounts: Equatable {
                 return approval.toolUseId
             })
         let stays = rows.filter { row in
-            switch row.items.first?.item {
+            if row.kind == .limit { return true }
+            return switch row.items.first?.item {
             case .note(let note)? where row.kind == .message: note.message == nil
             case .approval(let approval)? where row.kind == .message: approval.decision == .deny
             case .tool(let tool)? where row.kind == .message: UiGeneratedImage.isGeneration(tool)
@@ -328,6 +351,8 @@ struct ChatTurnCounts: Equatable {
     /// note that names tool servers the turn went without, since the answer above it may be wrong for that reason.
     private static func stands(_ row: ChatTimelineEntry) -> Bool {
         if row.kind == .todos { return true }
+        // A turn the limit stopped shows so, also when it had said something before.
+        if let run = row.limit { return run.failures.contains { $0.turn != nil } }
         return switch row.items.first?.item {
         case .compaction? where row.kind == .message: true
         case .tool(let tool)? where row.kind == .message:
@@ -385,9 +410,10 @@ struct ChatTurnCounts: Equatable {
     }
 
     /// `todos` is the turn's list, which stands in the place of the call that began it.
-    private func rowsFor(_ items: [ChatItemState], todos: ChatTimelineEntry?, children: [String: [ChatItemState]])
-        -> [ChatTimelineEntry]
-    {
+    private func rowsFor(
+        _ items: [ChatItemState], todos: ChatTimelineEntry?, children: [String: [ChatItemState]],
+        refusals: ChatLimitRefusals
+    ) -> [ChatTimelineEntry] {
         var rows: [ChatTimelineEntry] = []
         var calls: [ChatItemState] = []
         // The thought before the calls, which titles them.
@@ -416,7 +442,13 @@ struct ChatTurnCounts: Equatable {
                 else { return nil }
                 return tool.toolUseId
             })
-        for item in items where item.item.parentToolUseID == nil {
+        for item in items where item.item.parentToolUseID == nil && !refusals.repeated.contains(item.id) {
+            if let run = refusals.runs[item.id] {
+                flushCard()
+                flush()
+                rows.appendJoining(ChatTimelineEntry(id: run.id, kind: .limit, items: [item], limit: run))
+                continue
+            }
             let tool = item.item.toolItem
             if let tool, ChatTodoList.todos(of: tool) != nil {
                 if let todos, item.id == todos.id {
