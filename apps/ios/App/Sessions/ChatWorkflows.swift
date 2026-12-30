@@ -7,9 +7,9 @@ struct WorkflowCall: Identifiable, Equatable {
     var id: String { item.id }
 }
 
-/// `stalled` still runs, but reported nothing for a while.
+/// `stalled` still runs, but reported nothing for a while; `cancelled` was interrupted and did not fail by itself.
 enum WorkflowWord: Equatable {
-    case running, stalled, done, failed
+    case running, stalled, done, failed, cancelled
 }
 
 /// The workflows the chip over the composer speaks for, as `activeWorkflows` and `workflow-list.ts` on the desktop.
@@ -40,7 +40,7 @@ enum ChatWorkflows {
     static func word(_ call: WorkflowCall) -> WorkflowWord {
         switch call.item.state {
         case .running: call.workflow.stalledAt == nil ? .running : .stalled
-        case .error: .failed
+        case .error: ChatToolPresentation.failed(call.item) ? .failed : .cancelled
         default: .done
         }
     }
@@ -49,7 +49,7 @@ enum ChatWorkflows {
     /// the sub-agents chip: the ones still at work, and all of them once none is.
     static func pill(_ calls: [WorkflowCall]) -> (word: WorkflowWord, label: String) {
         let words = calls.map(word)
-        let word = [WorkflowWord.stalled, .running, .failed].first { words.contains($0) } ?? .done
+        let word = [WorkflowWord.stalled, .running, .failed, .cancelled].first { words.contains($0) } ?? .done
         guard calls.count == 1, let call = calls.first else {
             let active = words.count { $0 == .running || $0 == .stalled }
             return (word, String(localized: "\(active > 0 ? active : calls.count) workflows"))
@@ -62,8 +62,8 @@ enum ChatWorkflows {
 
     static func stateWord(_ item: ChatToolItem) -> String {
         if item.state == .running { return String(localized: "Workflow running") }
-        return ChatToolPresentation.failed(item)
-            ? String(localized: "Workflow failed") : String(localized: "Workflow done")
+        if ChatToolPresentation.failed(item) { return String(localized: "Workflow failed") }
+        return item.state == .error ? SubagentStatusWord.cancelled.title : String(localized: "Workflow done")
     }
 
     static func title(_ call: WorkflowCall) -> String {
