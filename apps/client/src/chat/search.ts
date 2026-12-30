@@ -1,5 +1,5 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
+import { handbackReportOf, limitRowsOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -213,11 +213,15 @@ interface RowIndex {
     /* The row an item is drawn in, or the run of tool calls it titles or is folded in. */
     rows: Map<string, number>;
     folds: Map<string, number>;
+    /* The row of a run of refused requests each request is gathered on, by item id. */
+    limits: ReadonlyMap<string, string>;
 }
 
 export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
+    const limits = limitRowsOf(rows);
+
     rows.forEach((row, index) => {
         if (row.kind === 'work-group') {
             if (row.thought !== undefined) {
@@ -245,7 +249,16 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
             }
         }
     });
-    return { rows: byItem, folds };
+
+    for (const [itemId, rowId] of limits) {
+        const index = byItem.get(rowId);
+
+        if (index !== undefined) {
+            byItem.set(itemId, index);
+        }
+    }
+
+    return { rows: byItem, folds, limits };
 }
 
 /* The row a hit is shown at, as the thread stands; -1 for an item the thread draws nowhere. */
@@ -271,6 +284,10 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
 
         if (row.kind === 'todos' && !row.expanded) {
             return { kind: 'group', id: row.toggleId };
+        }
+
+        if (row.kind === 'limit' && !row.expanded) {
+            return { kind: 'group', id: row.id };
         }
 
         return { kind: 'row', index: own };

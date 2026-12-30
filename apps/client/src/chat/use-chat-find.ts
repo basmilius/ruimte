@@ -18,7 +18,7 @@ const MAX_SEEK_STEPS = 4;
 // The virtualizer settles a jump over a few frames as it measures the rows it lands among, so the match is checked again after each.
 const MAX_SCROLL_TRIES = 5;
 
-const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map() };
+const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map(), limits: new Map() };
 const NO_ORDERED: readonly { hit: ChatHit; row: number }[] = [];
 const NO_HITS: ReadonlySet<string> = new Set();
 const NO_HIT_ROWS: readonly number[] = [];
@@ -157,7 +157,14 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     const compiled = find.open ? compileFind(find.query) : null;
     const pattern = compiled?.kind === 'pattern' ? compiled.pattern : null;
     // Kept by hand: an effect depends on it.
-    const withHits = useMemo(() => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => hit.itemId))), [search]);
+    const withHits = useMemo(
+        () => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => rowIndex.limits.get(hit.itemId) ?? hit.itemId))),
+        [search, rowIndex]
+    );
+    // A gathered request stands in the details of its line, whichever part of its own row it was found in.
+    const currentLimit = current === null ? undefined : rowIndex.limits.get(current.itemId);
+    const markedItem = currentLimit ?? current?.itemId;
+    const markedField = currentLimit === undefined ? current?.field : 'output';
     const paintRef = useRef<() => void>(() => undefined);
 
     /* True when the match already stands clear of the edges and of the composer; otherwise it is centered. */
@@ -205,7 +212,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
                 }
                 const ranges = findRanges(field, pattern);
                 matches.push(...ranges);
-                if (current !== null && current.itemId === itemId && current.field === field.dataset.findField) {
+                if (markedItem === itemId && markedField === field.dataset.findField) {
                     ofCurrent.push(...ranges);
                 }
             }

@@ -336,6 +336,13 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(UiFallbackProblem.of(sibling, catalogVersion: 2), .unknown("Summary"))
     }
 
+    func testACatalogComponentWithoutAViewHereShowsItsText() throws {
+        let weather = try node(
+            #"{"id":"w","type":"Weather","props":{"condition":"rain","temperature":12},"fallback":"Rain, 12°"}"#)
+        XCTAssertEqual(UiFallbackProblem.of(weather, catalogVersion: 1), .unknown("Weather"))
+        XCTAssertTrue(UiCatalog.undrawn.isSubset(of: UiCatalogData.components))
+    }
+
     func testAWholeBlockReadsAsTextOnlyForItsOwnReasons() throws {
         let newer: JSONValue = .object(["catalogVersion": .number(2), "nodes": .array([])])
         XCTAssertEqual(UiBlockText.of(block: newer, evaluated: [], diagnostics: [], error: nil), .unreadable)

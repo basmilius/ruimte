@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { TimelineFind, TimelineFindOptions } from '@adecore/agents-react';
 import { deriveTimelineRows } from '@adecore/agents-react/chat';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -229,6 +229,85 @@ describe('useTimelineFind', () => {
 
             await clickOn(page.host.querySelector('[data-find-bar] button[aria-label="Next match"]'));
             await until(() => currentIn() === 'Then move the target.');
+        } finally {
+            painted.mockRestore();
+        }
+    });
+
+    test('marks a match of a request a limit refused in the details of the line it is gathered on', async () => {
+        const note: ChatThreadItem = {
+            id: 'n1',
+            kind: 'note',
+            createdAt: 2,
+            turnId: null,
+            level: 'error',
+            text: 'The request failed: rate limit',
+            limit: { kind: 'usage' }
+        };
+        const structure = { n1: note };
+        const painted = spyOn(highlights, 'setFindHighlights');
+        const openGroup = mock((_id: string) => undefined);
+        let frameElement: HTMLDivElement | null = null;
+
+        function Harness({ expanded }: { expanded: boolean }) {
+            const frame = useRef<HTMLDivElement | null>(null);
+            const thread = useRef<HTMLDivElement | null>(null);
+            const scroller = useRef<HTMLDivElement | null>(null);
+            const rows = deriveTimelineRows([note], {
+                expandedGroups: new Set(expanded ? ['limit-n1'] : []),
+                expandedTurns: new Set(),
+                expandedSubagents: new Set(),
+                activeTurnId: null
+            });
+
+            const find = useTimelineFind({
+                chatId: 'chat-find-limit',
+                frame,
+                thread,
+                scroller,
+                enabled: true,
+                rows,
+                structure,
+                order: ['n1'],
+                firstRowInView: () => 0,
+                openTurn: () => undefined,
+                openGroup,
+                openSubagent: () => undefined,
+                scrollToRow: () => undefined,
+                coveredHeight: () => 0,
+                stopFollowing: () => undefined
+            });
+
+            return (
+                <div
+                    ref={(element) => {
+                        frame.current = element;
+                        frameElement = element;
+                    }}
+                    tabIndex={-1}
+                >
+                    {find.bar}
+                    <div ref={scroller}>
+                        <div ref={thread} data-find-item="limit-n1">
+                            <span data-find-field="summary">Hit the usage limit</span>
+                            {expanded && <div data-find-field="output">The request failed: rate limit</div>}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        try {
+            page = mount();
+            await page.render(<Harness expanded={false} />);
+            frameElement!.getClientRects = () => [new DOMRect(0, 0, 400, 300)] as unknown as DOMRectList;
+            frameElement!.focus();
+            await act(async () => void openFocusedFind());
+            await typeInto(page.host.querySelector<HTMLInputElement>('[data-find-bar] input')!, 'limit');
+            expect(openGroup).toHaveBeenCalledWith('limit-n1');
+
+            await page.render(<Harness expanded />);
+            await until(() => painted.mock.calls.at(-1)?.[2]?.startContainer.textContent === 'The request failed: rate limit');
         } finally {
             painted.mockRestore();
         }

@@ -268,4 +268,28 @@ describe('where a hit is shown', () => {
         const open = deriveTimelineRows(calls, { ...options, expandedGroups: new Set(['card-m1']) });
         expect(placeOfHit(open, indexRows(open), calls[1])).toEqual({ kind: 'row', index: 0 });
     });
+
+    test('a hit in a request a limit refused opens the line it is gathered on, then lands there', () => {
+        const limit = { kind: 'usage' as const };
+        const refused = (id: string): ChatItem => ({
+            id,
+            kind: 'note',
+            createdAt: 14_000,
+            turnId: null,
+            level: 'error',
+            text: 'The request failed: rate limit',
+            limit
+        });
+        const items = [...thread, refused('n1'), refused('n2')];
+        const options = { expandedGroups: new Set<string>(), expandedTurns: new Set<string>(), expandedSubagents: new Set<string>(), activeTurnId: null };
+
+        const closed = deriveTimelineRows(items, options);
+        const line = closed.findIndex((row) => row.kind === 'limit');
+        const place = placeOfHit(closed, indexRows(closed), items.at(-1));
+        expect(hitRow(indexRows(closed), items.at(-1))).toBe(line);
+        expect(place).toEqual({ kind: 'group', id: closed[line]!.id });
+
+        const open = deriveTimelineRows(items, { ...options, expandedGroups: new Set([(place as { id: string }).id]) });
+        expect(placeOfHit(open, indexRows(open), items.at(-1))).toEqual({ kind: 'row', index: line });
+    });
 });
