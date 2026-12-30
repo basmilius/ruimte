@@ -40,6 +40,8 @@ export const COARSE_INTERVAL_MS = 5 * 60_000;
 const OTHER_LIMIT = 50;
 /* A moment for a killed tree to reparent or exit before the reading that is meant to see it. */
 const NUDGE_DELAY_MS = 300;
+/* A warning about a full disk has to go soon after a person makes room, which the coarse interval is too slow for. */
+export const LOW_VOLUME_INTERVAL_MS = 10_000;
 
 type ProcessErrorCode = 'processes-unsupported' | 'process-gone' | 'process-foreign' | 'process-refused';
 
@@ -96,6 +98,7 @@ export class ProcessMonitor {
     private commandLines = new Map<string, CommandLine | null>();
     private timer: ReturnType<typeof setTimeout> | null = null;
     private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+    private volumeTimer: ReturnType<typeof setInterval> | null = null;
     private running = false;
     private failureLogged = false;
 
@@ -105,7 +108,7 @@ export class ProcessMonitor {
         this.daemonPid = options.daemonPid ?? process.pid;
         this.uid = options.uid ?? process.getuid?.() ?? -1;
         this.judge = new StuckJudge(options.thresholds);
-        this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.announce() });
+        this.volumes = new VolumeWatch({ folders: options.folders, read: options.readVolume ?? readVolume, onChange: () => this.volumesChanged() });
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
@@ -127,6 +130,7 @@ export class ProcessMonitor {
             clearTimeout(this.nudgeTimer);
             this.nudgeTimer = null;
         }
+        this.watchLowVolumes();
     }
 
     /* A panel opened, or changed its scope or sort. The tempo goes up and the history comes back at once. */
@@ -267,7 +271,27 @@ export class ProcessMonitor {
 
         this.publish(this.judge.observe(this.observationOf(raw, latest, durationMs, sessions, chats, strays)));
         this.sendSamples(latest, finePoint, coarsePoint, reset);
-        void bestEffort('Reading the room on the volumes', this.volumes.check(raw.at));
+        this.checkVolumes(raw.at);
+    }
+
+    private checkVolumes(at: number): void {
+        void bestEffort('Reading the room on the volumes', this.volumes.check(at));
+    }
+
+    private volumesChanged(): void {
+        this.watchLowVolumes();
+        this.announce();
+    }
+
+    private watchLowVolumes(): void {
+        const wanted = this.running && this.volumes.alerts().length > 0;
+
+        if (wanted && this.volumeTimer === null) {
+            this.volumeTimer = setInterval(() => this.checkVolumes(Date.now()), LOW_VOLUME_INTERVAL_MS);
+        } else if (!wanted && this.volumeTimer !== null) {
+            clearInterval(this.volumeTimer);
+            this.volumeTimer = null;
+        }
     }
 
     private readTable(): RawSample | null {
