@@ -78,7 +78,7 @@ afterEach(async () => {
     useComputer.getState().forget(LOCAL_ENDPOINT_ID);
     await act(async () => {
         onboardingDialog.set(null);
-        agentIntegrationsDialog.set(false);
+        agentIntegrationsDialog.set(null);
     });
     await page.unmount();
     release();
@@ -98,7 +98,7 @@ test('skipping every task comes to the end, and the CLI settings are not asked a
     await until(() => everything().includes("You're all set"));
     await clickOn(buttonWithText('Start using Ruimte'));
     expect(onboardingDialog.get()).toBeNull();
-    expect(agentIntegrationsDialog.isOpen()).toBe(false);
+    expect(agentIntegrationsDialog.get()).toBeNull();
 });
 
 test('an answer about the CLI settings goes to the machine and finishes the task', async () => {
@@ -124,7 +124,7 @@ test('a CLI found once the list is finished is still asked about there, and not 
     expect(heading()).toBe('CLI settings');
 
     await act(async () => closeOnboarding());
-    expect(agentIntegrationsDialog.isOpen()).toBe(false);
+    expect(agentIntegrationsDialog.get()).toBeNull();
 });
 
 test('a CLI installed after the others were answered for gets a question of its own', async () => {
@@ -143,7 +143,7 @@ test('a CLI installed after the others were answered for gets a question of its 
     expect(buttonWithText('Next: CLI settings')).not.toBeNull();
 
     await act(async () => closeOnboarding());
-    expect(agentIntegrationsDialog.isOpen()).toBe(true);
+    expect(agentIntegrationsDialog.get()).not.toBeNull();
 });
 
 /* Skips the question about Claude Code, after which the machine finds Codex too. */
@@ -192,7 +192,7 @@ test('the dialog asks about a CLI found late without the one that was skipped, w
     await until(() => heading() === 'Connect providers');
     await machineAsks(CLAUDE_ASKS, CODEX_ASKS);
     await act(async () => closeOnboarding());
-    await until(() => agentIntegrationsDialog.isOpen() && document.activeElement?.textContent === 'Allow');
+    await until(() => agentIntegrationsDialog.get() !== null && document.activeElement?.textContent === 'Allow');
 
     expect(questions()).toBe(1);
     await clickOn(document.activeElement);
@@ -215,5 +215,5 @@ test('computer use that turns out unavailable does not bring back a task the per
 test('a list closed before that question leaves it to the dialog', async () => {
     await act(async () => closeOnboarding());
 
-    expect(agentIntegrationsDialog.isOpen()).toBe(true);
+    expect(agentIntegrationsDialog.get()).not.toBeNull();
 });

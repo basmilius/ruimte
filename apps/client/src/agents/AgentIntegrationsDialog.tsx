@@ -7,14 +7,14 @@ import {
     agentIntegrationsDialog,
     awaitsChoice,
     INTEGRATION_NAMES,
-    integrationsPutOff,
     isMigrated,
     pendingReview,
     providersToKeep,
     setAgentIntegration,
     useAgentIntegrations,
     useIntegrationChoice,
-    withoutSkipped
+    withoutSkipped,
+    type AgentIntegrationsOpening
 } from '@/controllers/agent-integrations';
 import { fireAndForget } from '@/transport-api/transport';
 
@@ -147,29 +147,30 @@ export function IntegrationChoices({ summary, choice: { reports, busy, error, ch
  * shows them once, preselected to stay.
  */
 export function AgentIntegrationsDialog() {
+    const opening = agentIntegrationsDialog.useRequest();
+    // What the popup keeps showing while it animates closed.
+    const [shown, setShown] = useState(opening);
+
+    if (opening !== null && opening !== shown) {
+        setShown(opening);
+    }
+
+    // The key gives every opening its own answers and failures.
+    return shown === null ? null : <Consent key={shown.id} open={opening !== null} skipped={shown.skipped} />;
+}
+
+function Consent({ open, skipped }: { open: boolean; skipped: AgentIntegrationsOpening['skipped'] }) {
     const { t } = useTranslation(['settings', 'common']);
-    const open = agentIntegrationsDialog.useOpen();
-    const [wasOpen, setWasOpen] = useState(false);
-    // Taken as it opens, since closing puts off its own questions, which stay on screen while it animates away.
-    const [skipped, setSkipped] = useState(integrationsPutOff);
     const summary = withoutSkipped(useAgentIntegrations(), skipped);
     const choice = useIntegrationChoice();
     const { reports, busy } = choice;
     const answered = Object.keys(reports).length > 0;
     const pending = pendingReview(summary);
 
-    if (open !== wasOpen) {
-        setWasOpen(open);
-
-        if (open) {
-            setSkipped(integrationsPutOff());
-        }
-    }
-
     // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer or waits for it.
     useEffect(() => {
         if (open && !pending && !answered && busy === null) {
-            agentIntegrationsDialog.set(false);
+            agentIntegrationsDialog.set(null);
         }
     }, [open, pending, answered, busy]);
 
@@ -178,7 +179,7 @@ export function AgentIntegrationsDialog() {
         for (const provider of providersToKeep(summary, Object.keys(reports), busy)) {
             void fireAndForget('setAgentIntegration', setAgentIntegration(provider, true));
         }
-        agentIntegrationsDialog.set(false);
+        agentIntegrationsDialog.set(null);
     };
 
     return (

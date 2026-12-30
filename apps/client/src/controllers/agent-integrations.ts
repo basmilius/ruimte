@@ -1,7 +1,7 @@
 import { messageOf } from '@adecore/ui';
 import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentIntegrationsSummary, AgentKind, FromMachine } from '@ruimte/contracts';
 import { useState } from 'react';
-import { createFlagState } from '@/registry/dialog-state';
+import { createDialogState } from '@/registry/dialog-state';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { hasLocalMachine } from '@/state/local-machine';
 import { serverInfoOf, useServers } from '@/state/server';
@@ -76,8 +76,15 @@ export async function setAgentIntegration(provider: AgentKind, on: boolean): Pro
     return report;
 }
 
-/* The consent for the CLIs' global settings is up. */
-export const agentIntegrationsDialog = createFlagState();
+/* One showing of the consent for the CLIs' global settings, a new object every time, with the CLIs it leaves out. */
+export interface AgentIntegrationsOpening {
+    id: number;
+    skipped: ReadonlySet<string>;
+}
+
+export const agentIntegrationsDialog = createDialogState<AgentIntegrationsOpening>();
+
+let openings = 0;
 
 /* The CLIs whose question the person saw and may have left for later, which holds until the next start. */
 let putOff: ReadonlySet<string> = new Set();
@@ -110,13 +117,14 @@ export function startAgentIntegrationsPrompt(welcome: { up(): boolean; subscribe
             return;
         }
         const pending = pendingReview(withoutSkipped(localSummary(), putOff));
-        if (pending && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
-            agentIntegrationsDialog.set(true);
+        if (pending && agentIntegrationsDialog.get() === null && !welcome.up()) {
+            openings += 1;
+            agentIntegrationsDialog.set({ id: openings, skipped: putOff });
         }
     };
     const offServers = useServers.subscribe(check);
     const offDialog = agentIntegrationsDialog.store.subscribe((state, before) => {
-        if (before.open && !state.open) {
+        if (before.request !== null && state.request === null) {
             putOffAgentIntegrations(localSummary());
         }
         check();
