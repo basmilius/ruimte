@@ -2,13 +2,14 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// Everything an agent did in the apps of a Mac between two of its replies, as `ComputerCard` on the desktop. While it
+/// One stretch of work of an agent in the apps of a Mac, with what it did and said in between, as `ComputerCard` on the desktop. While it
 /// is at work the last card of the chat shows its window and how to stop it; every other one is a line.
 struct ChatComputerCard: View {
     let entry: ChatTimelineEntry
     let presentation: ChatPresentation
     let client: any MachineRequesting
     let chatID: String
+    var workspace: MobileWorkspace?
     @State private var width: CGFloat = 0
     @State private var window: ComputerWindow?
     @State private var enlarged = false
@@ -181,13 +182,19 @@ struct ChatComputerCard: View {
         let tail = narrow ? Self.tail.narrow : Self.tail.wide
         let first = expanded ? 0 : max(0, state.actions.count - tail)
         VStack(alignment: .leading, spacing: 0) {
-            if state.actions.count > tail {
+            if first > 0 || expanded || !entry.asides.isEmpty {
                 ChatExpansionButton(expanding: !expanded) {
                     presentation.toggleGroup(entry.id)
                 } label: {
                     HStack(spacing: 8) {
                         Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 14)
-                        if expanded { Text("Show fewer") } else { Text("\(first) earlier actions") }
+                        if expanded {
+                            Text("Show fewer")
+                        } else if first > 0 {
+                            Text("\(first) earlier actions")
+                        } else {
+                            Text("Show all")
+                        }
                         Spacer(minLength: 0)
                     }
                     .font(.footnote).foregroundStyle(MobileStyle.muted)
@@ -196,26 +203,44 @@ struct ChatComputerCard: View {
                 .buttonStyle(.plain)
             }
             ComputerActionList(
-                actions: state.actions, first: first, store: store,
-                thoughts: expanded ? entry.items : [])
+                actions: state.actions, first: first, store: store, steps: expanded ? entry.items : [],
+                asides: expanded ? asides : [:])
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The rows between two steps, by the step they follow.
+    private var asides: [String: ComputerAsideRows] {
+        Dictionary(
+            entry.asides.map { aside in
+                (
+                    aside.after,
+                    ComputerAsideRows(
+                        rows: aside.rows, presentation: presentation, client: client, chatID: chatID,
+                        workspace: workspace)
+                )
+            }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: Over
 
     private func finished(_ actions: [ComputerAction]) -> some View {
         let apps = ChatComputerRun.apps(actions)
-        let failed = actions.count { $0.state == .failed }
+        let others = entry.asides.flatMap(\.tools)
+        let failed = actions.count { $0.state == .failed } + others.count { ChatToolPresentation.failed($0) }
+        let counts = [
+            String(localized: "\(actions.count) steps"),
+            others.isEmpty ? nil : String(localized: "\(others.count) other tool calls"),
+        ].compactMap { $0 }
         return ChatLineCard(open: expanded, press: .folds { presentation.toggleGroup(entry.id) }, filled: true) {
             ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
         } words: {
             Text(verbatim: ComputerWords.used(apps)).chatLineName()
-            Text("\(actions.count) actions").monospacedDigit().chatLineAside()
+            Text(verbatim: counts.joined(separator: ", ")).monospacedDigit().chatLineAside()
         } side: {
             if failed > 0 { Text("\(failed) failed").foregroundStyle(MobileStyle.statusError) }
         } content: {
-            ComputerActionList(actions: actions, first: 0, store: store, thoughts: entry.items)
+            ComputerActionList(actions: actions, first: 0, store: store, steps: entry.items, asides: asides)
                 .padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 10)
         }
     }
@@ -278,25 +303,48 @@ struct ComputerCardState {
     }
 }
 
-/// The actions of a run from `first` on, with a line where the agent went to another app, and the thoughts between
-/// them where `thoughts` holds the whole run.
+/// What an agent did and said between two steps, drawn as the thread draws it.
+private struct ComputerAsideRows: View {
+    let rows: [ChatTimelineEntry]
+    let presentation: ChatPresentation
+    let client: any MachineRequesting
+    let chatID: String
+    let workspace: MobileWorkspace?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows) { row in
+                ChatEntryView(
+                    entry: row, presentation: presentation, client: client, chatID: chatID, workspace: workspace
+                )
+                .padding(.vertical, row.isWorkLine ? 0 : 6)
+            }
+        }
+        .font(.body).foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// The actions of a run from `first` on, with a line where the agent went to another app, and the thoughts and other
+/// work between them where `steps` holds the whole run.
 private struct ComputerActionList: View {
     let actions: [ComputerAction]
     let first: Int
     let store: ComputerStore?
-    let thoughts: [ChatItemState]
+    let steps: [ChatItemState]
+    let asides: [String: ComputerAsideRows]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if thoughts.isEmpty {
+            if steps.isEmpty {
                 ForEach(Array(actions.enumerated()).dropFirst(first), id: \.element.id) { index, _ in row(index) }
             } else {
-                ForEach(thoughts) { record in
+                ForEach(steps) { record in
                     if case .thinking(let thought) = record.item {
                         let line = ChatThought.line(thought.text)
                         if !line.isEmpty { self.line("brain", line) }
                     } else if let index = actions.firstIndex(where: { $0.id == record.id }) {
                         row(index)
+                        asides[record.id]
                     }
                 }
             }

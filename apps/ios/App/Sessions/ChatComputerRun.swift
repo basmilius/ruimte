@@ -51,6 +51,8 @@ struct ComputerAction: Identifiable, Equatable {
 }
 
 enum ChatComputerRun {
+    static func rowID(_ firstCall: String) -> String { "computer-\(firstCall)" }
+
     static func takes(_ tool: ChatToolItem) -> Bool { call(of: tool) != nil }
 
     static func actions(_ tools: [ChatToolItem]) -> [ComputerAction] {

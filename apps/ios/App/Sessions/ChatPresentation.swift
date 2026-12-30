@@ -112,6 +112,8 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var output: ChatOutputCard?
     var todos: ChatTodoList?
     var limit: ChatLimitRun?
+    /// What a card of Computer Use went on over between two of its steps, which are its `items`.
+    var asides: [ChatComputerAside] = []
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
@@ -146,6 +148,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
             && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
+            && lhs.asides == rhs.asides
     }
 }
 
@@ -428,7 +431,7 @@ final class ChatPresentation {
         // By the items of a turn, since a page may start inside one and leave out the turn's own item.
         expandedTurns.formIntersection(values.compactMap(\.turnId))
         let toggles = order.flatMap {
-            [ChatTimelineRows.groupID($0), "todos-\($0)", "computer-\($0)", ChatLimitRun.rowID($0)]
+            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
         }
         expandedGroups.formIntersection(toggles + toggles.map(ChatTimelineRows.openByItself))
         openCalls.formIntersection(order)
@@ -558,13 +561,21 @@ final class ChatPresentation {
             expandedTurns.insert(turnID)
             rebuild()
         }
-        reveal(entryID: landing(id) ?? id, flashing: flashing)
+        guard let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }) else {
+            reveal(entryID: landing(id) ?? id, flashing: flashing)
+            return true
+        }
+        if !expandedGroups.contains(card.id) { toggleGroup(card.id) }
+        reveal(entryID: card.id)
+        if flashing { flash = ChatRowFlash(entryID: id) }
         return true
     }
 
     /// The entry a jump to an item lands on; nil while none shows it.
     private func landing(_ id: String) -> String? {
-        entries.contains { $0.id == id } ? id : ChatLimitRefusals.rowIDs(entries)[id]
+        if entries.contains(where: { $0.id == id }) { return id }
+        return ChatLimitRefusals.rowIDs(entries)[id]
+            ?? entries.first { $0.asides.contains { $0.shows(id) } }?.id
     }
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
