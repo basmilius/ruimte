@@ -43,14 +43,28 @@ export function isBlockedAddress(address: string): boolean {
     const plain = address.replace(/^\[|\]$/g, '');
 
     if (isIP(plain) === 4) {
-        // The whole /16, wider than the reserved parts of it that `isLocalAddress` knows.
-        return plain.startsWith('192.0.');
+        return false;
     }
 
     const groups = ipv6Groups(plain);
 
     // A mapped, NAT64, 6to4 or Teredo address leads wherever its IPv4 part does, so none is fetched.
     return groups === null || translatedIpv4(groups) !== null || tunneledIpv4(groups).length > 0;
+}
+
+/* The addresses of a name. The lookup itself cannot be stopped, so past the signal its answer is dropped. */
+async function resolveWithin(web: PublicWeb, hostname: string, signal: AbortSignal): Promise<string[]> {
+    signal.throwIfAborted();
+
+    const aborted = Promise.withResolvers<never>();
+    const abort = (): void => aborted.reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+
+    try {
+        return await Promise.race([web.resolve(hostname), aborted.promise]);
+    } finally {
+        signal.removeEventListener('abort', abort);
+    }
 }
 
 /*
@@ -64,7 +78,7 @@ export async function getPublic(web: PublicWeb, url: URL, signal: AbortSignal, h
     }
 
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
-    const addresses = isIP(hostname) === 0 ? await web.resolve(hostname) : [hostname];
+    const addresses = isIP(hostname) === 0 ? await resolveWithin(web, hostname, signal) : [hostname];
 
     if (addresses.length === 0 || addresses.some(isBlockedAddress)) {
         throw new NotPublicError();

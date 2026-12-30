@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { ManualClock } from '@adecore/agents/testing';
 import { FakeWeb } from '../web/web-test-helpers.ts';
 import { feedItems, Feeds, pickedItems } from './feeds.ts';
@@ -145,6 +145,22 @@ describe('reading a feed', () => {
         await clock.advance(60_000);
         web.pages.set(NEWS, { body: new Uint8Array(5 * 1024 * 1024) });
         await expect(feeds.read(NEWS)).rejects.toThrow('too large');
+    });
+
+    test('says the site took too long when its name is not looked up in time', async () => {
+        const deadline = new AbortController();
+        const timeout = spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+
+        try {
+            web.resolve = () => new Promise(() => {});
+            const reading = feeds.read(NEWS);
+            deadline.abort();
+
+            await expect(reading).rejects.toThrow('took too long');
+            expect(web.got).toEqual([]);
+        } finally {
+            timeout.mockRestore();
+        }
     });
 
     test('ends after a few redirects', async () => {
