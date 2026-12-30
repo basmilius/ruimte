@@ -88,7 +88,6 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     const { later, provide } = lateness<DaemonBundles>();
     // The port the API answers on, which is not `config.port` when the system picked one; known once `start` is given it.
     let servedPort: number | null = null;
-    const deniedPorts = (): number[] => deniedRuimtePorts([servedPort, config.lanPort, config.externalPort].filter((port) => port !== null));
     provide('actions', createServerActions(AGENT_FEATURES));
     const catalog = buildCatalog(AGENT_TOOLKITS);
     const extensions = provide('extensions', wireExtensions(home, later));
@@ -128,12 +127,12 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             launches,
             projects.store.peers,
             (projectId) => projects.store.index.folderOf(projectId),
-            deniedPorts,
+            () => deniedRuimtePorts([servedPort, config.lanPort, config.externalPort].filter((port) => port !== null)),
             seams
         )
     );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
-    const browserRuns = provide('browserRuns', wireBrowserRuns({ home, identity, stores, agents, projects: projects.store, deniedPorts, seams, later }));
+    const browserRuns = provide('browserRuns', wireBrowserRuns({ home, identity, stores, agents, projects: projects.store, seams, later }));
     const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
     const homeBundle = provide(
         'home',

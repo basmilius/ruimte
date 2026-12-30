@@ -13,19 +13,18 @@ interface BrowserRunsInput {
     stores: AgentStores;
     agents: AgentsBundle;
     projects: ProjectsBundle['store'];
-    deniedPorts(): readonly number[];
     seams: Pick<DaemonSeams, 'browserRuns' | 'clock'>;
-    later: Later<Pick<DaemonBundles, 'agentHost'>>;
+    later: Later<Pick<DaemonBundles, 'agentHost' | 'tunnels'>>;
 }
 
 /* The headless browsers agents start for their own work. */
-export function wireBrowserRuns({ home, identity, stores, agents, projects, deniedPorts, seams, later }: BrowserRunsInput): BrowserRuns {
+export function wireBrowserRuns({ home, identity, stores, agents, projects, seams, later }: BrowserRunsInput): BrowserRuns {
     const runs = new BrowserRuns({
         home,
         seam: seams.browserRuns,
         clock: seams.clock,
         enabled: () => identity.settings().agentsUseBrowsers,
-        deniedPorts,
+        deniedPorts: () => later.tunnels().deniedPorts(),
         modeOf: (nodeId) => later.agentHost().starts.modeOf(nodeId),
         describe: async (nodeId) => {
             const place = projects.index.locate(nodeId);
