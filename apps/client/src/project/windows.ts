@@ -2,19 +2,23 @@ import { isApplePlatform } from '@adecore/ui';
 import type { ProjectSummary } from '@ruimte/contracts';
 import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
-import { leaveForStart, readyToLeave, savedUnasked, saveWorkspace, sayNotSaved, type AuxWindowsOf } from '@/project/leave';
+import type { AuxWindowsOf } from '@/project/leave';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
-import { currentProjectKey } from '@/state/project';
+import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
+
+/* The way out of a project comes with the workspace, since the start screen has nothing to leave. */
+function loadLeave(): Promise<typeof import('@/project/leave')> {
+    return import('@/project/leave');
+}
 
 /* Whether this app opens windows of its own. The desktop shell does; a browser tab has its own ways. */
 export function canOpenWindows(shell: Pick<DesktopBridge, 'openWindow'> | null = desktop()): boolean {
@@ -79,7 +83,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
             return false;
         }
     } else if (isOpenHere(endpointId, summary.projectId)) {
-        leaving = await readyToLeave({ takesText: true });
+        leaving = await (await loadLeave()).readyToLeave({ takesText: true });
     }
 
     if (leaving === null || !(await aux.leave())) {
@@ -93,7 +97,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
         try {
             await (!tabs || isOnlyTab(key) ? closeShownProject(leaving) : closeProject(leaving));
         } catch (e) {
-            sayNotSaved(leaving, e);
+            (await loadLeave()).sayNotSaved(leaving, e);
 
             return false;
         }
@@ -138,7 +142,7 @@ const REAL_MOVE: MoveDeps = {
     shell: null,
     hasProject: () => windowWorkspace() !== null,
     confirm: confirmLeavingConflict,
-    save: saveWorkspace,
+    save: async (leaving) => (await loadLeave()).saveWorkspace(leaving),
     leave: leaveWorkspace,
     toStart: showStart,
     shownKey: currentProjectKey,
@@ -161,7 +165,7 @@ async function letGoOfMoved(next: string | null, leaving: LeaveAnswer, deps: Pic
     try {
         await deps.leave(leaving);
     } catch (e) {
-        sayNotSaved(leaving, e);
+        (await loadLeave()).sayNotSaved(leaving, e);
 
         return false;
     }
@@ -181,6 +185,7 @@ export async function goHome(): Promise<boolean> {
         return false;
     }
 
+    const { leaveForStart, sayNotSaved } = await loadLeave();
     const outcome = await leaveForStart();
 
     if (typeof outcome === 'object') {
@@ -202,7 +207,7 @@ export async function moveToNewWindow({ at, ...overrides }: Partial<MoveDeps> & 
     if (!move || !deps.hasProject()) {
         return false;
     }
-    const leaving = await readyToLeave({ ...deps, takesText: true });
+    const leaving = await (await loadLeave()).readyToLeave({ ...deps, takesText: true });
     if (leaving === null) {
         return false;
     }
@@ -269,7 +274,7 @@ async function startTearOut(key: string, grab: WindowPoint, tabWidth: number, de
     // The tab leaves the strip at once, before anything waits, and comes back only if it cannot go.
     const before = useWindowTabs.getState().tabs;
     detachWindowTab(key);
-    const leaving = shown ? await readyToLeave({ ...deps, takesText: true }) : DROPS_NOTHING;
+    const leaving = shown ? await (await loadLeave()).readyToLeave({ ...deps, takesText: true }) : DROPS_NOTHING;
     if (leaving === null) {
         restoreWindowTabs(before);
         return false;
@@ -292,7 +297,7 @@ async function startTearOut(key: string, grab: WindowPoint, tabWidth: number, de
 export function startWindowDrag(key: string, grab: WindowPoint, overrides: Partial<Pick<TearOutDeps, 'shell' | 'save'>> = {}): Promise<boolean> {
     const { shell, save } = { ...REAL_MOVE, shell: desktop(), ...overrides };
     const drag = shell?.tabDrag;
-    const start = async (): Promise<boolean> => drag !== undefined && (await savedUnasked(save)) && drag('start', key, grab, true);
+    const start = async (): Promise<boolean> => drag !== undefined && (await (await loadLeave()).savedUnasked(save)) && drag('start', key, grab, true);
     const started = start();
     dragStarting = started.catch(() => undefined);
     return started;
@@ -309,6 +314,6 @@ export async function endTabDrag(key: string, whole: boolean, overrides: Partial
         return;
     }
 
-    const phase = whole && !(await savedUnasked(save)) ? 'cancel' : 'end';
+    const phase = whole && !(await (await loadLeave()).savedUnasked(save)) ? 'cancel' : 'end';
     await fireAndForget('desktop', shell?.tabDrag?.(phase, key, { x: 0, y: 0 }, whole));
 }

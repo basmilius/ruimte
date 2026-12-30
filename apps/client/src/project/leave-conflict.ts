@@ -1,6 +1,5 @@
 import { create } from 'zustand';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
-import { currentProjectKey, useProject } from '@/state/project';
+import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 
 export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | null }>(() => ({ answer: null }));
 

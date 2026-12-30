@@ -1,7 +1,6 @@
 import i18next from 'i18next';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
-import { useProject } from '@/state/project';
+import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { textDrafts } from '@/state/text-drafts';
 import { toastFailure } from '@/state/toasts';
 import { unkeptTextMayGo } from '@/state/unsaved-close';
@@ -16,8 +15,6 @@ export interface AuxWindowsOf {
     /* Each leaves the project and closes. */
     leave(): Promise<boolean>;
 }
-
-export const NO_AUX_WINDOWS: AuxWindowsOf = { save: async () => true, leave: async () => true };
 
 /* Why the project stays in this window. A conflict nobody was asked about yet has its own banner on screen. */
 export function sayNotSaved(leaving: LeaveAnswer, e: unknown): void {

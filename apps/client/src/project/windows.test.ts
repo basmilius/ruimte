@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ProjectSummary } from '@ruimte/contracts';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
-import { useProject } from '@/state/project';
+import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { textDrafts } from '@/state/text-drafts';
 import { useToasts } from '@/state/toasts';
@@ -458,6 +457,7 @@ describe('going Home', () => {
         });
         useProject.setState({ conflict });
         const going = goHome();
+        await turnOver();
         useLeaveConflict.getState().answer!(true);
 
         expect(await going).toBe(true);
@@ -468,6 +468,7 @@ describe('going Home', () => {
         showLeaving(() => Promise.reject(new Error('No room for the drawing')));
         useProject.setState({ conflict });
         const going = goHome();
+        await turnOver();
         useLeaveConflict.getState().answer!(true);
 
         expect(await going).toBe(false);
@@ -479,6 +480,7 @@ describe('going Home', () => {
         const saved = Promise.withResolvers<void>();
         showLeaving(() => saved.promise);
         const going = goHome();
+        await turnOver();
         showProject('b');
         saved.resolve();
 

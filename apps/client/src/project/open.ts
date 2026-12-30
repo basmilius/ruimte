@@ -7,15 +7,14 @@ import { listProjects } from '@/clients/project/list';
 import { closingCount, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { claimWindow } from '@/clients/project/window-claim';
 import { desktop } from '@/desktop/bridge';
-import { NO_AUX_WINDOWS, readyToLeave, sayNotSaved, type AuxWindowsOf } from '@/project/leave';
+import type { AuxWindowsOf } from '@/project/leave';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { ProjectSwitch, type SwitchOutcome, type SwitchRun, type SwitchState, type SwitchTarget } from '@/project/project-switch';
 import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
-import { useProject } from '@/state/project';
+import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
@@ -271,16 +270,17 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
  * Deletes a project from its machine. Agreeing to the deletion says nothing about edits that were never saved, so
  * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them.
  */
-export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux: AuxWindowsOf = NO_AUX_WINDOWS): Promise<boolean> {
+export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
     const machine = machineFor(endpointId);
     if (!machine) {
         throw new Error(i18next.t('project:error.machineGone'));
     }
-    if (!(await aux.save()) || !(await projectTextMayGo(endpointId, projectId))) {
+    if ((await aux?.save()) === false || !(await projectTextMayGo(endpointId, projectId))) {
         return false;
     }
+    const { readyToLeave, sayNotSaved } = await import('@/project/leave');
     const leaving = isOpenHere(endpointId, projectId) ? await readyToLeave() : DROPS_NOTHING;
-    if (leaving === null || !(await aux.leave())) {
+    if (leaving === null || (await aux?.leave()) === false) {
         return false;
     }
     if (isOpenHere(endpointId, projectId)) {
