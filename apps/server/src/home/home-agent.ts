@@ -176,7 +176,7 @@ export class HomeAgent {
                           cards: device.page.cards.map((stored) => {
                               const { projectId, writtenFrom: _writtenFrom, pendingBy, ui, ...card } = stored;
 
-                              return this.mayRead(visitor, stored)
+                              return this.mayRead(caller, visitor, stored)
                                   ? {
                                         ...card,
                                         ...(projectId === undefined ? {} : { project: projectId }),
@@ -259,7 +259,7 @@ export class HomeAgent {
             }
 
             // Filling keeps the head, which would tell a visitor about a card it may not read.
-            if (card.pendingBy !== caller && !this.mayRead(visitor, card)) {
+            if (card.pendingBy !== caller && !this.mayRead(caller, visitor, card)) {
                 throw new ToolRefusal('card-hidden', `Card ${id} was not written from your project, so it is not yours to change`);
             }
 
@@ -352,9 +352,9 @@ export class HomeAgent {
         home.write(new Map(pages));
     }
 
-    /* While agents may not reach the other projects, an agent of one reads only the cards written there. */
-    private mayRead(visitor: HomeVisitor | null, { writtenFrom }: StoredCard): boolean {
-        return visitor === null || this.deps.reachable() || (writtenFrom !== undefined && writtenFrom === visitor.projectId);
+    /* While agents may not reach the other projects, an agent of one reads only the cards written there, and one in Chats its own. */
+    private mayRead(caller: string, visitor: HomeVisitor | null, { writtenFrom }: StoredCard): boolean {
+        return visitor === null || this.deps.reachable() || writtenFrom === (visitor.projectId ?? caller);
     }
 
     private admit(caller: string): { role: HomeRole | null; visitor: HomeVisitor | null } {
@@ -412,9 +412,9 @@ export class HomeAgent {
     }
 
     private signed(caller: string, card: StoredCard): StoredCard {
-        const projectId = this.admit(caller).visitor?.projectId ?? null;
+        const { visitor } = this.admit(caller);
 
-        return projectId === null ? card : { ...card, writtenFrom: projectId };
+        return visitor === null ? card : { ...card, writtenFrom: visitor.projectId ?? caller };
     }
 
     private promptDevice(caller: string): string | null {

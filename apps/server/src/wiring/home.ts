@@ -11,6 +11,7 @@ import { homeLinks, homeSources, projectUi } from '../home/home-sources.ts';
 import { HomeStore } from '../home/home-store.ts';
 import { Home } from '../home/home.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
+import type { OutboxStore } from '../outbox/outbox.ts';
 import { machineTimeZone } from '../routines/machine-time-zone.ts';
 import type { AgentsBundle } from './agents.ts';
 import type { DaemonBundles } from './bundles.ts';
@@ -48,6 +49,7 @@ interface HomeInput {
     launches: LaunchesBundle;
     secrets: SecretsBundle;
     tasks: Pick<TaskStore, 'ofParent'>;
+    outbox: Pick<OutboxStore, 'ofTarget'>;
     lifecycle: NodeLifecycle;
     later: Later<Pick<DaemonBundles, 'tunnels'>>;
     seams: Pick<DaemonSeams, 'clock' | 'git' | 'web'>;
@@ -67,6 +69,7 @@ export function wireHome({
     launches,
     secrets,
     tasks,
+    outbox,
     lifecycle,
     later,
     seams
@@ -84,6 +87,8 @@ export function wireHome({
         end: (chatId) => projects.endSession('chat', chatId),
         owed: (chatId) =>
             tasks.ofParent(chatId).some((task) => task.status === 'open' || task.wake === 'pending') ||
+            // A person's answer to a card of the chat may still be on its way there.
+            outbox.ofTarget(chatId).length > 0 ||
             waitCardsOf(
                 {
                     merges: git.mergeProposals,

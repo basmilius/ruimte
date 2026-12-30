@@ -147,6 +147,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             launches,
             secrets,
             tasks: stores.tasks,
+            outbox: stores.outbox,
             lifecycle: stores.lifecycle,
             later,
             seams

@@ -92,10 +92,7 @@ export class Home {
         const device = this.known(deviceId);
         const source = this.known(from);
 
-        const cards = filledCards(source.page);
-
-        // One whose agent still works on its first cards would leave this device with nothing.
-        if (cards.length === 0 || from === deviceId) {
+        if (isEmptyPage(source.page) || from === deviceId) {
             throw new CodedError('nothing-to-take', 'That device has no page to take over.');
         }
 
@@ -103,7 +100,7 @@ export class Home {
             throw new CodedError('rev-conflict', 'This page was written again. Look at it before you replace it.');
         }
 
-        this.write(new Map([[deviceId, { heading: source.page.heading, cards }]]));
+        this.write(new Map([[deviceId, { heading: source.page.heading, cards: filledCards(source.page) }]]));
 
         return this.stateOf(deviceId);
     }

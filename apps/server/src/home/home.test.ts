@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
+import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import { itemsOf } from '../testing/test-daemon.ts';
 import { HomeChats } from './home-chat.ts';
 import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
@@ -322,6 +323,20 @@ describe('a chat of Home', () => {
         expect(chatIds()).toEqual([second.chatId]);
     });
 
+    test('stays until it heard how the person answered its card', async () => {
+        const first = await ask('What is new?');
+        const sweep = HomeChats.prototype.sweepSoon;
+        const sweeping = spyOn(HomeChats.prototype, 'sweepSoon').mockReturnValue(undefined);
+        await ask('Something else');
+        const told = machine.daemon.bundles.agents.outboxLink.oweAnswer(first.chatId, { text: 'It was confirmed', label: 'Confirmed' });
+        sweep.call(machine.daemon.bundles.home.chats);
+        await machine.daemon.bundles.home.chats.settled();
+        sweeping.mockRestore();
+
+        expect(chatIds()).toContain(first.chatId);
+        await told;
+    });
+
     test('takes another question in the same conversation, also after a restart', async () => {
         const chat = await ask('What is new?');
         await machine.restart();
@@ -572,6 +587,11 @@ describe('a page that fills while its agent works', () => {
         await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
 
         expect(refusalOf(await phone.ask('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }))).toBe('nothing-to-take');
+        const offered = () => phone.heard.at(-1)?.devices.find(({ id }) => id === MAC.id)?.updatedAt ?? null;
+        expect(offered()).toBeNull();
+
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        expect(offered()).not.toBeNull();
     });
 
     test('has no empty card after a restart, nor on a device that takes it over', async () => {
@@ -679,6 +699,24 @@ describe('the tools', () => {
         await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
 
         expect(await read()).toContain('Fix the cart today');
+    });
+
+    test('let a chat in Chats go on with the card it wrote, and hide that card from another one there', async () => {
+        await start();
+        const { store } = machine.daemon.bundles.projects;
+        const { summary, document } = await store.openProject({ folder: store.scratchFolder });
+        await store.save(summary.projectId, document.rev, {
+            ...canvasContent([chatNode('trip', 'Plan a trip', 0), chatNode('taxes', 'File the taxes', 1)]),
+            name: 'Chats'
+        });
+        const run = (chatId: string, name: string, input: object) =>
+            machine.tool(chatId, 'tool_run', { id: name, input: JSON.stringify({ devices: ['mac-1'], ...input }) });
+
+        await run('trip', 'home_card', { card: card('trip', 'Train or car') });
+        expect((await run('taxes', 'home_fill', { id: 'trip', ui: 'Mine now.' }))[0]).toStartWith('refused\tcard-hidden');
+        await run('trip', 'home_fill', { id: 'trip', title: 'By train', ui: 'Four hours.' });
+
+        expect(titles(mac.heard.at(-1))).toEqual(['By train']);
     });
 
     test('hide a card again once the Home chat wrote over it, and name no project of a hidden one that moves', async () => {

@@ -16,7 +16,7 @@ const StoredCardSchema = z.looseObject({
     icon: z.string().optional(),
     tone: z.string().optional(),
     projectId: z.string().optional(),
-    /* The project of the agent that wrote it, for one that works in a project. */
+    /* The project of the visitor that wrote it, or the visitor itself where it works in Chats. */
     writtenFrom: z.string().optional(),
     /* The chat that laid the card out and has yet to fill it, until when `ui` is empty. */
     pendingBy: z.string().optional(),
@@ -81,8 +81,9 @@ function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
     return [chat, next].flatMap((held) => (held == null ? [] : [{ projectId: held.projectId, chatId: held.chatId, deviceId }]));
 }
 
+/* Whether there is nothing to take over: no card, or only ones their agent has yet to fill. */
 export function isEmptyPage(page: PageContent): boolean {
-    return page.heading === null && page.cards.length === 0;
+    return filledCards(page).length === 0;
 }
 
 /*
