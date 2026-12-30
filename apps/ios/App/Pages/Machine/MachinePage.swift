@@ -169,7 +169,9 @@ struct MachinePage: View {
             MachineIdentitySheet(endpoint: endpoint, fallbackName: name)
         }
         .mobileSheet(isPresented: $access) { MachineAccessSheet(session: session, runtime: runtime, name: name) }
-        .mobileSheet(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
+        .mobileSheet(isPresented: $diagnostics) {
+            ClosablePage(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
+        }
         .modifier(MachineForgetting(runtime: runtime, forgetting: $forgetting) { dismiss() })
         .alert("Remove \(name) from your account?", isPresented: $removing) {
             Button("Remove", role: .destructive) { Task { await remove() } }

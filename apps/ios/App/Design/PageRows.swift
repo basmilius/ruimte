@@ -63,6 +63,10 @@ struct PageRow<Leading: View, Trailing: View>: View {
     var muted = false
     var destructive = false
     var picked = false
+    /// The start of the second line in green, for a state that is good.
+    var positive: String?
+    /// Lets the second line run on instead of cutting it off.
+    var wraps = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     @ScaledMetric(relativeTo: .callout) private var compactHeight = PageMetrics.compactRow
@@ -79,9 +83,12 @@ struct PageRow<Leading: View, Trailing: View>: View {
                     )
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    second(subtitle).font(.footnote).foregroundStyle(MobileStyle.muted)
+                        .lineLimit(wraps ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: wraps)
                 }
             }
+            .padding(.vertical, wraps ? 11 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             trailing
@@ -97,6 +104,13 @@ struct PageRow<Leading: View, Trailing: View>: View {
             }
         }
         .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] - PageMetrics.margin }
+    }
+
+    private func second(_ subtitle: String) -> Text {
+        guard let positive, subtitle.hasPrefix(positive) else { return Text(verbatim: subtitle) }
+        let start = Text(verbatim: positive).foregroundStyle(MobileStyle.positive)
+        return Text("\(start)\(Text(verbatim: String(subtitle.dropFirst(positive.count))))")
     }
 }
 
@@ -238,12 +252,14 @@ struct PageChevron: View {
 /// A line of text above or below a group of rows, in the margin of the page.
 struct PageNote: View {
     let text: String
+    var color: Color = MobileStyle.muted
 
     var body: some View {
         Text(verbatim: text)
             .font(.footnote)
-            .foregroundStyle(MobileStyle.muted)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PageMetrics.margin)
             .padding(.vertical, MobileSpacing.small)
             .pageListLoose()

@@ -469,7 +469,7 @@ struct MachineLimitLine: Identifiable, Equatable {
         if signedOut {
             return "\(AgentDirectory.shared.name(kind)) · \(String(localized: "signed out"))"
         }
-        return [AgentDirectory.shared.name(kind), plan?.capitalized].compactMap { $0 }.joined(separator: " · ")
+        return [AgentDirectory.shared.name(kind), PlanName.of(plan)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

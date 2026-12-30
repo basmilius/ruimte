@@ -87,7 +87,7 @@ final class NewChatModel {
         if !entry.enabled { return String(localized: "Off", comment: "An agent account that is turned off") }
         switch entry.state {
         case "disabled": return String(localized: "Off", comment: "An agent account that is turned off")
-        case "signed-out": return String(localized: "Not logged in")
+        case "signed-out": return String(localized: "Not signed in")
         case "folder-missing": return String(localized: "Its folder is missing")
         case "unavailable", "not-found": return entry.message ?? String(localized: "Unavailable")
         default: return nil

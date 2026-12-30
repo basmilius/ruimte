@@ -3,7 +3,7 @@ import RuimteShared
 import SwiftUI
 
 /// The accounts of one CLI on a machine, in the order Automatic picks them, with each one's plan and week. Only to
-/// read: adding, naming, signing in and ordering accounts happen in Ruimte on the Mac.
+/// read: adding, naming, signing in and ordering accounts happen in Ruimte on the machine.
 struct MachineAgentPage: View {
     let session: SharedMachineSession
     let model: MachineAgentsModel
@@ -26,29 +26,20 @@ struct MachineAgentPage: View {
                 }
             }
             if agent.accounts.count > 1 {
-                PageGroup(String(localized: "Order")) {
-                    PageNote(text: String(localized: "Automatic picks the first account with room left."))
-                }
+                PageNote(text: String(localized: "Automatic picks the first account with room left."))
             }
-            PageGroup(String(localized: "CLI")) {
-                if let version = agent.version {
-                    PageRow(title: String(localized: "Version")) {
-                        EmptyView()
-                    } trailing: {
-                        Text(verbatim: version)
-                    }
-                }
-                PageRow(title: String(localized: "Signed in")) {
+            if let version = agent.version {
+                PageGap(height: 10)
+                PageRow(title: String(localized: "Version")) {
                     EmptyView()
                 } trailing: {
-                    Text(
-                        "\(agent.accounts.filter { $0.state == "ready" }.count) of \(agent.accounts.count)",
-                        comment: "How many of a CLI's accounts are signed in")
+                    Text(verbatim: version)
                 }
+                .pageListLoose()
             }
         }
         .navigationTitle(agent.name)
-        .navigationSubtitle(String(localized: "Agents on \(session.machine.name)"))
+        .navigationSubtitle(session.machine.name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { id in
             MachineAccountPage(session: session, model: model, kind: agent.kind, accountID: id)
@@ -99,7 +90,7 @@ private struct MachineAccountRow: View {
                 localized: "\(Int(($0.used * 100).rounded()))% this week",
                 comment: "How much of its weekly limit an account used")
         }
-        return [line?.plan?.capitalized, used].compactMap { $0 }.joined(separator: " · ")
+        return [PlanName.of(line?.plan), used].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -123,7 +114,7 @@ struct MachineAccountPage: View {
 
     var body: some View {
         PageList {
-            header
+            PageGap()
             if account == nil, model.state.problem != nil {
                 RemotePageStatus(state: model.state) { Task { await model.load() } }
                     .padding(.horizontal, PageMetrics.margin)
@@ -142,21 +133,18 @@ struct MachineAccountPage: View {
             if let line {
                 PageGroup(String(localized: "Limits")) {
                     MachinePlanWindows(content: line.content)
-                        .padding(.horizontal, MobileSpacing.large)
-                        .padding(.vertical, 14)
+                        .padding(.horizontal, PageMetrics.margin)
+                        .padding(.top, 6)
+                        .padding(.bottom, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .cardPanel()
-                        .padding(.horizontal, MobileSpacing.large)
                         .pageListLoose()
                 }
             }
-            PageGroup(topSpace: MobileSpacing.small) {
+            PageGroup {
                 Button {
                     usage = true
                 } label: {
-                    PageRow(
-                        title: String(localized: "Usage"), subtitle: String(localized: "Opens Usage for this account")
-                    ) {
+                    PageRow(title: String(localized: "Usage")) {
                         EmptyView()
                     } trailing: {
                         PageChevron()
@@ -164,10 +152,10 @@ struct MachineAccountPage: View {
                 }
                 .buttonStyle(.plain)
             }
-            PageNote(text: String(localized: "Add, rename, sign in and remove accounts in Ruimte on the Mac."))
+            PageNote(text: MachineAgentsPage.accountsNote(machine: session.machine.name))
         }
         .navigationTitle(name)
-        .navigationSubtitle(String(localized: "\(provider) account", comment: "%@ is a CLI, such as Claude Code"))
+        .navigationSubtitle([provider, plan, session.machine.name].compactMap { $0 }.joined(separator: " · "))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $usage) {
             MachineUsagePage(client: session.rpc, machineName: session.machine.name, account: accountID)
@@ -177,23 +165,7 @@ struct MachineAccountPage: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: MobileSpacing.medium) {
-            ProviderMark(provider: kind, accountColor: model.snapshot?.accounts[accountID]?.color, size: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: name).font(.title3.weight(.semibold)).lineLimit(1)
-                Text(verbatim: [provider, plan, session.machine.name].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, PageMetrics.margin)
-        .padding(.top, MobileSpacing.small)
-        .padding(.bottom, MobileSpacing.medium)
-        .pageListLoose()
-    }
-
-    private var plan: String? { (line?.plan ?? status?.plan)?.capitalized }
+    private var plan: String? { PlanName.of(line?.plan ?? status?.plan) }
 
     /// Signed in with when the machine checked it, or what keeps it from running.
     private var signedIn: (title: String, detail: String?) {

@@ -23,13 +23,6 @@ struct AboutPage: View {
                 .accessibilityElement(children: .combine)
                 .pageListLoose()
                 PageGroup {
-                    link(String(localized: "Privacy"), icon: "file-text", url: "https://ruimte.app/privacy")
-                    Button {
-                        licenses = true
-                    } label: {
-                        row(String(localized: "Licenses"), icon: "scale")
-                    }
-                    .buttonStyle(.plain)
                     link(
                         String(localized: "Send feedback"), icon: "message-circle",
                         url: "https://github.com/basmilius/ruimte/issues/new")
@@ -37,6 +30,17 @@ struct AboutPage: View {
                     link(
                         String(localized: "Source on GitHub"), icon: "git-branch",
                         url: "https://github.com/basmilius/ruimte")
+                    link(String(localized: "Privacy"), icon: "file-text", url: "https://ruimte.app/privacy")
+                    Button {
+                        licenses = true
+                    } label: {
+                        PageRow(title: String(localized: "Licenses")) {
+                            PageGlyph(icon: "scale")
+                        } trailing: {
+                            PageChevron()
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
                 PageNote(
                     text: String(localized: "Projects and sessions stay on your machines. This app connects to them."))
@@ -62,15 +66,14 @@ struct AboutPage: View {
     }
 
     private func link(_ title: String, icon: String, url: String) -> some View {
-        Link(destination: URL(string: url)!) { row(title, icon: icon) }.buttonStyle(.plain)
-    }
-
-    private func row(_ title: String, icon: String) -> some View {
-        PageRow(title: title) {
-            PageGlyph(icon: icon)
-        } trailing: {
-            PageChevron()
+        Link(destination: URL(string: url)!) {
+            PageRow(title: title) {
+                PageGlyph(icon: icon)
+            } trailing: {
+                PageLeaves()
+            }
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -87,10 +90,11 @@ struct LicensesPage: View {
     ]
 
     var body: some View {
-        MobileForm {
-            ForEach(Self.files, id: \.0) { file, title in
-                NavigationLink(title) {
-                    LicenseText(title: title, text: Self.text(file))
+        PageList {
+            PageGap()
+            PageGroup {
+                ForEach(Self.files, id: \.0) { file, title in
+                    SettingLink(title: title) { LicenseText(title: title, text: Self.text(file)) }
                 }
             }
         }

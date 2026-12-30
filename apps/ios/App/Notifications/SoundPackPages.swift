@@ -23,13 +23,13 @@ import UserNotifications
     }
 }
 
-/// What a kind of notification is like: its sound in the chosen pack, and a sample banner where notifications are
-/// allowed. The banner is silent, since the sound already played.
+/// A sample of what this phone gets: the sound of the chosen pack, and a banner where notifications are allowed. The
+/// banner is silent, since the sound already played.
 @MainActor enum NotificationSample {
-    static func show(title: String, event: NotificationSounds.Event) {
-        SoundPreview.shared.play(pack: NotificationSounds.pack, event: event)
+    static func show() {
+        SoundPreview.shared.play(pack: NotificationSounds.pack)
         let content = UNMutableNotificationContent()
-        content.title = title
+        content.title = String(localized: "Test notification")
         content.body = String(localized: "A sample notification.")
         let request = UNNotificationRequest(identifier: "ruimte.sample", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
@@ -75,8 +75,10 @@ struct SoundPackPage: View {
                     noSound
                 }
             } else {
-                PageGroup { noSound }
-                PageGroup(String(localized: "Built in")) { builtIn }
+                PageGroup(String(localized: "Built in")) {
+                    builtIn
+                    noSound
+                }
             }
             PageGroup(String(localized: "Your packs")) {
                 ForEach(packs) { pack in
@@ -98,7 +100,6 @@ struct SoundPackPage: View {
             }
         }
         .navigationTitle(String(localized: "Sound pack"))
-        .modifier(PhoneSubtitle(text: project == nil ? String(localized: "Notifications and sounds") : nil))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $editing) { pack in
             CustomSoundPackPage(pack: pack) { packs = NotificationSounds.customPacks }
@@ -121,8 +122,7 @@ struct SoundPackPage: View {
 
     private var noSound: some View {
         choice(
-            NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false,
-            icon: "volume-x")
+            NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false)
     }
 
     private var newPack: some View {
@@ -133,16 +133,15 @@ struct SoundPackPage: View {
             NotificationSounds.customPacks = packs
             editing = pack
         } label: {
-            PageRow(title: String(localized: "New pack"), muted: true) {
-                PageGlyph(icon: "plus", color: MobileStyle.faint)
+            PageRow(title: String(localized: "New pack")) {
+                PageGlyph(icon: "plus")
             }
         }
         .buttonStyle(.plain)
     }
 
     private func choice(
-        _ pack: String?, title: String, subtitle: String? = nil, plays: Bool = true, icon: String? = nil,
-        edit: (() -> Void)? = nil
+        _ pack: String?, title: String, subtitle: String? = nil, plays: Bool = true, edit: (() -> Void)? = nil
     ) -> some View {
         Button {
             chosen = pack
@@ -153,21 +152,13 @@ struct SoundPackPage: View {
             }
         } label: {
             PageRow(title: title, subtitle: subtitle) {
-                if let icon { PageGlyph(icon: icon, color: MobileStyle.faint) }
+                PageCheck(checked: chosen == pack)
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
-                    if chosen == pack {
-                        LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
-                    }
                     if plays {
-                        Button {
+                        SoundPlayButton(title: title) {
                             SoundPreview.shared.play(pack: pack ?? NotificationSounds.pack)
-                        } label: {
-                            LucideIcon(name: "play", size: 14).frame(width: 36, height: 36)
-                                .background(MobileStyle.fill, in: .circle)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("Play \(title)"))
                     }
                     if let edit {
                         Button(action: edit) {
@@ -198,62 +189,15 @@ struct CustomSoundPackPage: View {
 
     var body: some View {
         PageList {
-            TextField(String(localized: "Name"), text: $pack.name)
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(MobileStyle.fill, in: .rect(cornerRadius: 12))
-                .padding(.horizontal, MobileSpacing.large)
-                .padding(.top, MobileSpacing.small)
-                .pageListLoose()
+            PageGap()
+            TextField(String(localized: "Name"), text: $pack.name).font(.callout).pageField()
             PageGroup(String(localized: "Sounds")) {
-                ForEach(NotificationSounds.Event.allCases, id: \.self) { event in
-                    let muted = pack.muted.contains(event.rawValue)
-                    let title = SoundPackNames.event(event)
-                    Button {
-                        importing = event
-                        picking = true
-                    } label: {
-                        PageRow(title: title, subtitle: detail(event, muted: muted)) {
-                            EmptyView()
-                        } trailing: {
-                            HStack(spacing: MobileSpacing.small) {
-                                Button {
-                                    SoundPreview.shared.play(pack: pack.id, event: event)
-                                } label: {
-                                    LucideIcon(name: "play", size: 14).frame(width: 36, height: 36)
-                                        .background(MobileStyle.fill, in: .circle)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(Text("Play \(title)"))
-                                Button {
-                                    if muted {
-                                        pack.muted.remove(event.rawValue)
-                                    } else {
-                                        pack.muted.insert(event.rawValue)
-                                    }
-                                    save()
-                                } label: {
-                                    LucideIcon(name: muted ? "volume-x" : "volume-2", size: 14).frame(
-                                        width: 36, height: 36
-                                    )
-                                    .background(MobileStyle.fill, in: .circle)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(muted ? Text("Turn on \(title)") : Text("Turn off \(title)"))
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                ForEach(NotificationSounds.Event.allCases, id: \.self) { row($0) }
             }
             PageNote(
-                text: String(
-                    localized:
-                        "Tap a sound to choose a file, up to 1 MB and 5 seconds. Your packs stay on this iPhone."
-                ))
-            if let problem {
-                PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
-            }
+                text: String(localized: "A file can be up to 1 MB and 5 seconds. Your packs stay on this iPhone."))
+            if let problem { PageNote(text: problem, color: MobileStyle.statusError) }
+            PageGap(height: 10)
             Button {
                 deleting = true
             } label: {
@@ -262,6 +206,7 @@ struct CustomSoundPackPage: View {
                 }
             }
             .buttonStyle(.plain)
+            .pageListLoose()
         }
         .navigationTitle(pack.name)
         .navigationSubtitle(String(localized: "Sound pack"))
@@ -286,10 +231,71 @@ struct CustomSoundPackPage: View {
         }
     }
 
-    private func detail(_ event: NotificationSounds.Event, muted: Bool) -> String {
-        if muted { return String(localized: "Off in this pack") }
-        if let file = pack.files[event.rawValue] { return file }
-        return String(localized: "No file, sounds as in \(SoundPackNames.title(pack.fallback))")
+    /// The play button lies over the row, since a menu takes every tap on its label.
+    private func row(_ event: NotificationSounds.Event) -> some View {
+        let title = SoundPackNames.event(event)
+        let current = sound(event)
+        return PageRow(title: title, subtitle: label(current)) {
+            EmptyView()
+        } trailing: {
+            HStack(spacing: MobileSpacing.medium) {
+                if current != .silent { Color.clear.frame(width: 36, height: 36) }
+                LucideIcon(name: "chevrons-up-down", size: 14).foregroundStyle(MobileStyle.faint)
+            }
+        }
+        .rowMenu(title: title, value: label(current)) {
+            Button(String(localized: "Choose file"), lucideIcon: "folder-open") {
+                importing = event
+                picking = true
+            }
+            Picker(title, selection: Binding(get: { current }, set: { choose($0, for: event) })) {
+                if pack.files[event.rawValue] != nil { Text(verbatim: label(.file)).tag(EventSound.file) }
+                Text(verbatim: label(.fallback)).tag(EventSound.fallback)
+                Text(verbatim: label(.silent)).tag(EventSound.silent)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        .overlay(alignment: .trailing) {
+            if current != .silent {
+                SoundPlayButton(title: title) { SoundPreview.shared.play(pack: pack.id, event: event) }
+                    .padding(.trailing, PageMetrics.margin + 14 + MobileSpacing.medium)
+            }
+        }
+    }
+
+    /// What an event of the pack sounds as.
+    private enum EventSound { case file, fallback, silent }
+
+    private func sound(_ event: NotificationSounds.Event) -> EventSound {
+        if pack.muted.contains(event.rawValue) { return .silent }
+        return pack.files[event.rawValue] == nil ? .fallback : .file
+    }
+
+    private func label(_ sound: EventSound) -> String {
+        switch sound {
+        case .file: String(localized: "Your own sound")
+        case .fallback:
+            String(
+                localized: "As \(SoundPackNames.title(pack.fallback))",
+                comment: "An event sounds as in the sound pack named here")
+        case .silent: SoundPackNames.title(NotificationSounds.noSound)
+        }
+    }
+
+    /// No sound keeps the file, so it can come back; sounding as the other pack lets it go.
+    private func choose(_ sound: EventSound, for event: NotificationSounds.Event) {
+        if sound == .silent {
+            pack.muted.insert(event.rawValue)
+        } else {
+            pack.muted.remove(event.rawValue)
+        }
+        if sound == .fallback, let file = pack.files.removeValue(forKey: event.rawValue),
+            let folder = NotificationSounds.soundsFolder
+        {
+            try? FileManager.default.removeItem(at: folder.appending(path: file))
+        }
+        save()
     }
 
     /// Copies a picked file into the group's sounds, under a name of this pack and event, once it is short enough
@@ -312,6 +318,7 @@ struct CustomSoundPackPage: View {
             }
             try data.write(to: folder.appending(path: name), options: .atomic)
             pack.files[event.rawValue] = name
+            pack.muted.remove(event.rawValue)
             problem = nil
             save()
         } catch {
