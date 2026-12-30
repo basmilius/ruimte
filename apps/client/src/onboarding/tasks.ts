@@ -1,13 +1,17 @@
 import { accountsOfKind, type AccountEntry } from '@adecore/agents-react/providers';
-import type { ProviderAccounts, ProviderInfo } from '@ruimte/contracts';
+import type { AgentIntegrationsSummary, FromMachine, ProviderAccounts, ProviderInfo } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { ComputerSetupPhase } from '@/computer/setup';
+import { pendingReview } from '@/controllers/agent-integrations';
 
-export type OnboardingTask = 'intro' | 'providers' | 'computer';
+export type OnboardingTask = 'intro' | 'providers' | 'integrations' | 'computer';
 
 export type OnboardingPlace = OnboardingTask | 'done';
 
-const ORDER: readonly OnboardingTask[] = ['intro', 'providers', 'computer'];
+const ORDER: readonly OnboardingTask[] = ['intro', 'providers', 'integrations', 'computer'];
+
+/* Whether Ruimte may change the settings of the CLIs: nothing to ask, still to be answered, or answered. */
+export type IntegrationsPhase = 'none' | 'asks' | 'answered';
 
 export interface CliRow {
     provider: ProviderInfo;
@@ -22,6 +26,7 @@ export interface OnboardingFacts {
     introSeen: boolean;
     loggedIn: readonly string[];
     notLoggedIn: readonly string[];
+    integrations: IntegrationsPhase;
     computer: ComputerSetupPhase;
 }
 
@@ -54,18 +59,39 @@ export function missingClisOf(providers: readonly ProviderInfo[]): ProviderInfo[
     return providers.filter((provider) => !provider.installed && isCli(provider));
 }
 
-export function factsOf(introSeen: boolean, rows: readonly CliRow[], computer: ComputerSetupPhase): OnboardingFacts {
+export function integrationsPhaseOf(summary: FromMachine<AgentIntegrationsSummary> | null): IntegrationsPhase {
+    if (summary === null || summary.fixed || summary.providers.length === 0) {
+        return 'none';
+    }
+
+    return pendingReview(summary) ? 'asks' : 'answered';
+}
+
+export function factsOf(introSeen: boolean, rows: readonly CliRow[], integrations: IntegrationsPhase, computer: ComputerSetupPhase): OnboardingFacts {
     return {
         introSeen,
         loggedIn: rows.filter((row) => row.loggedIn !== null).map((row) => row.provider.name),
         notLoggedIn: rows.filter((row) => row.canLogIn && row.loggedIn === null).map((row) => row.provider.name),
+        integrations,
         computer
     };
 }
 
-/* Computer use only where it can be: a Mac with the helper app, which a Linux machine or a daemon from npm lacks. */
-export function tasksOf(computer: ComputerSetupPhase): OnboardingTask[] {
-    return ORDER.filter((task) => task !== 'computer' || (computer !== 'unsupported' && computer !== 'unavailable'));
+/*
+ * The settings of the CLIs only where there is one to ask about, and computer use only where it can be: a Mac with
+ * the helper app, which a Linux machine or a daemon from npm lacks.
+ */
+export function tasksOf({ integrations, computer }: Pick<OnboardingFacts, 'integrations' | 'computer'>): OnboardingTask[] {
+    return ORDER.filter((task) => {
+        switch (task) {
+            case 'integrations':
+                return integrations !== 'none';
+            case 'computer':
+                return computer !== 'unsupported' && computer !== 'unavailable';
+            default:
+                return true;
+        }
+    });
 }
 
 export function isDone(task: OnboardingTask, facts: OnboardingFacts): boolean {
@@ -74,6 +100,8 @@ export function isDone(task: OnboardingTask, facts: OnboardingFacts): boolean {
             return facts.introSeen;
         case 'providers':
             return facts.loggedIn.length > 0;
+        case 'integrations':
+            return facts.integrations === 'answered';
         case 'computer':
             return facts.computer === 'ready';
     }
@@ -87,10 +115,16 @@ export function firstPlace(tasks: readonly OnboardingTask[], facts: OnboardingFa
     return tasks.find((task) => !isDone(task, facts)) ?? 'done';
 }
 
-export function placeAfter(tasks: readonly OnboardingTask[], current: OnboardingTask, facts: OnboardingFacts): OnboardingPlace {
+/* The next task to do. One the person already went past is not offered again, or two tasks left undone would lead to each other forever. */
+export function placeAfter(
+    tasks: readonly OnboardingTask[],
+    current: OnboardingTask,
+    facts: OnboardingFacts,
+    passed: ReadonlySet<OnboardingTask>
+): OnboardingPlace {
     const index = tasks.indexOf(current);
     const others = [...tasks.slice(index + 1), ...tasks.slice(0, Math.max(0, index))];
-    return others.find((task) => !isDone(task, facts)) ?? 'done';
+    return others.find((task) => !isDone(task, facts) && !passed.has(task)) ?? 'done';
 }
 
 function t(key: string, values?: Record<string, unknown>): string {

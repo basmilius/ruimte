@@ -181,6 +181,20 @@ export function AboutPane() {
 
     return (
         <div className="relative z-0 flex flex-col gap-7">
+            {hasLocalMachine() && (
+                <SettingsSection>
+                    <SettingsRow
+                        searchId="about.onboarding"
+                        label={t('onboarding:about.label')}
+                        description={t('onboarding:about.description')}
+                        control={
+                            <Button variant="secondary" onClick={() => openOnboarding()}>
+                                {t('common:action.open')}
+                            </Button>
+                        }
+                    />
+                </SettingsSection>
+            )}
             {updates.supported && (
                 <SettingsSection title={t('about.updates.title')}>
                     <UpdateStatusRow releases={releases} notesVersion={notesVersion} />
@@ -239,20 +253,6 @@ export function AboutPane() {
                     />
                 ))}
             </SettingsSection>
-            {hasLocalMachine() && (
-                <SettingsSection>
-                    <SettingsRow
-                        searchId="about.onboarding"
-                        label={t('onboarding:about.label')}
-                        description={t('onboarding:about.description')}
-                        control={
-                            <Button variant="secondary" onClick={() => openOnboarding()}>
-                                {t('common:action.open')}
-                            </Button>
-                        }
-                    />
-                </SettingsSection>
-            )}
             {import.meta.env.DEV && <UpdatePreviewBar />}
             <p className="text-center text-xs text-text-faint">FSL-1.1-MIT · Copyright 2026 Bas Milius</p>
         </div>

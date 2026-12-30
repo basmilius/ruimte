@@ -25,6 +25,13 @@ export function localMachineLabel(model: string | null): string {
     return model === null || model.trim() === '' ? localEndpointLabel() : i18next.t('state:localMachineWithModel', { model: model.trim() });
 }
 
+/* The name of a machine inside a sentence, where the "This" of this machine loses its capital. */
+export function machineInSentence(id: string, label: string): string {
+    const start = i18next.t('state:localMachineWithModel', { model: '' });
+
+    return id === LOCAL_ENDPOINT_ID && label.startsWith(start) ? `${label.charAt(0).toLocaleLowerCase()}${label.slice(1)}` : label;
+}
+
 export interface Endpoint {
     /* The daemon's own id from `endpoint.info`, or `local` for the daemon that served this page. */
     id: string;

@@ -39,7 +39,8 @@
         "cardChanged": "This card was just updated. Look at it and try again.",
         "dataChanged": "This just changed. Look at it and try again.",
         "projectsNotReachable": "Turn on \"Agents may reach all open projects\" under Settings, Agents, and try again.",
-        "homeUnreadable": "The file with your Home cannot be read."
+        "homeUnreadable": "The file with your Home cannot be read.",
+        "noAgent": "That machine has no agent yet. Install one under Settings › Providers."
     },
     "device": {
         "desktop": "desktop app",
@@ -79,7 +80,11 @@
         "label": "Ask for a page",
         "morning": "Show what my agents finished overnight and what still needs me",
         "open": "Show the open pull requests of my projects and which ones fail",
-        "week": "Show what changed in my projects this week"
+        "week": "Show what changed in my projects this week",
+        "firstLabel": "Ask something",
+        "firstHome": "What can you show me on Home?",
+        "firstProject": "How do I start my first project?",
+        "firstAgent": "What can I ask an agent to do?"
     },
     "take": {
         "useHomeOf": "Use the Home of",
@@ -96,5 +101,11 @@
         "title": "Remove {{device}}?",
         "description": "This deletes its page. If you open Home there again, it starts empty.",
         "confirm": "Remove"
+    },
+    "setup": {
+        "missing": "Install an agent on {{machine}} to ask something here.",
+        "signedOut": "Log in to an agent on {{machine}} to ask something here.",
+        "install": "Install",
+        "logIn": "Log in"
     }
 }

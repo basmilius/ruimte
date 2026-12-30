@@ -39,7 +39,8 @@
         "cardChanged": "Deze kaart is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
         "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw.",
         "projectsNotReachable": "Zet \"Agents mogen alle open projecten bereiken\" aan onder Instellingen, Agents, en probeer het opnieuw.",
-        "homeUnreadable": "Het bestand met je Home is niet te lezen."
+        "homeUnreadable": "Het bestand met je Home is niet te lezen.",
+        "noAgent": "Die machine heeft nog geen agent. Installeer er een onder Instellingen › Providers."
     },
     "device": {
         "desktop": "desktop-app",
@@ -79,7 +80,11 @@
         "label": "Vraag om een pagina",
         "morning": "Laat zien wat mijn agents vannacht hebben afgerond en wat nog op mij wacht",
         "open": "Laat de open pull requests van mijn projecten zien en welke falen",
-        "week": "Laat zien wat er deze week in mijn projecten is veranderd"
+        "week": "Laat zien wat er deze week in mijn projecten is veranderd",
+        "firstLabel": "Vraag iets",
+        "firstHome": "Wat kun je me op Home laten zien?",
+        "firstProject": "Hoe begin ik mijn eerste project?",
+        "firstAgent": "Wat kan ik een agent laten doen?"
     },
     "take": {
         "useHomeOf": "Gebruik de Home van",
@@ -96,5 +101,11 @@
         "title": "{{device}} verwijderen?",
         "description": "Dit verwijdert de pagina ervan. Open je Home daar opnieuw, dan begint die leeg.",
         "confirm": "Verwijderen"
+    },
+    "setup": {
+        "missing": "Installeer een agent op {{machine}} om hier iets te vragen.",
+        "signedOut": "Log in bij een agent op {{machine}} om hier iets te vragen.",
+        "install": "Installeren",
+        "logIn": "Inloggen"
     }
 }

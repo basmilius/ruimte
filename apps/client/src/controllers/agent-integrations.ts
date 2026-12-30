@@ -78,25 +78,33 @@ export async function setAgentIntegration(provider: AgentKind, on: boolean): Pro
 /* The consent for the CLIs' global settings is up. */
 export const agentIntegrationsDialog = createFlagState();
 
+/* The person left the question for later, which holds until the next start. */
+let putOff = false;
+
+export function putOffAgentIntegrations(): void {
+    putOff = true;
+}
+
 /*
  * Opens the consent dialog once this computer's machine has something to ask and the welcome is out of
- * the way. "Not now" only closes it for this run, so a home that stays undecided asks again at the next start.
+ * the way. "Not now" only closes it for this run, and so does leaving the question in the
+ * onboarding, so a home that stays undecided asks again at the next start.
  */
 export function startAgentIntegrationsPrompt(welcome: { up(): boolean; subscribe(listener: () => void): () => void }): () => void {
-    let dismissed = false;
+    putOff = false;
     const check = (): void => {
         if (!hasLocalMachine()) {
             return;
         }
         const pending = pendingReview(localSummary());
-        if (pending && !dismissed && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
+        if (pending && !putOff && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
             agentIntegrationsDialog.set(true);
         }
     };
     const offServers = useServers.subscribe(check);
     const offDialog = agentIntegrationsDialog.store.subscribe((state, before) => {
         if (before.open && !state.open) {
-            dismissed = true;
+            putOff = true;
         }
         check();
     });

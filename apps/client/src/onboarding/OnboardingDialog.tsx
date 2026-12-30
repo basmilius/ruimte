@@ -6,11 +6,11 @@ import clsx from 'clsx';
 import { ArrowRight, Check, Info, PanelsTopLeft, Server, Terminal } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useComputer } from '@/computer/computer';
-import { computerSetupOf } from '@/computer/setup';
 import { useComputerMachine } from '@/computer/use-computer-machine';
+import { useAgentIntegrations } from '@/controllers/agent-integrations';
 import { ComputerTask } from '@/onboarding/ComputerTask';
 import { onboardingDialog } from '@/onboarding/dialog';
+import { IntegrationsTask } from '@/onboarding/IntegrationsTask';
 import { closeOnboarding } from '@/onboarding/open';
 import { ProvidersTask } from '@/onboarding/ProvidersTask';
 import { RowTile, TaskPane } from '@/onboarding/TaskPane';
@@ -19,6 +19,7 @@ import {
     doneCount,
     factsOf,
     firstPlace,
+    integrationsPhaseOf,
     isDone,
     missingClisOf,
     placeAfter,
@@ -30,8 +31,7 @@ import {
     type OnboardingTask
 } from '@/onboarding/tasks';
 import { WELCOME_SKY } from '@/onboarding/welcome-sky';
-import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
-import { useServers } from '@/state/server';
+import { LOCAL_ENDPOINT_ID, machineInSentence, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useSettings } from '@/state/settings';
 import { closeOnEscape } from '@/surface/close-on-escape';
 import { useMachineHold } from '@/transport/status';
@@ -92,9 +92,6 @@ function Welcome({ titleId }: { titleId: string }) {
     const { t } = useTranslation('onboarding');
     // Held from the welcome on, so the list opens on what the machine already said.
     useLocalMachine();
-    const platform = useServers((s) => s.byEndpoint[LOCAL_ENDPOINT_ID]?.platform ?? null);
-    const status = useComputer((s) => s.statuses[LOCAL_ENDPOINT_ID] ?? null);
-    const total = tasksOf(computerSetupOf(status, platform).phase).length;
 
     return (
         <div className="relative flex min-w-0 grow items-center justify-center">
@@ -104,7 +101,7 @@ function Welcome({ titleId }: { titleId: string }) {
                 <h2 id={titleId} className="text-4xl font-semibold tracking-tight text-text">
                     {t('welcome.title')}
                 </h2>
-                <p className="max-w-[420px] text-base text-text-muted">{t(total === 2 ? 'welcome.bodyTwo' : 'welcome.bodyThree')}</p>
+                <p className="max-w-[420px] text-base text-text-muted">{t('welcome.body')}</p>
                 <div className="mt-2 flex items-center gap-2.5">
                     <Button variant="primary" onClick={() => onboardingDialog.set('hub')}>
                         {t('welcome.start')}
@@ -119,32 +116,39 @@ function Welcome({ titleId }: { titleId: string }) {
 function Hub({ titleId }: { titleId: string }) {
     const { t } = useTranslation('onboarding');
     const endpoint = useLocalMachine();
-    const machine = endpoint?.label ?? '';
+    const machine = endpoint === null ? '' : machineInSentence(endpoint.id, endpoint.label);
     const introSeen = useSettings((s) => s.onboardingIntroSeen);
     const providers = useProviders((s) => s.providers);
     const accounts = useProviderAccounts((s) => s.accounts);
     // Here and not in the task, so the list sees computer use change while another task is open.
     const computer = useComputerMachine(LOCAL_ENDPOINT_ID);
-    const phase = computer.setup.phase;
+    const integrations = useAgentIntegrations();
     const rows = cliRowsOf(providers, accounts);
     const missing = missingClisOf(providers);
-    const facts = factsOf(introSeen, rows, phase);
-    const tasks = tasksOf(phase);
+    const facts = factsOf(introSeen, rows, integrationsPhaseOf(integrations), computer.setup.phase);
+    const tasks = tasksOf(facts);
     const [picked, setPicked] = useState<OnboardingPlace | null>(null);
+    const [passed, setPassed] = useState<ReadonlySet<OnboardingTask>>(new Set());
     // Until a person picks one, the list stands on the first task not done; a task that went away gives way the same.
     const place = picked !== null && (picked === 'done' || tasks.includes(picked)) ? picked : firstPlace(tasks, facts);
 
+    const goOn = (from: OnboardingTask, to: OnboardingPlace): void => {
+        setPassed(new Set([...passed, from]));
+        setPicked(to);
+    };
+
     const nextFrom = (task: OnboardingTask): { label: string; go(): void } => {
-        const next = placeAfter(tasks, task, facts);
+        const next = placeAfter(tasks, task, facts, passed);
+
         return {
             label: next === 'done' ? t('hub.finish') : t('hub.next', { task: t(`tasks.${next}.title`) }),
-            go: () => setPicked(next)
+            go: () => goOn(task, next)
         };
     };
 
     const readIntro = (): void => {
         useSettings.getState().update({ onboardingIntroSeen: true });
-        setPicked(placeAfter(tasks, 'intro', { ...facts, introSeen: true }));
+        goOn('intro', placeAfter(tasks, 'intro', facts, passed));
     };
 
     return (
@@ -153,6 +157,9 @@ function Hub({ titleId }: { titleId: string }) {
             {place === 'intro' && <IntroTask onRead={readIntro} />}
             {place === 'providers' && (
                 <ProvidersTask machine={machine} rows={rows} missing={missing} done={isDone('providers', facts)} next={nextFrom('providers')} />
+            )}
+            {place === 'integrations' && integrations !== null && (
+                <IntegrationsTask summary={integrations} next={nextFrom('integrations')} onAnswer={() => setPicked('integrations')} />
             )}
             {place === 'computer' && <ComputerTask machine={machine} computer={computer} next={nextFrom('computer')} />}
             {place === 'done' && <DonePane tasks={tasks} facts={facts} />}

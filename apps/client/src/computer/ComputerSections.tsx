@@ -12,7 +12,7 @@ import { WithReason } from '@/machine-ui/MachineSettings';
 import { SetUpMachineDialog } from '@/machine-ui/SetUpMachineDialog';
 import { useListedMachines } from '@/machines/machine-list';
 import { SettingsSection } from '@/machines/SettingsSection';
-import type { Endpoint } from '@/state/endpoints';
+import { machineInSentence, type Endpoint } from '@/state/endpoints';
 import { hasLocalMachine } from '@/state/local-machine';
 
 /* Computer use, a tab of Agents: it is something an agent may do, held to by the machine that runs it. */
@@ -70,18 +70,19 @@ function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boole
     const { t } = useTranslation('settings');
 
     const { connected, status, grants, setup, local, busy, error, setEnabled, setAgentScreen, openGrant, checkAgain, revoke } = useComputerMachine(endpoint.id);
+    const enable = t('computer.enable', { machine: machineInSentence(endpoint.id, endpoint.label) });
 
     return (
         <>
             <SettingsSection title={t('computer.title')} description={t('computer.description')}>
                 <SettingsRow
                     searchId={first ? 'computer.enable' : undefined}
-                    label={t('computer.enable', { machine: endpoint.label })}
+                    label={enable}
                     description={connected ? <SetupLine setup={setup} /> : t('computer.machine.notConnected')}
                     control={
                         <Switch
                             checked={status?.enabled === true}
-                            label={t('computer.enable', { machine: endpoint.label })}
+                            label={enable}
                             disabled={!connected || busy || !canSwitch(setup)}
                             onCheckedChange={setEnabled}
                         />

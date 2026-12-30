@@ -3,8 +3,7 @@
     "description": "Hoe Ruimte werkt, je agents en computer use.",
     "welcome": {
         "title": "Welkom bij Ruimte",
-        "bodyThree": "Space for AI Engineering. Begin met drie korte taken, in elke volgorde, nu of later.",
-        "bodyTwo": "Space for AI Engineering. Begin met twee korte taken, in elke volgorde, nu of later.",
+        "body": "Space for AI Engineering. Begin met een paar korte taken, in elke volgorde, nu of later.",
         "start": "Aan de slag",
         "notNow": "Niet nu"
     },
@@ -15,7 +14,8 @@
         "tasks": "Taken",
         "closeNote": "Sluit dit wanneer je wilt. Je vindt het onder Instellingen › Over.",
         "next": "Volgende: {{task}}",
-        "finish": "Afronden"
+        "finish": "Afronden",
+        "skip": "Nu overslaan"
     },
     "tasks": {
         "intro": {
@@ -29,6 +29,12 @@
             "header": "Ruimte zocht naar agent-CLI's op {{machine}}.",
             "sub": "Nog niet ingesteld",
             "done": "{{clis}} ingelogd"
+        },
+        "integrations": {
+            "title": "CLI-instellingen",
+            "header": "Zie wanneer een agent in een terminal werkt, klaar is of je nodig heeft.",
+            "sub": "Wacht op je antwoord",
+            "done": "Beantwoord"
         },
         "computer": {
             "title": "Computer use",
@@ -67,8 +73,7 @@
         "doneWhen": "Klaar zodra er één provider is ingelogd"
     },
     "computer": {
-        "info": "Agents kunnen de apps op deze machine zien en bedienen, nadat je elke app toestaat.",
-        "skip": "Nu overslaan"
+        "info": "Agents kunnen de apps op deze machine zien en bedienen, nadat je elke app toestaat."
     },
     "done": {
         "title": "Je bent klaar",
