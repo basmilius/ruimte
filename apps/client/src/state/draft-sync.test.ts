@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { EMPTY_DRAFT, isEmptyDraft, readDraft, writeDraft, type ChatDraft } from '@adecore/agents-react/chat';
 import type { DraftContent, StoredDraft } from '@ruimte/contracts';
+import { TransportError } from '@/transport-api/transport';
 import { FakeMachine } from '../../testing/fake-machine';
 import { memoryStorage } from '../../testing/memory-storage';
 import { turnOver } from '../../testing/settle';
@@ -210,6 +211,91 @@ describe('a draft typed on another device', () => {
         expect(useDraftSync.getState().arrived[KEY]).toBeUndefined();
         await pause();
         expect(kept?.draft?.text).toBe('With a link to the invoice');
+    });
+
+    test('that is new while the list is read is kept', async () => {
+        machine.answer('draft.list', () => {
+            const drafts = kept === null ? [] : [kept];
+
+            saveElsewhere('Typed there');
+
+            return { drafts };
+        });
+        start();
+        await turnOver();
+        typeHere('Typed there and here');
+        await pause();
+        expect(machine.requests('draft.set')).toMatchObject([{ baseRev: 1, draft: { text: 'Typed there and here' } }]);
+    });
+
+    test('is forgotten once a later list no longer names it', async () => {
+        saveElsewhere('Typed there');
+        start();
+        await turnOver();
+        machine.drop();
+        kept = null;
+        machine.reopen();
+        await turnOver();
+        expect(machine.requests('draft.set')).toMatchObject([{ baseRev: null, draft: { text: 'Typed there' } }]);
+    });
+
+    test('that was sent there while this one was closed does not come back', async () => {
+        start();
+        await turnOver();
+        typeHere('One');
+        await pause();
+        machine.drop();
+        saveElsewhere(null);
+        stop();
+        machine.reopen();
+        start();
+        await turnOver();
+        expect(saves()).toEqual(['One']);
+        expect(kept?.draft).toBeNull();
+        expect(isEmptyDraft(readDraft(CHAT))).toBe(true);
+    });
+
+    test.each([
+        ['another device saves', () => saveElsewhere('Typed there'), 'Typed there'],
+        ['a person types here', () => typeHere('Typed here'), 'Typed here']
+    ] as const)('still arrives after the list failed once, and one from here still leaves, as soon as %s', async (_when, act, text) => {
+        machine.answer('draft.list', () => Promise.reject(new TransportError('internal', 'Not now')));
+        start();
+        await turnOver();
+        machine.answer('draft.list', () => ({ drafts: kept === null ? [] : [kept] }));
+        act();
+        await pause();
+        await turnOver();
+        expect(readDraft(CHAT).text).toBe(text);
+        expect(kept?.draft?.text).toBe(text);
+    });
+
+    test('while a read of the list fails is asked for once more', async () => {
+        let reads = 0;
+        machine.answer('draft.list', () => {
+            reads++;
+
+            if (reads > 1) {
+                return { drafts: [kept!] };
+            }
+
+            saveElsewhere('Typed there');
+
+            return Promise.reject(new TransportError('internal', 'Not now'));
+        });
+        start();
+        await turnOver();
+        await turnOver();
+        expect(readDraft(CHAT).text).toBe('Typed there');
+        expect(reads).toBe(2);
+    });
+
+    test('and a list that keeps failing is not asked for without end', async () => {
+        machine.answer('draft.list', () => Promise.reject(new TransportError('internal', 'Not now')));
+        start();
+        await turnOver();
+        await turnOver();
+        expect(machine.requests('draft.list').length).toBeLessThanOrEqual(2);
     });
 
     test('follows what nobody changed here, and is cleared here when it was sent there', async () => {

@@ -37,6 +37,7 @@ final class PadRouter {
             alone = nil
             subagent = nil
             column = .detail
+            if detail != .project { dropPendingViews() }
         }
     }
     /// The column on top while the window has room for one.
@@ -81,6 +82,9 @@ final class PadRouter {
     var newChat = false
     /// Needs you under the amber button of the content column.
     var needsYou = false
+    /// Moves with every tap from outside the app that landed here, which folds the answer over Home. A window that
+    /// comes back to its place, and what the person does themselves, leave it.
+    private(set) var landings = 0
     /// The machine whose Home a notification asked for, until Home stands on it.
     var homeMachine: String?
 
@@ -141,11 +145,21 @@ final class PadRouter {
 
     /// The content goes on to another project, and what belonged to the one before leaves with it.
     private func take(_ navigation: WorkspaceNavigation) {
+        dropPendingViews(except: navigation)
         project = navigation
+    }
+
+    /// A person who went on to something else is not taken back by a view that arrives late, which the list in the
+    /// sidebar opens as well as the content.
+    private func dropPendingViews(except navigation: WorkspaceNavigation? = nil) {
+        for other in [project, listed].compactMap(\.self) where other !== navigation {
+            other.pendingViewID = nil
+        }
     }
 
     /// A page of a list goes over what the content shows; another one takes the place of the one before.
     func open(_ page: BesidePage) {
+        dropPendingViews()
         if showsSidebarAlone {
             alone = page
             pages = []
@@ -158,6 +172,7 @@ final class PadRouter {
 
     /// A page a page of the content leads to goes on top of it, or back to where it stands already.
     func follow(_ page: BesidePage) {
+        dropPendingViews()
         if let index = pages.firstIndex(of: page) {
             pages.removeSubrange((index + 1)...)
         } else {
@@ -174,7 +189,7 @@ final class PadRouter {
     }
 
     /// What a project row in the sidebar or a sheet opens with. The action compares by its id, so the id names this
-    /// router: a signed-in account brings a new router, and an action equal to the old one would keep opening there.
+    /// router: another account brings a new router, and an action equal to the old one would keep opening there.
     func openAction(before: @escaping () -> Void = {}) -> OpenMobileWorkspaceAction {
         OpenMobileWorkspaceAction(id: "pad:\(ObjectIdentifier(self).hashValue)") { [weak self] workspace, view in
             before()
@@ -231,7 +246,7 @@ final class PadRouter {
 
     /// Opens the view asked for once the project holds it, unless the person left the project's content meanwhile.
     func openPending(in navigation: WorkspaceNavigation) async {
-        if let id = await navigation.takePendingView(), detail == .project {
+        if let id = await navigation.takePendingView(), detail == .project, project === navigation {
             open(view: id, in: navigation, animation: nil)
         }
     }
@@ -287,6 +302,8 @@ final class PadRouter {
 
     /// A notification's node opens in its project once Now says which one holds it, and a chat of Home on Home.
     func open(_ notification: NotificationDestination, onHome place: HomeChatPlace? = nil) {
+        landings += 1
+        needsYou = false
         if let place {
             detail = .now
             homeMachine = notification.machineID

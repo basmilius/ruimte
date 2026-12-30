@@ -23,6 +23,8 @@ struct ChatComposerPills: View {
     /// Moves the conversation to a model of another agent. Nil where the chat keeps its own.
     var switchAgent: ((ProviderInfo, ProviderModel) -> Void)?
 
+    @Environment(\.movedOn) private var movedOn
+
     private var effort: ProviderSelectOption? { model.selectedModel?.selectOption("effort") }
 
     var body: some View {
@@ -80,6 +82,7 @@ struct ChatComposerPills: View {
     private var queuePill: some View {
         let undelivered = model.undelivered
         return Button {
+            movedOn()
             focused = false
             sheets.queue = true
         } label: {
@@ -104,7 +107,7 @@ struct ChatComposerPills: View {
         let name = slug.isEmpty ? String(localized: "Choose model") : ModelName.of(slug, in: model.models)
         let live = model.models.filter { !$0.legacy }
         let legacy = model.models.filter(\.legacy)
-        let choice = Binding(get: { slug }, set: { if $0 != slug { model.chooseModel($0) } })
+        let choice = Binding(get: { slug }, set: { if $0 != slug { movedOn.then(model.chooseModel)($0) } })
         return Menu {
             Picker("Model", selection: choice) { modelRows(live) }.pickerStyle(.inline)
             if !legacy.isEmpty {
@@ -122,7 +125,7 @@ struct ChatComposerPills: View {
                     ForEach(others, id: \.kind) { agent in
                         Menu(agent.name) {
                             ForEach(agent.models.filter { !$0.legacy }, id: \.slug) { option in
-                                Button(option.name) { switchAgent(agent, option) }
+                                Button(option.name, action: movedOn.then { switchAgent(agent, option) })
                             }
                         }
                     }
@@ -271,6 +274,7 @@ struct ChatComposerPills: View {
 
     /// Lets the keyboard go before a picker comes up, so the two do not animate over each other.
     private func open(_ presentation: () -> Void) {
+        movedOn()
         focused = false
         presentation()
     }

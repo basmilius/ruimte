@@ -27,6 +27,7 @@ struct SearchPage: View {
     @State private var usage: NewChatTarget?
     @AppStorage(Settings.appearance) private var appearance
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -203,6 +204,7 @@ struct SearchPage: View {
     }
 
     private func open(_ item: PaletteItem) {
+        movedOn()
         switch item {
         case .view(let entry, _, _):
             recents = SearchRecents.add(

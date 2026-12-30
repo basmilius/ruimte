@@ -14,17 +14,29 @@ struct ChatComposerView: View {
     /// Nil leaves it to the machine's setting whether the message joins a running turn.
     let send: (ChatDelivery?) -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.movedOn) private var movedOn
     @State private var photos: [PhotosPickerItem] = []
     @State private var preview: URL?
     @State private var pastedText: String?
     @AccessibilityFocusState private var editorAccessible: Bool
 
     private struct LandingMoment: Equatable {
+        let composition: ObjectIdentifier
         let held: Bool
         let files: Int
     }
 
     private var maximumHeight: CGFloat { max(44, min(200, availableHeight * 0.3)) }
+
+    /// The field writes here once it has the cursor. Where the app gave it that, `focused` says so already.
+    private var touched: Binding<Bool> {
+        Binding(
+            get: { focused },
+            set: { value in
+                if value, !focused { movedOn() }
+                focused = value
+            })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -33,7 +45,7 @@ struct ChatComposerView: View {
                 contextStrip.padding(.top, 10)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                editor(maximumHeight: maximumHeight, focus: $focused)
+                editor(maximumHeight: maximumHeight, focus: touched)
                     .padding(.vertical, 15)
                     .accessibilityFocused($editorAccessible)
                 if model.offersContinue {
@@ -48,7 +60,7 @@ struct ChatComposerView: View {
             // Keep the focus gesture behind controls and UIKit's text selection gestures.
             Color.clear
                 .contentShape(RoundedRectangle(cornerRadius: 26))
-                .onTapGesture { focused = true }
+                .onTapGesture { touched.wrappedValue = true }
                 .allowsHitTesting(!model.queueBusy)
                 .accessibilityHidden(true)
         }
@@ -58,8 +70,11 @@ struct ChatComposerView: View {
         }
         .onDisappear { Task { await model.composition.flush() } }
         // Again once the draft may have room, or holds no message of its own anymore.
-        .task(id: LandingMoment(held: model.composition.isHeld || model.sending, files: model.attachments.count)) {
-            // Another model of this chat, made and dropped on the way here, may have taken its place.
+        .task(
+            id: LandingMoment(
+                composition: ObjectIdentifier(model.composition), held: model.composition.isHeld || model.sending,
+                files: model.attachments.count)
+        ) {
             ChatDraftInbox.register(model.composition, machineID: model.machineID, chatID: model.chatID)
             DraftSync.of(model.machineID)?.show(model.composition)
             guard !model.sending else { return }
@@ -74,7 +89,9 @@ struct ChatComposerView: View {
         .fileImporter(isPresented: $sheets.files, allowedContentTypes: [.item], allowsMultipleSelection: true) {
             result in
             switch result {
-            case .success(let urls): importFiles(urls)
+            case .success(let urls):
+                movedOn()
+                importFiles(urls)
             case .failure(let error): model.composition.problem = error.localizedDescription
             }
         }
@@ -84,6 +101,7 @@ struct ChatComposerView: View {
         )
         .onChange(of: photos) { _, selected in
             guard !selected.isEmpty else { return }
+            movedOn()
             photos = []
             let jobs = selected.enumerated().compactMap { index, item -> (UUID, PhotosPickerItem, String)? in
                 let name = String(localized: "Photo \(model.attachments.count + index + 1)")
@@ -236,6 +254,7 @@ struct ChatComposerView: View {
 
     private var continueButton: some View {
         Button {
+            movedOn()
             Task { await model.continueTurn() }
         } label: {
             Label(String(localized: "Continue"), lucideIcon: "play", iconSize: 14)
@@ -289,6 +308,7 @@ struct ChatComposerView: View {
     }
 
     private func importCapture(_ image: UIImage) {
+        movedOn()
         let name = String(localized: "Photo \(model.attachments.count + model.composition.imports.count + 1)") + ".jpg"
         guard let id = model.composition.reserve(name) else { return }
         Task {
@@ -303,31 +323,34 @@ struct ChatComposerView: View {
     private func importFiles(_ urls: [URL]) {
         let jobs = urls.compactMap { url in model.composition.reserve(url.lastPathComponent).map { ($0, url) } }
         Task {
-            for (id, url) in jobs {
-                do {
-                    let data = try await Task.detached {
-                        let access = url.startAccessingSecurityScopedResource()
-                        defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                        guard size <= MessageLimits.bytes else {
-                            throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
-                        }
-                        return try Data(contentsOf: url, options: .mappedIfSafe)
-                    }.value
-                    let type = UTType(filenameExtension: url.pathExtension)
-                    let mime = type?.preferredMIMEType ?? "application/octet-stream"
-                    // Any other file was picked as a file, and goes as it is.
-                    if type == .heic || type == .heif {
-                        await model.composition.finishPhoto(id, data: data, name: url.lastPathComponent, mime: mime)
-                    } else {
-                        await model.composition.finishImport(id, data: data, name: url.lastPathComponent, mime: mime)
-                    }
-                } catch { model.composition.failImport(id, error: error) }
-            }
+            for (id, url) in jobs { await importFile(id, at: url) }
         }
     }
 
+    private func importFile(_ id: UUID, at url: URL) async {
+        do {
+            let data = try await Task.detached {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= MessageLimits.bytes else {
+                    throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
+                }
+                return try Data(contentsOf: url, options: .mappedIfSafe)
+            }.value
+            let type = UTType(filenameExtension: url.pathExtension)
+            let mime = type?.preferredMIMEType ?? "application/octet-stream"
+            // Any other file was picked as a file, and goes as it is.
+            if type == .heic || type == .heif {
+                await model.composition.finishPhoto(id, data: data, name: url.lastPathComponent, mime: mime)
+            } else {
+                await model.composition.finishImport(id, data: data, name: url.lastPathComponent, mime: mime)
+            }
+        } catch { model.composition.failImport(id, error: error) }
+    }
+
     private func importProviders(_ providers: [NSItemProvider]) {
+        movedOn()
         for provider in providers {
             let name = provider.suggestedName ?? String(localized: "Pasted image")
             guard let id = model.composition.reserve(name) else { continue }
@@ -348,10 +371,9 @@ struct ChatComposerView: View {
                             }
                         }
                     }
-                    guard model.composition.imports.contains(where: { $0.id == id }) else { return }
+                    guard model.composition.holder(of: id) != nil else { return }
                     if typeID == UTType.fileURL.identifier, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                        model.composition.imports.removeAll { $0.id == id }
-                        importFiles([url])
+                        await importFile(id, at: url)
                     } else {
                         let type = UTType(typeID)
                         let filename =

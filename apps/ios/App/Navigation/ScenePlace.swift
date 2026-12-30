@@ -131,6 +131,58 @@ extension PhoneRouter {
     }
 }
 
+/// Says that the person went on in a window, which ends a tap from outside the app that still waits there. It belongs at
+/// what a person presses, picks or types. What opens by itself, such as the view a notification led to or a chat that
+/// got made meanwhile, never calls it.
+struct MovedOnAction: Equatable, Sendable {
+    private let scene: String?
+    private let action: @MainActor () -> Void
+
+    init(scene: String? = nil, action: @escaping @MainActor () -> Void = {}) {
+        self.scene = scene
+        self.action = action
+    }
+
+    @MainActor func callAsFunction() { action() }
+
+    @MainActor func then(_ next: @escaping () -> Void) -> () -> Void {
+        {
+            action()
+            next()
+        }
+    }
+
+    @MainActor func then<Value>(_ next: @escaping (Value) -> Void) -> (Value) -> Void {
+        {
+            action()
+            next($0)
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.scene == rhs.scene }
+}
+
+extension EnvironmentValues {
+    @Entry var movedOn = MovedOnAction()
+}
+
+extension Binding where Value: Equatable {
+    /// For a control a person changes the value with. SwiftUI also writes what stands there already, which says nothing.
+    @MainActor func pressed(_ movedOn: MovedOnAction) -> Self {
+        // SwiftUI calls both closures on the main actor.
+        nonisolated(unsafe) let base = self
+        // Read here as well, so the body that makes this observes the value.
+        _ = wrappedValue
+
+        return Self(
+            get: { base.wrappedValue },
+            set: { value, transaction in
+                if value != base.wrappedValue { movedOn() }
+                base.transaction(transaction).wrappedValue = value
+            })
+    }
+}
+
 /// Brings a window back where it stood, or to the place it was opened for, and keeps where it stands from then on.
 struct SceneRestoration: ViewModifier {
     let runtime: AppRuntime
@@ -142,7 +194,7 @@ struct SceneRestoration: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The account replaces the routers as it arrives, so a place restored before it would go with the old ones.
+            // Without the machines of the account, every place counts as gone.
             .task(id: runtime.account != nil && !runtime.machines.isEmpty) {
                 guard !settled, runtime.account != nil, !runtime.machines.isEmpty else { return }
                 await restore()
@@ -155,9 +207,11 @@ struct SceneRestoration: ViewModifier {
 
     private var place: ScenePlace? { MobileDevice.isPad ? padRouter.place : router.place }
 
+    /// A tap that led to Home leaves it where it was, so the landings tell.
     private var untouched: Bool {
         MobileDevice.isPad
-            ? padRouter.detail == .now && padRouter.path.isEmpty : router.path.isEmpty && router.tab == .home
+            ? padRouter.detail == .now && padRouter.path.isEmpty && padRouter.landings == 0
+            : router.path.isEmpty && router.tab == .home && router.landings == 0
     }
 
     private func restore() async {

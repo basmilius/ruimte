@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import RuimtePulsar
 import RuimteShared
+import Synchronization
 
 /// A view, node or chat picked with `#`, under the name the text spells it by, which a rename leaves alone.
 struct ChatDraftReference: Codable, Equatable, Identifiable, Sendable {
@@ -91,7 +92,8 @@ final class ChatQueueEditing: Codable, Equatable, Sendable {
 actor ChatDraftFiles {
     nonisolated let directory: URL
     private var savedRevision = -1
-    private var staged: Set<UUID> = []
+    /// Files on disk that no saved draft holds yet, which a save leaves alone.
+    private nonisolated let staged = Mutex<Set<UUID>>([])
     private var held: Set<UUID> = []
 
     init(machineID: String, chatID: String, root: URL? = nil) {
@@ -131,7 +133,7 @@ actor ChatDraftFiles {
         try FileManager.default.createDirectory(
             at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file.url, options: .atomic)
-        staged.insert(file.id)
+        staged.withLock { _ = $0.insert(file.id) }
         return file
     }
 
@@ -145,7 +147,24 @@ actor ChatDraftFiles {
         // A copy may keep the stricter class of a waiting share, and a draft is read on a locked phone too.
         try FileManager.default.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.url.path)
-        staged.insert(file.id)
+        staged.withLock { _ = $0.insert(file.id) }
+        return file
+    }
+
+    /// Copies a file of another draft at once, which the file system does without copying its bytes.
+    nonisolated func copy(_ other: ChatUpload) throws -> ChatUpload {
+        let file = upload(
+            ChatUploadDescriptor(id: UUID(), name: other.name, mime: other.mime, size: other.size))
+        // Before it is there, so a save on its way does not clear it away.
+        staged.withLock { _ = $0.insert(file.id) }
+        do {
+            try FileManager.default.createDirectory(
+                at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: other.url, to: file.url)
+        } catch {
+            staged.withLock { _ = $0.remove(file.id) }
+            throw error
+        }
         return file
     }
 
@@ -158,19 +177,20 @@ actor ChatDraftFiles {
         savedRevision = revision
         let leaving = record.leaving?.flatMap(\.uploads) ?? []
         held = Set((record.uploads + (record.editing?.before.uploads ?? []) + leaving).map(\.id) + keeping)
-        staged.subtract(held)
+        staged.withLock { $0.subtract(held) }
         for entry in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
         {
-            guard let id = UUID(uuidString: entry.lastPathComponent), !held.contains(id), !staged.contains(id) else {
-                continue
-            }
+            // Asked per file, since `copy` stages one at any moment, always before its folder is there.
+            guard let id = UUID(uuidString: entry.lastPathComponent), !held.contains(id),
+                !staged.withLock({ $0.contains(id) })
+            else { continue }
             try? FileManager.default.removeItem(at: entry)
         }
     }
 
     func discard(_ upload: ChatUpload) {
-        staged.remove(upload.id)
+        staged.withLock { _ = $0.remove(upload.id) }
         if !held.contains(upload.id) { try? FileManager.default.removeItem(at: upload.url.deletingLastPathComponent()) }
     }
 
@@ -180,7 +200,7 @@ actor ChatDraftFiles {
             directory.lastPathComponent + "-recovered-" + UUID().uuidString)
         try FileManager.default.moveItem(at: directory, to: backup)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for id in staged {
+        for id in staged.withLock({ $0 }) {
             let source = backup.appendingPathComponent(id.uuidString, isDirectory: true)
             if FileManager.default.fileExists(atPath: source.path) {
                 try FileManager.default.moveItem(
@@ -236,6 +256,17 @@ struct DraftFailure: LocalizedError, Sendable {
         open[key(machineID: machineID, chatID: chatID)]?.composition
     }
 
+    /// The one composition of a chat, which every model of it shares. Two would each write their own version of the draft
+    /// over the other, and drop its files.
+    static func shared(machineID: String, chatID: String, root: URL?) -> ChatComposition {
+        if let open = opened(machineID: machineID, chatID: chatID),
+            open.files.directory == ChatDraftFiles(machineID: machineID, chatID: chatID, root: root).directory
+        {
+            return open
+        }
+        return ChatComposition(machineID: machineID, chatID: chatID, root: root)
+    }
+
     static func isOpen(_ composition: ChatComposition, machineID: String, chatID: String) -> Bool {
         open[key(machineID: machineID, chatID: chatID)]?.composition === composition
     }
@@ -259,6 +290,8 @@ struct ChatDraftImport: Identifiable {
     var error: String?
     /// Where its pill goes once it is read, moved along with what is typed meanwhile.
     var place = 0
+    /// It was on its way when two messages became one, so it is taken in also where that makes too many files.
+    var merged = false
 }
 
 @MainActor @Observable
@@ -298,6 +331,8 @@ final class ChatComposition {
     private(set) var quotes: [ChatQuote] { didSet { if quotes != oldValue { changed() } } }
     @ObservationIgnored var base: ChatDraftBase? { didSet { if base != oldValue { changed() } } }
     var imports: [ChatDraftImport] = []
+    /// Where an import went that began here and moved on with its message, for the read that still ends here.
+    @ObservationIgnored private var handedOver: [UUID: ChatComposition] = [:]
     var problem: String?
     /// The files a person took out last, which an undo brings back.
     private(set) var removal: ChatDraftRemoval?
@@ -642,6 +677,8 @@ final class ChatComposition {
     var hasContent: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !uploads.isEmpty || !quote.isEmpty
     }
+    /// Whether nothing stands here, not even a file on its way in.
+    var isEmpty: Bool { !hasContent && imports.isEmpty }
     var importing: Bool { imports.contains { $0.error == nil } }
     var restoreFailed: Bool { !canSave }
     var validation: String? {
@@ -669,24 +706,34 @@ final class ChatComposition {
         return id
     }
 
+    /// The composition that shows an import begun here: this one, or the one its message moved to. Nil once a person took
+    /// it out.
+    func holder(of id: UUID) -> ChatComposition? {
+        imports.contains { $0.id == id } ? self : handedOver[id]?.holder(of: id)
+    }
+
     func finishImport(_ id: UUID, data: Data, name: String, mime: String) async {
-        guard imports.contains(where: { $0.id == id }) else { return }
+        guard imports.contains(where: { $0.id == id }) else {
+            await handedOver.removeValue(forKey: id)?.finishImport(id, data: data, name: name, mime: mime)
+            return
+        }
         do {
             let upload = try await files.stage(data: data, name: name, mime: mime)
-            guard imports.contains(where: { $0.id == id }) else {
+            guard let item = imports.first(where: { $0.id == id }) else {
                 await files.discard(upload)
+                await handedOver.removeValue(forKey: id)?.finishImport(id, data: data, name: name, mime: mime)
                 return
             }
-            if let problem = MessageLimits.attachmentProblem(
-                count: uploads.count + 1, bytes: uploads.reduce(upload.size) { $0 + $1.size })
+            if !item.merged,
+                let problem = MessageLimits.attachmentProblem(
+                    count: uploads.count + 1, bytes: uploads.reduce(upload.size) { $0 + $1.size })
             {
                 await files.discard(upload)
                 throw DraftFailure(problem)
             }
             uploads.append(upload)
-            let place = imports.first { $0.id == id }?.place ?? selection.location
             imports.removeAll { $0.id == id }
-            insertPill(upload.id, at: place)
+            insertPill(upload.id, at: item.place)
             AppUsage.count(.attachmentAdded)
             await flush()
         } catch { failImport(id, error: error) }
@@ -705,13 +752,16 @@ final class ChatComposition {
     }
 
     private func convertPhoto(_ id: UUID, data: Data, name: String, mime: String) async {
-        let room = MessageLimits.bytes - uploads.reduce(0) { $0 + $1.size }
+        let room = MessageLimits.bytes - (holder(of: id) ?? self).uploads.reduce(0) { $0 + $1.size }
         let photo = await Task.detached { MessagePhoto(data, room: room) }.value
         await finishImport(id, data: photo?.data ?? data, name: photo?.name(name) ?? name, mime: photo?.mime ?? mime)
     }
 
     func failImport(_ id: UUID, error: Error) {
-        guard let index = imports.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = imports.firstIndex(where: { $0.id == id }) else {
+            handedOver.removeValue(forKey: id)?.failImport(id, error: error)
+            return
+        }
         imports[index].error = error.localizedDescription
     }
 
@@ -773,45 +823,68 @@ final class ChatComposition {
             : NSRange(location: typed.location + (text as NSString).length - length, length: typed.length)
     }
 
-    /// Moves the message here above what `other` holds. A file that cannot be copied stays here, and `other` says why.
-    func move(to other: ChatComposition) {
+    /// Moves everything here above what `other` holds: the message, its files, the ones still being read and whether the
+    /// machine may have it already. `other` has all of it once this returns, so it can move on from there right away.
+    /// More files than a message takes move too, and `other` asks to take some out before it sends. A file that cannot be
+    /// copied stays here, and `other` names it. The task ends once both are saved.
+    @discardableResult func move(to other: ChatComposition) -> Task<Void, Never> {
+        let (moving, uncertain) = (imports, deliveryUncertain)
+        imports = []
         let (message, held) = takeOut()
-        if held.isEmpty { other.prepend(message, body: message.body, uploads: []) }
-        Task {
-            if !held.isEmpty { uploads = await other.receive(message, files: held) + uploads }
-            // Saved there before it is let go here, so an app that ends meanwhile loses nothing.
+        var copies: [UUID: ChatUpload] = [:]
+        var refused: [ChatDraftImport] = []
+        for upload in held {
+            do {
+                copies[upload.id] = try other.files.copy(upload)
+            } catch {
+                refused.append(
+                    ChatDraftImport(id: UUID(), name: upload.name, error: error.localizedDescription))
+            }
+        }
+        let place = other.receive(message, copies: copies)
+        for item in moving {
+            handedOver[item.id] = other
+            other.handedOver[item.id] = nil
+        }
+        other.imports +=
+            refused
+            + moving.map {
+                ChatDraftImport(id: $0.id, name: $0.name, error: $0.error, place: place($0.place))
+            }
+        for index in other.imports.indices { other.imports[index].merged = true }
+        if uncertain { other.deliveryUncertain = true }
+        return Task {
             await other.flush()
-            sent()
+            // Until it is saved there, the copy here is the only one that outlives the app.
+            if other.storageProblem == nil {
+                sent()
+                uploads = held.filter { copies[$0.id] == nil } + uploads
+                if uncertain { deliveryUncertain = false }
+            }
             await flush()
         }
     }
 
-    /// Answers with the files it could not take.
-    private func receive(_ message: ChatDraftRecord, files held: [ChatUpload]) async -> [ChatUpload] {
-        var copies: [UUID: ChatUpload] = [:]
-        for upload in held {
-            do {
-                if let problem = MessageLimits.attachmentProblem(
-                    count: uploads.count + copies.count + 1,
-                    bytes: (uploads + copies.values).reduce(upload.size) { $0 + $1.size })
-                {
-                    throw DraftFailure(problem)
-                }
-                let data = try await Task.detached { try Data(contentsOf: upload.url) }.value
-                copies[upload.id] = try await files.stage(data: data, name: upload.name, mime: upload.mime)
-            } catch { problem = error.localizedDescription }
-        }
+    /// Puts a message above what stands here, with the files of it that have a copy. Answers with where a place in the
+    /// text of the message is now.
+    private func receive(_ message: ChatDraftRecord, copies: [UUID: ChatUpload]) -> (Int) -> Int {
         let body = message.body
         let left = body.pills.filter { copies[$0.upload] == nil }
         let rewrite = ChatTextRewrite(
             body.text, replacing: left.map { (NSRange(location: $0.location, length: 1), "") })
+        guard !copies.isEmpty || !rewrite.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return { _ in 0 }
+        }
         let pills = body.pills.compactMap { pill in
             copies[pill.upload].map { ChatDraftPill(location: rewrite.place(pill.location), upload: $0.id) }
         }
         prepend(
             message, body: ChatDraftBody(text: rewrite.text, pills: pills, quotes: rewrite.place(body.quotes)),
-            uploads: held.compactMap { copies[$0.id] })
-        return held.filter { copies[$0.id] == nil }
+            uploads: message.uploads.compactMap { copies[$0.id] })
+        // A question that stood apart from the text counts in `body`, and here only where it stands in the text.
+        let lead = (body.text as NSString).length - (message.text as NSString).length
+        let apart = quote.isEmpty ? 0 : lead
+        return { rewrite.place($0 + lead) - apart }
     }
 
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {

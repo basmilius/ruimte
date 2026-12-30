@@ -15,6 +15,7 @@ struct GitWorktreePage: View {
     @State private var diff: GitDiffTarget?
     @State private var chat: ProjectAgent?
     @State private var resolving = false
+    @Environment(\.movedOn) private var movedOn
 
     init(
         client: any MachineRequesting, repositories: GitRepositories, repo: String, worktree: GitWorktree,
@@ -145,6 +146,7 @@ struct GitWorktreePage: View {
     /// there, which has no page of its own, the node that opened it.
     private func show(_ agent: ProjectAgent, among agents: [ProjectAgent]) {
         if workspace?.canOpen(agent.id) == true, let openView {
+            movedOn()
             openView(agent.id)
         } else if agent.kind == .chat {
             chat = agent

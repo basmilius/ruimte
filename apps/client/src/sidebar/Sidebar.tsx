@@ -47,6 +47,7 @@ import {
     gapIndex,
     nodePositions,
     rowAfterArrow,
+    rowInPlaceOf,
     rowOrder,
     type NodePositions,
     type SidebarGroup,
@@ -120,6 +121,8 @@ export function Sidebar() {
     const instant = useInstantWidth();
     const listRef = useRef<HTMLDivElement>(null);
     const listHadFocus = useRef(false);
+    /* The rows as they were when the focused one was last among them. */
+    const listedRows = useRef<readonly string[]>([]);
     const [rovingId, setRovingId] = useState<string | null>(null);
     /* The row being dragged and the list it came out of, so no other list draws a gap for it. */
     const [dragging, setDragging] = useState<{ sectionId: string; viewId: string } | null>(null);
@@ -159,11 +162,20 @@ export function Sidebar() {
     const empty = !combined && project.views.every((view) => view.hidden);
     const rows = sidebarRowOrder(sections, separators, hidden, empty);
     const roving = rovingId !== null && rows.includes(rovingId) ? rovingId : (rows[0] ?? null);
+    // The focus goes to the row beside the one that went, without scrolling, since a person may have scrolled away from it.
     useEffect(() => {
-        if (rovingId !== null && !rows.includes(rovingId) && roving !== null && listHadFocus.current && document.activeElement === document.body) {
-            listRef.current?.querySelector<HTMLElement>(`[data-sidebar-row=${CSS.escape(roving)}]`)?.focus();
+        if (rovingId === null || rows.includes(rovingId)) {
+            listedRows.current = rows;
+            return;
         }
-    }, [rows, rovingId, roving]);
+        if (!listHadFocus.current || document.activeElement !== document.body) {
+            return;
+        }
+        const next = rowInPlaceOf(rovingId, listedRows.current, rows);
+        if (next !== null) {
+            listRef.current?.querySelector<HTMLElement>(`[data-sidebar-row=${CSS.escape(next)}]`)?.focus({ preventScroll: true });
+        }
+    }, [rows, rovingId]);
 
     /*
      * One gesture, two targets: a gap between two rows reorders the list, a cell of the grid opens

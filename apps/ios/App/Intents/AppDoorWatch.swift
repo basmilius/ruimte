@@ -47,21 +47,30 @@ struct AppDoorWatch: ViewModifier {
     }
 
     private func answer() {
-        guard let place = AppDoor.shared.take() else { return }
+        let asked = AppDoor.shared.request?.at
+        guard let place = AppDoor.shared.take(), let asked else { return }
+        let tap = runtime.notifications.tap(in: voiceScene.id, at: asked, for: AppDoor.waitsFor)
+        // The person tapped something else while this one waited for the start.
+        guard runtime.notifications.wins(tap) else { return }
         clear()
         newChat = nil
         router.needsYou = false
         switch place {
-        case .voice: Task { await voiceScene.startFromOutside(runtime.voice) }
+        case .voice:
+            runtime.notifications.settle(tap)
+            Task { await voiceScene.startFromOutside(runtime.voice) }
         case .newChat(let project):
+            runtime.notifications.settle(tap)
             newChat = NewChatRequest(
                 project: project.map {
                     NowChatProject(machineID: $0.machineID, projectID: $0.projectID, name: $0.name)
                 })
         case .needsYou:
             // Home, whose first group it is, since a window that just opened does not know yet what waits.
-            runtime.notifications.destination = NotificationDestination(machineID: "", nodeID: "", target: "machine")
+            runtime.notifications.ask(
+                for: NotificationDestination(machineID: "", nodeID: "", target: "machine"), tap: tap)
         case .project(let project):
+            runtime.notifications.settle(tap)
             let place = ScenePlace(machineID: project.machineID, projectID: project.projectID)
             if MobileDevice.isPad {
                 padRouter.restore(place, runtime: runtime)
@@ -84,7 +93,8 @@ struct AppDoorWatch: ViewModifier {
         guard let share = await ShareLanding.shared.landAll(),
             runtime.machines.contains(where: { $0.id == share.machineID })
         else { return }
-        runtime.notifications.destination = NotificationDestination(
-            machineID: share.machineID, nodeID: share.chatID, target: "chat")
+        runtime.notifications.ask(
+            for: NotificationDestination(machineID: share.machineID, nodeID: share.chatID, target: "chat"),
+            tap: runtime.notifications.tap(in: voiceScene.id, at: share.createdAt, for: ShareLanding.opensWithin))
     }
 }

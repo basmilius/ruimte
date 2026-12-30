@@ -14,9 +14,10 @@ struct PadDetailColumn: View {
     @State private var diagnostics = false
     @Environment(\.voiceScene) private var voiceScene
     @Environment(\.canvasPreset) private var canvasPreset
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
-        NavigationStack(path: $router.pages) {
+        NavigationStack(path: $router.pages.pressed(movedOn)) {
             bottom
                 .id(bottomID)
                 .navigationDestination(for: BesidePage.self) { over($0) }
@@ -28,7 +29,9 @@ struct PadDetailColumn: View {
         .mobileSheet(isPresented: $router.subagent.isPresent()) {
             if let pane = router.subagent { subagent(pane) }
         }
-        .modifier(HomeAnswerSheet(home: home, shows: router.detail == .now && router.top == nil, open: doors.open))
+        .modifier(
+            HomeAnswerSheet(
+                home: home, shows: router.detail == .now && router.top == nil, open: movedOn.then(doors.open)))
     }
 
     private var bottomID: AnyHashable {
@@ -108,6 +111,7 @@ struct PadDetailColumn: View {
         SubagentSheet(
             model: pane.model, crumb: pane.crumb, session: pane.session,
             openAsView: {
+                movedOn()
                 router.subagent = nil
                 router.follow(
                     BesidePage(id: pane) {
@@ -129,6 +133,8 @@ private struct PadProjectContent<Bar: ToolbarContent>: View {
     let diagnostics: () -> Void
     @ToolbarContentBuilder let toolbar: () -> Bar
 
+    @Environment(\.movedOn) private var movedOn
+
     private var workspace: MobileWorkspace { navigation.workspace }
 
     var body: some View {
@@ -140,7 +146,10 @@ private struct PadProjectContent<Bar: ToolbarContent>: View {
             .allowsHitTesting(!workspace.session.lost)
             .overlay {
                 if workspace.session.lost {
-                    MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.close(navigation) }
+                    MachineLostCard(session: workspace.session, diagnostics: diagnostics) {
+                        movedOn()
+                        router.close(navigation)
+                    }
                 }
             }
             // The project need not stand in the sidebar, so the content opens it and the view itself.

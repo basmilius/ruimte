@@ -711,8 +711,68 @@ import UIKit
         machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
         await #expect(throws: DraftFailure.self) { try await store.send(nil, in: model) }
         #expect(machine.payloads(.chatSend).isEmpty)
-        #expect(store.draft == "Show the release", "The composer of the new chat takes it over")
+        #expect(ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat").text == "Show the release")
         #expect(model.draft.isEmpty)
+    }
+
+    /// The box turns to the chat for the next question, which may hold a question of its own by then.
+    @Test func aMessageWithAFileToAReplacedChatKeepsItInTheComposerTheBoxTurnsTo() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "gone", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "gone", machineID: machineID)
+        model.connected = true
+        await model.addAttachment(data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        model.draft += "Show the release"
+        let next = ChatModel(client: machine, chatID: "home-next", machineID: machineID)
+        next.draft = "Something else"
+        machine.state = HomeWire.state(chat: "home-chat", next: "home-next", rev: 4, cards: [])
+        await #expect(throws: DraftFailure.self) { try await store.send(nil, in: model) }
+        #expect(!model.composition.hasContent)
+        #expect(next.draft.contains("Show the release") && next.draft.hasSuffix("Something else"))
+        #expect(try next.attachments.map { try Data(contentsOf: $0.url) } == [Data("a".utf8)])
+        #expect(next.composition.pills.map(\.upload) == next.attachments.map(\.id))
+    }
+
+    /// The machine may have it, so a second press may not send it to the chat that took the place.
+    @Test func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        machine.sendFailure = MachineClientError.timeout("chat.send")
+        machine.meanwhile[.chatSend] = { [weak machine] in
+            machine?.emit(.homeChanged, HomeWire.state(chat: "new", rev: 5, cards: []))
+        }
+        await #expect {
+            try await store.send(nil, in: model, atBox: false)
+        } throws: {
+            $0.localizedDescription == ChatModel.uncertainSendMessage
+        }
+        let next = ChatModel(client: machine, chatID: "new", machineID: machineID)
+        next.connected = true
+        #expect(next.draft == "Show the release")
+        #expect(next.sendUncertain && !next.canSend)
+        #expect(!model.sendUncertain && model.composition.isEmpty)
+    }
+
+    /// The page of the new chat makes a model of its own while the files are still on their way to its draft.
+    @Test func aFileThatMovesToTheNewChatReachesTheScreenThatOpensMeanwhile() async throws {
+        let machine = HomeMachine()
+        let from = ChatModel(client: machine, chatID: "gone", machineID: machineID)
+        await from.addAttachment(data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        let move = from.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat"))
+        let screen = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        await move.value
+        screen.draft += "Show the release"
+        await screen.composition.flush()
+        #expect(try screen.attachments.map { try Data(contentsOf: $0.url) } == [Data("a".utf8)])
+        let saved = ChatComposition(machineID: machineID, chatID: "home-chat")
+        #expect(saved.uploads.map(\.name) == ["a.txt"])
     }
 
     /// The box is behind the answer page, so what was typed on the page may not turn up there.

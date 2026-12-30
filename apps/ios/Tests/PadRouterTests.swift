@@ -321,6 +321,65 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(router.detail, .now)
     }
 
+    @MainActor func testAProjectOpensInTheSidebarWithTheViewOfTheAgentBesideIt() {
+        let project = ProjectRouterFixture()
+        defer { project.shutdown() }
+        let router = PadRouter()
+        router.compact = true
+        let navigation = router.openProject(project.workspace)
+        router.openProject(project.workspace, view: "canvas")
+        XCTAssertEqual(router.path, [.project(navigation)])
+        XCTAssertTrue(router.project === navigation)
+        XCTAssertEqual(navigation.pendingViewID, "canvas")
+        XCTAssertEqual(router.column, .detail)
+    }
+
+    @MainActor func testAViewThatArrivesLateDoesNotTakeOverFromAnotherProject() async {
+        let project = ProjectRouterFixture()
+        let mac = LoneMachine()
+        defer {
+            project.shutdown()
+            mac.connections.disconnectAll()
+        }
+        let router = PadRouter()
+        let late = router.openProject(project.workspace)
+        router.openProject(project.workspace, view: "later")
+        XCTAssertEqual(late.pendingViewID, "later")
+
+        let other = router.openProject(mac.workspace("site"), view: "notes")
+        let fromTheList = await late.takePendingView()
+        XCTAssertNil(fromTheList, "The list in the sidebar has nothing left to open")
+        late.pendingViewID = "canvas"
+        await router.openPending(in: late)
+        XCTAssertTrue(router.project === other)
+        XCTAssertEqual(other.pendingViewID, "notes")
+
+        router.detail = .machine("mac")
+        XCTAssertNil(other.pendingViewID)
+    }
+
+    @MainActor func testAViewThatArrivesLateLeavesTheFileOpenedMeanwhile() async {
+        let project = ProjectRouterFixture()
+        defer { project.shutdown() }
+        let opened: [(PadRouter, BesidePage) -> Void] = [{ $0.open($1) }, { $0.follow($1) }]
+        for open in opened {
+            let router = PadRouter()
+            let navigation = router.openProject(project.workspace)
+            router.openProject(project.workspace, view: "later")
+            open(router, page("pool.ts"))
+            XCTAssertNil(navigation.pendingViewID)
+            XCTAssertEqual(router.pages, [page("pool.ts")])
+        }
+    }
+
+    @MainActor func testATapFromOutsideClosesNeedsYou() {
+        let router = PadRouter()
+        router.needsYou = true
+        router.open(NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat"), onHome: .box)
+        XCTAssertFalse(router.needsYou)
+        XCTAssertEqual(router.landings, 1)
+    }
+
     @MainActor func testLeavingAProjectPageTakesItOutOfTheSidebar() {
         let project = ProjectRouterFixture()
         defer { project.shutdown() }

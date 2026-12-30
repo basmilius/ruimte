@@ -228,6 +228,7 @@ struct GitChangeRows: View {
     var project: FilesProject?
     /// Opens a file or reveals a folder in Files; nil leaves those out of the menus.
     var open: ((GitOpen) -> Void)?
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         ForEach(GitChangeTree.rows(entries, under: prefix)) { row in
@@ -312,6 +313,7 @@ struct GitChangeRows: View {
                     Divider()
                     if let project {
                         Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                            movedOn()
                             Task { await project.openAsView(entry.absolute) }
                         }
                     }
