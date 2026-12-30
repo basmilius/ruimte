@@ -46,8 +46,10 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
     const closed =
         page.standing === 'ready' ? null : page.failure !== null ? t('page.failed', { reason: page.failure }) : t('box.away', { machine: machine?.name ?? '' });
 
+    const empty = page.state === null || !hasPage(page.state);
+
     const layOut = () => {
-        if (machine === null || document === null || page.state === null || !hasPage(page.state)) {
+        if (machine === null || document === null || empty) {
             return { lead: null, first: <StartTiles />, second: <EmptySecond page={page} machine={machine} machines={machines} /> };
         }
 
@@ -86,7 +88,7 @@ export function HomeScreen({ count, ownHost }: HomeScreenProps) {
                 // A control in the column out of view brings it in view once it has the focus.
                 <div onFocus={() => showColumn(0)}>
                     <ErrorBoundary label={t('own.failed')}>
-                        <OwnColumn machine={page.standing === 'ready' ? machine : null} home={page.state} />
+                        <OwnColumn machine={page.standing === 'ready' ? machine : null} home={page.state} startsOnPage={empty && count > 1} />
                     </ErrorBoundary>
                 </div>,
                 ownHost

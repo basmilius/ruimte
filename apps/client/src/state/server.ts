@@ -13,6 +13,7 @@ import type {
 import type { BrokerSetting } from '@ruimte/pulsar';
 import { create } from 'zustand';
 import { useEndpointId } from './current-endpoint';
+import { machineInSentence } from './endpoints';
 
 export interface ServerInfo {
     /* The daemon's platform (`darwin`, `win32`, `linux`); null until the first hello. */
@@ -175,6 +176,12 @@ export const useServers = create<ServersStore>((set, get) => {
 export function useServer<T>(select: (info: ServerInfo) => T): T {
     const endpointId = useEndpointId();
     return useServers((s) => select(s.byEndpoint[endpointId] ?? UNKNOWN));
+}
+
+export function useMachineInSentence(endpointId: string, label: string): string {
+    const nameSource = useServers((s) => (s.byEndpoint[endpointId] ?? UNKNOWN).nameSource);
+
+    return machineInSentence(endpointId, label, nameSource);
 }
 
 /* The same answer outside a render. */

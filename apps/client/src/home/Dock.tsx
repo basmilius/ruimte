@@ -9,6 +9,8 @@ import { HiddenChat } from '@/nodes/HiddenChat';
 import { endpointKey } from '@/state/keys';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
+import { useAgentStanding } from './agent-standing';
+import { AgentSetupLine } from './AgentSetupLine';
 import { AnswerPanel } from './AnswerPanel';
 import { carryDraft, FollowsUp, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
 import { useAskingChatId } from './asking-chats';
@@ -210,6 +212,8 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
     const last = page.state?.chat?.chatId ?? null;
     const next = page.state?.next?.chatId ?? null;
     const usable = page.standing === 'ready';
+    const agent = useAgentStanding(machine.id);
+    const missing = agent === 'missing';
     const placeholder =
         page.standing === 'away'
             ? t('box.away', { machine: machine.name })
@@ -231,21 +235,25 @@ export function Dock({ machine, page }: { machine: HomeMachine; page: HomePage }
     // A question takes the chat that waited for it, and the next one gets another.
     const taken = next === null;
     useEffect(() => {
-        if (usable && taken) {
+        if (usable && taken && !missing) {
             prepareHomeChat(machine.id);
         }
-    }, [usable, taken, machine.id]);
+    }, [usable, taken, missing, machine.id]);
+
+    // Without an agent there is nobody to ask, though the last answer stays to read.
+    const asksNothing = usable && missing && last === null;
 
     // A chat has one composer at a time, so the box makes room for the one under the whole conversation.
     return (
         <>
-            {last === null && next === null && (
+            {usable && agent !== 'ready' && <AgentSetupLine machine={machine} standing={agent} alone={asksNothing} />}
+            {!asksNothing && last === null && next === null && (
                 // Outside the host of a chat, which needs a machine this client has a row for: its menu leads to another one.
                 <FocusKeeper endpointId={machine.id} onChange={setFocusWithin}>
                     <FirstQuestion key={machine.id} endpointId={machine.id} disabled={!usable} placeholder={placeholder} />
                 </FocusKeeper>
             )}
-            {(last !== null || next !== null) && !talking && (
+            {!asksNothing && (last !== null || next !== null) && !talking && (
                 <HomeChatHost key={machine.id} endpointId={machine.id} box>
                     <ChatBox
                         endpointId={machine.id}
