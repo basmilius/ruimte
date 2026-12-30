@@ -5,9 +5,9 @@ export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | nu
 
 /*
  * Follows the open conflict until it is settled or another project takes the window. The document under it may be
- * replaced meanwhile, since a file that moves again is still the same question.
+ * replaced meanwhile, since a file that moves again is still the same question. `stop` is for a person who stays.
  */
-function openConflict(): LeaveAnswer {
+function openConflict(): LeaveAnswer & { stop(): void } {
     const project = currentProjectKey();
     let stands = true;
     const stop = useProject.subscribe((state) => {
@@ -17,7 +17,7 @@ function openConflict(): LeaveAnswer {
         }
     });
 
-    return { dropsConflict: () => stands };
+    return { dropsConflict: () => stands, stop };
 }
 
 /*
@@ -42,5 +42,11 @@ export async function confirmLeavingConflict(): Promise<LeaveAnswer | null> {
         useLeaveConflict.setState({ answer });
     });
 
-    return leaves ? asked : null;
+    if (!leaves) {
+        asked.stop();
+
+        return null;
+    }
+
+    return asked;
 }

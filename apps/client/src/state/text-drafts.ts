@@ -58,11 +58,6 @@ function waitsForPerson(draft: TextDraft): boolean {
     return draft.problem?.kind === 'stale' || draft.problem?.kind === 'changed';
 }
 
-export interface UnsavedFiles {
-    endpointId: string;
-    paths: string[];
-}
-
 interface DraftsStore {
     /* Per machine and absolute path (`state/keys.ts`), so every surface on one file shares one draft. */
     rows: Record<string, TextDraft>;
@@ -425,22 +420,6 @@ export class TextDrafts {
     /* The page may be on its way out. */
     keepUnsaved(): void {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
-    }
-
-    /* Keeps every unsaved text, and says which files are left whose text is only in this window, by machine. */
-    unkept(): UnsavedFiles[] {
-        this.keepUnsaved();
-
-        const files = new Map<string, string[]>();
-
-        for (const [key, draft] of Object.entries(useTextDrafts.getState().rows)) {
-            if (draft.unkept === true) {
-                const { endpointId, id } = splitKey(key);
-                files.set(endpointId, [...(files.get(endpointId) ?? []), id]);
-            }
-        }
-
-        return [...files].map(([endpointId, paths]) => ({ endpointId, paths }));
     }
 
     /* The machine was forgotten, and what was typed in its files with it. */

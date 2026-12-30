@@ -261,6 +261,8 @@ export class ProjectClient {
     private baseRev = 0;
     private baseShared: string[] = [];
     private locallyDrafted = false;
+    /* The draft as this client wrote or opened it. The windows of a project share one place for it, so another may stand there by now. */
+    private draftText: string | null = null;
     /* Views that left the trash for good but may still be in the file, until a save without them lands. */
     private purging = new Set<string>();
     private readonly nextFrame: ((run: () => void) => () => void) | null;
@@ -567,7 +569,10 @@ export class ProjectClient {
         }
     }
 
-    /* The last save of a project on its way out. A draft kept while the machine was away holds the edits the person let go of too, and would bring the conflict back at the next open. */
+    /*
+     * The last save of a project on its way out. This window's own draft holds the edits the person let go of too, and
+     * would bring the conflict back at the next open. One that another window wrote is not what they were asked about.
+     */
     private async flushOrDrop(leaving: LeaveAnswer): Promise<void> {
         const { conflict, current } = this.sink.getState();
 
@@ -578,7 +583,8 @@ export class ProjectClient {
         }
 
         this.stopSaveTimer();
-        this.forgetDraft(current.projectId);
+        this.locallyDrafted = false;
+        dropProjectDraft(this.storage, this.endpointId(), current.projectId, this.draftText);
     }
 
     /* Settles once the project is open on the daemon again after the link came back, at once when no reopen is on its way. */
@@ -643,6 +649,7 @@ export class ProjectClient {
             forgetClosedProject(this.endpointId(), result.summary.projectId, this.storage);
             this.setBase(draft?.base ?? result.document);
             this.locallyDrafted = draft !== null;
+            this.draftText = draft?.text ?? null;
             const local = overlayLocal(
                 result.local,
                 readClientLocal(this.storage, this.endpointId(), localIdOf(result.summary.projectId, this.aux)),
@@ -865,7 +872,7 @@ export class ProjectClient {
         if (!this.opened || !current || !this.base) {
             return;
         }
-        writeProjectDraft(
+        this.draftText = writeProjectDraft(
             this.storage,
             this.endpointId(),
             current.projectId,

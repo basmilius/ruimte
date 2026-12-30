@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { closeProject, deleteProject } from '@/project/open';
 import { liveDrawing } from '@/state/drawing';
 import { textDrafts, useTextDrafts } from '@/state/text-drafts';
-import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
 import { setAuxWindowId } from '@/state/window-target';
 import { TransportError } from '@/transport-api/transport';
 import { until } from '../../testing/dom';
@@ -36,7 +35,6 @@ beforeEach(() => {
 afterEach(() => {
     workspace?.close();
     workspace = null;
-    useUnsavedClose.setState({ pending: null });
     setAuxWindowId(undefined);
     textDrafts.forget(ENDPOINT_ID);
 });
@@ -122,33 +120,4 @@ test('deleting a project takes the text kept for it along', async () => {
     await deleteProject(ENDPOINT_ID, 'project-atlas', false);
     window.dispatchEvent(new Event('pagehide'));
     expect(Object.keys(localStorage).some((key) => key.includes(PATH))).toBe(false);
-});
-
-test('a window that goes while the storage is full is held, with the text still in it', async () => {
-    await openProject();
-    machine.answer('fs.write', () => {
-        throw new TransportError('denied', 'Read only');
-    });
-    textDrafts.open(ENDPOINT_ID, PATH, { text: 'one', mtime: 1 });
-    textDrafts.edit(ENDPOINT_ID, PATH, 'typed');
-    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
-    const full: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
-        getItem: () => null,
-        setItem: () => {
-            throw new DOMException('Full', 'QuotaExceededError');
-        },
-        removeItem: () => undefined
-    };
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: full });
-
-    try {
-        const going = new Event('beforeunload', { cancelable: true });
-        window.dispatchEvent(going);
-        expect(going.defaultPrevented).toBe(true);
-        await until(() => useUnsavedClose.getState().pending !== null);
-        dismissClose();
-        expect(textDrafts.draft(ENDPOINT_ID, PATH)?.text).toBe('typed');
-    } finally {
-        Object.defineProperty(globalThis, 'localStorage', before);
-    }
 });

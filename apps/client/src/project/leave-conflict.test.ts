@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { ProjectDocument } from '@ruimte/contracts';
 import { useProject } from '@/state/project';
 import { showProject } from '../../testing/show-project';
@@ -36,6 +36,18 @@ describe('leaving a project', () => {
         expect(await first).toBeNull();
         useLeaveConflict.getState().answer!(false);
         expect(await second).toBeNull();
+    });
+
+    test('follows the conflict no longer once the person stays', async () => {
+        useProject.getState().setConflict(conflict);
+        const stop = mock();
+        const subscribe = spyOn(useProject, 'subscribe').mockReturnValue(stop);
+        const staying = confirmLeavingConflict();
+        useLeaveConflict.getState().answer!(false);
+        await staying;
+        subscribe.mockRestore();
+
+        expect(stop).toHaveBeenCalledTimes(1);
     });
 
     test('the answer holds while the file moves on under the conflict, and not for the next one', async () => {

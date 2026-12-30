@@ -897,6 +897,28 @@ describe('ProjectClient', () => {
         second.dispose();
     });
 
+    test('leaving a conflict behind keeps the draft another window wrote', async () => {
+        const storage = new Map<string, string>();
+        const main = setup({ storage, stores: createWorkspaceStores() });
+        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
+        await tick();
+        canvasOf(main.stores).getState().addNode('chat', { x: 0, y: 0 });
+        main.transport.setStatus('closed');
+        await main.client.flush();
+        aux.stores.document.getState().addDrawingView('Offline sketch');
+        aux.transport.setStatus('closed');
+        await aux.client.leave();
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        expect(draft).toContain('Offline sketch');
+
+        emitChanged(main.transport, { ...document(12), name: 'renamed' });
+        expect(main.state.conflict?.rev).toBe(12);
+        await main.client.leave({ dropsConflict: () => true });
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        main.dispose();
+        aux.dispose();
+    });
+
     test('a change that reaches a project after it was left does not replace the draft of an offline auxiliary window', async () => {
         const storage = new Map<string, string>();
         const main = setup({ storage, stores: createWorkspaceStores() });

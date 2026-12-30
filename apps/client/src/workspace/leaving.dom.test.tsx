@@ -5,7 +5,7 @@ import { act } from 'react';
 import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
-import { goHome, moveToNewWindow } from '@/project/windows';
+import { goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
 import { liveDrawing } from '@/state/drawing';
 import { useProject } from '@/state/project';
@@ -31,10 +31,8 @@ let workspace: FakeWorkspace;
 beforeEach(async () => {
     machine = new FakeMachine();
     machine.answer('drawing.open', () => ({ document: { version: 1 as const, rev: 3, elements: [] } }));
-    workspace = await openFakeWorkspace(machine, { views: [SKETCH] }, { activeViewId: SKETCH.id, views: {} });
-    machine.answer('project.open', answerOpen);
     machine.answer('project.save', ({ baseRev }) => ({ rev: baseRev + 1 }));
-    await until(() => liveDrawing(SKETCH.id)?.rev === 3);
+    await openSketch();
 });
 
 afterEach(() => {
@@ -43,7 +41,36 @@ afterEach(() => {
     useWindowTabs.setState({ tabs: NO_TABS });
     useLeaveConflict.setState({ answer: null });
     useToasts.setState({ toasts: [] });
+    // A deletion that was not saved is remembered for the next open.
+    localStorage.clear();
 });
+
+async function openSketch(): Promise<void> {
+    workspace = await openFakeWorkspace(machine, { views: [SKETCH] }, { activeViewId: SKETCH.id, views: {} });
+    machine.answer('project.open', answerOpen);
+    await until(() => liveDrawing(SKETCH.id)?.rev === 3);
+}
+
+class FillingStorage {
+    full = false;
+    private readonly values = new Map<string, string>();
+
+    getItem(key: string): string | null {
+        return this.values.get(key) ?? null;
+    }
+
+    setItem(key: string, value: string): void {
+        if (this.full) {
+            throw new DOMException('Full', 'QuotaExceededError');
+        }
+
+        this.values.set(key, value);
+    }
+
+    removeItem(key: string): void {
+        this.values.delete(key);
+    }
+}
 
 function answerOpen(payload: RequestMap['project.open']['payload']): RequestMap['project.open']['result'] {
     const summary = 'projectId' in payload && payload.projectId === NEXT.projectId ? NEXT : FAKE_PROJECT;
@@ -80,7 +107,29 @@ test('a move that cannot save the project keeps it here with the edit, and gives
     expect(useToasts.getState().toasts).toMatchObject([{ title: 'Could not save the project', description: 'Disk full' }]);
 });
 
+test.each([
+    ['the move', () => moveToNewWindow()],
+    ['dragging its tab out', () => tearOutTab(HERE, { x: 10, y: 10 }, 80)]
+] as const)('a deleted view that can still come back lands before %s, which stays when that cannot be saved', async (_way, move) => {
+    const asked: unknown[][] = [];
+    const take = async (...args: unknown[]): Promise<boolean> => asked.push(args) > 0;
+    installDesktop({ claimWindow: async () => true, moveToNewWindow: take, tabDrag: take });
+    machine.answer('project.save', refuse);
+    useDocument.getState().trashView(SKETCH.id);
+
+    expect(await move()).toBe(false);
+    expect(asked).toEqual([]);
+    expect(machine.requests('project.save')).toMatchObject([{ content: { views: [] } }]);
+    expect(workspaceIsLive()).toBe(true);
+});
+
 test('an edit made while the shell decides is saved after it refused the move, also with a full storage', async () => {
+    // The project client keeps the storage it was built with, so that one has to fill up under it.
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+    const storage = new FillingStorage();
+    workspace.close();
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+    await openSketch();
     const answer = Promise.withResolvers<boolean>();
     let asked = false;
     installShell(() => {
@@ -90,17 +139,9 @@ test('an edit made while the shell decides is saved after it refused the move, a
     });
     const moving = moveToNewWindow();
     await until(() => asked);
-    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
-    const full = {
-        getItem: () => null,
-        setItem: () => {
-            throw new DOMException('Full', 'QuotaExceededError');
-        },
-        removeItem: () => undefined
-    };
-    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: full });
 
     try {
+        storage.full = true;
         useDocument.getState().renameView(SKETCH.id, 'Late');
         answer.resolve(false);
         expect(await moving).toBe(false);
@@ -108,6 +149,7 @@ test('an edit made while the shell decides is saved after it refused the move, a
         await windowWorkspace()!.connection.projects.flush();
         expect(machine.requests('project.save').at(-1)?.content.views).toMatchObject([{ name: 'Late' }]);
     } finally {
+        workspace.close();
         Object.defineProperty(globalThis, 'localStorage', before);
     }
 });
@@ -148,4 +190,21 @@ test.each([
 
     await leave();
     expect(machine.requests('drawing.save')).toHaveLength(1);
+});
+
+test('a drawing the machine refuses keeps the project here, also with a newer stroke waiting for its save', async () => {
+    const asked: unknown[][] = [];
+    const refused = Promise.withResolvers<never>();
+    installShell(async (...args) => asked.push(args) > 0);
+    machine.answer('drawing.save', () => refused.promise);
+    await act(async () => liveDrawing(SKETCH.id)!.addElement(BOX));
+    const moving = moveToNewWindow();
+    await until(() => machine.requests('drawing.save').length === 1);
+    liveDrawing(SKETCH.id)!.addElement({ ...BOX, id: 'later' });
+    refused.reject(new TransportError('internal', 'Disk full'));
+
+    expect(await moving).toBe(false);
+    expect(asked).toEqual([]);
+    expect(machine.requests('drawing.save')).toHaveLength(1);
+    expect(liveDrawing(SKETCH.id)!.elements).toHaveLength(2);
 });

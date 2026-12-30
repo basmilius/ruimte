@@ -6,10 +6,10 @@ import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge'
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
+import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
 import { currentProjectKey, type LeaveAnswer, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
-import { textDrafts } from '@/state/text-drafts';
 import { toastFailure } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
@@ -52,8 +52,7 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
-    // Text that is kept nowhere would go with the window, so the window stays, and asks once a person closes it.
-    if (textDrafts.unkept().length > 0 || !(await closeWindow().catch(() => false))) {
+    if (!(await closeWindow().catch(() => false))) {
         showStart();
     }
 }
@@ -134,6 +133,8 @@ async function saveWorkspace(leaving: LeaveAnswer): Promise<void> {
         return;
     }
     const { drawings, diagrams, projects } = workspace.connection;
+    // A view still waiting on its undo goes for good, as on every way out, and before the save so a refusal is heard here.
+    useDocument.getState().purgeTrash();
     await Promise.all([drawings.flushOrRefuse(), diagrams.flushOrRefuse()]);
     // The edits of a conflict the person chose to leave behind cannot be written, and the new window reads the file as it is.
     if (useProject.getState().conflict === null || !leaving.dropsConflict()) {
