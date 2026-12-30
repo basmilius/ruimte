@@ -17,6 +17,7 @@ const REASONS = [
     'covered',
     'timeout',
     'load-failed',
+    'no-page',
     'declined',
     'ruimte-port',
     'crashed',
@@ -41,6 +42,10 @@ export function pageLabel(id: string): string {
 
 /* What one line reads as: what the browser does, did, or could not do and why. */
 export function runLine(t: Words, { verb, object, state, code, page }: RunLine): string {
+    if (verb === 'kept') {
+        return t('steps.kept');
+    }
+
     const tense = state === 'running' ? 'now' : state;
     const aimed = object === null ? undefined : AIMED.find((candidate) => candidate === verb);
     const words = aimed === undefined ? t(`steps.${verb}.${tense}`) : t(`steps.${aimed}.${tense}On`, { object });

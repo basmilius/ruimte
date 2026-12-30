@@ -336,6 +336,7 @@ final class ChatModel {
         }
         presentation.agentSources?.workspace = workspace
         presentation.computer = session?.computer
+        presentation.browsers = session?.browsers
         presentation.chatModels = { [weak self] in self?.models ?? [] }
     }
 

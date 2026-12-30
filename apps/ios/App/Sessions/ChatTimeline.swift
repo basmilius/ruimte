@@ -1581,6 +1581,9 @@ struct ChatEntryView: View {
             case .computer:
                 ChatComputerCard(
                     entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
+            case .browser:
+                ChatBrowserCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
             case .limit:
                 if let run = entry.limit {
                     ChatLimitRunRow(run: run, expanded: entry.expanded, presentation: presentation)

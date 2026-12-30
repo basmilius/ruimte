@@ -11,7 +11,8 @@
         "resume": "Resume",
         "stop": "Stop",
         "failed": "Could not change the session",
-        "missing": "Install Chrome on {{machine}} to let agents use a browser.",
+        "missing": "Install {{browsers}} on {{machine}} to let agents use it.",
+        "missingWebkit": "WebKit pages need a Mac.",
         "off": "Live pages are turned off on {{machine}}.",
         "older": "Update Ruimte on {{machine}} to see the pages here.",
         "earlier_one": "{{count}} earlier step",
@@ -24,8 +25,7 @@
         "failedCount_other": "{{count}} failed",
         "page": {
             "starting": "starting",
-            "missing": "not installed",
-            "unsupported": "not in this version"
+            "missing": "not available"
         }
     },
     "steps": {
@@ -129,7 +129,8 @@
             "now": "Closing the browser",
             "done": "Closed the browser",
             "failed": "Couldn't close the browser"
-        }
+        },
+        "kept": "Left the browser open, since not every step worked"
     },
     "reasons": {
         "not-found": "It is not on the page.",
@@ -141,6 +142,7 @@
         "covered": "Something covers it.",
         "timeout": "It took too long.",
         "load-failed": "The page did not load.",
+        "no-page": "There is no page at that address.",
         "declined": "You did not allow public addresses.",
         "ruimte-port": "Ruimte uses that port itself.",
         "crashed": "The browser quit.",

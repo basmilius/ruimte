@@ -82,6 +82,7 @@ for (const target of targets) {
     // The Android screen server and its license, which the daemon pushes onto a device from `bin/native`.
     await copyNative(source, dir, 'scrcpy-server');
     await copyNative(source, dir, 'scrcpy-server.LICENSE');
+    await copyNative(source, dir, 'webkit-pages', [], true);
     await copyNative(source, dir, helperFileName(target.os), ['adecore-database.LICENSE'], true);
 
     // An artifact download drops the mode, and npm packs the mode it finds.
