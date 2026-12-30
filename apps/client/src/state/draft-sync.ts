@@ -116,6 +116,8 @@ class DraftSync {
     private readonly sending = new Set<string>();
     private readonly off: (() => void)[];
     private generation = 0;
+    /* Whether this link named every draft of the machine. Before that, one that was sent elsewhere still looks unsaved here. */
+    private listed = false;
 
     constructor(endpointId: string, transport: Transport, answers: () => boolean) {
         this.endpointId = endpointId;
@@ -128,6 +130,7 @@ class DraftSync {
                 () => void fireAndForget('draft.list', this.refresh()),
                 () => {
                     this.generation++;
+                    this.listed = false;
                     this.sending.clear();
                 }
             )
@@ -234,6 +237,7 @@ class DraftSync {
             }
         }
 
+        this.listed = true;
         this.held.clear();
         listed.forEach((draft, chatId) => this.held.set(chatId, draft));
         this.forgetGone();
@@ -263,7 +267,7 @@ class DraftSync {
 
     /* Brings the copy here and the one on the machine together, unless a person is typing or a save is on its way. */
     private settle(chatId: string): void {
-        if (this.transport.status !== 'open' || !this.answers() || this.pauses.has(chatId) || this.sending.has(chatId)) {
+        if (this.transport.status !== 'open' || !this.listed || this.pauses.has(chatId) || this.sending.has(chatId)) {
             return;
         }
 

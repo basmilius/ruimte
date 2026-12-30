@@ -238,6 +238,22 @@ describe('a draft typed on another device', () => {
         expect(machine.requests('draft.set')).toMatchObject([{ baseRev: null, draft: { text: 'Typed there' } }]);
     });
 
+    test('that was sent there while this one was closed does not come back', async () => {
+        start();
+        await turnOver();
+        typeHere('One');
+        await pause();
+        machine.drop();
+        saveElsewhere(null);
+        stop();
+        machine.reopen();
+        start();
+        await turnOver();
+        expect(saves()).toEqual(['One']);
+        expect(kept?.draft).toBeNull();
+        expect(isEmptyDraft(readDraft(CHAT))).toBe(true);
+    });
+
     test('follows what nobody changed here, and is cleared here when it was sent there', async () => {
         start();
         await turnOver();
