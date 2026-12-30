@@ -56,11 +56,16 @@ enum DraftChoice { case mine, theirs, both }
     }
     /// Whether the machine listed its drafts on this link. Before that, what it holds is not known.
     private(set) var listed = false
+    @ObservationIgnored private var listing = false
+    @ObservationIgnored private var linked = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [.apply(.draftChanged, as: StoredDraft.self) { [weak self] in self?.receive($0) }],
-        connection: { [weak self] _ in self?.linkChanged() },
+        connection: { [weak self] in
+            self?.linkChanged()
+            self?.linked = $0
+        },
         read: { [weak self] in await self?.refresh() })
 
     private var unsentKey: String { "ruimte.ios.unsentDrafts.\(machineID)" }
@@ -154,7 +159,9 @@ enum DraftChoice { case mine, theirs, both }
 
     private func linkChanged() {
         generation += 1
+        linked = false
         listed = false
+        listing = false
         sending = [:]
     }
 
@@ -169,9 +176,11 @@ enum DraftChoice { case mine, theirs, both }
     }
 
     private func refresh() async {
-        guard client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
+        guard !listing, client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
         let current = generation
         let before = held
+        listing = true
+        defer { if current == generation { listing = false } }
         guard
             let answer = try? await client.request(.draftList, payload: .object([:]))
                 .decoded(as: DraftListResult.self), current == generation
@@ -188,7 +197,12 @@ enum DraftChoice { case mine, theirs, both }
 
     /// Brings the copy here and the one on the machine together, unless a person is typing or a save is on its way.
     private func settle(_ chatID: String) {
-        guard listed, pauses[chatID] == nil, sending[chatID] == nil else { return }
+        guard listed else {
+            // The read at the start of this link failed, or is still on its way.
+            if linked { Task { await refresh() } }
+            return
+        }
+        guard pauses[chatID] == nil, sending[chatID] == nil else { return }
         let open = opened(chatID)
         // A chat nobody has open follows once it is opened. Only what was typed in it here leaves without that.
         guard open != nil || unsent.contains(chatID) else { return }

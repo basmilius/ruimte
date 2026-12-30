@@ -45,12 +45,17 @@ final class HomeBoxChats {
 
     func follow(chat: HomeChat?, next: HomeChat?, held: Bool) {
         self.held = held
+        let before = coming
         current = Set([chat, next].compactMap { $0?.chatID })
         if last?.model.chatID != chat?.chatID {
             last?.feed.stop()
             last = chat.map { HomeLastChat(model: hold($0.chatID), session: session) }
         }
         coming = (held ? chat ?? next : next ?? chat).map { hold($0.chatID) }
+        // Replaced before the box got to it, with what already went there.
+        if let before, let coming, before !== coming, before !== boxed, !current.contains(before.chatID) {
+            Self.carry(from: before, to: coming, joining: true)
+        }
         turn()
     }
 

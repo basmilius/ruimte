@@ -212,6 +212,21 @@ import XCTest
         XCTAssertTrue(machine.saves.isEmpty)
     }
 
+    func testDraftsStillTravelAfterTheListFailedOnce() async {
+        composition = make()
+        sync.show(composition)
+        machine.listFailures = 1
+        sync.start()
+        await waitForNativeState { [machine] in machine!.listFailures == 0 }
+        XCTAssertFalse(sync.listed)
+        machine.save("chat", "Typed there")
+        await waitForNativeState { [composition] in composition!.text == "Typed there" }
+        XCTAssertEqual(composition.text, "Typed there")
+        composition.text = "Typed there and here"
+        await pause()
+        XCTAssertEqual(machine.saves.map(\.text), ["Typed there and here"])
+    }
+
     func testFilesAttachedHereStayWhenAnotherDraftArrives() async throws {
         await open()
         let id = try XCTUnwrap(composition.reserve("note.txt"))
@@ -462,6 +477,8 @@ import XCTest
     /// A machine from before `quotes`, whose schema leaves the field out.
     @ObservationIgnored var dropsQuotes = false
     @ObservationIgnored var beforeSave: ((DraftMachine) -> Void)?
+    /// How many reads of the list fail from now on.
+    var listFailures = 0
     /// Runs once the list was read and before its answer arrives.
     @ObservationIgnored var afterList: ((DraftMachine) -> Void)?
     private(set) var drafts: [String: StoredDraft] = [:]
@@ -491,6 +508,10 @@ import XCTest
         guard events.connected else { throw MachineClientError.disconnected }
         switch type {
         case .draftList:
+            if listFailures > 0 {
+                listFailures -= 1
+                throw MachineClientError.server(code: "internal", message: "Not now")
+            }
             let list = DraftListResult(drafts: Array(drafts.values))
             afterList?(self)
             afterList = nil

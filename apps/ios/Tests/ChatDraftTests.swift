@@ -296,7 +296,46 @@ final class ChatDraftTests: XCTestCase {
         XCTAssertTrue(to.text.contains("Keep this"))
         let restored = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
         XCTAssertEqual(restored.text, text)
+        XCTAssertEqual(restored.uploads.map(\.name), ["mine.txt"])
+        XCTAssertEqual(Set(restored.uploads.map(\.id)).count, 1)
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(restored.uploads.first).url), Data("Mine".utf8))
+    }
+
+    @MainActor func testAFileThatCannotBeCopiedStaysAndIsNamedWhereItsMessageWent() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        let id = try XCTUnwrap(from.reserve("mine.txt"))
+        await from.finishImport(id, data: Data("Mine".utf8), name: "mine.txt", mime: "text/plain")
+        from.text += "Keep this"
+        try FileManager.default.removeItem(at: from.uploads[0].url)
+        await from.move(to: to).value
+        XCTAssertEqual(to.text.trimmingCharacters(in: .whitespaces), "Keep this")
+        XCTAssertEqual(to.imports.map(\.name), ["mine.txt"])
+        XCTAssertNotNil(to.imports.first?.error)
+        XCTAssertEqual(from.uploads.map(\.name), ["mine.txt"])
+        XCTAssertTrue(from.text.isEmpty)
+    }
+
+    @MainActor func testAnImportThatEndsDuringAMoveKeepsItsPlace() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        to.text = "Below"
+        let first = try XCTUnwrap(from.reserve("first.txt"))
+        await from.finishImport(first, data: Data("A".utf8), name: "first.txt", mime: "text/plain")
+        from.text += "and "
+        from.selection = NSRange(location: (from.text as NSString).length, length: 0)
+        let second = try XCTUnwrap(from.reserve("second.txt"))
+        let move = from.move(to: to)
+        await from.finishImport(second, data: Data("B".utf8), name: "second.txt", mime: "text/plain")
+        await move.value
+        let pill = ChatAttachmentText.object
+        XCTAssertEqual(to.text, "\(pill) and \(pill)\n\nBelow")
+        XCTAssertEqual(
+            to.pills.compactMap { pill in to.uploads.first { $0.id == pill.upload }?.name },
+            ["first.txt", "second.txt"])
+        await to.flush()
     }
 
     @MainActor func testAnImportThatEndsAfterAMoveLandsWhereItsMessageWent() async throws {
