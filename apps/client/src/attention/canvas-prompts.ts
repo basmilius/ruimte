@@ -17,12 +17,11 @@ import i18next from 'i18next';
 import { cardPromptsOf, delegatedCardPromptsOf, type AgentCards } from '@/prompts/card-prompts';
 import { computerPrompt, launchApprovalPrompt, ruimtePayloadOf, waitingPrompt } from '@/prompts/ruimte-prompts';
 import type { CanvasNode } from '@/state/canvas';
-import { openDescendants } from '@/state/delegation';
+import type { Delegate } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { projectLaunchesOwner } from '@/state/launch-approvals';
 import { nodeStatus, type SessionsByKey } from '@/state/sessions';
 import { snoozeOf, type Snoozes } from '@/state/snooze';
-import type { TasksById } from '@/state/tasks';
 
 export interface CanvasPrompt {
     id: string;
@@ -60,8 +59,8 @@ export interface CanvasPromptsInput {
     launchApprovals?: readonly LaunchApproval[];
     /* The project on this canvas, on `endpointId`, whose own cards (a person's start, the project opening) stand in the stack with no node. */
     project?: { projectId: string; approvals: readonly LaunchApproval[] };
-    /* The tasks of every machine, so a card of an agent a chat delegated to stands under that chat; absent leaves those cards out. */
-    tasks?: Readonly<Record<string, TasksById>>;
+    /* The agents below each chat, by the chat's key, whose cards stand under that chat. */
+    delegates?: ReadonlyMap<string, readonly Delegate[]>;
     /* When each waiting terminal was first seen waiting, by session key, as the previous call returned it. */
     waitingSince: ReadonlyMap<string, number>;
     /* The snoozes that stand; a prompt whose owner is snoozed goes to `snoozed`, out of the stack. */
@@ -94,7 +93,7 @@ export function canvasPrompts({
     mergeProposals = [],
     launchApprovals = [],
     project,
-    tasks = {},
+    delegates,
     waitingSince,
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
@@ -134,9 +133,8 @@ export function canvasPrompts({
         const provider = (node.kind === 'chat' ? chats[key]?.info.provider : sessions[key]?.agent?.kind) ?? node.provider ?? null;
         if (node.kind === 'chat') {
             // An agent with a node of its own on this canvas asks there.
-            const delegates = openDescendants(node.id, tasks, machine).filter(({ task }) => !askedIds.has(task.childId));
-
-            const raised = [...cardPromptsOf(machine, node.id, cards), ...delegatedCardPromptsOf(machine, delegates, () => cards)];
+            const below = (delegates?.get(key) ?? []).filter(({ task }) => !askedIds.has(task.childId));
+            const raised = [...cardPromptsOf(machine, node.id, cards), ...delegatedCardPromptsOf(machine, below, () => cards)];
 
             for (const prompt of raised) {
                 add(node, { kind: 'host', nodeId: node.id, prompt }, provider, 'chat');

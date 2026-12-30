@@ -74,7 +74,8 @@ function agentsOf(ids: readonly string[], tasks: TasksById | undefined, runners:
     });
 }
 
-function placedIds(views: readonly ProjectView[]): string[] {
+/* The id of every node and chat the project's views hold. */
+export function placedIds(views: readonly ProjectView[]): string[] {
     return views.flatMap(nodeRefsOfView).map((node) => node.id);
 }
 

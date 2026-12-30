@@ -39,12 +39,12 @@ afterEach(async () => {
 });
 
 describe('the cards of an agent a chat delegated to', () => {
-    test('a secret a hidden sub-agent asks for is answered in the chat that opened it', async () => {
+    test('a secret a hidden sub-agent still asks for after its turn is answered in the chat that opened it', async () => {
         open = await openComposerPage(machine, [chatView('lead', 'Roadmap')]);
         const endpointId = currentEndpointId();
 
         await act(async () => {
-            useTasks.getState().putTask(endpointId, taskOf('build', { title: 'Build the roadmap' }));
+            useTasks.getState().putTask(endpointId, taskOf('build', { title: 'Build the roadmap', status: 'done' }));
             useSecrets.getState().setProposals(endpointId, [SECRET]);
         });
 
