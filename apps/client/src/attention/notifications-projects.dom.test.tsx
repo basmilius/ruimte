@@ -8,6 +8,7 @@ import { useProjectList } from '@/state/project-list';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
+import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { enterWorkspace } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
@@ -339,6 +340,16 @@ describe('a chat of Home', () => {
         await until(() => windowWorkspace() === null);
     });
 
+    test('is no news of an auxiliary window, which never shows Home', async () => {
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        await start();
+        machine.emit('push.notification', { projectId: 'chats', viewId: CHAT, nodeId: CHAT, title: 'Home', body: 'The build is ready.' });
+        await soundsSettled();
+
+        expect(shown).toEqual([]);
+    });
+
     test('opens Home for what its agent wanted the person to know', async () => {
         await start();
         machine.emit('push.notification', { projectId: 'chats', viewId: CHAT, nodeId: CHAT, title: 'Home', body: 'The build is ready.' });
@@ -372,13 +383,16 @@ describe('a sub-agent in no view', () => {
         expect(usePromptFront.getState().request?.nodeId).toBe('review');
     });
 
-    test('says nothing of its finished turn, nor while a person put its agent aside', async () => {
+    test('says nothing of its finished turn, nor while a person put it or its agent aside', async () => {
         await start();
         await status({ status: 'running' }, HELPER);
         await status({ status: 'idle' }, HELPER);
         useSnoozes.setState({ byKey: { [endpointKey(ENDPOINT, REVIEW.id)]: 60_000 } });
         stops.push(() => useSnoozes.setState({ byKey: {} }));
         await waits(1, HELPER);
+        await status({ status: 'running' }, HELPER);
+        useSnoozes.setState({ byKey: { [endpointKey(ENDPOINT, HELPER)]: 60_000 } });
+        await waits(2, HELPER);
 
         expect(shown).toEqual([]);
     });

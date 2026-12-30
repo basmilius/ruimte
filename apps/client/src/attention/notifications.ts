@@ -81,6 +81,11 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         return;
     }
 
+    // An auxiliary window never shows Home, so it leaves this to a window that can.
+    if (auxWindowId() !== null && isHomeChat(endpointId, alert.nodeId)) {
+        return;
+    }
+
     // Every window hears this alert, so one claims it. The text is part of the claim, so a second alert
     // of the same node within the second a claim is held is still announced.
     void claimAnnouncement(`ruimte-requested-${endpointId}-${alert.nodeId}-${alert.body}`)
@@ -230,9 +235,9 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
 
         for (const node of announcedNodes()) {
             const { key } = node;
-            // A sub-agent in no view waits where its agent stands, so it is put aside and seen there.
+            // A sub-agent in no view waits where its agent stands, so it is seen there, and put aside there or by itself.
             const place = node.parent ?? node;
-            const until = snoozes[place.key] ?? null;
+            const until = Math.max(snoozes[key] ?? 0, snoozes[place.key] ?? 0) || null;
             if (until !== null) {
                 sleeping.set(key, until);
             }

@@ -203,7 +203,7 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             windows.open(key);
             showOnHolder(key);
             if (shown !== null) {
-                holder.webContents.send('window:show-view', shown);
+                holder.webContents.send('window:show-view', shown, key);
             }
             return;
         }

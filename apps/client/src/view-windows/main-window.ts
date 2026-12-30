@@ -5,6 +5,7 @@ import { desktop } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
 import { offerViewUndo } from '@/project/view-trash';
 import { useDocument } from '@/state/document';
+import { useHandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { browserStorage } from '@/state/stored-json';
@@ -101,6 +102,7 @@ async function refresh(opened: boolean): Promise<void> {
 
     if (opened) {
         takeDeletions(true);
+        useHandedView.setState({ settled: project });
     }
 }
 
@@ -164,6 +166,7 @@ function follow(): void {
     state.project = project;
     state.alive = [];
     state.away = new Map();
+    useHandedView.setState({ settled: null });
     resetWindows();
     void fireAndForget('refresh', refresh(true));
 }
@@ -290,6 +293,7 @@ export function startMainWindow(): () => void {
         state.project = null;
         state.alive = [];
         state.away = new Map();
+        useHandedView.setState({ settled: null });
         ran.clear();
         reopenIn.clear();
         resetWindows();
