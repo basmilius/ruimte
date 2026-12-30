@@ -160,6 +160,19 @@ enum ChatDraftSyntax {
         }
     }
 
+    /// The references of one message under the titles its text spells them by now: the name each has today, unless
+    /// another one of the message goes by that. A second `Plan` was sent as `#Plan 2` and stays that.
+    static func respelled(_ references: [ChatDraftReference], sent: [String: String]) -> [ChatDraftReference] {
+        var taken = Set<String>()
+        return references.map { reference in
+            let isOfAnother = sent.contains { $0.key != reference.id && $0.value == reference.title }
+            let title =
+                isOfAnother || taken.contains(reference.title) ? sent[reference.id] ?? reference.title : reference.title
+            taken.insert(title)
+            return ChatDraftReference(id: reference.id, title: title)
+        }
+    }
+
     /// `text` with each `#name` of `sent`, by id, spelled under the title its reference has in `current`.
     static func renaming(_ text: String, from sent: [String: String], to current: [ChatDraftReference]) -> String {
         let renamed = current.filter { sent[$0.id] != nil && sent[$0.id] != $0.title && !$0.title.isEmpty }

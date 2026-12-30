@@ -323,4 +323,21 @@ final class ChatContentTests: XCTestCase {
                 "Read #Plan and #Plan B, not `#Plan`", from: ["plan": "Plan", "long": "Plan B"], to: current),
             "Read #Roadmap and #Plan B, not `#Plan`")
     }
+
+    func testASentMessageKeepsTwoReferencesOfOneNameApart() {
+        let sent = ["first": "Plan", "second": "Plan 2"]
+        let read = { (names: [String]) -> (text: String, ids: [String]) in
+            let current = ChatDraftSyntax.respelled(
+                [ChatDraftReference(id: "first", title: names[0]), ChatDraftReference(id: "second", title: names[1])],
+                sent: sent)
+            let text = ChatDraftSyntax.renaming("Compare #Plan with #Plan 2", from: sent, to: current)
+            return (text, ChatDraftSyntax.presentReferences(in: text, references: current))
+        }
+        XCTAssertEqual(read(["Plan", "Plan"]).text, "Compare #Plan with #Plan 2")
+        XCTAssertEqual(read(["Plan", "Plan"]).ids, ["first", "second"])
+        XCTAssertEqual(read(["Plan", "Roadmap"]).text, "Compare #Plan with #Roadmap")
+        // Renamed to one name since.
+        XCTAssertEqual(read(["Roadmap", "Roadmap"]).text, "Compare #Roadmap with #Plan 2")
+        XCTAssertEqual(read(["Roadmap", "Roadmap"]).ids, ["first", "second"])
+    }
 }
