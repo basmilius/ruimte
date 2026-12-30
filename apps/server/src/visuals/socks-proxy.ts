@@ -3,9 +3,9 @@ import { connect, createServer, isIP, type Socket } from 'node:net';
 import { isLocalAddress } from './local-address.ts';
 
 /*
- * A SOCKS5 proxy (RFC 1928) on loopback that carries a visual's browser to public addresses only:
- * CONNECT, no authentication, nothing else. It resolves a name itself, refuses it when any address
- * the name has is local, and connects only to the addresses it checked, so a name that answers
+ * A SOCKS5 proxy (RFC 1928) on loopback: CONNECT, no authentication, nothing else. It carries a
+ * visual's browser to public addresses only, and an agent's browser where its session may go. It
+ * resolves a name itself and connects only to the addresses that passed, so a name that answers
  * differently a moment later changes nothing.
  */
 
@@ -172,16 +172,25 @@ async function connectFirst(addresses: readonly string[], port: number): Promise
     return null;
 }
 
-interface SocksProxy {
+export interface SocksProxy {
     port: number;
     close(): void;
 }
 
-/*
- * Listens on a free loopback port. `refused` hears every request turned down for where it leads, so
- * the page can be told why a resource did not load.
- */
+/* A proxy for a visual, which reaches public addresses only. */
 export function startSocksProxy(deps: SocksDeps, refused: (request: SocksRequest) => void): Promise<SocksProxy> {
+    return serveSocks((request) => permittedAddresses(request, deps), refused);
+}
+
+/*
+ * Listens on a free loopback port. `permit` says where each request may go, and the proxy connects to
+ * those addresses and no other. `refused` hears every request turned down for where it leads, so the
+ * page can be told why a resource did not load.
+ */
+export function serveSocks(
+    permit: (request: SocksRequest) => Promise<{ addresses: string[] } | { reply: number }>,
+    refused: (request: SocksRequest) => void
+): Promise<SocksProxy> {
     const open = new Set<Socket>();
     const track = (socket: Socket): void => {
         open.add(socket);
@@ -245,7 +254,7 @@ export function startSocksProxy(deps: SocksDeps, refused: (request: SocksRequest
     };
 
     const forward = async (client: Socket, request: SocksRequest, rest: Uint8Array): Promise<void> => {
-        const permitted = await permittedAddresses(request, deps);
+        const permitted = await permit(request);
         if ('reply' in permitted) {
             if (permitted.reply === SOCKS_REPLY.notAllowed) {
                 refused(request);

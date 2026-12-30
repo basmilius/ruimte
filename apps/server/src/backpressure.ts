@@ -24,8 +24,8 @@ type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
 /* A stream of video, whose frames after a lost one only decode again from a key frame. */
 export type VideoStream = DeviceStream | { watchId: string };
 
-/* A stream of whole pictures: a device that sends no video, or a page. */
-export type PictureStream = DeviceStream | { browserId: string };
+/* A stream of whole pictures: a device that sends no video, a page, or a watched page of an agent's own browser. */
+export type PictureStream = DeviceStream | { browserId: string } | { watchId: string };
 
 /*
  * How a channel that carries less than a terminal prints shares itself between sessions: once it holds
@@ -82,6 +82,9 @@ function videoStreamKey(stream: VideoStream): string {
 }
 
 function pictureStreamKey(stream: PictureStream): string {
+    if ('watchId' in stream) {
+        return JSON.stringify(['watch', stream.watchId]);
+    }
     return 'browserId' in stream ? JSON.stringify([stream.browserId]) : deviceStreamKey(stream);
 }
 
@@ -201,7 +204,8 @@ export class OutputGate {
             this.sendVideo({ watchId: live.payload.watchId }, live.payload.keyFrame, () => encodeLiveFrame(live));
             return;
         }
-        this.sendPicture({ browserId: live.payload.browserId }, () => encodeLiveFrame(live));
+        const stream = live.event === 'browserRun.frame' ? { watchId: live.payload.watchId } : { browserId: live.payload.browserId };
+        this.sendPicture(stream, () => encodeLiveFrame(live));
     }
 
     /* A binary reply is never dropped, as no reply is. */

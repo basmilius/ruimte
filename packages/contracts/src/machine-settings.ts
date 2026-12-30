@@ -49,6 +49,8 @@ export const MACHINE_SETTINGS = {
     reachOpenProjects: row({ schema: z.boolean(), default: false }),
     // Lets a message of an agent join a running turn, as a person's "Send to a working agent right away" does.
     steerMessages: row({ schema: z.boolean(), default: false }),
+    // The `browser_run` tool: headless browsers with an empty profile, which an agent starts for its own work.
+    agentsUseBrowsers: row({ schema: z.boolean(), default: true }),
     // Browser pages and device screens.
     streamingAllowed: row({ schema: z.boolean(), default: true }),
     // The person's own devices open any loopback port of this machine but Ruimte's own (`port.*`). Every client reads it, so a phone says where to turn it on.

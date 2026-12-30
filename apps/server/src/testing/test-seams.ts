@@ -4,6 +4,7 @@ import type { Clock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
 import { fakeClaude, fakeCodex, inProcess, type FakeCli, type InProcessCli } from '@adecore/agents/testing';
 import type { AgentKind, GitRepo, Worktree } from '@ruimte/contracts';
+import { FakeBrowsers } from '../browser-runs/fake-browser-test-helpers.ts';
 import { parseServerArgs, type ServerConfig } from '../config.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
@@ -206,6 +207,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         visualLauncher: () => {
             throw new Error('no browser in this test');
         },
+        browserRuns: new FakeBrowsers().seam,
         skillDisk: new MemorySkillDisk(),
         voiceLive: openAiLive(),
         power: NO_POWER,

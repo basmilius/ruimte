@@ -41,7 +41,7 @@ describe('envelope', () => {
             'session.list-changed'
         ];
         const names = new Set([...Object.keys(REQUEST_SCHEMAS), ...Object.keys(EVENT_SCHEMAS)]);
-        expect([...names].filter((name) => !/^[a-z]+\.[a-z][a-zA-Z]*$/.test(name)).sort()).toEqual(older);
+        expect([...names].filter((name) => !/^[a-z][a-zA-Z]*\.[a-z][a-zA-Z]*$/.test(name)).sort()).toEqual(older);
     });
 });
 

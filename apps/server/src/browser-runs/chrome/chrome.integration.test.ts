@@ -1,0 +1,281 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { systemClock } from '@adecore/agents/coordination';
+import type { BrowserStep } from '@ruimte/actions';
+import type { LiveFrame } from '@ruimte/contracts';
+import { isLiveFrame } from '../../client-sinks.ts';
+import { isLocalAddress } from '../../visuals/local-address.ts';
+import { BrowserRuns, type BrowserRunAnswer } from '../browser-runs.ts';
+import { systemBrowserRuns } from '../system-seam.ts';
+import { findChrome } from './locate.ts';
+
+const FORM = `<!doctype html><title>Sign in</title><style>footer{position:fixed;bottom:0;left:0;right:0;height:60px;background:#eee}body{margin:0;padding:20px 20px 100px}
+.narrow{display:none}@media(max-width:500px){.narrow{display:block}}</style>
+<h1>Sign in</h1><p>Use your <b>work</b> account.</p>
+<form action="/welcome"><label for="email">Email</label><input id="email" name="email" type="email" required>
+<label>Password <input name="password" type="password"></label>
+<label><input type="checkbox" name="stay"> Stay signed in</label>
+<label>Plan <select name="plan"><option value="f">Free</option><option value="p">Paid</option></select></label>
+<label>Start <input type="date" name="start"></label>
+<button>Sign in</button></form>
+<div id="host"></div><button id="later" style="margin-top:3000px">Far away</button><p class="narrow">Small screen</p>
+<a href="/other" target="_blank">Open a window</a>
+<footer>Footer</footer>
+<script>customElements.define('x-card',class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML='<button>In the shadow</button>'}});
+document.getElementById('host').append(document.createElement('x-card'));
+document.querySelector('button').addEventListener('click',(event)=>{window.trusted=event.isTrusted});console.error('A line of the page')</script>`;
+
+const COVERED = `<!doctype html><title>Covered</title><button style="position:fixed;top:40px;left:40px">Buy</button><footer style="position:fixed;inset:0;background:#fffc">Cookies</footer>`;
+
+let home: string;
+let site: ReturnType<typeof Bun.serve>;
+let base: string;
+let runs: BrowserRuns;
+let mode: 'supervised' | 'full-access' = 'supervised';
+
+function pageOf(request: Request): Response {
+    const { pathname, searchParams } = new URL(request.url);
+    const html = (body: string): Response => new Response(body, { headers: { 'content-type': 'text/html' } });
+    switch (pathname) {
+        case '/login':
+            return html(FORM);
+        case '/covered':
+            return html(COVERED);
+        case '/welcome':
+            return html(
+                `<!doctype html><title>Welcome</title><h1>Welcome ${searchParams.get('email')}</h1><p>${searchParams.get('plan')} ${searchParams.get('start')} ${searchParams.get('stay')}</p>`
+            );
+        case '/other':
+            return html('<!doctype html><title>Other</title><h1>Other page</h1>');
+        case '/moving':
+            return html(
+                '<!doctype html><title>Moving</title><h1 id="n">0</h1><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=++n},50)</script>'
+            );
+        case '/out':
+            return Response.redirect(`http://public.test:${site.port}/welcome?email=out`);
+        case '/dialogs':
+            return html(
+                '<!doctype html><title>Dialogs</title><button onclick="alert(1);this.textContent=confirm(2)?\'yes\':\'no\'">Ask</button><input type="file" aria-label="File">'
+            );
+        default:
+            return new Response('nothing', { status: 404 });
+    }
+}
+
+const run = (input: { url?: string; session?: string; browsers?: string[]; steps?: BrowserStep[] }): Promise<BrowserRunAnswer> =>
+    runs.run('chat-1', { url: input.url ?? null, session: input.session ?? null, browsers: input.browsers ?? null, steps: input.steps ?? [] });
+
+/* Chrome's processes on a profile under this folder. */
+function processesUnder(folder: string): string[] {
+    const listing = Bun.spawnSync(['ps', '-axo', 'command=']).stdout.toString();
+    return listing.split('\n').filter((line) => line.includes(`--user-data-dir=${folder}`));
+}
+
+async function until(met: () => boolean): Promise<void> {
+    for (let i = 0; i < 100 && !met(); i++) {
+        await Bun.sleep(50);
+    }
+    expect(met()).toBe(true);
+}
+
+describe.skipIf(findChrome() === null || process.platform === 'win32')('browser_run in a real Chrome', () => {
+    beforeAll(() => {
+        home = realpathSync(mkdtempSync(join(tmpdir(), 'browser-runs-')));
+        site = Bun.serve({ port: 0, hostname: '::', fetch: pageOf });
+        base = `http://127.0.0.1:${site.port}`;
+        runs = new BrowserRuns({
+            home,
+            // `public.test` is this server on an address the test calls public, so nothing leaves the machine.
+            seam: {
+                ...systemBrowserRuns(),
+                resolve: async (host) => (host === 'public.test' ? ['::1'] : []),
+                isLocal: (address) => address !== '::1' && isLocalAddress(address, [])
+            },
+            clock: systemClock,
+            enabled: () => true,
+            deniedPorts: () => [4210],
+            modeOf: () => mode,
+            describe: async () => ({ nodeTitle: 'Chat', projectId: null, projectName: null }),
+            chats: { hold: () => undefined, release: () => undefined }
+        });
+    });
+
+    afterAll(async () => {
+        await runs.endAll('gone');
+        await site.stop(true);
+        rmSync(home, { recursive: true, force: true });
+    });
+
+    test('fills a form on two pages at once with trusted input, and ends without a trace', async () => {
+        const answer = await run({
+            url: `${base}/login`,
+            browsers: ['chrome', 'chrome@390x844', 'firefox'],
+            steps: [
+                { do: 'look' },
+                { do: 'fill', label: 'Email', value: 'a@b.co' },
+                { do: 'fill', label: 'Password', value: 'secret' },
+                { do: 'click', label: 'Stay signed in' },
+                { do: 'select', label: 'Plan', option: 'Paid' },
+                { do: 'fill', label: 'Start', value: '2026-12-30' },
+                { do: 'click', role: 'button', name: 'In the shadow' },
+                { do: 'click', role: 'button', name: 'Far away' },
+                { do: 'click', role: 'button', name: 'Sign in' },
+                { do: 'wait', text: 'Welcome a@b.co' },
+                { do: 'eval', script: 'document.querySelector("p").textContent' },
+                { do: 'shot' }
+            ]
+        });
+
+        expect(answer.pages).toMatchObject([
+            { id: 'chrome', state: 'done', at: 12, note: 'Welcome' },
+            { id: 'chrome@390x844', state: 'done', at: 12, note: 'Welcome' },
+            { id: 'firefox', state: 'unsupported' }
+        ]);
+        expect(answer.results.filter(({ kind }) => kind === 'eval').map(({ text }) => text)).toEqual(['"p 2026-12-30 on"', '"p 2026-12-30 on"']);
+        expect(answer.results.filter(({ kind }) => kind === 'error').map(({ text }) => text)).toEqual(['A line of the page', 'A line of the page']);
+        expect(answer.looks[0]!.lines).toEqual([
+            '{"role":"heading","name":"Sign in"}',
+            'text\tUse your work account.',
+            '{"role":"textbox","name":"Email"}\tvalue ""',
+            '{"role":"textbox","name":"Password"}\tvalue ""',
+            '{"role":"checkbox","name":"Stay signed in"}',
+            '{"role":"combobox","name":"Plan"}\tvalue "Free"',
+            '{"role":"textbox","name":"Start"}\tvalue ""',
+            '{"role":"button","name":"Sign in"}',
+            '{"role":"button","name":"In the shadow"}',
+            '{"role":"button","name":"Far away"}',
+            '{"role":"link","name":"Open a window"}',
+            'text\tFooter'
+        ]);
+        expect(answer.looks[1]).toMatchObject({ pages: ['chrome@390x844'], differsFrom: 'chrome', lines: ['+ text\tSmall screen'] });
+        expect(answer.shots.map(({ asked }) => asked)).toEqual([true, true]);
+        expect(processesUnder(home).length).toBeGreaterThan(0);
+
+        const closed = await run({ session: answer.session, steps: [{ do: 'close' }] });
+
+        expect(closed.ended).toBe(true);
+        expect(processesUnder(home)).toEqual([]);
+        expect(readdirSync(join(home, 'browser-runs'))).toEqual([]);
+    }, 40_000);
+
+    test('says what is in the way of a click, and one page that fails leaves the other alone', async () => {
+        const covered = await run({ url: `${base}/covered`, steps: [{ do: 'click', role: 'button', name: 'Buy' }] });
+
+        expect(covered.pages[0]).toMatchObject({ state: 'failed', at: 1, code: 'covered', note: 'button "Buy" is covered by footer' });
+        expect(covered.shots).toHaveLength(1);
+
+        const next = await run({
+            session: covered.session,
+            url: `${base}/dialogs`,
+            steps: [
+                { do: 'click', role: 'button', name: 'Ask' },
+                { do: 'wait', role: 'button', name: 'no' },
+                { do: 'click', label: 'File' }
+            ]
+        });
+
+        expect(next.results.map(({ text }) => text)).toEqual(['alert "1" was accepted', 'confirm "2" was dismissed']);
+        expect(next.pages[0]).toMatchObject({ state: 'failed', at: 3, code: 'no-uploads' });
+
+        const history = await run({
+            session: covered.session,
+            url: `${base}/login`,
+            steps: [
+                { do: 'click', role: 'link', name: 'Open a window' },
+                { do: 'wait', url: '/other' },
+                { do: 'back' },
+                { do: 'wait', label: 'Email' },
+                { do: 'reload' },
+                { do: 'close' }
+            ]
+        });
+
+        expect(history.pages[0]).toMatchObject({ state: 'done', note: 'Sign in' });
+    }, 60_000);
+
+    test('reaches no public address before the person said yes, also through a redirect, and goes on after it', async () => {
+        const going = run({ url: `${base}/out`, steps: [{ do: 'look' }] });
+        await until(() => runs.status().approvals.length === 1);
+
+        expect(runs.status().approvals[0]).toMatchObject({ host: `public.test:${site.port}`, nodeTitle: 'Chat' });
+        runs.answerApproval(runs.status().approvals[0]!.requestId, true);
+
+        const answer = await going;
+        expect(answer.pages[0]).toMatchObject({ state: 'done', note: 'Welcome' });
+        await run({ session: answer.session, steps: [{ do: 'close' }] });
+
+        const refused = run({ url: `${base}/out` });
+        await until(() => runs.status().approvals.length === 1);
+        runs.answerApproval(runs.status().approvals[0]!.requestId, false);
+        const no = await refused;
+
+        expect(no.pages[0]).toMatchObject({ state: 'failed', code: 'declined', at: 0 });
+
+        // The proxy behind it holds what the browser hands to nobody, such as a socket.
+        const socket = await run({
+            session: no.session,
+            url: `${base}/login`,
+            steps: [
+                {
+                    do: 'eval',
+                    script: `new Promise((done) => { const socket = new WebSocket('ws://public.test:${site.port}/'); socket.onerror = () => done('refused'); socket.onopen = () => done('open'); })`
+                },
+                { do: 'close' }
+            ]
+        });
+
+        expect(socket.results.find(({ kind }) => kind === 'eval')?.text).toBe('"refused"');
+    }, 60_000);
+
+    test('opens no port of Ruimte, in Full access either', async () => {
+        mode = 'full-access';
+        const answer = await run({ url: 'http://localhost:4210/' });
+        mode = 'supervised';
+
+        expect(answer.pages[0]).toMatchObject({ state: 'failed', code: 'ruimte-port' });
+        await run({ session: answer.session, steps: [{ do: 'close' }] });
+    }, 30_000);
+
+    test('films a page only while somebody watches, and a stop ends it within a second', async () => {
+        const { session } = await run({ url: `${base}/moving`, browsers: ['chrome', 'chrome@390x844'] });
+        const frames: LiveFrame[] = [];
+        runs.films.subscribe('client-1', (event) => {
+            if (isLiveFrame(event)) {
+                frames.push(event);
+            }
+        });
+        await runs.watch('client-1', { watchId: 'w1', sessionId: session, page: 'chrome@390x844', width: 320 });
+        await until(() => frames.length >= 5);
+
+        expect(frames[0]!.payload).toMatchObject({ watchId: 'w1', width: 320 });
+
+        runs.films.unwatch('client-1', 'w1');
+        const seen = frames.length;
+        await run({ session, steps: [{ do: 'wait', seconds: 0.5 }] });
+        expect(frames.length).toBe(seen);
+
+        const began = performance.now();
+        await runs.control(session, 'stop');
+        expect(performance.now() - began).toBeLessThan(1_000);
+        expect(processesUnder(join(home, 'browser-runs', session))).toEqual([]);
+    }, 30_000);
+
+    test('leaves no browser and no profile behind a daemon that was killed', async () => {
+        const folder = realpathSync(mkdtempSync(join(tmpdir(), 'browser-runs-killed-')));
+        const profile = join(folder, 'one');
+        const script = `
+            import { startChrome } from ${JSON.stringify(join(import.meta.dir, 'process.ts'))};
+            await startChrome(${JSON.stringify(findChrome())}, ${JSON.stringify(profile)}, 1, () => undefined);
+            console.log('up');
+            setInterval(() => undefined, 1000);`;
+        const daemon = Bun.spawn([process.execPath, '--conditions=source', '-e', script], { stdout: 'pipe', stderr: 'inherit', cwd: import.meta.dir });
+        await daemon.stdout.getReader().read();
+        expect(processesUnder(profile).length).toBeGreaterThan(0);
+
+        daemon.kill('SIGKILL');
+        await until(() => processesUnder(profile).length === 0 && readdirSync(folder).length === 0);
+        rmSync(folder, { recursive: true, force: true });
+    }, 30_000);
+});
