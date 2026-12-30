@@ -136,7 +136,7 @@ private struct ChatLimitFailureLine: View {
     /// A sub-agent the thread holds no row of has nowhere to lead.
     private var press: ChatLinePress {
         guard let toolUseID = failure.toolUseID, failure.agent != nil else { return .none }
-        return .leads { presentation.openSubagent(toolUseID: toolUseID) }
+        return .leads { presentation.openConversation(toolUseID: toolUseID) }
     }
 }
 

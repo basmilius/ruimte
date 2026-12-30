@@ -170,6 +170,22 @@ import Testing
         #expect(run.texts == [Self.refusal, Self.limitText])
     }
 
+    @Test func aTapOnASubAgentOpensItsConversation() throws {
+        let presentation = presentation()
+        let failure = try #require(run(presentation).failures.first)
+        presentation.openConversation(toolUseID: try #require(failure.toolUseID))
+        #expect(presentation.conversationRequest?.toolUseID == "a1")
+        #expect(presentation.conversationRequest?.description == "Review the parser")
+        #expect(presentation.scrollRequest == 0)
+    }
+
+    @Test func aTapOnASubAgentWithoutAConversationLeadsToItsRow() {
+        let presentation = presentation(thread(agent: ["toolUseId": .string("")]))
+        presentation.openConversation(toolUseID: "")
+        #expect(presentation.conversationRequest == nil)
+        #expect(presentation.requestedItemID == "row-a1")
+    }
+
     @Test func aSubAgentThatDidNotFailOverTheRequestIsNotCalledFailed() throws {
         let detail = { (extra: [String: JSONValue]) throws -> String in
             ChatLimitWords.detail(try #require(run(presentation(thread(agent: extra))).failures.first))

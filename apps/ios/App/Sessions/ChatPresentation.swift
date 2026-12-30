@@ -654,6 +654,15 @@ final class ChatPresentation {
         scrollRequest += 1
     }
 
+    /// Opens the conversation of a sub-agent as its own row does; one without a conversation has only that row to show.
+    func openConversation(toolUseID: String) {
+        guard let agent = subagent(toolUseID: toolUseID)?.item.subagentItem, ChatSubagents.canOpen(agent) else {
+            openSubagent(toolUseID: toolUseID)
+            return
+        }
+        conversationRequest = SubagentCrumb(agent)
+    }
+
     private func rebuild() {
         if batching {
             rebuildOwed = true
