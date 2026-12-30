@@ -33,16 +33,17 @@ import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
-import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { endpointById, LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { useFiles } from '@/state/files';
+import { unmarkForgotten, useForgottenMachines } from '@/state/forgotten-machines';
 import { HOME_CHATS_STORAGE_KEY, homeDeviceId, isHomeChat, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { usePulsarMachines } from '@/state/pulsar-machines';
+import { endpointForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
 import { leaveRoutines } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
@@ -51,7 +52,9 @@ import { useTunnelProposals } from '@/state/tunnel-proposals';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
 import { setMachineProviders } from '@/transport/machine-providers';
+import { openAccountMachine } from '@/workspace/account-machines';
 import { dropMachine, showStart } from '@/workspace/connections';
+import { forgetAskedMachine, forgetEndpoint } from '@/workspace/forget-endpoint';
 import { useWindow } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf, subagentItem } from '../../testing/chat-info';
@@ -523,6 +526,32 @@ describe('the first column', () => {
         await open();
         await until(() => sectionTitled('Working') !== null);
         expect(sectionTitled('Working')?.textContent).not.toContain('Write docs');
+    });
+
+    test('a machine a person forgot stays away until they open it again', async () => {
+        const cellar = accountRow('attic', 'Cellar');
+        usePulsarAccount.setState({ status: 'signed-in' });
+        usePulsarMachines.setState({ machines: [cellar] });
+
+        release.push(() => {
+            usePulsarAccount.setState({ status: 'loading' });
+            usePulsarMachines.setState({ machines: null });
+            unmarkForgotten(cellar.id);
+        });
+
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        useEndpoints.getState().add(endpointForAccountMachine(cellar)!);
+        await open();
+        await act(async () => forgetAskedMachine(cellar.id, null));
+        await page.unmount();
+        await open();
+        await until(() => sectionTitled('Projects')?.textContent?.includes('Atlas') === true);
+        expect(endpointById(cellar.id)).toBeNull();
+        expect(text()).not.toContain('Cellar');
+
+        await act(async () => void openAccountMachine(cellar));
+        expect(useForgottenMachines.getState().ids).toEqual([]);
+        await act(async () => forgetEndpoint(cellar.id));
     });
 
     test('a machine that is away is named', async () => {

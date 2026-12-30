@@ -2,7 +2,8 @@ import { useChats, useProviderAccountsStore, useProvidersStore, useUsageStore } 
 import { useBrowser } from '@/clients/browser/registry';
 import { dropClientLocalOf } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
-import { useEndpoints } from '@/state/endpoints';
+import { endpointById, useEndpoints } from '@/state/endpoints';
+import { markForgotten } from '@/state/forgotten-machines';
 import { isOfEndpoint } from '@/state/keys';
 import { useLastSeen } from '@/state/last-seen';
 import { useProcesses, useProcessWarnings } from '@/state/processes';
@@ -35,6 +36,8 @@ export async function forgetEndpoint(id: string, texts?: readonly UnsavedText[])
 
 /* For a person who was asked. Only what the question named goes; what leaving the machine still has to keep is there when it is opened again. */
 export async function forgetAskedMachine(id: string, lost: UnsavedWork | null): Promise<void> {
+    // Before its row goes, or a Home on screen opens the machine again at once.
+    markForgotten(endpointById(id)?.daemonId ?? id);
     await forgetEndpoint(id, lost?.texts ?? []);
     dropKeptEdits(lost?.edits ?? []);
 }
