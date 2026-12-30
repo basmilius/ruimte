@@ -2,6 +2,7 @@ import { isRecentProject, type ProjectSummary } from '@ruimte/contracts';
 import { z } from 'zod';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { forgetProjectPanels } from '@/state/panel-memory';
 import { useProjectList, type ProjectRow } from '@/state/project-list';
 import { browserStorage, storedJson, type KeyValueStorage, type StoredValue } from '@/state/stored-json';
 import { orNull } from '@/transport-api/transport';
@@ -67,6 +68,7 @@ export function forgetListedProjectLocally(endpointId: string, projectId: string
 
 export function closeListedProjectLocally(endpointId: string, summary: ProjectSummary): void {
     rememberClosedProject(endpointId, summary.projectId);
+    forgetProjectPanels(endpointId, summary.projectId);
     foldSummary(endpointId, { ...summary, closedAt: Date.now() });
     const last = readLastProject(browserStorage());
     if (last?.endpointId === endpointId && last.projectId === summary.projectId) {

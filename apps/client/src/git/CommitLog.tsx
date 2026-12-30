@@ -10,6 +10,8 @@ import { useCommitChats } from '@/editor-ai/use-commit-chats';
 import { githubPicture, groupCommits, mergeLogs, shownRefs, type LoadedLog, type LogRow } from '@/git/commit-log';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useGit } from '@/state/git';
+import { PanelMemory, panelKey, useRemembered } from '@/state/panel-memory';
+import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { GIT_GROUP } from '@/surface/panels/classes';
 import { orNull } from '@/transport-api/transport';
@@ -18,6 +20,11 @@ import { useTransport } from '@/workspace/context';
 
 const PAGE = 30;
 const MINUTE_MS = 60_000;
+
+/* Commits over every log that is remembered, each with its first page only: a log opens at the top. */
+const REMEMBERED_COMMITS = 3000;
+
+const lastLogs = new PanelMemory<readonly LoadedLog[]>(REMEMBERED_COMMITS, (logs) => logs.reduce((count, log) => count + log.commits.length, 0));
 
 /* One name fits beside the subject in a narrow panel; the others fold into a count with their names in its tooltip. */
 const REFS_SHOWN = 1;
@@ -46,7 +53,8 @@ interface CommitLogProps {
 
 /*
  * The history under the commit box: every repository of the folder at once, newest first. It reloads
- * from the top whenever a status moves, since everything that moves a log moves the status with it.
+ * from the top whenever a status moves, since everything that moves a log moves the status with it. The
+ * first page it last read stands there until the new one is in.
  */
 export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProps) {
     const { t } = useTranslation('panels');
@@ -54,25 +62,30 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     /* A repository that left the panel (hidden, or the panel went into a worktree) narrows nothing. */
     const narrowed = sources.length > 1 ? (sources.find((source) => source.cwd === picked) ?? null) : null;
     const read = narrowed === null ? sources : [narrowed];
-    /* What was asked for, so an answer to an older question is not drawn and a status that moved
-       reads as loading without an effect that has to empty the state first. */
-    const asked = read.map((source) => `${source.cwd}\u0000${source.repo}\u0000${source.revision}`).join('\u0001');
-    const [held, setHeld] = useState<{ asked: string; logs: LoadedLog[]; failed: boolean } | null>(null);
+    const endpointId = useEndpointId();
+    const projectId = useProject((s) => s.current?.projectId ?? '');
+    const listed = read.map((source) => `${source.cwd}\u0000${source.repo}`).join('\u0001');
+    const logKey = panelKey(endpointId, projectId, listed);
+    /* What was asked for, so an answer to an older question is not drawn as the answer to this one. */
+    const asked = `${logKey}\u0002${read.map((source) => source.revision).join()}`;
+    const [held, setHeld] = useState<{ asked: string; logs: readonly LoadedLog[]; failed: boolean } | null>(null);
+    const remembered = useRemembered(lastLogs, logKey);
     const [paging, setPaging] = useState(false);
     const now = Math.floor(useNow(MINUTE_MS) / 1000);
     // The same path on another machine is another log, so a switch reads it again.
     const transport = useTransport();
-    const shown = held !== null && held.asked === asked ? held : null;
+    const current = held !== null && held.asked === asked ? held : null;
+    const shown = current ?? (remembered === undefined ? null : { logs: remembered, failed: false });
     const accounts = useAuthorAccounts(read);
     const chats = useCommitChats((shown?.logs ?? []).map((log) => ({ cwd: log.cwd, hashes: log.commits.map((commit) => commit.hash) })));
 
     useEffect(() => {
         let alive = true;
-        // From `asked`, not `sources`: each status that lands rebuilds the same list, and a new read drops every loaded page.
+        // From `listed`, not `sources`: each status that lands rebuilds the same list, and a new read drops every loaded page.
         const list =
-            asked === ''
+            listed === ''
                 ? []
-                : asked.split('\u0001').map((entry) => {
+                : listed.split('\u0001').map((entry) => {
                       const [cwd = '', repo = ''] = entry.split('\u0000');
                       return { cwd, repo };
                   });
@@ -82,12 +95,18 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                     const answer = await perform('git.log', { repository: source.cwd, limit: PAGE, cursor: null });
                     return { cwd: source.cwd, repo: source.repo, commits: answer.commits, cursor: answer.cursor };
                 } catch {
-                    return null;
+                    return lastLogs.get(logKey)?.find((log) => log.cwd === source.cwd) ?? null;
                 }
             })
         ).then((answers) => {
             if (alive) {
                 const logs = answers.filter((log): log is LoadedLog => log !== null);
+
+                // A log that misses a repository would open again as if it were whole.
+                if (logs.length > 0 && logs.length === list.length) {
+                    lastLogs.put(logKey, logs);
+                }
+
                 // Only a folder where not one repository answered has nothing to say but the failure.
                 setHeld({ asked, logs, failed: list.length > 0 && logs.length === 0 });
             }
@@ -95,10 +114,10 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
         return () => {
             alive = false;
         };
-    }, [transport, asked]);
+    }, [transport, asked, listed, logKey]);
 
     const loadMore = (): void => {
-        const current = shown;
+        // The remembered page is about to be replaced, and a page read after it could leave a gap.
         if (current === null) {
             return;
         }
@@ -170,7 +189,7 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
             ))}
             {more && (
                 <div className="flex justify-center p-2">
-                    <Button size="sm" variant="secondary" disabled={paging} onClick={loadMore}>
+                    <Button size="sm" variant="secondary" disabled={paging || current === null} onClick={loadMore}>
                         {paging ? t('common:state.loading') : t('git.log.loadMore')}
                     </Button>
                 </div>
