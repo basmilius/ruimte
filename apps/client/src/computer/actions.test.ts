@@ -37,6 +37,36 @@ describe('what an agent did in the apps of a Mac', () => {
         expect(appsOf(computerActions(steps))).toEqual([{ name: 'Mail', bundleId: 'com.apple.mail' }]);
     });
 
+    test('names a menu item chosen by its number, by its title until the Mac says its path', () => {
+        const choose = (output: string[] | string | null, state: 'running' | 'done' | 'error' = 'done') =>
+            call('computer_menu', { app: 'Mail', item: ['7'] }, output, state);
+        const list = call('computer_menu', { app: 'Mail' }, ['done\tmenu\tMail', 'menu\t[6] Window >', 'menu\t  [7] Inbox (cmd+1) checked']);
+        const chosen = ['done\tmenu\tMail', 'target\tMenuItem\tInbox\t-\t-', 'detail\tmethod\tAXPress', 'detail\tmenu\tWindow > Inbox'];
+
+        expect(told([list, choose(null, 'running'), choose('refused app-refused: gone', 'error'), choose(chosen)]).map(([, object]) => object)).toEqual([
+            null,
+            'Inbox',
+            'Inbox',
+            'Window > Inbox'
+        ]);
+        expect(told([choose(null, 'running')])[0]![1]).toBeNull();
+    });
+
+    test('never names a menu item after what was typed, while it runs and after', () => {
+        const title = 'Budget for the garden';
+        const choose = (output: string[] | null, state: 'running' | 'done') => call('computer_menu', { app: 'Mail', item: ['7'] }, output, state);
+
+        for (const typing of [
+            call('computer_act', { action: 'type', app: 'Mail', element: 1, text: `${title} and the shed` }, 'done\ttype\tMail'),
+            call('computer_sequence', { app: 'Mail', steps: [{ element: 1, value: title }] }, 'done\tsequence\tMail')
+        ]) {
+            const list = call('computer_menu', { app: 'Mail' }, ['done\tmenu\tMail', `menu\t  [7] ${title}`]);
+            const steps = [typing, list, choose(null, 'running'), choose(['done\tmenu\tMail', `detail\tmenu\tWindow > ${title}`], 'done')];
+
+            expect(computerActions(steps).map(({ object }) => object)).toEqual([null, null, null, null]);
+        }
+    });
+
     test('keeps one name for an app the agent calls by another, also while a call runs', () => {
         const steps = [
             call('computer_open', { app: 'Rekenmachine' }, 'done\topen\tRekenmachine'),

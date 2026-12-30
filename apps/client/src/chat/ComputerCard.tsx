@@ -124,11 +124,11 @@ interface SmallPictureProps {
     run: string;
 }
 
-/* The place of the window, with the app's own icon where nothing is known of how it looks. */
+/* The place of the window, with the app's own icon while its picture has yet to come. */
 function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
     const { t } = useTranslation('computer');
 
-    if (picture === null || picture.frame === null) {
+    if (picture === null || picture.frame === null || (picture.frame.picture === null && !picture.frame.locked)) {
         return (
             <span className="grid h-20 w-32 shrink-0 place-items-center rounded-md bg-surface-sunken">
                 <AppIcon endpointId={endpointId} app={app} size={28} />
@@ -151,8 +151,9 @@ function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
 
 interface CardProps {
     label?: string;
-    picture: ReactNode;
-    /* How the agent stands, before the name; nothing once it is done. */
+    /* Left out where there is none and none will come. */
+    picture?: ReactNode;
+    /* How the agent stands, before the name; the app, once it is done and nothing shows its window. */
     mark?: ReactNode;
     name: string;
     detail: ReactNode;
@@ -212,7 +213,7 @@ interface FinishedRunProps {
     onToggle(): void;
 }
 
-/* A run that is over: the last picture of its window and the last thing it did, and everything it did behind that. */
+/* A run that is over: the last picture of its window, if this page saw one, and the last thing it did, with everything it did behind that. */
 function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
@@ -220,11 +221,13 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
     const apps = appsOf(actions);
     // The apps are in the order they were first used, and the run may have ended in an earlier one.
     const lastName = actions.findLast((action) => action.app !== null)?.app?.name;
+    const app = apps.find(({ name }) => name === lastName) ?? null;
     const failed = actions.filter((action) => action.state === 'failed').length;
 
     return (
         <Card
-            picture={<SmallPicture endpointId={endpointId} app={apps.find(({ name }) => name === lastName) ?? null} picture={picture} run={run} />}
+            picture={picture === null ? undefined : <SmallPicture endpointId={endpointId} app={app} picture={picture} run={run} />}
+            mark={picture === null ? <AppIcon endpointId={endpointId} app={app} size={16} /> : undefined}
             name={names(apps)}
             detail={t('card.count', { count: actions.length })}
             side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failed', { count: failed })}</span>}
@@ -402,7 +405,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     return (
         <Card
             label={t('card.label')}
-            picture={<SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} />}
+            picture={views ? <SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} /> : undefined}
             mark={mark}
             name={appName}
             detail={now}
