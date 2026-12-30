@@ -114,3 +114,20 @@ test('arrows in a rename field stay in the field', async () => {
     expect(document.activeElement).toBe(field);
     await pressKey(field, 'Escape');
 });
+
+test('deleting the row with the keyboard on it hands the keyboard to the row that takes its place', async () => {
+    const first = row('project-atlas"]:view:first-file');
+    await act(async () => first.focus());
+    await openContextMenu(first);
+    await clickOn(menuItem('Delete'));
+    await until(() => row('project-atlas"]:view:first-file') === undefined);
+    await until(() => document.activeElement === row('project-atlas"]:view:second-file'));
+    expect(document.activeElement).toBe(row('project-atlas"]:view:second-file'));
+
+    const last = row('project-atlas"]:view:second-file');
+    await openContextMenu(last);
+    await clickOn(menuItem('Delete'));
+    await until(() => row('project-atlas"]:view:second-file') === undefined);
+    await until(() => document.activeElement === row('new-view:["fake-machine","project-atlas"]'));
+    expect(document.activeElement).toBe(row('new-view:["fake-machine","project-atlas"]'));
+});
