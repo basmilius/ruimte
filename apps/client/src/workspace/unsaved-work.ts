@@ -43,7 +43,7 @@ function keptEdits(endpointId: string, projectId?: string): KeptEdits[] {
     return KEPT_EDITS.flatMap((prefix) => {
         const start = `${prefix}${endpointKey(endpointId, '')}`;
 
-        // A view follows its project after a colon.
+        // A view, or the auxiliary window that kept it, follows its project after a colon.
         return storedKeys(start).map((storageKey) => ({
             storageKey,
             projectId: storageKey.slice(start.length).split(':')[0]!,

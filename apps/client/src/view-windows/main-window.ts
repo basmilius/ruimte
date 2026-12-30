@@ -69,7 +69,9 @@ function prune(project: string, alive: readonly string[]): void {
     const { endpointId, id } = splitKey(project);
     dropAuxLocals(browserStorage(), endpointId, id, alive);
     pruneAuxViews(project, alive);
-    windowWorkspace()?.connection.projects.finishAuxDeletions(alive);
+    const projects = windowWorkspace()?.connection.projects;
+    projects?.finishAuxDeletions(alive);
+    void fireAndForget('takeAuxDrafts', projects?.takeAuxDrafts(alive));
 }
 
 async function refresh(opened: boolean): Promise<void> {

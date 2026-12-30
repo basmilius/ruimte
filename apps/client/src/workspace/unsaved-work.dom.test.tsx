@@ -115,6 +115,23 @@ test('a project that left the list on a machine that was away is still named', (
     expect(unsavedWork(MACHINE)?.line).toContain('greet.ts, changes in Borealis');
 });
 
+test('the drafts that auxiliary windows kept of a project are named once with its own, and go only after a yes', async () => {
+    const mine = JSON.stringify({ base: {}, document: { name: 'Borealis' } });
+    const keys = [EDITS_KEY, `${EDITS_KEY}:w1`, `${EDITS_KEY}:w2`];
+    const other = `ruimte.projectDraft.${MACHINE}:project-other:w1`;
+    [...keys, other].forEach((key) => localStorage.setItem(key, mine));
+    const kept = (): string[] => [...keys, other].filter((key) => localStorage.getItem(key) !== null);
+
+    const ofProject = unsavedWork(MACHINE, CLOSED.projectId);
+    expect(ofProject?.line.split('changes in Borealis')).toHaveLength(2);
+    expect(kept()).toHaveLength(4);
+    await deleteProject(MACHINE, CLOSED.projectId, false, ofProject);
+    expect(kept()).toEqual([other]);
+
+    await forgetAskedMachine(MACHINE, unsavedWork(MACHINE));
+    expect(kept()).toEqual([]);
+});
+
 test('a copy of edits that is written after the question stays when the machine is forgotten', async () => {
     const save = Promise.withResolvers<never>();
     machine.answer('project.save', () => save.promise);

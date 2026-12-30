@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ProjectDocumentSchema, type ProjectCanvasView } from '@ruimte/contracts';
 import { memoryStorage } from '../../../testing/memory-storage';
-import { readProjectDraft, writeProjectDraft } from './project-draft';
+import { projectDraftKey, readProjectDraft, writeProjectDraft } from './project-draft';
 
 // The way a newer machine sends it: keys on a node, a view and a text that this version has no field for.
 const NEWER = ProjectDocumentSchema.parse({
@@ -26,9 +26,10 @@ const NEWER = ProjectDocumentSchema.parse({
 describe('a local draft', () => {
     test('restores the fields this version does not know', () => {
         const storage = memoryStorage(new Map());
-        writeProjectDraft(storage, 'daemon-a', 'p1', NEWER, NEWER);
+        const key = projectDraftKey('daemon-a', 'p1', null);
+        writeProjectDraft(storage, key, NEWER, NEWER);
 
-        const draft = readProjectDraft(storage, 'daemon-a', 'p1')!;
+        const draft = readProjectDraft(storage, key)!;
         const view = draft.document.views[0] as ProjectCanvasView;
         expect(view).toMatchObject({ futureView: true });
         expect(view.nodes[0]).toMatchObject({ location: { line: 3 } });

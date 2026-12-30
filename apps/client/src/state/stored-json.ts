@@ -11,8 +11,8 @@ export function browserStorage(): KeyValueStorage | null {
     }
 }
 
-export function storedKeys(prefix: string): string[] {
-    const storage = browserStorage() as (KeyValueStorage & Pick<Storage, 'key' | 'length'>) | null;
+export function storedKeys(prefix: string, from: KeyValueStorage | null = browserStorage()): string[] {
+    const storage = from as (KeyValueStorage & Pick<Storage, 'key' | 'length'>) | null;
     const names = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? '');
 
     return names.filter((name) => name.startsWith(prefix));

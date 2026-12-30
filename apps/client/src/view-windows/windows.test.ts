@@ -175,9 +175,13 @@ describe('the window that has the project', () => {
         expect(shell.opened).toEqual([]);
     });
 
-    test('finishes the deletions of auxiliary windows that are gone, when the project opens and when a person closes one', async () => {
+    test('takes over the deletions and the drafts of auxiliary windows that are gone, when the project opens and when a person closes one', async () => {
         const finished: string[][] = [];
-        const projects = { finishAuxDeletions: (alive: string[]) => finished.push(alive) };
+        const drafts: string[][] = [];
+        const projects = {
+            finishAuxDeletions: (alive: string[]) => finished.push(alive),
+            takeAuxDrafts: async (alive: string[]) => void drafts.push(alive)
+        };
         const shell = fakeShell(['w1', 'w2']);
         open(shell, ['a'], side('a'));
         useWindow.getState().show({ kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace });
@@ -188,6 +192,7 @@ describe('the window that has the project', () => {
             shell.closed(auxWindowKey(PROJECT, 'w1'));
 
             expect(finished).toEqual([['w1', 'w2'], ['w2']]);
+            expect(drafts).toEqual([['w1', 'w2'], ['w2']]);
         } finally {
             useWindow.getState().show({ kind: 'start' });
         }
