@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { HomeCard } from '@ruimte/contracts';
-import { columnsFor, firstInView, firstToShow, placeCards } from './columns';
+import { columnsFor, firstInView, firstToShow, panelPlace, placeCards } from './columns';
 
 function card(id: string, column: HomeCard['column'], wide = false): HomeCard {
     return { id, column, title: id, revision: '1', block: {} as HomeCard['block'], ...(wide ? { wide } : {}) };
@@ -17,6 +17,13 @@ describe('the columns of Home', () => {
         [1080, 3]
     ])('%p of room fits %p', (width, count) => {
         expect(columnsFor(width)).toBe(count as 1 | 2 | 3);
+    });
+
+    test('a panel beside the page never grows into a column, and goes over the page where it costs one', () => {
+        expect(panelPlace(1500, 3, 300)).toEqual({ over: false, max: 420 });
+        expect(panelPlace(1379, 3, 300).over).toBe(true);
+        expect(panelPlace(1000, 2, 300)).toEqual({ over: false, max: 360 });
+        expect(panelPlace(600, 1, 300).over).toBe(false);
     });
 
     test('the column at the left stays while it can, and the last page stays full', () => {

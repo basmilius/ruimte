@@ -44,19 +44,23 @@ function AnswerBody({
     answer: NonNullable<Exchange['answer']>;
     closed: string | null;
 }) {
+    const { t } = useTranslation('agent-chat');
+
     return partsOf(answer).map((part, index) => {
         if (part.kind === 'words') {
             return <Markdown key={`words:${index}`} text={part.text} fileLinks={false} />;
         }
 
         const { block } = part;
+        // The machine takes a choice and reads for a block only once its reply is done, which gives it a revision.
+        const shut = closed ?? (block.revision === undefined ? t('blocks.choice.waiting') : null);
         const name = JSON.stringify(['home-answer', endpointId, chatId, answer.id, block.id]);
         const port = answerPort(endpointId, { chatId, itemId: answer.id, blockId: block.id, revision: block.revision ?? '' });
 
         return (
             <div key={name} className="overflow-hidden rounded-xl border border-border bg-surface pt-3 has-[table]:pt-0">
                 <ErrorBoundary label={block.id} compact resetKeys={[block.revision]}>
-                    <UiBlockView block={block} name={name} port={port} message={{ scopeId: endpointId, chatId, itemId: answer.id }} closed={closed} />
+                    <UiBlockView block={block} name={name} port={port} message={{ scopeId: endpointId, chatId, itemId: answer.id }} closed={shut} />
                 </ErrorBoundary>
             </div>
         );

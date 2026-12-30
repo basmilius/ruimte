@@ -123,7 +123,6 @@ function useBoxed(endpointId: string, last: string | null, next: string | null, 
 function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
     const answer = useAnswer(last);
-    useWholeAnswer(endpointId, last);
     const boxed = useBoxed(endpointId, last, next, answer.view === 'open');
     const chatId = boxed?.chatId ?? null;
     const follows = boxed?.follows === true;
@@ -132,6 +131,7 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
     const before = useRef<Boxed | null>(null);
     const open = status === 'open';
     const read = info !== undefined;
+    useWholeAnswer(endpointId, open ? last : null);
 
     useEffect(() => (open && last !== null ? chatClientFor(endpointId)?.observe(last) : undefined), [endpointId, last, open]);
     useEffect(() => (open && next !== null ? chatClientFor(endpointId)?.observe(next) : undefined), [endpointId, next, open]);

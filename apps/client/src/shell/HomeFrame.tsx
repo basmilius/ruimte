@@ -16,7 +16,7 @@ import { ChartNoAxesColumn, Search, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
-import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX } from '@/home/columns';
+import { columnsFor, HOME_COLUMNS, OWN_WIDTH_PX, panelPlace } from '@/home/columns';
 import { HomeMachineScope } from '@/home/HomeMachineScope';
 import { HomeScreen } from '@/home/HomeScreen';
 import { useHomeOutput } from '@/home/output-panel';
@@ -24,6 +24,7 @@ import { createOwnHost } from '@/home/own-host';
 import { OwnPlace } from '@/home/OwnPlace';
 import { usePager } from '@/home/pager-state';
 import { PagerBars } from '@/home/PagerBars';
+import { OUTPUT_PANEL } from '@/output/panel';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { RoutinesButton } from '@/routines/RoutinesButton';
 import { useGlow } from '@/shell/glow';
@@ -45,8 +46,6 @@ import { useUpdatesShown } from './updates-shown';
 
 const BRAND_PADDING_PX = 16;
 const RAIL_PX = 48;
-/* What Output leaves of Home beside it. */
-const MIN_PAGE_PX = 640;
 
 function HomeTopRow({ sidebarWidth }: { sidebarWidth: number }) {
     const inset = useWindowControlsInset();
@@ -123,10 +122,9 @@ export function HomeFrame() {
     const sidebarWidth = beside ? OWN_WIDTH_PX : 0;
     const light = useGlow('var(--accent)');
     const outputOpen = useHomeOutput((state) => state.open);
-    const outputWidth = useHomeOutput((state) => state.width);
     const room = Math.max(0, width - RAIL_PX);
     // Whether Output is open or not, or the way it opens would change while it slides.
-    const outputOver = columnsFor(room - outputWidth) < count;
+    const { over: outputOver, max: besideMax } = panelPlace(room, count, OUTPUT_PANEL.minWidth);
 
     return (
         <Workspace
@@ -147,7 +145,7 @@ export function HomeFrame() {
                     </div>
                 )
             }
-            sidePanel={!outputOver && <HomeOutput over={false} room={room - MIN_PAGE_PX} />}
+            sidePanel={!outputOver && <HomeOutput over={false} room={besideMax} />}
             sidePanelWidth="auto"
             // Closed, the title bar ends in its short line instead of the edge of a panel.
             sidePanelOpen={outputOpen && !outputOver}

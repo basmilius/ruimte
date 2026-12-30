@@ -1220,6 +1220,31 @@ describe('the page of this device', () => {
         expect(studio.requests('chat.history').map(({ cursor }) => cursor)).toEqual(['second', 'first']);
     });
 
+    test('a choice in an answer waits until the reply is done', async () => {
+        const { last } = answered('choosing');
+        const source = '<Choices><Choice>Ship it</Choice><Choice>Hold it</Choice></Choices>';
+        const text = `\`\`\`ruimte-ui\n${source}\n\`\`\`\n\nBoth are`;
+        const written = { ...compileUiBlock(source, { id: 'pick', final: true }), start: 0, end: text.indexOf('\n\nBoth') };
+        const said = { kind: 'assistant', id: 'said', createdAt: JUST_NOW, turnId: 'turn', text, streaming: true, ui: [written] };
+        const question = { kind: 'user', id: 'asked-choosing', createdAt: JUST_NOW - 1, text: 'Ship or hold?' };
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId) ?? chatInfoOf(chatId),
+            items: chatId === last ? ([question, said] as unknown as ChatItem[]) : []
+        }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => page.host.textContent!.includes('Ship or hold?'));
+        await clickOn([...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Ship or hold?'))!);
+        const ship = (): HTMLButtonElement | undefined => [...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Ship it'));
+        await until(() => ship() !== undefined);
+        const isOff = (): boolean => ship()!.disabled || ship()!.getAttribute('aria-disabled') === 'true';
+        expect(isOff()).toBe(true);
+
+        const item = { ...said, streaming: false, ui: [{ ...written, revision: 'final' }] } as unknown as ChatItem;
+        await act(async () => studio.emit('chat.event', { chatId: last, event: { type: 'item', item }, seq: 1 }));
+        await until(() => !isOff());
+    });
+
     test('a question in the whole conversation goes on in it', async () => {
         const { last } = answered('whole');
         studio.answer('home.start', () => home.chat!);
