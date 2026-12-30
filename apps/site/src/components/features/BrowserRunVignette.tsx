@@ -69,7 +69,7 @@ function RunCard({ step, done }: { readonly step: number; readonly done: boolean
                     </span>
                 )}
                 <span className="shrink-0 font-medium text-text">{done ? 'localhost:3000/carts' : 'localhost:3000/login'}</span>
-                <span className="min-w-0 grow truncate">{done ? '10 steps' : NOW[step]}</span>
+                <span className="min-w-0 grow truncate">{done ? '5 steps' : NOW[step]}</span>
                 {!done && <span className="shrink-0 tabular-nums">{seconds}s</span>}
             </div>
             <div className="my-1 grid grid-cols-2 gap-2">
@@ -78,7 +78,7 @@ function RunCard({ step, done }: { readonly step: number; readonly done: boolean
                         <ShopPage step={step} />
                     </div>
                 </Tile>
-                <Tile label="Chrome 390x844" count={done ? 5 : Math.max(0, step - 1)}>
+                <Tile label="Chrome 390×844" count={done ? 5 : Math.max(0, step - 1)}>
                     <div className="mx-auto h-full w-[67px] overflow-hidden bg-white">
                         <ShopPage step={done ? 5 : step - 1} narrow />
                     </div>
@@ -92,8 +92,8 @@ function RunCard({ step, done }: { readonly step: number; readonly done: boolean
                     <Button size="xs" variant="secondary">
                         Pause
                     </Button>
-                    <Button size="xs" variant="secondary" className="text-status-error">
-                        Stop
+                    <Button size="xs" variant="secondary">
+                        <span className="text-status-error">Stop</span>
                     </Button>
                 </div>
             </Reveal>
