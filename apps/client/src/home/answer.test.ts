@@ -50,6 +50,14 @@ describe('the last question of a chat', () => {
         expect(lastExchange(threadOf(...refused, says('I cannot list them.')))?.changesPage).toBe(false);
         expect(lastExchange(threadOf(...refused, calls('ruimte/home_fill'), says('Done.')))?.changesPage).toBe(true);
     });
+
+    test('only placed cards until one was filled', () => {
+        const placed = [asks('Show my projects'), calls('ruimte/home_layout')];
+
+        expect(lastExchange(threadOf(...placed, says('I cannot list them.')))?.onlyPlaced).toBe(true);
+        expect(lastExchange(threadOf(...placed, calls('ruimte/home_fill', 'error')))?.onlyPlaced).toBe(true);
+        expect(lastExchange(threadOf(...placed, calls('ruimte/home_fill'), says('Done.')))?.onlyPlaced).toBe(false);
+    });
 });
 
 describe('the parts of an answer', () => {
@@ -98,5 +106,13 @@ describe('how the last question stands over the prompt box', () => {
         expect(answerView({ ...standing, exchange: changed })).toBe('updated');
         expect(answerView({ ...standing, exchange: changed, followed: false })).toBe('none');
         expect(answerView({ ...standing, exchange: { ...changed, failure: 'Out of room.' } })).toBe('open');
+    });
+
+    test('shows what the agent said when it only placed cards, which the machine may have taken back', () => {
+        const placed = { ...answered, changesPage: true, onlyPlaced: true };
+
+        expect(answerView({ ...standing, exchange: placed, running: true })).toBe('working');
+        expect(answerView({ ...standing, exchange: placed })).toBe('open');
+        expect(answerView({ ...standing, exchange: { ...placed, answer: null } })).toBe('none');
     });
 });

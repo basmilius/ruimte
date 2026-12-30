@@ -17,6 +17,8 @@ struct HomeExchange: Equatable {
     let tells: Bool
     /// The agent wrote the page, and its words only say so.
     let changesPage: Bool
+    /// It placed cards and wrote none, which the machine may have taken back when the turn ended.
+    let onlyPlaced: Bool
 
     /// A reply to a change says that it is done in a sentence or two; a longer one answers something as well.
     private static let shortReply = 280
@@ -28,6 +30,7 @@ struct HomeExchange: Equatable {
         var answer: ChatAssistantItem?
         var failed = false
         var wrote: Bool?
+        var filled = false
         var asked: ChatUserItem?
         var follows = false
         for item in items.reversed() {
@@ -41,8 +44,9 @@ struct HomeExchange: Equatable {
             // Words that came after an error say that the agent went on.
             case .note(let note) where asked == nil && answer == nil && note.level == .error: failed = true
             // A card whose last write was refused says again what it said before, so the words tell what went wrong.
-            case .tool(let tool) where asked == nil && wrote == nil && Self.writesPage(tool.name):
-                wrote = tool.state != .error
+            case .tool(let tool) where asked == nil && Self.writesPage(tool.name):
+                if wrote == nil { wrote = tool.state != .error }
+                if tool.state != .error && !tool.name.hasSuffix("home_layout") { filled = true }
             default: break
             }
             if follows { break }
@@ -57,6 +61,7 @@ struct HomeExchange: Equatable {
         let length = answer?.text.utf8.count ?? 0
         tells = blocks || length > Self.opening
         changesPage = wrote == true && !blocks && length <= Self.shortReply
+        onlyPlaced = !filled
     }
 
     /// Every CLI puts the server in front of the name of a tool in a way of its own.
@@ -81,11 +86,12 @@ final class HomeAnswer {
     /// The question that ran while Home showed, so its end is news.
     private var followed: String?
     @ObservationIgnored private let defaults: UserDefaults
-    private static let key = "ruimte.ios.home.closedAnswer"
+    @ObservationIgnored private let key: String
 
-    init(defaults: UserDefaults = .standard) {
+    init(machineID: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        put = defaults.string(forKey: Self.key).map { ($0, .closed) }
+        key = "ruimte.ios.home.closedAnswer.\(machineID)"
+        put = defaults.string(forKey: key).map { ($0, .closed) }
     }
 
     var view: HomeAnswerView {
@@ -94,7 +100,9 @@ final class HomeAnswer {
         let news = followed == exchange.id
         if put == .open { return .open }
         if put == .closed { return working ? .working : .none }
-        if exchange.changesPage && !exchange.failed { return working ? .working : news ? .updated : .none }
+        if exchange.changesPage && !exchange.failed && (working || !exchange.onlyPlaced) {
+            return working ? .working : news ? .updated : .none
+        }
         // One that follows on an answer waits where that one stood.
         if working && !exchange.follows && !exchange.failed && !exchange.tells { return .working }
         if !working && !exchange.answered && !exchange.failed { return .none }
@@ -113,16 +121,27 @@ final class HomeAnswer {
 
     func fold() { set(.folded) }
 
-    /// Only the last question has an answer here, so one id is all a restart has to know.
+    /// Only the last question of a machine has an answer here, so one id is all a restart has to know.
     func close() {
         set(.closed)
-        defaults.set(exchange?.id, forKey: Self.key)
+        defaults.set(exchange?.id, forKey: key)
     }
 
     /// An answer that comes while the person is elsewhere waits for them as a line.
     func leave() { if !opens && put?.id != exchange?.id { fold() } }
 
     private func set(_ how: Put) { if let exchange { put = (exchange.id, how) } }
+}
+
+extension ChatModel {
+    /// A long answer fills the page a chat opens with, and its question is in one before it.
+    var missesQuestion: Bool {
+        connected && !loading && history.cursor != nil && !items.contains { $0.userItem != nil }
+    }
+
+    func loadQuestion() async {
+        while missesQuestion, !Task.isCancelled, await loadOlderNow() {}
+    }
 }
 
 /// Follows the chat of the last question. In a view of its own, since its items change with every word.
@@ -140,6 +159,7 @@ struct HomeAnswerReader: View {
             .onChange(of: Seen(exchange: HomeExchange(items: model.items), working: model.working), initial: true) {
                 _, seen in answer.see(seen.exchange, working: seen.working)
             }
+            .task(id: model.missesQuestion) { await model.loadQuestion() }
             .task(id: answer.view) {
                 guard answer.view == .updated else { return }
                 try? await Task.sleep(for: .seconds(6))

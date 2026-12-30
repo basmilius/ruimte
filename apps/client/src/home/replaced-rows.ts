@@ -1,6 +1,7 @@
 import type { ComputerApproval, HomeChat, ProjectSummary } from '@ruimte/contracts';
 import { agentNode, type AgentStores } from '@/sidebar/agent-node';
 import { endpointKey } from '@/state/keys';
+import { snoozeOf } from '@/state/snooze';
 import { compareWaits } from '@/state/waiting';
 import { waitOf, type SidebarNode, type SidebarView } from '@/surface/sidebar-rows';
 import { askingChatOf } from './asking-chats';
@@ -49,7 +50,8 @@ export function replacedRows({ endpointId, machineLabel, summary, chats, approva
     };
 
     return chats.flatMap(({ chatId }): HomeRow[] => {
-        const asking = askingChatOf(endpointId, chatId, stores.chats, approvals);
+        // A snoozed question makes room for the next one of the same chat.
+        const asking = askingChatOf(endpointId, chatId, stores.chats, approvals, (id) => snoozeOf(stores.snoozes, endpointId, id) !== null);
 
         if (asking === null) {
             return [];
@@ -58,10 +60,6 @@ export function replacedRows({ endpointId, machineLabel, summary, chats, approva
         const title = stores.chats[endpointKey(endpointId, chatId)]?.info.suggestedTitle ?? untitled;
         const root = nodeOf(chatId, title);
         const node = asking.subagent === null ? root : nodeOf(asking.chatId, asking.subagent);
-
-        if (node.snoozedUntil) {
-            return [];
-        }
 
         const view: SidebarView = {
             id: chatId,

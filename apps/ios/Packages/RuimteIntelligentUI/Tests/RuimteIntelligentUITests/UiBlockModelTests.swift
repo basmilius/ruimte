@@ -329,6 +329,83 @@ private actor UiRequestRecorder {
         #expect(calls == [.uiLink, .uiQuery, .uiLink])
     }
 
+    /// A live list with one node per row, which holds the name of its row in `prop`.
+    private func list(of type: String, prop: String, revision: String) throws -> JSONValue {
+        try JSONValue.decode(
+            Data(
+                #"""
+                {"id": "list", "catalogVersion": 1, "start": 0, "end": 1, "complete": true, "defaults": {},
+                 "queries": {"$status": {"source": "git.status", "args": {}}}, "diagnostics": [], "fallback": "",
+                 "revision": "\#(revision)", "nodes": [
+                    {"id": "each", "type": "Each", "props": {"as": "row"}, "bindings": {}, "complete": true,
+                     "fallback": "", "start": 0, "end": 1, "expressions": {"items": {"kind": "member",
+                        "object": {"kind": "reference", "name": "$status"},
+                        "key": {"kind": "literal", "value": "rows"}}}, "children": [
+                        {"id": "row", "type": "\#(type)", "props": {}, "bindings": {}, "children": [],
+                         "complete": true, "fallback": "", "start": 0, "end": 1, "expressions": {"\#(prop)": {
+                            "kind": "member", "object": {"kind": "reference", "name": "row"},
+                            "key": {"kind": "literal", "value": "name"}}}}]}]}
+                """#.utf8))
+    }
+
+    /// A card outside a chat reads on after its answer, and its next rows ask something else.
+    @Test func anAnswerHoldsWhileAChoiceSaysWhatThePressedOneSaid() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "choices")
+        var names = ["core", "docs"]
+        var pressed: [JSONValue?] = []
+        let model = UiBlockModel(
+            chatID: "", itemID: "card", block: block, readInterval: .zero, pollInterval: nil, reopens: true
+        ) { request, payload in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            pressed.append(payload["choiceId"])
+            return .object(["queued": .bool(false)])
+        }
+        func read(_ next: [String]) async {
+            names = next
+            await model.refresh()
+            while model.reading { await Task.yield() }
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await read(["core", "docs"])
+        await model.choose(nodeID: "row:0")
+        #expect(model.chose("row:0") && !model.canChoose)
+        await read(["docs", "core"])
+        #expect(model.chose("row:1") && !model.chose("row:0") && !model.canChoose, "It moved along with its row")
+        await read(["docs", "api"])
+        #expect(model.answer == nil && model.canChoose)
+        await model.choose(nodeID: "row:0")
+        #expect(pressed == [.string("row:0"), .string("row:0")])
+        #expect(model.chose("row:0"))
+    }
+
+    /// The place of a row in a live list says nothing about which row it is.
+    @Test(arguments: [("a.swift", [WireRequest.uiLink, .uiQuery, .uiLink]), ("b.swift", [.uiLink, .uiQuery])])
+    func aTapFollowsOnlyTheLinkItWasOn(pathAfter: String, asked: [WireRequest]) async throws {
+        let block = try list(of: "File", prop: "path", revision: "links-\(pathAfter)")
+        var path = "a.swift"
+        var calls: [WireRequest] = []
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            calls.append(request)
+            guard request == .uiLink else { return fresh(status(files: 0, rows: [(path, "")]), at: 1_000) }
+            return .object(["state": .string("refused"), "code": .string("stale-read")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        #expect(model.nodes.first?["props"]?["path"] == .string("a.swift"))
+        calls = []
+        path = pathAfter
+        let reading = try await model.follow(nodeID: "row:0")
+        #expect(reading["code"] == .string("stale-read"))
+        #expect(calls == asked)
+    }
+
     @Test func aDiffIsReadByItsNodeAndAFailedReadStandsAsARefusal() async throws {
         let recorder = UiRequestRecorder()
         let block = try block(2)

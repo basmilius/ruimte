@@ -107,6 +107,8 @@ final class ChatContentTests: XCTestCase {
         }
         let table = await texts("Before\n\n| Step | Be")
         XCTAssertEqual(table, ["Before"])
+        let headed = await texts("Before\n\n| Step | Before |\n")
+        XCTAssertEqual(headed, ["Before"])
         let divided = await texts("Before\n\n| Step | Before |\n| --- ")
         XCTAssertEqual(divided, ["Before"])
         let done = await texts("Before\n\n| Step | **Be", open: false)

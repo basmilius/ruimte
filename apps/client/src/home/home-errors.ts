@@ -16,6 +16,7 @@ export function homeRefusal(code: string | undefined): string | null {
         case 'block-stale':
             return i18next.t('home:refused.cardChanged');
         case 'stale-read':
+        case 'chat-replaced':
             return i18next.t('home:refused.dataChanged');
         case 'projects-not-reachable':
             return i18next.t('home:refused.projectsNotReachable');

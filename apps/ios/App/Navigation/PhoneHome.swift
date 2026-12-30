@@ -117,7 +117,9 @@ struct PhoneHome: View {
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
         .background { HomeWaitingReader(now: now, scheduled: scheduled, home: home, waiting: $waiting) }
-        .modifier(HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked))
+        .modifier(
+            HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked, machine: Bindable(router).homeMachine)
+        )
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }

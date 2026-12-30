@@ -87,6 +87,11 @@ function moved(card: StoredCard, { column = card.column, wide = card.wide }: Pic
 /* A site that wrote nothing for so long most likely moved its feed. */
 const OLD_FEED_MS = 60 * 24 * 60 * 60_000;
 
+/* Whether two cards say the same, wherever they stand. */
+function saysSame(card: StoredCard, other: StoredCard): boolean {
+    return card.title === other.title && card.ui === other.ui && card.pendingBy === other.pendingBy;
+}
+
 function feedWarnings({ url, only, without }: ReturnType<typeof feedsOf>[number], items: readonly FeedItem[]): string[] {
     const categories = [...new Set(items.flatMap(({ category }) => category ?? []))].slice(0, 20).join('; ');
     const kept = pickedItems(items, { only, without }).length;
@@ -96,6 +101,12 @@ function feedWarnings({ url, only, without }: ReturnType<typeof feedsOf>[number]
         ...(items.length > 0 && kept === 0 ? [`only and without leave no item of ${url}; its categories are: ${categories}`] : []),
         ...(idle ? [`without takes no item out of ${url}; its categories are: ${categories}`] : [])
     ];
+}
+
+/* A page before a chat laid it out, and the cards that stood there once it had. */
+interface LaidOver {
+    page: PageContent;
+    laid: ReadonlySet<string>;
 }
 
 type MakeHeading = (title: string) => StoredHeading;
@@ -116,7 +127,7 @@ function unknownCard(id: string, device: StoredDevice, say: string): ToolRefusal
 export class HomeAgent {
     private readonly deps: HomeAgentDeps;
     /* The pages as they stood before each chat laid them out, by device, until its turn ends. */
-    private readonly before = new Map<string, Map<string, PageContent>>();
+    private readonly before = new Map<string, Map<string, LaidOver>>();
 
     /* The feeds without anything new each chat was told of, until its turn ends. */
     private readonly toldOld = new Map<string, Set<string>>();
@@ -165,7 +176,7 @@ export class HomeAgent {
                           cards: device.page.cards.map((stored) => {
                               const { projectId, writtenFrom: _writtenFrom, pendingBy, ui, ...card } = stored;
 
-                              return this.mayRead(visitor, stored)
+                              return this.mayRead(caller, visitor, stored)
                                   ? {
                                         ...card,
                                         ...(projectId === undefined ? {} : { project: projectId }),
@@ -218,7 +229,18 @@ export class HomeAgent {
             return { heading: headingOf(device, heading, make), cards: next };
         });
 
-        this.before.set(caller, new Map([...(this.before.get(caller) ?? []), ...stood]));
+        const laid = new Set(cards.map(({ id }) => id));
+        const before = new Map(this.before.get(caller));
+
+        for (const { id } of written.devices) {
+            const page = stood.get(id) ?? before.get(id)?.page;
+
+            if (page !== undefined) {
+                before.set(id, { page, laid });
+            }
+        }
+
+        this.before.set(caller, before);
 
         return written;
     }
@@ -226,6 +248,7 @@ export class HomeAgent {
     /* Writes what one card says, in the place it has on each page. */
     async fill(caller: string, { devices, heading, id, body }: HomeFillInput): Promise<HomeWritten> {
         const { visitor } = this.admit(caller);
+        const seen = new Map(this.deps.store.devices.map((device) => [device.id, device.page.cards.find((card) => card.id === id)]));
         const old = await this.requireFeeds(caller, { id, column: 'first', title: id, ui: body.ui });
 
         const written = await this.change(caller, devices, undefined, (device, make) => {
@@ -236,11 +259,18 @@ export class HomeAgent {
             }
 
             // Filling keeps the head, which would tell a visitor about a card it may not read.
-            if (card.pendingBy !== caller && !this.mayRead(visitor, card)) {
+            if (card.pendingBy !== caller && !this.mayRead(caller, visitor, card)) {
                 throw new ToolRefusal('card-hidden', `Card ${id} was not written from your project, so it is not yours to change`);
             }
 
-            const { pendingBy: _pendingBy, ...head } = card;
+            const asked = seen.get(device.id);
+
+            // Reading a feed takes a while, in which another agent may have written the card.
+            if (card.pendingBy !== caller && (asked === undefined || !saysSame(asked, card))) {
+                throw new ToolRefusal('rev-conflict', `Card ${id} on ${device.name} was written meanwhile; read it again with home_read`);
+            }
+
+            const { pendingBy: _pendingBy, writtenFrom: _writtenFrom, ...head } = card;
             const filled = this.signed(caller, { ...head, ...body });
 
             return { heading: headingOf(device, heading, make), cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)) };
@@ -273,7 +303,8 @@ export class HomeAgent {
     /*
      * The turn of a chat ended, so nobody fills what it left empty. Such a card goes, or says again what it said before
      * the turn, in the place it has now, since an agent asked only to move cards may lay them out and leave it at that.
-     * A page on which nothing was filled is again the one from before, unless the same cards stand on it.
+     * A page on which nothing was filled is again the one from before, unless the same cards stand on it, and without
+     * the cards somebody took off meanwhile.
      */
     settle(caller: string): void {
         const { store, home } = this.deps;
@@ -288,7 +319,9 @@ export class HomeAgent {
         const pages = store.devices
             .filter(({ page }) => page.cards.some((card) => card.pendingBy === caller))
             .map(({ id, page }): [string, PageContent] => {
-                const stood = before?.get(id);
+                const over = before?.get(id);
+                const stands = new Set(page.cards.map((card) => card.id));
+                const stood = over && { ...over.page, cards: over.page.cards.filter((card) => stands.has(card.id) || !over.laid.has(card.id)) };
 
                 // A card that stayed as it was fills nothing either, or a card would go for one that never came.
                 const nothingFilled = page.cards.every(
@@ -319,9 +352,9 @@ export class HomeAgent {
         home.write(new Map(pages));
     }
 
-    /* While agents may not reach the other projects, an agent of one reads only the cards written there. */
-    private mayRead(visitor: HomeVisitor | null, { writtenFrom }: StoredCard): boolean {
-        return visitor === null || this.deps.reachable() || (writtenFrom !== undefined && writtenFrom === visitor.projectId);
+    /* While agents may not reach the other projects, an agent of one reads only the cards written there, and one in Chats its own. */
+    private mayRead(caller: string, visitor: HomeVisitor | null, { writtenFrom }: StoredCard): boolean {
+        return visitor === null || this.deps.reachable() || writtenFrom === (visitor.projectId ?? caller);
     }
 
     private admit(caller: string): { role: HomeRole | null; visitor: HomeVisitor | null } {
@@ -379,9 +412,9 @@ export class HomeAgent {
     }
 
     private signed(caller: string, card: StoredCard): StoredCard {
-        const projectId = this.admit(caller).visitor?.projectId ?? null;
+        const { visitor } = this.admit(caller);
 
-        return projectId === null ? card : { ...card, writtenFrom: projectId };
+        return visitor === null ? card : { ...card, writtenFrom: visitor.projectId ?? caller };
     }
 
     private promptDevice(caller: string): string | null {
@@ -427,9 +460,12 @@ export class HomeAgent {
             }
         }
 
-        const standing = new Set(devices.flatMap(({ page }) => page.cards));
+        const standing = devices.flatMap(({ page }) => page.cards);
         const cards = [...pages.values()].flatMap((page) => page.cards);
-        const warnings = this.checked([...new Set(cards.filter((card) => !standing.has(card)))], open);
+        // One that only moved is not checked again: its project may have closed since, and the caller may not know which that is.
+        const isKept = (card: StoredCard): boolean =>
+            standing.some((other) => other.id === card.id && other.projectId === card.projectId && saysSame(other, card));
+        const warnings = this.checked([...new Set(cards.filter((card) => !isKept(card)))], open);
         home.write(pages);
 
         return {

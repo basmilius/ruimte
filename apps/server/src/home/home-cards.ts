@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { UI_CATALOG_VERSION, UI_HOST_LIMITS, compileUiBlock, uiLinkTargets, type UiBlock, type UiDiagnostic, type UiNode } from '@adecore/intelligent-ui';
+import {
+    UI_CATALOG_VERSION,
+    UI_HOST_LIMITS,
+    compileUiBlock,
+    uiLinkTargets,
+    type UiBlock,
+    type UiDiagnostic,
+    type UiNode,
+    type UiQuery
+} from '@adecore/intelligent-ui';
 import type { HomeCard, HomeDocument } from '@ruimte/contracts';
 import type { z } from 'zod';
 import { HOME_PROJECT_SOURCES, HOME_SOURCE_ARGS, homeSourceExamples } from '../context/ui-source-args.ts';
@@ -78,6 +87,13 @@ function linksIntoProject(block: UiBlock): boolean {
     }
 }
 
+/* Whether the address of a feed can become another one than it is written with, which could carry off what another query read. */
+function movesFeed({ source, expression }: UiQuery): boolean {
+    const url = expression?.kind === 'object' ? expression.entries.find(({ key }) => key === 'url') : undefined;
+
+    return source === 'feed' && url !== undefined && url.value.kind !== 'literal';
+}
+
 /* The feeds a card reads and what it picks from them, with the values its inputs start with. */
 export function feedsOf(stored: StoredCard): z.infer<typeof HOME_SOURCE_ARGS.feed>[] {
     return Object.values(homeCardOf(stored).block.queries).flatMap(({ source, args }) => {
@@ -115,6 +131,12 @@ export function problemsOf(stored: StoredCard): CardProblems {
 
     if (queries.length > UI_HOST_LIMITS.queries) {
         errors.push(`a card reads at most ${UI_HOST_LIMITS.queries} queries`);
+    }
+
+    for (const [name, query] of queries) {
+        if (movesFeed(query)) {
+            errors.push(`${name} needs its feed url written out, not made from another value; write one query for each feed`);
+        }
     }
 
     if (typesIn(block.nodes).some((type) => ATTACHMENT_COMPONENTS.has(type))) {

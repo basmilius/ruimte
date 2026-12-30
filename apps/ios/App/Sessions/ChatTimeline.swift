@@ -193,7 +193,8 @@ final class ChatTimelineCollection: UICollectionView {
     static let arriving = 0.25
     private static let followKey = "follow"
     private var follow = ChatFollow()
-    private var followPending = false
+    /// When the list goes on to its end, while that is still to come.
+    private var followDue: Double?
     /// Where the rows on screen started when the list last followed its end; nil while something else moves it.
     private var followedTops: [String: CGFloat]?
     /// Until then the end is taken at once: rows that just came on screen still measure themselves, and what was missed
@@ -409,11 +410,14 @@ final class ChatTimelineCollection: UICollectionView {
     }
 
     private func goOn(after wait: Double) {
-        guard !followPending else { return }
-        followPending = true
+        let due = clock() + wait
+        if let followDue, followDue <= due { return }
+        followDue = due
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            self?.followPending = false
-            self?.setNeedsLayout()
+            // An earlier one took its place.
+            guard let self, followDue == due else { return }
+            followDue = nil
+            setNeedsLayout()
         }
     }
 

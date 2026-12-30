@@ -103,7 +103,7 @@ private struct ContentDestination<Item: Hashable, Page: View>: ViewModifier {
         if let router {
             // Decided when it opens, so a page that is pushed already stays when the window grows or shrinks.
             content
-                .navigationDestination(item: $pushed, destination: page)
+                .navigationDestination(item: $pushed) { over($0) }
                 .onChange(of: item, initial: true) { _, item in
                     guard let item, beside(item), inSidebar || router.showsSidebarAlone else {
                         pushed = item
@@ -116,9 +116,12 @@ private struct ContentDestination<Item: Hashable, Page: View>: ViewModifier {
                     if pushed == nil { item = nil }
                 }
         } else {
-            content.navigationDestination(item: $item, destination: page)
+            content.navigationDestination(item: $item) { over($0) }
         }
     }
+
+    /// Beside the sidebar the content puts the button on the page itself.
+    private func over(_ item: Item) -> some View { page(item).toolbar { NeedsYouToolbarItem() } }
 }
 
 private struct MarkedBeside: ViewModifier {

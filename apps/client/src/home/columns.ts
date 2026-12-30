@@ -7,12 +7,23 @@ export const OWN_WIDTH_PX = 330;
 
 const THREE_FROM = 1080;
 const TWO_FROM = 640;
+const FROM = { 1: 0, 2: TWO_FROM, 3: THREE_FROM };
 
 export type ColumnCount = 1 | 2 | 3;
 
 /* How many of the three columns stand side by side in this much room. */
 export function columnsFor(width: number): ColumnCount {
     return width >= THREE_FROM ? 3 : width >= TWO_FROM ? 2 : 1;
+}
+
+/*
+ * Where a panel of at least `minWidth` goes: over the page where it would cost a column, and otherwise beside it, no wider
+ * than `max`. The width it has now has no say, or dragging it wider would move it halfway through.
+ */
+export function panelPlace(room: number, count: ColumnCount, minWidth: number): { over: boolean; max: number } {
+    const max = room - Math.max(TWO_FROM, FROM[count]);
+
+    return { over: columnsFor(room - minWidth) < count, max };
 }
 
 /* The column at the left once `count` are in view, as near `wanted` as the last page allows. */

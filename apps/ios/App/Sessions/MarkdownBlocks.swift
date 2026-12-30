@@ -335,6 +335,11 @@ enum MarkdownOpenEnd {
             last.rows[row][cell] = closed(last.rows[row][cell])
         case .paragraph:
             var lines = last.text.components(separatedBy: "\n")
+            // The line after a header is empty until its first mark comes.
+            let written = lines.lastIndex { !$0.allSatisfy(\.isWhitespace) } ?? lines.endIndex
+            if written < lines.endIndex, lines[written].drop(while: \.isWhitespace).hasPrefix("|") {
+                lines.removeSubrange((written + 1)...)
+            }
             while lines.last?.drop(while: \.isWhitespace).hasPrefix("|") == true { lines.removeLast() }
             if lines.isEmpty { return Array(blocks.dropLast()) }
             last.text = closed(lines.joined(separator: "\n"))

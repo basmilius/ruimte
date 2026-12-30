@@ -10,7 +10,7 @@ import { endpointKey } from '@/state/keys';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
 import { AnswerPanel } from './AnswerPanel';
-import { carryDraft, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
+import { carryDraft, FollowsUp, handOverDraft, questionOf, setQuestion, useQuestion } from './asking';
 import { useAskingChatId } from './asking-chats';
 import { conversationDialog } from './conversation';
 import { PageFailure } from './EmptyPage';
@@ -19,7 +19,7 @@ import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
 import { answerHome, askHome, prepareHomeChat, switchHomeChat, type HomePage } from './pages';
-import { useAnswer } from './use-answer';
+import { useAnswer, useWholeAnswer } from './use-answer';
 
 function Conversation({ endpointId, chatId, failure }: { endpointId: string; chatId: string; failure: string | null }) {
     const { t } = useTranslation(['home', 'common']);
@@ -42,7 +42,7 @@ function Conversation({ endpointId, chatId, failure }: { endpointId: string; cha
                     </div>
                 )}
                 <HomeChatHost endpointId={endpointId}>
-                    <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => answerHome(endpointId, text, extras)} />
+                    <HiddenChat chatId={chatId} revision={chatId} onSend={(text, extras) => answerHome(endpointId, chatId, text, extras)} />
                 </HomeChatHost>
             </Dialog.Popup>
         </Dialog.Root>
@@ -131,6 +131,7 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
     const before = useRef<Boxed | null>(null);
     const open = status === 'open';
     const read = info !== undefined;
+    useWholeAnswer(endpointId, open ? last : null);
 
     useEffect(() => (open && last !== null ? chatClientFor(endpointId)?.observe(last) : undefined), [endpointId, last, open]);
     useEffect(() => (open && next !== null ? chatClientFor(endpointId)?.observe(next) : undefined), [endpointId, next, open]);
@@ -155,7 +156,7 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
             setQuestion(endpointId, { failure: null });
-            await (follows ? answerHome : askHome)(endpointId, text, extras);
+            await (follows && chatId !== null ? answerHome(endpointId, chatId, text, extras) : askHome(endpointId, text, extras));
 
             return 'sent';
         } catch (e) {
@@ -180,16 +181,18 @@ function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, p
                         {info === undefined || chatId === null ? (
                             <FirstQuestion endpointId={endpointId} disabled={!usable} placeholder={placeholder} />
                         ) : (
-                            <BoxComposer
-                                key={chatId}
-                                chatId={chatId}
-                                info={info}
-                                focused={focusWithin}
-                                disabled={!usable}
-                                providerFixed={follows}
-                                onSend={send}
-                                onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
-                            />
+                            <FollowsUp value={follows}>
+                                <BoxComposer
+                                    key={chatId}
+                                    chatId={chatId}
+                                    info={info}
+                                    focused={focusWithin}
+                                    disabled={!usable}
+                                    providerFixed={follows}
+                                    onSend={send}
+                                    onRetarget={(provider, selection) => switchHomeChat(endpointId, { provider, selection })}
+                                />
+                            </FollowsUp>
                         )}
                     </FocusKeeper>
                 </div>

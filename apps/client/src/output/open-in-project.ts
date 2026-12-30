@@ -1,6 +1,6 @@
 import i18next from 'i18next';
 import { openArtifact } from '@/output/open';
-import { showSidebarProject } from '@/project/sidebar-navigation';
+import { placeProject } from '@/project/sidebar-navigation';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 
@@ -19,9 +19,13 @@ export async function openArtifactFrom(
     title: string,
     versionId: string | null = null
 ): Promise<void> {
-    if (useProject.getState().current === null && !(await showSidebarProject(endpointId, projectId))) {
-        useToasts.getState().show({ kind: 'error', title: i18next.t('output:open.projectFailed') });
+    const place = useProject.getState().current === null ? await placeProject(endpointId, projectId) : 'here';
 
+    if (place === 'failed') {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('output:open.projectFailed') });
+    }
+
+    if (place !== 'here') {
         return;
     }
 

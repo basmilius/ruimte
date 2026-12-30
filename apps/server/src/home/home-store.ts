@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { CodedError } from '@adecore/agents';
-import { HomeChatSchema, type HomeChat, type HomeDevice } from '@ruimte/contracts';
+import { ChatSendResultSchema, HomeChatSchema, type ChatSendResult, type HomeChat, type HomeDevice } from '@ruimte/contracts';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
 import { JsonFileStore } from '../json-file-store.ts';
@@ -16,7 +16,7 @@ const StoredCardSchema = z.looseObject({
     icon: z.string().optional(),
     tone: z.string().optional(),
     projectId: z.string().optional(),
-    /* The project of the agent that wrote it, for one that works in a project. */
+    /* The project of the visitor that wrote it, or the visitor itself where it works in Chats. */
     writtenFrom: z.string().optional(),
     /* The chat that laid the card out and has yet to fill it, until when `ui` is empty. */
     pendingBy: z.string().optional(),
@@ -50,16 +50,22 @@ export type ChatPlace = 'chat' | 'next';
 const LeavingChatSchema = HomeChatSchema.extend({ deviceId: z.string() });
 export type LeavingChat = z.infer<typeof LeavingChatSchema>;
 
+const StoredChoiceSchema = z.object({ requestId: z.string(), result: ChatSendResultSchema });
+
 const HomeFileSchema = z.looseObject({
     // Goes up by one on every write of any page, which takes it as its rev. One number then says for several pages at once whether they were read.
     revision: z.number().int().nonnegative(),
     /* The chats that made place for another and may still have something to do. */
     leaving: z.array(LeavingChatSchema).optional(),
+    /* The last choices on cards that were sent, since the chat that had one is gone after the next question. */
+    choices: z.array(StoredChoiceSchema).optional(),
     devices: z.array(StoredDeviceSchema)
 });
 type HomeFile = z.infer<typeof HomeFileSchema>;
 
 export type PageContent = Pick<StoredPage, 'heading' | 'cards'>;
+
+const MAX_CHOICES = 64;
 
 const EMPTY_PAGE: StoredPage = { rev: 0, updatedAt: null, heading: null, cards: [] };
 
@@ -75,8 +81,9 @@ function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
     return [chat, next].flatMap((held) => (held == null ? [] : [{ projectId: held.projectId, chatId: held.chatId, deviceId }]));
 }
 
+/* Whether there is nothing to take over: no card, or only ones their agent has yet to fill. */
 export function isEmptyPage(page: PageContent): boolean {
-    return page.heading === null && page.cards.length === 0;
+    return filledCards(page).length === 0;
 }
 
 /*
@@ -153,6 +160,15 @@ export class HomeStore {
 
     left(chatId: string): void {
         this.commit({ ...this.state, leaving: this.leaving.filter((chat) => chat.chatId !== chatId) });
+    }
+
+    /* What the choice under this request id was answered with. */
+    choice(requestId: string): ChatSendResult | null {
+        return this.state.choices?.find((choice) => choice.requestId === requestId)?.result ?? null;
+    }
+
+    keepChoice(requestId: string, result: ChatSendResult): void {
+        this.commit({ ...this.state, choices: [...(this.state.choices ?? []), { requestId, result }].slice(-MAX_CHOICES) });
     }
 
     /* Takes in a device with an empty page, or what it is called by now; false when nothing of that is new. */

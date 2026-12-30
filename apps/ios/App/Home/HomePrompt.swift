@@ -117,7 +117,7 @@ struct HomeAnswerPage: View {
 
     private func send(_ model: ChatModel, _ delivery: ChatDelivery?) async {
         do {
-            try await standing().send(delivery, in: model)
+            try await standing().send(delivery, in: model, atBox: false)
             trouble = nil
         } catch { trouble = error.localizedDescription }
     }

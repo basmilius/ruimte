@@ -81,6 +81,8 @@ final class PadRouter {
     var newChat = false
     /// Needs you under the amber button of the content column.
     var needsYou = false
+    /// The machine whose Home a notification asked for, until Home stands on it.
+    var homeMachine: String?
 
     /// The project whose views the sidebar lists.
     var listed: WorkspaceNavigation? {
@@ -287,6 +289,7 @@ final class PadRouter {
     func open(_ notification: NotificationDestination, onHome place: HomeChatPlace? = nil) {
         if let place {
             detail = .now
+            homeMachine = notification.machineID
             if place == .needsYou { showWaiting() }
             return
         }

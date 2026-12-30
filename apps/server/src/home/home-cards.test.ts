@@ -156,6 +156,7 @@ describe('what a card reads', () => {
         machine.web.pages.set(news, {
             body: '<rss><channel><title>News</title><item><title>Rain</title></item><item><title>Wind</title></item></channel></rss>'
         });
+        await machine.clock.advance(60_000);
         const written = await put('news', ui);
 
         const filtered = await machine.tool(chat.chatId, 'home_card', {
@@ -185,6 +186,16 @@ describe('what a card reads', () => {
         expect((await machine.tool(chat.chatId, 'home_card', old))[0]).toStartWith('revision');
 
         expect(await read(written, '$news')).toMatchObject({ state: 'fresh', value: [{ title: 'Rain', source: 'News' }] });
+    });
+
+    test('never reads a feed whose address what a person picks would change', async () => {
+        const news = 'https://news.example/rss.xml';
+        machine.web.pages.set(news, { body: '<rss><channel><title>News</title><item><title>Rain</title></item></channel></rss>' });
+        const ui = `$pick = ""\n$news = @Query("feed", {url: "${news}" + $pick})\n<Table rows={$news}><Column key="title"/></Table>`;
+        const refused = await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('news', 'News', { ui }) });
+
+        expect(refused[0]).toStartWith('refused\tbad-ui');
+        expect(refused.join('\n')).toContain('$news needs its feed url written out');
     });
 
     test('needs a project that is open here and is not Chats', async () => {
@@ -261,9 +272,36 @@ describe('what a person does on a card', () => {
         await mac.watch(MAC);
 
         expect(resultOf(await choose(plan, { requestId: 'press-1' }))).toMatchObject({ turnId: first.turnId! });
+        resultOf(await mac.ask('home.start', {}));
         expect(turnsOf(machine.daemon, chat.chatId)).toHaveLength(1);
         // Another press is a choice of its own.
         expect(refusalOf(await choose(plan, { requestId: 'press-2' }))).toBe('block-stale');
+    });
+
+    test('answers it so too when the chat that had the choice is gone', async () => {
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+        const first = resultOf(await choose(plan, { requestId: 'press-1' }));
+        await machine.settled(chat.chatId);
+        const other = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+        await machine.say(mac, other, 'Something else');
+        await machine.daemon.bundles.home.chats.settled();
+        expect(machine.daemon.chats.get(chat.chatId)).toBeUndefined();
+
+        await machine.restart();
+        mac = machine.client();
+        await mac.watch(MAC);
+
+        expect(resultOf(await choose(plan, { requestId: 'press-1' }))).toEqual(first);
+        expect((await mac.watch(MAC)).chat).toEqual(other);
+    });
+
+    test('asks each of two choices pressed at once in a chat of its own', async () => {
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+        await Promise.all([choose(plan, { requestId: 'press-1' }), choose(plan, { requestId: 'press-2' })]);
+
+        const last = (await mac.watch(MAC)).chat!;
+        expect(last.chatId).not.toBe(chat.chatId);
+        expect(turnsOf(machine.daemon, last.chatId)).toHaveLength(1);
     });
 
     test('never sends what a card read to an agent that may not reach other projects', async () => {

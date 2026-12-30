@@ -136,7 +136,7 @@ function QueueExcerpt({ text }: { text: string }) {
  * from the store; any other is read from its machine, again whenever that machine says it changed.
  * A terminal's hooks carry the request to read here; its TUI still takes the answer.
  */
-function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean): WaitingPrompts {
+function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean, readsItself: boolean): WaitingPrompts {
     const key = endpointKey(endpointId, node.id);
     const session = useSessions((state) => (node.kind === 'terminal' ? state.byKey[key] : undefined));
     const since = useWaitingSince((state) => state.byKey.get(key));
@@ -145,7 +145,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean
     const reviews = workspace === endpointId || (workspace === null && !opens);
     // A design's row stands for its own chat, under the node's id.
     const isChat = node.kind === 'chat' || node.kind === 'design';
-    const [held] = useState(() => isChat && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
+    const [held] = useState(() => isChat && !readsItself && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
     const inspects = isChat && !held;
     const heldChat = useHeldChat(held ? key : null);
     const computer = useComputer((state) => state.approvals[endpointId] ?? NO_APPROVALS);
@@ -244,7 +244,8 @@ export function WaitingPrompt({
     summary = false,
     heading = true,
     completed = false,
-    preferredKind
+    preferredKind,
+    readsItself = false
 }: {
     endpointId: string;
     node: SidebarNode;
@@ -257,10 +258,12 @@ export function WaitingPrompt({
     heading?: boolean;
     completed?: boolean;
     preferredKind?: WaitDetails['kind'];
+    /* Where a chat that is held now may be let go of while this stands, as the prompt box of Home does with a replaced one. */
+    readsItself?: boolean;
 }) {
     const { t } = useTranslation(['shell', 'canvas']);
     const local = useWorkspaceEndpointId() === endpointId;
-    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node, onOpen !== undefined);
+    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node, onOpen !== undefined, readsItself);
     const disabled = useEndpointConnection(endpointId).status !== 'open';
     const chatHost = useChatHost();
     const providers = useProviders((row) => row.providers);

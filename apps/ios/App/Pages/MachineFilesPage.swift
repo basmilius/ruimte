@@ -127,14 +127,12 @@ struct MachineFilesPage: View {
                     FileContentPage(client: client, path: entry.path, project: project)
                 }
             }
-            .toolbar { NeedsYouToolbarItem() }
         }
         .navigationDestination(isPresented: $finding) {
             FileGrepPage(client: client, cwd: listing?.path ?? path, project: project, query: search)
         }
         .contentDestination(item: $diff) { target in
             GitDiffPage(client: client, target: target, project: project)
-                .toolbar { NeedsYouToolbarItem() }
         }
         .modifier(
             FileDeleteConfirmation(client: client, path: $deleting, projectID: project?.workspace.projectID) {

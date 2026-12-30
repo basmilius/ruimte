@@ -1,6 +1,8 @@
 import { EMPTY_DRAFT, failedSendOutcome, isEmptyDraft, offerDraft, readDraft, setDraft } from '@adecore/agents-react/chat';
 import { useChats } from '@adecore/agents-react/state';
+import { createContext } from 'react';
 import { create } from 'zustand';
+import { noteDraftChange } from '@/state/draft-sync';
 import { endpointKey } from '@/state/keys';
 import { homeErrorOf } from './home-errors';
 import { askHome, homePageOf } from './pages';
@@ -14,6 +16,9 @@ interface Question {
     /* Why the last question from the box did not go through, before and after there is a chat for it. */
     failure: string | null;
 }
+
+/* Whether a message from the prompt box goes on in the last chat, which its composer may show for a moment after a new question too. */
+export const FollowsUp = createContext(false);
 
 const NOTHING_ASKED: Question = { draft: '', wantsFocus: false, sending: false, failure: null };
 
@@ -69,6 +74,8 @@ export function carryDraft(from: string, to: string): void {
     if (!isEmptyDraft(draft) && isEmptyDraft(readDraft(to))) {
         setDraft(from, EMPTY_DRAFT);
         setDraft(to, draft);
+        noteDraftChange(from);
+        noteDraftChange(to);
     }
 }
 

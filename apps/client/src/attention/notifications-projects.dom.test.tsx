@@ -296,12 +296,17 @@ describe('a chat of Home', () => {
     });
 
     test('is left to the window that shows Home', async () => {
-        locks.held.push({ name: 'ruimte-shown-home', mode: 'shared' });
+        // One that shows the Home of another machine says nothing about this chat.
+        locks.held.push({ name: 'ruimte-shown-home-elsewhere', mode: 'shared' });
         await start();
         await status({ status: 'running' }, CHAT);
         await status({ status: 'idle' }, CHAT);
+        expect(bodies()).toEqual(['Finished']);
 
-        expect(shown).toEqual([]);
+        locks.held.push({ name: `ruimte-shown-home-${ENDPOINT}`, mode: 'shared' });
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        expect(bodies()).toEqual(['Finished']);
     });
 
     test('follows the settings, and a chat of another device says nothing here', async () => {

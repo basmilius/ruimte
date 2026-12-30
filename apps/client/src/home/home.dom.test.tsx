@@ -44,6 +44,7 @@ import { useProjectList } from '@/state/project-list';
 import { usePulsarMachines } from '@/state/pulsar-machines';
 import { leaveRoutines } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
+import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
 import { useUi } from '@/state/ui';
@@ -578,7 +579,7 @@ describe('the glow of Home', () => {
 });
 
 describe('what the rail opens on Home', () => {
-    test('Output lists every project of the machine, and a row opens its own project first', async () => {
+    function savedReport() {
         const version = {
             versionId: 'v1',
             number: 1,
@@ -588,7 +589,8 @@ describe('what the rail opens on Home', () => {
             totalBytes: 12,
             provenance: { maker: 'agent' as const }
         };
-        const saved = {
+
+        return {
             artifactId: 'report',
             projectId: ATLAS.projectId,
             projectName: 'Atlas',
@@ -600,20 +602,48 @@ describe('what the rail opens on Home', () => {
             versionCount: 1,
             totalBytes: 12
         };
-        studio.answer('artifact.list', () => ({ artifacts: [saved] }) as never);
+    }
+
+    const reportRow = (): HTMLElement | undefined => [...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Weekly report'));
+
+    test('Output lists every project of the machine, and a row opens its own project first', async () => {
+        studio.answer('artifact.list', () => ({ artifacts: [savedReport()] }) as never);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => button('Output') !== null);
         const besidePanel = (): boolean => page.host.querySelector('.ade-workspace')!.hasAttribute('data-side-panel');
         expect(besidePanel()).toBe(false);
         await clickOn(button('Output'));
-        const row = (): HTMLElement | undefined => [...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Weekly report'));
-        await until(() => row() !== undefined);
-        expect(row()!.textContent).toContain('Atlas');
+        await until(() => reportRow() !== undefined);
+        expect(reportRow()!.textContent).toContain('Atlas');
 
-        await clickOn(row()!);
+        await clickOn(reportRow()!);
         await until(() => useProject.getState().current?.projectId === ATLAS.projectId);
         await until(() => useFiles.getState().tabs.some((tab) => JSON.stringify(tab).includes('report')));
+    });
+
+    test('a row whose project another window shows brings that window to the front and reports no failure', async () => {
+        const asked: unknown[] = [];
+        installDesktop({
+            machine: machineBridge('none'),
+            claimWindow: async (project) => {
+                asked.push(project);
+
+                return project === null;
+            }
+        });
+        studio.answer('artifact.list', () => ({ artifacts: [savedReport()] }) as never);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await until(() => reportRow() !== undefined);
+        await clickOn(reportRow()!);
+        await until(() => asked.some((project) => project !== null));
+        await act(async () => {});
+
+        expect(useProject.getState().current).toBeNull();
+        expect(document.body.textContent).not.toContain('could not be opened');
     });
 
     test('Routines opens the week over every project, and a new one starts from the project opened last', async () => {
@@ -1095,6 +1125,22 @@ describe('the page of this device', () => {
         expect(text()).toContain('What is out?');
     });
 
+    test('a follow-up stays in the box when another window asked something since', async () => {
+        answered('other');
+        studio.answer('home.start', () => ({ projectId: 'chats', chatId: 'asked-elsewhere' }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('What is out?') && button('Add to the message', page.host) !== null);
+        await clickOn([...page.host.querySelectorAll('button')].find((found) => found.textContent?.includes('What is out?'))!);
+        await until(() => panel() !== null && button('Add to the message', page.host) !== null);
+        await type('Make that change');
+        await clickOn(button('Send'));
+
+        await until(() => text().includes('This just changed.'));
+        expect(studio.requests('chat.send')).toEqual([]);
+        await until(() => boxText() === 'Make that change');
+    });
+
     test('the prompt box opens at the focus and hands it to the box of the next question', async () => {
         answered('focus');
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -1149,6 +1195,54 @@ describe('the page of this device', () => {
         await clickOn(button('Send'));
         await until(() => studio.requests('chat.send').length === 1);
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'after-typed', text: 'And my reviews' });
+    });
+
+    test('a long answer finds its question in the pages before the one the chat opens with', async () => {
+        const { last } = answered('long');
+        const said = { kind: 'assistant', id: 'said', createdAt: JUST_NOW, text: 'The page now lists your releases.', streaming: false };
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId) ?? chatInfoOf(chatId),
+            items: chatId === last ? [said as unknown as ChatItem] : [],
+            ...(chatId === last ? { history: { start: 2, cursor: 'second' } } : {})
+        }));
+        studio.answer('chat.history', ({ cursor }) =>
+            cursor === 'second'
+                ? { items: [{ ...said, id: 'step', text: 'Reading.' } as unknown as ChatItem], history: { start: 1, cursor: 'first' } }
+                : {
+                      items: [{ kind: 'user', id: 'asked-long', createdAt: JUST_NOW - 1, text: 'What is out?' } as unknown as ChatItem],
+                      history: { start: 0, cursor: null }
+                  }
+        );
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('What is out?'));
+
+        expect(studio.requests('chat.history').map(({ cursor }) => cursor)).toEqual(['second', 'first']);
+    });
+
+    test('a choice in an answer waits until the reply is done', async () => {
+        const { last } = answered('choosing');
+        const source = '<Choices><Choice>Ship it</Choice><Choice>Hold it</Choice></Choices>';
+        const text = `\`\`\`ruimte-ui\n${source}\n\`\`\`\n\nBoth are`;
+        const written = { ...compileUiBlock(source, { id: 'pick', final: true }), start: 0, end: text.indexOf('\n\nBoth') };
+        const said = { kind: 'assistant', id: 'said', createdAt: JUST_NOW, turnId: 'turn', text, streaming: true, ui: [written] };
+        const question = { kind: 'user', id: 'asked-choosing', createdAt: JUST_NOW - 1, text: 'Ship or hold?' };
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId) ?? chatInfoOf(chatId),
+            items: chatId === last ? ([question, said] as unknown as ChatItem[]) : []
+        }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => page.host.textContent!.includes('Ship or hold?'));
+        await clickOn([...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Ship or hold?'))!);
+        const ship = (): HTMLButtonElement | undefined => [...page.host.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Ship it'));
+        await until(() => ship() !== undefined);
+        const isOff = (): boolean => ship()!.disabled || ship()!.getAttribute('aria-disabled') === 'true';
+        expect(isOff()).toBe(true);
+
+        const item = { ...said, streaming: false, ui: [{ ...written, revision: 'final' }] } as unknown as ChatItem;
+        await act(async () => studio.emit('chat.event', { chatId: last, event: { type: 'item', item }, seq: 1 }));
+        await until(() => !isOff());
     });
 
     test('a question in the whole conversation goes on in it', async () => {
@@ -1375,6 +1469,35 @@ describe('a chat of Home that asks the person something', () => {
         await clickOn(button('Allow', sectionTitled('Needs you')!));
         await until(() => requestsOf('chat.approve').length === 1);
         expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: 'digger' });
+    });
+
+    test('a snoozed question of one sub-agent makes room for that of the next', async () => {
+        const subagents = [subagent('digger', 'Dig through the logs'), subagent('sweeper', 'Sweep the branches')];
+        await openWith(chatInfoOf(left.chatId, { status: 'running', subagents }), waiting('digger'), waiting('sweeper'));
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Dig through the logs') === true);
+
+        await act(async () => useSnoozes.getState().receive(STUDIO, [{ nodeId: 'digger', until: JUST_NOW + 24 * 60 * 60_000 }]));
+        release.push(() => useSnoozes.getState().receive(STUDIO, []));
+
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Sweep the branches') === true && button('Allow') !== null);
+        await clickOn(button('Allow', sectionTitled('Needs you')!));
+        await until(() => requestsOf('chat.approve').length === 1);
+        expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: 'sweeper' });
+    });
+
+    test('what the last question asks goes on in Needs you once a later one takes its place', async () => {
+        await openWith(waiting(last.chatId));
+        await until(() => button('Allow', dock()) !== null);
+        const reads = (): number => studio.requests('chat.attach').filter(({ chatId }) => chatId === last.chatId).length;
+        const before = reads();
+
+        await act(async () => void changeHome({ chat: next, next: null, leaving: [last] }));
+
+        // The box let go of the chat, so its card reads the chat itself from here.
+        await until(() => reads() > before && sectionTitled('Needs you') !== null && button('Allow', sectionTitled('Needs you')!) !== null);
+        const asked = reads();
+        await act(async () => studio.emit('chat.status', { chatId: last.chatId, info: waiting(last.chatId) }));
+        await until(() => reads() > asked);
     });
 
     test('a sub-agent of the last question asks at the prompt box while the chat itself works', async () => {

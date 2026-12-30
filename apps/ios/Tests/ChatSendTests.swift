@@ -175,6 +175,52 @@ import XCTest
         XCTAssertEqual(model.queue.map(\.id), ["lost", "task"])
     }
 
+    /// The machine ends a turn it cannot put a message into, so the button has to say so.
+    func testSendNowStopsATurnThatTakesNoMessageIn() throws {
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        let selection = { (model: String) in
+            JSONValue.object(["model": .string(model), "options": .object([:])])
+        }
+        let turn = ChatWire.item(
+            "t1", "turn", at: 0, ["state": .string("running"), "selection": selection("opus")]
+        ).chatItem
+        func stops(_ changes: [String: JSONValue]) -> Bool {
+            let running: [String: JSONValue] = [
+                "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
+            ]
+            model.info = ChatWire.info(running.merging(changes) { _, changed in changed }).chatInfo
+            return model.sendNowStops(ChatInfoQueueItem(id: "waiting", text: "Look at the tests", createdAt: 0))
+        }
+        XCTAssertFalse(stops([:]))
+        model.apply(.item(ChatItemEvent(item: turn)))
+        XCTAssertFalse(stops([:]))
+        XCTAssertTrue(stops(["queuePaused": .bool(true)]))
+        XCTAssertTrue(stops(["selection": selection("sonnet")]))
+        XCTAssertTrue(stops(["runtimeMode": .string("full-access")]))
+        XCTAssertTrue(stops(["account": .string("work")]))
+        XCTAssertFalse(stops([:]), "Picked back")
+    }
+
+    func testSendNowStopsATurnForACommandAndNotForAPath() {
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        model.info =
+            ChatWire.info([
+                "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
+                "slashCommands": .array([.string("team/review")]),
+            ]).chatInfo
+        func stops(_ text: String) -> Bool {
+            model.sendNowStops(ChatInfoQueueItem(id: "waiting", text: text, createdAt: 0))
+        }
+        for command in ["/review", "/review the tests", "/apps/web:deploy", "/apps/web:deploy now", "/team/review"] {
+            XCTAssertTrue(stops(command), command)
+        }
+        for message in ["/src/app.ts fails", "/src/app.ts:12 fails", "Look at /review", "Deploy it"] {
+            XCTAssertFalse(stops(message), message)
+        }
+    }
+
     func testAQueuedMessageKeepsItsQuotesWhenItIsEdited() async throws {
         let text = "Before\n\n> One\n\nYes\n\n> Two\n\nNo\n\n---\n\nAfter"
         let quote = { (from: Int64, answer: Int64, id: String) in

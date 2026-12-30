@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
+import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import { itemsOf } from '../testing/test-daemon.ts';
+import { HomeChats } from './home-chat.ts';
 import { card, HomeMachine, MAC, PHONE, refusalOf, resultOf, type HomeClient, type Reply } from './home-test-helpers.ts';
 
 let machine: HomeMachine;
@@ -255,6 +257,25 @@ describe('a chat of Home', () => {
         expect(chatIds()).toEqual([second.chatId]);
     });
 
+    test('is gone after a restart when the machine stopped before it could go', async () => {
+        const first = await ask('What is new?');
+        const sweep = HomeChats.prototype.sweepSoon;
+        const asked = Promise.withResolvers<void>();
+        const sweeping = spyOn(HomeChats.prototype, 'sweepSoon').mockReturnValue(undefined);
+        const second = await ask('Something else');
+        expect(chatIds()).toContain(first.chatId);
+        sweeping.mockImplementation(function (this: HomeChats) {
+            sweep.call(this);
+            asked.resolve();
+        });
+        await machine.restart();
+        await asked.promise;
+        await machine.daemon.bundles.home.chats.settled();
+        sweeping.mockRestore();
+
+        expect(chatIds()).toEqual([second.chatId]);
+    });
+
     test('starts the way the last one did, or on another CLI once the person picks one', async () => {
         const first = await prepare();
         resultOf(await mac.ask('chat.configure', { chatId: first.chatId, runtimeMode: 'supervised' }));
@@ -300,6 +321,20 @@ describe('a chat of Home', () => {
 
         expect(mac.heard.at(-1)).toMatchObject({ chat: second, leaving: [] });
         expect(chatIds()).toEqual([second.chatId]);
+    });
+
+    test('stays until it heard how the person answered its card', async () => {
+        const first = await ask('What is new?');
+        const sweep = HomeChats.prototype.sweepSoon;
+        const sweeping = spyOn(HomeChats.prototype, 'sweepSoon').mockReturnValue(undefined);
+        await ask('Something else');
+        const told = machine.daemon.bundles.agents.outboxLink.oweAnswer(first.chatId, { text: 'It was confirmed', label: 'Confirmed' });
+        sweep.call(machine.daemon.bundles.home.chats);
+        await machine.daemon.bundles.home.chats.settled();
+        sweeping.mockRestore();
+
+        expect(chatIds()).toContain(first.chatId);
+        await told;
     });
 
     test('takes another question in the same conversation, also after a restart', async () => {
@@ -459,6 +494,40 @@ describe('a page that fills while its agent works', () => {
         ]);
     });
 
+    test('leaves off what another agent took off meanwhile', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
+
+        await machine.layout(chat.chatId, { devices: ['mac-1'], cards: [{ id: 'nu' }, ...heads('projects')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+        await machine.tool('lexer', 'tool_run', { id: 'home_card', input: '{"devices":["mac-1"],"remove":"nu"}' });
+        await machine.say(mac, chat, 'It stays empty');
+
+        expect(shown()).toEqual([['tech', 'Gadgets', false]]);
+    });
+
+    test('keeps a card another agent wrote while the feed of the first was read', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], cards: [card('news', 'Headlines')] });
+        const site = Promise.withResolvers<string[]>();
+        const asked = spyOn(machine.web, 'resolve').mockReturnValue(site.promise);
+        const filling = machine.tool(chat.chatId, 'home_fill', {
+            devices: ['mac-1'],
+            id: 'news',
+            ui: '$news = @Query("feed", {url: "https://news.example/rss.xml"})\n<Table rows={$news}><Column key="title"/></Table>'
+        });
+        await machine.daemon.until(() => asked.mock.calls.length > 0);
+        machine.web.pages.set('https://news.example/rss.xml', { body: '<rss><channel><title>News</title><item><title>Rain</title></item></channel></rss>' });
+
+        await machine.tool('lexer', 'tool_run', { id: 'home_card', input: JSON.stringify({ devices: ['mac-1'], card: card('news', 'Newer') }) });
+        site.resolve(['93.184.216.34']);
+
+        expect((await filling)[0]).toStartWith('refused\trev-conflict');
+        expect(shown()).toEqual([['news', 'Newer', false]]);
+    });
+
     test('gives back the card that went for one its agent never filled', async () => {
         const chat = await start();
         await mac.watch(MAC);
@@ -509,6 +578,20 @@ describe('a page that fills while its agent works', () => {
             ['tech', 'Gadgets', 'second', false, false]
         ]);
         expect(mac.heard.at(-1)!.document.heading?.title).toBe('The news');
+    });
+
+    test('is not taken over while none of its cards is filled', async () => {
+        const { chatId } = await start();
+        const { document } = await phone.watch(PHONE);
+        await mac.watch(MAC);
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
+
+        expect(refusalOf(await phone.ask('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }))).toBe('nothing-to-take');
+        const offered = () => phone.heard.at(-1)?.devices.find(({ id }) => id === MAC.id)?.updatedAt ?? null;
+        expect(offered()).toBeNull();
+
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        expect(offered()).not.toBeNull();
     });
 
     test('has no empty card after a restart, nor on a device that takes it over', async () => {
@@ -616,6 +699,46 @@ describe('the tools', () => {
         await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
 
         expect(await read()).toContain('Fix the cart today');
+    });
+
+    test('let a chat in Chats go on with the card it wrote, and hide that card from another one there', async () => {
+        await start();
+        const { store } = machine.daemon.bundles.projects;
+        const { summary, document } = await store.openProject({ folder: store.scratchFolder });
+        await store.save(summary.projectId, document.rev, {
+            ...canvasContent([chatNode('trip', 'Plan a trip', 0), chatNode('taxes', 'File the taxes', 1)]),
+            name: 'Chats'
+        });
+        const run = (chatId: string, name: string, input: object) =>
+            machine.tool(chatId, 'tool_run', { id: name, input: JSON.stringify({ devices: ['mac-1'], ...input }) });
+
+        await run('trip', 'home_card', { card: card('trip', 'Train or car') });
+        expect((await run('taxes', 'home_fill', { id: 'trip', ui: 'Mine now.' }))[0]).toStartWith('refused\tcard-hidden');
+        await run('trip', 'home_fill', { id: 'trip', title: 'By train', ui: 'Four hours.' });
+
+        expect(titles(mac.heard.at(-1))).toEqual(['By train']);
+    });
+
+    test('hide a card again once the Home chat wrote over it, and name no project of a hidden one that moves', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        const run = (name: string, input: unknown) => machine.tool('lexer', 'tool_run', { id: name, input: JSON.stringify(input) });
+        await run('home_card', { devices: ['mac-1'], card: card('state', 'The lexer') });
+        expect((await run('home_read', { device: 'mac-1' })).join('\n')).toContain('The lexer');
+
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('cart', 'The cart', { project: machine.projects.shop }) });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'state', title: 'The cart is broken', ui: 'Fix it.' });
+        expect((await run('home_read', { device: 'mac-1' })).join('\n')).not.toContain('The cart is broken');
+
+        await machine.closeProject(machine.projects.shop);
+        const { revision } = machine.daemon.bundles.home.store;
+        const moved = await run('home_layout', { devices: ['mac-1'], revision, cards: [{ id: 'cart', column: 'second' }, { id: 'state' }] });
+
+        expect(moved[0]).toStartWith('revision');
+        expect(mac.heard.at(-1)!.document.cards.map(({ id, column }) => [id, column])).toEqual([
+            ['cart', 'second'],
+            ['state', 'first']
+        ]);
     });
 
     test('are not there for an agent another machine started', async () => {

@@ -111,7 +111,8 @@ struct ChatPromptFeedTracking: ViewModifier {
                 prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached)
             }
             .onAppear { prompts.update(model.pending, others: feed.subjects, loaded: model.isAttached) }
-            .onChange(of: feed.wanted(under: model, attention: attention)) { _, wanted in
+            // A chat the session still holds knows its waiting agents from the first frame.
+            .onChange(of: feed.wanted(under: model, attention: attention), initial: true) { _, wanted in
                 if visible { feed.follow(wanted, client: model.client, machineID: model.machineID) }
             }
     }

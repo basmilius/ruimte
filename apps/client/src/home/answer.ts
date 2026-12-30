@@ -25,6 +25,8 @@ export interface Exchange {
     failure: string | null;
     /* The agent wrote the page, and its words only say so. */
     changesPage: boolean;
+    /* It placed cards and wrote none, which the machine may have taken back when the turn ended. */
+    onlyPlaced: boolean;
 }
 
 /* The last question of a chat, or null where the person asked none. */
@@ -46,6 +48,7 @@ export function lastExchange(chat: Thread | undefined): Exchange | null {
     // A card whose last write was refused says again what it said before, so the words tell what went wrong.
     const write = after.findLast((item) => item.kind === 'tool' && PAGE_TOOLS.test(item.name));
     const wrote = write?.kind === 'tool' && write.state !== 'error';
+    const filled = after.some((item) => item.kind === 'tool' && item.state !== 'error' && PAGE_TOOLS.test(item.name) && !item.name.endsWith('home_layout'));
 
     return {
         id: question.id,
@@ -55,7 +58,8 @@ export function lastExchange(chat: Thread | undefined): Exchange | null {
         at: (said ?? question).createdAt,
         answer: said,
         failure: failure?.kind === 'note' ? failure.text : null,
-        changesPage: wrote && (said === null || ((said.ui?.length ?? 0) === 0 && said.text.length <= SHORT_REPLY))
+        changesPage: wrote && (said === null || ((said.ui?.length ?? 0) === 0 && said.text.length <= SHORT_REPLY)),
+        onlyPlaced: !filled
     };
 }
 
@@ -110,7 +114,7 @@ export function answerView({ exchange, running, put, followed }: Standing): Answ
         return running && exchange !== null ? 'working' : 'none';
     }
 
-    if (exchange.changesPage && exchange.failure === null) {
+    if (exchange.changesPage && exchange.failure === null && (running || !exchange.onlyPlaced)) {
         return running ? 'working' : followed ? 'updated' : 'none';
     }
 
