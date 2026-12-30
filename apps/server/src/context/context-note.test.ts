@@ -4,7 +4,7 @@ import type { ContextSource } from '@ruimte/contracts';
 import { NODE_NEW_KINDS } from '../canvas/node-kinds.ts';
 import { ruimteUiSources, type UiSourceHosts } from '../chat/ui-sources.ts';
 import { tableKinds } from '../providers/table.ts';
-import { chatPrompt, contextChangeNote, contextHint, contextPrompt, hookContext, toolsNote, VISUAL_RESUME_NOTE } from './context-note.ts';
+import { chatPrompt, contextChangeNote, contextHint, contextPrompt, HOME_BLOCKS_NOTE, hookContext, toolsNote, VISUAL_RESUME_NOTE } from './context-note.ts';
 import { RUIMTE_UI_FENCE } from './ui-fence.ts';
 
 const TOOLS_NOTE = toolsNote({ depth: 0 });
@@ -158,6 +158,9 @@ describe('toolsNote', () => {
         expect(home).toContain('also when they do not name Home. Put that on the page');
         expect(home).toContain('is `home_layout`, also for a single one, in your first call and before you look anything up');
         expect(home).toContain('What no source gives you look up now');
+        expect(home).toContain('A title is a label of one to three words');
+        expect(home).toContain(HOME_BLOCKS_NOTE);
+        expect(chatPrompt(chat)).not.toContain(HOME_BLOCKS_NOTE);
         expect(home).toContain('Agents may reach all open projects');
         expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
 

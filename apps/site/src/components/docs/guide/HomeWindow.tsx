@@ -108,7 +108,7 @@ export function HomeWindow() {
             width={WIDTH}
             height={HEIGHT}
             crop={{ x: 0, y: 0, w: NARROW_WIDTH, h: HEIGHT }}
-            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Projects, Start and Machines, which is folded. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the room in your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
+            label="Home. The first column shows the question of the chat Saved carts under Needs you, with two choices and an Answer button, then Working, Finished, Projects, Start and Machines, which is folded. The other two columns are a page a routine wrote at 08:00, with cards for the release of today, the reviews to do, the limits of your plan and the plan for the afternoon. The prompt box at the bottom reads Ask something or change Home."
         >
             <Scene />
         </Stage>
@@ -322,15 +322,9 @@ function AgentPage() {
                 </span>
                 <span className="text-[17px] leading-[23px] font-semibold">Saved carts can ship today, once one check passes</span>
             </header>
-            <HomeCard
-                icon={Rocket}
-                tone="text-status-running"
-                title="acme-web ships saved carts today"
-                note="until 14:00"
-                detail="Two changes wait for you before the release can go out."
-            >
-                <div className="grid grid-cols-3 divide-x divide-border-soft border-y border-border-soft">
-                    <Stat label="Open changes" value="2" />
+            <HomeCard icon={Rocket} tone="text-status-running" title="Release" note="acme-web, today">
+                <div className="flex items-end gap-x-10 px-4 pt-1 pb-2">
+                    <Stat label="Open changes" value="2" lead />
                     <Stat label="Failing checks" value="1" />
                     <Stat label="Issues left" value="5" />
                 </div>
@@ -338,18 +332,18 @@ function AgentPage() {
             </HomeCard>
             <div className="grid grid-cols-2 items-start gap-4">
                 <div className="flex min-w-0 flex-col gap-4">
-                    <HomeCard icon={GitPullRequest} tone="text-status-needs-you" title="Reviews to do" note="3">
-                        <div className="grid grid-cols-3 divide-x divide-border-soft">
+                    <HomeCard icon={GitPullRequest} tone="text-status-needs-you" title="Reviews" note="3 open">
+                        <div className="flex flex-col divide-y divide-border-soft">
                             {REVIEWS.map(({ project, title }) => (
-                                <div key={project} className="flex flex-col gap-0.5 px-3.5 py-2">
+                                <div key={project} className="flex flex-col px-4 py-2">
                                     <span className="text-[12px] leading-[19px] text-text-muted">{project}</span>
                                     <span className="leading-[21px] font-medium">{title}</span>
                                 </div>
                             ))}
                         </div>
                     </HomeCard>
-                    <HomeCard icon={Gauge} tone="text-status-idle" title="Room in your plan">
-                        <div className="flex flex-col gap-3 px-3.5 pt-1 pb-3">
+                    <HomeCard icon={Gauge} tone="text-status-idle" title="Plan limits">
+                        <div className="flex flex-col gap-3 px-4 pt-1 pb-3">
                             {LIMITS.map(({ label, used }) => (
                                 <div key={label} className="flex flex-col gap-2">
                                     <span className="flex justify-between">
@@ -362,12 +356,11 @@ function AgentPage() {
                         </div>
                     </HomeCard>
                 </div>
-                <HomeCard icon={Calendar} tone="text-text-muted" title="Plan for this afternoon" detail="Three blocks, the release first.">
-                    <div className="flex flex-col gap-1.5 px-3.5 pt-1 pb-3">
+                <HomeCard icon={Calendar} tone="text-text-muted" title="This afternoon">
+                    <div className="flex flex-col divide-y divide-border-soft">
                         {AFTERNOON.map(({ at, title }) => (
-                            <div key={at} className="flex items-center gap-3">
+                            <div key={at} className="flex items-center gap-3 px-4 py-2">
                                 <span className="w-10 shrink-0 text-text-muted tabular-nums">{at}</span>
-                                <span className="size-2 shrink-0 rounded-full bg-text-faint" />
                                 <span className="min-w-0 truncate">{title}</span>
                             </div>
                         ))}
@@ -384,14 +377,12 @@ function HomeCard({
     tone,
     title,
     note,
-    detail,
     children
 }: {
     readonly icon: LucideIcon;
     readonly tone: string;
     readonly title: string;
     readonly note?: string;
-    readonly detail?: string;
     readonly children: ReactNode;
 }) {
     return (
@@ -403,17 +394,16 @@ function HomeCard({
                 {note !== undefined && <span className="text-[13px] text-text-muted tabular-nums">{note}</span>}
                 <ChevronDown size={14} strokeWidth={1.75} className="ml-1 shrink-0 text-text-muted" />
             </header>
-            {detail !== undefined && <p className="px-4 pb-2 text-[13px] leading-[19px] text-text-muted">{detail}</p>}
             {children}
         </section>
     );
 }
 
-function Stat({ label, value }: { readonly label: string; readonly value: string }) {
+function Stat({ label, value, lead = false }: { readonly label: string; readonly value: string; readonly lead?: boolean }) {
     return (
-        <div className="flex flex-col gap-0.5 px-3.5 py-2">
+        <div className="flex flex-col gap-0.5">
             <span className="text-[12px] leading-[19px] text-text-muted">{label}</span>
-            <span className="text-[17px] leading-[23px] font-semibold tabular-nums">{value}</span>
+            <span className={`font-semibold tabular-nums ${lead ? 'text-[28px] leading-[32px]' : 'text-[17px] leading-[23px]'}`}>{value}</span>
         </div>
     );
 }

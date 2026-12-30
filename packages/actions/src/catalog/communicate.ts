@@ -55,7 +55,8 @@ export const COMMUNICATE_ACTIONS = {
             quotes: forActors(PERSON, z.array(ChatQuoteSchema)).describe('Where the prompt quotes a reply, and which part of it answers that'),
             listed: forActors(PERSON, z.boolean()).describe('Put the prompt on the list of tasks, also while that waits for the person'),
             attachments: forActors(PERSON, ChatAttachmentUploadsSchema).describe('Files dropped or pasted into the composer'),
-            references: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Views and nodes of this project picked with #')
+            references: forActors(PERSON, z.array(z.string().min(1)).max(16)).describe('Views and nodes of this project picked with #'),
+            referenceNames: forActors(PERSON, z.record(z.string(), z.string())).describe('The name the text spells each of those by, by id')
         }),
         output: z.object({
             chatId: z.string().min(1),

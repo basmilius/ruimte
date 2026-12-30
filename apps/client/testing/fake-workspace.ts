@@ -1,4 +1,4 @@
-import { useUsageStore } from '@adecore/agents-react/state';
+import { useProviderAccountsStore, useUsageStore } from '@adecore/agents-react/state';
 import type { ProjectDocument, ProjectLocal, ProjectSummary, ProjectView } from '@ruimte/contracts';
 import { dropClientLocal } from '@/clients/project/client-local';
 import { forgetCachedList } from '@/clients/project/list';
@@ -61,6 +61,7 @@ export async function openFakeWorkspace(
         useProjectList.getState().forgetProjects(endpointId);
         forgetCachedList(endpointId);
         textDrafts.forget(endpointId);
+        useProviderAccountsStore.getState().forget(endpointId);
         useUsageStore.getState().forget(endpointId);
         if (endpointId === ENDPOINT.id) {
             useEndpoints.getState().remove(ENDPOINT.id);

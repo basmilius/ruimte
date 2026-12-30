@@ -100,13 +100,26 @@ describe('reading account limits from the usage section', () => {
         expect(page.host.textContent).not.toContain('No plan limits read yet.');
     });
 
-    test('does not write a response after the page closes', async () => {
+    test('keeps an answer that comes in after the page closed', async () => {
         const pending = Promise.withResolvers<UsageLimitsSnapshot>();
+        const answer = { providers: [{ ...known.providers[0]!, checkedAt: NOW, unavailable: null }] };
         machine.answer('usage.refreshLimits', () => pending.promise);
         await clickOn(readButton()!);
         await page.unmount();
-        await act(async () => pending.resolve({ providers: [{ ...known.providers[0]!, checkedAt: NOW, unavailable: null }] }));
-        expect(useUsageStore.getState().byScope[chatScopeOf(LOCAL_ENDPOINT_ID).id]?.limits).toEqual(known);
+        await act(async () => pending.resolve(answer));
+        expect(useUsageStore.getState().byScope[chatScopeOf(LOCAL_ENDPOINT_ID).id]?.limits).toEqual(answer);
+        page = mount();
+    });
+
+    test('drops an answer of a machine that was forgotten meanwhile', async () => {
+        const pending = Promise.withResolvers<UsageLimitsSnapshot>();
+        const answer = { providers: [{ ...known.providers[0]!, checkedAt: NOW, unavailable: null }] };
+        machine.answer('usage.refreshLimits', () => pending.promise);
+        await clickOn(readButton()!);
+        await page.unmount();
+        useUsageStore.getState().forget(chatScopeOf(LOCAL_ENDPOINT_ID).id);
+        await act(async () => pending.resolve(answer));
+        expect(useUsageStore.getState().byScope[chatScopeOf(LOCAL_ENDPOINT_ID).id]?.limits).toBeUndefined();
         page = mount();
     });
 

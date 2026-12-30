@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { runtimeModeLabel, useChatPreferences } from '@adecore/agents-react/chat';
-import { useProviderAccountsStore } from '@adecore/agents-react/state';
 import type { EventMap, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
@@ -10,9 +9,6 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
-
-// The endpoint `openFakeWorkspace` puts the machine behind.
-const FAKE_MACHINE = 'fake-machine';
 
 const MAIN = emptyCanvas();
 
@@ -119,7 +115,8 @@ function limitsOf(kind: 'claude' | 'codex' | 'antigravity', id: string, windows:
         kind,
         ...(id === kind ? {} : { account: { id, label: id } }),
         plan: null,
-        checkedAt: NOW - 15 * 60_000,
+        // A row says how old its numbers are once they are, so only a failed read is.
+        checkedAt: NOW - (failed ? 15 : 1) * 60_000,
         source: 'probe' as const,
         windows: windows.map(([label, used], index) => ({
             id: String(index),
@@ -165,8 +162,6 @@ beforeEach(() => {
 afterEach(async () => {
     await page?.unmount();
     workspace?.close();
-    // The next test's window has not heard from the machine yet either.
-    useProviderAccountsStore.getState().forget(FAKE_MACHINE);
 });
 
 describe('the agent submenu', () => {

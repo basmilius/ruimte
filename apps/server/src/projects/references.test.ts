@@ -295,6 +295,21 @@ describe('a reference sent from the iPhone', () => {
     });
 });
 
+describe('two references of one name', () => {
+    test('are told apart by how the message writes them', () => {
+        const plans: Record<string, Reference> = {
+            first: { id: 'first', kind: 'drawing', name: 'Plan', canvas: null, sources: [] },
+            second: { id: 'second', kind: 'drawing', name: 'Plan', canvas: null, sources: [] }
+        };
+        const { note, names } = attachedReferences({ references: ['first', 'second'], names: { first: 'Plan', second: 'Plan 2' } }, (id) => plans[id] ?? null);
+        const lines = note!.split('\n');
+
+        expect(lines.find((line) => line.includes('context_read first'))).not.toContain('written as');
+        expect(lines.find((line) => line.includes('context_read second'))).toEndWith('written as "#Plan 2" in the message');
+        expect(names).toEqual({ first: 'Plan', second: 'Plan' });
+    });
+});
+
 describe('a reference in another project', () => {
     test('names only what project crosses with', () => {
         const note = referenceNote([{ id: 'runner', kind: 'terminal', name: 'Runner', canvas: null, sources: [], project: 'other' }]);

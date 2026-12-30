@@ -16,6 +16,10 @@ final class TaskPresentationTests: XCTestCase {
             "Went on, \"Tests\" is done")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(
+                Self.turn(turn.merging(["taskToolUseId": .string("call"), "taskFailed": .bool(true)]) { $1 })),
+            "Went on, \"Tests\" failed")
+        XCTAssertEqual(
+            ChatPresentation.agentTurnLabel(
                 Self.turn(["kind": .string("turn"), "taskIds": .array([.string("a"), .string("b")])])),
             "Went on, 2 tasks are done")
         XCTAssertEqual(ChatPresentation.agentTurnLabel(Self.turn(["kind": .string("turn")])), "Went on by itself")

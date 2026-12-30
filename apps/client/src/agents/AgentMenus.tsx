@@ -14,13 +14,16 @@ import { useUi } from '@/state/ui';
 import { useDetectProviders } from '@/transport/provider-detection';
 import { availableAgents } from '../state/agent-availability';
 
+// A long account name is cut off, which leaves room for the row's tooltip beside the menu, and never squeezes the icon in front of it.
+const POPUP_CLASS = 'max-w-96 min-w-64 [&_svg]:shrink-0';
+
 function Submenu({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
     return (
         <Menu.SubmenuRoot>
             <Menu.SubmenuTrigger>
                 {icon} {label}
             </Menu.SubmenuTrigger>
-            <Menu.Popup className="min-w-64">{children}</Menu.Popup>
+            <Menu.Popup className={POPUP_CLASS}>{children}</Menu.Popup>
         </Menu.SubmenuRoot>
     );
 }
@@ -65,7 +68,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
         own = (
             <AccountMenuItem
                 kind={provider.kind}
-                mark={<AgentIcon kind={provider.kind} />}
+                mark={<AgentIcon kind={provider.kind} decorative />}
                 name={provider.name}
                 aria-describedby={describedBy}
                 onClick={() => onPick(target, provider)}
@@ -78,7 +81,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
             <AccountMenuItem
                 kind={provider.kind}
                 account={entry.id}
-                mark={<AgentIcon kind={provider.kind} />}
+                mark={<AgentIcon kind={provider.kind} decorative />}
                 name={entry.isDefault ? provider.name : t('menu.onAccount', { provider: provider.name, account: choice.nameOf(entry) })}
                 aria-describedby={describedBy}
                 onClick={() => onPick(target, provider, entry.id)}
@@ -89,7 +92,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
         own = (
             <Menu.Group>
                 <Menu.GroupLabel className="flex items-center gap-2">
-                    <AgentIcon kind={provider.kind} />
+                    <AgentIcon kind={provider.kind} decorative />
                     {provider.name}
                 </Menu.GroupLabel>
                 {choice.offered.map((entry) => (
@@ -216,7 +219,7 @@ export function ChatAgentMenu({
     return (
         <Menu.Root>
             <IconButton render={<Menu.Trigger />} icon={icon} size="sm" label={label} tabIndex={tabIndex} />
-            <Menu.Popup align="end" className="min-w-64">
+            <Menu.Popup align="end" className={POPUP_CLASS}>
                 <AgentRows target="chat" onPick={(_target, provider, account) => onPick(provider, account)} />
             </Menu.Popup>
         </Menu.Root>

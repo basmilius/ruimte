@@ -217,7 +217,8 @@ describe('Voice domain tools', () => {
                     quotes: null,
                     listed: null,
                     attachments: null,
-                    references: null
+                    references: null,
+                    referenceNames: null
                 },
                 VOICE_ACTION_CALL
             );

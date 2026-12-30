@@ -26,7 +26,8 @@ export const cases: WriteCases = {
             quotes: { value: [{ from: 0, to: 5, source: { kind: 'reply', itemId: 'item-9' } }], actors: ['person'] },
             listed: { value: true, actors: ['person'] },
             attachments: { value: [attachment], actors: ['person'] },
-            references: { value: ['view-2'], actors: ['person'] }
+            references: { value: ['view-2'], actors: ['person'] },
+            referenceNames: { value: { 'view-2': 'Plan 2' }, actors: ['person'] }
         }
     },
     'chat.uiChoice': {

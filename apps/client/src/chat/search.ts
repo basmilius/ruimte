@@ -1,5 +1,17 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
+import {
+    deriveTimelineRows,
+    handbackReportOf,
+    limitRowsOf,
+    lookRunOf,
+    questionCallsOf,
+    sentMessageOf,
+    stripAnsi,
+    taskCallsOf,
+    todoListOf,
+    todosOf,
+    toolLine
+} from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -61,6 +73,7 @@ interface SearchOptions {
     hideTools?: boolean;
     /* The lines a card draws for its calls, by item id. */
     cardLines?: ReadonlyMap<string, string>;
+    refusals?: Refusals;
 }
 
 const NO_LINES: ReadonlyMap<string, string> = new Map();
@@ -164,6 +177,40 @@ function findableFields(
     }
 }
 
+/* A request a limit refused, by the line that gathers it once every turn is open. */
+interface Refusal {
+    lineId: string;
+    text: string;
+}
+
+/* What the gathered lines say for each item, null for one that only repeats another. It depends on the thread alone, so a caller keeps it between two queries. */
+export type Refusals = ReadonlyMap<string, Refusal | null>;
+
+export function refusalsOf(items: readonly ChatThreadItem[]): Refusals {
+    const refusals = new Map<string, Refusal | null>();
+
+    if (!items.some((item) => item.kind === 'note' && item.level === 'error')) {
+        return refusals;
+    }
+
+    const rows = deriveTimelineRows([...items], {
+        expandedGroups: new Set(),
+        expandedTurns: new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.id] : []))),
+        expandedSubagents: new Set(),
+        activeTurnId: null
+    });
+
+    for (const row of rows) {
+        if (row.kind === 'limit') {
+            for (const { id, text, itemIds } of row.failures) {
+                itemIds.forEach((itemId) => refusals.set(itemId, itemId === id ? { lineId: row.id, text } : null));
+            }
+        }
+    }
+
+    return refusals;
+}
+
 export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, options: SearchOptions = {}): ChatSearch {
     const compiled = compileFind(query);
     if (compiled.kind === 'empty') {
@@ -174,17 +221,26 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
     }
     const hits: ChatHit[] = [];
     const asking = questionCallsOf(items);
+    const delegated = taskCallsOf(items, RUIMTE_TOOL_LOOKS);
     const todos = todoTexts(items);
+    const refusals = options.refusals ?? refusalsOf(items);
 
     for (const item of items) {
-        // The question itself stands in the thread, without a line for the call that asked it.
-        if (asking.has(item.id)) {
+        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
+        if (asking.has(item.id) || delegated.has(item.id)) {
             continue;
         }
 
+        const refusal = refusals.get(item.id);
+
+        if (refusal === null) {
+            continue;
+        }
+
+        const fields = refusal === undefined ? findableFields(item, todos, options) : [{ field: 'output' as const, text: refusal.text }];
         const counts = new Map<ChatFindField, number>();
 
-        for (const { field, text } of findableFields(item, todos, options)) {
+        for (const { field, text } of fields) {
             if (text === '') {
                 continue;
             }
@@ -218,6 +274,7 @@ interface RowIndex {
 export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
+
     rows.forEach((row, index) => {
         if (row.kind === 'work-group') {
             if (row.thought !== undefined) {
@@ -245,6 +302,15 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
             }
         }
     });
+
+    for (const [itemId, rowId] of limitRowsOf(rows)) {
+        const index = byItem.get(rowId);
+
+        if (index !== undefined) {
+            byItem.set(itemId, index);
+        }
+    }
+
     return { rows: byItem, folds };
 }
 
@@ -254,6 +320,97 @@ export function hitRow(index: RowIndex, item: ChatThreadItem | undefined): numbe
         return -1;
     }
     return index.rows.get(item.id) ?? (item.turnId === null ? undefined : index.folds.get(item.turnId)) ?? -1;
+}
+
+/* A hit with the row it is shown at, and what to mark there. */
+export interface PlacedHit {
+    hit: ChatHit;
+    row: number;
+    mark: ChatHit;
+}
+
+/*
+ * The hits the thread as it stands shows, in its order. A request a limit refused is marked in the line that holds it
+ * now, since a fold can hide what kept two lines apart. That line shows each text once, so a text counts once too.
+ */
+export function placeHits(
+    hits: readonly ChatHit[],
+    query: FindQuery,
+    items: Readonly<Record<string, ChatThreadItem>>,
+    rows: readonly TimelineRow[],
+    index: RowIndex,
+    refusals: Refusals
+): PlacedHit[] {
+    const compiled = compileFind(query);
+
+    if (compiled.kind !== 'pattern') {
+        return [];
+    }
+
+    const before = new Map<string, number>();
+    const seen = new Set<string>();
+    const placed: PlacedHit[] = [];
+
+    /* How many matches the line has before the text of one of its requests. */
+    const matchesBefore = (row: Extract<TimelineRow, { kind: 'limit' }>, text: string): number => {
+        const key = `${row.id}:${text}`;
+        let count = before.get(key);
+
+        if (count === undefined) {
+            const texts = [...new Set(row.failures.map((failure) => failure.text))];
+            const start = texts.slice(0, texts.indexOf(text)).reduce((length, earlier) => length + earlier.length + 1, 0);
+            count = matchesIn(texts.join('\n'), compiled.pattern, MATCH_LIMIT).filter((match) => match.start < start).length;
+            before.set(key, count);
+        }
+
+        return count;
+    };
+
+    for (const hit of hits) {
+        const at = hitRow(index, items[hit.itemId]);
+
+        if (at === -1) {
+            continue;
+        }
+
+        const row = rows[at]!;
+        const refusal = refusals.get(hit.itemId);
+        const failure = row.kind === 'limit' ? row.failures.find(({ id }) => id === hit.itemId) : undefined;
+        let mark = hit;
+
+        if (row.kind === 'limit' && failure !== undefined) {
+            mark = { itemId: row.id, field: 'output', occurrence: matchesBefore(row, failure.text) + hit.occurrence };
+        } else if (row.kind === 'note' && refusal) {
+            // A run no item names the limit of yet stays the notes it came as.
+            mark = { ...hit, field: 'summary' };
+        }
+
+        if (refusal || failure !== undefined) {
+            const key = mark === hit && refusal ? `${refusal.lineId}:${refusal.text}:${hit.occurrence}` : hitKey(mark);
+
+            if (seen.has(key)) {
+                continue;
+            }
+            seen.add(key);
+        }
+
+        placed.push({ hit, row: at, mark });
+    }
+
+    return placed.sort((left, right) => left.row - right.row);
+}
+
+/* The hit that took the place of one whose item turned out to repeat a refused request, which a line says for both. */
+export function gatheredHit(lost: ChatHit, placed: readonly PlacedHit[], rows: readonly TimelineRow[]): PlacedHit | undefined {
+    return placed.find(({ hit, row: at }) => {
+        const row = rows[at]!;
+
+        return (
+            row.kind === 'limit' &&
+            hit.occurrence === lost.occurrence &&
+            row.failures.some(({ id, itemIds }) => id === hit.itemId && itemIds.includes(lost.itemId))
+        );
+    });
 }
 
 export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: ChatThreadItem | undefined): HitPlace {
@@ -271,6 +428,10 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
 
         if (row.kind === 'todos' && !row.expanded) {
             return { kind: 'group', id: row.toggleId };
+        }
+
+        if (row.kind === 'limit' && !row.expanded) {
+            return { kind: 'group', id: row.id };
         }
 
         return { kind: 'row', index: own };
