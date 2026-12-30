@@ -192,6 +192,7 @@ for (const { browser, engine, path } of BROWSERS) {
                 steps: [
                     { do: 'look' },
                     { do: 'fill', label: 'Email', value: 'a@b.co' },
+                    { do: 'eval', script: 'getSelection().isCollapsed' },
                     { do: 'fill', label: 'Password', value: 'secret' },
                     { do: 'click', label: 'Stay signed in' },
                     { do: 'select', label: 'Plan', option: 'Paid' },
@@ -206,10 +207,10 @@ for (const { browser, engine, path } of BROWSERS) {
             });
 
             expect(answer.pages).toMatchObject([
-                { id: browser, state: 'done', at: 12, note: 'Welcome' },
-                { id: `${browser}@390x844`, state: 'done', at: 12, note: 'Welcome' }
+                { id: browser, state: 'done', at: 13, note: 'Welcome' },
+                { id: `${browser}@390x844`, state: 'done', at: 13, note: 'Welcome' }
             ]);
-            expect(answer.results.filter(({ kind }) => kind === 'eval').map(({ text }) => text)).toEqual(['"p 2026-12-30 on"', '"p 2026-12-30 on"']);
+            expect(answer.results.filter(({ kind }) => kind === 'eval').map(({ text }) => text)).toEqual(['true', '"p 2026-12-30 on"', 'true', '"p 2026-12-30 on"']);
             expect(answer.results.filter(({ kind }) => kind === 'error').map(({ text }) => text)).toEqual(['A line of the page', 'A line of the page']);
             expect(answer.looks[0]!.lines).toEqual([
                 '{"role":"heading","name":"Sign in"}',

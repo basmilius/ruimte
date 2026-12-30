@@ -132,7 +132,13 @@ describe('steps', () => {
         expect(page.inputs).toEqual([]);
     });
 
+    test('a fill selects nothing in an empty field, since a browser may take the whole page then', async () => {
+        expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
+        expect(page.inputs.filter(({ kind }) => kind === 'key')).toEqual([]);
+    });
+
     test('a fill replaces what a field holds', async () => {
+        site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? 'Ada' : 'a@b.co' }));
         expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
         expect(page.inputs.slice(-5)).toMatchObject([
             { kind: 'key', phase: 'down', key: 'Control' },

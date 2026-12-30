@@ -284,11 +284,14 @@ export class StepRunner {
                 return;
             }
         }
-        const before = await this.ask<FieldChange>({ op: 'value', locator });
         await this.click(locator, 'left', 1);
         // A label or a script may send the focus elsewhere, and the keys would change that instead.
         await this.element({ op: 'focused', locator }, locator);
-        await this.press('Control+a');
+        const before = await this.ask<FieldChange>({ op: 'value', locator });
+        // In an empty field Firefox selects the whole page instead.
+        if (before.state !== 'ok' || before.value !== '') {
+            await this.press('Control+a');
+        }
         if (value === '') {
             await this.press('Backspace');
         } else {

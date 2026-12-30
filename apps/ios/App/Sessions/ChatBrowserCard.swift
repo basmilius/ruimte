@@ -182,7 +182,8 @@ struct ChatBrowserCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         tile(page, watching: watching, height: 132)
                         HStack(spacing: 6) {
-                            Text(verbatim: BrowserWords.page(page.name)).lineLimit(1)
+                            // The picture above it already says the name to VoiceOver.
+                            Text(verbatim: BrowserWords.page(page.name)).lineLimit(1).accessibilityHidden(true)
                             Text(verbatim: Self.progress(page)).monospacedDigit().fixedSize()
                         }
                         .font(.caption)
@@ -208,9 +209,9 @@ struct ChatBrowserCard: View {
         .clipShape(.rect(cornerRadius: 8))
         .contentShape(.rect)
         .onTapGesture { if page.state != .missing { enlarged = page } }
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(page.state == .missing ? [] : .isButton)
         .accessibilityLabel(BrowserWords.page(page.name))
-        .accessibilityHint("Show larger")
+        .accessibilityHint(page.state == .missing ? "" : "Show larger")
     }
 
     private func note(_ words: LocalizedStringKey) -> some View {
