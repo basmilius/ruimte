@@ -56,10 +56,7 @@ async function mayClose(asking: () => void, after: After): Promise<boolean> {
 
     const save = async (): Promise<void> => {
         await Promise.all([drawings.flushOrKeep(), diagrams.flushOrKeep()]);
-
-        if (!leaving.dropsConflict()) {
-            await projects.flush();
-        }
+        await projects.flushOrDrop(leaving);
     };
 
     if (await saveWithin(save(), after)) {

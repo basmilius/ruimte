@@ -265,8 +265,8 @@ installMachineMode(ipc, {
     mode: machineMode,
     machine,
     store: machineModeStore,
-    settleCaptures: () => captureHolds.settle(),
     settleWindows,
+    calledOff: () => windowClosing.calledOff(),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });

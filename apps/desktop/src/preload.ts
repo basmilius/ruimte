@@ -192,7 +192,8 @@ const bridge = {
     machine: {
         mode: machineMode,
         stopPreview: () => invoke('machine:stop-preview'),
-        settleCaptures: () => invoke('machine:settle-captures'),
+        settleWindows: () => invoke('machine:settle-windows'),
+        calledOff: () => send('machine:called-off'),
         choose: (mode) => invoke('machine:choose', mode)
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),

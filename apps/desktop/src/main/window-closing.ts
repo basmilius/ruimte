@@ -18,6 +18,8 @@ export function installWindowClosing(ipc: DesktopIpc, options: WindowClosingOpti
                 window.restore();
             }
 
+            // A tab drag leaves the window it closes faded out.
+            window?.setOpacity(1);
             window?.show();
             window?.focus();
         },
