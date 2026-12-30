@@ -10,6 +10,7 @@ import { MachineGlyph } from '@/machines/MachineGlyph';
 import { usePulsarAccount, withAccessToken } from '@/pulsar/account';
 import { accountName } from '@/pulsar/account-name';
 import { linkStep, typedCode } from '@/pulsar/link-request';
+import { unmarkForgotten } from '@/state/forgotten-machines';
 import { refreshAccountMachines } from '@/workspace/account-machines';
 
 interface LinkMachineDialogProps {
@@ -75,10 +76,11 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
         // oxlint-disable-next-line react-hooks/exhaustive-deps
     }, [open, accountStatus, initialCode]);
 
-    const decide = (userCode: string, approve: boolean): Promise<boolean> =>
+    const decide = ({ userCode, result }: { userCode: string; result: DeviceLinkLookupResult }, approve: boolean): Promise<boolean> =>
         run(async () => {
             if (approve) {
                 await withAccessToken((client, token) => client.approveDeviceLink(token, { userCode }));
+                unmarkForgotten(result.machine.id);
                 setOutcome('added');
             } else {
                 await withAccessToken((client, token) => client.denyDeviceLink(token, { userCode }));
@@ -163,10 +165,10 @@ export function LinkMachineDialog({ open, onOpenChange, initialCode, nested = fa
                     )}
                     {step === 'confirm' && found !== null && (
                         <>
-                            <Button disabled={busy} onClick={() => void decide(found.userCode, false)}>
+                            <Button disabled={busy} onClick={() => void decide(found, false)}>
                                 <Icon icon={X} size={12} /> {t('linkMachine.deny')}
                             </Button>
-                            <Button variant="primary" disabled={busy} onClick={() => void decide(found.userCode, true)}>
+                            <Button variant="primary" disabled={busy} onClick={() => void decide(found, true)}>
                                 <Icon icon={Check} size={12} /> {t('linkMachine.approve')}
                             </Button>
                         </>
