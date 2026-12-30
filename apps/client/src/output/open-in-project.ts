@@ -1,6 +1,8 @@
 import i18next from 'i18next';
 import { openArtifact } from '@/output/open';
 import { placeProject } from '@/project/sidebar-navigation';
+import { openInNewWindow } from '@/project/windows';
+import { artifactTabKey } from '@/state/files';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 
@@ -23,6 +25,11 @@ export async function openArtifactFrom(
 
     if (place === 'failed') {
         useToasts.getState().show({ kind: 'error', title: i18next.t('output:open.projectFailed') });
+    }
+
+    if (place === 'elsewhere') {
+        // That window is on the machine of the artifact, so its key names no other one.
+        openInNewWindow(endpointId, projectId, { viewId: artifactTabKey(artifactId) });
     }
 
     if (place !== 'here') {

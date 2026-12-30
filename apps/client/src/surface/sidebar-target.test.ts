@@ -12,7 +12,8 @@ describe('sidebar navigation', () => {
         const navigate = sidebarNavigator({
             open: () => new Promise((resolve) => pending.push(resolve)),
             current: () => ({ endpointId: 'machine', projectId: 'project' }),
-            reveal: (value) => shown.push(value)
+            reveal: (value) => shown.push(value),
+            handOver: () => undefined
         });
         const first = navigate(target('project', 'first'));
         const second = navigate(target('project', 'second'));
@@ -31,26 +32,30 @@ describe('sidebar navigation', () => {
                 current: () => ({ endpointId: 'machine', projectId: 'project' }),
                 reveal: () => {
                     revealed = true;
+                },
+                handOver: () => {
+                    revealed = true;
                 }
             })(target('project', 'view'));
             expect(revealed).toBe(false);
         }
     });
 
-    test('another project or machine taking over prevents stale view selection', async () => {
+    test('a target whose project another window has is handed over and never revealed here', async () => {
         for (const current of [
             { endpointId: 'other', projectId: 'project' },
             { endpointId: 'machine', projectId: 'other' }
         ]) {
-            let revealed = false;
+            const shown: SidebarTarget[] = [];
+            const handed: SidebarTarget[] = [];
             await sidebarNavigator({
                 open: async () => 'done',
                 current: () => current,
-                reveal: () => {
-                    revealed = true;
-                }
+                reveal: (value) => shown.push(value),
+                handOver: (value) => handed.push(value)
             })(target('project', 'view'));
-            expect(revealed).toBe(false);
+            expect(shown).toEqual([]);
+            expect(handed).toEqual([target('project', 'view')]);
         }
     });
 });

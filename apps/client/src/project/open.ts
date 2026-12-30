@@ -9,8 +9,8 @@ import { claimWindow } from '@/clients/project/window-claim';
 import { desktop } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { ProjectSwitch, type SwitchOutcome, type SwitchRun, type SwitchState, type SwitchTarget } from '@/project/project-switch';
-import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { dropHandedView, holdHandedView } from '@/state/handed-view';
 import { endpointKey } from '@/state/keys';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { forgetProjectPanels } from '@/state/panel-memory';
@@ -175,6 +175,7 @@ function targetOf(plan: SwitchPlan): SwitchTarget {
 }
 
 async function begin(plan: SwitchPlan, answered?: LeaveAnswer): Promise<SwitchOutcome> {
+    dropHandedView();
     const stays = plan.kind === 'project' && isOpenHere(plan.endpointId, plan.projectId);
     const leaving = stays ? DROPS_NOTHING : (answered ?? (await confirmLeavingConflict()));
     if (leaving === null) {
@@ -336,7 +337,7 @@ export async function bootWindow(
         }
         const outcome = await open(wanted.endpointId, wanted.projectId);
         if (outcome === 'done' && target.kind === 'project' && target.viewId !== undefined) {
-            showViewOnceThere(target.viewId);
+            holdHandedView({ project: endpointKey(target.endpointId, target.projectId), viewId: target.viewId });
         }
         if (outcome === 'failed') {
             const state = projectSwitch.state;
