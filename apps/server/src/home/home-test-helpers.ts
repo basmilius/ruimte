@@ -7,7 +7,7 @@ import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
 import { OWNER } from '../handlers/test-helpers.ts';
 import { projectOverlays } from '../projects/overlays.ts';
-import { projectLinks } from '../projects/project-file-test-helpers.ts';
+import { projectLinks, UNSYNCED_WRITE_IO } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
 import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
@@ -46,6 +46,11 @@ export interface HomeClient {
     leave(): void;
 }
 
+/* Every test opens a machine of its own, and flushing its projects to disk took most of that time on a Windows runner. */
+function projectStoreOf(home: string): ProjectStore {
+    return new ProjectStore(home, projectLinks(), projectOverlays(home), undefined, UNSYNCED_WRITE_IO);
+}
+
 /* A machine with two open projects, `parser` with the chat `lexer` in it and `shop` with the chat `cart`. */
 export class HomeMachine {
     readonly clock = new ManualClock();
@@ -68,7 +73,7 @@ export class HomeMachine {
     static async open(): Promise<HomeMachine> {
         const root = await mkdtemp(join(tmpdir(), 'ruimte-home-'));
         const home = join(root, 'home');
-        const store = new ProjectStore(home, projectLinks(), projectOverlays(home));
+        const store = projectStoreOf(home);
 
         const project = async (name: string, chatId: string, title: string): Promise<string> => {
             const folder = join(root, name);
@@ -98,7 +103,7 @@ export class HomeMachine {
         await this.daemon.stop();
         this.store.closeAll();
         await between();
-        this.store = new ProjectStore(this.home, projectLinks(), projectOverlays(this.home));
+        this.store = projectStoreOf(this.home);
         await this.boot();
     }
 

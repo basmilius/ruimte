@@ -12,6 +12,7 @@ import { AUTH_REQUEST_SCHEMAS, AUTH_EVENT_SCHEMAS } from './auth.ts';
 import { BROWSER_RUN_EVENT_SCHEMAS, BROWSER_RUN_REQUEST_SCHEMAS } from './browser-run.ts';
 import { BROWSER_REQUEST_SCHEMAS, BROWSER_EVENT_SCHEMAS } from './browser.ts';
 import { BYTES_REQUEST_SCHEMAS } from './bytes.ts';
+import { CHAT_GLANCES_REQUEST_SCHEMAS } from './chat-glances.ts';
 import { CHAT_HANDOFF_REQUEST_SCHEMAS } from './chat-handoff.ts';
 import { CHAT_IMAGE_REQUEST_SCHEMAS } from './chat-image.ts';
 import { CHAT_MOVE_REQUEST_SCHEMAS, CHAT_MOVE_EVENT_SCHEMAS } from './chat-move.ts';
@@ -85,6 +86,7 @@ export * from './chat-image.ts';
 export * from './chat-handoff.ts';
 export * from './chat-move.ts';
 export * from './chat-search.ts';
+export * from './chat-glances.ts';
 export * from './claude-api.ts';
 export * from './computer.ts';
 export * from './context.ts';
@@ -228,6 +230,7 @@ export const REQUEST_SCHEMAS = {
     ...RUIMTE_AGENT_REQUEST_SCHEMAS,
     ...CHAT_IMAGE_REQUEST_SCHEMAS,
     ...CHAT_SEARCH_REQUEST_SCHEMAS,
+    ...CHAT_GLANCES_REQUEST_SCHEMAS,
     ...PROJECT_SEARCH_REQUEST_SCHEMAS,
     ...CHAT_HANDOFF_REQUEST_SCHEMAS,
     ...CHAT_MOVE_REQUEST_SCHEMAS,

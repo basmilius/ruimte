@@ -98,7 +98,7 @@ describe('the routes of the lines on a canvas', () => {
         expect([...before.routes.keys()]).toEqual(['e1']);
 
         store.getState().panBy(120, -40);
-        store.getState().zoomAt(1.5, { x: 10, y: 10 });
+        store.getState().zoomTo(1.5, { x: 10, y: 10 });
         expect(routesOf(store)).toBe(before);
     });
 

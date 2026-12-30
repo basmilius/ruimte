@@ -400,7 +400,6 @@ export function Canvas() {
             const s = canvasStore.getState();
             return maximizedNodeOf(s) === null ? s.locks : { pan: true, zoom: true };
         },
-        ownsWheel: () => isSpaceDown() || gestureRef.current?.kind === 'pan' || gestureRef.current?.kind === 'box',
         onPan: (active) => {
             wheelPanning.current = active;
             canvasStore.getState().setPanning(active || gestureRef.current?.kind === 'pan');
@@ -410,6 +409,10 @@ export function Canvas() {
            scale only in the top-most widget, never in a `<webview>` guest, and the canvas never sees
            the event. Two fingers over a node nobody is working in pan the canvas. */
         defer: (e, zooming) => {
+            const gesture = gestureRef.current?.kind;
+            if (isSpaceDown() || gesture === 'pan' || gesture === 'box') {
+                return false;
+            }
             // A card beside a node takes the wheel only while it is the one holding its node's focus.
             const cardId = derivedCardOf(e.target);
             if (cardId !== null) {

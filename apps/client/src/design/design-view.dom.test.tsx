@@ -29,7 +29,7 @@ let listError: TransportError | null;
 
 beforeEach(async () => {
     localStorage.clear();
-    useDesignChat.setState({ picked: {}, pages: {}, cameras: {} });
+    useDesignChat.setState({ picked: {}, listing: {}, pages: {}, cameras: {} });
     restoreLayout = layOutChat();
     listing = PAGES;
     machine = new FakeMachine();
@@ -430,6 +430,30 @@ describe('the tools of the stage', () => {
 
         expect(JSON.stringify(machine.requests('chat.send')[0])).toContain('Comments on 2a Dense.html');
         await until(() => button('Send 1 comment') === null);
+    });
+
+    test('a comment sent from the list of chats loads the chat before it goes out', async () => {
+        const { say } = await standInPage();
+        const order: string[] = [];
+
+        await clickOn(button('Comment'));
+        await comment(say, 'Make it larger');
+        await clickOn(button('All chats'));
+        machine.answer('chat.attach', ({ chatId }) => {
+            order.push('attach');
+
+            return { info: chatInfoOf(chatId), items: [], seq: 0 } as never;
+        });
+        machine.answer('chat.send', () => {
+            order.push('send');
+
+            return { queued: false, turnId: 'turn-1' };
+        });
+        await clickOn(button('Send 1 comment'));
+        await until(() => order.includes('send'));
+
+        expect(order[0]).toBe('attach');
+        expect(useDesignChat.getState().listing).toEqual({});
     });
 
     test('a comment made while the others are sent waits for the next send', async () => {

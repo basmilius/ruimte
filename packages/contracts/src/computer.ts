@@ -1,7 +1,7 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 
-/* The release and the dev build of the desktop app (`apps/desktop/electron-builder.yml`, `apps/desktop/scripts/mac-dev-app.ts`). */
+/* The release and the dev build of the desktop app (`apps/desktop/electron-builder.yml`, `apps/desktop/scripts/launch.ts`). */
 export const RUIMTE_BUNDLE_IDS: ReadonlySet<string> = new Set(['app.ruimte.desktop', 'app.ruimte.desktop.dev']);
 
 /* Who has the Mac while a session runs: the agent, or the person, who paused it or took over with their own hand. */

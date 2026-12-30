@@ -21,6 +21,13 @@ function register(started: string[]): Dispatcher {
         toolOutput: async (chatId: string, itemId: string) => {
             started.push(chatId);
             return `whole output of ${itemId}`;
+        },
+        readChat: async (chatId: string) => {
+            if (chatId === 'torn') {
+                throw new Error('Not a record');
+            }
+
+            return chatId === 'gone' ? null : { info: { chatId, createdAt: 1000 }, items: [{ id: 'a', kind: 'assistant', text: '**Done**' }] };
         }
     } as unknown as ChatCore;
     const noMoves = (): Promise<never> => Promise.reject(new Error('Not under test'));
@@ -58,6 +65,16 @@ describe('a chat that runs on another machine', () => {
         expect(await ask(dispatcher, 'chat.attach', { chatId: 'local' })).toMatchObject({ ok: true });
         expect(started).toEqual(['local', 'local']);
     });
+});
+
+test('a glance at a chat has its start and its last line, and one without a readable record is left out', async () => {
+    const started: string[] = [];
+
+    expect(await ask(register(started), 'chat.glances', { chatIds: ['local', 'gone', 'torn'] })).toMatchObject({
+        ok: true,
+        result: { glances: { local: { startedAt: 1000, line: 'Done' } } }
+    });
+    expect(started).toEqual([]);
 });
 
 describe('the whole output of a tool call', () => {
