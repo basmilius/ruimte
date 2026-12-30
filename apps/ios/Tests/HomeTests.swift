@@ -543,6 +543,29 @@ import UIKit
         #expect(other.presentation.latestRequest == 0)
     }
 
+    @Test func aDoubleTapKeepsTheAnswerOnce() async throws {
+        let machine = ScriptedMachine([
+            .homeWatch: { _ in HomeWire.state(chat: "home-chat", rev: 4, cards: []) },
+            .homeStart: { _ in .object(["projectId": .string("chats"), "chatId": .string("home-chat")]) },
+        ])
+        machine.features = [.homeWatch]
+        let store = HomeStore(client: machine, machineID: machineID, device: phone, choices: HomeChoices())
+        store.start()
+        await store.refresh()
+        defer { store.stop() }
+        machine.hold(.chatSend)
+        let first = Task { try await store.keepAnswer(in: nil) }
+        await machine.waitForRequest(.chatSend)
+        let second = Task { try await store.keepAnswer(in: nil) }
+        await Task.yield()
+        machine.release(.chatSend)
+        try await first.value
+        try await second.value
+        #expect(machine.requests.filter { $0 == .chatSend }.count == 1)
+        try await store.keepAnswer(in: nil)
+        #expect(machine.requests.filter { $0 == .chatSend }.count == 2, "A later tap is one of its own")
+    }
+
     @Test func anOlderMachineIsAskedNothing() async {
         let machine = HomeMachine(answersHome: false)
         let store = await store(machine)
@@ -745,6 +768,7 @@ import UIKit
         #expect(machine.payloads(.chatSend).isEmpty)
         #expect(ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat").text == "Show the release")
         #expect(model.draft.isEmpty)
+        #expect(model.shownSendProblem == nil, "The line over the box says it already")
     }
 
     /// The box turns to the chat for the next question, which may hold a question of its own by then.
@@ -1028,6 +1052,7 @@ import UIKit
         await #expect(throws: DraftFailure.self) { try await store.ask(nil, in: model) }
         #expect(machine.payloads(.chatSend).isEmpty)
         #expect(model.draft.contains("Show the release") && model.draft.contains("And delete"))
+        #expect(model.shownSendProblem == nil, "The line over the box says it already")
     }
 
     /// The box goes to the chat for the next question, and what was typed meanwhile is meant for that one.
@@ -1241,6 +1266,46 @@ import UIKit
         #expect(log.approvals == ["Asks"])
         #expect(asking(0) != nil, "The other machine still waits")
         #expect(asking(1)?.target != entry.target)
+    }
+}
+
+/// The prompt box as Home shows it over the columns.
+@Suite(.serialized) @MainActor struct HomeTypingTests {
+    @Test func aMachineWithoutHomePickedWhileTypingLeavesNothingOverTheColumns() async throws {
+        let domain = "HomeTypingTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let sample: DesignAnswers = { request, payload in
+            switch request {
+            case .homeWatch: HomeWire.state(chat: "home-chat", next: "home-next", rev: 4, cards: [])
+            case .homePrepare: .object(["projectId": .string("chats"), "chatId": .string("home-next")])
+            default: DesignSample.macBook(request, payload)
+            }
+        }
+        let design = DesignMachines(
+            order: ["Current", "Older"], answers: ["Current": sample, "Older": sample], offline: [], older: ["Older"])
+        defer { design.shutdown() }
+        let home = HomeModel(defaults: defaults)
+        defer { home.stop() }
+        home.pick(design.machines[0].id, runtime: design.runtime)
+        for _ in 0..<200 where home.store?.ready != true { await displayFrames() }
+        #expect(home.store?.ready == true)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: HomeBox(
+                    runtime: design.runtime, now: NowModel(), scheduled: ScheduledModel(), home: home,
+                    room: HomeBoxRoom(), turning: HomeTurning())))
+        defer { window.close() }
+        await displayFrames(3)
+        home.typing = true
+        await displayFrames(10)
+        #expect(home.typing, "The box takes a question here")
+
+        home.pick(design.machines[1].id, runtime: design.runtime)
+        for _ in 0..<200 where home.store?.tooOld != true { await displayFrames() }
+        #expect(home.store?.tooOld == true)
+        await displayFrames(3)
+        #expect(!home.typing)
     }
 }
 

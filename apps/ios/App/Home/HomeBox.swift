@@ -93,6 +93,8 @@ struct HomeBox: View {
         }
         .onChange(of: home.store?.resting) { _, resting in available.settle(resting: resting == true) }
         .onChange(of: home.typing) { _, typing in if !typing { room.settle() } }
+        // The field may go with the machine, and then nothing else says that the typing ended.
+        .onChange(of: home.typing && !home.takesQuestions) { _, stray in if stray { home.typing = false } }
         .task(id: turning.now) {
             if turning.now {
                 showsBars = true

@@ -80,7 +80,8 @@ struct HomeAnswerPage: View {
 
     private var keepable: Bool {
         guard let store else { return false }
-        return store.connected && !store.kept.answer.working && store.kept.answer.exchange?.answered == true
+        return store.connected && !store.keeping && !store.kept.answer.working
+            && store.kept.answer.exchange?.answered == true
     }
 
     private func keep() {

@@ -61,6 +61,8 @@ final class HomeStore {
     private(set) var unprepared: String?
     /// The chat this link was asked for, which is loaded there and takes a message.
     private(set) var prepared: HomeChat?
+    /// The machine was asked to keep the answer and has not said yes yet.
+    private(set) var keeping = false
     /// What came with the last changes and is not on screen yet.
     @ObservationIgnored private var arrivals = HomeArrivals()
     var taking: HomeTake?
@@ -312,10 +314,11 @@ final class HomeStore {
             if next?.chatID != model.chatID { throw replaced }
         }
         guard let next, next.chatID != model.chatID, model.composition.hasContent else { return }
+        // The box says it in a line of its own, which stays when another composer takes over.
+        model.sendProblem = nil
         // Its files move along with the box (`HomeBoxChats.carry`), and the person sends them there.
         guard model.attachments.isEmpty, !typing else { throw replaced }
         handOver(model)
-        model.sendProblem = nil
         await ask()
     }
 
@@ -331,6 +334,8 @@ final class HomeStore {
         }
         guard let chat = state?.chat, chat.chatID != model.chatID, !model.composition.isEmpty else { return }
         let uncertain = model.sendUncertain
+        // Whoever sent it shows what is thrown here.
+        model.sendProblem = nil
         let successor = atBox ? state?.next ?? chat : chat
         await model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: successor.chatID)).value
         throw uncertain ? DraftFailure(ChatModel.uncertainSendMessage) : replaced
@@ -338,6 +343,9 @@ final class HomeStore {
 
     /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.
     func keepAnswer(in model: ChatModel?) async throws {
+        guard !keeping else { return }
+        keeping = true
+        defer { keeping = false }
         guard let chat = try await wake() else { return }
         let answer = try await client.request(
             .chatSend,
@@ -533,6 +541,9 @@ final class HomeModel {
     }
 
     var machineName: String { session.map { $0.endpoint.label ?? $0.machine.name } ?? "" }
+
+    /// Whether there is a prompt box to type in.
+    var takesQuestions: Bool { session != nil && store?.tooOld == false }
 
     /// Whether a person has to pick the machine of this Home first.
     func asksMachine(_ runtime: AppRuntime) -> Bool { session == nil && runtime.machines.count > 1 }

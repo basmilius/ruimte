@@ -22,8 +22,9 @@ let designSnapshotFolder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SN
     /// Answers the wire schema refuses, which the app would drop as a broken reply.
     private(set) var invalid: [String: String] = [:]
 
-    /// `order` names the machines that answer, in the order of the account's list.
-    init(order: [String], answers: [String: DesignAnswers], offline: [String]) {
+    /// `order` names the machines that answer, in the order of the account's list, and `older` the ones of those that
+    /// run a Ruimte without Home.
+    init(order: [String], answers: [String: DesignAnswers], offline: [String], older: Set<String> = []) {
         connections = MachineConnections(monitorPaths: false)
         connections.setScene("design", foreground: true)
         runtime = AppRuntime(connections: connections, deviceKey: DeviceKey())
@@ -42,7 +43,8 @@ let designSnapshotFolder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SN
                     open: { [weak self] events in
                         guard let answer else { throw TransportFailure.invalid("Offline") }
                         let link = DesignLink(
-                            events: events, answer: answer, missed: { self?.unanswered.insert($0) },
+                            events: events, features: older.contains(machine.name) ? [] : WireRequest.allCases,
+                            answer: answer, missed: { self?.unanswered.insert($0) },
                             refused: { self?.invalid[$0] = $1 })
                         self?.links[machine.id] = link
                         return link
@@ -130,8 +132,8 @@ typealias DesignAnswers = (WireRequest, JSONValue) -> JSONValue?
     private let refused: (String, String) -> Void
 
     init(
-        events: LinkEvents, answer: @escaping DesignAnswers, missed: @escaping (String) -> Void,
-        refused: @escaping (String, String) -> Void
+        events: LinkEvents, features: [WireRequest], answer: @escaping DesignAnswers,
+        missed: @escaping (String) -> Void, refused: @escaping (String, String) -> Void
     ) {
         self.events = events
         self.answer = answer
@@ -139,7 +141,7 @@ typealias DesignAnswers = (WireRequest, JSONValue) -> JSONValue?
         self.refused = refused
         Task { @MainActor in
             events.route(.broker)
-            events.features(WireRequest.allCases.map(\.rawValue))
+            events.features(features.map(\.rawValue))
             events.opened()
         }
     }
