@@ -63,7 +63,7 @@ function PageButton({ endpointId, run, view, page, watching, className }: PagePr
                 sessionId={page.sessionId}
                 page={page.id}
                 width={TILE_PICTURE_PX}
-                watching={watching && page.live}
+                watching={watching && page.live && !page.loading}
                 className="size-full"
             />
         </button>

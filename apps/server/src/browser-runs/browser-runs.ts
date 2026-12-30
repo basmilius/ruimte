@@ -10,7 +10,6 @@ import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import type { ProposalChats } from '../proposal-cards.ts';
-import { writeShot } from '../shots.ts';
 import { AddressGate } from './address-gate.ts';
 import { BrowserRunApprovals, type ChatPlace } from './approvals.ts';
 import { BrowserRunFilms } from './films.ts';
@@ -231,7 +230,7 @@ export class BrowserRuns implements BrowserRunHost {
             launch: (crashed) => this.options.seam.chrome.launch({ profile: join(this.folder, id), network: gate, crashed }),
             changed: () => this.publish(),
             ended: (over, ending) => this.forget(over, ending),
-            writeShot: (name, image) => writeShot(this.options.home, name, image)
+            writeShot: (name, image) => this.options.seam.writeShot(this.options.home, name, image)
         });
         this.sessions.set(id, session);
         return session;

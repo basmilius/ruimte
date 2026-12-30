@@ -160,6 +160,8 @@ export class FakeBrowsers {
             return addresses;
         },
         isLocal: (address) => isLocalAddress(address, []),
+        // At once: the clock of a test runs on while a disk writes.
+        writeShot: async (home, name) => `${home}/${name}.png`,
         clearLeftovers: async (folder) => {
             this.cleared.push(folder);
         }

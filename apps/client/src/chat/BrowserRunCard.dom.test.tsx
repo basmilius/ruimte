@@ -252,6 +252,7 @@ describe('the card of what an agent does in browsers of its own', () => {
         await openChat([call({ url: 'https://example.com/', steps: SIGN_IN }, null, 'running')], { info: { status: 'needs-you' } });
         await machineSays([pageAt('chrome', 0, { loading: true })], { address: 'example.com' }, true);
         expect(text()).toContain('Needs your permission');
+        expect(machine.requests('browserRun.watch')).toEqual([]);
         expect(text()).toContain('Let an agent open example.com?');
         expect(text()).toContain('Checks in Shop wants to reach public addresses');
         machine.answer('browserRun.answer', () => ({ accepted: true }));

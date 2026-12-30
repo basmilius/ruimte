@@ -27,6 +27,8 @@ export interface RunPage {
     total: number;
     /* The session is open, so the page can be watched. */
     live: boolean;
+    /* Its address is not there yet, so a picture of it would be of an empty page. */
+    loading: boolean;
 }
 
 /* What tells one page from another over the sessions of a run. */
@@ -309,7 +311,15 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
     const pages: RunPage[] =
         open.length > 0
             ? open.flatMap((session) =>
-                  session.pages.map(({ id, state, done, total }) => ({ id, sessionId: session.sessionId, state, done, total, live: true }))
+                  session.pages.map(({ id, state, done, total, loading = false }) => ({
+                      id,
+                      sessionId: session.sessionId,
+                      state,
+                      done,
+                      total,
+                      live: true,
+                      loading
+                  }))
               )
             : (batches.findLast((batch) => batch.pages.length > 0)?.pages ?? []).map(({ id, state, done, total, code }) => ({
                   id,
@@ -317,7 +327,8 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
                   state: state === 'failed' && ENDED.has(code ?? '') ? 'idle' : state,
                   done,
                   total,
-                  live: false
+                  live: false,
+                  loading: false
               }));
 
     return {

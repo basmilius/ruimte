@@ -71,6 +71,8 @@ export interface BrowserRunSeam {
     chrome: BrowserEngine;
     resolve(host: string): Promise<string[]>;
     isLocal(address: string): boolean;
+    /* Where the picture was put, among those of this home. */
+    writeShot(home: string, name: string, image: Uint8Array): Promise<string>;
     /* Ends the browsers and removes the profiles a daemon before this one left. */
     clearLeftovers(folder: string): Promise<void>;
 }

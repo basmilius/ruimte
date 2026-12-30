@@ -1,3 +1,4 @@
+import { writeShot } from '../shots.ts';
 import { isLocalAddress } from '../visuals/local-address.ts';
 import { SYSTEM_SOCKS_DEPS } from '../visuals/socks-proxy.ts';
 import { ChromeEngine } from './chrome/driver.ts';
@@ -11,6 +12,7 @@ export function systemBrowserRuns(): BrowserRunSeam {
         chrome: new ChromeEngine(findChrome),
         resolve: SYSTEM_SOCKS_DEPS.resolve,
         isLocal: (address) => isLocalAddress(address),
+        writeShot,
         clearLeftovers: clearChromeLeftovers
     };
 }
