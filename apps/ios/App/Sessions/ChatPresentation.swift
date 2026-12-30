@@ -112,6 +112,13 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var output: ChatOutputCard?
     var todos: ChatTodoList?
     var limit: ChatLimitRun?
+    /// What a card of Computer Use went on over between two of its steps, which are its `items`.
+    var asides: [ChatComputerAside] = []
+    /// The step a card of Computer Use is open from, while a command a person opened after it is all that keeps it open;
+    /// what came before stays folded. Nil while the card is wholly open or closed.
+    var openAfter: String?
+    /// What the agent typed before a card of Computer Use.
+    var typedBefore: [String] = []
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
@@ -146,6 +153,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
             && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
+            && lhs.asides == rhs.asides && lhs.openAfter == rhs.openAfter && lhs.typedBefore == rhs.typedBefore
     }
 }
 
@@ -391,6 +399,8 @@ final class ChatPresentation {
     private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
+    /// The row inside a card a jump went to, which scrolls into view once the open card drew it.
+    private(set) var revealedInside: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
@@ -428,9 +438,13 @@ final class ChatPresentation {
         // By the items of a turn, since a page may start inside one and leave out the turn's own item.
         expandedTurns.formIntersection(values.compactMap(\.turnId))
         let toggles = order.flatMap {
-            [ChatTimelineRows.groupID($0), "todos-\($0)", "computer-\($0)", ChatLimitRun.rowID($0)]
+            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
         }
-        expandedGroups.formIntersection(toggles + toggles.map(ChatTimelineRows.openByItself))
+        let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
+        // A card also has keys that name a call in it.
+        expandedGroups = expandedGroups.filter { id in
+            kept.contains(id) || order.contains { id.hasPrefix("\(ChatComputerRun.rowID($0)):") }
+        }
         openCalls.formIntersection(order)
         expandedSubagents.formIntersection(order)
         setInfo(info)
@@ -558,13 +572,22 @@ final class ChatPresentation {
             expandedTurns.insert(turnID)
             rebuild()
         }
-        reveal(entryID: landing(id) ?? id, flashing: flashing)
+        guard let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }) else {
+            reveal(entryID: landing(id) ?? id, flashing: flashing)
+            return true
+        }
+        if !card.expanded || card.openAfter != nil { toggleComputer(card, open: true) }
+        reveal(entryID: card.id, staying: true)
+        revealedInside = ChatRowFlash(entryID: id)
+        if flashing { flash = ChatRowFlash(entryID: id) }
         return true
     }
 
     /// The entry a jump to an item lands on; nil while none shows it.
     private func landing(_ id: String) -> String? {
-        entries.contains { $0.id == id } ? id : ChatLimitRefusals.rowIDs(entries)[id]
+        if entries.contains(where: { $0.id == id }) { return id }
+        return ChatLimitRefusals.rowIDs(entries)[id]
+            ?? entries.first { $0.asides.contains { $0.shows(id) } }?.id
     }
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
@@ -611,6 +634,21 @@ final class ChatPresentation {
         rebuild()
     }
 
+    /// Opens a card of Computer Use wholly, or closes it over the commands in it that are open.
+    func toggleComputer(_ card: ChatTimelineEntry, open: Bool) {
+        if open {
+            expandedGroups.insert(card.id)
+            expandedGroups.subtract(
+                card.asides.flatMap(\.tools).map { ChatComputerRun.closedKey(card.id, call: $0.id) })
+        } else {
+            expandedGroups.remove(card.id)
+            if let last = card.asides.flatMap(\.tools).last {
+                expandedGroups.insert(ChatComputerRun.closedKey(card.id, call: last.id))
+            }
+        }
+        rebuild()
+    }
+
     func toggleLimit(_ run: ChatLimitRun) {
         if expandedGroups.isDisjoint(with: run.toggleIDs) {
             expandedGroups.formUnion(run.toggleIDs)
@@ -623,6 +661,12 @@ final class ChatPresentation {
     /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
     func toggleCall(_ id: String, holds: String? = nil) {
         if let holds { expandedGroups.insert(holds) }
+        // The card that is open only because this call is stays open from there when the call folds.
+        if openCalls.contains(id), let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }),
+            card.openAfter != nil
+        {
+            expandedGroups.insert(ChatComputerRun.heldKey(card.id, call: id))
+        }
         if !openCalls.insert(id).inserted { openCalls.remove(id) }
         rebuild()
     }
@@ -689,6 +733,7 @@ final class ChatPresentation {
         let groups = ChatOutputCards.groups(visibleSaved, itemTimes: itemTimes)
         let cards = groups.map(ChatOutputCard.init(saved:))
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
+        ChatComputerRun.rememberTyped(&rows, of: all)
         let latestRun = rows.last { $0.kind == .computer }?.id
         if latestRun != latestComputerRun { latestComputerRun = latestRun }
         let marks = ChatForking.marks(entries: rows)

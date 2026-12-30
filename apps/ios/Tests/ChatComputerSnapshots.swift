@@ -45,6 +45,62 @@ import UIKit
         }
     }
 
+    /// A turn that is over, with commands and short replies between the steps, closed and opened.
+    @Test(.enabled(if: folder != nil)) func finished() async throws {
+        let machine = ScriptedMachine()
+        for open in [false, true] {
+            let presentation = ChatPresentation()
+            presentation.setConnected(true)
+            presentation.replace(Self.stretch.map(\.chatItem), info: nil)
+            if open {
+                for entry in presentation.entries where entry.kind == .computer { presentation.toggleGroup(entry.id) }
+            }
+            let view = ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(presentation.entries) { entry in
+                        ChatEntryView(entry: entry, presentation: presentation, client: machine, chatID: "chat")
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+            try await ChatTimelineSnapshots.render(
+                view, name: "computer-finished-\(open ? "open" : "closed")", dark: true,
+                size: CGSize(width: 402, height: 720))
+        }
+    }
+
+    private static let stretch: [JSONValue] = {
+        func tool(_ id: String, _ name: String, _ input: [String: JSONValue], _ output: String = "") -> JSONValue {
+            ChatWire.item([
+                "id": .string(id), "kind": .string("tool"), "name": .string(name), "input": .object(input),
+                "output": .string(output),
+            ])
+        }
+        func act(_ id: String, _ action: String, _ label: String) -> JSONValue {
+            tool(
+                id, "mcp__ruimte__computer_act", ["action": .string(action), "app": .string("Reminders")],
+                "done\t\(action)\tReminders\ntarget\tButton\t\(label)\t-\tLaunch")
+        }
+        func say(_ id: String, _ text: String) -> JSONValue {
+            ChatWire.item(["id": .string(id), "kind": .string("assistant"), "text": .string(text)])
+        }
+        let look = "app\tReminders\tcom.apple.reminders\t900"
+        return [
+            tool("a", "mcp__ruimte__computer_state", ["app": .string("Reminders")], look),
+            say("b", "Reminders is open on the Launch list."),
+            tool("c", "Bash", ["command": .string("cat launch.md")], "- [ ] Book the venue"),
+            act("d", "click", "New Reminder"), act("e", "type", "Title"),
+            say("f", "The first one is in. Now the second."),
+            act("g", "click", "New Reminder"), act("h", "type", "Title"),
+            tool("i", "Bash", ["command": .string("grep -c done launch.md")], "3"),
+            tool(
+                "j", "mcp__ruimte__computer_menu", ["app": .string("Reminders"), "item": .array([.string("177")])],
+                "done\tmenu\tReminders\ndetail\tmenu\tView > Show Completed"),
+            tool("k", "mcp__ruimte__computer_state", ["app": .string("Reminders")], look),
+            say("l", "Both open points are in the Launch list."),
+        ]
+    }()
+
     private static let items: [JSONValue] = {
         func call(_ id: String, _ tool: String, _ input: [String: JSONValue], _ output: String?) -> JSONValue {
             ChatWire.item([

@@ -237,6 +237,16 @@ final class ChatTimelineCollection: UICollectionView {
         setNeedsLayout()
     }
 
+    /// Puts what stands `top` points under the top of a row at the top of the list, and leaves the reader there.
+    func showInside(_ id: String, top: CGFloat) {
+        guard let frame = itemFrame?(id) else { return }
+        beginUserScroll()
+        let start = -adjustedContentInset.top
+        let end = max(start, contentSize.height + adjustedContentInset.bottom - bounds.height)
+        contentOffset.y = min(max(frame.minY + top - adjustedContentInset.top, start), end)
+        finishUserScroll(staying: true)
+    }
+
     func changeDisclosure(
         id: String, followingID: String? = nil, throughEnd: Bool = false, expanding: Bool, headerOffset: CGFloat,
         animated: Bool
@@ -666,6 +676,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                 .environment(\.chatUiModels, self.uiModels)
                 .environment(
                     \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
+                )
+                .environment(
+                    \.chatRevealInside,
+                    ChatPictureWillDrawAction { [weak self] in self?.collection.showInside(id, top: $0) }
                 )
                 .id(id)
                 .environment(
@@ -1438,6 +1452,8 @@ private struct ChatRowTop: Layout {
 extension EnvironmentValues {
     @Entry var chatWillExpand = ChatWillExpandAction()
     @Entry var chatPictureWillDraw = ChatPictureWillDrawAction()
+    /// Scrolls to what stands this many points under the top of the row.
+    @Entry var chatRevealInside = ChatPictureWillDrawAction()
 }
 
 struct ChatPictureWillDrawAction: Equatable {
@@ -1563,7 +1579,8 @@ struct ChatEntryView: View {
             case .todos:
                 if let list = entry.todos { ChatTodosRow(list: list, presentation: presentation) }
             case .computer:
-                ChatComputerCard(entry: entry, presentation: presentation, client: client, chatID: chatID)
+                ChatComputerCard(
+                    entry: entry, presentation: presentation, client: client, chatID: chatID, workspace: workspace)
             case .limit:
                 if let run = entry.limit {
                     ChatLimitRunRow(run: run, expanded: entry.expanded, presentation: presentation)
