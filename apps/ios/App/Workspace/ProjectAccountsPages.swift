@@ -74,7 +74,7 @@ final class ProjectAccountsModel {
     }
 
     func subtitle(_ entry: ProviderAccountEntry) -> String {
-        let plan = ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)?.plan?.capitalized
+        let plan = PlanName.of(ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)?.plan)
         return [AgentDirectory.shared.name(entry.kind), plan].compactMap { $0 }.joined(separator: " · ")
     }
 

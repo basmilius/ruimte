@@ -37,6 +37,7 @@ struct AccountSettingsPage: View {
             .padding(.bottom, MobileSpacing.medium)
             .accessibilityElement(children: .combine)
             .pageListLoose()
+            if runtime.account == nil { signIn }
             PageGroup(String(localized: "Machines")) {
                 ForEach(runtime.machines, id: \.id) { machine in
                     let online = runtime.session(for: machine).connected
@@ -46,9 +47,12 @@ struct AccountSettingsPage: View {
                         )
                     } trailing: {
                         if online {
-                            MobileStatus(title: String(localized: "Online"), color: MobileStyle.positive)
+                            HStack(spacing: 6) {
+                                Circle().fill(MobileStyle.positive).frame(width: 6, height: 6)
+                                Text("Online")
+                            }
                         } else {
-                            Text("Offline").font(.caption.weight(.medium))
+                            Text("Offline")
                         }
                     }
                 }
@@ -56,8 +60,10 @@ struct AccountSettingsPage: View {
                     PageNote(text: String(localized: "No machines yet."))
                 }
             }
+            if let problem = runtime.problem { PageNote(text: problem, color: MobileStyle.statusError) }
             if runtime.account != nil {
-                PageGroup("", topSpace: 28) {
+                PageGap(height: 18)
+                PageGroup {
                     Button {
                         confirmSignOut = true
                     } label: {
@@ -78,6 +84,7 @@ struct AccountSettingsPage: View {
                 }
             }
         }
+        .refreshable { await runtime.refreshMachines() }
         .navigationDestination(isPresented: $deleting) {
             if let account = runtime.account { DeleteAccountPage(model: deletion(account)) }
         }
@@ -92,6 +99,40 @@ struct AccountSettingsPage: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    @ViewBuilder private var signIn: some View {
+        if runtime.loading {
+            MobileLoadingRow(String(localized: "Loading sign-in options"))
+                .padding(.horizontal, PageMetrics.margin).pageListLoose()
+        } else {
+            PageGroup {
+                ForEach(runtime.providers, id: \.rawValue) { provider in
+                    action(
+                        provider == .github
+                            ? String(localized: "Continue with GitHub") : String(localized: "Continue with Apple")
+                    ) {
+                        guard let window = Self.keyWindow else { return }
+                        Task { await runtime.signIn(provider, window: window) }
+                    }
+                    .disabled(runtime.signingIn || runtime.signingOut)
+                }
+                if runtime.providers.isEmpty {
+                    PageNote(text: String(localized: "No sign-in options are available."))
+                    action(String(localized: "Retry")) { Task { await runtime.retryProviders() } }
+                }
+                if runtime.signingIn {
+                    action(String(localized: "Cancel sign-in")) { runtime.cancelSignIn() }
+                }
+            }
+        }
+    }
+
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            PageRow(title: title) { EmptyView() }
+        }
+        .buttonStyle(.plain)
     }
 
     /// The window in front, which Sign in with Apple presents its sheet over.

@@ -552,7 +552,7 @@ final class MachinePageTests: XCTestCase {
                     ("gone", "claude", "Gone", true, "not-found"), ("codex", "codex", nil, true, "ready"),
                 ])))
         XCTAssertEqual(card.lines.map(\.accountID), ["claude", "broken", "old"])
-        XCTAssertEqual(card.lines.dropFirst().map(\.content), [.status("Unavailable"), .status("Not logged in")])
+        XCTAssertEqual(card.lines.dropFirst().map(\.content), [.status("Unavailable"), .status("Not signed in")])
     }
 
     @MainActor func testTheAccountListDecidesWhichAccountsThereAre() {

@@ -2,133 +2,155 @@ import RuimtePulsar
 import SwiftUI
 import UIKit
 
+/// Whether this phone reaches each machine, and how. A test holds a link of its own, which closes with the page.
 struct ConnectionScreen: View {
     @Bindable var runtime: AppRuntime
     @State private var probe = ConnectionProbe()
     @State private var sceneID = UUID().uuidString
-    @State private var window: UIWindow?
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        NavigationStack {
-            MobileList {
-                Section {
-                    Text("Test how this iPhone reaches each of your machines.")
-                        .foregroundStyle(MobileStyle.muted)
-                    LabeledContent("Protocol", value: String(WireConstants.protocolVersion))
-                    Toggle("Require relay for this test", isOn: $runtime.relayOnly)
-                        .onChange(of: runtime.relayOnly) { _, _ in probe.reconnect(runtime: runtime) }
-                } header: {
-                    MobileSectionTitle("Connection test")
-                }
-                MobileSection("Account") {
-                    if let account = runtime.account {
-                        LabeledContent("Signed in", value: account.login ?? account.provider.rawValue.capitalized)
-                        Button("Refresh machines") { Task { await runtime.refreshMachines() } }
-                        Button("Sign out", role: .destructive) {
-                            probe.disconnect()
-                            Task { await runtime.signOut() }
-                        }
-                    } else if runtime.loading {
-                        MobileLoadingRow(String(localized: "Loading sign-in options"))
-                    } else {
-                        ForEach(runtime.providers, id: \.rawValue) { provider in
-                            Button(provider == .github ? "Continue with GitHub" : "Continue with Apple") {
-                                guard let window else { return }
-                                Task { await runtime.signIn(provider, window: window) }
-                            }
-                            .disabled(runtime.signingIn || runtime.signingOut || window == nil)
-                        }
-                        if runtime.providers.isEmpty {
-                            Text("No sign-in options are available.").foregroundStyle(MobileStyle.muted)
-                            Button("Retry") { Task { await runtime.retryProviders() } }
-                        }
-                        if runtime.signingIn {
-                            MobileLoadingRow(String(localized: "Signing in"))
-                            Button("Cancel sign-in") { runtime.cancelSignIn() }
-                        }
-                        if runtime.signingOut { MobileLoadingRow(String(localized: "Signing out")) }
-                    }
-                    if let problem = runtime.problem {
-                        Text(problem).foregroundStyle(MobileStyle.statusError).textSelection(.enabled)
+        PageList {
+            PageNote(text: String(localized: "Test how this iPhone reaches each of your machines."))
+            if runtime.account == nil {
+                PageGroup {
+                    SettingLink(title: String(localized: "Account")) {
+                        AccountSettingsPage(runtime: runtime, closeSettings: nil)
+                    } leading: {
+                        PageGlyph(icon: "user")
                     }
                 }
-                if runtime.account != nil {
-                    MobileSection("Machines") {
-                        if runtime.machines.isEmpty {
-                            Text("No machines on this account.").foregroundStyle(MobileStyle.muted)
+            } else {
+                machines
+            }
+            PageGap(height: 10)
+            PageGroup {
+                SettingToggle(title: String(localized: "Require relay for this test"), isOn: $runtime.relayOnly)
+                    .onChange(of: runtime.relayOnly) { _, _ in probe.reconnect(runtime: runtime) }
+            }
+            if !probe.history.isEmpty { checks }
+            details
+        }
+        .navigationTitle("Connection diagnostics")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await runtime.start() }
+        .onAppear { runtime.connections.setScene(sceneID, foreground: phase != .background) }
+        .onChange(of: phase) { previous, current in
+            if previous == .background && current != .background { probe.foregrounded() }
+            runtime.connections.setScene(sceneID, foreground: current != .background)
+        }
+        .onChange(of: runtime.account?.id) { _, accountID in
+            if accountID == nil { probe.disconnect() }
+        }
+        .onDisappear {
+            probe.disconnect()
+            runtime.relayOnly = false
+            runtime.connections.setScene(sceneID, foreground: false)
+        }
+    }
+
+    private var machines: some View {
+        PageGroup(String(localized: "Machines")) {
+            if runtime.machines.isEmpty {
+                PageNote(text: String(localized: "No machines on this account."))
+            }
+            ForEach(runtime.machines, id: \.id) { machine in
+                machineRow(machine)
+                if probe.machine?.id == machine.id {
+                    ForEach(probe.facts, id: \.title) { fact in
+                        PageRow(title: fact.title) {
+                            Color.clear.frame(width: PageMetrics.glyph, height: 1)
+                        } trailing: {
+                            Text(verbatim: fact.value).lineLimit(1).truncationMode(.middle)
                         }
-                        ForEach(runtime.machines, id: \.id) { machine in
-                            Button {
-                                probe.connect(machine, runtime: runtime)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(machine.name)
-                                    Text(
-                                        machine.brokerUrl == nil
-                                            ? String(localized: "Not reachable through your account") : machine.id
-                                    )
-                                    .font(.caption).foregroundStyle(MobileStyle.muted)
-                                }
-                            }
-                            .disabled(!runtime.reachable(machine))
-                        }
-                    }
-                }
-                if let machine = probe.machine {
-                    MobileSection(machine.name) {
-                        LabeledContent("Status", value: probe.status)
-                        LabeledContent("Route", value: probe.route?.label ?? String(localized: "Not measured"))
-                        if let elapsed = probe.elapsedMilliseconds {
-                            LabeledContent(
-                                "Response time",
-                                value: String(localized: "\(elapsed) ms", comment: "Duration in milliseconds")
-                            )
-                            .monospacedDigit()
-                        }
-                        Button("Reconnect") { probe.reconnect(runtime: runtime) }
-                        Button("Disconnect", role: .destructive) { probe.disconnect() }
-                    }
-                }
-                if let hello = probe.hello {
-                    MobileSection("Response") {
-                        LabeledContent("Version", value: hello.version)
-                        LabeledContent("Platform", value: hello.platform)
-                        if let model = hello.model { LabeledContent("Model", value: model) }
-                        LabeledContent("Home", value: hello.home)
-                    }
-                    .textSelection(.enabled)
-                }
-                if !probe.history.isEmpty {
-                    MobileSection("Recent checks") {
-                        ForEach(Array(probe.history.enumerated()), id: \.offset) { _, entry in
-                            Text(entry).font(.caption.monospaced()).textSelection(.enabled)
-                        }
-                    }
-                }
-                if let publicKey = runtime.key?.publicKey {
-                    MobileSection("Device key") {
-                        Text(publicKey).font(.caption.monospaced()).textSelection(.enabled)
-                        Text("Match this public key in the machine's Apps with access list.").font(.caption)
-                            .foregroundStyle(MobileStyle.muted)
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
-            .navigationTitle("Ruimte")
-            .background(PresentationWindow { window = $0 }.frame(width: 0, height: 0))
-            .task { await runtime.start() }
-            .onChange(of: phase, initial: true) { previous, current in
-                if previous == .background && current != .background { probe.foregrounded() }
-                runtime.connections.setScene(sceneID, foreground: current != .background)
+        }
+    }
+
+    private func machineRow(_ machine: Machine) -> some View {
+        let tested = probe.machine?.id == machine.id
+        let reachable = runtime.reachable(machine)
+        return PageRow(
+            title: machine.name, subtitle: subtitle(machine, tested: tested, reachable: reachable),
+            positive: tested && probe.hello != nil ? probe.status : nil
+        ) {
+            PageGlyph(icon: "server")
+        } trailing: {
+            Button {
+                if tested { probe.reconnect(runtime: runtime) } else { probe.connect(machine, runtime: runtime) }
+            } label: {
+                Text(tested ? String(localized: "Test again") : String(localized: "Test"))
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(MobileStyle.text)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 32)
+                    .background(MobileStyle.fill, in: .capsule)
+                    .contentShape(.capsule)
             }
-            .onChange(of: runtime.account?.id) { _, accountID in
-                if accountID == nil { probe.disconnect() }
+            .buttonStyle(.plain)
+            .disabled(!reachable)
+            .opacity(reachable ? 1 : 0.45)
+        }
+    }
+
+    private func subtitle(_ machine: Machine, tested: Bool, reachable: Bool) -> String {
+        if tested { return probe.summary }
+        return reachable
+            ? String(localized: "Not tested yet") : String(localized: "Not reachable through your account")
+    }
+
+    private var checks: some View {
+        Group {
+            PageGroup(String(localized: "Recent checks")) {
+                ForEach(probe.history) { check in
+                    PageRow(title: check.text) {
+                        EmptyView()
+                    } trailing: {
+                        Text(verbatim: check.time).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
-            .onDisappear {
-                probe.disconnect()
-                runtime.relayOnly = false
-                runtime.connections.setScene(sceneID, foreground: false)
+            PageGap(height: 10)
+            Button {
+                UIPasteboard.general.string = probe.results
+            } label: {
+                PageRow(title: String(localized: "Copy results")) { PageGlyph(icon: "copy") }
             }
+            .buttonStyle(.plain)
+            .pageListLoose()
+        }
+    }
+
+    @ViewBuilder private var details: some View {
+        PageGroup(String(localized: "Details")) {
+            PageRow(title: String(localized: "Protocol")) {
+                EmptyView()
+            } trailing: {
+                Text(verbatim: String(WireConstants.protocolVersion))
+            }
+            if let publicKey = runtime.key?.publicKey {
+                PageRow(title: String(localized: "Device key")) {
+                    EmptyView()
+                } trailing: {
+                    Text(verbatim: publicKey).font(.footnote.monospaced()).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: 150, alignment: .trailing)
+                    Button {
+                        UIPasteboard.general.string = publicKey
+                    } label: {
+                        LucideIcon(name: "copy", size: 14).frame(width: 36, height: 36)
+                            .background(MobileStyle.fill, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Copy device key"))
+                }
+            }
+        }
+        if runtime.key != nil {
+            PageNote(text: String(localized: "Match this key in the machine's Apps with access list."))
         }
     }
 }

@@ -242,7 +242,12 @@ import UIKit
                     MachineStoragePage(session: session, machineName: "MacBook Pro", projects: machineProjects.listed))
             ),
             ("X2", AnyView(AccountSettingsPage(runtime: design.runtime, closeSettings: nil))),
-            ("X3", AnyView(NotificationsSettingsPage(coordinator: notifications, projects: projects))),
+            (
+                "X3",
+                AnyView(
+                    NotificationsSettingsPage(
+                        runtime: design.runtime, coordinator: notifications, projects: projects))
+            ),
             ("X4", AnyView(AboutPage())),
             ("X5", AnyView(FilesAndGitSettingsPage())),
             ("X6", AnyView(SoundPackPage())),

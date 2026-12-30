@@ -2229,22 +2229,6 @@
         }
       }
     },
-    "How your notifications sound" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How your notifications sound"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hoe je meldingen klinken"
-          }
-        }
-      }
-    },
     "In Ruimte on the Mac, open Settings and sign in under Account." : {
       "localizations" : {
         "en" : {
@@ -2863,22 +2847,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Openen in Ruimte"
-          }
-        }
-      }
-    },
-    "Opens Usage for this account" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens Usage for this account"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opent Usage voor dit account"
           }
         }
       }
@@ -8301,16 +8269,6 @@
         }
       }
     },
-    "%@ model" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Model van %@"
-          }
-        }
-      }
-    },
     "%@ Nothing that runs there ends." : {
       "comment" : "%@ is the sentence on what installs",
       "localizations" : {
@@ -12133,16 +12091,6 @@
         }
       }
     },
-    "Agents on %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agents op %@"
-          }
-        }
-      }
-    },
     "Ahead and behind" : {
       "localizations" : {
         "nl" : {
@@ -14363,26 +14311,6 @@
         }
       }
     },
-    "Connection test" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindingstest"
-          }
-        }
-      }
-    },
-    "Response time" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antwoordtijd"
-          }
-        }
-      }
-    },
     "Constrain proportions and angles" : {
       "localizations" : {
         "nl" : {
@@ -15248,16 +15176,6 @@
         }
       }
     },
-    "Defaults" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Standaardwaarden"
-          }
-        }
-      }
-    },
     "Delete" : {
       "localizations" : {
         "nl" : {
@@ -15643,16 +15561,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ weggegooid. Zet het terug met git stash pop %@."
-          }
-        }
-      }
-    },
-    "Disconnect" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbinding verbreken"
           }
         }
       }
@@ -17544,16 +17452,6 @@
         }
       }
     },
-    "The files an agent read and the commands it ran." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De bestanden die een agent las en de commando's die hij draaide."
-          }
-        }
-      }
-    },
     "Hide task" : {
       "localizations" : {
         "nl" : {
@@ -18672,16 +18570,6 @@
         }
       }
     },
-    "Logged in" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ingelogd"
-          }
-        }
-      }
-    },
     "Logged in as %@" : {
       "localizations" : {
         "nl" : {
@@ -18948,16 +18836,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hoofdlettergevoelig"
-          }
-        }
-      }
-    },
-    "Match this public key in the machine's Apps with access list." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vergelijk deze publieke sleutel met de lijst Apps met toegang op de machine."
           }
         }
       }
@@ -20004,16 +19882,6 @@
         }
       }
     },
-    "Not measured" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niet gemeten"
-          }
-        }
-      }
-    },
     "Not now" : {
       "localizations" : {
         "nl" : {
@@ -20345,16 +20213,6 @@
         }
       }
     },
-    "No alerts on this iPhone during these hours. Agents keep working. Afterward, you get what still waits." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geen meldingen op deze iPhone tijdens deze uren. Agents werken door. Wat dan nog wacht, krijg je erna."
-          }
-        }
-      }
-    },
     "Days" : {
       "localizations" : {
         "nl" : {
@@ -20657,16 +20515,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Openen in Safari"
-          }
-        }
-      }
-    },
-    "Open notification settings" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meldingsinstellingen openen"
           }
         }
       }
@@ -21991,16 +21839,6 @@
         }
       }
     },
-    "Refresh machines" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Machines vernieuwen"
-          }
-        }
-      }
-    },
     "Ignore gestures" : {
       "localizations" : {
         "nl" : {
@@ -23298,16 +23136,6 @@
         }
       }
     },
-    "Response" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antwoord"
-          }
-        }
-      }
-    },
     "Answered in %lld ms" : {
       "localizations" : {
         "nl" : {
@@ -23715,16 +23543,6 @@
         }
       }
     },
-    "Shows which agents work and which need you, per machine. Turn on notifications to keep it up to date while Ruimte is closed." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toont per machine welke agents werken en welke je nodig hebben. Zet meldingen aan om dit bij te houden terwijl Ruimte dicht is."
-          }
-        }
-      }
-    },
     "Shut down" : {
       "localizations" : {
         "nl" : {
@@ -23913,26 +23731,6 @@
         }
       }
     },
-    "Signing in" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bezig met inloggen"
-          }
-        }
-      }
-    },
-    "Signing out" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bezig met uitloggen"
-          }
-        }
-      }
-    },
     "Size known after the next reply" : {
       "localizations" : {
         "nl" : {
@@ -24030,16 +23828,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gesnoozed tot %@."
-          }
-        }
-      }
-    },
-    "Snoozed views stay quiet until their snooze ends, on every device." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gesnoozede weergaven blijven stil tot hun snooze afloopt, op elk apparaat."
           }
         }
       }
@@ -29898,17 +29686,6 @@
         }
       }
     },
-    "%@ account" : {
-      "comment" : "%@ is a CLI, such as Claude Code",
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Account van %@"
-          }
-        }
-      }
-    },
     "heredoc" : {
       "comment" : "A shell heredoc",
       "localizations" : {
@@ -30237,16 +30014,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenAI-sleutel"
-          }
-        }
-      }
-    },
-    "The key stays on the machine. Set it in Ruimte there, under Settings, Voice." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De sleutel blijft op de machine. Stel hem daar in Ruimte in, onder Instellingen, Voice."
           }
         }
       }
@@ -30724,16 +30491,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acties"
-          }
-        }
-      }
-    },
-    "Add, rename, sign in and remove accounts in Ruimte on the Mac." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Accounts toevoegen, hernoemen, inloggen en verwijderen doe je in Ruimte op de Mac."
           }
         }
       }
@@ -31907,16 +31664,6 @@
         }
       }
     },
-    "No file, sounds as in %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geen bestand, klinkt als in %@"
-          }
-        }
-      }
-    },
     "No folders here." : {
       "localizations" : {
         "nl" : {
@@ -31987,16 +31734,6 @@
         }
       }
     },
-    "Off in this pack" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uit in dit pack"
-          }
-        }
-      }
-    },
     "Old and new side by side" : {
       "localizations" : {
         "nl" : {
@@ -32063,16 +31800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opent de limieten"
-          }
-        }
-      }
-    },
-    "Order" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Volgorde"
           }
         }
       }
@@ -32348,16 +32075,6 @@
         }
       }
     },
-    "Tap a sound to choose a file, up to 1 MB and 5 seconds. Your packs stay on this iPhone." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tik op een geluid om een bestand te kiezen, tot 1 MB en 5 seconden. Je packs blijven op deze iPhone."
-          }
-        }
-      }
-    },
     "That file is longer than 5 seconds or larger than 1 MB." : {
       "localizations" : {
         "nl" : {
@@ -32374,16 +32091,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vandaag · %@"
-          }
-        }
-      }
-    },
-    "Turn on %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ aanzetten"
           }
         }
       }
@@ -36304,6 +36011,256 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zoek in eerdere berichten"
+          }
+        }
+      }
+    },
+    "Test again" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnieuw testen"
+          }
+        }
+      }
+    },
+    "Test" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testen"
+          }
+        }
+      }
+    },
+    "Not tested yet" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog niet getest"
+          }
+        }
+      }
+    },
+    "Copy results" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resultaten kopiëren"
+          }
+        }
+      }
+    },
+    "Copy device key" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparaatsleutel kopiëren"
+          }
+        }
+      }
+    },
+    "Match this key in the machine's Apps with access list." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergelijk deze sleutel met de lijst Apps met toegang op de machine."
+          }
+        }
+      }
+    },
+    "Shows which agents work and which need you." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat zien welke agents werken en welke je nodig hebben."
+          }
+        }
+      }
+    },
+    "Shows which agents work and which need you. Without notifications, it only updates while Ruimte is open." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laat zien welke agents werken en welke je nodig hebben. Zonder meldingen werkt dit alleen bij terwijl Ruimte open is."
+          }
+        }
+      }
+    },
+    "Notification settings in iOS" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingsinstellingen in iOS"
+          }
+        }
+      }
+    },
+    "Send a test notification" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testmelding sturen"
+          }
+        }
+      }
+    },
+    "Test notification" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Testmelding"
+          }
+        }
+      }
+    },
+    "Agents keep working. Afterward, you get what still waits." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents werken door. Daarna krijg je wat nog wacht."
+          }
+        }
+      }
+    },
+    "Default follows what you chose under Notify me about. Snoozed views stay quiet until their snooze ends, on every device." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standaard volgt wat je koos onder Meld me over. Gesnoozede weergaven blijven stil tot hun snooze afloopt, op elk apparaat."
+          }
+        }
+      }
+    },
+    "A file can be up to 1 MB and 5 seconds. Your packs stay on this iPhone." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een bestand mag tot 1 MB en 5 seconden zijn. Je pakketten blijven op deze iPhone."
+          }
+        }
+      }
+    },
+    "Choose file" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestand kiezen"
+          }
+        }
+      }
+    },
+    "Your own sound" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je eigen geluid"
+          }
+        }
+      }
+    },
+    "As %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als %@"
+          }
+        }
+      }
+    },
+    "Show whitespace changes in diffs" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Witruimtewijzigingen in diffs tonen"
+          }
+        }
+      }
+    },
+    "Set it in Ruimte on this machine, under Settings, Voice." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stel die in Ruimte op deze machine in, onder Instellingen, Voice."
+          }
+        }
+      }
+    },
+    "Suggested" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voorgesteld"
+          }
+        }
+      }
+    },
+    "All languages" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle talen"
+          }
+        }
+      }
+    },
+    "Models show once one of your machines answers." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modellen verschijnen zodra een van je machines antwoordt."
+          }
+        }
+      }
+    },
+    "New chats" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuwe chats"
+          }
+        }
+      }
+    },
+    "Add, rename, sign in and remove accounts in Ruimte on %@." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voeg accounts toe, hernoem ze, log in en verwijder ze in Ruimte op %@."
+          }
+        }
+      }
+    },
+    "Support" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ondersteuning"
           }
         }
       }

@@ -15,7 +15,7 @@ enum ProjectNotifyChoice: String, CaseIterable, Codable, Sendable {
 
     var label: String {
         switch self {
-        case .all: String(localized: "All", comment: "Notifications of a project: everything chosen above")
+        case .all: String(localized: "Default", comment: "Notifications of a project: what is chosen for every project")
         case .needsYou: String(localized: "Needs you only")
         case .off: String(localized: "Off", comment: "Notifications of a project: none")
         }
