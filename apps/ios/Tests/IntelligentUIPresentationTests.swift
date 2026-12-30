@@ -90,6 +90,20 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(UiLinkFace(block, label: nil).name, "total.ts")
     }
 
+    @MainActor func testARefIsAChipOnlyWhenItsAddressOpens() throws {
+        let block = JSONValue.object(["id": .string("b"), "complete": .bool(true)])
+        let context = UiRenderContext(
+            model: UiBlockModel(chatID: "chat", itemID: "item", block: block) { _, _ in .object([:]) },
+            local: UiBlockLocal(), host: UiHost(), written: [], layout: UiBlockLayout([]), catalogVersion: 1)
+        let state = { (url: String) in
+            UiLinkState.of(
+                try self.node(#"{"id":"r","type":"Ref","props":{"url":"\#(url)"}}"#), context: context)
+        }
+        XCTAssertEqual(try state("https://ruimte.app/docs"), .chip(label: nil))
+        XCTAssertEqual(try state("javascript:alert(1)"), .plain(reason: nil))
+        XCTAssertEqual(try state(""), .plain(reason: nil))
+    }
+
     func testKeyCapsPrintAsThePlatformDoes() {
         XCTAssertEqual(UiKeyCaps.caps("mod+K"), ["⌘", "K"])
         XCTAssertEqual(UiKeyCaps.caps("Mod + shift + p"), ["⇧", "⌘", "P"])
