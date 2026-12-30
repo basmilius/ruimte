@@ -280,6 +280,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             store: projects.store,
             lineage: stores.lineage,
             tasks: stores.tasks,
+            movedTasks: stores.movedTasks,
             outbox: stores.outbox,
             notices: stores.notices,
             sessions: agents.sessions,

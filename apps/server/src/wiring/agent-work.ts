@@ -104,6 +104,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         prompts: stores.prompts,
         notices: stores.notices,
         tasks: stores.tasks,
+        movedTasks: stores.movedTasks,
         chats: agents.chats,
         chatManager: agents.chatManager,
         sessions: agents.sessions,

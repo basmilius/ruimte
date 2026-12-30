@@ -21,9 +21,9 @@ import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
 import { fileTranscript, type moveClaudeTranscript } from './claude-move.ts';
 import { ChatError } from './errors.ts';
-import { rehomeAgents, relocateAgents, type MoveAgentsDeps } from './move-agents.ts';
+import { moveDesigns, placeAgents, planAgents, settleAgents, withAgentsHeld, type MoveAgentsDeps } from './move-agents.ts';
 import { ownFileConflicts, ownFileNames } from './move-info.ts';
-import type { MoveJournal } from './move-journal.ts';
+import type { MoveJournal, MovingAgent } from './move-journal.ts';
 import { movedNote } from './move-note.ts';
 import { moveOwnFiles } from './own-files.ts';
 
@@ -45,9 +45,12 @@ interface KnownProject {
 
 type NewProject = Extract<ChatMoveTarget, { folder: string }>;
 
-export interface MoveChatDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
-    /* `recheck` asks again under the lock of the Chats write: the chat is placed by two projects then and busy by the move itself, so only what the write would end is asked. */
-    refusal(chatId: string, recheck?: boolean): ChatMoveRefusal | null;
+export interface MoveChatDeps extends Pick<MoveAgentsDeps, 'hiddenAgents' | 'movedTasks'> {
+    /*
+     * `moving` asks again under the lock of the Chats write, naming the agents on their way: the chat is placed by two
+     * projects then and busy by the move itself, so only what the write would end is asked.
+     */
+    refusal(chatId: string, moving?: readonly string[]): ChatMoveRefusal | null;
     /* The folder of the Chats project, which no chat moves into. */
     scratchFolder: string;
     ownFolder(chatId: string): string;
@@ -77,8 +80,8 @@ export interface MoveChatDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
     snoozes: Pick<SnoozeStore, 'list' | 'set'>;
     /* Written before the first step and dropped once the move is whole or put back, so a stop in between is finished at the next start (`move-repair.ts`). */
     journal: Pick<MoveJournal, 'begin' | 'end'>;
-    /* Told once the agents of the chat belong to the project, which a client that lists their tasks does not know yet. */
-    agentsMoved(chatId: string, projectId: string): void;
+    /* Told once these tasks belong to the project, which a client that lists them does not know yet. */
+    tasksMoved(taskIds: readonly string[]): void;
     /*
      * Told once the chat is in its project, also when saving its new folder failed after: the move is done either way.
      * `project` names the project only for a move that ran through, told after the note of the move is in the chat.
@@ -89,8 +92,8 @@ export interface MoveChatDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
     moveOwnFiles?: typeof moveOwnFiles;
 }
 
-function refuse(deps: MoveChatDeps, chatId: string, recheck = false): void {
-    const refusal = deps.refusal(chatId, recheck);
+function refuse(deps: MoveChatDeps, chatId: string, moving?: readonly string[]): void {
+    const refusal = deps.refusal(chatId, moving);
     if (refusal !== null) {
         throw new ChatError('move-refused', REFUSAL_SENTENCES[refusal.reason]);
     }
@@ -143,7 +146,7 @@ async function makeProject({ folder, name, createFolder, initGit }: NewProject, 
  * the chat only changes once its CLI is gone (`ChatCore.relocate`). Order inside: the target is
  * written first, a fork's lineage and the agents the chat opened follow before the Chats write (which
  * would otherwise drop them), and a project places the chat at every moment between the two writes.
- * The folders of those agents change once the move is whole.
+ * Those agents are held from there to the end, so none starts to work in a half-moved place.
  * A project made for the move stays when the move fails; asking again moves into it.
  */
 export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Promise<ChatMoveResult> {
@@ -189,6 +192,8 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     const undo: Array<() => Promise<void>> = [];
     let leftAt: string | null = null;
     let whole = false;
+    let agents: MovingAgent[] = [];
+    let taskIds: string[] = [];
     /* The journal is only a trace for the next start, so a failure to drop it never undoes a move. */
     const endJournal = (): Promise<void> =>
         deps.journal.end(chatId).catch((e: unknown) => console.error(`Dropping the journal of a chat move failed: ${errorText(e)}`));
@@ -203,9 +208,24 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
         }
         return complete;
     };
+    let takenBack: Promise<void> | null = null;
+    /* Once, by the innermost step that failed; a move that is whole is never taken back. */
+    const takeBack = async (): Promise<void> => {
+        if (whole) {
+            return;
+        }
+        takenBack ??= rollback().then(async (complete) => {
+            if (complete) {
+                await endJournal();
+            }
+        });
+        await takenBack;
+    };
     const during = async (): Promise<void> => {
         try {
-            await deps.journal.begin({ chatId, to: target.projectId, folder });
+            const { views } = await deps.projects.read(target.projectId);
+            agents = await planAgents(chatId, chats.projectId, { projectId: target.projectId, folder, views }, deps);
+            await deps.journal.begin({ chatId, to: target.projectId, folder, agents });
             const transcript = await fileTranscript(deps.chats, info, folder, deps.moveTranscript);
             if (transcript !== null) {
                 undo.push(() => transcript.undo());
@@ -240,48 +260,59 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
             }
 
             // Before the Chats write, which would drop the agents of a chat that is gone from it.
-            await rehomeAgents(chatId, chats.projectId, { projectId: target.projectId, folder }, deps, undo);
-
-            const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
-            if (snooze !== undefined) {
-                deps.snoozes.set(target.projectId, chatId, snooze.until);
-                undo.push(async () => deps.snoozes.set(snooze.projectId, chatId, snooze.until));
-            }
-
-            let position = 0;
-            await deps.projects.mutate(chats.projectId, (content, context) => {
-                chatViewOf(content, chatId);
-                // Under the lock of the write: a message that came since the last look would be dropped with the view.
-                refuse(deps, chatId, true);
-                position = content.views.findIndex((entry) => entry.id === chatId);
-                const rest = content.views.filter((entry) => entry.id !== chatId);
-                // Fields a node of Chats still carries stay declared there.
-                const inUse = new Set(rest.flatMap((entry) => (entry.kind === 'chat' ? Object.keys(entry.node) : [])));
-                return {
-                    content: { ...content, views: rest, flags: withoutFlag(content.flags, chatId) },
-                    result: undefined,
-                    overlayFields: context.overlayFields.filter((field) => !adopted.includes(field) || inUse.has(field))
-                };
+            const places = { from: chats.projectId, to: target.projectId };
+            undo.push(async () => {
+                await placeAgents(chatId, agents, { from: places.to, to: places.from, back: true }, deps);
             });
-            undo.push(() =>
-                deps.projects.mutate(chats.projectId, (content, context) => {
-                    const views = content.views.filter((entry) => entry.id !== chatId);
-                    views.splice(Math.min(position, views.length), 0, view);
-                    return placing(content, context.overlayFields, views);
-                })
-            );
+            taskIds = await placeAgents(chatId, agents, { ...places, back: false }, deps);
 
-            if (payload.ownFiles === 'move') {
-                const moved = await (deps.moveOwnFiles ?? moveOwnFiles)(ownFolder, folder);
-                undo.push(() => moved.undo());
-            } else if ((await ownFileNames(ownFolder)).length > 0) {
-                leftAt = ownFolder;
-            }
-            whole = true;
+            const leaveChats = async (): Promise<void> => {
+                await moveDesigns(agents, { scratch: deps.scratchFolder, target: folder }, { back: false, undo });
+
+                const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
+                if (snooze !== undefined) {
+                    deps.snoozes.set(target.projectId, chatId, snooze.until);
+                    undo.push(async () => deps.snoozes.set(snooze.projectId, chatId, snooze.until));
+                }
+
+                let position = 0;
+                await deps.projects.mutate(chats.projectId, (content, context) => {
+                    chatViewOf(content, chatId);
+                    // Under the lock of the write: a message that came since the last look would be dropped with the view.
+                    refuse(
+                        deps,
+                        chatId,
+                        agents.map(({ agent }) => agent.node.id)
+                    );
+                    position = content.views.findIndex((entry) => entry.id === chatId);
+                    const rest = content.views.filter((entry) => entry.id !== chatId);
+                    // Fields a node of Chats still carries stay declared there.
+                    const inUse = new Set(rest.flatMap((entry) => (entry.kind === 'chat' ? Object.keys(entry.node) : [])));
+                    return {
+                        content: { ...content, views: rest, flags: withoutFlag(content.flags, chatId) },
+                        result: undefined,
+                        overlayFields: context.overlayFields.filter((field) => !adopted.includes(field) || inUse.has(field))
+                    };
+                });
+                undo.push(() =>
+                    deps.projects.mutate(chats.projectId, (content, context) => {
+                        const views = content.views.filter((entry) => entry.id !== chatId);
+                        views.splice(Math.min(position, views.length), 0, view);
+                        return placing(content, context.overlayFields, views);
+                    })
+                );
+
+                if (payload.ownFiles === 'move') {
+                    const moved = await (deps.moveOwnFiles ?? moveOwnFiles)(ownFolder, folder);
+                    undo.push(() => moved.undo());
+                } else if ((await ownFileNames(ownFolder)).length > 0) {
+                    leftAt = ownFolder;
+                }
+                whole = true;
+            };
+            await withAgentsHeld(agents, folder, deps, { undo, takeBack, busy: REFUSAL_SENTENCES.tasks, work: leaveChats });
         } catch (e) {
-            if (await rollback()) {
-                await endJournal();
-            }
+            await takeBack();
             throw e;
         }
     };
@@ -291,6 +322,7 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     } catch (e) {
         // Past this point the queue of the chat went on, so nothing is taken back: the journal stays and the next start finishes the move.
         if (whole) {
+            deps.tasksMoved(taskIds);
             deps.moved(chatId);
             throw new ChatError('move-failed', `The chat moved, but its new folder is not saved yet (${errorText(e)}). Ruimte tries again at the next start`);
         }
@@ -301,9 +333,9 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
         }
         throw e;
     }
-    deps.agentsMoved(chatId, target.projectId);
-    // An agent that could not follow keeps the journal, so the next start tries it again.
-    if (await relocateAgents(chatId, { projectId: target.projectId, name: target.name, folder, leftAt }, deps)) {
+    deps.tasksMoved(taskIds);
+    // An agent that did not hear of the move keeps the journal, so the next start tells it.
+    if (await settleAgents(agents, { projectId: target.projectId, name: target.name, folder, leftAt }, deps)) {
         await endJournal();
     }
 

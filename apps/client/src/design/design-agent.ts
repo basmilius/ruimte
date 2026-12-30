@@ -19,7 +19,7 @@ import { useMachineAnswers } from '@/transport/features';
 import { useEndpointConnection } from '@/transport/status';
 
 interface DesignAgentStore {
-    /* The folder of each agent asked about, by `endpointKey`; null for an agent that makes no design. It changes only once its design is kept, and the project says where it is then. */
+    /* The folder of each agent asked about, by `endpointKey` of its project and itself, since its chat can move to another project; null for an agent that makes no design. It changes only once its design is kept, and the project says where it is then. */
     folders: Readonly<Record<string, string | null>>;
     keep(key: string, folder: string | null): void;
     forget(key: string): void;
@@ -46,7 +46,7 @@ export function useDesignAgentFolder(endpointId: string, projectId: string | nul
     const answers = useMachineAnswers(endpointId, 'design.agent');
     // Beside `answers`, which stays true while the link is down.
     const linked = useEndpointConnection(endpointId).status === 'open';
-    const key = childId === undefined ? null : endpointKey(endpointId, childId);
+    const key = childId === undefined || projectId === null ? null : endpointKey(endpointId, `${projectId}/${childId}`);
     // Undefined while nobody asked yet.
     const folder = useDesignAgents((state) => (key === null ? null : state.folders[key]));
     const known = folder !== undefined;

@@ -1,20 +1,25 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { ChatError as AgentChatError } from '@adecore/agents/chat';
 import type { AgentLineageStore } from '@adecore/agents/coordination';
 import { entryExists } from '@adecore/utils/fs';
 import { isWithin } from '@adecore/utils/path';
-import type { ChatInfo } from '@ruimte/contracts';
+import type { ChatInfo, ProjectView } from '@ruimte/contracts';
 import { freeAgentDesignFolder } from '../agent-calls/design-agent.ts';
+import { bestEffort } from '../best-effort.ts';
 import { errorText } from '../error-text.ts';
-import type { HiddenAgent, HiddenAgentStore } from '../projects/hidden-agents.ts';
+import type { HiddenAgentStore } from '../projects/hidden-agents.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { fileTranscript } from './claude-move.ts';
 import { ChatError } from './errors.ts';
+import type { MovingAgent } from './move-journal.ts';
 import { movedNote } from './move-note.ts';
 import { moveOwnFiles } from './own-files.ts';
 
 export interface MoveAgentsDeps {
     scratchFolder: string;
-    hiddenAgents: Pick<HiddenAgentStore, 'openedUnder' | 'rehome' | 'designFolders'>;
+    hiddenAgents: Pick<HiddenAgentStore, 'get' | 'openedUnder' | 'rehome' | 'designFolders'>;
+    movedTasks: Pick<MovedTaskStore, 'ofProject' | 'move'>;
     lineage: Pick<AgentLineageStore, 'rehome'>;
     chats: {
         load(chatId: string): Promise<ChatInfo>;
@@ -24,10 +29,7 @@ export interface MoveAgentsDeps {
     };
 }
 
-interface AgentsTarget {
-    projectId: string;
-    folder: string;
-}
+type Undo = Array<() => Promise<void>>;
 
 export async function loadOrNull(chats: Pick<MoveAgentsDeps['chats'], 'load'>, chatId: string): Promise<ChatInfo | null> {
     try {
@@ -40,79 +42,179 @@ export async function loadOrNull(chats: Pick<MoveAgentsDeps['chats'], 'load'>, c
     }
 }
 
-/* The pages of a design agent, under a name that is free in the project; the folder they have there, relative to it. */
-async function moveDesign(design: string, target: AgentsTarget, deps: MoveAgentsDeps, undo: Array<() => Promise<void>>): Promise<string> {
-    const from = join(deps.scratchFolder, design);
-    const taken = deps.hiddenAgents.designFolders(target.projectId).map((agent) => agent.folder);
-    const to = await freeAgentDesignFolder(target.folder, [], taken, basename(design));
-    if (await entryExists(from)) {
-        await mkdir(join(target.folder, to), { recursive: true });
-        const moved = await moveOwnFiles(from, join(target.folder, to));
-        undo.push(() => moved.undo());
+/*
+ * The hidden agents a chat opened, and the ones those opened, each as it stands in Chats and with the
+ * folder its design gets in the project. Settled before anything moves, so a move that a stop cut
+ * short goes on with the same agents and the same folders.
+ */
+export async function planAgents(
+    chatId: string,
+    chatsId: string,
+    target: { projectId: string; folder: string; views: readonly ProjectView[] },
+    deps: Pick<MoveAgentsDeps, 'hiddenAgents'>
+): Promise<MovingAgent[]> {
+    const taken = deps.hiddenAgents.designFolders(target.projectId).map((design) => design.folder);
+    const plan: MovingAgent[] = [];
+    for (const agent of deps.hiddenAgents.openedUnder(chatsId, chatId)) {
+        if (agent.design === undefined) {
+            plan.push({ agent });
+            continue;
+        }
+        const designTo = await freeAgentDesignFolder(target.folder, target.views, taken, basename(agent.design));
+        taken.push(designTo);
+        plan.push({ agent, designTo });
     }
-    return to;
+    return plan;
 }
 
 /*
- * Takes the hidden agents a chat opened, and the ones those opened, along to the project the chat moves
- * to: their records, their lineage and the pages of a design. Their tasks stay as they are, since
- * `projectOfTask` reads the project off the agent. Each step has its undo in `undo`.
+ * Writes the agents and the tasks of the chat down in `to`, and answers which tasks those are. Every
+ * store takes them in memory in this one tick, so no prune sees an agent in only some of them.
  */
-export async function rehomeAgents(
+export async function placeAgents(
     chatId: string,
-    fromProjectId: string,
-    target: AgentsTarget,
-    deps: MoveAgentsDeps,
-    undo: Array<() => Promise<void>> = []
-): Promise<void> {
-    const agents = deps.hiddenAgents.openedUnder(fromProjectId, chatId);
-    if (agents.length === 0) {
+    plan: readonly MovingAgent[],
+    { from, to, back }: { from: string; to: string; back: boolean },
+    deps: Pick<MoveAgentsDeps, 'scratchFolder' | 'hiddenAgents' | 'lineage' | 'movedTasks'>
+): Promise<string[]> {
+    const present = plan.flatMap((moving) => {
+        const agent = deps.hiddenAgents.get(moving.agent.node.id);
+        return agent === undefined ? [] : [{ ...moving, now: agent }];
+    });
+    const placed = present
+        .filter(({ now }) => now.projectId === from)
+        .map(({ agent, designTo, now }) => {
+            if (back) {
+                return agent;
+            }
+            const { cwd, ...node } = now.node;
+            return {
+                ...now,
+                projectId: to,
+                node: cwd === undefined || isWithin(deps.scratchFolder, cwd) ? node : now.node,
+                ...(designTo === undefined ? {} : { design: designTo })
+            };
+        });
+    const ids = new Set([chatId, ...plan.map(({ agent }) => agent.node.id)]);
+    const taskIds = deps.movedTasks
+        .ofProject(from)
+        .filter((task) => ids.has(task.parentId) || ids.has(task.childId))
+        .map((task) => task.id);
+    await Promise.all([
+        ...present.map(({ agent }) => deps.lineage.rehome(agent.node.id, to)),
+        deps.movedTasks.move(taskIds, to),
+        deps.hiddenAgents.rehome(placed)
+    ]);
+    return taskIds;
+}
+
+/*
+ * Moves the pages of a design into the folder the plan names, or back. With no `undo` it goes on with a
+ * move that was cut short: a page in both folders is then one whose copy to another volume is whole
+ * and whose original was not removed yet.
+ */
+async function moveDesign(from: string, to: string, undo: Undo | null): Promise<void> {
+    if (!(await entryExists(from))) {
         return;
     }
-
-    const moved: HiddenAgent[] = [];
-    for (const agent of agents) {
-        const { cwd, ...node } = agent.node;
-        moved.push({
-            ...agent,
-            projectId: target.projectId,
-            node: cwd === undefined || isWithin(deps.scratchFolder, cwd) ? node : agent.node,
-            ...(agent.design === undefined ? {} : { design: await moveDesign(agent.design, target, deps, undo) })
-        });
+    await mkdir(to, { recursive: true });
+    if (undo === null) {
+        for (const name of await readdir(to)) {
+            await rm(join(from, name), { recursive: true, force: true });
+        }
     }
+    undo?.push(() => bestEffort('rmdir', rmdir(to)));
+    const moved = await moveOwnFiles(from, to);
+    undo?.push(() => moved.undo());
+}
 
-    // Both stores take every agent in memory in this one tick, so no prune sees an agent in only one of the two.
-    const place = async (placed: readonly HiddenAgent[]): Promise<void> => {
-        await Promise.all([...placed.map((agent) => deps.lineage.rehome(agent.node.id, agent.projectId)), deps.hiddenAgents.rehome(placed)]);
-    };
-    undo.push(() => place(agents));
-    await place(moved);
+export async function moveDesigns(
+    plan: readonly MovingAgent[],
+    folders: { scratch: string; target: string },
+    { back, undo }: { back: boolean; undo: Undo | null }
+): Promise<void> {
+    for (const { agent, designTo } of plan) {
+        if (agent.design !== undefined && designTo !== undefined) {
+            const here = join(folders.scratch, agent.design);
+            const there = join(folders.target, designTo);
+            await (back ? moveDesign(there, here, undo) : moveDesign(here, there, undo));
+        }
+    }
 }
 
 /*
- * Gives the agents that came along the folder of the project, with their Claude conversation, so a new
- * task goes on where they were. The chat has moved by now, so a failure takes nothing back: false says
- * that one still works in the folder of Chats.
+ * Runs `work` while every agent of the chat is held on its way to the folder of the project: a message
+ * to one waits, and goes out in the new folder. One that started to work meanwhile refuses the move.
+ * `takeBack` undoes the move while they are still held, so none goes on in a half-moved place.
  */
-export async function relocateAgents(chatId: string, target: AgentsTarget & { name: string; leftAt: string | null }, deps: MoveAgentsDeps): Promise<boolean> {
-    const words = movedNote(target);
+export async function withAgentsHeld(
+    plan: readonly MovingAgent[],
+    folder: string,
+    deps: Pick<MoveAgentsDeps, 'scratchFolder' | 'chats'>,
+    { undo, work, takeBack, busy }: { undo: Undo; work(): Promise<void>; takeBack(): Promise<void>; busy: string }
+): Promise<void> {
+    const [first, ...rest] = plan;
+    if (first === undefined) {
+        return work();
+    }
+    const next = (): Promise<void> => withAgentsHeld(rest, folder, deps, { undo, work, takeBack, busy });
+    const { id, kind } = first.agent.node;
+    const info = kind === 'chat' ? await loadOrNull(deps.chats, id) : null;
+    if (info === null || !isWithin(deps.scratchFolder, info.cwd)) {
+        return next();
+    }
+    let held = false;
+    try {
+        await deps.chats.relocate(id, folder, async () => {
+            held = true;
+            try {
+                const transcript = await fileTranscript(deps.chats, info, folder);
+                if (transcript !== null) {
+                    undo.push(() => transcript.undo());
+                }
+                await next();
+            } catch (e) {
+                await takeBack();
+                throw e;
+            }
+        });
+    } catch (e) {
+        if (!held && e instanceof AgentChatError && e.code === 'chat-busy') {
+            throw new ChatError('move-refused', busy);
+        }
+        throw e;
+    }
+}
+
+/*
+ * Tells the agents that came along where they work now, once each, and takes the ones a stop left in the
+ * folder of Chats to the project. False when one could not be, which the next start tries again.
+ */
+export async function settleAgents(
+    plan: readonly MovingAgent[],
+    target: { projectId: string; folder: string; name: string; leftAt: string | null },
+    deps: Pick<MoveAgentsDeps, 'scratchFolder' | 'hiddenAgents' | 'chats'>
+): Promise<boolean> {
     let complete = true;
-    for (const { node } of deps.hiddenAgents.openedUnder(target.projectId, chatId)) {
-        if (node.kind !== 'chat') {
+    for (const { agent } of plan) {
+        const { id, kind } = agent.node;
+        if (kind !== 'chat' || deps.hiddenAgents.get(id) === undefined) {
             continue;
         }
         try {
-            const info = await loadOrNull(deps.chats, node.id);
-            if (info === null || !isWithin(deps.scratchFolder, info.cwd)) {
-                continue;
+            let info = await loadOrNull(deps.chats, id);
+            if (info !== null && isWithin(deps.scratchFolder, info.cwd)) {
+                const stored = info;
+                info = await deps.chats.relocate(id, target.folder, async () => {
+                    await fileTranscript(deps.chats, stored, target.folder);
+                });
             }
-            await deps.chats.relocate(node.id, target.folder, async () => {
-                await fileTranscript(deps.chats, info, target.folder);
-            });
-            await deps.chats.deliverNote(node.id, { noteId: `moved-${target.projectId}`, ...words });
+            if (info?.cwd === target.folder) {
+                await deps.chats.deliverNote(id, { noteId: `moved-${target.projectId}`, ...movedNote(target) });
+            }
         } catch (e) {
             complete = false;
-            console.error(`Moving agent ${node.id} along with its chat failed: ${errorText(e)}`);
+            console.error(`Moving agent ${id} along with its chat failed: ${errorText(e)}`);
         }
     }
     return complete;

@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import { RecordDirectory } from '@adecore/agents';
-import { ProjectNodeSchema, type Task } from '@ruimte/contracts';
+import { ProjectNodeSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 import { openerOf } from '../opener.ts';
 
-const HiddenAgentSchema = z.object({
+export const HiddenAgentSchema = z.object({
     projectId: z.string().min(1),
     openedBy: z.string().min(1),
     node: ProjectNodeSchema.extend({ kind: z.enum(['chat', 'terminal']) }),
@@ -108,17 +108,4 @@ export class HiddenAgentStore {
         await this.records.prune((agent) => agent.projectId === projectId && !kept.has(agent.node.id));
         this.onChange?.(projectId);
     }
-}
-
-/*
- * The project a task belongs to. A task names the project it was given in, and a hidden agent whose
- * chat moved out of Chats since is in another one.
- */
-export function projectOfTask(task: Pick<Task, 'projectId' | 'childId'>, hiddenAgents: Pick<HiddenAgentStore, 'get'>): string {
-    return hiddenAgents.get(task.childId)?.projectId ?? task.projectId;
-}
-
-/* The tasks of a project, each naming that project, those of agents that moved into it included. */
-export function tasksOfProject(tasks: readonly Task[], projectId: string, hiddenAgents: Pick<HiddenAgentStore, 'get'>): Task[] {
-    return tasks.flatMap((task) => (projectOfTask(task, hiddenAgents) === projectId ? [task.projectId === projectId ? task : { ...task, projectId }] : []));
 }

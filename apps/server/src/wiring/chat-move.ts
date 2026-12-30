@@ -3,7 +3,6 @@ import { dirname } from 'node:path';
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore, NoticeStore, TaskStore } from '@adecore/agents/coordination';
 import { chatIsWorking, isHiddenChatView, type ChatInfo } from '@ruimte/contracts';
-import type { EventSource } from '../area.ts';
 import { ChatError } from '../chat/errors.ts';
 import { moveChat, type MoveChatDeps } from '../chat/move-chat.ts';
 import { chatMoveInfo, type MoveInfoDeps } from '../chat/move-info.ts';
@@ -11,13 +10,12 @@ import type { MoveJournal } from '../chat/move-journal.ts';
 import { moveRefusal, type MoveRefusalDeps } from '../chat/move-refusal.ts';
 import { repairInterruptedMoves, type MoveRepairDeps } from '../chat/move-repair.ts';
 import { ownFolderOf } from '../chat/own-files.ts';
-import { ClientSinks } from '../client-sinks.ts';
 import { isDirectory } from '../disk/is-directory.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { gitOrThrow, readGit, repositoryRoot } from '../git/run.ts';
 import type { ChatMoveHandlers } from '../handlers/chat.ts';
 import type { OutboxStore } from '../outbox/outbox.ts';
-import { tasksOfProject } from '../projects/hidden-agents.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import type { ProjectProposals } from '../projects/project-proposals.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
@@ -28,6 +26,7 @@ export interface ChatMoveWiring {
     store: ProjectStore;
     lineage: AgentLineageStore;
     tasks: TaskStore;
+    movedTasks: MovedTaskStore;
     outbox: OutboxStore;
     notices: NoticeStore;
     sessions: Pick<SessionManager, 'get'>;
@@ -89,8 +88,9 @@ function chatMoveRefusalDeps(wiring: ChatMoveWiring): MoveRefusalDeps {
             },
             working: (agentId) => {
                 const chat = chats.get(agentId);
+                // One that is held for the move is busy by the move itself.
                 return (
-                    (chat !== undefined && (chat.busy || chatIsWorking(chat.info))) ||
+                    (chat !== undefined && !chat.isRelocating && (chat.busy || chatIsWorking(chat.info))) ||
                     sessions.get(agentId)?.exited === false ||
                     outbox.ofTarget(agentId).length > 0
                 );
@@ -127,8 +127,6 @@ function sharedChatSteps(chats: ChatCore) {
 export interface ChatMover extends ChatMoveHandlers {
     /* Finishes the chat moves the machine stopped in the middle of; once at start, before the outbox runs. */
     repair(): Promise<string[]>;
-    /* The tasks of agents that moved, told to every client as tasks of their new project. */
-    movedTasks: EventSource;
 }
 
 export function chatMover(wiring: ChatMoveWiring): ChatMover {
@@ -140,6 +138,7 @@ export function chatMover(wiring: ChatMoveWiring): ChatMover {
         projects: { known: () => store.known(), mutate: (projectId, apply) => store.mutate(projectId, apply) },
         index: store.index,
         hiddenAgents: store.hiddenAgents,
+        movedTasks: wiring.movedTasks,
         lineage: wiring.lineage,
         snoozes: wiring.snoozes,
         ownFolder: (chatId) => ownFolderOf(store.scratchFolder, chatId),
@@ -149,15 +148,13 @@ export function chatMover(wiring: ChatMoveWiring): ChatMover {
     return {
         info: (payload) => chatMoveInfo(payload, deps.info),
         move: (payload) => moveChat(payload, deps.move),
-        movedTasks: deps.movedTasks,
         repair: () => repairInterruptedMoves(repairDeps)
     };
 }
 
 /* The pieces of both requests over the daemon's stores; a test replaces one to make a step fail. */
-export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move: MoveChatDeps; movedTasks: EventSource } {
-    const { chats, store, tasks } = wiring;
-    const movedTasks = new ClientSinks();
+export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move: MoveChatDeps } {
+    const { chats, store, movedTasks } = wiring;
     const refusalDeps = chatMoveRefusalDeps(wiring);
     const registry = async (): Promise<Array<{ projectId: string; name: string; folder: string; available: boolean }>> =>
         await Promise.all(
@@ -187,7 +184,13 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
         refuseFolder: (folder) => wiring.machineHome.refuse(folder)
     };
     const moveDeps: MoveChatDeps = {
-        refusal: (chatId, recheck) => moveRefusal(chatId, recheck === true ? { ...refusalDeps, inChats: () => true, working: () => false } : refusalDeps),
+        refusal: (chatId, moving) =>
+            moveRefusal(
+                chatId,
+                moving === undefined
+                    ? refusalDeps
+                    : { ...refusalDeps, inChats: () => true, working: () => false, agents: { ...refusalDeps.agents, under: () => moving } }
+            ),
         scratchFolder: store.scratchFolder,
         ownFolder: infoDeps.ownFolder,
         refuseFolder: infoDeps.refuseFolder,
@@ -229,17 +232,11 @@ export function chatMoveDeps(wiring: ChatMoveWiring): { info: MoveInfoDeps; move
         },
         hiddenAgents: store.hiddenAgents,
         lineage: wiring.lineage,
-        agentsMoved: (chatId, projectId) => {
-            const agents = new Set(store.hiddenAgents.openedUnder(projectId, chatId).map((agent) => agent.node.id));
-            for (const task of tasksOfProject(tasks.all(), projectId, store.hiddenAgents)) {
-                if (agents.has(task.childId)) {
-                    movedTasks.emit({ event: 'task.changed', payload: { task } });
-                }
-            }
-        },
+        movedTasks,
+        tasksMoved: (taskIds) => movedTasks.tell(taskIds),
         moved: (chatId, project) => wiring.proposals.moved(chatId, project),
         journal: wiring.journal,
         snoozes: wiring.snoozes
     };
-    return { info: infoDeps, move: moveDeps, movedTasks };
+    return { info: infoDeps, move: moveDeps };
 }

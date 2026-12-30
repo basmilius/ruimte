@@ -1,15 +1,27 @@
 import { join } from 'node:path';
 import { RecordDirectory } from '@adecore/agents';
 import { z } from 'zod';
+import { HiddenAgentSchema } from '../projects/hidden-agents.ts';
+
+const MovingAgentSchema = z.object({
+    // As it stood in Chats, which is what a move that is taken back restores.
+    agent: HiddenAgentSchema,
+    // The folder its design gets in the project, relative to it.
+    designTo: z.string().min(1).optional()
+});
+
+export type MovingAgent = z.infer<typeof MovingAgentSchema>;
 
 const MoveIntentSchema = z.object({
     chatId: z.string().min(1),
     // The project the chat is moving into.
     to: z.string().min(1),
-    folder: z.string().min(1)
+    folder: z.string().min(1),
+    // The hidden agents that go along.
+    agents: z.array(MovingAgentSchema).default([])
 });
 
-type MoveIntent = z.infer<typeof MoveIntentSchema>;
+export type MoveIntent = z.infer<typeof MoveIntentSchema>;
 
 /*
  * The chat moves that are under way, under `$RUIMTE_HOME` so a stop in the middle leaves a trace. The
@@ -28,8 +40,8 @@ export class MoveJournal {
         return this.records.load();
     }
 
-    async begin(intent: MoveIntent): Promise<void> {
-        await this.records.write(intent);
+    async begin(intent: z.input<typeof MoveIntentSchema>): Promise<void> {
+        await this.records.write(MoveIntentSchema.parse(intent));
     }
 
     end(chatId: string): Promise<void> {

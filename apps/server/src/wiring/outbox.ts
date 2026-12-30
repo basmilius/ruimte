@@ -24,7 +24,7 @@ import { OUTBOX_KIND_NAMES, outboxRetries } from '../outbox/kinds/index.ts';
 import type { OutboxStore, OutboxWork } from '../outbox/outbox.ts';
 import { startAgentHandler } from '../outbox/start-agent.ts';
 import { wireSummaries, type SummaryWiring } from '../outbox/summary.ts';
-import { projectOfTask } from '../projects/hidden-agents.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { placesOf } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SessionManager } from '../sessions/manager.ts';
@@ -133,6 +133,7 @@ interface OutboxWiringDeps {
     prompts: PendingPromptStore;
     notices: NoticeStore;
     tasks: TaskStore;
+    movedTasks: MovedTaskStore;
     chats: ChatCore;
     chatManager: ChatManager;
     sessions: SessionManager;
@@ -171,7 +172,7 @@ interface OutboxWiring {
  * The kinds of work the other features owe are handled where those are wired.
  */
 export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
-    const { link, outbox, projects, lineage, prompts, notices, tasks, chats, chatManager, sessions, lifecycle } = deps;
+    const { link, outbox, projects, lineage, prompts, notices, tasks, movedTasks, chats, chatManager, sessions, lifecycle } = deps;
     const { worker } = link;
     const enqueue = (projectId: string, target: string, work: OutboxWork, notBefore?: number): Promise<void> =>
         link.enqueue(projectId, target, work, notBefore);
@@ -182,13 +183,32 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     };
     /*
      * The parents of this project's tasks that another project of this machine places, as one that used `project` is,
-     * or a chat that left Chats. The record of its agent says so too, since the index knows that project only once it is read.
+     * or a chat that left Chats. The record of the moved task says so too, since the index knows that project only once it is read.
      */
     const parentsElsewhere = (projectId: string): string[] =>
         tasks
             .ofProject(projectId)
-            .filter((task) => placedElsewhere(task.parentId, projectId) || projectOfTask(task, projects.hiddenAgents) !== projectId)
+            .filter((task) => placedElsewhere(task.parentId, projectId) || movedTasks.placed(task).projectId !== projectId)
             .map((task) => task.parentId);
+    /*
+     * The tasks that came to this project with their chat go with it as its own do. They still name the project they
+     * were given in, so that one is pruned of the parents that are gone and of nothing else.
+     */
+    const pruneMoved = async (projectId: string, kept: ReadonlySet<string>): Promise<void> => {
+        const gone = new Set(
+            movedTasks
+                .ofProject(projectId)
+                .filter((task) => tasks.get(task.id)?.projectId !== projectId && !kept.has(task.parentId) && !placedElsewhere(task.parentId, projectId))
+                .map((task) => task.id)
+        );
+        const given = tasks.all().filter((task) => gone.has(task.id));
+        const parents = new Set(given.map((task) => task.parentId));
+        for (const origin of new Set(given.map((task) => task.projectId))) {
+            const named = tasks.ofProject(origin).flatMap((task) => [task.parentId, task.childId]);
+            await taskWiring.prune(origin, new Set(named.filter((id) => !parents.has(id))));
+        }
+        await movedTasks.prune();
+    };
     const { now, observers } = deps;
     const failed = (what: string, error: unknown): void => observers.failed(what, error);
 
@@ -357,16 +377,21 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
 
     // A node deleted before anyone ran it takes its prompt with it, and a node that is gone frees the count its opener is held to.
     lifecycle.on('placed', (projectId, ids) => {
-        void prompts.pruneLeftNodes(projectId, ids).catch((e) => failed('Pruning pending prompts failed', e));
+        // A hidden agent some project still has is not gone, also while a chat move takes it from one project to another.
+        const present = new Set([...ids, ...projects.hiddenAgents.all().map((agent) => agent.node.id)]);
+        void prompts.pruneLeftNodes(projectId, present).catch((e) => failed('Pruning pending prompts failed', e));
         for (const forkId of lineage.forksLeaving(projectId, ids)) {
             observers.dropped(chatManager.dropUnspokenFork(forkId));
         }
-        void lineage.prune(projectId, ids).catch((e) => failed('Pruning agent lineage failed', e));
-        void notices.prune(projectId, ids).catch((e) => failed('Pruning waiting messages failed', e));
+        void lineage.prune(projectId, present).catch((e) => failed('Pruning agent lineage failed', e));
+        void notices.prune(projectId, present).catch((e) => failed('Pruning waiting messages failed', e));
         // A parent in another project, which gave its task here with `project`, is not gone from this one.
-        const kept = new Set([...ids, ...parentsElsewhere(projectId)]);
+        const kept = new Set([...present, ...parentsElsewhere(projectId)]);
         void outbox.prune(projectId, kept).catch((e) => failed('Pruning the outbox failed', e));
-        void taskWiring.prune(projectId, new Set([...kept, ...deps.peerParents(projectId)])).catch((e) => failed('Pruning tasks failed', e));
+        void taskWiring
+            .prune(projectId, new Set([...kept, ...deps.peerParents(projectId)]))
+            .then(() => pruneMoved(projectId, present))
+            .catch((e) => failed('Pruning tasks failed', e));
     });
 
     // What was held back for a closed project runs once it opens again.

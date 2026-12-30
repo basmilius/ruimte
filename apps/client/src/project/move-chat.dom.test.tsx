@@ -141,6 +141,17 @@ describe('making a project of a chat, or moving it into one', () => {
         expect(nameField().disabled).toBe(false);
     });
 
+    test('unlocks once an agent of the chat is done with a message a person sent it', async () => {
+        let working = true;
+        await open(() => ({ ...INFO, refusal: working ? { reason: 'tasks' } : null }));
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('Agents of this chat are still working'));
+
+        working = false;
+        await act(async () => machine.emit('chat.status', { chatId: 'chat-agent', info: chatInfoOf('chat-agent') }));
+        await until(() => footerButtons().includes('Make project'));
+    });
+
     test('follows the chat while the dialog is open: a chat that finishes its turn makes the dialog usable again', async () => {
         let working = true;
         await open(() => ({ ...INFO, refusal: working ? { reason: 'working' } : null }));

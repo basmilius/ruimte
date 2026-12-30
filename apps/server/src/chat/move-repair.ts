@@ -5,12 +5,12 @@ import { errorText } from '../error-text.ts';
 import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
 import { fileTranscript } from './claude-move.ts';
-import { loadOrNull, rehomeAgents, relocateAgents, type MoveAgentsDeps } from './move-agents.ts';
+import { loadOrNull, moveDesigns, placeAgents, settleAgents, type MoveAgentsDeps } from './move-agents.ts';
 import { ownFileNames } from './move-info.ts';
-import type { MoveJournal } from './move-journal.ts';
+import type { MoveIntent, MoveJournal } from './move-journal.ts';
 import { movedNote } from './move-note.ts';
 
-export interface MoveRepairDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
+export interface MoveRepairDeps extends Pick<MoveAgentsDeps, 'hiddenAgents' | 'movedTasks'> {
     scratchFolder: string;
     journal: Pick<MoveJournal, 'pending' | 'end'>;
     projects: {
@@ -34,14 +34,21 @@ export interface MoveRepairDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
 }
 
 /* False when an agent of the chat could not follow it yet, which leaves the entry for the next start. */
-async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, targetId: string): Promise<boolean> {
+async function repairOne(deps: MoveRepairDeps, chatsId: string, { chatId, to: targetId, folder, agents }: MoveIntent): Promise<boolean> {
+    const placedByChats = (deps.index.viewsOf(chatsId) ?? []).some((view) => view.id === chatId);
     const target = (await deps.projects.known()).find((project) => project.projectId === targetId);
     const placedByTarget = (deps.index.viewsOf(targetId) ?? []).some((view) => view.id === chatId);
     if (target === undefined || !placedByTarget) {
-        // The target never took the chat, so the move stopped before its first write: only the conversation may have gone ahead.
-        const info = await loadOrNull(deps.chats, chatId);
-        if (info !== null) {
-            await fileTranscript(deps.chats, info, info.cwd);
+        // The target never took the chat, or gave it back before a stop cut the rest of the way back short.
+        if (placedByChats) {
+            await placeAgents(chatId, agents, { from: targetId, to: chatsId, back: true }, deps);
+            await moveDesigns(agents, { scratch: deps.scratchFolder, target: folder }, { back: true, undo: null });
+        }
+        for (const id of [chatId, ...agents.map(({ agent }) => agent.node.id)]) {
+            const info = await loadOrNull(deps.chats, id);
+            if (info !== null) {
+                await fileTranscript(deps.chats, info, info.cwd);
+            }
         }
         return true;
     }
@@ -49,12 +56,17 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
     if (deps.lineage.projectOf(chatId) === chatsId) {
         await deps.lineage.rehome(chatId, targetId);
     }
-    await rehomeAgents(chatId, chatsId, target, deps);
+    await placeAgents(chatId, agents, { from: chatsId, to: targetId, back: false }, deps);
+    let complete = true;
+    await moveDesigns(agents, { scratch: deps.scratchFolder, target: target.folder }, { back: false, undo: null }).catch((e: unknown) => {
+        complete = false;
+        console.error(`Moving the designs of a repaired chat move failed: ${errorText(e)}`);
+    });
     const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
     if (snooze !== undefined && snooze.projectId !== targetId) {
         deps.snoozes.set(targetId, chatId, snooze.until);
     }
-    if ((deps.index.viewsOf(chatsId) ?? []).some((view) => view.id === chatId)) {
+    if (placedByChats) {
         await deps.projects.mutate(chatsId, (content) => ({
             content: { ...content, views: content.views.filter((view) => view.id !== chatId) },
             result: undefined
@@ -73,7 +85,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
     await deps.chats
         .deliverNote(chatId, { noteId: `moved-${targetId}`, ...movedNote({ name: target.name, folder: target.folder, leftAt }) })
         .catch((e: unknown) => console.error(`Leaving the note of a repaired chat move failed: ${errorText(e)}`));
-    return relocateAgents(chatId, { ...target, leftAt }, deps);
+    return (await settleAgents(agents, { ...target, leftAt }, deps)) && complete;
 }
 
 /*
@@ -88,17 +100,17 @@ export async function repairInterruptedMoves(deps: MoveRepairDeps): Promise<stri
     if (chats === undefined) {
         return [];
     }
-    const wanted = new Map(deps.journal.pending().map((intent) => [intent.chatId, intent.to]));
+    const wanted = new Map(deps.journal.pending().map((intent) => [intent.chatId, intent]));
     for (const view of deps.index.viewsOf(chats.projectId) ?? []) {
         const other = view.kind === 'chat' && !wanted.has(view.id) ? deps.index.projectsPlacing(view.id).find((id) => id !== chats.projectId) : undefined;
         if (other !== undefined) {
-            wanted.set(view.id, other);
+            wanted.set(view.id, { chatId: view.id, to: other, folder: '', agents: [] });
         }
     }
     const repaired: string[] = [];
-    for (const [chatId, targetId] of wanted) {
+    for (const [chatId, intent] of wanted) {
         try {
-            if (await repairOne(deps, chats.projectId, chatId, targetId)) {
+            if (await repairOne(deps, chats.projectId, intent)) {
                 await deps.journal.end(chatId);
             }
             repaired.push(chatId);
