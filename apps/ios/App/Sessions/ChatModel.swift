@@ -729,6 +729,10 @@ final class ChatModel {
             "attachments": .array(payloads),
         ]
         if !references.isEmpty { values["references"] = .array(references.map(JSONValue.string)) }
+        let names = picks.filter { chats.contains($0.id) || references.contains($0.id) }.map {
+            ($0.id, JSONValue.string($0.title))
+        }
+        if !names.isEmpty { values["referenceNames"] = .object(Dictionary(names) { first, _ in first }) }
         if !body.quotes.isEmpty {
             values["quotes"] = try JSONValue(encoding: wire.rewrite.place(sent.place(body.quotes)))
         }
@@ -925,7 +929,9 @@ final class ChatModel {
         let known = referables
         let picked = { (ids: [String]?) in
             (ids ?? []).compactMap { id in
-                known.first { $0.id == id }.map { ChatDraftReference(id: id, title: $0.name) }
+                known.first { $0.id == id }.map {
+                    ChatDraftReference(id: id, title: message.referenceNames?[id] ?? $0.name)
+                }
             }
         }
         return ChatDraftRecord(

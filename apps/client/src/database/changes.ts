@@ -57,7 +57,7 @@ export function announceChange(client: Pick<DatabaseClient, 'notifyRowsChange' |
     }
 
     const name = agent === undefined ? undefined : agentName(agent);
-    const by = agent === undefined || name === undefined || name === '' ? {} : { by: { name, open: () => focusChat(agent) } };
+    const by = agent === undefined || name === undefined || name === '' ? {} : { by: { id: agent, name, open: () => focusChat(agent) } };
 
     const about = {
         connectionId,

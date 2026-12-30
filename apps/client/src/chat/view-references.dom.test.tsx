@@ -52,7 +52,13 @@ describe('a # in the composer', () => {
         await until(() => chip?.querySelector('svg.lucide-brain') != null);
         await pressKey(chat.composer()!.contentDOM, 'Enter');
         await until(() => machine.requests('chat.send').length === 1);
-        expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: LEAD.id, text: 'Draw a sun in #Schets', references: [SKETCH.id], chats: [] });
+        expect(machine.requests('chat.send')[0]).toMatchObject({
+            chatId: LEAD.id,
+            text: 'Draw a sun in #Schets',
+            references: [SKETCH.id],
+            referenceNames: { [SKETCH.id]: 'Schets' },
+            chats: []
+        });
     });
 
     test('on a machine from before references offers chats only, and sends them as chats', async () => {

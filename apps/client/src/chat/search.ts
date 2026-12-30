@@ -7,6 +7,7 @@ import {
     questionCallsOf,
     sentMessageOf,
     stripAnsi,
+    taskCallsOf,
     todoListOf,
     todosOf,
     toolLine
@@ -220,12 +221,13 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
     }
     const hits: ChatHit[] = [];
     const asking = questionCallsOf(items);
+    const delegated = taskCallsOf(items, RUIMTE_TOOL_LOOKS);
     const todos = todoTexts(items);
     const refusals = options.refusals ?? refusalsOf(items);
 
     for (const item of items) {
-        // The question itself stands in the thread, without a line for the call that asked it.
-        if (asking.has(item.id)) {
+        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
+        if (asking.has(item.id) || delegated.has(item.id)) {
             continue;
         }
 

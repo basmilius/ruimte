@@ -26,7 +26,7 @@ export const cases: WriteCases = {
     },
     'chat.editQueued': {
         actors: ['person'],
-        input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed', mentions: ['notes.md'] },
+        input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed #Plan 2', references: ['view-2'], referenceNames: { 'view-2': 'Plan 2' } },
         refused: { 'no text field': { chatId: 'chat-1', messageId: 'message-1' } }
     },
     'chat.moveQueued': {

@@ -12,6 +12,7 @@ const FILE = '/work/atlas/data/shop.sqlite';
 const CONNECTION = { id: 'shop', name: 'Shop', config: { engine: 'sqlite', path: FILE }, shared: false } as const;
 const ORDERS = { kind: 'database', id: 'orders-view', name: 'orders', connectionId: 'shop', schema: 'main', table: 'orders', mode: 'data' } as const;
 const CHAT = { kind: 'chat', id: 'chat-1', name: 'Planner', node: {} };
+const NAMESAKE = { ...CHAT, id: 'chat-2' };
 const WRITTEN: DatabaseChangedEvent = {
     projectId: 'project-atlas',
     connectionId: 'shop',
@@ -83,7 +84,7 @@ beforeEach(async () => {
             ? { id: request.id, ok: true, result: { columns: [], rows: [[version]], hasMore: false, elapsedMs: 0 } }
             : JSON.parse(JSON.stringify(await answer(request)).replace('first note', note));
     });
-    workspace = await openFakeWorkspace(machine, { views: [ORDERS, CHAT] } as never, { activeViewId: ORDERS.id, views: {} });
+    workspace = await openFakeWorkspace(machine, { views: [ORDERS, CHAT, NAMESAKE] } as never, { activeViewId: ORDERS.id, views: {} });
     page = mount();
     await page.renderApp();
     await until(() => everything().includes('first note') && versionReads() === 1);
@@ -108,6 +109,14 @@ describe('an open table', () => {
         await clickOn(buttonWithText('Reload'));
         await until(() => everything().includes('second note'));
         expect(everything()).not.toContain('changed rows here');
+    });
+
+    test('names nobody once two agents of the same name changed its rows', async () => {
+        await announce({ agent: 'chat-1' });
+        expect(everything()).toContain('Planner changed rows here.');
+
+        await announce({ agent: 'chat-2' });
+        expect(everything()).toContain('The table changed. Reload to see it.');
     });
 
     test('says nothing about another table, another connection or edits it submitted itself', async () => {

@@ -173,7 +173,8 @@ export const SESSIONS_ACTIONS = {
             chats: z.array(z.string().min(1)).max(16).optional().describe('Chats of this project picked with #'),
             quotes: z.array(ChatQuoteSchema).optional().describe('Where the message quotes a reply, and which part of it answers that'),
             attachments: ChatAttachmentUploadsSchema.optional().describe('Files the message holds'),
-            references: z.array(z.string().min(1)).max(16).optional().describe('Views and nodes of this project picked with #')
+            references: z.array(z.string().min(1)).max(16).optional().describe('Views and nodes of this project picked with #'),
+            referenceNames: z.record(z.string(), z.string()).optional().describe('The name the text spells each of those by, by id')
         }),
         // Null once the message went out before it could be written anew.
         output: chatNamed.extend({ messageId: z.string(), message: ChatQueuedMessageSchema.nullable() })

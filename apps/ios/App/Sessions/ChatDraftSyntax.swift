@@ -160,6 +160,26 @@ enum ChatDraftSyntax {
         }
     }
 
+    /// The references of one message under the titles its text spells them by now: the name each has today. Where two
+    /// share that name, one goes by it and the other keeps the name it was sent under, or a number after the shared
+    /// one when a view of the message goes by the sent name today.
+    static func respelled(_ references: [ChatDraftReference], sent: [String: String]) -> [ChatDraftReference] {
+        var taken = Set(references.map(\.title))
+        return references.map { reference in
+            let sharing = references.filter { $0.title == reference.title }
+            let owner = sharing.first { sent[$0.id] == reference.title } ?? sharing.first
+            guard let name = sent[reference.id], owner?.id != reference.id else { return reference }
+            var title = name
+            var number = 2
+            while taken.contains(title) {
+                title = "\(reference.title) \(number)"
+                number += 1
+            }
+            taken.insert(title)
+            return ChatDraftReference(id: reference.id, title: title)
+        }
+    }
+
     /// `text` with each `#name` of `sent`, by id, spelled under the title its reference has in `current`.
     static func renaming(_ text: String, from sent: [String: String], to current: [ChatDraftReference]) -> String {
         let renamed = current.filter { sent[$0.id] != nil && sent[$0.id] != $0.title && !$0.title.isEmpty }

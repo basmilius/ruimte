@@ -88,7 +88,7 @@ export function ProvidersTask({ machine, rows, missing, done, next }: ProvidersT
                         muted
                         leading={
                             <RowTile>
-                                <CliMark kind={provider.kind} size={16} />
+                                <CliMark kind={provider.kind} size={16} decorative />
                             </RowTile>
                         }
                         label={provider.name}
@@ -153,7 +153,7 @@ function CliLoginRow({ row }: { row: CliRow }) {
         <SettingsRow
             leading={
                 <RowTile>
-                    <CliMark kind={provider.kind} size={16} />
+                    <CliMark kind={provider.kind} size={16} decorative />
                 </RowTile>
             }
             label={

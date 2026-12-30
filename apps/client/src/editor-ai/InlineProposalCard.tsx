@@ -19,7 +19,7 @@ const APPLY = shortcut('Mod+Enter');
 function ProviderMark({ kind }: { kind: AgentKind }) {
     return (
         <span className={`flex shrink-0 items-center ${kind === 'claude' ? 'text-(--agent-1)' : 'text-text-muted'}`}>
-            {hasProviderLogo(kind) ? <ProviderLogo provider={kind} size={14} /> : <AgentIcon kind={kind} size={14} />}
+            {hasProviderLogo(kind) ? <ProviderLogo provider={kind} size={14} /> : <AgentIcon kind={kind} size={14} decorative />}
         </span>
     );
 }

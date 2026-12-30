@@ -67,7 +67,7 @@ export function ProjectAccountsPane() {
                     <SettingsSection key={kind} title={providerName}>
                         <SettingsRow
                             searchId={`accounts.${kind}`}
-                            leading={<AgentIcon kind={kind} />}
+                            leading={<AgentIcon kind={kind} decorative />}
                             label={t('projectSettings.defaultAccount', { provider: providerName })}
                             control={
                                 <Select
