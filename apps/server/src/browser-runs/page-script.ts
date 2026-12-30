@@ -9,13 +9,13 @@ import type { BrowserLocator } from '@ruimte/actions';
  * count as part of the page. A frame inside the page is not searched.
  */
 
-export type FieldKind = 'text' | 'set' | 'check' | 'select' | 'file' | 'other';
+export type FieldKind = 'text' | 'set' | 'check' | 'select' | 'file' | 'readonly' | 'other';
 
 /* What stands between a locator and an element a step can work on, or the element. */
 export type Found =
     | { state: 'none' }
     | { state: 'ambiguous'; count: number; list: string[] }
-    | { state: 'hidden' | 'disabled' | 'moving' | 'outside'; what: string }
+    | { state: 'hidden' | 'disabled' | 'moving' | 'outside' | 'unfocused'; what: string }
     | { state: 'covered'; what: string; by: string }
     | { state: 'ok'; what: string; x: number; y: number; field: FieldKind };
 
@@ -34,7 +34,7 @@ export type PageQuestion =
     | { op: 'state' }
     /* `ready` also asks that the element stands still, is enabled and is what a click at its center reaches. */
     | { op: 'find'; locator: BrowserLocator; ready: boolean }
-    /* Whether any visible element matches, however many do. */
+    /* Whether a visible element matches, however many do; with `nth`, whether there are that many. */
     | { op: 'any'; locator: BrowserLocator }
     | { op: 'value'; locator: BrowserLocator }
     | { op: 'set'; locator: BrowserLocator; value: string }
@@ -252,6 +252,10 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         if (el.tagName === 'SELECT') {
             return 'select';
         }
+        // A slider and a color take the attribute and ignore it.
+        if (el.readOnly && !['checkbox', 'radio', 'range', 'color', 'file', 'submit', 'button', 'reset', 'image'].includes(el.type)) {
+            return 'readonly';
+        }
         if (el.tagName === 'INPUT') {
             return el.type === 'file' ? 'file' : el.type === 'checkbox' || el.type === 'radio' ? 'check' : TYPED.has(el.type) ? 'text' : ['submit', 'button', 'reset', 'image'].includes(el.type) ? 'other' : 'set';
         }
@@ -282,6 +286,13 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             }
         }
         return false;
+    };
+    const focused = () => {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) {
+            el = el.shadowRoot.activeElement;
+        }
+        return el;
     };
     const center = (el) => {
         const box = boxOf(el);
@@ -339,12 +350,19 @@ const PAGE_SCRIPT = String.raw`async (question) => {
                 lines.push('');
                 return;
             }
-            const name = cut(nameOf(el), 120);
+            const whole = nameOf(el);
+            // Without the mark of a cut, which no element has in its name, and without half a character.
+            const name = whole.slice(0, 120).replace(/[\uD800-\uDBFF]$/, '').trim();
             if (!name && (role === 'img' || role === 'dialog')) {
                 return;
             }
             const locator = name ? { role, name } : { role };
-            const same = matches(locator).filter(visible);
+            let same = matches(locator).filter(visible);
+            if (!same.includes(el)) {
+                // Another element is named exactly what is left of this name.
+                locator.name = whole;
+                same = matches(locator).filter(visible);
+            }
             if (same.length > 1) {
                 locator.nth = same.indexOf(el) + 1;
             }
@@ -421,7 +439,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         case 'state':
             return { url: location.href, title: cut(norm(document.title), 200), ready: document.readyState, document: performance.timeOrigin, canGoBack: globalThis.navigation?.canGoBack ?? history.length > 1 };
         case 'any':
-            return shown(question.locator).seen.length > 0;
+            return shown(question.locator).seen.length >= (question.locator.nth ?? 1);
         case 'look':
             return outline(question.lines);
         case 'edge':
@@ -440,6 +458,9 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         case 'reveal':
             if (question.op === 'focus') {
                 el.focus();
+                if (!holds(el, focused())) {
+                    return { state: 'unfocused', what: describe(el) };
+                }
             } else {
                 reveal(el);
             }
@@ -453,7 +474,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             const options = [...el.options];
             const wanted = norm(question.option);
             const option = options.find((candidate) => norm(candidate.label) === wanted) ?? options.find((candidate) => candidate.value === question.option);
-            if (!option || option.disabled) {
+            if (!option || option.matches(':disabled')) {
                 return { state: 'no-option', options: options.slice(0, 20).map((candidate) => norm(candidate.label)) };
             }
             el.focus();

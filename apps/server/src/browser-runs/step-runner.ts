@@ -69,6 +69,8 @@ function foundProblem(locator: BrowserLocator, found: Exclude<Found, { state: 'o
             return new StepProblem('moving', `${found.what} keeps moving`);
         case 'outside':
             return new StepProblem('outside', `${found.what} cannot be scrolled into view`);
+        case 'unfocused':
+            return new StepProblem('no-focus', `${found.what} takes no focus, so no key reaches it`);
         case 'covered':
             return new StepProblem('covered', `${found.what} is covered by ${found.by}`);
     }
@@ -256,6 +258,8 @@ export class StepRunner {
                 throw new StepProblem('not-a-field', `${what} is a list; use select`);
             case 'check':
                 throw new StepProblem('not-a-field', `${what} is ticked with click`);
+            case 'readonly':
+                throw new StepProblem('read-only', `${what} is read-only`);
             case 'other':
                 throw new StepProblem('not-a-field', `${what} takes no text`);
             case 'set': {
@@ -267,6 +271,7 @@ export class StepRunner {
                 return;
             }
         }
+        const before = value === '' ? await this.ask<FieldChange>({ op: 'value', locator }) : null;
         await this.click(x, y, 'left', 1);
         await this.driver.input({ kind: 'key', phase: 'down', key: 'a', code: 'KeyA', modifiers: CTRL });
         await this.driver.input({ kind: 'key', phase: 'up', key: 'a', code: 'KeyA', modifiers: CTRL });
@@ -274,12 +279,27 @@ export class StepRunner {
             for (const input of keyChord('Backspace')) {
                 await this.driver.input(input);
             }
+            await this.cleared(locator, what, before?.state === 'ok' ? before.value : '');
             return;
         }
         await this.driver.input({ kind: 'text', text: value });
         const held = await this.poll(POLL_MS * 5, () => this.ask<FieldChange>({ op: 'value', locator }));
         if (held?.state === 'ok' && held.value === '') {
             throw new StepProblem('not-filled', `${what} is still empty after typing`);
+        }
+    }
+
+    /* A mask or a default may stand in a field that was cleared, so only the value it had counts as not cleared. */
+    private async cleared(locator: BrowserLocator, what: string, before: string): Promise<void> {
+        if (before === '') {
+            return;
+        }
+        const gone = await this.poll(POLL_MS * 5, async () => {
+            const held = await this.ask<FieldChange>({ op: 'value', locator });
+            return held.state === 'ok' && held.value === before ? null : true;
+        });
+        if (gone === null) {
+            throw new StepProblem('not-filled', `${what} keeps its value after clearing`);
         }
     }
 

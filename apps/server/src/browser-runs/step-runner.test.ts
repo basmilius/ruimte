@@ -122,10 +122,24 @@ describe('steps', () => {
         ['file', 'no-uploads'],
         ['select', 'not-a-field'],
         ['check', 'not-a-field'],
-        ['other', 'not-a-field']
+        ['other', 'not-a-field'],
+        ['readonly', 'read-only']
     ])('a fill on a field of kind %s is refused as %s', async (field, code) => {
         site.answer = answer('find', () => ({ state: 'ok', what: 'it', x: 1, y: 1, field }));
         expect((await outcome({ do: 'fill', label: 'It', value: 'x' })).code).toBe(code);
+        expect(page.inputs).toEqual([]);
+    });
+
+    test('a fill that clears a field fails when the field keeps what it held', async () => {
+        site.answer = answer('value', () => ({ state: 'ok', value: 'Ada' }));
+        expect(await outcome({ do: 'fill', label: 'Name', value: '' })).toMatchObject({ code: 'not-filled', message: expect.stringContaining('keeps') });
+        site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? 'Ada' : '' }));
+        expect((await outcome({ do: 'fill', label: 'Name', value: '' })).code).toBe('ok');
+    });
+
+    test('a key goes nowhere when what it is for takes no focus', async () => {
+        site.answer = answer('focus', () => ({ state: 'unfocused', what: 'heading "Sign in"' }));
+        expect(await outcome({ do: 'press', key: 'Enter', text: 'Sign in' })).toMatchObject({ code: 'no-focus', message: expect.stringContaining('heading') });
         expect(page.inputs).toEqual([]);
     });
 
