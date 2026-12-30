@@ -12,9 +12,19 @@ import { useEndpointConnection } from '@/transport/status';
 /* What the machine last said of each chat, by `endpointKey`. Kept, so a list opens with the lines it had while it asks again. */
 export const useStoredGlances = create<Record<string, ChatGlance>>(() => ({}));
 
-/* Where a chat is, so its next turn, crash or cleared thread asks again. Null for a chat its machine has not loaded. */
-function placeIn(info: FromMachine<ChatInfo> | undefined): string | null {
-    return info === undefined ? null : [info.usage.turns, info.status === 'error', info.failure?.at, info.agentSessionId].join(' ');
+/* How often each chat was cleared in this window, by `endpointKey`. A machine tells of a clear only who has the thread open, which a list does not. */
+const useClears = create<Record<string, number>>(() => ({}));
+
+export function noteChatCleared(endpointId: string, chatId: string): void {
+    const key = endpointKey(endpointId, chatId);
+    useClears.setState((clears) => ({ [key]: (clears[key] ?? 0) + 1 }));
+}
+
+const NONE_ANSWERED: Readonly<Record<string, string>> = {};
+
+/* Where a chat is, so its next turn, crash or cleared thread asks again. */
+function placeIn(info: FromMachine<ChatInfo> | undefined, clears: number): string {
+    return [clears, info?.usage.turns, info?.status === 'error', info?.failure?.at, info?.agentSessionId].join(' ');
 }
 
 /*
@@ -28,17 +38,24 @@ export function useDesignChatGlances(chats: readonly ViewChat[], now: number): R
     // Not `activityByKey`, whose count of turns may be behind.
     const statuses = useChats((state) => state.statusByKey);
     const stored = useStoredGlances();
-    const [answered, setAnswered] = useState<Readonly<Record<string, string | null>>>({});
+    const clears = useClears();
+    const [answered, setAnswered] = useState(NONE_ANSWERED);
     const answers = connection.status === 'open' && machineAnswers(connection, 'chat.glances');
+
+    // What a chat did while the link was gone may never be told, so every one is asked for again.
+    if (!answers && answered !== NONE_ANSWERED) {
+        setAnswered(NONE_ANSWERED);
+    }
+
     const glances = new Map<string, ChatGlance>();
-    const due: [chatId: string, place: string | null][] = [];
+    const due: [chatId: string, place: string][] = [];
     let later = now;
 
     for (const { id } of chats.toReversed()) {
         const key = endpointKey(endpointId, id);
         const info = statuses[key]?.info;
         const glance = stored[key];
-        const place = placeIn(info);
+        const place = placeIn(info, clears[key] ?? 0);
 
         if (answered[key] !== place) {
             due.push([id, place]);
@@ -65,7 +82,22 @@ export function useDesignChatGlances(chats: readonly ViewChat[], now: number): R
                 return;
             }
 
-            useStoredGlances.setState(Object.fromEntries(Object.entries(answer.glances).map(([id, glance]) => [endpointKey(endpointId, id), glance])));
+            useStoredGlances.setState((before) => {
+                const next = { ...before };
+
+                for (const [id] of places) {
+                    const glance = answer.glances[id];
+
+                    if (glance === undefined) {
+                        // Its record is gone, as after a delete that was undone, and its words with it.
+                        delete next[endpointKey(endpointId, id)];
+                    } else {
+                        next[endpointKey(endpointId, id)] = glance;
+                    }
+                }
+
+                return next;
+            }, true);
             // Also the chats the machine left out, which it would leave out again.
             setAnswered((before) => ({ ...before, ...Object.fromEntries(places.map(([id, place]) => [endpointKey(endpointId, id), place])) }));
         });

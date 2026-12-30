@@ -4,7 +4,7 @@ import { act } from 'react';
 import { canvasOfNode } from '@/state/canvas';
 import { useDesignChat } from '@/state/design-chat';
 import { TransportError } from '@/transport-api/transport';
-import { openContextMenu } from '../../testing/canvas-page';
+import { menuItem, openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { FOLDER, page } from '../../testing/design-folder';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
@@ -119,6 +119,20 @@ describe('a design node', () => {
 
         await clickOn(frame.querySelector('[aria-label="All chats"]'));
         expect([...frame.querySelectorAll<HTMLElement>('[data-chat-row]')].map((row) => row.dataset.chatRow)).toEqual(['board-2', 'board']);
+    });
+
+    test('names the chat its menu clears, which is the one it shows', async () => {
+        await start();
+        await until(() => cards().length === 3);
+        await openContextMenu(mounted.host.querySelector('[data-node-id="board"]')!);
+        await clickOn(menuItem('Clear…'));
+        const dialog = (): HTMLElement | null => document.querySelector('.dialog-popup');
+        await until(() => dialog() !== null);
+        expect(dialog()!.textContent).toContain('Dense');
+
+        await clickOn([...dialog()!.querySelectorAll('button')].at(-1)!);
+        await until(() => machine.requests('chat.clear').length === 1);
+        expect(machine.requests('chat.clear')[0]!.chatId).toBe('board-2');
     });
 
     test('keeps the open page where it stands, and open, while the chat writes others', async () => {

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useChats } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { perform } from '@/action-port/perform';
 import { focusedChatId } from '@/chat/focused-chat';
+import { useComputer } from '@/computer/computer';
 import { useStoredGlances } from '@/design/chat-glances';
 import { DesignChats } from '@/design/DesignChats';
 import { useSecrets } from '@/secrets/secrets';
@@ -60,7 +62,8 @@ afterEach(async () => {
     useAttention.getState().setUnseen(new Set());
     useDesignChat.setState({ picked: {}, listing: {} });
     useStoredGlances.setState({}, true);
-    useSecrets.getState().setProposals(currentEndpointId(), []);
+    useSecrets.setState({ proposals: {} });
+    useComputer.setState({ approvals: {} });
     setSystemTime();
 });
 
@@ -183,6 +186,57 @@ describe('the chats of a design', () => {
         lines = {};
         await clickOn(toList());
         await until(() => !row('pricing').textContent.includes('Three columns, one highlighted'));
+    });
+
+    test('take the last words away of a chat cleared while the list is open, which its machine does not tell', async () => {
+        lines = { pricing: 'Three columns, one highlighted' };
+        await mounted.render(<Column />);
+        await clickOn(toList());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+
+        lines = {};
+        await act(async () => void (await perform('chat.clear', { chatId: 'pricing', force: true })));
+        await until(() => !row('pricing').textContent.includes('Three columns, one highlighted'));
+    });
+
+    test('are asked for again after a lost link, also in a list that had them, and go with a record that is gone', async () => {
+        lines = { pricing: 'Three columns, one highlighted', 'pricing-2': 'Bold type on black' };
+        await mounted.render(<Column />);
+        await clickOn(toList());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+
+        await act(async () => machine.drop());
+        machine.answer('chat.glances', () => ({ glances: { 'pricing-2': { startedAt: startOf('pricing-2'), line: 'Now in white' } } }));
+        await act(async () => machine.reopen());
+        await until(() => row('pricing-2').textContent.includes('Now in white'));
+        expect(row('pricing').textContent).not.toContain('Three columns');
+    });
+
+    test('give way to the app an agent asks to use, while its chat runs on', async () => {
+        lines = { 'pricing-2': 'Bold type on black' };
+        await mounted.render(<Column />);
+        await report('pricing-2', { status: 'running', activeTurnId: 'turn-1' });
+        await act(async () =>
+            useComputer.getState().setApprovals(currentEndpointId(), [
+                {
+                    requestId: 'computer-1',
+                    nodeId: 'pricing-2',
+                    surface: 'chat',
+                    nodeTitle: null,
+                    projectId: 'project',
+                    projectName: null,
+                    app: { name: 'Mail', bundleId: 'com.apple.mail' },
+                    command: 'state',
+                    createdAt: 1,
+                    expiresAt: 9_999_999_999_999
+                }
+            ])
+        );
+        expect(toList()?.getAttribute('aria-label')).toBe('All chats. Another chat needs you');
+
+        await clickOn(toList());
+        expect(sections()[0]).toEqual(['Needs you', ['pricing-2']]);
+        expect(row('pricing-2').textContent).toContain('Let an agent use Mail?');
     });
 
     test('come once a lost link is back', async () => {

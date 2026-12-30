@@ -10,6 +10,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatAgentMenu } from '@/agents/AgentMenus';
 import { addDesignChat } from '@/agents/nodes';
+import { useComputer } from '@/computer/computer';
 import { useDesignChatGlances } from '@/design/chat-glances';
 import { ChatBody } from '@/nodes/ChatBody';
 import { promptHeadline } from '@/prompts/prompt-headline';
@@ -44,6 +45,8 @@ function useChatNews(chats: readonly ViewChat[]): ReadonlyMap<string, ChatNews |
     const activity = useChats((state) => state.activityByKey);
     const unseen = useAttention((state) => state.unseen);
     const tasks = useTasks((state) => state.byEndpoint[endpointId]);
+    // An app an agent asks for leaves its chat `running`, so those cards count beside the status.
+    const approvals = useComputer((state) => state.approvals[endpointId]);
     const news = new Map<string, ChatNews | 'paused'>();
 
     for (const chat of chats) {
@@ -52,7 +55,9 @@ function useChatNews(chats: readonly ViewChat[]): ReadonlyMap<string, ChatNews |
         const work = nodeWork(node, {}, activity, endpointId, tasks);
         const stop = nodeStop(node, activity, endpointId);
 
-        if (status === 'needs-you' || status === 'error') {
+        if (approvals?.some((approval) => approval.nodeId === chat.id)) {
+            news.set(chat.id, 'needs-you');
+        } else if (status === 'needs-you' || status === 'error') {
             news.set(chat.id, status);
         } else if (stop?.state === 'failed') {
             news.set(chat.id, 'error');

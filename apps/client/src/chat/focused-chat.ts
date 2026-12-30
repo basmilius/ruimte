@@ -14,7 +14,8 @@ function shownChatOf(view: ProjectView): string | null {
     return isChatHostView(view) ? view.id : null;
 }
 
-function chatOnScreenOf(node: Parameters<typeof shownChatOfNode>[0]): string | null {
+/* The chat a node has on screen; none while a design lists its chats. */
+export function chatOnScreenOf(node: Parameters<typeof shownChatOfNode>[0]): string | null {
     return listsDesignChats(node.id) ? null : shownChatOfNode(node);
 }
 

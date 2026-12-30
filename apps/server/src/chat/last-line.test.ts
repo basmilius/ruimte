@@ -13,6 +13,7 @@ test.each([
     ['---\n\n1. First step', 'First step'],
     ['Use `*.svg` for **`icons`** and 2 * 3', 'Use *.svg for icons and 2 * 3'],
     ['__Ready__ in snake_case_name, *really* _done_', 'Ready in snake_case_name, really done'],
+    ['```css\n* { margin: 0; }\n```', '* { margin: 0; }'],
     ['✅', '✅']
 ])('the line of %j reads as plain text', (text, line) => {
     expect(lastLineOf([said(text)])).toBe(line);

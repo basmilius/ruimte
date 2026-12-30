@@ -24,12 +24,19 @@ function plainText(line: string): string {
 
 /* The first line that says something, without the signs of Markdown. Empty when there is none. */
 function plainLine(text: string): string {
+    let inCode = false;
+
     for (const line of text.split('\n')) {
-        if (DRAWN_LINE.test(line) || /^\s*(?:```|~~~)/.test(line)) {
+        if (/^\s*(?:```|~~~)/.test(line)) {
+            inCode = !inCode;
             continue;
         }
 
-        const plain = plainText(line);
+        if (DRAWN_LINE.test(line)) {
+            continue;
+        }
+
+        const plain = inCode ? line.trim() : plainText(line);
 
         if (plain !== '') {
             return clipText(plain, LINE_MAX_CHARS);
