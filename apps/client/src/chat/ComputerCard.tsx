@@ -45,12 +45,14 @@ function switchesTo(actions: readonly ComputerAction[], at: number): ComputerApp
     return app !== null && before != null && before.name !== app.name ? app : null;
 }
 
-/* The actions from `first` on, with the thoughts between them once the whole run shows. */
+type Aside = Extract<ToolRunStep, { kind: 'aside' }>;
+
+/* The actions from `first` on, with what the agent said before each, and everything between them once the card is open. */
 interface ActionListProps {
     steps: readonly ToolRunStep[];
     actions: readonly ComputerAction[];
     first: number;
-    /* An open card shows a thought whole. */
+    /* An open card shows a thought whole, and the other work of the agent as the thread draws it. */
     expanded: boolean;
 }
 
@@ -58,10 +60,33 @@ function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     const { t } = useTranslation('computer');
     const places = new Map(actions.map((action, i) => [action.id, i]));
 
+    /* The place of the first action after a step, past the last for one with none after it. */
+    const nextAfter = (index: number): number => {
+        const next = steps.slice(index + 1).find((step) => places.has(step.id));
+
+        return next === undefined ? actions.length : places.get(next.id)!;
+    };
+
     return (
         <ul className="flex min-w-0 flex-col">
-            {steps.map((step) => {
+            {steps.map((step, index) => {
                 const at = places.get(step.id);
+
+                if (step.kind === 'aside') {
+                    if (expanded) {
+                        return (
+                            <li key={step.id} className="py-1">
+                                {step.content}
+                            </li>
+                        );
+                    }
+
+                    return nextAfter(index) < first || step.said === null ? null : (
+                        <li key={step.id} className="line-clamp-2 wrap-anywhere text-text">
+                            {step.said}
+                        </li>
+                    );
+                }
 
                 if (at === undefined) {
                     return first === 0 && step.kind === 'thought' && step.text !== '' ? (
@@ -222,14 +247,16 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
     // The apps are in the order they were first used, and the run may have ended in an earlier one.
     const lastName = actions.findLast((action) => action.app !== null)?.app?.name;
     const app = apps.find(({ name }) => name === lastName) ?? null;
-    const failed = actions.filter((action) => action.state === 'failed').length;
+    const asides = steps.filter((step): step is Aside => step.kind === 'aside');
+    const others = asides.reduce((sum, aside) => sum + aside.calls, 0);
+    const failed = actions.filter((action) => action.state === 'failed').length + asides.reduce((sum, aside) => sum + aside.failed, 0);
 
     return (
         <Card
             picture={picture === null ? undefined : <SmallPicture endpointId={endpointId} app={app} picture={picture} run={run} />}
             mark={picture === null ? <AppIcon endpointId={endpointId} app={app} size={16} /> : undefined}
             name={names(apps)}
-            detail={t('card.count', { count: actions.length })}
+            detail={[t('card.count', { count: actions.length }), ...(others === 0 ? [] : [t('card.others', { count: others })])].join(', ')}
             side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failed', { count: failed })}</span>}
             open={expanded}
             onToggle={onToggle}
@@ -320,8 +347,8 @@ function HeldApp({ endpointId, app, holder }: { endpointId: string; app: string;
 }
 
 /*
- * Everything an agent did in the apps of a Mac between two of its replies. The last card of the chat follows
- * its window while it is at work and has the buttons to stop it.
+ * Everything an agent did in the apps of a Mac in one stretch of a turn, with what it said and did besides. The last
+ * card of the chat follows its window while it is at work and has the buttons to stop it.
  */
 export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
     const { t } = useTranslation('computer');
@@ -411,7 +438,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
             detail={now}
             side={steps[0] !== undefined && <Elapsed since={steps[0].createdAt} />}
             open={expanded}
-            onToggle={(waits ? expanded : past.length > TAIL) ? onToggle : null}
+            onToggle={(waits ? expanded : past.length > TAIL || steps.some((step) => step.kind === 'aside')) ? onToggle : null}
         >
             {place !== null && approval === null && <HeldApp endpointId={endpointId} app={appName} holder={place.holder} />}
             {lists && (

@@ -33,6 +33,8 @@
         "switched": "Switched to {{app}}",
         "count_one": "{{count}} step",
         "count_other": "{{count}} steps",
+        "others_one": "{{count}} other tool call",
+        "others_other": "{{count}} other tool calls",
         "failed_one": "{{count}} failed",
         "failed_other": "{{count}} failed",
         "twoApps": "{{app}} and {{other}}",

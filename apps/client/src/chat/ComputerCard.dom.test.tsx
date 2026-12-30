@@ -206,6 +206,36 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(buttonNamed('Show larger', page.host)).toBeNull();
     });
 
+    test('goes on over a command and a short reply, and opens into them in order', async () => {
+        const said = { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text: 'Now the **reminders**.', streaming: false } as ChatItem;
+        const done = { ...said, id: 'done', text: 'All checked.' } as ChatItem;
+        const shell = { ...call('x', { command: 'ls reports' }, 'exit 1', 'error'), name: 'Bash' } as ChatItem;
+        await openChat([LOOK(), shell, CLICK(), said, call('computer_state', { app: 'Reminders' }, REMINDERS_STATE), done]);
+        expect(text()).toContain('3 steps, 1 other tool call');
+        expect(text()).toContain('1 failed');
+        expect(text()).toContain('Now the reminders.Switched to Reminders');
+        expect(text()).not.toContain('ls reports');
+
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Mail and Reminders'))!);
+        const words = ['Read the window', 'ls reports', 'Clicked New Message', 'Now the reminders.', 'Switched to Reminders', 'All checked.'];
+        const places = words.map((word) => text().indexOf(word));
+        expect(places.every((place, i) => place > (places[i - 1] ?? -1))).toBe(true);
+    });
+
+    test('shows what the agent said last while it is at work, and opens for a command it ran besides', async () => {
+        const said = { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text: 'Now the subject.', streaming: false } as ChatItem;
+        const shell = { ...call('x', { command: 'ls reports' }, ''), name: 'Bash' } as ChatItem;
+        const typing = call('computer_act', { action: 'type', app: 'Mail', element: 9, text: 'Hi' }, null, 'running');
+        const turn = { id: 't1', kind: 'turn', createdAt: 0, state: 'running', endedAt: null, costUsd: 0 } as ChatItem;
+        const items = [turn, { ...typing, id: 'first', state: 'done' }, shell, said, typing];
+        await openChat(items.map((item) => ({ ...item, turnId: 't1' }) as ChatItem));
+        await atWork();
+        expect(text()).toContain('Now the subject.');
+        expect(text()).not.toContain('ls reports');
+        await clickOn(page.host.querySelector('[role="group"][aria-label="Computer Use"] button[aria-expanded="false"]'));
+        expect(text()).toContain('ls reports');
+    });
+
     test('closes the large picture for a wait, and leaves it closed after the answer', async () => {
         await openChat([LOOK()]);
         await atWork();
