@@ -9646,6 +9646,46 @@
         }
       }
     },
+    "%lld tasks wait" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 task waits"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks wait"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 taak wacht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld taken wachten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld more requests wait" : {
       "localizations" : {
         "en" : {
@@ -31109,6 +31149,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Je Home staat nu op een andere machine."
+          }
+        }
+      }
+    },
+    "Could not read the routines on %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de routines op %@ niet lezen"
+          }
+        }
+      }
+    },
+    "Go on" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdergaan"
+          }
+        }
+      }
+    },
+    "Remove tasks" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taken verwijderen"
           }
         }
       }

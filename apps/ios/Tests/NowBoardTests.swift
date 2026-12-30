@@ -679,6 +679,20 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(answered.working, 1)
     }
 
+    func testTheNeedsYouWidgetKeepsARunUntilTheRoutinesOfItsMachineAreRead() {
+        func item(_ id: String) -> NeedsYouWidgetItem {
+            NeedsYouWidgetItem(
+                machineID: "mac", projectID: "app", nodeID: id, target: "chat", title: id, projectName: "App",
+                detail: "")
+        }
+        let before = NeedsYouWidgetSnapshot(
+            items: ["run", "answered", "launch:gone"].map(item), workingByMachine: [:], updatedAt: .distantPast)
+        let unread = NeedsYouWidgetRecorder.snapshot(
+            NowBoard(), unreadRoutines: ["mac"], listed: ["mac:answered"], before: before)
+        XCTAssertEqual(unread.items.map(\.nodeID), ["run"])
+        XCTAssertEqual(NeedsYouWidgetRecorder.snapshot(NowBoard(), before: before).items, [])
+    }
+
     func testAPushOfAMachineThatDidNotAnswerYetStillFindsItsProject() {
         let map = NotificationSounds.nodeProjects(
             [(machineID: "mac", nodeID: "chat", projectID: "app")], unheard: ["away"],

@@ -112,6 +112,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// A chat of Home a later question took the place of. It is answered on its card and opens nowhere, since Home keeps
     /// no conversations.
     var ofHome = false
+    /// The tasks such a chat holds until a person says what to do with them.
+    var heldTasks: HeldTasks?
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
     /// The image a view wears over `iconName`; nil for a node and a view without one.

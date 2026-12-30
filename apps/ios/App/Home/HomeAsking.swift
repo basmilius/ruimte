@@ -1,11 +1,14 @@
 import Foundation
 import RuimtePulsar
 
-/// The chats of this device's Home on its machine, which no project lists.
+/// The chats of this device's Home, which no project lists.
 struct HomeStanding: Equatable {
-    let machineID: String
+    /// The machine Home is on; nil while a person still has to pick one.
+    let machineID: String?
     var last: HomeChat?
     var replaced: [HomeChat] = []
+    /// The chats of the machines Home was on before, by machine.
+    var elsewhere: [String: [HomeChat]] = [:]
 }
 
 /// A chat of Home or an agent under it, which no list shows either.
@@ -45,11 +48,11 @@ extension SharedMachineSession {
     }
 
     /// The first that waits on a person. An app an agent asks for leaves its chat running, so a card counts beside the
-    /// status. One that is snoozed is quiet here as everywhere.
-    func asker(under chatID: String) -> HomeAsker? {
+    /// status. One that is snoozed is quiet here as everywhere, and found only when asked for.
+    func asker(under chatID: String, snoozed: Bool = false) -> HomeAsker? {
         let holding = Set(proposals.waiting.compactMap(\.chatID))
         return askers(under: chatID).first {
-            snoozes.standing[$0.chatID] == nil
+            (snoozes.standing[$0.chatID] != nil) == snoozed
                 && (attention.needsYou($0.chatID) || attention.waits[$0.chatID] != nil || holding.contains($0.chatID))
         }
     }
@@ -66,16 +69,28 @@ struct HomeChatMemory {
     private static let key = "ruimte.ios.home.chats"
     private static let box = "box"
     private static let replaced = "replaced"
+    private static let project = "project"
     var defaults = UserDefaults.standard
 
     func keep(_ state: HomeState, on machineID: String) {
         var machines = stored
+        let box = [state.chat, state.next].compactMap(\.self)
         let chats = [
-            Self.box: [state.chat, state.next].compactMap { $0?.chatID }, Self.replaced: state.leaving.map(\.chatID),
+            Self.box: box.map(\.chatID), Self.replaced: state.leaving.map(\.chatID),
+            // Every chat of Home is in the one project a machine has for chats.
+            Self.project: (box + state.leaving).prefix(1).map(\.projectID),
         ]
         guard machines[machineID] != chats else { return }
         machines[machineID] = chats
         defaults.set(machines, forKey: Self.key)
+    }
+
+    /// The last chat of a Home first, then the ones it replaced.
+    func chats(on machineID: String) -> [HomeChat] {
+        guard let chats = stored[machineID], let project = chats[Self.project]?.first else { return [] }
+        return ((chats[Self.box] ?? []) + (chats[Self.replaced] ?? [])).map {
+            HomeChat(projectID: project, chatID: $0)
+        }
     }
 
     /// Nil for a chat that is not of this device's Home, nor of an agent one of them started.

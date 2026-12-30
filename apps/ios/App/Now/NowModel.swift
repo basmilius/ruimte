@@ -164,11 +164,17 @@ final class NowModel {
         return board.adding(runs)
     }
 
-    /// A chat of Home that made way for a later question and waits on a person, as an entry a card answers. Nil while it
-    /// waits on nobody.
+    /// A chat of Home that made way for a later question and waits on a person, or holds tasks until one says what to do
+    /// with them, as an entry a card answers. Nil while it waits on nobody.
     func entry(forReplaced chat: HomeChat, on machineID: String) -> ProjectViewEntry? {
-        guard let feed = feeds[machineID], let asker = feed.session.asker(under: chat.chatID) else { return nil }
+        guard let feed = feeds[machineID] else { return nil }
         let attention = feed.session.attention
+        let held = attention.heldTasks[chat.chatID]
+        let holder = held.map { _ in HomeAsker(chatID: chat.chatID, subagent: nil) }
+        guard
+            let asker = feed.session.asker(under: chat.chatID) ?? holder
+                ?? feed.session.asker(under: chat.chatID, snoozed: true)
+        else { return nil }
         let wait = attention.waits[asker.chatID]
         let project = feed.projects.first { $0.summary.projectId == chat.projectID }
         var entry = ProjectViewEntry(
@@ -183,6 +189,8 @@ final class NowModel {
         entry.repliesWithMessage = wait.map { feed.denyReason.contains($0.provider) } ?? false
         entry.agent = attention.agents[chat.chatID]
         entry.ofHome = true
+        entry.snoozedUntil = feed.session.snoozes.until(asker.chatID)
+        if asker == holder { entry.heldTasks = held }
         if let title = asker.subagent {
             entry.asking = asker.chatID
             entry.waitingChild = WaitingChild(id: asker.chatID, title: title, reason: .person)
@@ -204,11 +212,22 @@ final class NowModel {
 
     private func replaced(in standing: HomeStanding?) -> [ProjectViewEntry] {
         guard let standing else { return [] }
-        return standing.replaced.compactMap { entry(forReplaced: $0, on: standing.machineID) }
+        let here = standing.machineID.map { [($0, standing.replaced)] } ?? []
+        let elsewhere = standing.elsewhere.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        return (here + elsewhere).flatMap { machineID, chats in
+            chats.compactMap { entry(forReplaced: $0, on: machineID) }
+        }
     }
 
-    /// Whether every machine said what its agents do, without which nobody can say that nothing waits.
-    var complete: Bool { feeds.values.allSatisfy { $0.loaded && !$0.session.lost && $0.problem == nil } }
+    /// What the widgets show: everything Home lists.
+    func board(with routines: ScheduledBoard, of standing: HomeStanding?) -> NowBoard {
+        board(with: routines).adding(replaced(in: standing))
+    }
+
+    /// The machines whose routines were not read yet, so a run of theirs may wait unseen. One without routines has none.
+    func unreadRoutines(_ scheduled: ScheduledModel) -> Set<String> {
+        Set(feeds.keys.filter { scheduled.feed($0)?.answers == nil })
+    }
 
     /// A request answered from this device leaves its card before the machine says it settled.
     private func unanswered(_ requests: [ChatInfoRequestsItem], of chatID: String, on machineID: String)
@@ -249,9 +268,9 @@ final class NowModel {
     }
 
     private func asksAtBox(_ standing: HomeStanding?) -> Bool {
-        guard let standing, let last = standing.last, let session = feeds[standing.machineID]?.session else {
-            return false
-        }
+        guard let standing, let last = standing.last, let machineID = standing.machineID,
+            let session = feeds[machineID]?.session
+        else { return false }
         return !session.lost && session.asker(under: last.chatID) != nil
     }
 

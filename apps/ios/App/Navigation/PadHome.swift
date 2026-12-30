@@ -48,7 +48,7 @@ struct PadHome: View {
         )
         .environment(\.showRoutines, { [router] in router.path.append(.routines($0)) })
         .modifier(
-            HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
+            HomeWatch(runtime: runtime, now: now, scheduled: scheduled, home: home) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.selectedViewID), $0.workspace.session) }
             })
     }
