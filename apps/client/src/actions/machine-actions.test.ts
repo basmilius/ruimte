@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { useUsageStore } from '@adecore/agents-react/state';
 import { ActionRegistry } from '@ruimte/actions';
 import {
     EMPTY_TOTALS,
@@ -10,6 +11,7 @@ import {
     type UsageSummaryResult
 } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
+import { currentEndpointId } from '@/state/current-endpoint';
 import type { Transport } from '@/transport-api/transport';
 import { FakeMachine } from '../../testing/fake-machine';
 import { expectQuestion } from './action-support';
@@ -124,7 +126,6 @@ function fake(overrides: Partial<MachineReach> = {}) {
             sample: () => sample,
             alerts: () => [alert],
             volumes: () => [{ id: 'volume:1', folder: '/work/atlas', free: 1, total: 100, since: 50 }],
-            limits: () => null,
             titles: () => new Map([['chat-1', 'Research']]),
             now: () => new Date(NOON),
             timeZone: () => 'Europe/Amsterdam',
@@ -135,6 +136,8 @@ function fake(overrides: Partial<MachineReach> = {}) {
 }
 
 describe('machine actions', () => {
+    afterEach(() => useUsageStore.getState().forget(currentEndpointId()));
+
     test('reads the busiest processes per node under its title, and says when nothing measures', async () => {
         const { registry } = fake();
         expect(await registry.execute('process.list', { limit: 1 }, VOICE_ACTION_CALL)).toMatchObject({
@@ -197,7 +200,8 @@ describe('machine actions', () => {
         });
     });
 
-    test('plan windows come from what the window holds, and only asked of the machine without it', async () => {
+    test('plan windows come from the machine, also when the window holds an earlier read', async () => {
+        useUsageStore.getState().setLimits(currentEndpointId(), { providers: [] });
         const { registry, requests } = fake();
         expect(await registry.execute('usage.limits', {}, VOICE_ACTION_CALL)).toMatchObject({
             output: {
@@ -215,9 +219,6 @@ describe('machine actions', () => {
             }
         });
         expect(requests.map((request) => request.type)).toEqual(['usage.limits']);
-        const held = fake({ limits: () => ({ providers: [] }) });
-        expect(await held.registry.execute('usage.limits', {}, VOICE_ACTION_CALL)).toMatchObject({ output: { providers: [] } });
-        expect(held.requests).toEqual([]);
     });
 
     describe('setting what a machine is', () => {
