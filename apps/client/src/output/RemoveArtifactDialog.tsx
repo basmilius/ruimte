@@ -1,13 +1,15 @@
-import { PromptDialog } from '@adecore/ui';
+import { messageOf, PromptDialog } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
-import type { Artifact, ArtifactSummary, ArtifactVersion } from '@ruimte/contracts';
+import type { Artifact, ArtifactVersion } from '@ruimte/contracts';
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { ListedArtifact } from '@/output/artifact-list';
 import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
-import { useEndpointLabel } from '@/state/endpoints';
+import { useEndpointLabel, useEndpoints } from '@/state/endpoints';
 import { artifactTabKey, useFiles } from '@/state/files';
 import { useToasts } from '@/state/toasts';
-import { machineTransport } from '@/transport';
+import { machineTransport, pool } from '@/transport';
+import { machineAnswers } from '@/transport/features';
 
 /*
  * One opening of the remove question. It stays after a close, so the dialog keeps what it showed
@@ -87,24 +89,33 @@ export function RemoveArtifactDialog({ endpointId, request, onClose }: { endpoin
 
 /* One opening of the question for a selection in Output. Like a single one, it stays after a close. */
 export interface RemoveArtifactsRequest {
-    artifacts: readonly ArtifactSummary[];
+    artifacts: readonly ListedArtifact[];
     open: boolean;
 }
 
-/* Asks before every selected artifact goes whole, then removes them in one request and closes their views. */
+/* What one machine kept of a selection, and why. */
+export interface RemoveRefusal {
+    endpointId: string;
+    machine: string;
+    artifacts: readonly ListedArtifact[];
+    reason: string;
+}
+
+/*
+ * Asks before every selected artifact goes whole, then removes them in one request per machine and closes their views.
+ * One machine that refuses says so in the dialog; of several, each answers for its own and `onRemoved` gets what was kept.
+ */
 export function RemoveArtifactsDialog({
-    endpointId,
     request,
     onClose,
     onRemoved
 }: {
-    endpointId: string;
     request: RemoveArtifactsRequest | null;
     onClose(): void;
-    onRemoved(): void;
+    onRemoved(refused: readonly RemoveRefusal[]): void;
 }) {
     const { t } = useTranslation('output');
-    const machine = useEndpointLabel(endpointId) ?? '';
+    const endpoints = useEndpoints((state) => state.endpoints);
 
     if (request === null || request.artifacts.length === 0) {
         return null;
@@ -114,15 +125,46 @@ export function RemoveArtifactsDialog({
     const versionCount = artifacts.reduce((sum, artifact) => sum + artifact.versionCount, 0);
     const totalBytes = artifacts.reduce((sum, artifact) => sum + artifact.totalBytes, 0);
 
-    const confirm = async (): Promise<void> => {
-        const result = await machineTransport(endpointId).request('artifact.removeMany', { artifactIds: artifacts.map((artifact) => artifact.artifactId) });
+    const machines = [...new Set(artifacts.map((artifact) => artifact.endpointId))].map((endpointId) => ({
+        endpointId,
+        machine: endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? '',
+        artifacts: artifacts.filter((artifact) => artifact.endpointId === endpointId)
+    }));
 
-        for (const artifact of artifacts) {
-            closeArtifactTab(artifact.artifactId);
+    const removeFrom = async (endpointId: string, listed: readonly ListedArtifact[]): Promise<number> => {
+        const connection = pool.statusOf(endpointId);
+
+        if (connection.status === 'open' && !machineAnswers(connection, 'artifact.removeMany')) {
+            throw new Error(t('remove.outdated'));
         }
 
-        useToasts.getState().show({ kind: 'success', title: t('remove.removed'), description: t('remove.freed', { size: formatBytes(result.freedBytes) }) });
-        onRemoved();
+        const { freedBytes } = await machineTransport(endpointId).request('artifact.removeMany', { artifactIds: listed.map(({ artifactId }) => artifactId) });
+
+        for (const { artifactId } of listed) {
+            closeArtifactTab(artifactId);
+        }
+
+        return freedBytes;
+    };
+
+    const confirm = async (): Promise<void> => {
+        const results = await Promise.allSettled(machines.map((entry) => removeFrom(entry.endpointId, entry.artifacts)));
+        const freed = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+
+        const refused = results.flatMap((result, i): RemoveRefusal[] =>
+            result.status === 'rejected' ? [{ ...machines[i]!, reason: messageOf(result.reason, t('remove.failedMany')) }] : []
+        );
+
+        if (machines.length === 1 && refused.length === 1) {
+            throw new Error(refused[0]!.reason);
+        }
+
+        if (freed.length > 0) {
+            const size = formatBytes(freed.reduce((sum, bytes) => sum + bytes, 0));
+            useToasts.getState().show({ kind: 'success', title: t('remove.removed'), description: t('remove.freed', { size }) });
+        }
+
+        onRemoved(refused);
         onClose();
     };
 
@@ -130,11 +172,14 @@ export function RemoveArtifactsDialog({
         <PromptDialog
             open={request.open}
             title={t('remove.manyTitle', { count: artifacts.length, title: artifacts[0]?.title ?? '' })}
-            description={t('remove.description', { count: versionCount, size: formatBytes(totalBytes), machine })}
+            description={t('remove.description', {
+                count: versionCount,
+                size: formatBytes(totalBytes),
+                machine: machines.map(({ machine }) => machine).join(', ')
+            })}
             confirmLabel={t('remove.confirm')}
             confirmIcon={Trash2}
             danger
-            fallbackMessage={t('remove.failedMany')}
             onConfirm={confirm}
             onOpenChange={onClose}
         />

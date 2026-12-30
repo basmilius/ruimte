@@ -120,10 +120,12 @@ export function blockWords(block: AgendaBlock, timeZone: string): string {
 /* What a folded chip of a day says: `9 runs · 1 failed`, or `every hour until 17:00` or `5 more until 17:00` for the times still to come. */
 export function foldWords(item: Exclude<CellItem, { kind: 'block' }>, timeZone: string): string {
     if (item.kind === 'coming') {
+        const last = formatClock(item.blocks[item.blocks.length - 1]!.at, timeZone);
+
         if (item.every === null) {
-            return i18next.t('routines:chip.comingCount', { count: item.blocks.length, to: formatClock(item.blocks[item.blocks.length - 1]!.at, timeZone) });
+            return i18next.t('routines:chip.comingCount', { count: item.blocks.length, to: last });
         }
-        return i18next.t('routines:chip.coming', { every: everyWords(item.every), to: clockWords(item.to) });
+        return i18next.t('routines:chip.coming', { every: everyWords(item.every), to: item.to === null ? last : clockWords(item.to) });
     }
     const runs = i18next.t('routines:chip.runs', { count: item.blocks.length });
     return item.failed === 0 ? runs : i18next.t('routines:chip.runsFailed', { runs, count: item.failed });

@@ -2361,26 +2361,27 @@ describe('two machines that each keep a Home', () => {
         expect(text()).not.toContain('What broke in the attic?');
     });
 
-    test('Output that is open can be closed on a machine without it, and on one that is away', async () => {
+    test('Output that is open can be closed with no machine that has it, and with every machine away', async () => {
         const shown = (): boolean => button('Output')?.dataset.active === 'true';
         studio.answer('artifact.list', () => ({ artifacts: [] }));
         await openBoth();
-        attic.answersOnly(['home.watch']);
+        await act(async () => attic.answersOnly(['home.watch']));
         await until(() => button('Output') !== null);
         await clickOn(button('Output'));
         await until(shown);
-
-        await act(async () => useHome.getState().pickMachine(ATTIC));
-        await until(() => button('Attic, options for Home') !== null);
-        await clickOn(button('Output'));
-        await until(() => button('Output') === null);
-
-        await act(async () => useHome.getState().pickMachine(STUDIO));
-        await until(() => button('Output') !== null);
-        await clickOn(button('Output'));
-        await act(async () => studio.lose());
+        await act(async () => {
+            studio.lose();
+            attic.lose();
+        });
         await clickOn(button('Output'));
         await until(() => !shown());
+
+        await act(async () => studio.reopen());
+        await clickOn(button('Output'));
+        await until(shown);
+        await act(async () => studio.answersOnly(['home.watch']));
+        await clickOn(button('Output'));
+        await until(() => button('Output') === null);
     });
 
     test('a choice made on one is still open on the other, also under the same card', async () => {

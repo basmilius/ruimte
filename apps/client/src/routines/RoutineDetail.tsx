@@ -16,12 +16,14 @@ import { lookOfRun } from '@/routines/agenda';
 import { useAgentPick } from '@/routines/agent-pick';
 import { LookIcon } from '@/routines/look';
 import { useRoutineApproval } from '@/routines/routine-approval';
+import { useMachineTimeZone } from '@/routines/routine-list';
 import { useRoutineWhat } from '@/routines/routine-what';
 import { RoutinePrompt } from '@/routines/RoutinePrompt';
 import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
 import { useRunEdit } from '@/routines/run-edit';
+import { useScheduleWords } from '@/routines/schedule-words';
 import { useSeesFailure } from '@/routines/sees-failure';
-import { dayClockWords, dayWords, runWords, scheduleWords, weekdayClock } from '@/routines/words';
+import { dayClockWords, dayWords, runWords, weekdayClock } from '@/routines/words';
 import { useEndpointLabel } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
@@ -51,13 +53,13 @@ export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: Routi
         <div className="flex min-h-0 grow">
             <ScrollArea className="w-[440px] shrink-0 border-r border-border" viewportClassName="flex flex-col">
                 <Definition endpointId={endpointId} entry={entry} rev={rev} timeZone={timeZone} />
-                <RunTimeline entry={entry} picked={run?.runId ?? null} timeZone={timeZone} />
+                <RunTimeline endpointId={endpointId} entry={entry} picked={run?.runId ?? null} timeZone={timeZone} />
             </ScrollArea>
             <div className="flex min-w-0 grow flex-col">
                 <ErrorBoundary label={t('detail.runFailed')} resetKeys={[run?.runId ?? null]} className="grow">
                     {run === null ? (
                         <div className="grid grow place-items-center">
-                            <NoRunYet entry={entry} timeZone={timeZone} />
+                            <NoRunYet endpointId={endpointId} entry={entry} timeZone={timeZone} />
                         </div>
                     ) : (
                         <RunPane key={run.runId} endpointId={endpointId} entry={entry} run={run} timeZone={timeZone} />
@@ -68,9 +70,9 @@ export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: Routi
     );
 }
 
-function NoRunYet({ entry, timeZone }: { entry: RoutineEntry; timeZone: string }) {
+function NoRunYet({ endpointId, entry, timeZone }: { endpointId: string; entry: RoutineEntry; timeZone: string }) {
     const { t } = useTranslation('routines');
-    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), useMachineTimeZone(endpointId));
 
     if (entry.next !== null) {
         return <EmptyState>{t('detail.firstRun', { time: weekdayClock(entry.next, timeZone) })}</EmptyState>;
@@ -86,7 +88,7 @@ function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; 
     const what = useRoutineWhat(entry);
     return (
         <section className="flex flex-col gap-3 border-b border-border p-4" aria-label={t('detail.definition')}>
-            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} timeZone={timeZone} />}
+            {(entry.held !== undefined || isDeclined(entry)) && <ApprovalBanner endpointId={endpointId} entry={entry} />}
             {routine.kind === 'command' && (
                 <div className="flex flex-col gap-1.5">
                     <SectionLabel render={<h3 />}>{t('form.command')}</SectionLabel>
@@ -94,9 +96,16 @@ function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; 
                 </div>
             )}
             {routine.kind === 'agent' ? (
-                <AgentDefinition key={`${entry.projectId}/${routine.id}`} endpointId={endpointId} entry={entry} routine={routine} rev={rev} />
+                <AgentDefinition
+                    key={`${entry.projectId}/${routine.id}`}
+                    endpointId={endpointId}
+                    entry={entry}
+                    routine={routine}
+                    rev={rev}
+                    timeZone={timeZone}
+                />
             ) : (
-                <Facts endpointId={endpointId} entry={entry}>
+                <Facts endpointId={endpointId} entry={entry} timeZone={timeZone}>
                     <KeyValueList.Item>
                         <KeyValueList.Name>{t(`detail.what.${routine.kind}`)}</KeyValueList.Name>
                         <KeyValueList.Value mono>{routine.kind === 'command' ? (routine.cwd ?? '.') : what}</KeyValueList.Value>
@@ -108,15 +117,16 @@ function Definition({ endpointId, entry, rev, timeZone }: { endpointId: string; 
 }
 
 /* When and where a routine runs, with what its kind adds in `children`. */
-function Facts({ endpointId, entry, children }: { endpointId: string; entry: RoutineEntry; children: ReactNode }) {
+function Facts({ endpointId, entry, timeZone, children }: { endpointId: string; entry: RoutineEntry; timeZone: string; children: ReactNode }) {
     const { t } = useTranslation('routines');
     const machine = useEndpointLabel(endpointId) ?? '';
+    const schedule = useScheduleWords(endpointId, entry.routine.schedule, timeZone);
 
     return (
         <KeyValueList.Root>
             <KeyValueList.Item>
                 <KeyValueList.Name>{t('detail.repeat')}</KeyValueList.Name>
-                <KeyValueList.Value>{scheduleWords(entry.routine.schedule)}</KeyValueList.Value>
+                <KeyValueList.Value>{schedule}</KeyValueList.Value>
             </KeyValueList.Item>
             {children}
             <KeyValueList.Item>
@@ -136,13 +146,14 @@ interface AgentDefinitionProps {
     entry: RoutineEntry;
     routine: AgentRoutine;
     rev: number;
+    timeZone: string;
 }
 
 /*
  * The prompt of an agent and how it runs, drawn as the composer it was written in; only the pill changes it here.
  * A pick approves the routine as it stands, so one that waits on a person or was declined is only shown.
  */
-function AgentDefinition({ endpointId, entry, routine, rev }: AgentDefinitionProps) {
+function AgentDefinition({ endpointId, entry, routine, rev, timeZone }: AgentDefinitionProps) {
     const { t } = useTranslation('routines');
     const { run, failure, change } = useRunEdit(endpointId, entry, routine, rev);
     const { provider, mode } = run.routine;
@@ -183,7 +194,7 @@ function AgentDefinition({ endpointId, entry, routine, rev }: AgentDefinitionPro
                 </ComposerBox>
                 {failure !== null && <FormError className="break-words">{failure}</FormError>}
             </div>
-            <Facts endpointId={endpointId} entry={entry}>
+            <Facts endpointId={endpointId} entry={entry} timeZone={timeZone}>
                 {account !== null && (
                     <KeyValueList.Item>
                         <KeyValueList.Name>{t('detail.account')}</KeyValueList.Name>
@@ -204,9 +215,9 @@ function AgentDefinition({ endpointId, entry, routine, rev }: AgentDefinitionPro
     );
 }
 
-function RunTimeline({ entry, picked, timeZone }: { entry: RoutineEntry; picked: string | null; timeZone: string }) {
+function RunTimeline({ endpointId, entry, picked, timeZone }: { endpointId: string; entry: RoutineEntry; picked: string | null; timeZone: string }) {
     const { t } = useTranslation('routines');
-    const target = { projectId: entry.projectId, routineId: entry.routine.id };
+    const target = { endpointId, projectId: entry.projectId, routineId: entry.routine.id };
     return (
         <section className="flex flex-col gap-1 p-3" aria-label={t('detail.runs')}>
             <SectionLabel render={<h3 />} className="flex items-center px-1 pb-1">
@@ -331,7 +342,7 @@ function RunPane({ endpointId, entry, run, timeZone }: { endpointId: string; ent
 }
 
 /* Over a routine that waits for this person's yes: it runs here only once approved as it stands. */
-function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; entry: RoutineEntry; timeZone: string }) {
+function ApprovalBanner({ endpointId, entry }: { endpointId: string; entry: RoutineEntry }) {
     const { t } = useTranslation('routines');
     const approval = useRoutineApproval(endpointId, entry);
     const declined = isDeclined(entry);
@@ -342,22 +353,22 @@ function ApprovalBanner({ endpointId, entry, timeZone }: { endpointId: string; e
                 {t(declined ? 'row.declined' : 'row.held')}
             </span>
             <span className="text-xs text-text-muted">{approval.origin}</span>
-            <ApprovalActions entry={entry} approval={approval} timeZone={timeZone} />
+            <ApprovalActions endpointId={endpointId} entry={entry} approval={approval} />
         </div>
     );
 }
 
 interface ApprovalActionsProps {
+    endpointId: string;
     entry: RoutineEntry;
     approval: ReturnType<typeof useRoutineApproval>;
-    timeZone: string;
     className?: string;
 }
 
 /* The foot of a card that asks a person to approve a routine: what stands in the way, and the answers. */
-export function ApprovalActions({ entry, approval: { busy, failure, approve, decline }, timeZone, className }: ApprovalActionsProps) {
+export function ApprovalActions({ endpointId, entry, approval: { busy, failure, approve, decline }, className }: ApprovalActionsProps) {
     const { t } = useTranslation('routines');
-    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), timeZone);
+    const passed = isPastOnce(entry.routine.schedule, useNow(MINUTE_MS), useMachineTimeZone(endpointId));
     return (
         <>
             {passed && <span className="text-xs text-text">{t('approval.timePassed')}</span>}

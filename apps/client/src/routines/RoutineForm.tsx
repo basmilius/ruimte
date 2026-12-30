@@ -1,7 +1,6 @@
 import type { Referables } from '@adecore/agents-react/chat';
 import { PromptEditor } from '@adecore/agents-react/chat/ui';
 import { Button, Checkbox, Field, FieldHint, FormError, Icon, Input, Segmented, Select } from '@adecore/ui';
-import { localTimeZone } from '@adecore/ui/format';
 import {
     freeSlug,
     nextDue,
@@ -22,16 +21,21 @@ import { useLaunches } from '@/launches/state';
 import { readLaunches } from '@/launches/watch';
 import { firstLine, useAgentPick, type AgentPick } from '@/routines/agent-pick';
 import type { RoutineFormRequest } from '@/routines/form-state';
+import { lastOpenedProject } from '@/routines/new-routine';
 import { promptDraftOf, routinePicked } from '@/routines/prompt-picks';
 import { useRoutineSkills } from '@/routines/prompt-skills';
-import { useRoutineLists } from '@/routines/routine-list';
+import { useMachineTimeZone } from '@/routines/routine-list';
 import { isRevConflict, listedRev, routineIdsTaken, saveFailureWords, saveRoutine } from '@/routines/routine-save';
 import { RoutineRunSettings } from '@/routines/RoutineRunSettings';
 import type { RunChange } from '@/routines/run-choice';
 import { cronProblemWords, dayClockWords, everyWords } from '@/routines/words';
+import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { listedEndpoints } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
+import { machineAnswers } from '@/transport/features';
+import { useConnections } from '@/transport/status';
 
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -70,11 +74,14 @@ function dayOf(at: number, timeZone: string): string {
 export function RoutineForm({
     endpointId,
     request,
+    onMachine,
     onDone,
     onCancel
 }: {
     endpointId: string;
     request: RoutineFormRequest;
+    /* Moves the form to another machine, which `endpointId` then names. */
+    onMachine(endpointId: string): void;
     onDone(projectId: string, routineId: string): void;
     onCancel(): void;
 }) {
@@ -113,10 +120,12 @@ export function RoutineForm({
     const [failure, setFailure] = useState<{ words: string; changedElsewhere: boolean } | null>(null);
     const [busy, setBusy] = useState(false);
 
-    const machineTimeZone = useRoutineLists((s) => {
-        const list = s.lists[endpointId];
-        return list?.status === 'ready' ? list.result.timeZone : null;
-    });
+    const endpoints = listedEndpoints(useEndpoints((s) => s.endpoints));
+    const connections = useConnections();
+    // One without an open project has nowhere to put a routine.
+    const machines = endpoints.filter(
+        ({ id }) => id === endpointId || (machineAnswers(connections[id], 'routine.list') && lastOpenedProject(allProjects, endpoints, [id]) !== null)
+    );
     const launches = useLaunches((s) => s.documents[endpointKey(endpointId, projectId)]?.launches ?? null);
     const { pickable, provider, selection } = useAgentPick(pick);
     const providerInfo = pickable.find((entry) => entry.kind === provider);
@@ -128,7 +137,7 @@ export function RoutineForm({
     const folder = projects.find((row) => row.summary.projectId === projectId)?.summary.folder ?? null;
     const shownTitle = title.trim() !== '' ? title.trim() : kind === 'agent' ? firstLine(prompt) : kind === 'command' ? firstLine(command) : '';
     const cron = parseCron(expression);
-    const timeZone = machineTimeZone ?? localTimeZone() ?? 'UTC';
+    const timeZone = useMachineTimeZone(endpointId);
     // The machine's own today, which may not be the day it is here, once its time zone is in.
     const date = pickedDate ?? dayOf(openedAt, timeZone);
 
@@ -154,6 +163,20 @@ export function RoutineForm({
     const changeProject = (next: string): void => {
         setProjectId(next);
         setLaunchId(null);
+    };
+
+    // The agents, their models and the accounts are those of the machine.
+    const changeMachine = (next: string): void => {
+        const project = lastOpenedProject(allProjects, endpoints, [next]);
+
+        if (project === null) {
+            return;
+        }
+
+        changeProject(project.summary.projectId);
+        setPick(null);
+        setAccount(undefined);
+        onMachine(next);
     };
 
     const changeRun = (change: RunChange): void => {
@@ -255,7 +278,17 @@ export function RoutineForm({
             <Field label={t('form.title')}>
                 <Input value={title} placeholder={shownTitle === '' ? t('form.titlePlaceholder') : shownTitle} onChange={(e) => setTitle(e.target.value)} />
             </Field>
-            {request.pickProject === true && projects.length > 1 && (
+            {request.pickMachine === true && machines.length > 1 && (
+                <Field label={t('form.machine')} group>
+                    <Select
+                        label={t('form.machine')}
+                        value={endpointId}
+                        onValueChange={changeMachine}
+                        items={machines.map(({ id, label }) => ({ value: id, label }))}
+                    />
+                </Field>
+            )}
+            {request.pickProject === true && (projects.length > 1 || (request.pickMachine === true && machines.length > 1)) && (
                 <Field label={t('form.project')} group>
                     <Select
                         label={t('form.project')}

@@ -24,10 +24,10 @@ export type BlockLook = 'done' | 'waited' | 'caught-up' | 'limit' | 'skipped' | 
 export const LEGEND: readonly BlockLook[] = ['done', 'running', 'waiting', 'caught-up', 'failed', 'next'];
 
 interface AgendaDay {
-    /* Epoch ms of midnight in the machine's time zone, and of the next one. */
+    /* Epoch ms of midnight in the time zone the week is drawn in, and of the next one. */
     start: number;
     end: number;
-    /* `YYYY-MM-DD` in the machine's time zone. */
+    /* `YYYY-MM-DD` in that time zone. */
     date: string;
 }
 
@@ -59,7 +59,7 @@ function isoWeekNumber(year: number, month: number, day: number): number {
     return Math.ceil(((date.getTime() - firstOfYear) / DAY_MS + 1) / 7);
 }
 
-/* The week, Monday first, `offset` weeks from the one `now` falls in, by the wall clock of the machine. */
+/* The week, Monday first, `offset` weeks from the one `now` falls in, by the wall clock of `timeZone`. */
 export function weekOf(now: number, timeZone: string, offset: number): AgendaWeek {
     const wall = wallTimeOf(now, timeZone);
     const monday = new Date(Date.UTC(wall.year, wall.month - 1, wall.day - (wall.weekday - 1) + offset * 7));
@@ -110,7 +110,8 @@ function dayIndexOf(week: AgendaWeek, at: number): number {
 
 /*
  * The blocks of one routine in a week: a block per run it had, and its coming times from the schedule.
- * A run sits on the day it was due, so a caught-up run stays on the morning it missed.
+ * A run sits on the day it was due, so a caught-up run stays on the morning it missed. `timeZone` is the one of its machine,
+ * which the schedule is written in and the week need not be drawn in.
  */
 export function blocksOf(entry: RoutineEntry, week: AgendaWeek, now: number, timeZone: string): AgendaBlock[] {
     const blocks: AgendaBlock[] = [];
@@ -141,7 +142,7 @@ const STANDS_OUT: ReadonlySet<BlockLook> = new Set(['running', 'waiting', 'limit
 export type CellItem =
     | { kind: 'block'; key: string; at: number; block: AgendaBlock }
     | { kind: 'runs'; key: string; at: number; blocks: AgendaBlock[]; failed: number }
-    | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: number; to: string }
+    | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: number; to: string | null }
     // A cron's times have no one step, so its chip counts them.
     | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: null };
 
@@ -151,9 +152,10 @@ function single(block: AgendaBlock): CellItem {
 
 /*
  * What one routine's cell of a day shows. Up to two runs are blocks; past that the quiet ones fold into one
- * chip that lists them. The times still to come of a repeat within a day or a cron are one chip.
+ * chip that lists them. The times still to come of a repeat within a day or a cron are one chip. The chip has the end of
+ * the schedule only while `onItsClock`, since on another clock that is not the time a person reads.
  */
-export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule): CellItem[] {
+export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule, onItsClock = true): CellItem[] {
     const runs = blocks.filter((block) => block.run !== null);
     const coming = blocks.filter((block) => block.run === null);
     const items: CellItem[] = [];
@@ -172,7 +174,7 @@ export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSched
     }
     const comingKey = `coming-${coming[0]?.key}`;
     if (schedule.kind === 'interval' && coming.length > 1) {
-        items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: schedule.every, to: schedule.to });
+        items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: schedule.every, to: onItsClock ? schedule.to : null });
     } else if (schedule.kind === 'cron' && coming.length > 1) {
         items.push({ kind: 'coming', key: comingKey, at: coming[0]!.at, blocks: coming, every: null });
     } else {

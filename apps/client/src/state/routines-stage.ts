@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
-interface RoutineRef {
+export interface RoutineRef {
+    /* The machine it is on, where the stage shows more than one. */
+    endpointId?: string;
     projectId: string;
     routineId: string;
 }

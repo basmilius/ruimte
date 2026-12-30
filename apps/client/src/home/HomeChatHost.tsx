@@ -81,6 +81,15 @@ function useCardsOf(endpointId: string, chatId: string): ReturnType<ChatHost['pr
 
 const BOX_HOST: ChatHostLayer = { ComposerSlot: HomeBoxMachine, useComposerPlaceholder: useBoxPlaceholder };
 
+/* What a chat outside a project window does in its own way, without the machine it is on. */
+export function HomeChatLayers({ children }: { children: ReactNode }) {
+    return (
+        <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
+            <ChatHostProvider host={CONVERSATION_HOST}>{children}</ChatHostProvider>
+        </ChatHostProvider>
+    );
+}
+
 /* The Home chat as a workspace draws a chat. `box` puts the machine and its menu among the controls of the composer. */
 export function HomeChatHost({ endpointId, box = false, children }: { endpointId: string; box?: boolean; children: ReactNode }) {
     const machine = machineIn(
@@ -94,9 +103,5 @@ export function HomeChatHost({ endpointId, box = false, children }: { endpointId
 
     const chat = <ConnectionProvider connection={machine}>{children}</ConnectionProvider>;
 
-    return (
-        <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
-            <ChatHostProvider host={CONVERSATION_HOST}>{box ? <ChatHostProvider host={BOX_HOST}>{chat}</ChatHostProvider> : chat}</ChatHostProvider>
-        </ChatHostProvider>
-    );
+    return <HomeChatLayers>{box ? <ChatHostProvider host={BOX_HOST}>{chat}</ChatHostProvider> : chat}</HomeChatLayers>;
 }

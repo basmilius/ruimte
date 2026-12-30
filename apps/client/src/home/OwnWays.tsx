@@ -7,6 +7,7 @@ import { SignInButtons } from '@/machine-ui/SignInButtons';
 import { useMachineIcon } from '@/machines/machine-icon';
 import { nameOf, type MachineEntry } from '@/machines/machine-list';
 import { MachineGlyph } from '@/machines/MachineGlyph';
+import { OtherMachine } from '@/machines/OtherMachine';
 import { linkDot, linkHint, machineLink } from '@/palette/palette-browse';
 import { newChat } from '@/project/new-chat';
 import { openProjectClickAction } from '@/project/open-actions';
@@ -17,7 +18,6 @@ import { RowKbd } from '@/surface/RowKbd';
 import { useEndpointConnection } from '@/transport/status';
 import { FoldingSection } from './FoldingSection';
 import { useHomeEntries } from './home-machine';
-import { OtherMachine } from './OtherMachine';
 import { ROW } from './row-style';
 import { addMachineDialog, useWays } from './ways';
 
