@@ -18,20 +18,23 @@ import {
     cliRowsOf,
     doneCount,
     factsOf,
-    firstPlace,
-    integrationsPhaseOf,
+    integrationsOf,
     isDone,
     missingClisOf,
+    passedWith,
     placeAfter,
+    placeOf,
     summaryOf,
     taskLine,
     tasksOf,
     type OnboardingFacts,
     type OnboardingPlace,
-    type OnboardingTask
+    type OnboardingTask,
+    type Passed
 } from '@/onboarding/tasks';
 import { WELCOME_SKY } from '@/onboarding/welcome-sky';
-import { LOCAL_ENDPOINT_ID, machineInSentence, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { useMachineInSentence } from '@/state/server';
 import { useSettings } from '@/state/settings';
 import { closeOnEscape } from '@/surface/close-on-escape';
 import { useMachineHold } from '@/transport/status';
@@ -116,7 +119,7 @@ function Welcome({ titleId }: { titleId: string }) {
 function Hub({ titleId }: { titleId: string }) {
     const { t } = useTranslation('onboarding');
     const endpoint = useLocalMachine();
-    const machine = endpoint === null ? '' : machineInSentence(endpoint.id, endpoint.label);
+    const machine = useMachineInSentence(LOCAL_ENDPOINT_ID, endpoint?.label ?? '');
     const introSeen = useSettings((s) => s.onboardingIntroSeen);
     const providers = useProviders((s) => s.providers);
     const accounts = useProviderAccounts((s) => s.accounts);
@@ -125,20 +128,20 @@ function Hub({ titleId }: { titleId: string }) {
     const integrations = useAgentIntegrations();
     const rows = cliRowsOf(providers, accounts);
     const missing = missingClisOf(providers);
-    const facts = factsOf(introSeen, rows, integrationsPhaseOf(integrations), computer.setup.phase);
+    const facts = factsOf(introSeen, rows, integrationsOf(integrations), computer.setup.phase);
     const tasks = tasksOf(facts);
-    const [picked, setPicked] = useState<OnboardingPlace | null>(null);
-    const [passed, setPassed] = useState<ReadonlySet<OnboardingTask>>(new Set());
-    // Until a person picks one, the list stands on the first task not done; a task that went away gives way the same.
-    const place = picked !== null && (picked === 'done' || tasks.includes(picked)) ? picked : firstPlace(tasks, facts);
+    const [picked, setPicked] = useState<OnboardingTask | null>(null);
+    const [passed, setPassed] = useState<Passed>(new Set());
+    const place = placeOf(picked, facts, passed);
 
     const goOn = (from: OnboardingTask, to: OnboardingPlace): void => {
-        setPassed(new Set([...passed, from]));
-        setPicked(to);
+        setPassed(passedWith(passed, from, facts));
+        // The end is no pick, so a task that opens after it still gets its turn.
+        setPicked(to === 'done' ? null : to);
     };
 
     const nextFrom = (task: OnboardingTask): { label: string; go(): void } => {
-        const next = placeAfter(tasks, task, facts, passed);
+        const next = placeAfter(task, facts, passed);
 
         return {
             label: next === 'done' ? t('hub.finish') : t('hub.next', { task: t(`tasks.${next}.title`) }),
@@ -148,7 +151,7 @@ function Hub({ titleId }: { titleId: string }) {
 
     const readIntro = (): void => {
         useSettings.getState().update({ onboardingIntroSeen: true });
-        goOn('intro', placeAfter(tasks, 'intro', facts, passed));
+        goOn('intro', placeAfter('intro', facts, passed));
     };
 
     return (

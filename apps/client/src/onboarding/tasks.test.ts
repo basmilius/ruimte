@@ -4,18 +4,20 @@ import {
     cliRowsOf,
     doneCount,
     factsOf,
-    firstPlace,
-    integrationsPhaseOf,
+    integrationsOf,
     isDone,
     joinNames,
     missingClisOf,
+    passedWith,
     placeAfter,
+    placeOf,
     summaryOf,
     taskLine,
     tasksOf,
     type OnboardingFacts,
     type OnboardingPlace,
-    type OnboardingTask
+    type OnboardingTask,
+    type Passed
 } from './tasks';
 
 function provider(kind: AgentKind, name: string, installed: boolean): ProviderInfo {
@@ -70,10 +72,10 @@ function accounts(states: Partial<Record<string, ProviderAccountStatus['state']>
 }
 
 function facts(patch: Partial<OnboardingFacts> = {}): OnboardingFacts {
-    return { introSeen: false, loggedIn: [], notLoggedIn: [], integrations: 'none', computer: 'off', ...patch };
+    return { introSeen: false, loggedIn: [], notLoggedIn: [], integrations: null, computer: 'off', ...patch };
 }
 
-const NOTHING_PASSED: ReadonlySet<OnboardingTask> = new Set();
+const NOTHING_PASSED: Passed = new Set();
 
 describe('the tasks of the onboarding', () => {
     test('offer computer use only where the helper can run', () => {
@@ -85,26 +87,25 @@ describe('the tasks of the onboarding', () => {
 
     test('ask about the settings of the CLIs before computer use, where there is a CLI to ask about', () => {
         const claude = { provider: 'claude', state: 'unset', reviewed: false } as const;
-        expect(integrationsPhaseOf(null)).toBe('none');
-        expect(integrationsPhaseOf({ providers: [], fixed: false })).toBe('none');
-        expect(integrationsPhaseOf({ providers: [claude], fixed: true })).toBe('none');
-        expect(integrationsPhaseOf({ providers: [claude], fixed: false })).toBe('asks');
-        expect(integrationsPhaseOf({ providers: [{ ...claude, state: 'off', reviewed: true }], fixed: false })).toBe('answered');
-        expect(tasksOf(facts({ integrations: 'asks' }))).toEqual(['intro', 'providers', 'integrations', 'computer']);
-        expect(isDone('integrations', facts({ integrations: 'asks' }))).toBe(false);
-        expect(isDone('integrations', facts({ integrations: 'answered' }))).toBe(true);
+        expect(integrationsOf(null)).toBeNull();
+        expect(integrationsOf({ providers: [], fixed: false })).toBeNull();
+        expect(integrationsOf({ providers: [claude], fixed: true })).toBeNull();
+        expect(integrationsOf({ providers: [claude], fixed: false })).toEqual(['claude']);
+        expect(integrationsOf({ providers: [{ ...claude, state: 'off', reviewed: true }], fixed: false })).toEqual([]);
+        expect(tasksOf(facts({ integrations: ['claude'] }))).toEqual(['intro', 'providers', 'integrations', 'computer']);
+        expect(isDone('integrations', facts({ integrations: ['claude'] }))).toBe(false);
+        expect(isDone('integrations', facts({ integrations: [] }))).toBe(true);
     });
 
     test('end after every task was passed once, whatever was left undone', () => {
-        const left = facts({ introSeen: true, integrations: 'asks' });
-        const tasks = tasksOf(left);
+        const left = facts({ introSeen: true, integrations: ['claude'] });
         const walk = (from: OnboardingTask): OnboardingPlace[] => {
             const places: OnboardingPlace[] = [from];
-            const passed = new Set<OnboardingTask>();
+            let passed = NOTHING_PASSED;
 
             for (let at: OnboardingPlace = from; at !== 'done' && places.length < 10;) {
-                const next: OnboardingPlace = placeAfter(tasks, at, left, passed);
-                passed.add(at);
+                const next: OnboardingPlace = placeAfter(at, left, passed);
+                passed = passedWith(passed, at, left);
                 places.push(next);
                 at = next;
             }
@@ -126,15 +127,14 @@ describe('the tasks of the onboarding', () => {
     });
 
     test('open on the first task not done, and move on to the next one that is not', () => {
-        const tasks = tasksOf(facts());
-        expect(firstPlace(tasks, facts())).toBe('intro');
-        expect(firstPlace(tasks, facts({ introSeen: true }))).toBe('providers');
-        expect(firstPlace(tasks, facts({ introSeen: true, loggedIn: ['Codex'], computer: 'ready' }))).toBe('done');
-        expect(placeAfter(tasks, 'intro', facts({ introSeen: true }), NOTHING_PASSED)).toBe('providers');
-        expect(placeAfter(tasks, 'intro', facts({ introSeen: true, loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('computer');
+        expect(placeOf(null, facts(), NOTHING_PASSED)).toBe('intro');
+        expect(placeOf(null, facts({ introSeen: true }), NOTHING_PASSED)).toBe('providers');
+        expect(placeOf(null, facts({ introSeen: true, loggedIn: ['Codex'], computer: 'ready' }), NOTHING_PASSED)).toBe('done');
+        expect(placeAfter('intro', facts({ introSeen: true }), NOTHING_PASSED)).toBe('providers');
+        expect(placeAfter('intro', facts({ introSeen: true, loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('computer');
         // Skipping the last task goes back to one the person did not see yet, and to the end once none is.
-        expect(placeAfter(tasks, 'computer', facts({ loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('intro');
-        expect(placeAfter(tasks, 'computer', facts({ introSeen: true, loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('done');
+        expect(placeAfter('computer', facts({ loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('intro');
+        expect(placeAfter('computer', facts({ introSeen: true, loggedIn: ['Codex'] }), NOTHING_PASSED)).toBe('done');
     });
 });
 
@@ -164,7 +164,7 @@ describe('the providers task', () => {
         });
         expect(antigravity[0]?.canLogIn).toBe(false);
         expect(antigravity[0]?.loggedIn).toBeNull();
-        const done = factsOf(true, cliRowsOf(PROVIDERS, accounts({ claude: 'ready' })), 'none', 'off');
+        const done = factsOf(true, cliRowsOf(PROVIDERS, accounts({ claude: 'ready' })), null, 'off');
         expect(done.loggedIn).toEqual(['Claude Code']);
         expect(done.notLoggedIn).toEqual(['Codex']);
         expect(taskLine('providers', done)).toBe('Claude Code logged in');

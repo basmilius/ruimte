@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import type { AgentIntegrationsSummary } from '@ruimte/contracts';
+import type { AgentIntegrationsSummary, ComputerUseStatus } from '@ruimte/contracts';
 import { act } from 'react';
+import { useComputer } from '@/computer/computer';
 import { agentIntegrationsDialog, startAgentIntegrationsPrompt } from '@/controllers/agent-integrations';
 import { onboardingDialog } from '@/onboarding/dialog';
 import { closeOnboarding } from '@/onboarding/open';
@@ -14,7 +15,12 @@ import { claudeProvider } from '../../testing/fake-provider';
 import { machineBridge } from '../../testing/machine-bridge';
 import { OnboardingDialog } from './OnboardingDialog';
 
-const ASKS: AgentIntegrationsSummary = { providers: [{ provider: 'claude', state: 'unset', reviewed: false }], fixed: false };
+type Integration = AgentIntegrationsSummary['providers'][number];
+
+const CLAUDE_ASKS: Integration = { provider: 'claude', state: 'unset', reviewed: false };
+const CLAUDE_ALLOWED: Integration = { provider: 'claude', state: 'on', reviewed: true };
+const CODEX_ASKS: Integration = { provider: 'codex', state: 'unset', reviewed: false };
+const ASKS: AgentIntegrationsSummary = { providers: [CLAUDE_ASKS], fixed: false };
 
 let page: Mounted;
 let machine: FakeMachine;
@@ -23,6 +29,19 @@ let stopPrompt: () => void;
 
 function heading(): string | null {
     return document.querySelector('section h3')?.textContent ?? null;
+}
+
+async function machineAsks(...providers: Integration[]): Promise<void> {
+    await act(async () => useServers.getState().setAgentIntegrations(LOCAL_ENDPOINT_ID, { providers, fixed: false }));
+}
+
+/* The machine turned out to have no helper app, so there is no computer use to offer. */
+async function computerUseUnavailable(): Promise<void> {
+    await act(async () =>
+        useComputer
+            .getState()
+            .setStatus(LOCAL_ENDPOINT_ID, { enabled: false, present: false, running: false, accessibility: null, screenRecording: null } as ComputerUseStatus)
+    );
 }
 
 beforeEach(async () => {
@@ -46,6 +65,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
     stopPrompt();
+    useComputer.getState().forget(LOCAL_ENDPOINT_ID);
     await act(async () => {
         onboardingDialog.set(null);
         agentIntegrationsDialog.set(false);
@@ -72,8 +92,7 @@ test('skipping every task comes to the end, and the CLI settings are not asked a
 });
 
 test('an answer about the CLI settings goes to the machine and finishes the task', async () => {
-    const allowed: AgentIntegrationsSummary = { providers: [{ provider: 'claude', state: 'on', reviewed: true }], fixed: false };
-    machine.answer('endpoint.setAgentIntegration', () => ({ summary: allowed, report: [] }));
+    machine.answer('endpoint.setAgentIntegration', () => ({ summary: { providers: [CLAUDE_ALLOWED], fixed: false }, report: [] }));
     await clickOn(buttonWithText('Next: CLI settings'));
     await until(() => buttonWithText('Allow') !== null);
     await clickOn(buttonWithText('Allow'));
@@ -82,6 +101,50 @@ test('an answer about the CLI settings goes to the machine and finishes the task
     expect(machine.requests('endpoint.setAgentIntegration')).toEqual([{ provider: 'claude', on: true }]);
     expect(heading()).toBe('CLI settings');
     expect(buttonWithText('Skip for now')).toBeNull();
+});
+
+test('a CLI found once the list is finished is still asked about there, and not again by the dialog', async () => {
+    await computerUseUnavailable();
+    await clickOn(buttonWithText('Next: CLI settings'));
+    await until(() => heading() === 'CLI settings');
+    await clickOn(buttonWithText('Skip for now'));
+    await until(() => everything().includes("You're all set"));
+
+    await machineAsks(CLAUDE_ASKS, CODEX_ASKS);
+    expect(heading()).toBe('CLI settings');
+
+    await act(async () => closeOnboarding());
+    expect(agentIntegrationsDialog.isOpen()).toBe(false);
+});
+
+test('a CLI installed after the others were answered for gets a question of its own', async () => {
+    await computerUseUnavailable();
+    machine.answer('endpoint.setAgentIntegration', () => ({ summary: { providers: [CLAUDE_ALLOWED], fixed: false }, report: [] }));
+    await clickOn(buttonWithText('Next: CLI settings'));
+    await until(() => buttonWithText('Allow') !== null);
+    await clickOn(buttonWithText('Allow'));
+    await until(() => everything().includes('Allowed'));
+    await clickOn(buttonWithText('Finish'));
+    await until(() => everything().includes("You're all set"));
+    await clickOn([...document.querySelectorAll('nav button')].find((row) => row.textContent?.includes('Connect providers')) ?? null);
+    await until(() => heading() === 'Connect providers');
+
+    await machineAsks(CLAUDE_ALLOWED, CODEX_ASKS);
+    expect(buttonWithText('Next: CLI settings')).not.toBeNull();
+
+    await act(async () => closeOnboarding());
+    expect(agentIntegrationsDialog.isOpen()).toBe(true);
+});
+
+test('computer use that turns out unavailable does not bring back a task the person skipped', async () => {
+    await clickOn(buttonWithText('Next: CLI settings'));
+    await until(() => heading() === 'CLI settings');
+    await clickOn(buttonWithText('Skip for now'));
+    await until(() => heading() === 'Computer use');
+
+    await computerUseUnavailable();
+    expect(heading()).not.toBe('Connect providers');
+    expect(everything()).toContain("You're all set");
 });
 
 test('a list closed before that question leaves it to the dialog', async () => {

@@ -27,12 +27,13 @@ export function awaitsChoice(entry: IntegrationEntry): boolean {
     return entry.state === 'unset' || isMigrated(entry);
 }
 
-/* Whether a person still has something to decide. `--no-hooks` leaves nothing to decide. */
+/* The CLIs a person still has to decide about. `--no-hooks` leaves nothing to decide. */
+export function askingProviders(summary: FromMachine<AgentIntegrationsSummary> | null | undefined): string[] {
+    return !summary || summary.fixed ? [] : summary.providers.filter(awaitsChoice).map((entry) => entry.provider);
+}
+
 export function pendingReview(summary: FromMachine<AgentIntegrationsSummary> | null | undefined): boolean {
-    if (!summary || summary.fixed) {
-        return false;
-    }
-    return summary.providers.some(awaitsChoice);
+    return askingProviders(summary).length > 0;
 }
 
 /* Migrated providers left without a choice, minus those the person already answered or is answering. */
@@ -78,33 +79,33 @@ export async function setAgentIntegration(provider: AgentKind, on: boolean): Pro
 /* The consent for the CLIs' global settings is up. */
 export const agentIntegrationsDialog = createFlagState();
 
-/* The person left the question for later, which holds until the next start. */
-let putOff = false;
+/* The CLIs whose question the person saw and may have left for later, which holds until the next start. */
+let putOff: ReadonlySet<string> = new Set();
 
-export function putOffAgentIntegrations(): void {
-    putOff = true;
+export function putOffAgentIntegrations(summary: FromMachine<AgentIntegrationsSummary> | null): void {
+    putOff = new Set([...putOff, ...askingProviders(summary)]);
 }
 
 /*
  * Opens the consent dialog once this computer's machine has something to ask and the welcome is out of
- * the way. "Not now" only closes it for this run, and so does leaving the question in the
- * onboarding, so a home that stays undecided asks again at the next start.
+ * the way. "Not now" puts off the CLIs it asked about for this run, and so does leaving them in the
+ * onboarding. A CLI found later still gets its question, and an undecided one asks again at the next start.
  */
 export function startAgentIntegrationsPrompt(welcome: { up(): boolean; subscribe(listener: () => void): () => void }): () => void {
-    putOff = false;
+    putOff = new Set();
     const check = (): void => {
         if (!hasLocalMachine()) {
             return;
         }
-        const pending = pendingReview(localSummary());
-        if (pending && !putOff && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
+        const pending = askingProviders(localSummary()).some((provider) => !putOff.has(provider));
+        if (pending && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
             agentIntegrationsDialog.set(true);
         }
     };
     const offServers = useServers.subscribe(check);
     const offDialog = agentIntegrationsDialog.store.subscribe((state, before) => {
         if (before.open && !state.open) {
-            putOff = true;
+            putOffAgentIntegrations(localSummary());
         }
         check();
     });

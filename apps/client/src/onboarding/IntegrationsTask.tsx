@@ -4,7 +4,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IntegrationChoices } from '@/agents/AgentIntegrationsDialog';
-import { pendingReview, putOffAgentIntegrations, useIntegrationChoice } from '@/controllers/agent-integrations';
+import { askingProviders, putOffAgentIntegrations, useIntegrationChoice } from '@/controllers/agent-integrations';
 import { TaskNote, TaskPane } from '@/onboarding/TaskPane';
 
 interface IntegrationsTaskProps {
@@ -17,10 +17,10 @@ interface IntegrationsTaskProps {
 export function IntegrationsTask({ summary, next, onAnswer }: IntegrationsTaskProps) {
     const { t } = useTranslation(['onboarding', 'settings']);
     const choice = useIntegrationChoice();
-    const pending = pendingReview(summary);
+    const pending = askingProviders(summary).length > 0;
 
     // Asked here, so the dialog does not ask the same right after the list.
-    useEffect(putOffAgentIntegrations, []);
+    useEffect(() => putOffAgentIntegrations(summary), [summary]);
 
     const change = (...answer: Parameters<typeof choice.change>): Promise<void> => {
         onAnswer();
