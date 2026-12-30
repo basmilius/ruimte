@@ -18,6 +18,7 @@ import { installCaptureControls } from './main/capture-controls';
 import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
+import { installDockMenu } from './main/dock-menu';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
@@ -46,7 +47,7 @@ import { startApp } from './startup';
 import { OPENING_WIDTH } from './view-drag';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
 
 // A checkout keeps its own port, name and profile, so it runs beside an installed Ruimte instead of
 // quitting on that app's single instance lock or talking to its daemon.
@@ -181,6 +182,7 @@ function dropWindowShares(windowId: number): void {
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
     captureHolds.set(windowId, null);
+    dockMenu?.forget(windowId);
 }
 
 /* Set when a quit needs no question: an install asked before it closed the windows, or the launcher's pipe closed. */
@@ -436,6 +438,15 @@ if (localMachine && process.platform === 'darwin') {
 }
 
 const windowChannels = installWindows(ipc, { windows, theme });
+const dockMenu =
+    process.platform === 'darwin'
+        ? installDockMenu(ipc, {
+              windows,
+              raiseProject: windowChannels.raiseProject,
+              setMenu: (template) => app.dock?.setMenu(Menu.buildFromTemplate(template)),
+              focusApp: () => app.focus({ steal: true })
+          })
+        : null;
 
 const updates = installUpdates(ipc, {
     windows,

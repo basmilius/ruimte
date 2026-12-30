@@ -21,6 +21,8 @@ interface Opening {
 }
 
 interface WindowChannels {
+    /* Brings the window that has a project to the front, showing it when it was a tab there. False when no window has it. */
+    raiseProject(key: string): boolean;
     /* Taken once by the window being created, so the next one opens without it. */
     takeOpening(): Opening;
     /* Called for every new window. Every page hears of an auxiliary window that opens or goes. */
@@ -53,6 +55,17 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
         if (holder !== null && windows.keyOf(holder) !== key) {
             holder.webContents.send('window:show-project', key);
         }
+    };
+
+    const raiseProject = (key: string): boolean => {
+        if (windows.holderOf(key) === null) {
+            return false;
+        }
+
+        windows.open(key);
+        showOnHolder(key);
+
+        return true;
     };
 
     /* The pointer over the windows, as both drags follow it. */
@@ -263,6 +276,7 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
     });
 
     return {
+        raiseProject,
         opened: (window, key) => {
             if (key === null || splitAuxWindowKey(key) === null) {
                 return;

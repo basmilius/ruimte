@@ -327,6 +327,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'shell/Toasts.tsx',
     'shell/app-shortcuts.ts',
     'shell/command-usage.ts',
+    'shell/dock-menu.ts',
     'shell/focused-host.ts',
     'shell/menu/context.ts',
     'shell/menu/model.ts',

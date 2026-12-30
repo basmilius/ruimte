@@ -47,6 +47,12 @@ const localMacBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
+/* A Dock is macOS alone, and it belongs to the app in every machine mode. */
+const dockBridge = {
+    setDockMenu: (menu) => send('dock:menu', menu),
+    onDockProject: on('dock:open-project')
+} satisfies Pick<DesktopBridge, 'setDockMenu' | 'onDockProject'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -195,6 +201,7 @@ const bridge = {
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
     ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
+    ...(process.platform === 'darwin' ? dockBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

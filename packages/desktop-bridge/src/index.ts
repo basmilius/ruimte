@@ -8,6 +8,7 @@ export * from './speech.ts';
 export * from './microphone.ts';
 export * from './menu.ts';
 export * from './power.ts';
+export * from './dock.ts';
 export * from './window.ts';
 export * from './window-controls.ts';
 export * from './database.ts';

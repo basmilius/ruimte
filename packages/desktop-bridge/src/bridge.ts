@@ -2,6 +2,7 @@ import type { WindowControlsState } from '@adecore/shell/bridge';
 import type { SessionLoginCode } from '@ruimte/pulsar';
 import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
+import type { DockMenu } from './dock.ts';
 import type { ExtensionsBridge } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineModeBridge } from './machine.ts';
@@ -314,6 +315,10 @@ export interface DesktopBridge {
        command's id. Without them the shell keeps its own fixed menu. */
     setMenu?(spec: MenuSpec): void;
     onMenuCommand?(listener: (id: string) => void): () => void;
+    /* What the menu of the Dock icon offers, on macOS only. The shell keeps the last one while no window is open. */
+    setDockMenu?(menu: DockMenu): void;
+    /* A project picked in that menu, by its key, for this window to open. Never one another window has. */
+    onDockProject?(listener: (key: string) => void): () => void;
     /* Quits the app as a native Quit does, so the shell asks its quit question on the way out. Offered in every machine mode. */
     quit?(): void;
     /* Retained by the shell after its last window closes, for the native quit question. */
