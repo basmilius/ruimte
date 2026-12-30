@@ -6,6 +6,8 @@ import { ChromeEngine } from './chrome/driver.ts';
 import { FirefoxEngine } from './firefox/driver.ts';
 import { findChrome, findFirefox } from './locate.ts';
 import type { BrowserRunSeam } from './page-driver.ts';
+import { WebkitEngine } from './webkit/driver.ts';
+import { findWebkitHelper } from './webkit/helper.ts';
 
 /* The browsers of this machine. */
 export function systemBrowserRuns(): BrowserRunSeam {
@@ -13,7 +15,7 @@ export function systemBrowserRuns(): BrowserRunSeam {
         engines: {
             chrome: new ChromeEngine(findChrome),
             firefox: new FirefoxEngine(findFirefox),
-            webkit: { launch: async () => null }
+            webkit: new WebkitEngine(findWebkitHelper)
         },
         resolve: SYSTEM_SOCKS_DEPS.resolve,
         isLocal: (address) => isLocalAddress(address),

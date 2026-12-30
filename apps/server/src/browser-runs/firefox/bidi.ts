@@ -1,4 +1,4 @@
-import { BrowserConnection } from '../browser-connection.ts';
+import { BrowserConnection, BrowserError } from '../browser-connection.ts';
 
 interface Message {
     type: 'success' | 'error' | 'event';
@@ -103,7 +103,7 @@ export class BidiConnection extends BrowserConnection {
             // A frame has an id of its own, so a page hears of its requests only among those of every page.
             this.happened('*', method, params);
         } else if (typeof id === 'number') {
-            this.answered(id, result, type === 'error' ? `${error ?? 'refused'}: ${message ?? ''}` : null);
+            this.answered(id, result, type === 'error' ? new BrowserError(`${error ?? 'refused'}: ${message ?? ''}`) : null);
         }
     }
 }

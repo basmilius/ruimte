@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { BrowserRuns, type BrowserRunAnswer } from './browser-runs.ts';
 import { FirefoxEngine } from './firefox/driver.ts';
 import { findChrome, findFirefox } from './locate.ts';
 import { systemBrowserRuns } from './system-seam.ts';
+import { findWebkitHelper } from './webkit/helper.ts';
 
 const FORM = `<!doctype html><title>Sign in</title><style>footer{position:fixed;bottom:0;left:0;right:0;height:60px;background:#eee}body{margin:0;padding:20px 20px 100px}
 .narrow{display:none}@media(max-width:500px){.narrow{display:block}}</style>
@@ -60,8 +61,13 @@ define('x-frame','<section><slot></slot></section>');define('x-button','<button>
 let home: string;
 let site: ReturnType<typeof Bun.serve>;
 let base: string;
+/* Stands on a port of Ruimte, and hears whatever gets through to it. */
+let closed: ReturnType<typeof Bun.serve>;
+let reached: string[] = [];
 let runs: BrowserRuns;
 let mode: 'supervised' | 'full-access' = 'supervised';
+/* `public.test` is this server on an address the tests call public, so nothing leaves the machine. */
+let publicAddress: string | null = '::1';
 
 function pageOf(request: Request): Response | Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
@@ -95,6 +101,8 @@ function pageOf(request: Request): Response | Promise<Response> {
             return html(
                 '<!doctype html><title>Moving</title><h1 id="n">0</h1><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=++n},50)</script>'
             );
+        case '/closed':
+            return Response.redirect(`http://localhost:${closed.port}/redirect`);
         case '/out':
             return Response.redirect(`http://public.test:${site.port}/welcome?email=out`);
         case '/dialogs':
@@ -109,8 +117,9 @@ function pageOf(request: Request): Response | Promise<Response> {
 /* Every browser here, each through the same tests. A Firefox that is not installed can be named, for a machine that should keep it out of its apps. */
 const firefox = process.env.RUIMTE_TEST_FIREFOX ?? findFirefox();
 const BROWSERS = [
-    { browser: 'chrome', here: findChrome() !== null },
-    { browser: 'firefox', here: firefox !== null }
+    { browser: 'chrome', engine: 'ChromeEngine', path: findChrome() },
+    { browser: 'firefox', engine: 'FirefoxEngine', path: firefox },
+    { browser: 'webkit', engine: 'WebkitEngine', path: findWebkitHelper() }
 ] as const;
 
 /* The processes of a browser on a profile under this folder, apart from the watchdog that names it too. */
@@ -126,8 +135,8 @@ async function until(met: () => boolean): Promise<void> {
     expect(met()).toBe(true);
 }
 
-for (const { browser, here } of BROWSERS) {
-    describe.skipIf(!here || process.platform === 'win32')(`browser_run in a real ${browser}`, () => {
+for (const { browser, engine, path } of BROWSERS) {
+    describe.skipIf(path === null || process.platform === 'win32')(`browser_run in a real ${browser}`, () => {
         const run = (input: { url?: string; session?: string; browsers?: string[]; steps?: BrowserStep[] }): Promise<BrowserRunAnswer> =>
             runs.run('chat-1', {
                 url: input.url ?? null,
@@ -140,28 +149,39 @@ for (const { browser, here } of BROWSERS) {
             home = realpathSync(mkdtempSync(join(tmpdir(), 'browser-runs-')));
             site = Bun.serve({ port: 0, hostname: '::', fetch: pageOf });
             base = `http://127.0.0.1:${site.port}`;
+            reached = [];
+            closed = Bun.serve({
+                port: 0,
+                hostname: '::',
+                fetch: (request) => {
+                    reached.push(new URL(request.url).pathname);
+                    return new Response('open');
+                }
+            });
             const system = systemBrowserRuns();
             runs = new BrowserRuns({
                 home,
-                // `public.test` is this server on an address the test calls public, so nothing leaves the machine.
                 seam: {
                     ...system,
                     engines: { ...system.engines, firefox: new FirefoxEngine(() => firefox) },
                     resolve: async (host) => (host === 'public.test' ? ['::1'] : []),
-                    isLocal: (address) => address !== '::1' && isLocalAddress(address, [])
+                    isLocal: (address) => address !== publicAddress && isLocalAddress(address, [])
                 },
                 clock: systemClock,
                 enabled: () => true,
-                deniedPorts: () => [4210],
+                deniedPorts: () => [closed.port!],
                 modeOf: () => mode,
                 describe: async () => ({ nodeTitle: 'Chat', projectId: null, projectName: null }),
                 chats: { hold: () => undefined, release: () => undefined }
             });
         });
 
+        // A test that fails leaves its session, and the next ones would run into the limit of two.
+        afterEach(() => runs.endAll('gone'));
+
         afterAll(async () => {
             await runs.endAll('gone');
-            await site.stop(true);
+            await Promise.all([site.stop(true), closed.stop(true)]);
             rmSync(home, { recursive: true, force: true });
         });
 
@@ -386,13 +406,25 @@ for (const { browser, here } of BROWSERS) {
             expect(socket.results.find(({ kind }) => kind === 'eval')?.text).toBe('"refused"');
         }, 60_000);
 
-        test('opens no port of Ruimte, in Full access either', async () => {
+        test('opens no port of Ruimte, in Full access either, whatever of a page asks for it', async () => {
             mode = 'full-access';
-            const answer = await run({ url: 'http://localhost:4210/' });
+            publicAddress = null;
+            const answer = await run({ url: `http://localhost:${closed.port}/` });
+            const redirected = await run({ session: answer.session, url: `${base}/closed` });
+            const asking = `Promise.all(['localhost', '127.0.0.1', '[::1]'].flatMap((host) => {
+                const at = '//' + host + ':${closed.port}/';
+                const socket = new Promise((done) => { const it = new WebSocket('ws:' + at + 'socket'); it.onerror = done; it.onopen = done; });
+                const image = new Promise((done) => { const it = new Image(); it.onerror = done; it.onload = done; it.src = 'http:' + at + 'image'; });
+                return [socket, image, ...['http:' + at + 'fetch', '/closed'].map((url) => fetch(url, { mode: 'no-cors' }).catch(() => undefined))];
+            })).then(() => 'asked')`;
+            const page = await run({ session: answer.session, url: `${base}/other`, steps: [{ do: 'eval', script: asking }] });
             mode = 'supervised';
+            publicAddress = '::1';
 
             expect(answer.pages[0]).toMatchObject({ state: 'failed', code: 'ruimte-port' });
-            await run({ session: answer.session, steps: [{ do: 'close' }] });
+            expect(redirected.pages[0]).toMatchObject({ state: 'failed' });
+            expect(page.results.at(-1)?.text).toBe('"asked"');
+            expect(reached).toEqual([]);
         }, 30_000);
 
         test('films a page only while somebody watches, and a stop ends it within a second', async () => {
@@ -422,11 +454,9 @@ for (const { browser, here } of BROWSERS) {
         test('leaves no browser and no profile behind a daemon that was killed', async () => {
             const folder = realpathSync(mkdtempSync(join(tmpdir(), 'browser-runs-killed-')));
             const profile = join(folder, 'one');
-            const engine = browser === 'chrome' ? 'ChromeEngine' : 'FirefoxEngine';
-            const program = browser === 'chrome' ? findChrome() : firefox;
             const script = `
             import { ${engine} } from ${JSON.stringify(join(import.meta.dir, browser, 'driver.ts'))};
-            await new ${engine}(() => ${JSON.stringify(program)}).launch({ profile: ${JSON.stringify(profile)}, network: {}, crashed: () => undefined, signal: new AbortController().signal });
+            await new ${engine}(() => ${JSON.stringify(path)}).launch({ profile: ${JSON.stringify(profile)}, network: { closedPorts: [] }, crashed: () => undefined, signal: new AbortController().signal });
             console.log('up');
             setInterval(() => undefined, 1000);`;
             const daemon = Bun.spawn([process.execPath, '--conditions=source', '-e', script], { stdout: 'pipe', stderr: 'inherit', cwd: import.meta.dir });

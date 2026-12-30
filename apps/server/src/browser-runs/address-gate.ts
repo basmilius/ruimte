@@ -10,6 +10,8 @@ type AddressKind = 'local' | 'public' | 'ruimte' | 'unknown';
 export interface NetworkGate {
     /* Every public address is open now, so a request needs no holding. */
     readonly open: boolean;
+    /* The ports of this machine no page reaches, for a browser that connects to loopback past the proxy. */
+    readonly closedPorts: readonly number[];
     /* Why a page never got to an address, for the error of its load; null when the gate had no part in it. */
     refusal(url: string): AddressRefusal | null;
     /* Holds a request until it may go on, which is null, or may not. */
@@ -68,6 +70,10 @@ export class AddressGate implements NetworkGate {
 
     get open(): boolean {
         return this.answer === 'yes' || this.deps.fullAccess();
+    }
+
+    get closedPorts(): readonly number[] {
+        return this.deps.deniedPorts();
     }
 
     /* A request waits for the person. */

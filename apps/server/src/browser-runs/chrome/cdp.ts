@@ -1,5 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
-import { BrowserConnection } from '../browser-connection.ts';
+import { BrowserConnection, BrowserError } from '../browser-connection.ts';
 
 export type CdpParams = Record<string, unknown>;
 
@@ -53,7 +53,7 @@ export class CdpConnection extends BrowserConnection {
 
     private dispatch({ id, sessionId, method, params, result, error }: Message): void {
         if (id !== undefined) {
-            this.answered(id, result, error === undefined ? null : (error.message ?? 'The browser refused the command'));
+            this.answered(id, result, error === undefined ? null : new BrowserError(error.message ?? 'The browser refused the command'));
         } else if (method !== undefined) {
             this.happened(sessionId ?? '', method, params);
         }

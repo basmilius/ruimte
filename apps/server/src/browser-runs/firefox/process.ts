@@ -22,6 +22,8 @@ const PREFS: Readonly<Record<string, string | number | boolean>> = {
     // A page that opens a window goes there itself, so no page runs that nobody watches.
     'browser.link.open_newwindow': 1,
     'browser.link.open_newwindow.restriction': 0,
+    // A middle click on no link starts scrolling with the pointer, and the wheel does nothing until that ends.
+    'general.autoScroll': false,
     // What Firefox would fetch, ask or show by itself.
     'app.normandy.enabled': false,
     'app.update.disabledForTesting': true,

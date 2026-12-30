@@ -63,13 +63,13 @@ export abstract class BrowserConnection {
         return answer;
     }
 
-    protected answered(id: number, result: unknown, refusal: string | null): void {
+    protected answered(id: number, result: unknown, refusal: BrowserError | null): void {
         const waiting = this.pending.get(id);
         this.pending.delete(id);
         if (refusal === null) {
             waiting?.resolve(result);
         } else {
-            waiting?.reject(new BrowserError(refusal));
+            waiting?.reject(refusal);
         }
     }
 

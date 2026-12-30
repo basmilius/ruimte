@@ -23,17 +23,28 @@ export interface SessionProxies {
     release(): void;
 }
 
+/* One proxy, on a port of loopback no page reaches either. */
+export async function openProxy(connect: NetworkGate['connect']): Promise<{ port: number; release(): void }> {
+    const proxy = await serveSocks(connect, () => undefined);
+    const unreserve = reservedPorts.reserve(proxy.port);
+    return {
+        port: proxy.port,
+        release: () => {
+            proxy.close();
+            unreserve();
+        }
+    };
+}
+
 export async function openProxies(network: NetworkGate): Promise<SessionProxies> {
-    const nothing = (): void => undefined;
-    const pages = await serveSocks((request) => network.connect(request), nothing);
-    const own = await serveSocks(async () => ({ reply: SOCKS_REPLY.notAllowed }), nothing);
-    const unreserve = [pages, own].map(({ port }) => reservedPorts.reserve(port));
+    const pages = await openProxy((request) => network.connect(request));
+    const own = await openProxy(async () => ({ reply: SOCKS_REPLY.notAllowed }));
     return {
         pages: pages.port,
         own: own.port,
         release: () => {
-            [pages, own].forEach((proxy) => proxy.close());
-            unreserve.forEach((free) => free());
+            pages.release();
+            own.release();
         }
     };
 }

@@ -3,6 +3,7 @@ import { bestEffort } from '../../best-effort.ts';
 import { consoleLine, thrownLine } from '../../browser/page-console.ts';
 import { errorText } from '../../error-text.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
+import { editOnKeyScript, missingEdit } from '../edit-keys.ts';
 import {
     noPage,
     ScriptError,
@@ -20,7 +21,7 @@ import { insertTextScript } from '../page-script.ts';
 import { openProxies, refusedLoad, type SessionProxies } from '../session-proxies.ts';
 import { filmStills } from '../still-film.ts';
 import { valueOf, type BidiConnection, type RemoteValue } from './bidi.ts';
-import { editOnKeyScript, missingEdit, webDriverKey } from './keys.ts';
+import { webDriverKey } from './keys.ts';
 import { socksProxy, startFirefox, type FirefoxProcess } from './process.ts';
 
 const FILM_QUALITY = 0.8;
@@ -28,6 +29,8 @@ const FILM_QUALITY = 0.8;
 const FULL_MAX_HEIGHT = 16_000;
 /* How long the page that replaced a load may take to come. */
 const REPLACED_LIMIT_MS = 5_000;
+/* The command key of this platform, whose chords Firefox makes its edits of: Meta on a Mac, else Control. */
+const EDIT_MODIFIER = process.platform === 'darwin' ? 4 : 2;
 const BUTTONS = { left: 0, middle: 1, right: 2 } as const;
 
 interface HeldRequest {
@@ -192,7 +195,7 @@ class FirefoxPage implements PageDriver {
                 return;
             case 'key': {
                 const value = webDriverKey(input.key);
-                const edit = missingEdit(input, process.platform);
+                const edit = missingEdit(input, EDIT_MODIFIER);
                 if (edit !== null) {
                     await this.evaluate(editOnKeyScript(edit));
                 }
