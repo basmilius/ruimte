@@ -119,7 +119,8 @@ function limitsOf(kind: 'claude' | 'codex' | 'antigravity', id: string, windows:
         kind,
         ...(id === kind ? {} : { account: { id, label: id } }),
         plan: null,
-        checkedAt: NOW - 15 * 60_000,
+        // A row says how old its numbers are once they are, so only a failed read is.
+        checkedAt: NOW - (failed ? 15 : 1) * 60_000,
         source: 'probe' as const,
         windows: windows.map(([label, used], index) => ({
             id: String(index),
