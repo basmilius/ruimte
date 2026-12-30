@@ -113,7 +113,9 @@ class RunReader {
     }
 
     read(call: Call): ComputerAction {
-        for (const text of [call.input.text, call.input.value]) {
+        const filled = Array.isArray(call.input.steps) ? call.input.steps.map((step: { value?: unknown } | null) => step?.value) : [];
+
+        for (const text of [call.input.text, call.input.value, ...filled]) {
             if (typeof text === 'string' && text.trim() !== '') {
                 this.typed.push(text.trim().toLowerCase());
             }
@@ -192,8 +194,10 @@ class RunReader {
         }
 
         const chosen = lines.find(([word, name]) => word === 'detail' && name === 'menu')?.[2];
+        const path = chosen || (/^\d+$/.test(asked) ? (this.menuItems.get(`${app?.name ?? ''}\n${asked}`) ?? null) : asked);
 
-        return chosen || (/^\d+$/.test(asked) ? (this.menuItems.get(`${app?.name ?? ''}\n${asked}`) ?? null) : asked);
+        // The Window menu lists documents and messages by a title the agent may have typed, which stands last in the path.
+        return this.withoutTyped(path?.split(' > ').at(-1) ?? null) === null ? null : this.withoutTyped(path);
     }
 
     /* Some apps name a field after what is in it, and what an agent typed is never told in the list. */
