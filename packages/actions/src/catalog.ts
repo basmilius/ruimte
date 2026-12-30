@@ -14,6 +14,7 @@ import { SESSIONS_ACTIONS } from './catalog/sessions.ts';
 import { VIEWS_ACTIONS } from './catalog/views.ts';
 import { WORKSPACE_ACTIONS } from './catalog/workspace.ts';
 
+export * from './catalog/browser-steps.ts';
 export { withLine } from './catalog/content.ts';
 export {
     ACTION_ACTOR_KINDS,

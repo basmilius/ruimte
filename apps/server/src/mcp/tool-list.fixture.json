@@ -17,6 +17,7 @@
             "artifact_read",
             "browser_go",
             "browser_history",
+            "browser_run",
             "browser_shot",
             "browser_state",
             "change_list",
@@ -612,6 +613,48 @@
                 "destructiveHint": false
             },
             "audience": "everyone"
+        },
+        {
+            "name": "browser_run",
+            "description": "Runs steps in headless browsers of your own, which start empty and which the person sees live. Read guide browser_steps first. For a browser node use browser_go.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Without session it starts one"
+                    },
+                    "session": {
+                        "type": "string"
+                    },
+                    "browsers": {
+                        "type": "array",
+                        "description": "chrome, or chrome@390x844",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "steps": {
+                        "type": "array",
+                        "description": "Topic browser_steps",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "do": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": [
+                                "do"
+                            ]
+                        }
+                    }
+                }
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "browser"
         },
         {
             "name": "browser_shot",
@@ -1898,6 +1941,7 @@
                             "schedule",
                             "roles",
                             "models",
+                            "browser_steps",
                             "plan",
                             "home"
                         ]

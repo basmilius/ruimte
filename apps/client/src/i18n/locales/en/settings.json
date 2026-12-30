@@ -1272,6 +1272,11 @@
         }
     },
     "agents": {
+        "useBrowsers": {
+            "label": "Agents can use browsers",
+            "rowLabel": "Agents on {{machine}} can use browsers",
+            "description": "Agents can open pages in an empty Chrome of their own, which you watch in the chat. Turning this off closes the ones that are open."
+        },
         "deleteAnyView": {
             "label": "Agents may delete any view or node",
             "rowLabel": "Agents on {{machine}} may delete any view or node",

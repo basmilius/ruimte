@@ -21,6 +21,7 @@ const TOOLS: readonly Tool[] = [
     { name: 'Plans', href: 'plans-and-forks', text: 'A list of steps that you and the agent both edit.', calls: ['plan_new', 'plan_status'] },
     { name: 'Launches', href: 'launches', text: 'Dev servers and test suites, started with a key.', calls: ['launch_new', 'launch_read'] },
     { name: 'Routines', href: 'routines', text: 'An agent, a command or a launch at a set time.', calls: ['routine_new', 'routine_run'] },
+    { name: 'Browsers for agents', href: 'agent-browsers', text: 'An agent tries its work in a Chrome of its own while you watch.', calls: ['browser_run'] },
     { name: 'Mac apps', href: 'computer-use', text: 'An agent works in an app with a cursor of its own.', calls: ['computer_open', 'computer_act'] }
 ];
 

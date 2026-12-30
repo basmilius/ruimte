@@ -15,6 +15,7 @@ export const NO_SETTING_PORTS: SettingPorts = {
     describe: () => LENT_NOTHING,
     keepAwakeChanged: () => undefined,
     streamingChanged: () => undefined,
+    agentBrowsersChanged: async () => undefined,
     localServersChanged: () => undefined,
     resumeChanged: () => undefined,
     usageStatsChanged: async () => undefined,

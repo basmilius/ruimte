@@ -33,7 +33,10 @@ export function AgentsPane() {
         <>
             <AgentDefaultsSection />
             <TextModelSection />
-            <MachineSwitchSection title={t('agents.machine.title')} settings={['agentsDeleteAnyView', 'reachOpenProjects', 'resumeAtReset']} />
+            <MachineSwitchSection
+                title={t('agents.machine.title')}
+                settings={['agentsUseBrowsers', 'agentsDeleteAnyView', 'reachOpenProjects', 'resumeAtReset']}
+            />
             <SettingsSection title={t('agents.views.title')}>
                 <SettingSwitchRow id="agents.showViews" setting="agentsShowViews" />
             </SettingsSection>

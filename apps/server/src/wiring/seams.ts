@@ -2,6 +2,7 @@ import type { SessionFs, SpawnChatProcess, suggestChatTitle } from '@adecore/age
 import type { Clock } from '@adecore/agents/coordination';
 import type { ChatProvider, CliDetection, ProviderAccountsOptions, ProviderAccountsService } from '@adecore/agents/providers';
 import type { LimitsUpdate, UsageMonitorOptions } from '@adecore/agents/usage';
+import type { BrowserRunSeam } from '../browser-runs/page-driver.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import type { GhRunner } from '../git/github.ts';
@@ -110,6 +111,8 @@ export interface DaemonSeams {
         findProgram(program: string): string[];
     };
     visualLauncher: RenderLauncher;
+    /* The browsers agents run (`browser_run`), with how a name is looked up for them. */
+    browserRuns: BrowserRunSeam;
     /* Where the skills Ruimte ships are written under the machine's home. */
     skillDisk: SkillDisk;
     voiceLive: OpenAiLive;

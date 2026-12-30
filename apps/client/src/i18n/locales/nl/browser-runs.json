@@ -1,0 +1,156 @@
+{
+    "card": {
+        "label": "Browser",
+        "pages": "Pagina's",
+        "enlarge": "{{page}} groter tonen",
+        "thinking": "Denkt na",
+        "permission": "Heeft je toestemming nodig",
+        "paused": "Gepauzeerd",
+        "stopped": "Gestopt",
+        "pause": "Pauzeren",
+        "resume": "Hervatten",
+        "stop": "Stoppen",
+        "failed": "Kon de sessie niet aanpassen",
+        "missing": "Installeer Chrome op {{machine}} om agents een browser te laten gebruiken.",
+        "off": "Live pagina's staan uit op {{machine}}.",
+        "older": "Werk Ruimte op {{machine}} bij om de pagina's hier te zien.",
+        "earlier_one": "{{count}} eerdere stap",
+        "earlier_other": "{{count}} eerdere stappen",
+        "count_one": "{{count}} stap",
+        "count_other": "{{count}} stappen",
+        "others_one": "{{count}} andere tool-aanroep",
+        "others_other": "{{count}} andere tool-aanroepen",
+        "failedCount_one": "{{count}} mislukt",
+        "failedCount_other": "{{count}} mislukt",
+        "page": {
+            "starting": "start",
+            "missing": "niet geïnstalleerd",
+            "unsupported": "niet in deze versie"
+        }
+    },
+    "steps": {
+        "open": {
+            "now": "Opent een pagina",
+            "done": "Opende een pagina",
+            "failed": "Kon de pagina niet openen",
+            "nowOn": "Opent {{object}}",
+            "doneOn": "Opende {{object}}",
+            "failedOn": "Kon {{object}} niet openen"
+        },
+        "run": {
+            "now": "Werkt in de browser",
+            "done": "Werkte in de browser",
+            "failed": "Kon de browser niet gebruiken"
+        },
+        "click": {
+            "now": "Klikt",
+            "done": "Klikte",
+            "failed": "Kon niet klikken",
+            "nowOn": "Klikt op \"{{object}}\"",
+            "doneOn": "Klikte op \"{{object}}\"",
+            "failedOn": "Kon niet op \"{{object}}\" klikken"
+        },
+        "fill": {
+            "now": "Vult een veld in",
+            "done": "Vulde een veld in",
+            "failed": "Kon een veld niet invullen",
+            "nowOn": "Vult {{object}} in",
+            "doneOn": "Vulde {{object}} in",
+            "failedOn": "Kon {{object}} niet invullen"
+        },
+        "press": {
+            "now": "Drukt op toetsen",
+            "done": "Drukte op toetsen",
+            "failed": "Kon niet op toetsen drukken"
+        },
+        "select": {
+            "now": "Kiest een optie",
+            "done": "Koos een optie",
+            "failed": "Kon geen optie kiezen",
+            "nowOn": "Kiest een optie bij {{object}}",
+            "doneOn": "Koos een optie bij {{object}}",
+            "failedOn": "Kon geen optie kiezen bij {{object}}"
+        },
+        "hover": {
+            "now": "Wijst iets aan",
+            "done": "Wees iets aan",
+            "failed": "Kon niets aanwijzen",
+            "nowOn": "Wijst \"{{object}}\" aan",
+            "doneOn": "Wees \"{{object}}\" aan",
+            "failedOn": "Kon \"{{object}}\" niet aanwijzen"
+        },
+        "scroll": {
+            "now": "Scrolt",
+            "done": "Scrolde",
+            "failed": "Kon niet scrollen"
+        },
+        "go": {
+            "now": "Gaat naar een pagina",
+            "done": "Ging naar een pagina",
+            "failed": "Kon niet naar de pagina gaan",
+            "nowOn": "Gaat naar {{object}}",
+            "doneOn": "Ging naar {{object}}",
+            "failedOn": "Kon niet naar {{object}} gaan"
+        },
+        "back": {
+            "now": "Gaat terug",
+            "done": "Ging terug",
+            "failed": "Kon niet teruggaan"
+        },
+        "reload": {
+            "now": "Laadt opnieuw",
+            "done": "Laadde opnieuw",
+            "failed": "Kon niet opnieuw laden"
+        },
+        "wait": {
+            "now": "Wacht",
+            "done": "Wachtte",
+            "failed": "Kon niet langer wachten",
+            "nowOn": "Wacht op \"{{object}}\"",
+            "doneOn": "Wachtte op \"{{object}}\"",
+            "failedOn": "Wacht niet meer op \"{{object}}\""
+        },
+        "eval": {
+            "now": "Voert een script uit",
+            "done": "Voerde een script uit",
+            "failed": "Kon het script niet uitvoeren"
+        },
+        "look": {
+            "now": "Leest de pagina",
+            "done": "Las de pagina",
+            "failed": "Kon de pagina niet lezen"
+        },
+        "shot": {
+            "now": "Maakt een schermafbeelding",
+            "done": "Maakte een schermafbeelding",
+            "failed": "Kon geen schermafbeelding maken"
+        },
+        "close": {
+            "now": "Sluit de browser",
+            "done": "Sloot de browser",
+            "failed": "Kon de browser niet sluiten"
+        }
+    },
+    "reasons": {
+        "not-found": "Het staat niet op de pagina.",
+        "ambiguous": "De pagina heeft er meer dan één.",
+        "hidden": "Het is niet zichtbaar.",
+        "disabled": "Het staat uit.",
+        "moving": "Het blijft bewegen.",
+        "outside": "Het is niet te bereiken.",
+        "covered": "Er ligt iets overheen.",
+        "timeout": "Het duurde te lang.",
+        "load-failed": "De pagina laadde niet.",
+        "declined": "Je stond openbare adressen niet toe.",
+        "ruimte-port": "Ruimte gebruikt die poort zelf.",
+        "crashed": "De browser is gestopt.",
+        "no-uploads": "Het vraagt om een bestand.",
+        "no-option": "Die optie staat niet in de lijst.",
+        "script-failed": "Het script mislukte.",
+        "bad-step": "De agent schreef een verkeerde stap.",
+        "browsers-off": "Browsers voor agents staan uit.",
+        "too-many-sessions": "De agent heeft te veel browsers open.",
+        "too-many-pages": "Er staan te veel pagina's open.",
+        "other": "Het lukte niet."
+    }
+}

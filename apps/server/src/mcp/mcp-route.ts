@@ -27,7 +27,7 @@ interface McpDeps {
 }
 
 /*
- * The tools this caller sees: the chat tools only for an AI chat, computer use while it is on, databases where the
+ * The tools this caller sees: the chat tools only for an AI chat, agent browsers for one while they are on, computer use while it is on, databases where the
  * project has a connection, code hosts where a repository of the project is on one, Home for its chat and the routines of Chats.
  */
 export async function visibleTools(caller: string, host: AgentHost, tools: readonly Tool[]): Promise<Tool[]> {
@@ -38,6 +38,7 @@ export async function visibleTools(caller: string, host: AgentHost, tools: reado
     const shown = {
         everyone: true,
         chat: kind === 'chat',
+        browser: kind === 'chat' && host.browserRuns?.enabled === true,
         computer: host.computer?.enabled === true,
         database: databases.length > 0,
         host: onHost,

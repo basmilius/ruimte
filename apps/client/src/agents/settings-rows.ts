@@ -26,6 +26,7 @@ export const AGENT_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('agents.textModel', hasOpenedMachine),
     { id: 'agents.defaults.terminalMode', label: 'settings:agents.defaults.terminalMode' },
     row('agents.resumeAtReset'),
+    row('agents.useBrowsers'),
     row('agents.deleteAnyView'),
     row('agents.reachOpenProjects'),
     row('agents.showViews'),

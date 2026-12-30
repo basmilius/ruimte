@@ -16,6 +16,7 @@ export const NAMESPACES = [
     'project',
     'machines',
     'browser',
+    'browser-runs',
     'drawing',
     'prompts',
     'processes',

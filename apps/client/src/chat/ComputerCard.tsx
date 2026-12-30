@@ -1,15 +1,16 @@
-import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
+import type { ToolRunStep } from '@adecore/agents-react';
 import { useChatRow } from '@adecore/agents-react/state';
-import { Button, Icon, Spinner, useTickingText } from '@adecore/ui';
-import { formatDuration } from '@adecore/ui/format';
+import { Button, Icon, Spinner } from '@adecore/ui';
 import type { ComputerControlAction, ComputerPicture, ComputerSessionMode } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { ChevronRight, CirclePause, Hourglass, Lock, Pause } from 'lucide-react';
+import { CirclePause, Hourglass, Lock, Pause } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { typedBefore } from '@/chat/computer-typed';
 import { openReference } from '@/chat/referables';
+import type { RunPartCardProps } from '@/chat/run-parts';
+import { Elapsed, RunCard, TAIL } from '@/chat/RunCard';
 import { actionLine } from '@/computer/action-words';
 import { appsOf, computerActions, DESKTOP_GONE, type ComputerAction, type ComputerApp } from '@/computer/actions';
 import { AppIcon } from '@/computer/AppIcon';
@@ -27,8 +28,6 @@ import { useMachineAnswers } from '@/transport/features';
 /* What the machine sends for the card, wide enough to enlarge once the agent is done, and for the large view. */
 const CARD_PICTURE_PX = 1_280;
 const LARGE_PICTURE_PX = 1_600;
-/* The actions that show while the card is closed and the agent is at work. */
-const TAIL = 3;
 
 function ActionLine({ action }: { action: ComputerAction }) {
     const { t } = useTranslation('computer');
@@ -131,12 +130,6 @@ function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     );
 }
 
-function Elapsed({ since }: { since: number }) {
-    const text = useTickingText(() => formatDuration(Date.now() - since));
-
-    return <span ref={text} className="shrink-0 tabular-nums" />;
-}
-
 function useAppNames(): (apps: readonly ComputerApp[]) => string {
     const { t } = useTranslation('computer');
 
@@ -185,61 +178,6 @@ function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
     );
 }
 
-interface CardProps {
-    label?: string;
-    /* Left out where there is none and none will come. */
-    picture?: ReactNode;
-    /* How the agent stands, before the name; the app, once it is done and nothing shows its window. */
-    mark?: ReactNode;
-    name: string;
-    detail: ReactNode;
-    side?: ReactNode;
-    open: boolean;
-    onToggle: (() => void) | null;
-    children: ReactNode;
-}
-
-/* The picture on the left, and the words beside it, which go under it where they no longer fit. */
-function Card({ label, picture, mark, name, detail, side, open, onToggle, children }: CardProps) {
-    const head = (
-        <>
-            {mark !== undefined && <span className="grid size-5 shrink-0 place-items-center">{mark}</span>}
-            <span className="flex min-w-0 grow items-baseline gap-2 leading-5">
-                <span className="max-w-3/5 shrink-0 truncate font-medium text-text">{name}</span>
-                <span className="min-w-0 truncate tabular-nums" aria-live={label === undefined ? undefined : 'polite'}>
-                    {detail}
-                </span>
-            </span>
-            {side !== undefined && <span className="flex h-5 shrink-0 items-center gap-2">{side}</span>}
-            {onToggle !== null && (
-                <span className="grid h-5 shrink-0 place-items-center text-text-faint group-hover/head:text-text">
-                    <Icon icon={ChevronRight} size={12} className={clsx('transition-transform', open && 'rotate-90')} />
-                </span>
-            )}
-        </>
-    );
-
-    return (
-        <div
-            className="flex flex-wrap items-start gap-x-3.5 gap-y-2 rounded-lg bg-ui-tile p-2.5 text-xs text-text-muted"
-            role={label === undefined ? undefined : 'group'}
-            aria-label={label}
-        >
-            {picture}
-            <div className="flex min-w-48 flex-1 flex-col gap-1">
-                {onToggle === null ? (
-                    <div className="flex items-start gap-2">{head}</div>
-                ) : (
-                    <button type="button" aria-expanded={open} className="group/head flex w-full items-start gap-2 text-left" onClick={onToggle}>
-                        {head}
-                    </button>
-                )}
-                {children}
-            </div>
-        </div>
-    );
-}
-
 interface FinishedRunProps {
     endpointId: string;
     run: string;
@@ -247,10 +185,12 @@ interface FinishedRunProps {
     actions: readonly ComputerAction[];
     expanded: boolean;
     onToggle(): void;
+    /* The buttons of a session that is still open. */
+    children: ReactNode;
 }
 
 /* A run that is over: the last picture of its window, if this page saw one, and the last thing it did, with everything it did behind that. */
-function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
+function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle, children }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
     const picture = useLastPictures((s) => s.byRun[run] ?? null);
@@ -263,7 +203,7 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
     const failed = actions.filter((action) => action.state === 'failed').length + asides.reduce((sum, aside) => sum + aside.failed, 0);
 
     return (
-        <Card
+        <RunCard
             picture={picture === null ? undefined : <SmallPicture endpointId={endpointId} app={app} picture={picture} run={run} />}
             mark={picture === null ? <AppIcon endpointId={endpointId} app={app} size={16} /> : undefined}
             name={names(apps)}
@@ -273,7 +213,8 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
             onToggle={onToggle}
         >
             <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} expanded={expanded} />
-        </Card>
+            {children}
+        </RunCard>
     );
 }
 
@@ -361,7 +302,7 @@ function HeldApp({ endpointId, app, holder }: { endpointId: string; app: string;
  * Everything an agent did in the apps of a Mac in one stretch of a turn, with what it said and did besides. The last
  * card of the chat follows its window while it is at work and has the buttons to stop it.
  */
-export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
+export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, wentOn, expanded, onToggle }: RunPartCardProps) {
     const { t } = useTranslation('computer');
     const session = useNodeComputerSession(endpointId, chatId);
     const sessionApp = useComputer((s) => s.statuses[endpointId]?.sessions?.find((entry) => entry.nodeId === chatId)?.app ?? null);
@@ -379,9 +320,11 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     const actions = computerActions(steps, typed);
     const last = actions.at(-1);
     const waits = approval !== null || place !== null;
-    const atWork = latest && (session !== null || waits || last?.state === 'running');
+    // A session is open until the turn ends. While the agent works on in a card of another kind it only waits here, unless the person holds it.
+    const open = session !== null && (!wentOn || session !== 'running');
+    const atWork = latest && (open || waits || last?.state === 'running');
     // A lock ends the session, so the agent's last answer is what says the card should look at the machine.
-    const mayBeLocked = latest && last?.code != null && DESKTOP_GONE.has(last.code);
+    const mayBeLocked = latest && !wentOn && last?.code != null && DESKTOP_GONE.has(last.code);
     const watches = latest && views && !waits && (session !== null || mayBeLocked);
     const picture = useComputerFrame(endpointId, chatId, enlarged ? LARGE_PICTURE_PX : CARD_PICTURE_PX, watches);
     const { frame, video } = picture;
@@ -409,8 +352,16 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
         }
     }, [closes]);
 
+    const controls = latest && session !== null && (
+        <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />
+    );
+
     if (!atWork && !locked) {
-        return <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle} />;
+        return (
+            <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle}>
+                {controls}
+            </FinishedRun>
+        );
     }
 
     const lastApp = actions.findLast((action) => action.app !== null)?.app ?? null;
@@ -447,7 +398,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
                     : { mark: <Spinner size={14} className="text-status-running" />, now: step };
 
     return (
-        <Card
+        <RunCard
             label={t('card.label')}
             picture={views ? <SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} /> : undefined}
             mark={mark}
@@ -467,7 +418,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
                     {watches && frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
                 </>
             )}
-            {session !== null && <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />}
-        </Card>
+            {controls}
+        </RunCard>
     );
 }

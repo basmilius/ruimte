@@ -70,7 +70,11 @@ function answerCard(
 ): Promise<void> {
     const others = { confirm: unasked, decline: unasked };
 
-    return answerRuimtePrompt(prompt, action, computer, secrets, proposals, others, others);
+    return answerRuimtePrompt(prompt, action, computer, secrets, proposals, {
+        'tunnel-proposal': others,
+        'merge-proposal': others,
+        'browser-run-approval': others
+    });
 }
 
 describe('a computer use card', () => {

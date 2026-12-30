@@ -4,6 +4,7 @@ import {
     CHAT_REQUEST_LIMITS,
     designNodeChats,
     type AgentKind,
+    type BrowserRunApproval,
     type ChatApprovalItem,
     type ChatQuestionItem,
     type ComputerApproval,
@@ -47,6 +48,8 @@ export interface CanvasPromptsInput {
     descendants?: ReadonlyMap<string, readonly PromptSubject[]>;
     /* The cards about operating apps, of this machine and of every other one a node runs on; each belongs to the chat or terminal whose agent asks. */
     computer: readonly ComputerApproval[];
+    /* The cards in which an agent's browser asks to reach public addresses, the same way. */
+    browserRuns?: readonly BrowserRunApproval[];
     /* The cards in which an agent asks for a launch's secret, the same way; each belongs to the chat that asks. */
     secrets?: readonly SecretRequest[];
     /* The suggestions of agents in Chats to become a project, the same way; each belongs to the chat that suggests. */
@@ -87,6 +90,7 @@ export function canvasPrompts({
     chats,
     descendants,
     computer,
+    browserRuns = [],
     secrets = [],
     proposals = [],
     tunnelProposals = [],
@@ -98,7 +102,7 @@ export function canvasPrompts({
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
     const prompts: CanvasPrompt[] = [];
-    const cards: AgentCards = { computer, secrets, proposals, tunnelProposals, mergeProposals, launchApprovals };
+    const cards: AgentCards = { computer, browserRuns, secrets, proposals, tunnelProposals, mergeProposals, launchApprovals };
     const since = new Map(waitingSince);
     const snoozedOwners = new Set<string>();
     const add = (node: AskingNode, subject: PromptSubject, provider: AgentKind | null, surface: CanvasPrompt['surface']) =>

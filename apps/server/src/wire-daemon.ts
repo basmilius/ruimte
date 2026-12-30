@@ -18,6 +18,7 @@ import { wireAgentWork } from './wiring/agent-work.ts';
 import { loadAgentStores, wireAgents } from './wiring/agents.ts';
 import { daemonAreas } from './wiring/areas.ts';
 import { wireArtifacts } from './wiring/artifacts.ts';
+import { wireBrowserRuns } from './wiring/browser-runs.ts';
 import type { DaemonBundles } from './wiring/bundles.ts';
 import { chatMover } from './wiring/chat-move.ts';
 import { wireClients } from './wiring/clients.ts';
@@ -131,6 +132,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         )
     );
     const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
+    const browserRuns = provide('browserRuns', wireBrowserRuns({ home, identity, stores, agents, projects: projects.store, seams, later }));
     const usage = provide('usage', await wireUsage(config, providers, agents, projects.store, stores, seams));
     const homeBundle = provide(
         'home',
@@ -180,6 +182,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             secrets,
             git,
             devices,
+            browserRuns,
             databases,
             remote,
             usage,
@@ -272,7 +275,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         })
     );
     const network = provide('network', wireNetwork(config, compiled, machine, seams, later));
-    const settingPorts = provide('settingPorts', wireSettingPorts({ stats, providers, agents, devices, power, network, ports }));
+    const settingPorts = provide('settingPorts', wireSettingPorts({ stats, providers, agents, devices, browserRuns, power, network, ports }));
     const mover = provide(
         'chatMover',
         chatMover({
@@ -309,6 +312,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
         routines,
         git,
         devices,
+        browserRuns,
         usage,
         home: homeBundle,
         processes,
@@ -355,7 +359,9 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 }
             },
             resendPicture: (clientId, stream) => {
-                if ('browserId' in stream) {
+                if ('watchId' in stream) {
+                    browserRuns.films.resend(clientId, stream.watchId);
+                } else if ('browserId' in stream) {
                     devices.browsers.resendFrame(stream.browserId, clientId);
                 } else {
                     devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
@@ -428,6 +434,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 .catch((e) => console.error('Resuming interrupted turns failed:', errorText(e)))
                 .then(() => homeBundle.chats.sweepSoon());
 
+            void browserRuns.start();
             void network.brokerSwitch.publish();
             // After the API answers, so the deny list of the tunnels knows its port.
             await tunnels.service.resume().catch((e: unknown) => console.error('Bringing the tunnels back failed:', errorText(e)));

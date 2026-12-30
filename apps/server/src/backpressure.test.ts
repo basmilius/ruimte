@@ -80,7 +80,10 @@ function setup(screens: Record<string, string | null> = { a: 'screen-a', b: 'scr
             return true;
         },
         requestKeyFrame: (stream) => keyFrameRequests.push('watchId' in stream ? stream.watchId : `${stream.backendId}/${stream.deviceId}`),
-        resendPicture: (stream) => pictureRequests.push('browserId' in stream ? stream.browserId : `${stream.backendId}/${stream.deviceId}`)
+        resendPicture: (stream) =>
+            pictureRequests.push(
+                'watchId' in stream ? `watch ${stream.watchId}` : 'browserId' in stream ? stream.browserId : `${stream.backendId}/${stream.deviceId}`
+            )
     });
     return { socket, gate, screens, keyFrameRequests, pictureRequests };
 }

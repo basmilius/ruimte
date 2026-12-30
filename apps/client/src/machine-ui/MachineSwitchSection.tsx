@@ -12,6 +12,7 @@ import { useServers } from '@/state/server';
 // The i18n group under `agents` each switch reads its words from.
 const WORDS: Record<MachineSwitch, string> = {
     agentsDeleteAnyView: 'deleteAnyView',
+    agentsUseBrowsers: 'useBrowsers',
     reachOpenProjects: 'reachOpenProjects',
     resumeAtReset: 'resumeAtReset',
     visualReplies: 'visualReplies',
@@ -24,6 +25,11 @@ function MachineSwitchRow({ endpoint, setting }: { endpoint: Endpoint; setting: 
     const wait = useMachineWait(endpoint.id);
     const { busy, save } = useMachineSetting(endpoint);
     const words = `agents.${WORDS[setting]}`;
+
+    // A machine from before the switch has nothing to turn on or off.
+    if (wait === null && info !== undefined && info[setting] === undefined) {
+        return null;
+    }
 
     return (
         <SettingsRow

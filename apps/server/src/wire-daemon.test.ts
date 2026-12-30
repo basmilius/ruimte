@@ -40,6 +40,21 @@ describe('wireDaemon', () => {
         }
     });
 
+    test('an agent browser opens no port of the external listener, also one the system picked', async () => {
+        const { bundles, stop } = await wiredDaemon();
+
+        try {
+            bundles.tunnels.listener.start();
+            const { port } = bundles.tunnels.listener;
+            const answer = await bundles.browserRuns.run('chat-1', { url: `http://localhost:${port}/`, session: null, browsers: null, steps: [] });
+
+            expect(answer.pages[0]).toMatchObject({ state: 'failed', code: 'ruimte-port' });
+        } finally {
+            bundles.tunnels.listener.stop();
+            await stop();
+        }
+    });
+
     test('fills every field of the host of the agent tools, the optional ones too, so no tool answers that its service is missing', async () => {
         const wired = await wiredDaemon();
 
@@ -51,6 +66,7 @@ describe('wireDaemon', () => {
                 'agentImages',
                 'agents',
                 'artifacts',
+                'browserRuns',
                 'browsers',
                 'chatFinder',
                 'chatPrompts',

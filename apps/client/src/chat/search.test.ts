@@ -4,7 +4,7 @@ import { EMPTY_FIND_QUERY, type FindQuery } from '@adecore/editor-react/models';
 import { HOST_TASK_ORIGIN, taskRowId, type ChatItem, type ChatToolItem } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { subagentItem } from '../../testing/chat-info';
-import { computerLines } from './computer-lines';
+import { cardLines } from './card-lines';
 import { hitRow, indexRows, placeHits, placeOfHit, refusalsOf, searchChat } from './search';
 
 function tool(id: string, input: unknown, output: string, extra: Partial<ChatToolItem> = {}): ChatToolItem {
@@ -38,6 +38,8 @@ function query(text: string, options: Partial<FindQuery> = {}): FindQuery {
 function keys(items: readonly ChatItem[], asked: FindQuery): string[] {
     return searchChat(items, asked).hits.map((hit) => `${hit.itemId}:${hit.field}:${hit.occurrence}`);
 }
+
+const WORDS = { computer: i18next.getFixedT('en', 'computer'), browser: i18next.getFixedT('en', 'browser-runs') };
 
 describe('searchChat', () => {
     test('finds in messages, in the line of a tool call and in its output, in thread order', () => {
@@ -114,10 +116,32 @@ describe('searchChat', () => {
             }),
             tool('click', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail', { name: 'mcp__ruimte__computer_act' })
         ];
-        const cardLines = computerLines(calls, i18next.getFixedT('en', 'computer'));
+        const lines = cardLines(calls, WORDS);
 
-        expect(searchChat(calls, query('Clicked New Message'), { cardLines }).hits).toEqual([{ itemId: 'click', field: 'summary', occurrence: 0 }]);
-        expect(searchChat(calls, query('com.apple.mail'), { cardLines }).hits).toEqual([]);
+        expect(searchChat(calls, query('Clicked New Message'), { cardLines: lines }).hits).toEqual([{ itemId: 'click', field: 'summary', occurrence: 0 }]);
+        expect(searchChat(calls, query('com.apple.mail'), { cardLines: lines }).hits).toEqual([]);
+    });
+
+    test('a run in a browser is found by the lines its card draws, never by what the agent typed', () => {
+        const steps = [
+            { do: 'fill', label: 'Password', value: 'hunter-seven' },
+            { do: 'click', role: 'button', name: 'Sign in' }
+        ];
+        const calls = [
+            tool(
+                'run',
+                { url: 'http://localhost:3000/login?token=secret', steps },
+                'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t2/2\tWelcome',
+                {
+                    name: 'mcp__ruimte__browser_run'
+                }
+            )
+        ];
+        const lines = cardLines(calls, WORDS);
+
+        expect(searchChat(calls, query('Clicked "Sign in"'), { cardLines: lines }).hits).toEqual([{ itemId: 'run', field: 'summary', occurrence: 0 }]);
+        expect(searchChat(calls, query('hunter-seven'), { cardLines: lines }).hits).toEqual([]);
+        expect(searchChat(calls, query('token'), { cardLines: lines }).hits).toEqual([]);
     });
 
     test('a call after a to-do list is read without the window from before it, as the second card draws it', () => {
@@ -129,7 +153,7 @@ describe('searchChat', () => {
             tool('click', { action: 'click', app: 'Mail', element: 4 }, 'done\tclick\tMail', { name: 'mcp__ruimte__computer_act' })
         ];
 
-        expect(computerLines(calls, i18next.getFixedT('en', 'computer')).get('click')).not.toContain('New Message');
+        expect(cardLines(calls, WORDS).get('click')).not.toContain('New Message');
     });
 
     test('a call in a card is not found by a title the agent typed in an earlier card', () => {
@@ -139,9 +163,8 @@ describe('searchChat', () => {
             tool('list', { app: 'Mail' }, 'done\tmenu\tMail\nmenu\t  [7] Garden budget', { name: 'mcp__ruimte__computer_menu' }),
             tool('pick', { app: 'Mail', item: ['7'] }, 'done\tmenu\tMail\ndetail\tmenu\tWindow > Garden budget', { name: 'mcp__ruimte__computer_menu' })
         ];
-        const cardLines = computerLines(calls, i18next.getFixedT('en', 'computer'));
 
-        expect(searchChat(calls, query('Garden budget'), { cardLines }).hits).toEqual([]);
+        expect(searchChat(calls, query('Garden budget'), { cardLines: cardLines(calls, WORDS) }).hits).toEqual([]);
     });
 
     test('a note drawn as a bubble is found in the words the bubble shows', () => {

@@ -35,7 +35,7 @@ const CONTENT = canvasContent([
 ]);
 
 /*
- * The Home chat sees everything there is: computer use is on, the project has a connection and a repository on a code
+ * The Home chat sees everything there is: computer use and agent browsers are on, the project has a connection and a repository on a code
  * host. Another chat sees all of that but the tools of Home, and a terminal has none of it.
  */
 function host(everything: boolean): AgentHost {
@@ -44,6 +44,7 @@ function host(everything: boolean): AgentHost {
             locate: () => ({ projectId: 'p1', folder: '/nowhere/repo', standing: 'node', canvasId: 'main' }),
             read: async () => CONTENT
         },
+        browserRuns: { enabled: everything },
         computer: { enabled: everything, supportsSequence: () => everything },
         databases: { list: async () => (everything ? [{ id: 'db0' }] : []) },
         hosts: { registry: { present: async () => everything } },

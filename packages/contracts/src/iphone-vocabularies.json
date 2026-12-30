@@ -9,6 +9,14 @@
         "signed-out",
         "unavailable"
     ],
+    "event.browserRun.status #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "unsupported",
+        "working"
+    ],
     "event.chat.event #/properties/event/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"
@@ -644,6 +652,22 @@
     "request.artifact.list.result #/properties/artifacts/items/properties/latest/properties/provenance/properties/maker": ["agent", "person", "routine"],
     "request.auth.sessions.result #/properties/sessions/items/properties/origin": ["link", "statement"],
     "request.browser.errors.result #/properties/pageErrors/anyOf/0/properties/entries/items/properties/level": ["error", "warning"],
+    "request.browserRun.control.result #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "unsupported",
+        "working"
+    ],
+    "request.browserRun.status.result #/properties/sessions/items/properties/pages/items/properties/state": [
+        "failed",
+        "idle",
+        "missing",
+        "starting",
+        "unsupported",
+        "working"
+    ],
     "request.chat.attach.result #/properties/events/items/oneOf/0/properties/item/oneOf/1/properties/uiQueries/properties/blocks/additionalProperties/properties/links/additionalProperties/properties/state": [
         "chip",
         "plain"

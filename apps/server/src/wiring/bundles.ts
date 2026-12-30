@@ -1,5 +1,6 @@
 import type { ServerActions } from '../actions/server-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
+import type { BrowserRuns } from '../browser-runs/browser-runs.ts';
 import type { ConnectedClients } from '../clients/connected-clients.ts';
 import type { ComputerUse } from '../computer/computer-use.ts';
 import type { SettingPorts } from '../machine-settings.ts';
@@ -52,6 +53,7 @@ export interface DaemonBundles {
     routines: RoutinesBundle;
     git: GitBundle;
     devices: DevicesBundle;
+    browserRuns: BrowserRuns;
     usage: UsageBundle;
     home: HomeBundle;
     processes: ProcessesBundle;
