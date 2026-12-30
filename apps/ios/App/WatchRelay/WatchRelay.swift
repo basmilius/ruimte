@@ -155,11 +155,8 @@ import os
         }
         guard let command = try? WatchLink.decode(WatchCommand.self, from: data) else { return Data() }
         start(command)
-        var reply = await answer(command)
+        let reply = await answer(command)
         finish(command, reply.outcome)
-        #if DEBUG
-            reply.timings = Array(log.entries.prefix(WatchTimingLog.limit / 4))
-        #endif
         return (try? WatchLink.encode(reply)) ?? Data()
     }
 
@@ -262,7 +259,7 @@ import os
     private func start(_ command: WatchCommand) {
         #if DEBUG
             let timing = WatchTiming(
-                commandID: command.id, kind: command.kind, side: .phone,
+                commandID: command.id, kind: command.kind,
                 foreground: UIApplication.shared.applicationState == .active)
             log.change(timing) {
                 $0.mark(.command, at: command.issuedAt)

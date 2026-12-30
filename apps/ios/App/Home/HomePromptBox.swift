@@ -176,6 +176,8 @@ private struct HomePromptBar: View {
 extension EnvironmentValues {
     /// Whether the tab bar holds a line for the field while the composer rests.
     @Entry var homeFieldInTabBar = false
+    /// Whether that line stands there now, which it does not yet right after another page or tab.
+    @Entry var homeFieldStands = false
 }
 
 private struct HomeMachineMenu<Words: View>: View {
@@ -392,7 +394,7 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         .onChange(of: store.draft, initial: true) { _, _ in takeDraft() }
         .onChange(of: chats.boxed?.chatID) { _, _ in takeDraft() }
-        // Away from the screen it holds no chat, and takes them again when it comes back.
+        // Away from the screen it holds only the chat in the box, and takes the last one again when it comes back.
         .onChange(of: standing) { _, _ in if visible { follow() } }
         .onChange(of: chats.turns) { _, turns in if turns { chats.turn() } }
         .onChange(of: store.unprepared) { _, unprepared in if unprepared == nil { chats.attach() } }
@@ -404,7 +406,7 @@ private struct HomeChatComposer<Bar: View>: View {
         }
         .onDisappear {
             visible = false
-            chats.letGo()
+            chats.rest()
         }
         .mobileSheet(isPresented: $sheets.settings) {
             if let model = chats.boxed { ChatRunSettings(model: model) }
@@ -427,12 +429,14 @@ private struct HomeChatComposer<Bar: View>: View {
                     ChatSecretDock(
                         store: session.proposals, chatID: asker.chatID, client: chat.client, connected: chat.connected)
                 }
-                HomeAnswerLine(store: store, inTabBar: inTabBar && !open)
             }
+            HomeAnswerLine(store: store, inTabBar: inTabBar && !open)
             trouble(model)
             if !session.lost {
-                ChatComposerAccessory(model: model, focused: $focused, availableHeight: availableHeight)
-                    .id(model.chatID)
+                ChatComposerAccessory(
+                    model: model, focused: $focused, availableHeight: availableHeight, suggests: open
+                )
+                .id(model.chatID)
             }
         }
         // Glass that follows a touch keeps it from the items of a menu that opens over the box.

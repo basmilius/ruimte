@@ -61,7 +61,8 @@ struct HomeOwnRowsReader: View {
     let scheduled: ScheduledModel
     let projects: UnifiedProjects
     var home: HomeModel?
-    let covered: Bool
+    /// Asked while the reader draws, so only the reader follows it.
+    let covered: () -> Bool
     @Binding var rows: HomeOwnRows
     @State private var waitingSince: ContinuousClock.Instant?
     /// Whether the rows were read since Home came on screen.
@@ -79,7 +80,7 @@ struct HomeOwnRowsReader: View {
 
     var body: some View {
         Group {
-            if covered {
+            if covered() {
                 Color.clear.onAppear {
                     caughtUp = false
                     waitingSince = nil

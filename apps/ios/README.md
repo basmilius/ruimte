@@ -41,6 +41,8 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 
 Four tabs (Home, Projects, Routines, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
 
+A press on a tab gets the slight zoom and fade of iOS 18 (`TabSwitches`), where iOS 27 cuts on an iPhone. Only layers animate, since UIKit takes no touches on the tab bar during a view controller transition. On the way back to Home a picture of the tab bar and the field above it moves with the page (`TabBarPushes`), so nothing is laid out before the page stands.
+
 Every pushed page carries the same amber button while something waits elsewhere (`NeedsYouToolbarItem`). It opens Needs you, where a person answers without leaving the page; it closes once the last request is answered. A notification about a request lands where the person was, with Needs you over it.
 
 Pages share one row system (`PageRows.swift`): a compact row of 44 points, a standard row of 60 with a second line, a margin of 20, and a card only for something a person answers. What floats is Liquid Glass (`pageBottomBar`).
@@ -80,7 +82,7 @@ Every window, on the iPhone too, keeps the machine, project and view it stands o
 - Minimap in the canvas's menu turns on a map of every node in the corner, off by default as on the desktop and kept per phone. A tap looks at that spot and a drag of the frame pans.
 - A launch whose command names a simulator or device the machine has offers Show device, read from the command as the desktop's `device-target.ts` reads it (`LaunchDevice`).
 - The plus of a canvas opens Add with a tile per kind; the node lands in the middle of what the canvas shows, selected. Show as a list in the canvas's menu lists its nodes per group, for VoiceOver and a full canvas.
-- A terminal's menu renames it, copies its output, clears it, restarts its command once the shell ended, hides the key bar and ends it while the view stays.
+- A terminal is black in light mode as well, its page and bar included, since programs pick their colors for that. It opens at the cursor when the machine has more rows than fit. Its menu renames it, copies its output, reloads its screen, clears it, restarts its command once the shell ended, hides the key bar and ends it while the view stays.
 - A drawing lets only the Pencil draw once a Pencil touched the page, or with Only Draw with Apple Pencil on. Tool options are per phone.
 - Change with an agent on a diagram sends the question to a chat with `chat.send`, naming the `view_diagram` tool and the file (`DiagramAgentPrompt`).
 - A device view reads `device.list` again on `device.changed` (`device.watch`); on a machine from before it, it polls every two seconds while it waits and every five while it shows. A booted simulator streams `device.frame` events in JPEG. A phone or Android emulator streams video, which the machine refuses for this format, so the page says it shows on the computer only.
@@ -123,6 +125,8 @@ What a person filled in on a request's card is kept per chat and request while t
 A draft follows the person to their other devices (`DraftSync`, one per machine, by the rules of the desktop's `draft-sync.ts`). The copy on this iPhone stays the source while the link is down: the saved draft holds the version of the machine it was last the same as (`base` in `ChatDraftRecord`), and what differs from it is still to be sent. A change leaves once the typing pauses for a second, and at once when the draft was sent or emptied or the app leaves the screen. A chat typed in while offline is remembered by id and leaves on the next link, also when nobody opens it. A draft from another device replaces the one here only when nothing changed here. Otherwise the person picks in `DraftNotice`. Files stay on the device they were attached on. What a draft says is never logged, counted or reported.
 
 Edit on a queued message changes it where it stands (`chat.editQueued`), on a machine that answers it: the composer holds the message until Save or Cancel, and what it held before waits in the saved draft and comes back after either. A message that went out meanwhile comes back above the draft as Already sent. An older machine takes the message out of the queue into the draft.
+
+In the composer Return goes on with a list and leaves it from an empty item (`ChatDraftKeys`, after `keys.ts` in ADE CORE). The same file decides how the next word starts, since UIKit capitalizes by sentences alone. The add menu puts a prompt on a shelf shared by every chat on the device (`ChatStash`) and brings back an earlier one of the chat (`ChatEarlierPrompts`). Reply per point in a reply's menu adds its points as questions, and the first send with an open one waits for a second. A prompt the CLI suggests shows above an empty field while the machine has that setting on. With a hardware keyboard the arrows walk earlier prompts, Tab takes the suggestion or indents code, ⌘S stashes and ⌥⌘Return sends the other way during a turn.
 
 Messages wake a chat at most 30 times an hour. A message held back by that limit says so under its bubble and offers Deliver now, as on the desktop. Deliver now sends a prompt of the person's own with `chat.send`, and that turn reads the waiting messages. A refusal shows under the button.
 
@@ -251,7 +255,7 @@ Rules of the relay (`WatchDesk`):
 
 An answer without an outcome is never sent again: the watch reads first and asks what became of it. An answer given out of reach is not queued. Double Tap opens and sends, and never allows.
 
-To measure, run a Debug build on both devices, give an answer, and open the stopwatch on the watch's page without requests, or the Timings row at the end of the list. On the iPhone they stand under Watch timings in Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome, for the watch and the iPhone. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
+To measure, run a Debug build on both devices, give an answer, and open Watch timings in the iPhone's Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
 
 ### Voice on the watch
 

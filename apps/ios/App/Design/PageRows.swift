@@ -330,8 +330,11 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     /// How far the tab bar's buttons stand from the screen's side and bottom edges.
     private static var edge: CGFloat { 21 }
     private static var bottomEdge: CGFloat { 22 }
+    /// The home indicator takes 34 points at most. More than this is the tab bar, which a page in a project keeps.
+    private static var homeAreaLimit: CGFloat { 40 }
 
     func body(content: Content) -> some View {
+        let overTabs = homeArea > Self.homeAreaLimit
         // A bar, not an inset, so the scroll view under it fades out to the screen's edge the way it does under the tab
         // bar, where a gradient of our own stopped short of the bottom with a hard edge.
         content.safeAreaBar(edge: .bottom, spacing: 0) {
@@ -342,8 +345,8 @@ struct PageBottomBar<Bar: View>: ViewModifier {
             .modifier(OptionalColorScheme(scheme: tone))
             .padding(.horizontal, Self.edge)
             // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
-            .padding(.bottom, max(0, Self.bottomEdge - homeArea))
-            .offset(y: max(0, homeArea - Self.bottomEdge))
+            .padding(.bottom, overTabs ? 10 : max(0, Self.bottomEdge - homeArea))
+            .offset(y: overTabs ? 0 : max(0, homeArea - Self.bottomEdge))
         }
         .scrollEdgeEffectHidden(!fade, for: .bottom)
         .onGeometryChange(for: CGFloat.self) {

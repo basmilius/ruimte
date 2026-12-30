@@ -15,7 +15,7 @@ struct PadSidebar: View {
     let doors: HomeDoors
     @State private var openingFolder = false
     /// A page stands over the list, until a swipe back shows the first of it again.
-    @State private var covered = false
+    @State private var cover = HomeCover()
     @FocusState private var typing: Bool
     @State private var returns = 0
     @State private var gitLines = ProjectGitLines()
@@ -66,9 +66,11 @@ struct PadSidebar: View {
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: .shared,
                     doors: doors.pressed(movedOn),
                     calledAway: router.listsNeedsYou ? home.away : nil, shownID: markedID,
-                    chats: projects.chats, covered: covered || router.searching,
+                    chats: projects.chats, covered: { [cover, router] in cover.now || router.searching },
                     newChat: runtime.machines.isEmpty ? nil : movedOn.then { router.newChat = true },
-                    openFolder: movedOn.then { openingFolder = true })
+                    openFolder: movedOn.then { openingFolder = true }
+                )
+                .equatable()
             }
             .padding(.bottom, MobileSpacing.xLarge)
             .withoutRefresh()
@@ -82,8 +84,8 @@ struct PadSidebar: View {
         }
         .modifier(MobilePageSurface())
         .accessibilityHidden(router.searching)
-        .onAppear { covered = false }
-        .onDisappear { covered = true }
+        .onAppear { cover.now = false }
+        .onDisappear { cover.now = true }
     }
 
     /// Over the list and not in its place, so the list keeps its spot and an answer being typed there.

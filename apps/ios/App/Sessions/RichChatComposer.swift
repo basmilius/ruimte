@@ -16,6 +16,7 @@ struct RichChatComposer: UIViewRepresentable {
     var maximumHeight: CGFloat = 144
     var importItems: (([NSItemProvider]) -> Void)?
     var pasteLongText: ((String) -> Void)?
+    var keys = ChatComposerKeys()
     /// What names the chips of the picked files, skills and references, and of the models and accounts.
     var chips = ChatComposerChips()
     /// The files the text names, each drawn on its one character.
@@ -53,6 +54,7 @@ struct RichChatComposer: UIViewRepresentable {
         context.coordinator.parent = self
         view.importItems = importItems
         view.pasteLongText = pasteLongText
+        view.keys = keys
         if view.placeholder.text != placeholder { view.placeholder.text = placeholder }
         context.coordinator.updating = true
         defer { context.coordinator.updating = false }
@@ -69,6 +71,7 @@ struct RichChatComposer: UIViewRepresentable {
                     view.replace(range, withText: text)
                 }
                 context.coordinator.pendingEdit = nil
+                context.coordinator.replaced = true
                 view.revealCaretAfterLayout()
             }
             context.coordinator.looks = pills
@@ -77,6 +80,7 @@ struct RichChatComposer: UIViewRepresentable {
             let location = min(selection.location, length)
             let desired = NSRange(location: location, length: min(selection.length, length - location))
             if view.selectedRange != desired { view.selectedRange = desired }
+            context.coordinator.capitalize(view)
         }
         if focused && isEnabled && !view.isFirstResponder {
             view.becomeFirstResponder()
@@ -103,6 +107,8 @@ struct RichChatComposer: UIViewRepresentable {
         var known = ""
         /// The span UIKit is about to replace, which tells two touching pills apart where comparing texts cannot.
         var pendingEdit: ChatTextEdit?
+        /// Whether the text changed without a key, such as after a send, which the keyboard's shift does not follow.
+        var replaced = false
         private var lastStyle: String?
         private var tokens: [ChatDraftToken] = []
         private var chipLooks: [ChatComposerChipLook] = []
@@ -122,12 +128,30 @@ struct RichChatComposer: UIViewRepresentable {
                 replace(whole, with: text, in: textView)
                 return false
             }
+            if let kept = ChatDraftKeys.uncapitalized(in: textView.text, range: range, correction: text),
+                Self.isOrdinary(kept, language: textView.textInputMode?.primaryLanguage)
+            {
+                let after = String(text.dropFirst(kept.count))
+                if !after.isEmpty {
+                    replace(NSRange(location: NSMaxRange(range), length: 0), with: after, in: textView)
+                }
+                return false
+            }
+            if text == "\n", textView.markedTextRange == nil, range == textView.selectedRange,
+                !parent.questions.contains(where: { NSIntersectionRange($0, range).length > 0 }),
+                let item = ChatDraftKeys.returned(in: textView.text, selection: range)
+            {
+                replace(item.range, with: item.text, in: textView)
+                // The keyboard reads how the item starts only from a key of its own or a reload.
+                textView.reloadInputViews()
+                return false
+            }
             pendingEdit = ChatTextEdit(range: range, length: (text as NSString).length)
             return true
         }
 
-        /// Replaces chips whole where UIKit would have cut into one, still as one step to undo.
-        private func replace(_ range: NSRange, with text: String, in textView: UITextView) {
+        /// Replaces a span other than the one UIKit is about to, still as one step to undo.
+        func replace(_ range: NSRange, with text: String, in textView: UITextView) {
             guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
                 let end = textView.position(from: start, offset: range.length),
                 let span = textView.textRange(from: start, to: end)
@@ -165,6 +189,38 @@ struct RichChatComposer: UIViewRepresentable {
             }
             lastSelection = textView.selectedRange
             parent.selection = textView.selectedRange
+            capitalize(textView)
+        }
+
+        /// Sets how the next word starts. The keyboard reads that anew only from a reload, which ends the word being
+        /// typed, so it waits until the caret stands behind one.
+        func capitalize(_ view: UITextView) {
+            let source = view.textStorage.string as NSString
+            let caret = view.selectedRange.location
+            guard view.markedTextRange == nil, source.length <= ChatDraftStyle.limit, caret <= source.length,
+                caret == 0 || replaced || !Self.isWord(source.character(at: caret - 1))
+            else { return }
+            let next = ChatDraftKeys.capitals(in: source as String, at: caret)
+            guard next != view.autocapitalizationType || replaced else { return }
+            replaced = false
+            view.autocapitalizationType = next
+            if view.isFirstResponder { view.reloadInputViews() }
+        }
+
+        /// A name is misspelled without its capital, so its correction stands.
+        private static func isOrdinary(_ word: String, language: String?) -> Bool {
+            let known = UITextChecker.availableLanguages
+            let code = (language ?? "").replacingOccurrences(of: "-", with: "_")
+            guard let spoken = known.first(where: { $0 == code }) ?? known.first(where: { $0 == code.prefix(2) })
+            else { return true }
+            let whole = NSRange(location: 0, length: (word as NSString).length)
+            return UITextChecker().rangeOfMisspelledWord(
+                in: word, range: whole, startingAt: 0, wrap: false, language: spoken
+            ).location == NSNotFound
+        }
+
+        private static func isWord(_ unit: unichar) -> Bool {
+            UnicodeScalar(unit).map(CharacterSet.alphanumerics.contains) ?? true
         }
 
         private static func typing(_ view: UITextView) -> [NSAttributedString.Key: Any] {
@@ -273,8 +329,20 @@ final class ComposerKeyboardEdge: UIView {
     }
 }
 
+/// What the keys of a hardware keyboard do in the composer. Nil leaves a key to the text.
+struct ChatComposerKeys {
+    var acceptSuggestion: (() -> Void)?
+    /// Goes to an earlier prompt (-1) or back (1).
+    var stepPrompt: ((Int) -> Void)?
+    var stash: (() -> Void)?
+    var sendOtherWay: (() -> Void)?
+    /// A text that was pasted into the field.
+    var pasted: ((String) -> Void)?
+}
+
 final class ComposerTextView: UITextView {
     let placeholder = UILabel()
+    var keys = ChatComposerKeys()
     var importItems: (([NSItemProvider]) -> Void)?
     var pasteLongText: ((String) -> Void)?
     private var revealsCaret = false
@@ -284,6 +352,45 @@ final class ComposerTextView: UITextView {
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(paste(_:)), importItems != nil, UIPasteboard.general.hasImages { return true }
         return super.canPerformAction(action, withSender: sender)
+    }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands = super.keyCommands ?? []
+        func add(_ input: String, _ flags: UIKeyModifierFlags = [], _ action: Selector, _ title: String? = nil) {
+            let command = UIKeyCommand(input: input, modifierFlags: flags, action: action)
+            command.wantsPriorityOverSystemBehavior = true
+            if let title { command.discoverabilityTitle = title }
+            commands.append(command)
+        }
+        guard markedTextRange == nil, isEditable else { return commands }
+        if keys.stepPrompt != nil {
+            add(UIKeyCommand.inputUpArrow, [], #selector(earlierPrompt))
+            add(UIKeyCommand.inputDownArrow, [], #selector(laterPrompt))
+        }
+        if keys.acceptSuggestion != nil {
+            add("\t", [], #selector(takeSuggestion))
+        } else if ChatDraftKeys.isFence(at: selectedRange.location, in: text) {
+            add("\t", [], #selector(indent))
+            add("\t", .shift, #selector(outdent))
+        }
+        if keys.stash != nil {
+            add("s", .command, #selector(stashPrompt), String(localized: "Stash prompt"))
+        }
+        if keys.sendOtherWay != nil { add("\r", [.command, .alternate], #selector(sendOtherWay)) }
+        return commands
+    }
+
+    @objc private func earlierPrompt() { keys.stepPrompt?(-1) }
+    @objc private func laterPrompt() { keys.stepPrompt?(1) }
+    @objc private func takeSuggestion() { keys.acceptSuggestion?() }
+    @objc private func stashPrompt() { keys.stash?() }
+    @objc private func sendOtherWay() { keys.sendOtherWay?() }
+    @objc private func indent() { tab(back: false) }
+    @objc private func outdent() { tab(back: true) }
+
+    private func tab(back: Bool) {
+        guard let edit = ChatDraftKeys.tabbed(in: text, selection: selectedRange, back: back) else { return }
+        (delegate as? RichChatComposer.Coordinator)?.replace(edit.range, with: edit.text, in: self)
     }
 
     override func paste(_ sender: Any?) {
@@ -296,7 +403,9 @@ final class ComposerTextView: UITextView {
         {
             pasteLongText(text)
         } else {
+            let text = keys.pasted == nil ? nil : UIPasteboard.general.string
             super.paste(sender)
+            if let text { keys.pasted?(text) }
         }
     }
 

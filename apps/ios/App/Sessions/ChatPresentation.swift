@@ -337,6 +337,8 @@ final class ChatPresentation {
     @ObservationIgnored weak var machine: (any MachineRequesting)?
     /// A row asked to fork after this turn; the screen shows the fork sheet.
     var forkRequest: ChatForkRequest?
+    /// A reply asked to be answered point by point; the screen shows its points.
+    var pointsRequest: ChatQuoteRequest?
     /// A row asked to open another chat of the project (a summary's fork); the screen pushes it.
     var openRequest: String?
     /// A note asked for the card of an agent this chat opened outside every view; the screen brings it to the front.

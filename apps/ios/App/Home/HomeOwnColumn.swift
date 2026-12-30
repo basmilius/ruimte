@@ -38,8 +38,8 @@ struct HomeOwnColumn: View {
     var shownID: String?
     /// The Chats projects, on an iPad, which has no tab of projects to find them in.
     var chats: [UnifiedProjectRow] = []
-    /// Another page or tab stands over Home.
-    var covered = false
+    /// Whether another page or tab stands over Home.
+    var covered: () -> Bool = { false }
     /// Nil where the bar over the column starts one.
     var newChat: (() -> Void)?
     let openFolder: () -> Void
@@ -624,5 +624,16 @@ struct HomeTrouble: View {
         }
         .font(.footnote).foregroundStyle(MobileStyle.muted)
         .frame(minHeight: 44)
+    }
+}
+
+extension HomeOwnColumn: @MainActor Equatable {
+    /// Without the closures, which never compare equal and would draw every row again with the page around them. They
+    /// reach what they open through objects that live as long as the page, so an older one opens the same.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.runtime === rhs.runtime && lhs.projects === rhs.projects && lhs.now === rhs.now
+            && lhs.scheduled === rhs.scheduled && lhs.home === rhs.home && lhs.folds === rhs.folds
+            && lhs.calledAway == rhs.calledAway && lhs.shownID == rhs.shownID && lhs.chats == rhs.chats
+            && (lhs.newChat == nil) == (rhs.newChat == nil)
     }
 }

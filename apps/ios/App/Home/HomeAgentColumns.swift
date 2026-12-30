@@ -127,12 +127,21 @@ struct HomeAgentColumns: View {
                     session: home.session, projectID: card.projectID ?? store.state?.chat?.projectID,
                     open: doors.open, openLink: openLink
                 )
+                .equatable()
                 .id("\(card.id)/\(store.laid(card))")
                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: cards.map(\.id))
+    }
+}
+
+extension HomeAgentColumns: @MainActor Equatable {
+    /// Without the closures, as `HomeOwnColumn` is compared.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.part == rhs.part && lhs.runtime === rhs.runtime && lhs.now === rhs.now && lhs.home === rhs.home
+            && lhs.folds === rhs.folds
     }
 }
 
@@ -552,5 +561,13 @@ private struct HomeCardLight: UIViewRepresentable {
         var seen: Int
 
         init(seen: Int) { self.seen = seen }
+    }
+}
+
+extension HomeCardView: @MainActor Equatable {
+    /// Without the closures, as `HomeOwnColumn` is compared.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.card == rhs.card && lhs.store === rhs.store && lhs.folds === rhs.folds && lhs.now === rhs.now
+            && lhs.session === rhs.session && lhs.projectID == rhs.projectID
     }
 }

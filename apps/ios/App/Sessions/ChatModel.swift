@@ -101,6 +101,20 @@ final class ChatModel {
     var referables: [ChatReferable] { referenceSource.items() }
     /// A machine from before `viewReferences` drops `references`, so its `#` reaches chats only.
     var chatsOnly: Bool { !referenceSource.viewReferences() }
+    /// The next prompt the agent's CLI expects; nil while it expects none.
+    private(set) var suggestion: String?
+    private var dismissedSuggestion: String?
+    /// The suggestion as the composer offers it: over an empty field, while nothing else asks for the person.
+    var offeredPrompt: String? {
+        guard let suggestion, suggestion != dismissedSuggestion, connected, !loading, !working, !sending,
+            pending.isEmpty, composition.isEmpty, !composition.isBusy
+        else { return nil }
+        return suggestion
+    }
+    /// The earlier prompt the composer was last given.
+    var recalled: ChatRecalledPrompt?
+    /// The message a send held back for its open questions, which the next send lets go.
+    private var heldText: String?
     var sendProblem: String?
     var sendUncertain: Bool {
         get { composition.deliveryUncertain }
@@ -143,6 +157,12 @@ final class ChatModel {
                 raw: { [weak self] payload in
                     guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
                     self.presentation.setBookmarks(ChatBookmarks.parse(payload["bookmarks"]?.arrayValue ?? []))
+                }),
+            .apply(
+                .chatSuggestion,
+                raw: { [weak self] payload in
+                    guard let self, payload["chatId"]?.stringValue == self.chatID else { return }
+                    self.suggestion = payload["suggestion"]?.stringValue
                 }),
             .apply(
                 .chatVisuals,
@@ -421,6 +441,7 @@ final class ChatModel {
                 subagents: snapshot.subagents ?? [], workflows: snapshot.workflows ?? [], bookmarks: bookmarks,
                 visuals: visuals)
         }
+        suggestion = snapshot.suggestion
         isAttached = true
         lastSeq = snapshot.seq.map { Int($0) }
     }
@@ -783,6 +804,63 @@ final class ChatModel {
         }
     }
 
+    // MARK: What the composer offers
+
+    func acceptSuggestion() {
+        guard let offeredPrompt else { return }
+        draft = offeredPrompt
+        composition.selection = NSRange(location: (draft as NSString).length, length: 0)
+    }
+
+    func dismissSuggestion() { dismissedSuggestion = suggestion }
+
+    /// Whether the last send waits for a second one, since questions in it have no answer.
+    var heldForQuestions: Bool { heldText == draft && !composition.openQuestions.isEmpty }
+
+    /// Holds the first send of a message with open questions. An edit makes it another message, held anew.
+    func holdForQuestions() -> Bool {
+        guard editingQueued == nil, !heldForQuestions, !composition.openQuestions.isEmpty else { return false }
+        heldText = draft
+        return true
+    }
+
+    func showOpenQuestion() {
+        guard let place = composition.openQuestions.first?.answer?.to else { return }
+        composition.selection = NSRange(location: place, length: 0)
+    }
+
+    /// The other way to send while a turn runs, for a shortcut; nil where there is only one.
+    var otherDelivery: ChatDelivery? {
+        guard working, canSteer, editingQueued == nil else { return nil }
+        return destination().delivery == .steer ? .queue : .steer
+    }
+
+    /// Makes chips of the skills and references a pasted text spells.
+    func pasted(_ text: String) async {
+        guard !ChatDraftSyntax.matches(#"(?:^|\s)[$#]\p{L}"#, in: text).isEmpty else { return }
+        let known = referables.filter { !$0.name.isEmpty && (!chatsOnly || $0.kind == "chat") }
+        let named = Set(
+            ChatDraftSyntax.presentReferences(
+                in: text, references: known.map { ChatDraftReference(id: $0.id, title: $0.name) }))
+        // A name the draft already stands for keeps that meaning.
+        let taken = Set(composition.picked.map(\.title))
+        let found = known.filter { named.contains($0.id) && !taken.contains($0.name) }
+        func picks(_ items: [ChatReferable]) -> [ChatDraftReference] {
+            items.map { ChatDraftReference(id: $0.id, title: $0.name) }
+        }
+        if !found.isEmpty {
+            composition.pick(
+                chats: picks(found.filter { $0.kind == "chat" }), references: picks(found.filter { $0.kind != "chat" }))
+        }
+        guard !ChatDraftSyntax.matches(#"(?:^|\s)\$\p{L}"#, in: text).isEmpty else { return }
+        let listed = try? await client.request(.skillsList, payload: target()).decoded(as: SkillsListResult.self)
+        let skills = ruimteSkills().map(\.name) + (listed?.skills.map(\.name) ?? [])
+        let spelled = ChatDraftSyntax.tokens(in: text, mentions: [], skills: skills).map(\.value)
+        // The message may have left while the machine answered.
+        let held = ChatDraftSyntax.tokens(in: draft, mentions: [], skills: spelled).map(\.value)
+        if !held.isEmpty { composition.pick(skills: held) }
+    }
+
     /// Whether a request that failed this way may still have reached the machine.
     static func mayHaveArrived(_ error: Error) -> Bool {
         switch error as? MachineClientError {
@@ -926,25 +1004,43 @@ final class ChatModel {
     }
 
     private func draftRecord(of message: ChatInfoQueueItem) -> ChatDraftRecord {
+        draftRecord(
+            message.text, mentions: message.mentions, skills: message.skills, chats: message.chats,
+            references: message.references, names: message.referenceNames, quotes: ChatQuote.read(message.quotes))
+    }
+
+    func draftRecord(of message: ChatUserItem) -> ChatDraftRecord {
+        draftRecord(
+            message.text, mentions: message.mentions, skills: message.skills, chats: message.chats,
+            references: message.references, names: message.referenceNames, quotes: ChatQuote.read(message.quotes))
+    }
+
+    private func draftRecord(
+        _ text: String, mentions: [String]?, skills: [String]?, chats: [String]?, references: [String]?,
+        names: [String: String]?, quotes: [ChatQuote]
+    ) -> ChatDraftRecord {
         let known = referables
         let picked = { (ids: [String]?) in
             (ids ?? []).compactMap { id in
                 known.first { $0.id == id }.map {
-                    ChatDraftReference(id: id, title: message.referenceNames?[id] ?? $0.name)
+                    ChatDraftReference(id: id, title: names?[id] ?? $0.name)
                 }
             }
         }
         return ChatDraftRecord(
-            text: message.text, mentions: message.mentions ?? [], skills: message.skills ?? [],
-            chats: picked(message.chats), references: picked(message.references),
-            quotes: ChatQuote.read(message.quotes))
+            text: text, mentions: mentions ?? [], skills: skills ?? [],
+            chats: picked(chats), references: picked(references), quotes: quotes)
     }
 
     /// A queued message holds paths on the machine, so its files come back as uploads to send again.
     private func stageAttachments(of message: ChatInfoQueueItem) async throws -> [ChatUpload] {
+        try await stageAttachments((message.attachments ?? []).map { ($0.id, $0.name, $0.mime) })
+    }
+
+    func stageAttachments(_ attachments: [(id: String, name: String, mime: String)]) async throws -> [ChatUpload] {
         var staged: [ChatUpload] = []
         do {
-            for stored in message.attachments ?? [] {
+            for stored in attachments {
                 let resource = try await client.readResource(
                     .chatAttachment(chatID: chatID, id: stored.id), maxBytes: MessageLimits.bytes)
                 staged.append(

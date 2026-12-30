@@ -119,34 +119,19 @@ private let reference = WatchRequestReference(machineID: "mac", chatID: "chat", 
         #expect(single.requests[0].approval == nil)
     }
 
-    @Test @MainActor func theTimingLogOutlivesTheAppAndKeepsBothSidesApart() throws {
+    @Test @MainActor func theTimingLogOutlivesTheApp() throws {
         let name = "watch-timing-tests"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let phone = WatchTiming(commandID: "c1", kind: "approve", side: .phone)
-        let watch = WatchTiming(commandID: "c1", kind: "approve", side: .watch)
+        let timing = WatchTiming(commandID: "c1", kind: "approve")
         let log = WatchTimingLog(defaults: defaults)
-        log.change(watch) { $0.mark(.command, at: noon) }
-        log.change(watch) { $0.mark(.outcome, at: noon.addingTimeInterval(4)) }
-        var other = phone
-        other.mark(.start, at: noon.addingTimeInterval(1))
-        log.adopt([other])
+        log.change(timing) { $0.mark(.command, at: noon) }
+        log.change(timing) { $0.mark(.outcome, at: noon.addingTimeInterval(4)) }
 
         let restored = WatchTimingLog(defaults: defaults).entries
-        #expect(Set(restored.map(\.side)) == [.phone, .watch])
-        let marks = try #require(restored.first { $0.side == .watch }).marks
+        #expect(restored.map(\.commandID) == ["c1"])
+        let marks = try #require(restored.first).marks
         #expect(marks.map(\.stage) == [.command, .outcome])
         #expect(marks.map(\.at) == [noon, noon.addingTimeInterval(4)])
-    }
-
-    @Test @MainActor func aClearedTimingLogStaysClearedForTheOneThatRecords() throws {
-        let name = "watch-timing-clear-tests"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let recording = WatchTimingLog(defaults: defaults)
-        recording.change(WatchTiming(commandID: "old", kind: "now", side: .watch)) { $0.mark(.command, at: noon) }
-        WatchTimingLog(defaults: defaults).clear()
-        recording.change(WatchTiming(commandID: "new", kind: "now", side: .watch)) { $0.mark(.command, at: noon) }
-        #expect(WatchTimingLog(defaults: defaults).entries.map(\.commandID) == ["new"])
     }
 }

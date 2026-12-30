@@ -35,18 +35,16 @@ public final class WatchModel {
     @ObservationIgnored private var grace: Task<Void, Never>?
     @ObservationIgnored private let channel: any WatchChannel
     @ObservationIgnored private let store: (any WatchSnapshotStore)?
-    @ObservationIgnored private let log: WatchTimingLog?
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
 
     public init(
-        channel: any WatchChannel, store: (any WatchSnapshotStore)? = nil, log: WatchTimingLog? = nil,
+        channel: any WatchChannel, store: (any WatchSnapshotStore)? = nil,
         now: @escaping @MainActor () -> Date = { Date() },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.channel = channel
         self.store = store
-        self.log = log
         self.now = now
         self.sleep = sleep
         snapshot = store?.snapshot
@@ -338,21 +336,10 @@ public final class WatchModel {
     // MARK: The iPhone
 
     private func exchangeWords(_ command: WatchCommand) async throws -> WatchReply {
-        let timing = WatchTiming(commandID: command.id, kind: command.kind, side: .watch)
-        mark(timing, .command, at: command.issuedAt)
-        mark(timing, .linkUp)
-        do {
-            let answer = try await deliver(try WatchLink.encode(command))
-            mark(timing, .answered)
-            let reply = try WatchLink.decode(WatchReply.self, from: answer)
-            finish(timing, reply.outcome.rawValue)
-            if let timings = reply.timings { log?.adopt(timings) }
-            if let snapshot = reply.snapshot { receive(snapshot) }
-            return reply
-        } catch {
-            finish(timing, (error as? WatchChannelError) == .notDelivered ? "not-delivered" : "no-answer")
-            throw error
-        }
+        let answer = try await deliver(try WatchLink.encode(command))
+        let reply = try WatchLink.decode(WatchReply.self, from: answer)
+        if let snapshot = reply.snapshot { receive(snapshot) }
+        return reply
     }
 
     private func deliver(_ data: Data) async throws -> Data {
@@ -370,19 +357,6 @@ public final class WatchModel {
             limit.cancel()
         }
         return try await race.value()
-    }
-
-    private func mark(_ timing: WatchTiming, _ stage: WatchTiming.Stage, at date: Date? = nil) {
-        let date = date ?? now()
-        log?.change(timing) { $0.mark(stage, at: date) }
-    }
-
-    private func finish(_ timing: WatchTiming, _ outcome: String) {
-        let date = now()
-        log?.change(timing) {
-            $0.mark(.outcome, at: date)
-            $0.outcome = outcome
-        }
     }
 }
 

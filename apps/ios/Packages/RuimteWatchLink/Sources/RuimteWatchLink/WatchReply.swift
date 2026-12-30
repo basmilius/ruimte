@@ -51,12 +51,10 @@ public struct WatchReply: Codable, Equatable, Sendable {
     public var settled: WatchOutcome?
     public var snapshot: WatchSnapshot?
     public var chat: WatchChat?
-    /// Only from a debug build.
-    public var timings: [WatchTiming]?
 
     public init(
         commandID: String, outcome: WatchOutcome, settled: WatchOutcome? = nil, snapshot: WatchSnapshot? = nil,
-        chat: WatchChat? = nil, timings: [WatchTiming]? = nil
+        chat: WatchChat? = nil
     ) {
         version = WatchLink.version
         self.commandID = commandID
@@ -64,6 +62,5 @@ public struct WatchReply: Codable, Equatable, Sendable {
         self.settled = settled
         self.snapshot = snapshot
         self.chat = chat
-        self.timings = timings
     }
 }
