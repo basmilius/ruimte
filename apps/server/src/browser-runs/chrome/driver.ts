@@ -2,6 +2,7 @@ import type { LiveStreamFrame } from '@ruimte/contracts';
 import { bestEffort } from '../../best-effort.ts';
 import { keyEventOf } from '../../browser/key-event.ts';
 import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from '../../browser/page-console.ts';
+import { errorText as wordsOf } from '../../error-text.ts';
 import { reservedPorts } from '../../ports/reserved-ports.ts';
 import { serveSocks } from '../../visuals/socks-proxy.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
@@ -25,6 +26,10 @@ const FRAME_INTERVAL_MS = 100;
 const JPEG_QUALITY = 70;
 /* The tallest picture asked for, so a narrow page is drawn as wide as its viewer wants. */
 const FRAME_MAX_HEIGHT = 4096;
+/* How often a page that is drawn at the size of its window is told its own size again. */
+const RESIZE_TRIES = 5;
+/* A page between two documents takes no camera; it is asked again this often, 50 ms apart. */
+const CAMERA_TRIES = 40;
 /* The longest page one picture takes; past this Chrome runs out of texture. */
 const FULL_MAX_HEIGHT = 16_000;
 
@@ -80,6 +85,11 @@ export function loadError(text: string): string {
         .toLowerCase();
 }
 
+/* Whether a picture is of the whole page and nothing else, give or take the pixel lost in scaling. */
+function sameShape(picture: PageSize, page: PageSize): boolean {
+    return Math.abs(picture.height - (picture.width * page.height) / page.width) <= 3;
+}
+
 class ChromePage implements PageDriver {
     private readonly connection: CdpConnection;
     private readonly network: NetworkGate;
@@ -87,6 +97,7 @@ class ChromePage implements PageDriver {
     private readonly contextId: string;
     private readonly session: string;
     private readonly events: PageEvents;
+    private size: PageSize | null = null;
     private holding = false;
     /* Why the document of the navigation on its way was refused, wherever its redirects led. */
     private refused: AddressRefusal | null = null;
@@ -100,7 +111,8 @@ class ChromePage implements PageDriver {
         this.events = events;
     }
 
-    async prepare({ width, height }: PageSize): Promise<void> {
+    async prepare(size: PageSize): Promise<void> {
+        this.size = size;
         const hear = <T>(method: string, listener: (params: T) => void): void => {
             this.connection.on(this.session, method, listener);
         };
@@ -131,7 +143,7 @@ class ChromePage implements PageDriver {
             this.cdp('Page.enable'),
             this.cdp('Runtime.enable'),
             this.cdp('Log.enable'),
-            this.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+            this.resize(size),
             // A page starts in the background, where it paints no frame and no field has the focus.
             this.cdp('Emulation.setFocusEmulationEnabled', { enabled: true }),
             // Uploads are off: a file field opens nothing.
@@ -204,6 +216,7 @@ class ChromePage implements PageDriver {
     async film(width: number, publish: (frame: LiveStreamFrame) => void): Promise<() => Promise<void>> {
         const { sessionId: film } = await this.connection.send<{ sessionId: string }>('Target.attachToTarget', { targetId: this.targetId, flatten: true });
         let sequence = 0;
+        let tries = 0;
         const timers = new Set<ReturnType<typeof setTimeout>>();
         const unhear = this.connection.on<ScreencastFrame>(film, 'Page.screencastFrame', ({ data, sessionId }) => {
             const timer = setTimeout(() => {
@@ -213,16 +226,18 @@ class ChromePage implements PageDriver {
             timers.add(timer);
             const picture = Buffer.from(data, 'base64');
             const size = jpegSize(picture);
+            // Now and then Chrome draws a new page at the size of its window, and then keeps to it until something changes.
+            if (size !== null && this.size !== null && !sameShape(size, this.size) && tries < RESIZE_TRIES) {
+                tries += 1;
+                void bestEffort('size', this.resize(this.size));
+                return;
+            }
             if (size !== null) {
                 sequence += 1;
                 publish({ sequence, ...size, data: picture });
             }
         });
-        await this.connection.send(
-            'Page.startScreencast',
-            { format: 'jpeg', quality: JPEG_QUALITY, maxWidth: width, maxHeight: FRAME_MAX_HEIGHT, everyNthFrame: 1 },
-            film
-        );
+        await this.startCamera(film, width);
         return async () => {
             unhear();
             for (const timer of timers) {
@@ -234,6 +249,28 @@ class ChromePage implements PageDriver {
 
     async close(): Promise<void> {
         await bestEffort('page', this.connection.send('Target.disposeBrowserContext', { browserContextId: this.contextId }));
+    }
+
+    private async startCamera(film: string, width: number): Promise<void> {
+        for (let i = 1; ; i++) {
+            try {
+                await this.connection.send(
+                    'Page.startScreencast',
+                    { format: 'jpeg', quality: JPEG_QUALITY, maxWidth: width, maxHeight: FRAME_MAX_HEIGHT, everyNthFrame: 1 },
+                    film
+                );
+                return;
+            } catch (e) {
+                if (i >= CAMERA_TRIES || !wordsOf(e).includes('active page')) {
+                    throw e;
+                }
+                await Bun.sleep(50);
+            }
+        }
+    }
+
+    private resize({ width, height }: PageSize): Promise<unknown> {
+        return this.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     }
 
     private cdp<T = unknown>(method: string, params: CdpParams = {}): Promise<T> {
