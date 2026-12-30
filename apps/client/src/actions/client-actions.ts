@@ -16,21 +16,21 @@ import { launchActions, type LaunchReach } from '@/actions/launch-actions';
 import { layoutActions } from '@/actions/layout-actions';
 import { machineActions, type MachineReach } from '@/actions/machine-actions';
 import type { WholeSaving } from '@/actions/move-items-actions';
-import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
+import { chatClientOfNode, loadedChatClientOf, sessionClientOfNode } from '@/actions/node-machine';
 import { pageActions, type PageMachine } from '@/actions/page-actions';
 import { projectActions, type ProjectMachine } from '@/actions/project-actions';
 import { refusing } from '@/actions/refusal';
 import { resolveTarget } from '@/actions/resolve-target';
 import { checkClientRevision } from '@/actions/revision';
-import { sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
+import { chatTitle, sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
 import { terminalPrepareActions } from '@/actions/terminal-prepare-actions';
 import { viewActions, type ViewImages } from '@/actions/view-actions';
 import { designFoldersOnDisk } from '@/design/design-read';
+import { endpointOfChatId } from '@/project/loose-chats';
 import { liveViewDeletion, type ViewDeletionMachine } from '@/project/view-deletion';
 import { currentEndpointId } from '@/state/current-endpoint';
 import type { DocumentState } from '@/state/document';
 import { endpointKey } from '@/state/keys';
-import { endpointOfNodeId } from '@/state/node-endpoint';
 import { shownFolderOf, useProject } from '@/state/project';
 import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
 
@@ -63,8 +63,8 @@ interface ClientActionMachine {
 }
 
 const LIVE_MACHINE: ClientActionMachine = {
-    sendChat: (chatId, text, extras) => chatClientOfNode(chatId).send(chatId, text, extras),
-    clearChat: (chatId, force) => chatClientOfNode(chatId).clear(chatId, force),
+    sendChat: async (chatId, text, extras) => (await loadedChatClientOf(chatId)).send(chatId, text, extras),
+    clearChat: async (chatId, force) => (await loadedChatClientOf(chatId)).clear(chatId, force),
     inspectChat: (chatId) => chatClientOfNode(chatId).inspect(chatId),
     clearTerminal: (terminalId) => sessionClientOfNode(terminalId).clear(terminalId),
     providers: () => providersOf(currentEndpointId()).providers,
@@ -103,7 +103,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
     };
 
     const chatTitled = (chatId: string, call?: ActionCall<void>): string => {
-        const chat = sessionTitle(document, chatId, 'chat');
+        const chat = chatTitle(document, chatId, call);
         if (!chat) {
             // A person also works in chats no view holds, such as the one of Home.
             if (call?.actor.kind === 'person') {
@@ -186,9 +186,9 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             await refusing(clearChat(chatId, call.actor.kind === 'person' ? force === true : true));
             return { output: { chatId, chat } };
         },
-        'chat.read': async ({ chatId, limit }) => {
-            const chat = chatTitled(chatId);
-            const state = useChats.getState().byKey[endpointKey(endpointOfNodeId(chatId), chatId)];
+        'chat.read': async ({ chatId, limit }, call) => {
+            const chat = chatTitled(chatId, call);
+            const state = useChats.getState().byKey[endpointKey(endpointOfChatId(chatId), chatId)];
             // A chat nobody opened here has a row too, with its status alone.
             if (state && !state.historyPending) {
                 return { output: { chatId, chat, ...recentChatMessages(state.items, state.order, limit ?? 20) } };

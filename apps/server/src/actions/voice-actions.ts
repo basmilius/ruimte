@@ -9,12 +9,31 @@ import {
     type ActionInput
 } from '@ruimte/actions';
 import { isChatNode, type ChatItem, type ProjectContent } from '@ruimte/contracts';
-import { agentTarget, currentTargets, matchAgent, matchName, namedTargets, nodeTarget, viewTarget, type VoiceTarget, type VoiceTargets } from '@ruimte/voice';
+import {
+    agentTarget,
+    currentTargets,
+    looseChatTarget,
+    matchAgent,
+    matchName,
+    namedTargets,
+    nodeTarget,
+    viewTarget,
+    type VoiceTarget,
+    type VoiceTargets
+} from '@ruimte/voice';
 import { type AgentHost } from '../agent-calls/host.ts';
 import { hostService, noVoiceProject, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from './context.ts';
 import { agentReading } from './voice-agent-reading.ts';
 import { chatExcerpt } from './voice-chat-excerpt.ts';
-import { openableViews, projectAgents, projectChat, visibleCanvas, type VoiceAgentPlace } from './voice-project-reading.ts';
+import {
+    openableViews,
+    projectAgents,
+    projectChat,
+    readLooseChats,
+    visibleCanvas,
+    type VoiceAgentPlace,
+    type VoiceLooseChats
+} from './voice-project-reading.ts';
 
 const DEFAULT_READ = 20;
 
@@ -40,25 +59,43 @@ async function sessionProject(context: ServerActionContext): Promise<{ projectId
     return { projectId, content: await context.host.projects.read(projectId) };
 }
 
+async function looseChatsOf(context: ServerActionContext): Promise<VoiceLooseChats | null> {
+    const voice = voiceOf(context);
+
+    return readLooseChats(context.host, await voice.projects.chats(), voice.projectId);
+}
+
+interface SessionChat extends VoiceAgentPlace {
+    project: string;
+    /* Outside any project, so it cannot be opened without leaving the current one. */
+    loose: boolean;
+}
+
 /*
- * Refused before anything is read: a chat on another machine has nothing here but the shell it left, and
- * Voice reaches only the project its session works in now, whatever id the model names. The words are for
- * the model of a voice and name no agent tool or flag.
+ * Refused before anything is read: a chat on another machine has nothing here but the shell it left.
+ * Voice reaches the project its session works in now and the chats outside any project, whatever id the
+ * model names. The words are for the model of a voice and name no agent tool or flag.
  */
-async function chatOfSession(context: ServerActionContext, chatId: string): Promise<VoiceAgentPlace & { project: string }> {
+async function chatOfSession(context: ServerActionContext, chatId: string): Promise<SessionChat> {
     const voice = voiceOf(context);
     const { host } = context;
     if (host.projects.machineOfNode(chatId) !== null) {
         throw new ToolRefusal('remote-target', 'That chat runs on another machine; Voice reaches only the chats of this one');
     }
-    const projectId = sessionProjectId(voice);
-    const place = host.projects.locate(chatId);
-    const content = place?.projectId === projectId ? await host.projects.read(projectId) : null;
+    const { projectId } = voice;
+    const content = projectId !== null && host.projects.locate(chatId)?.projectId === projectId ? await host.projects.read(projectId) : null;
     const chat = content === null ? null : projectChat(content, chatId);
-    if (content === null || chat === null) {
-        throw new ToolRefusal('not-in-project', 'That id is no AI Chat of the project Voice works in; resolve the chat by its name first');
+    if (projectId !== null && content !== null && chat !== null) {
+        return { ...chat, project: content.name ?? projectId, loose: false };
     }
-    return { ...chat, project: content.name ?? projectId };
+    const outside = await looseChatsOf(context);
+    const loose = outside?.chats.find((candidate) => candidate.id === chatId);
+    if (outside && loose) {
+        return { ...loose, project: outside.project.name, loose: true };
+    }
+    // Without a project the way out is to pick one, which the refusal of every other action says too.
+    sessionProjectId(voice);
+    throw new ToolRefusal('not-in-project', 'That id is no AI Chat of the project Voice works in or outside any project; resolve the chat by its name first');
 }
 
 function projectTarget(project: VoiceOpenProject, voice: VoiceCaller): VoiceTarget {
@@ -90,7 +127,30 @@ function needsName(what: string): ToolRefusal {
     return new ToolRefusal('needs-window', `A phone has no selection or view of the screen, so name the ${what}`);
 }
 
-type InProject = ActionInput<'target.resolve'> & { target: Exclude<ActionInput<'target.resolve'>['target'], 'project'> };
+/* An AI Chat or an agent by name, in the current project when there is one and among the chats outside any project. */
+async function resolveAgent(context: ServerActionContext, target: 'chat' | 'agent', names: readonly string[] | null): Promise<VoiceTargets> {
+    if (names === null) {
+        throw needsName(target === 'chat' ? 'AI Chat' : 'agent');
+    }
+
+    const voice = voiceOf(context);
+    const { id: endpointId, label: machine } = voice.projects.machine;
+    const outside = await looseChatsOf(context);
+
+    if (outside === null) {
+        sessionProjectId(voice);
+    }
+
+    const content = voice.projectId === null ? null : await context.host.projects.read(voice.projectId);
+    const agents = (content === null ? [] : projectAgents(content)).filter((agent) => target === 'agent' || agent.kind === 'chat').map(agentTarget);
+    const loose = (outside?.chats ?? []).map(({ id, name }) =>
+        looseChatTarget({ id, name, projectId: outside!.project.projectId, project: outside!.project.name, endpointId, machine })
+    );
+
+    return namedTargets(target, names, (name) => matchAgent(name, [...agents, ...loose]));
+}
+
+type InProject = ActionInput<'target.resolve'> & { target: 'view' | 'node' };
 
 function resolveIn(content: ProjectContent, canvasId: string | null, input: InProject): VoiceTargets {
     const { target, names, nodeKind, scope } = input;
@@ -102,30 +162,24 @@ function resolveIn(content: ProjectContent, canvasId: string | null, input: InPr
         const views = openableViews(content).map(viewTarget);
         return namedTargets(target, names, (name) => matchName(name, views));
     }
-    if (target === 'node') {
-        if (scope === 'selected' || scope === 'visible' || names === null) {
-            throw needsName('node');
-        }
-        if (canvas === null) {
-            throw new ToolRefusal('no-canvas', 'This project has no canvas, so it has no nodes to name');
-        }
-        const nodes = canvas.nodes.filter((node) => nodeKind === null || node.kind === nodeKind).map((node) => nodeTarget(node, canvas));
-        return namedTargets(target, names, (name) => matchName(name, nodes));
+    if (scope === 'selected' || scope === 'visible' || names === null) {
+        throw needsName('node');
     }
-    if (names === null) {
-        throw needsName(target === 'chat' ? 'AI Chat' : 'agent');
+    if (canvas === null) {
+        throw new ToolRefusal('no-canvas', 'This project has no canvas, so it has no nodes to name');
     }
-    const agents = projectAgents(content)
-        .filter((agent) => target === 'agent' || agent.kind === 'chat')
-        .map(agentTarget);
-    return namedTargets(target, names, (name) => matchAgent(name, agents));
+    const nodes = canvas.nodes.filter((node) => nodeKind === null || node.kind === nodeKind).map((node) => nodeTarget(node, canvas));
+    return namedTargets(target, names, (name) => matchName(name, nodes));
 }
 
-/* Where a prompt or a clear goes: a chat whose CLI runs here now. `also` adds what else the model can do. */
-function runningPrompts(context: ServerActionContext, chatId: string, chat: string, also = ''): NonNullable<AgentHost['chatPrompts']> {
+/*
+ * Where a prompt or a clear goes: a chat the machine has loaded. One outside any project is loaded for it, since
+ * an idle one leaves memory and a person would have to leave their project to open it. `also` adds what else the model can do.
+ */
+async function runningPrompts(context: ServerActionContext, chat: SessionChat, also = ''): Promise<NonNullable<AgentHost['chatPrompts']>> {
     const prompts = context.host.chatPrompts;
-    if (prompts === undefined || !prompts.running(chatId)) {
-        throw new ToolRefusal('chat-not-running', `“${chat}” does not run on the machine now. Opening it in Ruimte starts it again${also}`);
+    if (prompts === undefined || !(prompts.running(chat.id) || (chat.loose && (await prompts.load(chat.id))))) {
+        throw new ToolRefusal('chat-not-running', `“${chat.name}” does not run on the machine now. Opening it in Ruimte starts it again${also}`);
     }
 
     return prompts;
@@ -149,7 +203,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
     'chat.send': async ({ chatId, prompt, delivery }, { context }) => {
         const voice = voiceOf(context);
         const chat = await chatOfSession(context, chatId);
-        const prompts = runningPrompts(context, chatId, chat.name, ', or agent.start starts a new AI Chat with this prompt');
+        const prompts = await runningPrompts(context, chat, ', or agent.start starts a new AI Chat with this prompt');
         const text = prompt.trim();
         if (text === '') {
             throw new ToolRefusal('empty-prompt', 'The prompt is empty');
@@ -172,7 +226,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
         const voice = voiceOf(context);
         // Checked again when the person answers, since the registry runs a confirmed action through this handler anew.
         const chat = await chatOfSession(context, chatId);
-        const prompts = runningPrompts(context, chatId, chat.name);
+        const prompts = await runningPrompts(context, chat);
         if (!confirmed) {
             return {
                 confirmation: {
@@ -222,6 +276,9 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
         if (target === 'project') {
             return { output: await resolveProject(context, input.names) };
         }
+        if (target === 'chat' || target === 'agent') {
+            return { output: await resolveAgent(context, target, input.names) };
+        }
         const { content } = await sessionProject(context);
         return { output: resolveIn(content, context.place.canvasId, { ...input, target }) };
     },
@@ -262,7 +319,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
     },
     'chat.answer': async ({ chatId, requestId, answers }, { context, confirmed }) => {
         const chat = await chatOfSession(context, chatId);
-        const prompts = runningPrompts(context, chatId, chat.name);
+        const prompts = await runningPrompts(context, chat);
         const given = new Map(answers.map((entry) => [entry.questionId, entry.answer]));
         // Checked again once the person confirmed: the question may have been answered on a screen meanwhile.
         const questions = answeredQuestions(chat.name, requestId, (await context.host.chatThreads?.info?.(chatId))?.requests, given);
@@ -274,7 +331,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
     },
     'chat.approve': async ({ chatId, requestId, decision, message }, { context, confirmed }) => {
         const chat = await chatOfSession(context, chatId);
-        const prompts = runningPrompts(context, chatId, chat.name);
+        const prompts = await runningPrompts(context, chat);
         const confirmation = approvalConfirmation(chat.name, requestId, (await context.host.chatThreads?.info?.(chatId))?.requests, decision);
         if (confirmation !== null && !confirmed) {
             return { confirmation };
@@ -284,14 +341,20 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
     },
     'agents.inspect': async (_input, { context }) => {
         const { projectId, content } = await sessionProject(context);
+        const outside = await looseChatsOf(context);
+        const listed: (VoiceAgentPlace & { projectId?: string })[] = [
+            // A chat or a terminal on another machine has nothing here but the shell it left.
+            ...projectAgents(content).filter((agent) => context.host.projects.machineOfNode(agent.id) === null),
+            // Only the loaded ones: every other one is idle, and its status would cost a read of its whole record.
+            ...(outside?.chats ?? [])
+                .filter((chat) => context.host.chatPrompts?.running(chat.id) === true)
+                .map((chat) => ({ ...chat, view: outside!.project.name, projectId: outside!.project.projectId }))
+        ];
         const agents = await Promise.all(
-            projectAgents(content)
-                // A chat or a terminal on another machine has nothing here but the shell it left.
-                .filter((agent) => context.host.projects.machineOfNode(agent.id) === null)
-                .map(async (agent) => {
-                    const read = await agentReading(context.host, agent);
-                    return read === null ? [] : [{ ...agent, ...read, selected: false, toolHistory: agent.kind === 'chat' }];
-                })
+            listed.map(async (agent) => {
+                const read = await agentReading(context.host, agent);
+                return read === null ? [] : [{ ...agent, ...read, selected: false, toolHistory: agent.kind === 'chat' }];
+            })
         );
         return { output: { project: content.name ?? projectId, connected: true, observedAt: Date.now(), agents: agents.flat() } };
     },

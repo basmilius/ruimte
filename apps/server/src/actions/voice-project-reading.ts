@@ -10,6 +10,8 @@ import {
     type ProjectView,
     nodeChats
 } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
+import { errorText } from '../error-text.ts';
 import type { IndexedPlace, ProjectIndex } from '../projects/project-index.ts';
 import type { VoiceOpenProject } from './context.ts';
 
@@ -69,6 +71,44 @@ export function openProjects(summaries: readonly ProjectSummary[]): VoiceOpenPro
         .filter((summary) => summary.closedAt == null && summary.available && summary.scratch !== true)
         .sort((left, right) => right.lastOpenedAt - left.lastOpenedAt)
         .map((summary) => ({ projectId: summary.projectId, name: summary.name, folder: summary.folder }));
+}
+
+/* The Chats project, also when no client has it open: its chats are the person's own wherever Voice works. */
+export function chatsProject(summaries: readonly ProjectSummary[]): VoiceOpenProject | null {
+    const summary = summaries.find((candidate) => candidate.scratch === true && candidate.available);
+
+    return summary === undefined ? null : { projectId: summary.projectId, name: summary.name, folder: summary.folder };
+}
+
+export interface VoiceLooseChats {
+    project: VoiceOpenProject;
+    chats: VoiceAgentPlace[];
+}
+
+/*
+ * The chats outside any project: the chat views of the Chats project (`chatsProject`), without a hidden one such
+ * as a chat of Home. Null where Voice works in that project already, which then lists them as its own.
+ */
+export async function readLooseChats(
+    host: Pick<AgentHost, 'projects'>,
+    project: VoiceOpenProject | null,
+    currentProjectId: string | null
+): Promise<VoiceLooseChats | null> {
+    if (project === null || project.projectId === currentProjectId) {
+        return null;
+    }
+
+    try {
+        const content = await host.projects.read(project.projectId);
+        const views = openableViews(content).filter((view) => view.kind === 'chat');
+
+        return { project, chats: views.map(({ id, name }) => ({ id, name, kind: 'chat', viewId: id, view: name })) };
+    } catch (e) {
+        // A Chats project that cannot be read must not take the current project down with it.
+        console.warn(`Voice could not read the chats outside any project: ${errorText(e)}`);
+
+        return null;
+    }
 }
 
 /*

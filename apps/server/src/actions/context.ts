@@ -63,6 +63,8 @@ interface VoiceProjectFocus {
     machine: { id: string; label: string };
     /* The machine's projects in use, the most recently opened first. */
     open(): Promise<VoiceOpenProject[]>;
+    /* The project that holds the chats outside any project, reached beside the current one; null where nobody made such a chat. */
+    chats(): Promise<VoiceOpenProject | null>;
     /* Lets go of the current project and holds this one; refuses a project that is not in use here. */
     switchTo(projectId: string): Promise<VoiceOpenProject>;
 }

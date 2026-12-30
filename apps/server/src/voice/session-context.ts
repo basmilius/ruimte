@@ -43,14 +43,15 @@ async function currentProjectContext(host: Pick<AgentHost, 'projects' | 'chatThr
 /*
  * What the model knows before it asks: the projects in use on this machine, and of the one Voice works
  * in its views, the canvas actions land on with its nodes, and what each chat and terminal agent does.
- * Names are data a person typed, so they are said as names and the model is told what they are; a
- * status the machine does not know is said as unknown.
+ * `loose` holds the names of the chats outside any project. Names are data a person typed, so they are said
+ * as names and the model is told what they are; a status the machine does not know is said as unknown.
  */
 export async function sessionContext(
     host: Pick<AgentHost, 'projects' | 'chatThreads' | 'terminals'>,
     place: IndexedPlace | null,
     open: readonly VoiceOpenProject[],
     waiting: readonly string[],
+    loose: readonly string[],
     now: number,
     timeZone: string
 ): Promise<string> {
@@ -60,7 +61,9 @@ export async function sessionContext(
         ...(waiting.length === 0 ? [] : [`AI Chats waiting for the user: ${listed([...waiting])}.`]),
         ...(place === null
             ? ['Voice works in no project now: switch to one of these before reading or changing anything in a project.']
-            : await currentProjectContext(host, place))
+            : await currentProjectContext(host, place)),
+        // Last, so the cut takes these names before those of the project Voice works in.
+        ...(loose.length === 0 ? [] : [`AI Chats outside any project: ${listed([...loose])}.`])
     ].join(' ');
     // After the cut, so the longest list of names keeps the sentence that says what they are.
     return `${text.length > MAX_CONTEXT_CHARS ? `${text.slice(0, MAX_CONTEXT_CHARS)}…` : text} ${NAMES_ARE_DATA}`;

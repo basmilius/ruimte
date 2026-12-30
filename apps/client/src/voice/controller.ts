@@ -28,6 +28,7 @@ import { MicrophoneMonitor, WaveformMonitor } from '@/audio/microphone';
 import { microphoneFailureText } from '@/audio/microphone-failure';
 import { claimMicrophone } from '@/audio/ownership';
 import { silentBands } from '@/audio/waveform';
+import { looseChats } from '@/project/loose-chats';
 import { focusedCanvas } from '@/state/canvas';
 import { activeViewOf, useDocument } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
@@ -92,8 +93,13 @@ function workspaceContext(): string {
         .filter(isOpenableView)
         .map((view) => `${view.name} (${view.kind})`)
         .join(', ');
+    const loose = looseChats()
+        .slice(0, 30)
+        .map((chat) => chat.name)
+        .join(', ');
+    const outside = loose === '' ? '' : ` AI Chats outside any project: ${loose}.`;
     if (!active || !isCanvasView(active)) {
-        return `Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.`;
+        return `Ruimte context. Project: ${project}. Active view: ${active ? `${active.name} (${active.kind})` : 'none'}. Views: ${views || 'none'}.${outside}`;
     }
     const canvas = focusedCanvas().getState();
     const selected = canvas.selection.map((id) => canvas.nodes[id]?.title ?? id).join(', ');
@@ -101,11 +107,13 @@ function workspaceContext(): string {
         .slice(0, 30)
         .map((node) => `${node.title} (${node.kind})`)
         .join(', ');
-    return `Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.`;
+    return `Ruimte context. Project: ${project}. Active canvas: ${active.name}. Views: ${views || 'none'}. Canvas nodes: ${visible || 'none'}. Selected: ${selected || 'none'}.${outside}`;
 }
 
 function appendContext(): void {
-    session?.send({ type: 'session.thinking.append', delegation_id: null, content: `${temporalContext()} ${workspaceContext()}` });
+    for (const content of contextChunks(`${temporalContext()} ${workspaceContext()}`)) {
+        session?.send({ type: 'session.thinking.append', delegation_id: null, content });
+    }
 }
 
 function appendWaitingChats(): void {

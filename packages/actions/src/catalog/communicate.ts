@@ -90,7 +90,7 @@ export const COMMUNICATE_ACTIONS = {
     'chat.read': {
         title: 'Read recent AI Chat messages',
         description:
-            'Reads a limited recent excerpt of an AI Chat of this project, also one nobody opened in this window, without including reasoning or tool output. A null limit reads the last 20 messages.',
+            'Reads a limited recent excerpt of an AI Chat of this project or, for Voice, one outside any project, also one nobody opened in this window, without including reasoning or tool output. A null limit reads the last 20 messages.',
         effect: 'read',
         domain: 'communicate',
         actors: CLIENT_ACTORS,

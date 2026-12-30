@@ -17,7 +17,7 @@ import type {
 } from '@ruimte/contracts';
 import { contextChunks, daemonVoiceTools, timeContext, VoiceCompletionDelivery, VoiceToolLoop, type LiveEvent, type VoiceChatPlace } from '@ruimte/voice';
 import { voiceActionCall, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from '../actions/context.ts';
-import { openProjects, projectChat } from '../actions/voice-project-reading.ts';
+import { chatsProject, openProjects, projectChat, readLooseChats } from '../actions/voice-project-reading.ts';
 import { type AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voicePolicy } from './action-policy.ts';
@@ -338,6 +338,7 @@ export class VoiceSession {
             projects: {
                 machine: this.#deps.machine,
                 open: async () => openProjects(await this.#deps.places.summaries()),
+                chats: async () => chatsProject(await this.#deps.places.summaries()),
                 switchTo: (projectId) => this.#switchTo(projectId)
             },
             timeZone: this.#start.payload.timeZone,
@@ -469,9 +470,12 @@ export class VoiceSession {
     async #sendContext(): Promise<void> {
         const place = this.#place;
         try {
-            const open = openProjects(await this.#deps.places.summaries());
+            const { host, clock } = this.#deps;
+            const summaries = await this.#deps.places.summaries();
             const waiting = (await this.#waits?.lines()) ?? [];
-            const context = await sessionContext(this.#deps.host, place, open, waiting, this.#deps.clock.now(), this.#start.payload.timeZone);
+            const outside = await readLooseChats(host, chatsProject(summaries), place?.projectId ?? null);
+            const loose = outside?.chats.map((chat) => chat.name) ?? [];
+            const context = await sessionContext(host, place, openProjects(summaries), waiting, loose, clock.now(), this.#start.payload.timeZone);
             // A switch while this was read sends the context of the project it moved to itself.
             if (this.#phase === 'active' && this.#place === place) {
                 this.#append(context);
