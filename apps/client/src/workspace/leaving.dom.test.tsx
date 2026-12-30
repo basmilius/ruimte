@@ -1,20 +1,25 @@
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { ActionInput } from '@ruimte/actions';
+import type { ProjectView, RequestMap } from '@ruimte/contracts';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { perform } from '@/action-port/perform';
 import { addArtifactToSidebar } from '@/output/artifact-drag';
 import { useLeaveConflict } from '@/project/leave-conflict';
-import { deleteProject, openProject, projectSwitch } from '@/project/open';
+import { deleteProject, openFolderOn, openProject, projectSwitch, showInProject } from '@/project/open';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
 import { goHome, moveToNewWindow } from '@/project/windows';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
+import { followMove } from '@/state/file-moves';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { textDrafts } from '@/state/text-drafts';
 import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
 import { setAuxWindowId } from '@/state/window-target';
+import { TransportError } from '@/transport-api/transport';
+import { addHandedDeletion, readHandedDeletions } from '@/view-windows/handed-deletions';
+import { startMainWindow } from '@/view-windows/main-window';
 import { workspaceIsLive } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
@@ -25,7 +30,7 @@ import { FAKE_PROJECT, openFakeWorkspace, type FakeWorkspace } from '../../testi
 const ENDPOINT_ID = 'fake-machine';
 const HERE = `${ENDPOINT_ID}:${FAKE_PROJECT.projectId}`;
 const NEXT = { ...FAKE_PROJECT, projectId: 'project-next', name: 'Next', folder: '/work/next' };
-const VIEW = { kind: 'canvas', id: 'canvas-1', title: 'Main', nodes: [], edges: [], texts: [], lines: [] };
+const VIEW = { kind: 'canvas', id: 'canvas-1', name: 'Main', nodes: [], edges: [], texts: [], lines: [] };
 const CONFLICT = { version: 3, rev: 9, name: 'Atlas', color: '#000', views: [] } as never;
 
 let machine: FakeMachine;
@@ -36,15 +41,7 @@ let released: ReturnType<typeof Promise.withResolvers<object>>;
 beforeEach(async () => {
     machine = new FakeMachine();
     workspace = await openFakeWorkspace(machine, { views: [VIEW] } as never, { activeViewId: VIEW.id, views: {} } as never);
-    machine.answer('project.open', (payload) => {
-        const summary = 'projectId' in payload && payload.projectId === NEXT.projectId ? NEXT : FAKE_PROJECT;
-
-        return {
-            summary,
-            document: { version: 3, rev: 1, name: summary.name, color: summary.color, views: [VIEW] } as never,
-            local: { activeViewId: VIEW.id, views: {} } as never
-        };
-    });
+    machine.answer('project.open', answerOpen);
     released = Promise.withResolvers();
     page = mount();
     await page.renderApp();
@@ -62,6 +59,26 @@ afterEach(async () => {
     useLeaveConflict.setState({ answer: null });
     textDrafts.forget(ENDPOINT_ID);
 });
+
+function answerOpen(payload: RequestMap['project.open']['payload']): RequestMap['project.open']['result'] {
+    const summary = 'projectId' in payload && payload.projectId === NEXT.projectId ? NEXT : FAKE_PROJECT;
+
+    return {
+        summary,
+        document: { version: 3, rev: 1, name: summary.name, color: summary.color, views: [VIEW] } as never,
+        local: { activeViewId: VIEW.id, views: {} } as never
+    };
+}
+
+/* The views of the last save the machine was asked for. */
+function savedViews(): readonly ProjectView[] {
+    return machine.requests('project.save').at(-1)?.content.views ?? [];
+}
+
+/* What the save clock does a moment after an edit. */
+async function saveNow(): Promise<void> {
+    await act(async () => windowWorkspace()!.connection.projects.flush());
+}
 
 function content(): Element | null {
     return document.querySelector('.ade-workspace-content');
@@ -125,7 +142,7 @@ test('takes no edits while the machine is told, and a move the shell refuses ope
     expect(await takesKey('w')).toBe(true);
 });
 
-test('an edit that reaches the document past the actions is not made while the project is let go of', async () => {
+test('an edit that reaches the document past the actions while the project is let go of is saved once it is back', async () => {
     installShell(false);
     holdRelease();
     useDocument.getState().trashView(useDocument.getState().addDrawingView('Sketch'));
@@ -135,17 +152,81 @@ test('an edit that reaches the document past the actions is not made while the p
     expect(useDocument.getState().trashed).toEqual([]);
 
     await addArtifactToSidebar({ artifactId: 'artifact-1', title: 'Report' });
-    defaultCanvases.of(VIEW.id).getState().addNode('note', { x: 0, y: 0 });
-    defaultCanvases.of(VIEW.id).getState().addText({ x: 0, y: 0 });
-    expect(useDocument.getState().views.map((view) => view.id)).toEqual([VIEW.id]);
-    expect(defaultCanvases.of(VIEW.id).getState().nodes).toEqual({});
-    expect(defaultCanvases.of(VIEW.id).getState().texts).toEqual({});
+    const note = defaultCanvases.of(VIEW.id).getState().addNode('note', { x: 0, y: 0 })!;
+    const text = defaultCanvases.of(VIEW.id).getState().addText({ x: 0, y: 0 });
+    const views = useDocument.getState().views.map((view) => view.id);
+    expect(views).toHaveLength(2);
 
     await act(async () => released.resolve({}));
     expect(await moving).toBe(false);
     await until(() => workspaceIsLive());
-    await addArtifactToSidebar({ artifactId: 'artifact-1', title: 'Report' });
-    expect(useDocument.getState().views).toHaveLength(2);
+    expect(useDocument.getState().views.map((view) => view.id)).toEqual(views);
+    await saveNow();
+    expect(savedViews()).toHaveLength(2);
+    expect(savedViews()[0]).toMatchObject({ nodes: [{ id: note }], texts: [{ id: text }] });
+});
+
+test('an edit made on a project that was left is there when a failed switch goes back to it', async () => {
+    const next = Promise.withResolvers<never>();
+    machine.answer('project.open', (payload) => ('projectId' in payload && payload.projectId === NEXT.projectId ? next.promise : answerOpen(payload)));
+    const switching = openProject(ENDPOINT_ID, NEXT.projectId);
+    await until(() => machine.requests('project.open').length === 2);
+    useDocument.getState().renameView(VIEW.id, 'While opening');
+    next.reject(new Error('That project is gone'));
+    expect(await switching).toBe('failed');
+    const text = defaultCanvases.of(VIEW.id).getState().addText({ x: 0, y: 0 });
+
+    await act(async () => projectSwitch.back());
+    expect(workspaceIsLive()).toBe(true);
+    await saveNow();
+    expect(savedViews()).toMatchObject([{ name: 'While opening', texts: [{ id: text }] }]);
+});
+
+/* Leaves for Home and holds the last save of the project, which `refuse` then fails. */
+async function leaveWithHeldSave(): Promise<{ leaving: Promise<boolean>; refuse(): void; land(): void }> {
+    const save = Promise.withResolvers<{ rev: number }>();
+    machine.answer('project.save', () => save.promise);
+    useDocument.getState().renameView(VIEW.id, 'Renamed');
+    const leaving = goHome();
+    await until(() => machine.requests('project.save').length === 1);
+
+    return { leaving, refuse: () => save.reject(new TransportError('internal', 'Disk full')), land: () => save.resolve({ rev: 2 }) };
+}
+
+test.each(['refused', 'taken'])('a rename of a file that lands while the last save is out is followed when that save is %s', async (answer) => {
+    const viewId = useDocument.getState().addFileView('old.ts', 'old.ts');
+    await saveNow();
+    machine.sent.length = 0;
+    const { leaving, refuse, land } = await leaveWithHeldSave();
+
+    followMove(ENDPOINT_ID, '/work/atlas/old.ts', '/work/atlas/new.ts');
+    machine.answer('project.save', () => ({ rev: 3 }));
+    (answer === 'refused' ? refuse : land)();
+
+    expect(await leaving).toBe(answer === 'taken');
+
+    if (answer === 'refused') {
+        await saveNow();
+    }
+
+    expect(savedViews().find((view) => view.id === viewId)).toMatchObject({ path: 'new.ts' });
+});
+
+test('the last view an auxiliary window deleted while the last save is out goes to the trash when that save is refused', async () => {
+    const viewId = useDocument.getState().addDrawingView('Sketch');
+    await saveNow();
+    machine.sent.length = 0;
+    const stop = startMainWindow();
+    const { leaving, refuse } = await leaveWithHeldSave();
+
+    addHandedDeletion(HERE, { viewId, aux: 'aux-1' });
+    await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: null })));
+    refuse();
+
+    expect(await leaving).toBe(false);
+    stop();
+    expect(readHandedDeletions(HERE)).toEqual([]);
+    expect(useDocument.getState().trashed.map(({ view }) => view.id)).toEqual([viewId]);
 });
 
 test.each(['the auxiliary windows leave', 'the machine deletes it'])('a project that is being deleted does not open here while %s', async (moment) => {
@@ -161,6 +242,12 @@ test.each(['the auxiliary windows leave', 'the machine deletes it'])('a project 
     await openProject(ENDPOINT_ID, NEXT.projectId);
     expect(shownProject()).toBe(FAKE_PROJECT.projectId);
     expect(workspaceIsLive()).toBe(true);
+
+    const openWindow = mock();
+    installDesktop({ claimWindow: async () => true, openWindow });
+    await showInProject(ENDPOINT_ID, NEXT.projectId, VIEW.id, () => undefined);
+    expect(openWindow).not.toHaveBeenCalled();
+    expect(projectSwitch.state).toMatchObject({ kind: 'failed', reason: 'This project is being deleted.' });
 
     waits.resolve();
     expect(await deleting).toBe(true);
@@ -179,6 +266,50 @@ test('a project that is opening already is not deleted', async () => {
     released.resolve({});
     expect(await opening).toBe('done');
     expect(machine.requests('project.delete')).toEqual([]);
+});
+
+test('a project that a failed switch goes back to is not deleted, and one that is being deleted does not come back', async () => {
+    const reopened = Promise.withResolvers<void>();
+    machine.answer('project.delete', () => ({}));
+    machine.answer('project.open', async (payload) => {
+        if ('projectId' in payload && payload.projectId === NEXT.projectId) {
+            throw new Error('That project is gone');
+        }
+
+        await reopened.promise;
+
+        return answerOpen(payload);
+    });
+    expect(await openProject(ENDPOINT_ID, NEXT.projectId)).toBe('failed');
+    const returning = projectSwitch.back();
+    await until(() => machine.requests('project.open').length === 3);
+
+    expect(await deleteProject(ENDPOINT_ID, FAKE_PROJECT.projectId, false)).toBe(false);
+    reopened.resolve();
+    await act(async () => returning);
+    expect(workspaceIsLive()).toBe(true);
+    expect(machine.requests('project.delete')).toEqual([]);
+
+    expect(await openProject(ENDPOINT_ID, NEXT.projectId)).toBe('failed');
+    const aux = Promise.withResolvers<boolean>();
+    const deleting = deleteProject(ENDPOINT_ID, FAKE_PROJECT.projectId, false, { save: async () => true, leave: () => aux.promise });
+    await act(async () => projectSwitch.back());
+    expect(windowWorkspace()).toBeNull();
+    aux.resolve(true);
+    expect(await deleting).toBe(true);
+});
+
+test('a folder that turns out to be the project being deleted does not open', async () => {
+    const aux = Promise.withResolvers<boolean>();
+    machine.answer('project.delete', () => ({}));
+    machine.answer('project.open', (payload) => answerOpen('folder' in payload ? { projectId: NEXT.projectId } : payload));
+    const deleting = deleteProject(ENDPOINT_ID, NEXT.projectId, false, { save: async () => true, leave: () => aux.promise });
+
+    expect(await openFolderOn(ENDPOINT_ID, NEXT.folder)).toBe('failed');
+    expect(shownProject()).toBe(FAKE_PROJECT.projectId);
+    expect(projectSwitch.state).toMatchObject({ reason: 'This project is being deleted.' });
+    aux.resolve(true);
+    expect(await deleting).toBe(true);
 });
 
 test('a move or Home does nothing while the window is on its way to another project', async () => {

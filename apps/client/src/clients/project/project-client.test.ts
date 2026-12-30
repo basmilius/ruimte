@@ -21,7 +21,6 @@ import { setViewShared } from '../../project/views';
 import { focusedCanvas, type CanvasState } from '../../state/canvas';
 import { withClientClosedProject } from '../../state/closed-projects';
 import { useDocument } from '../../state/document';
-import { setEditsFrozen } from '../../state/editors';
 import { openCompareTab, useFiles } from '../../state/files';
 import { useUi } from '../../state/ui';
 import { defaultWorkspaceStores } from '../../state/workspace';
@@ -928,14 +927,22 @@ describe('ProjectClient', () => {
         expect(transport.of('project.release')).toEqual([]);
     });
 
-    test('a client that left saves nothing more, even when the stores change under it', async () => {
-        const { transport, client, dispose } = setup();
+    test('a client that left saves nothing more, and keeps what still changes for the next open until other content is in', async () => {
+        const { transport, client, storage, dispose } = setup();
+        const draft = (): string | undefined => [...storage.entries()].find(([key]) => key.startsWith('ruimte.projectDraft.'))?.[1];
         await tick();
         await client.leave();
-        focusedCanvas().getState().addText({ x: 0, y: 0 });
+        dispose();
+        expect(draft()).toBeUndefined();
+        const text = focusedCanvas().getState().addText({ x: 0, y: 0 });
         await tick(20);
         expect(transport.of('project.save')).toHaveLength(0);
-        dispose();
+        expect(draft()).toContain(text);
+
+        storage.clear();
+        useDocument.getState().load(document(3), null);
+        focusedCanvas().getState().addText({ x: 0, y: 0 });
+        expect(draft()).toBeUndefined();
     });
 
     test('a client that has not opened its project yet leaves the project the stores still hold alone', async () => {
@@ -1602,9 +1609,7 @@ describe('a change saved whole', () => {
             first.transport.setStatus('closed');
             canvasOf(first.stores).getState().renameNode('n2', 'Edited offline');
             if (way === 'close') {
-                // An exit freezes the project before it saves, which holds back no more than what a person does.
-                setEditsFrozen(true);
-                await first.client.closeProject().finally(() => setEditsFrozen(false));
+                await first.client.closeProject();
             } else {
                 listeners.get('pagehide')!();
                 await tick();

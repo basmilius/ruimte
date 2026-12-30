@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { setWorkspaceEndpointId } from '@/state/current-endpoint';
-import { setEditsFrozen } from '@/state/editors';
 import type { Workspace } from '@/workspace/connections';
 
 /*
@@ -24,8 +23,9 @@ interface WindowState {
     /* The project a window back from the last session waits to open until it has the focus. */
     dormant: { endpointId: string; projectId: string } | null;
     /*
-     * The project on screen takes no edits: an exit has the window, or the project was let go of and is only still drawn.
-     * It ends with the next content, or with an exit that kept the project.
+     * A person starts nothing in the project on screen: an exit has the window, or the project was let go of and is only still
+     * drawn. A change that was under way still lands, and the project client keeps it. It ends with the next content, or with
+     * an exit that kept the project.
      */
     frozen: boolean;
     show(content: WindowContent): void;
@@ -76,5 +76,4 @@ export function windowWorkspace(): Workspace | null {
 
 useWindow.subscribe((state) => {
     setWorkspaceEndpointId(workspaceOf(state.content)?.connection?.endpointId ?? null);
-    setEditsFrozen(state.frozen);
 });

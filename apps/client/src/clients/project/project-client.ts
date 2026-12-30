@@ -17,7 +17,6 @@ import type { StoreApi } from 'zustand';
 import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
-import { pastFreeze } from '@/state/editors';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { forgetProjectPanels } from '@/state/panel-memory';
 import { stripOf } from '@/state/panel-state';
@@ -273,6 +272,11 @@ export class ProjectClient {
     private heldChange: { projectId: string; document: ProjectDocument } | null = null;
     /* A change saved whole whose answer was lost: the file says whether it stays, once it can be asked. */
     private unverified: WholeChange | null = null;
+    /* Let go of, and still drawn until the next project or the start screen is in the stores. */
+    private left = false;
+    private disposed = false;
+    /* Hears the edits of the project, past `dispose` while it is still drawn. */
+    private readonly stopEdits: Array<() => void> = [];
     /* What an ordinary save sent whose answer ran out of time, until the file showed what became of it. */
     private lostSave: SentSave | null = null;
     private cancelHeld: (() => void) | null = null;
@@ -305,8 +309,6 @@ export class ProjectClient {
             transport.on('project.changed', ({ projectId, document }) => this.holdChange(projectId, document)),
             transport.on('project.summary', ({ summary }) => this.applySummary(summary)),
             transport.subscribeStatus((status) => this.onStatus(status)),
-            canvases.subscribe((_viewId, state, previous) => this.onCanvas(state, previous)),
-            documents.subscribe((state, previous) => this.onDocument(state, previous)),
             panels.subscribe(() => this.scheduleLocal()),
             ...[options.drawings, options.diagrams].flatMap((editors) =>
                 editors
@@ -319,6 +321,10 @@ export class ProjectClient {
                       ]
                     : []
             )
+        );
+        this.stopEdits.push(
+            canvases.subscribe((_viewId, state, previous) => this.onCanvas(state, previous)),
+            documents.subscribe((state, previous) => this.onDocument(state, previous))
         );
         const host = options.window === undefined ? (typeof window === 'undefined' ? null : window) : options.window;
         if (host) {
@@ -376,12 +382,12 @@ export class ProjectClient {
             return;
         }
 
-        this.flushLocal();
-        this.opened = false;
+        const drafted = this.letGo(leaving);
         this.remote.release();
-        if (current && this.transport.status === 'open' && !this.locallyDrafted) {
+        if (current && this.transport.status === 'open' && !drafted) {
             await fireAndForget('project.release', this.transport.request('project.release', { projectId: current.projectId }));
         }
+        await this.keepFiles();
     }
 
     /*
@@ -395,18 +401,18 @@ export class ProjectClient {
         const current = this.sink.getState().current;
         await this.saveForLeaving(leaving);
         this.forgetDroppedDraft(leaving);
-        this.flushLocal();
+        const drafted = this.letGo(leaving);
         await this.remote.close();
         if (current) {
             this.forgetSessions(this.endpointId(), this.documents.getState().exportViews());
-            if (this.transport.status === 'open' && !this.locallyDrafted) {
+            if (this.transport.status === 'open' && !drafted) {
                 await fireAndForget('project.close', this.transport.request('project.close', { projectId: current.projectId }));
             }
             rememberClosedProject(this.endpointId(), current.projectId, this.storage);
             this.sink.patchProject({ ...current, closedAt: Date.now() });
         }
+        await this.keepFiles();
         this.remember(null);
-        this.opened = false;
         this.base = null;
         this.documents.getState().load(null, null);
         this.panels.load(undefined);
@@ -424,8 +430,7 @@ export class ProjectClient {
             return;
         }
         this.sink.setSummary({ ...current, name, color: color ?? current.color });
-        this.markEdited();
-        this.scheduleSave();
+        this.keepEdit();
     }
 
     /* The color lives in the shared file beside the name, so a save carries it like a rename. */
@@ -448,7 +453,7 @@ export class ProjectClient {
         if (icon) {
             this.sink.setSummary({ ...current, icon });
         }
-        this.markEdited();
+        this.keepEdit();
         await this.flush();
         if (!icon) {
             await this.resolveFolderIcon(current.projectId);
@@ -558,22 +563,66 @@ export class ProjectClient {
 
     /*
      * Writes everything the project has on screen, or keeps it for the next open, and throws when neither works. It lets go of
-     * nothing, so an exit calls it while the window can still stay. The answer is read after the drawings were
-     * written, since the conflict it was about may be settled by then and another one open.
+     * nothing, so an exit calls it while the window can still stay. What was under way when the exit began may still change the
+     * project meanwhile, so it saves until nothing is left. The answer is read again each round, since the conflict it was
+     * about may be settled by then and another one open.
      */
     async saveForLeaving(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
-        this.takeHeldChange();
-        this.takeBackUnverified();
+        do {
+            this.takeHeldChange();
+            this.takeBackUnverified();
+
+            if (this.opened) {
+                this.documents.getState().purgeTrash();
+            }
+
+            await this.beforeLeave();
+
+            if (!this.dropsConflict(leaving)) {
+                await this.flush();
+            }
+
+            // A drawing edited while the project was written.
+            await this.beforeLeave();
+        } while (this.opened && !this.dropsConflict(leaving) && this.hasUnwritten());
+    }
+
+    /* Whether something is on screen that is neither in the file nor in a draft. */
+    private hasUnwritten(): boolean {
+        return this.documents.getState().trashed.length > 0 || (this.sink.getState().dirty && !this.locallyDrafted);
+    }
+
+    /*
+     * From here nothing is saved any more, in the tick the last save ended. The project is drawn until the next one is in, and
+     * each change that still reaches it goes to the draft (`keepEdit`), which its next open saves. Answers whether there was
+     * a draft already, for a machine that has not heard of those edits.
+     */
+    private letGo(leaving: LeaveAnswer): boolean {
+        const drafted = this.locallyDrafted;
+
+        if (drafted && !this.dropsConflict(leaving)) {
+            this.keepDraft();
+        }
+
+        this.flushLocal();
+        this.stopSaveTimer();
 
         if (this.opened) {
-            pastFreeze(() => this.documents.getState().purgeTrash());
+            this.opened = false;
+            this.left = true;
         }
 
-        await this.beforeLeave();
+        return drafted;
+    }
 
-        if (!this.dropsConflict(leaving)) {
-            await this.flush();
-        }
+    /* The drawings and diagrams once more after the project was let go of. It cannot come back from here, so a failure is only said. */
+    private async keepFiles(): Promise<void> {
+        await this.beforeLeave().catch((e: unknown) => this.sayUnkept(e));
+    }
+
+    private sayUnkept(e: unknown): void {
+        const title = i18next.t('project:error.projectNotSaved');
+        useToasts.getState().show({ kind: 'error', title, description: messageOf(e, title) });
     }
 
     private dropsConflict(leaving: LeaveAnswer): boolean {
@@ -599,6 +648,7 @@ export class ProjectClient {
 
     /* Lets go of the machine. No more events, and no timer that would write to a daemon the client left. */
     dispose(): void {
+        this.disposed = true;
         this.opened = false;
         this.cancelHeld?.();
         this.cancelHeld = null;
@@ -608,11 +658,22 @@ export class ProjectClient {
             off();
         }
         this.unsubscribe.length = 0;
+        if (!this.left) {
+            this.stopHearingEdits();
+        }
         this.stopSaveTimer();
         if (this.localTimer) {
             clearTimeout(this.localTimer);
             this.localTimer = null;
         }
+    }
+
+    private stopHearingEdits(): void {
+        for (const off of this.stopEdits) {
+            off();
+        }
+
+        this.stopEdits.length = 0;
     }
 
     private async writeIconFile(image: { mime: string; base64: string } | null): Promise<void> {
@@ -690,7 +751,7 @@ export class ProjectClient {
     }
 
     private onCanvas(state: CanvasSlice, previous: CanvasSlice): void {
-        if (state.loading || previous.loading || !this.opened || !this.sink.getState().current) {
+        if (state.loading || previous.loading || !(this.opened || this.left) || !this.sink.getState().current) {
             return;
         }
         // What a merge brings in is on disk already.
@@ -702,8 +763,7 @@ export class ProjectClient {
                 state.edges !== previous.edges ||
                 state.order !== previous.order)
         ) {
-            this.markEdited();
-            this.scheduleSave();
+            this.keepEdit();
         }
         // Where the keyboard sits is what the local file keeps as the view's focused node.
         if (state.camera !== previous.camera || state.bodyFocusId !== previous.bodyFocusId) {
@@ -717,7 +777,14 @@ export class ProjectClient {
      */
     private onDocument(state: ReturnType<DocumentAccess['getState']>, previous: ReturnType<DocumentAccess['getState']>): void {
         const current = this.sink.getState().current;
-        if (state.loading || previous.loading || !this.opened || !current) {
+        if (this.left && state.loading) {
+            // The next project or the start screen takes the stores, so nothing of this project is drawn any more.
+            this.left = false;
+            if (this.disposed) {
+                this.stopHearingEdits();
+            }
+        }
+        if (state.loading || previous.loading || !(this.opened || this.left) || !current) {
             return;
         }
         if (state.trashed !== previous.trashed) {
@@ -730,8 +797,7 @@ export class ProjectClient {
             this.rememberDeletions(current.projectId);
         }
         if (state.edits !== previous.edits) {
-            this.markEdited();
-            this.scheduleSave();
+            this.keepEdit();
         }
         // A tab that closed or moved in a host changes the layout and nothing else.
         if (state.activeViewId !== previous.activeViewId || state.layout !== previous.layout) {
@@ -748,7 +814,7 @@ export class ProjectClient {
     private finishDeletions(projectId: string, left: readonly string[], views: readonly ProjectView[]): void {
         for (const viewId of left.filter((id) => views.some((view) => view.id === id))) {
             this.purging.add(viewId);
-            pastFreeze(() => this.documents.getState().deleteView(viewId));
+            this.documents.getState().deleteView(viewId);
         }
         this.rememberDeletions(projectId);
     }
@@ -764,6 +830,23 @@ export class ProjectClient {
             // A view that waits on an undo in this window is not in the list, and keeps it.
             this.finishDeletions(projectId, readDeletedViews(this.endpointId(), projectId, aux, this.storage), this.documents.getState().views);
             writeDeletedViews(this.endpointId(), projectId, aux, [], this.storage);
+        }
+    }
+
+    /* An edit goes out on the save clock, or straight into the draft for a project that was let go of. */
+    private keepEdit(): void {
+        this.markEdited();
+
+        if (!this.left) {
+            this.scheduleSave();
+
+            return;
+        }
+
+        try {
+            this.keepDraft();
+        } catch (e) {
+            this.sayUnkept(e);
         }
     }
 
@@ -873,7 +956,7 @@ export class ProjectClient {
 
     private keepDraft(): void {
         const { current, rev } = this.sink.getState();
-        if (!this.opened || !current || !this.base) {
+        if (!(this.opened || this.left) || !current || !this.base) {
             return;
         }
         writeProjectDraft(
@@ -1114,7 +1197,7 @@ export class ProjectClient {
 
     /* A change that did not land goes off the screen, and the project is clean again when nothing else was edited meanwhile. */
     private takeBack(change: WholeChange): void {
-        if (!pastFreeze(() => change.undo())) {
+        if (!change.undo()) {
             /* What it touched moved meanwhile, so it cannot be picked out from the edits made since. Reading the
                file over the screen would drop those too, so nothing is written until a person chose between them. */
             if (this.base !== null) {

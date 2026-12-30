@@ -21,7 +21,7 @@ import {
     type ItemsMoveTarget
 } from '@ruimte/contracts';
 import { useContext } from 'react';
-import type { StoreApi } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import type { LooseStrip } from '@/layout/legacy-files-cell';
 import type { CellAt, ShownView, SplitDirection, SplitZone } from '@/layout/split';
 import { defaultCanvases } from '@/state/canvas';
@@ -33,7 +33,6 @@ import { createDocumentNodesSlice } from '@/state/document-nodes-slice';
 import { createDocumentTabsSlice } from '@/state/document-tabs-slice';
 import { createDocumentViewsSlice } from '@/state/document-views-slice';
 import { defaultDrawings } from '@/state/drawing';
-import { countsEdit, createEditorStore } from '@/state/editors';
 import type { CrossMove, MovedItems } from '@/state/moved-items';
 import { CellViewContext, storeHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
@@ -222,17 +221,12 @@ export interface DocumentState {
     exportLocal(): Pick<ProjectLocal, 'activeViewId' | 'views' | 'layout' | 'emptyLayout'>;
 }
 
-/* A view in the trash is no edit until it is purged, but a deletion all the same. */
-function isDocumentEdit(next: DocumentState, state: DocumentState): boolean {
-    return countsEdit(next, state) || next.trashed !== state.trashed;
-}
-
 /*
  * Every view of the project that is open, and the grid they stand in. Each canvas on screen has an
  * editor of its own in `peers.canvases`, and its edits come back into this list only with `exportViews`.
  */
 export function createDocumentStore(peers: DocumentPeers): StoreApi<DocumentState> {
-    return createEditorStore<DocumentState>(isDocumentEdit, (set, get) => {
+    return createStore<DocumentState>((set, get) => {
         const kit = createDocumentKit(set, get, peers);
         return {
             views: [],

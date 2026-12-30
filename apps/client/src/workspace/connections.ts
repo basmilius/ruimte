@@ -17,7 +17,7 @@ import { SessionClient } from '@/clients/terminal/session-client';
 import { useChatTextSizes } from '@/state/chat-text-size';
 import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
-import { isOfEndpoint } from '@/state/keys';
+import { endpointKey, isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { forgetMachinePanels } from '@/state/panel-memory';
 import { currentProjectKey, type LeaveAnswer } from '@/state/project';
@@ -388,6 +388,52 @@ function releaseUnless(connection: Connection, projectId: string, kept: ProjectO
 /* Thrown out of an open that a later one overtook, before the stores take its project. */
 class Overtaken extends Error {}
 
+/* The answer to opening a project this window is deleting: what is typed there would go with it unsaved. */
+class BeingDeleted extends Error {
+    constructor() {
+        super(i18next.t('project:error.beingDeleted'));
+    }
+}
+
+/* What this window does to a project, by its key, of which only one goes on at a time. */
+const deletions = new Set<string>();
+const openings = new Set<{ key: string }>();
+
+export function isOpening(key: string): boolean {
+    return [...openings].some((opening) => opening.key === key);
+}
+
+/* Runs the steps that open a project, a way back to it included, or refuses while the project is being deleted. */
+export async function whileOpening<T>(key: string, open: () => Promise<T>): Promise<T> {
+    if (deletions.has(key)) {
+        throw new BeingDeleted();
+    }
+
+    const opening = { key };
+    openings.add(opening);
+
+    try {
+        return await open();
+    } finally {
+        openings.delete(opening);
+    }
+}
+
+/* Runs the deletion of a project, or answers false while it is opening or being deleted already. */
+export async function whileDeleting(key: string, remove: () => Promise<boolean>): Promise<boolean> {
+    if (isOpening(key) || deletions.has(key)) {
+        return false;
+    }
+
+    deletions.add(key);
+
+    try {
+        return await remove();
+    } finally {
+        deletions.delete(key);
+    }
+}
+
 let opens = 0;
 let shownOpen = 0;
 
@@ -409,6 +455,11 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
         if (ticket < shownOpen) {
             releaseUnless(opened, summary.projectId, projectInStores());
             throw new Overtaken();
+        }
+        // The one place where a project goes live, whichever way led here: a folder names its project only now.
+        if (deletions.has(endpointKey(opened.endpointId, summary.projectId))) {
+            releaseUnless(opened, summary.projectId, null);
+            throw new BeingDeleted();
         }
         // An earlier open that this one overtook answered first and took the window. Nothing of it is
         // written, since the stores are about to take this project.

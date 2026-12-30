@@ -12,12 +12,12 @@ import type {
     DrawingStrokeWidth,
     ProjectViewLocal
 } from '@ruimte/contracts';
-import type { StoreApi } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import { createCameraSlice, type CameraSlice } from '@/canvas-model/camera-slice';
 import { fitTextBox } from '@/canvas-model/drawing-measure';
 import type { Rect } from '@/canvas-model/math';
 import { editorBindings } from '@/state/editor-bindings';
-import { createEditorRegistry, createEditorStore, countsEdit, finishLoad, savedFileSetters, type SavedFileSetters } from '@/state/editors';
+import { createEditorRegistry, finishLoad, savedFileSetters, type SavedFileSetters } from '@/state/editors';
 import { mergeSelection } from '@/state/selection';
 
 export type DrawingTool = 'select' | 'hand' | 'rect' | 'diamond' | 'ellipse' | 'arrow' | 'line' | 'freehand' | 'text' | 'note' | 'eraser';
@@ -187,7 +187,7 @@ export function withStyle(element: DrawingElement, patch: Partial<DrawingStyle>)
  * and the session lifecycle reads its nodes.
  */
 export function createDrawingStore(): StoreApi<DrawingState> {
-    return createEditorStore<DrawingState>(countsEdit, (set, get) => ({
+    return createStore<DrawingState>((set, get) => ({
         ...createCameraSlice<DrawingState>(set, get, {
             boundsOfAll: (state) => boundsOfElements(state.elements),
             boundsOfSelection: (state) => boundsOfElements(state.elements.filter((element) => state.selection.includes(element.id)))

@@ -23,7 +23,19 @@ import { projectTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { departing, enterWorkspace, holdWindowNext, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
+import {
+    departing,
+    enterWorkspace,
+    holdWindowNext,
+    isOpening,
+    leaveWorkspace,
+    machineFor,
+    showStart,
+    whileDeleting,
+    whileOpening,
+    workspaceIsLive,
+    type OpenRequest
+} from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 
@@ -47,12 +59,9 @@ export interface SwitchDeps {
     leave(leaving?: LeaveAnswer): Promise<void>;
     enter(endpointId: string, request: OpenRequest): Promise<void>;
     toStart(): void;
-    /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it, or this one deletes it. */
+    /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it. */
     claim(project: Whereabouts | null): Promise<boolean>;
 }
-
-/* The projects this window is deleting, which it does not open again: what is typed there would go with them unsaved. */
-const deletions = new Set<string>();
 
 const REAL_DEPS: SwitchDeps = {
     ensure: ensureMachine,
@@ -65,7 +74,7 @@ const REAL_DEPS: SwitchDeps = {
     leave: leaveWorkspace,
     enter: enterWorkspace,
     toStart: showStart,
-    claim: async (project) => !(project !== null && deletions.has(endpointKey(project.endpointId, project.projectId))) && claimWindow(project)
+    claim: claimWindow
 };
 
 function requestOf(plan: SwitchPlan): OpenRequest {
@@ -149,11 +158,33 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
                 deps.toStart();
                 return;
             }
-            await deps.ensure(before.endpointId, new AbortController().signal);
-            await deps.enter(before.endpointId, { projectId: before.projectId });
+            await whileOpening(endpointKey(before.endpointId, before.projectId), async () => {
+                await deps.ensure(before.endpointId, new AbortController().signal);
+                await deps.enter(before.endpointId, { projectId: before.projectId });
+            });
         } catch {
             // The project that was open cannot come back, and a window never shows a workspace without one.
             deps.toStart();
+        }
+    };
+
+    const open = async (id: string, signal: AbortSignal): Promise<void> => {
+        const went = await letGo(id, signal);
+        // A run that is replaced or going back leaves this to what stopped it.
+        if (went === 'taken' && !signal.aborted) {
+            await back();
+        }
+        if (went !== 'left') {
+            return;
+        }
+        await deps.enter(id, requestOf(plan));
+        entered = true;
+        // A folder names its project only once it is open, and that project may be another window's.
+        const opened = plan.kind === 'folder' ? deps.current() : null;
+        if (opened !== null && !(await deps.claim(opened))) {
+            await back();
+            entered = false;
+            left = null;
         }
     };
 
@@ -164,23 +195,7 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
                 return;
             }
             opening();
-            const went = await letGo(id, signal);
-            // A run that is replaced or going back leaves this to what stopped it.
-            if (went === 'taken' && !signal.aborted) {
-                await back();
-            }
-            if (went !== 'left') {
-                return;
-            }
-            await deps.enter(id, requestOf(plan));
-            entered = true;
-            // A folder names its project only once it is open, and that project may be another window's.
-            const opened = plan.kind === 'folder' ? deps.current() : null;
-            if (opened !== null && !(await deps.claim(opened))) {
-                await back();
-                entered = false;
-                left = null;
-            }
+            await (plan.kind === 'project' ? whileOpening(endpointKey(id, plan.projectId), () => open(id, signal)) : open(id, signal));
         },
         back
     };
@@ -305,21 +320,10 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
 /*
  * Deletes a project from its machine. Agreeing to the deletion says nothing about edits that were never saved, so
  * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them, or
- * picked it just before and it is still opening.
+ * when the window is opening it, on a way back to it too.
  */
 export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
-    const key = endpointKey(endpointId, projectId);
-    const { state } = projectSwitch;
-    const opening = projectSwitch.busy && state.kind !== 'idle' && state.target.endpointId === endpointId && state.target.summary?.projectId === projectId;
-    if (opening || deletions.has(key)) {
-        return false;
-    }
-    deletions.add(key);
-    try {
-        return await deleteUnopened(endpointId, projectId, removeFiles, aux);
-    } finally {
-        deletions.delete(key);
-    }
+    return whileDeleting(endpointKey(endpointId, projectId), () => deleteUnopened(endpointId, projectId, removeFiles, aux));
 }
 
 /* The deletion itself, during which this window does not open the project. */
@@ -340,6 +344,10 @@ async function deleteUnopened(endpointId: string, projectId: string, removeFiles
     }
     // Text typed or kept while the project closed is no part of what the person answered about.
     if (!(await projectTextMayGo(endpointId, projectId, dropped))) {
+        return false;
+    }
+    // The machine cannot take a deletion back, so the window is asked once more whether the project is live or on its way.
+    if (isOpening(endpointKey(endpointId, projectId)) || (isOpenHere(endpointId, projectId) && workspaceIsLive())) {
         return false;
     }
     await machine.transport.request('project.delete', { projectId, removeFiles });
