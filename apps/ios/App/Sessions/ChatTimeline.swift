@@ -1352,16 +1352,12 @@ final class ChatHostingCell: UICollectionViewListCell {
         super.init(frame: frame)
         // Scroll cells own their insets. Window safe areas must never reposition a message inside its cell.
         hosting.safeAreaRegions = []
-        hosting.sizingOptions = [.intrinsicContentSize]
         hosting.view.backgroundColor = .clear
-        hosting.view.translatesAutoresizingMaskIntoConstraints = false
+        // Not by constraints, for which Auto Layout asks a view its ideal size and baselines on every change of its
+        // height, and an answer lays out every block it has to say those.
+        hosting.view.frame = contentView.bounds
+        hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         contentView.addSubview(hosting.view)
-        NSLayoutConstraint.activate([
-            hosting.view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            hosting.view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            hosting.view.topAnchor.constraint(equalTo: contentView.topAnchor),
-            hosting.view.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-        ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -1391,7 +1387,6 @@ final class ChatHostingCell: UICollectionViewListCell {
                     }
             }
         )
-        hosting.view.invalidateIntrinsicContentSize()
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes)
