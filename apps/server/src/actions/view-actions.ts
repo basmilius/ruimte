@@ -3,7 +3,7 @@ import type { ActionHandlers } from '@ruimte/actions';
 import {
     flagOf,
     isCanvasView,
-    isHiddenCanvasView,
+    isHiddenView,
     isDividerView,
     isOpenableView,
     isUnknownView,
@@ -45,7 +45,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
         return {
             output: {
                 views: content.views
-                    .filter((view) => !isHiddenCanvasView(view))
+                    .filter((view) => !isHiddenView(view))
                     .map((view) => {
                         const { may, why } = deleteReason(view, { caller: actor.id, place: context.place, anyView });
                         return {
