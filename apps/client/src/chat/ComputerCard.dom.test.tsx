@@ -98,6 +98,11 @@ function text(): string {
     return page.host.textContent ?? '';
 }
 
+/* The large box a card keeps for its window while no picture is in it. */
+function placesForAPicture(): number {
+    return page.host.querySelectorAll('span.w-32').length;
+}
+
 function setWidth(width: number): void {
     const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
@@ -185,11 +190,20 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         await atWork({ sessions: [] });
         expect(text()).toContain('1 step');
         expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).toBeNull();
+        expect(placesForAPicture()).toBe(0);
     });
 
     test('shows the icon of the app it ended in, also when it used that one before another', async () => {
         await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE), CLICK()]);
         expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
+    });
+
+    test('keeps the icon of the app in the place of the window while the machine has nothing to show', async () => {
+        await openChat([LOOK()], { frame: { locked: false, picture: null } });
+        await atWork();
+        await until(() => machine.requests('computer.frame').length > 0);
+        expect(placesForAPicture()).toBe(1);
+        expect(buttonNamed('Show larger', page.host)).toBeNull();
     });
 
     test('closes the large picture for a wait, and leaves it closed after the answer', async () => {
@@ -362,6 +376,7 @@ describe('the card of what an agent does in the apps of a Mac', () => {
     test('keeps the actions and the buttons on a machine that sends no picture, and asks to update it', async () => {
         await openChat([LOOK(), CLICK()], { features: ['computer.status', 'computer.control'] });
         await atWork();
+        expect(placesForAPicture()).toBe(0);
         expect(text()).toContain('to see the window here.');
         expect(text()).toContain('Clicked New Message');
         expect(buttonWithText('Pause', page.host)).not.toBeNull();

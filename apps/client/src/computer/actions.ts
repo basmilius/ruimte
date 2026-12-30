@@ -50,6 +50,8 @@ export const DESKTOP_GONE: ReadonlySet<string> = new Set(['desktop-unavailable',
 const REFUSAL = /^refused[\t ]([a-z-]+)/m;
 // An element line of a state: `[12] Button "Send" (…)`, in a whole tree or in what changed of it.
 const ELEMENT = /\[(\d+)\] [^\s"]+ "((?:[^"\\]|\\.)*)"/;
+// An item of a menu listing: `  [7] Save (cmd+s) checked disabled >`, with only its title sure to be there.
+const MENU_ITEM = /^\s*\[(\d+)\] (.+?)(?: \([^)]*\))?(?: checked)?(?: disabled)?(?: >)?$/;
 
 function textOf(value: unknown): string | null {
     return typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : null;
@@ -93,6 +95,7 @@ class RunReader {
     /* What the agent calls an app, by the name the Mac answered with: "Calculator" is "Rekenmachine" on a Dutch one. */
     private readonly names = new Map<string, string>();
     private readonly labels = new Map<string, Map<string, string>>();
+    private readonly menuItems = new Map<string, string>();
     private readonly typed: string[] = [];
 
     constructor(calls: readonly Call[]) {
@@ -154,7 +157,7 @@ class RunReader {
         }
 
         if (verb === 'menu') {
-            return Array.isArray(input.item) ? textOf(input.item[0]) : null;
+            return this.menuItemOf(input, app, lines);
         }
 
         if (verb === 'key') {
@@ -170,6 +173,27 @@ class RunReader {
         const label = target !== undefined && target !== '-' ? target : element === null ? undefined : this.labels.get(app?.name ?? '')?.get(element);
 
         return this.withoutTyped(label ?? null);
+    }
+
+    /* The path the Mac says it chose. An item asked for by its number in a listing goes by its title there until then. */
+    private menuItemOf(input: Call['input'], app: ComputerApp | null, lines: readonly string[][]): string | null {
+        for (const [word, text] of lines) {
+            const match = word === 'menu' ? MENU_ITEM.exec(text ?? '') : null;
+
+            if (match) {
+                this.menuItems.set(`${app?.name ?? ''}\n${match[1]!}`, match[2]!);
+            }
+        }
+
+        const asked = Array.isArray(input.item) ? textOf(input.item[0]) : null;
+
+        if (asked === null) {
+            return null;
+        }
+
+        const chosen = lines.find(([word, name]) => word === 'detail' && name === 'menu')?.[2];
+
+        return chosen || (/^\d+$/.test(asked) ? (this.menuItems.get(`${app?.name ?? ''}\n${asked}`) ?? null) : asked);
     }
 
     /* Some apps name a field after what is in it, and what an agent typed is never told in the list. */
