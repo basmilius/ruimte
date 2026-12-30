@@ -3,7 +3,7 @@ import { createRequire, syncBuiltinESMExports } from 'node:module';
 
 /*
  * The unit runs flush nothing to disk. An fsync only decides what is left after a power cut, which no unit test can
- * show, and on a Windows runner it took more than half of the run. `bunfig.toml` and `windows-ci.bunfig.toml` load
+ * show, and on a Windows runner it took about a third of the run. `bunfig.toml` and `windows-ci.bunfig.toml` load
  * this; the integration runs keep the real one.
  */
 
