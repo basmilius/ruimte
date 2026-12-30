@@ -36,12 +36,12 @@ describe('the command table', () => {
         }
     });
 
-    test('the window binds what the start screen needs, and the workspace the rest', () => {
+    test('the window binds what Home needs, and the workspace the rest', () => {
         expect(
             boundLists()
                 .window.map(([id]) => id)
                 .sort()
-        ).toEqual(['chat-new', 'find-in-files', 'palette', 'settings', 'settings-search', 'sidebar', 'window-new']);
+        ).toEqual(['chat-new', 'find-in-files', 'home', 'palette', 'settings', 'settings-search', 'sidebar', 'window-new']);
         expect(boundLists().workspace.map(([id]) => id)).toContain('close-cell');
         expect(boundLists().workspace.map(([id]) => id)).not.toContain('tab-close');
     });

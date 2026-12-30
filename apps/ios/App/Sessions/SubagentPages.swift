@@ -418,10 +418,9 @@ private struct SubagentComposerDock: View {
     }
 }
 
-/// A sub-agent beside its chat on an iPad, as an inspector: its conversation with Stop, and Open as view, which shows
-/// it in the content on this iPad only, as the desktop does. The chat stays usable beside it, and what the
-/// conversation opens is pushed in the inspector's own stack.
-struct SubagentInspector: View {
+/// A sub-agent over its chat on an iPad: its conversation with Stop, and Open as view, which shows it in the content on
+/// this iPad only, as the desktop does.
+struct SubagentSheet: View {
     let model: ChatModel
     let crumb: SubagentCrumb
     let session: SharedMachineSession?
@@ -442,7 +441,6 @@ struct SubagentInspector: View {
                 }
             }
         }
-        .modifier(InspectorEdge())
     }
 }
 

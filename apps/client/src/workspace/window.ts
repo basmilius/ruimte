@@ -54,6 +54,14 @@ export function workspaceOf(content: WindowContent): Workspace | null {
     return content.kind === 'workspace' ? content.workspace : null;
 }
 
+/*
+ * The machine of the workspace this window shows, null on Home. The actions of a person and the workspace's
+ * dialogs work there, whatever machine the code on screen is about.
+ */
+export function useWorkspaceEndpointId(): string | null {
+    return useWindow((state) => workspaceOf(state.content)?.connection?.endpointId ?? null);
+}
+
 /* The workspace on screen, for code outside React. */
 export function windowWorkspace(): Workspace | null {
     return workspaceOf(useWindow.getState().content);

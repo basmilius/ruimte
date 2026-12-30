@@ -140,8 +140,9 @@ struct GitHistoryRows: View {
     /// The author's initial, the subject on one line, the branch that points at it, and when; the hash is a long
     /// press away.
     private func commitRow(_ row: GitLogRow, now: Date) -> some View {
-        Button {
-            onOpen(GitDiffTarget(cwd: row.cwd, path: nil, staged: false, commit: row.commit.hash))
+        let target = GitDiffTarget(cwd: row.cwd, path: nil, staged: false, commit: row.commit.hash)
+        return Button {
+            onOpen(target)
         } label: {
             PageRow(title: row.commit.subject, subtitle: named ? row.repo : nil) {
                 Text(verbatim: String(row.commit.author.prefix(1)).uppercased())
@@ -161,6 +162,7 @@ struct GitHistoryRows: View {
             }
         }
         .buttonStyle(.plain)
+        .markedBeside(target)
         .pageListRows()
         .contextMenu {
             Button(String(localized: "Copy hash"), lucideIcon: "copy") {
@@ -210,7 +212,7 @@ struct GitLogPage: View {
         }
         .navigationTitle(repositories.checkout(only)?.label ?? String(localized: "History"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $diff) { target in GitDiffPage(client: client, target: target) }
+        .contentDestination(item: $diff) { target in GitDiffPage(client: client, target: target) }
         .task(id: repositories.revision) { await history.load(client: client, sources: sources) }
         .refreshable { await history.load(client: client, sources: sources) }
     }

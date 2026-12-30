@@ -288,7 +288,8 @@ describe('a direct connection', () => {
                 answered.resolve(signal.sdp);
             }
         };
-        const swapped = sdp.replace(/(a=fingerprint:\S+ )\S\S/g, '$100');
+        // One certificate in 256 already starts with 00.
+        const swapped = sdp.replace(/(a=fingerprint:\S+ )(\S\S)/g, (_line, head: string, first: string) => `${head}${first === '00' ? '01' : '00'}`);
         expect(swapped).not.toBe(sdp);
         peers.receive({ connectionId, signal: { kind: 'offer', sdp: swapped } }, reply);
         peers.receive({ connectionId, signal: { kind: 'offer', sdp } }, reply);

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pinnedGet } from './client-metadata-real.ts';
+import { pinnedGet } from '../web/pinned-get.ts';
 import { fetchClientMetadata } from './client-metadata.ts';
 
 /*
@@ -74,7 +74,7 @@ describe('the pinned get', () => {
         // The name resolves to nothing: only the pinned address can have been used.
         const metadata = await fetchClientMetadata(url(), {
             resolve: async () => ['93.184.216.34'],
-            get: (target, _checked, signal) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal)
+            get: (target, _checked, signal, headers) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal, headers)
         });
 
         expect(metadata.clientName).toBe('Pinned');
@@ -89,7 +89,7 @@ describe('the pinned get', () => {
         await expect(
             fetchClientMetadata(other, {
                 resolve: async () => ['93.184.216.34'],
-                get: (target, _checked, signal) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal)
+                get: (target, _checked, signal, headers) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal, headers)
             })
         ).rejects.toThrow('The client could not be identified');
     });

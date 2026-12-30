@@ -25,6 +25,7 @@ import { editorAssistArea } from '../handlers/editor-assist.ts';
 import { extensionsArea } from '../handlers/extensions.ts';
 import { fsArea } from '../handlers/fs.ts';
 import { gitArea } from '../handlers/git.ts';
+import { homeArea } from '../handlers/home.ts';
 import { hostArea } from '../handlers/host.ts';
 import { languageArea } from '../handlers/language.ts';
 import { launchesArea } from '../handlers/launches.ts';
@@ -186,6 +187,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         archiveArea(archiveDeps(input)),
         bytesArea(bytesDeps(input)),
         designArea(designDeps(input)),
+        homeArea({ home: input.home.home }),
         chatArea(chatDeps(input)),
         computerArea({ computer }),
         sessionArea(sessionDeps(input)),

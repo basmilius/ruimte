@@ -18,9 +18,9 @@ import { noteActivity } from '../telemetry/activity.ts';
 
 /*
  * Who sees a tool: every caller, only an AI chat, only while computer use is on, only in a project with a database
- * connection, only in a project with a repository on a code host Ruimte reads.
+ * connection, only in a project with a repository on a code host Ruimte reads, only a chat of Home and a run of a routine in Chats.
  */
-export type Audience = 'everyone' | 'chat' | 'computer' | 'database' | 'host';
+export type Audience = 'everyone' | 'chat' | 'computer' | 'database' | 'host' | 'home';
 
 /* Who calls a tool: the caller and the daemon, and the files and uploads a tool that takes a path reads. */
 export interface ToolCaller extends AgentCall {

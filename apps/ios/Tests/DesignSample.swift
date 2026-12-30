@@ -7,7 +7,7 @@ import RuimtePulsar
 /// the one, Observatory and Homey Flows on the other, the accounts Personal and Work with their limits, and the cards
 /// Release notes and Retention job.
 @MainActor enum DesignSample {
-    private static let now = Date.now.timeIntervalSince1970 * 1000
+    private static let now = (Date.now.timeIntervalSince1970 * 1000).rounded()
     private static let minute = 60_000.0
 
     static let macBook: DesignAnswers = { request, payload in
@@ -32,7 +32,7 @@ import RuimtePulsar
         ],
         closed: [("ruimte-plans", "ruimte-plans"), ("aftermotion", "aftermotion")],
         chats: [
-            info("composer-queue", provider: "claude", account: "personal", status: "running", since: 0),
+            info("composer-queue", provider: "claude", account: "personal", status: "running", since: 46),
             info(
                 "release-notes", provider: "claude", account: "personal", status: "needs-you", since: 2,
                 requests: [approval("release-notes", command: "bun run check")]),
@@ -680,6 +680,14 @@ import RuimtePulsar
                 "contextTokens": .number(0), "contextWindow": .null, "costUsd": .number(0), "turns": .number(1),
             ]),
             "requests": .array(requests), "createdAt": .number(now - minutes * minute),
+            // A turn has no start on the wire, only what runs beside it.
+            "background": status == "running"
+                ? .array([
+                    .object([
+                        "id": .string("\(id)-tests"), "kind": .string("shell"), "description": .string("bun run test"),
+                        "command": .string("bun run test"), "startedAt": .number(now - minutes * minute),
+                    ])
+                ]) : .array([]),
         ])
     }
 

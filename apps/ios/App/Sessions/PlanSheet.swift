@@ -770,15 +770,50 @@ private struct PlanSpinner: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { timeline in
-            Image(lucide: "loader-circle", size: size)
-                .rotationEffect(
-                    .degrees(
-                        reduceMotion
-                            ? 0
-                            : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
-                                * 360))
+        Rectangle().fill(.foreground)
+            .mask { PlanRing(size: size, still: reduceMotion) }
+            .frame(width: size, height: size)
+    }
+}
+
+private struct PlanRing: UIViewRepresentable {
+    let size: CGFloat
+    let still: Bool
+
+    func makeUIView(context: Context) -> PlanRingView { PlanRingView() }
+
+    func updateUIView(_ view: PlanRingView, context: Context) {
+        view.size = size
+        view.still = still
+    }
+}
+
+private final class PlanRingView: LoopingLayersView {
+    var size: CGFloat = 0 {
+        didSet {
+            guard size != oldValue else { return }
+            ring.image = UIImage.lucide("loader-circle", size: size)
+            setNeedsLayout()
         }
-        .frame(width: size, height: size)
+    }
+    private let ring = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        ring.tintColor = .black
+        addSubview(ring)
+    }
+
+    override func place() {
+        ring.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        ring.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+
+    override func loop() {
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = 2 * Double.pi
+        turn.loops(every: 1, frames: 60)
+        ring.layer.add(turn, forKey: "turn")
     }
 }

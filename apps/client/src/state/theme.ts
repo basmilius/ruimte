@@ -2,10 +2,10 @@ import { create } from 'zustand';
 import { usePalette } from '@/state/palette';
 import { storedText } from '@/state/stored-json';
 import { withoutTransitions } from '@/state/theme-change';
+import { THEME_STORAGE_KEY } from '@/state/theme-key';
 
 export type Theme = 'light' | 'dark' | 'system';
 
-export const THEME_STORAGE_KEY = 'ruimte.theme';
 const storedThemeKey = storedText(THEME_STORAGE_KEY);
 
 function systemTheme(): 'light' | 'dark' {

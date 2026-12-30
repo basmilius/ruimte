@@ -55,7 +55,7 @@ struct LaunchOutputPage: View {
         .mobileSheet(isPresented: $editing) { LaunchEditorSheet(store: store, launchID: launchID) }
         .navigationDestination(isPresented: $shownDevice.isPresent()) {
             if let device = shownDevice {
-                DeviceViewPage(client: store.client, reference: LaunchDevice.reference(device))
+                DeviceViewPage(client: store.client, reference: DeviceView.reference(device))
                     .navigationTitle(device.name)
                     .navigationBarTitleDisplayMode(.inline)
             }

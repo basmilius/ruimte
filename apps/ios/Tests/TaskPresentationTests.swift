@@ -88,6 +88,47 @@ final class TaskPresentationTests: XCTestCase {
         XCTAssertEqual(store.waitingChildren { _ in false }, ["third": limited])
     }
 
+    func testAParentWhoseChildrenAllHoldStillShowsNoWork() {
+        let limited = TaskWire.task(
+            "limit", parent: "lead", child: "limited", created: 1,
+            paused: .object(["kind": .string("usage"), "until": .number(900)]))
+        let other = TaskWire.task("other", parent: "lead", child: "other", created: 2)
+
+        let paused = delegated([limited])
+        XCTAssertEqual(paused.held, ["lead"])
+        XCTAssertEqual(paused.working, [])
+        XCTAssertEqual(paused.stops, ["lead": .paused(overload: false, resetsAt: 900, resumeAt: nil)])
+
+        // One that goes on, on another account say, keeps its parent at work.
+        let mixed = delegated([limited, other], busy: ["other"])
+        XCTAssertEqual(mixed.working, ["lead"])
+        XCTAssertEqual(mixed.held, [])
+        XCTAssertEqual(mixed.stops, [:])
+
+        let asks = delegated([limited, other], waits: ["other"])
+        XCTAssertEqual(asks.asking, ["lead"])
+        XCTAssertEqual(asks.stops, [:])
+
+        // What the parent runs itself says more than what its children wait for.
+        XCTAssertEqual(delegated([limited], busy: ["lead"]).held, [])
+    }
+
+    func testAChildHoldsStillThroughItsOwnChildren() {
+        let child = TaskWire.task("child", parent: "lead", child: "child", created: 1)
+        let deep = TaskWire.task(
+            "deep", parent: "child", child: "deep", created: 2, paused: .object(["kind": .string("usage")]))
+        XCTAssertEqual(delegated([child, deep], known: ["child"]).held, ["lead", "child"])
+        XCTAssertNotNil(delegated([child, deep], known: ["child"]).stops["lead"])
+        XCTAssertEqual(delegated([child, deep], busy: ["child"]).working, ["lead"])
+        XCTAssertEqual(delegated([child, deep]).working, ["lead"])
+    }
+
+    private func delegated(
+        _ tasks: [AgentTask], busy: Set<String> = [], waits: Set<String> = [], known: Set<String> = []
+    ) -> DelegatedWork {
+        DelegatedWork(tasks: tasks, busy: busy.contains, waits: waits.contains, known: known.contains)
+    }
+
     @MainActor func testAChildThatAsksComesBeforeAnOlderOneThatIsPaused() {
         let store = TaskStore(client: ScriptedMachine())
         store.put(

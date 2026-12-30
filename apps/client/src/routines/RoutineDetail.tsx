@@ -1,4 +1,4 @@
-import { runtimeModeLabel, usePlannedAccountChoice } from '@adecore/agents-react/chat';
+import { runtimeModeLabel, usePlannedAccountChoice, type ChatSendExtras } from '@adecore/agents-react/chat';
 import { ComposerBox } from '@adecore/agents-react/chat/ui';
 import { AccountDot, AgentModelLabel } from '@adecore/agents-react/providers';
 import { Button, EmptyState, ErrorBoundary, FormError, Icon, IconButton, KeyValueList, Pill, ScrollArea, SectionLabel, Segmented, useNow } from '@adecore/ui';
@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { HiddenChat } from '@/nodes/HiddenChat';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
-import { openArtifact } from '@/output/open';
+import { openArtifactFrom } from '@/output/open-in-project';
 import { lookOfRun } from '@/routines/agenda';
 import { useAgentPick } from '@/routines/agent-pick';
 import { LookIcon } from '@/routines/look';
@@ -24,8 +24,11 @@ import { useSeesFailure } from '@/routines/sees-failure';
 import { dayClockWords, dayWords, runWords, scheduleWords, weekdayClock } from '@/routines/words';
 import { useEndpointLabel } from '@/state/endpoints';
 import { isThisMachine } from '@/state/local-machine';
+import { useProject } from '@/state/project';
 import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { FileToolbarSlotProvider, fixedSlot } from '@/surface/panels/file-toolbar-slot';
+import { TransportError } from '@/transport-api/transport';
+import { chatClientFor } from '@/workspace/connections';
 
 const MINUTE_MS = 60_000;
 
@@ -57,7 +60,7 @@ export function RoutineDetail({ endpointId, entry, rev, runId, timeZone }: Routi
                             <NoRunYet entry={entry} timeZone={timeZone} />
                         </div>
                     ) : (
-                        <RunPane key={run.runId} entry={entry} run={run} timeZone={timeZone} />
+                        <RunPane key={run.runId} endpointId={endpointId} entry={entry} run={run} timeZone={timeZone} />
                     )}
                 </ErrorBoundary>
             </div>
@@ -246,10 +249,28 @@ function RunTimeline({ entry, picked, timeZone }: { entry: RoutineEntry; picked:
     );
 }
 
-function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRun; timeZone: string }) {
+/* A run of any project is answered from Home, where the action of the open project has none to send in. */
+async function sendToRun(endpointId: string, chatId: string, text: string, extras: ChatSendExtras): Promise<void> {
+    const chats = chatClientFor(endpointId);
+
+    if (chats === null) {
+        throw new TransportError('no-machine', 'This machine is no longer in the list');
+    }
+
+    await chats.send(chatId, text, extras);
+}
+
+function RunPane({ endpointId, entry, run, timeZone }: { endpointId: string; entry: RoutineEntry; run: RoutineRun; timeZone: string }) {
     const { t } = useTranslation('routines');
+    const onHome = useProject((s) => s.current === null);
+    const place = { endpointId, projectId: entry.projectId };
     const artifactId = run.artifactId ?? entry.artifactId;
     const version = artifactId !== undefined && run.versionId !== undefined ? { artifactId, versionId: run.versionId } : null;
+    const sendHere = async (text: string, extras: ChatSendExtras): Promise<void> => {
+        if (run.chatId !== undefined) {
+            await sendToRun(endpointId, run.chatId, text, extras);
+        }
+    };
     const [shown, setShown] = useState<'chat' | 'output'>(run.chatId !== undefined ? 'chat' : 'output');
     const [pinned, setPinned] = useState<string | null>(null);
     // The version's own controls (versions, compare, info) land in this bar rather than in a second one under it.
@@ -257,7 +278,7 @@ function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRu
     const open = (): void => {
         if (version !== null) {
             leaveRoutines();
-            openArtifact(version.artifactId, entry.routine.title, pinned ?? version.versionId);
+            void openArtifactFrom(place, version.artifactId, entry.routine.title, pinned ?? version.versionId);
         }
     };
     // A version the run's chat saved opens in this run's Output tab; any other artifact leaves for Output.
@@ -268,7 +289,7 @@ function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRu
             return;
         }
         leaveRoutines();
-        openArtifact(artifactId, title, versionId);
+        void openArtifactFrom(place, artifactId, title, versionId);
     };
     return (
         <div className="flex min-h-0 grow flex-col">
@@ -298,7 +319,7 @@ function RunPane({ entry, run, timeZone }: { entry: RoutineEntry; run: RoutineRu
                 </FileToolbarSlotProvider>
             ) : run.chatId !== undefined ? (
                 <ArtifactOpenerContext value={openHere}>
-                    <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} />
+                    <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} onSend={onHome ? sendHere : undefined} />
                 </ArtifactOpenerContext>
             ) : (
                 <div className="grid grow place-items-center">

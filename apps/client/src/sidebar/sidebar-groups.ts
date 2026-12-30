@@ -21,7 +21,8 @@ import { subagentsUnder } from './subagents';
 
 type ListedNode = ProjectSidebarView['nodes'][number];
 
-export function useSidebarGroups(enabled: boolean, active: SidebarProject, expandedIds: ReadonlySet<string>, stores: AgentStores) {
+/* `active` is the project on screen as it stands here, or null for a list outside any project. */
+export function useSidebarGroups(enabled: boolean, active: SidebarProject | null, expandedIds: ReadonlySet<string>, stores: AgentStores) {
     const endpoints = useEndpoints((state) => state.endpoints);
     const current = useProject((state) => state.current);
     const currentEndpointId = useProject((state) => state.currentEndpointId);
@@ -56,14 +57,14 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
             }
             const snapshot = machines[endpoint.id];
             if (snapshot?.state !== 'ready') {
-                incomplete.push({ label: endpoint.label, state: snapshot?.state ?? 'loading' });
+                incomplete.push({ label: endpoint.label, endpointId: endpoint.id, state: snapshot?.state ?? 'loading' });
             }
             for (const { summary } of projects) {
                 const listed = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId);
                 const views = listed?.views ?? null;
                 const drawn = listed?.drawn ?? [];
                 const key = sidebarProjectKey(endpoint.id, summary.projectId);
-                const isActive = currentEndpointId === endpoint.id && current?.projectId === summary.projectId;
+                const isActive = active !== null && currentEndpointId === endpoint.id && current?.projectId === summary.projectId;
                 const state = isActive
                     ? machineTransport(endpoint.id).status === 'open'
                         ? 'ready'
@@ -103,8 +104,13 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                 };
                 const runs = isActive ? (active.runs ?? []) : runsOf();
 
-                const node = ({ chats: later = [], ...value }: ListedNode): SidebarNode => {
-                    const own = asRow(value);
+                const node = ({ chats: later, ...value }: ListedNode): SidebarNode => {
+                    if (later === undefined) {
+                        return asRow(value);
+                    }
+
+                    // Only a design lists its later chats, also when it has none.
+                    const own = { ...asRow(value), design: true };
 
                     if (later.length === 0) {
                         return own;
@@ -113,7 +119,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                     return withChats(own, [
                         { ...own, chatOf: value.id },
                         // The wire sends only the ids of later chats, so each goes by the title of its design.
-                        ...later.map((id) => ({ ...asRow({ id, title: value.title, kind: value.kind, provider: null }), chatOf: value.id }))
+                        ...later.map((id) => ({ ...asRow({ id, title: value.title, kind: value.kind, provider: null }), chatOf: value.id, design: true }))
                     ]);
                 };
 

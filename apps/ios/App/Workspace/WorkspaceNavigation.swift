@@ -8,6 +8,8 @@ final class WorkspaceNavigation: Hashable, Identifiable {
     var selectedViewID: String?
     /// A view to open once the project is there, such as a chat a machine just made.
     var pendingViewID: String?
+    /// The chat each design was last opened on from outside, such as Home, by the id of the design.
+    private(set) var designChats: [String: String] = [:]
     var openedViewID: String? {
         // A view opened from the project's list takes the tab bar along with its push.
         willSet { if newValue != nil && openedViewID == nil { TabBarPushes.pushingPageWithoutTabBar() } }
@@ -19,6 +21,7 @@ final class WorkspaceNavigation: Hashable, Identifiable {
     var showingGit = false
     var showingLaunches = false
     var showingOutput = false
+    var showingDevices = false
     var showingSettings = false
     /// A kind of view to make once the project is there, as a command from Search asks.
     var pendingKind: String?
@@ -36,7 +39,24 @@ final class WorkspaceNavigation: Hashable, Identifiable {
         let arrived = await workspace.arrival(of: id)
         guard !Task.isCancelled, pendingViewID == id else { return nil }
         pendingViewID = nil
-        return arrived ? id : nil
+        return arrived ? opening(id) : nil
+    }
+
+    /// The view or node to open for `id`. A later chat of a design opens in that design, which remembers it here.
+    func opening(_ id: String) -> String? {
+        guard let holder = workspace.holder(of: id)?.id else { return nil }
+        if holder != id { designChats[holder] = id }
+        return holder
+    }
+
+    /// Takes down what stands over the list of views.
+    func showViews() {
+        showingUsage = false
+        showingFiles = false
+        showingGit = false
+        showingLaunches = false
+        showingOutput = false
+        showingDevices = false
     }
 
     func show(_ sheet: ProjectSheet) {

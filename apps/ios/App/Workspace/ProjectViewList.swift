@@ -9,6 +9,8 @@ struct ProjectRowMarks: Equatable {
     var status: AgentStatus?
     /// Its own turn ended while work it started still runs.
     var delegating = false
+    /// Nothing runs for it, and a sub-agent waits on a person.
+    var childAsks = false
     var unseen = false
     /// A chat with something typed on this phone and never sent.
     var draft = false
@@ -42,6 +44,7 @@ struct ProjectMarkSources {
     var statuses: [String: AgentStatus] = [:]
     var unseen: Set<String> = []
     var delegating: Set<String> = []
+    var childAsks: Set<String> = []
     /// What each chat runs in the background (`ChatInfo.background`).
     var background: [String: [ChatActivity.Background]] = [:]
     var drafts: Set<String> = []
@@ -81,6 +84,7 @@ enum ProjectListLogic {
         if marks.silent && (marks.working || marks.background != nil) { return .silent }
         if marks.stop != nil { return .paused }
         if marks.working { return .working }
+        if marks.childAsks { return .waiting }
         if kind == "chat" && marks.status == .error { return .error }
         return marks.unseen ? .done : nil
     }
@@ -94,6 +98,7 @@ enum ProjectListLogic {
         if marks.silent, let since = sources.silentSince[id] { return Date(timeIntervalSince1970: since / 1000) }
         if marks.stop != nil { return nil }
         if marks.working { return now }
+        if marks.childAsks { return nil }
         return sources.finishedAt[id].map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
@@ -116,6 +121,7 @@ enum ProjectListLogic {
         return ProjectRowMarks(
             status: heaviest(waking.map { sources.statuses[$0] }),
             delegating: ids.contains { sources.delegating.contains($0) },
+            childAsks: waking.contains { sources.childAsks.contains($0) },
             unseen: ids.contains { sources.unseen.contains($0) },
             warning: sources.warnings.contains(id) || ids.contains { sources.warnings.contains($0) },
             shared: sources.shared.contains(id),
@@ -128,6 +134,7 @@ enum ProjectListLogic {
         let id = node.id
         return ProjectRowMarks(
             status: sources.statuses[id], delegating: sources.delegating.contains(id),
+            childAsks: sources.childAsks.contains(id),
             unseen: sources.unseen.contains(id),
             draft: node.kind == "chat" && sources.drafts.contains(id),
             warning: sources.warnings.contains(id), snoozedUntil: sources.snoozes[id],

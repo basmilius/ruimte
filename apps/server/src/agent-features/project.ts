@@ -24,8 +24,12 @@ export const projectFeature = defineAgentFeature({
     name: 'project',
     toolkit: projectToolkit,
     actions: { ...projectProposalActions, ...projectIgnoredActions },
-    host: ({ identity, agents, store }) => ({
-        proposals: { inChats: (chatId) => chatIsInChats(store, chatId), propose: (ask) => Promise.resolve(agents.proposals.ask(ask)) },
+    host: ({ identity, agents, store, home }) => ({
+        // A chat of Home lives in Chats too, but it works on Home and never moves into a project.
+        proposals: {
+            inChats: (chatId) => !home.chats.has(chatId) && chatIsInChats(store, chatId),
+            propose: (ask) => Promise.resolve(agents.proposals.ask(ask))
+        },
         reach: projectReach(
             store,
             () => identity.reachOpenProjects,

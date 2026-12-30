@@ -86,7 +86,7 @@ struct ChatComposerAccessory: View {
                 .onAppear { UIAccessibility.post(notification: .announcement, argument: removal.message) }
                 .id(removal.id)
             }
-            if let error = model.sendProblem {
+            if let error = model.shownSendProblem {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
                     HStack {

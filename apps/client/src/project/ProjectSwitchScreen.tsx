@@ -11,6 +11,7 @@ import { basenameOf } from '@/paths/file-path';
 import { projectSwitch, useProjectSwitch } from '@/project/open';
 import type { SwitchState, SwitchTarget } from '@/project/project-switch';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { AppArrived } from '@/splash/AppArrived';
 import { useProjectList } from '@/state/project-list';
 import { describeRoute } from '@/surface/connection-info';
 import { StatusCard } from '@/surface/StatusCard';
@@ -118,6 +119,7 @@ export function ProjectSwitchScreen() {
     return (
         <div className="absolute inset-0 z-10 grid place-items-center bg-surface" role="status" aria-live="polite">
             <SwitchCard state={state} />
+            <AppArrived />
         </div>
     );
 }
@@ -158,6 +160,7 @@ export function DormantScreen() {
                 failed={false}
                 icon={Moon}
             />
+            <AppArrived />
         </div>
     );
 }

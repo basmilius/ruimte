@@ -16,7 +16,7 @@ let stop: () => void;
 let before: PropertyDescriptor | undefined;
 
 function content(text: string): DraftContent {
-    return { text, quote: '', mentions: [], skills: [], chats: [], references: [] };
+    return { text, mentions: [], skills: [], chats: [], references: [] };
 }
 
 function typeHere(text: string, extra: Partial<ChatDraft> = {}): void {
@@ -144,6 +144,36 @@ describe('a draft typed here', () => {
         await pause();
         await turnOver();
         expect(saves().length).toBeLessThanOrEqual(2);
+    });
+});
+
+describe('a quote in a draft', () => {
+    const quotes = [{ from: 0, to: 10, answer: { from: 11, to: 15 }, source: { kind: 'reply' as const, itemId: 'answer-1' } }];
+
+    test('goes along, and a machine that drops it is not asked to save it again', async () => {
+        machine.answer('draft.set', ({ chatId, draft }) => {
+            const { quotes: _dropped, ...known } = draft!;
+            kept = { chatId, rev: (kept?.rev ?? 0) + 1, draft: known };
+
+            return { saved: true, current: kept };
+        });
+        start();
+        await turnOver();
+        typeHere('An earlier\nWhy?', { quotes });
+        await pause();
+        await turnOver();
+        expect(machine.requests('draft.set')).toMatchObject([{ draft: { quotes } }]);
+        expect(readDraft(CHAT).quotes).toEqual(quotes);
+        expect(conflict()).toBeUndefined();
+    });
+
+    test('that a machine kept beside the text is read into it', async () => {
+        kept = { chatId: CHAT, rev: 1, draft: { text: 'Why?', quote: 'An earlier', quoteSource: 'answer-1' } };
+        start();
+        await turnOver();
+        expect(readDraft(CHAT)).toMatchObject({ text: 'An earlier\nWhy?', quotes: [{ source: { kind: 'reply', itemId: 'answer-1' } }] });
+        await pause();
+        expect(saves()).toEqual([]);
     });
 });
 

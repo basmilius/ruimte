@@ -14,6 +14,7 @@ import { ProjectSwitchScreen } from '@/project/ProjectSwitchScreen';
 import { workspaceDialogs } from '@/registry/dialogs';
 import { workspaceEffects } from '@/registry/workspace-effects';
 import { RenderStage } from '@/render/stage';
+import { useGlow } from '@/shell/glow';
 import { Panel } from '@/shell/Panel';
 import { ShellRail } from '@/shell/ShellRail';
 import { TopRow } from '@/shell/TopRow';
@@ -88,9 +89,8 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     }, [projectColor]);
     useEffect(() => () => setProjectAccent(null), []);
     const scratch = useProject((state) => isScratchProject(state.current));
-    const projectGlow = useSettings((state) => state.projectGlow);
     // A project without a color, which a project file may also hold as an empty one, glows in the accent.
-    const glow = projectGlow === 'off' || scratch ? null : projectColor || 'var(--accent)';
+    const light = useGlow(scratch ? null : projectColor || 'var(--accent)');
 
     return (
         <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
@@ -134,8 +134,7 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
                                       )
                                   }
                         }
-                        glow={glow}
-                        glowStrength={projectGlow === 'subtle' ? 0.25 : 0.5}
+                        {...light}
                         sidePanelWidth="auto"
                         sidePanelOpen={planOpen || panelOpen}
                         sidePanel={

@@ -3,7 +3,7 @@ import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { create } from 'zustand';
 import { onlyCameraMoved } from '@/canvas-model/camera-slice';
 import { desktop } from '@/desktop/bridge';
-import { nodeWorking } from '@/state/agent-work';
+import { nodeWork, nodeWorking } from '@/state/agent-work';
 import { subscribeCanvases } from '@/state/canvas';
 import { subscribeChatStatuses } from '@/state/chats';
 import { waitsThroughChild } from '@/state/delegation';
@@ -128,7 +128,8 @@ export function groupAttention(
             waits: status === 'needs-you' || waitsThroughChild(node.id, tasks[machine], sessions, chats, machine, counted),
             snoozed: snoozeOf(snoozes, machine, node.id) !== null,
             working: nodeWorking(node, sessions, chats, endpointId),
-            unseen: isUnseen(unseen, machine, node.id),
+            // An agent with work left running, a child agent's included, wakes again and has not finished.
+            unseen: isUnseen(unseen, machine, node.id) && nodeWork(node, sessions, chats, endpointId, tasks[machine]) === null,
             stop: nodeStop(node, chats, endpointId)
         };
 

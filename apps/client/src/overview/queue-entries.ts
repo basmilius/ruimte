@@ -2,7 +2,7 @@ import type { AgentStores } from '@/sidebar/agent-node';
 import { nodeWorking } from '@/state/agent-work';
 import { attentionGroupsOf } from '@/state/attention';
 import { compareWaits } from '@/state/waiting';
-import { agentsIn, idsOf, waitOf, waitsForPerson, type SidebarNode, type SidebarProject } from '@/surface/sidebar-rows';
+import { agentsIn, idsOf, waitOf, waitsForPerson, type ProjectAgent, type SidebarNode, type SidebarProject } from '@/surface/sidebar-rows';
 import type { SidebarTarget } from '@/surface/sidebar-target';
 
 /* The most urgent first, and every agent in one group only. */
@@ -11,6 +11,8 @@ export type QueueGroup = (typeof QUEUE_GROUPS)[number];
 
 export interface QueueEntry {
     key: string;
+    /* The `key` of the project it is from. */
+    projectKey: string;
     group: QueueGroup;
     node: SidebarNode;
     /* The machine of its project. */
@@ -21,7 +23,10 @@ export interface QueueEntry {
     target: SidebarTarget | null;
 }
 
-type LiveAgents = Pick<AgentStores, 'sessions' | 'chats'>;
+interface LiveAgents extends Pick<AgentStores, 'sessions' | 'chats'> {
+    /* Counts an agent that waits for its child agents as working, for a list where those have no row. */
+    parentsWork?: boolean;
+}
 
 /* One open project as the queue reads it. */
 export interface QueueProject {
@@ -32,9 +37,10 @@ export interface QueueProject {
     project: SidebarProject;
 }
 
-function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId: string, { sessions, chats }: LiveAgents): QueueGroup | null {
+function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId: string, { sessions, chats, parentsWork }: LiveAgents): QueueGroup | null {
     // As the toolbar counts it: a chat that only waits for an agent it gave a task is not at work itself, and that agent has its own row.
-    const working = node.work === 'turn' || nodeWorking({ id: node.id, kind: node.kind }, sessions, chats, node.endpointId ?? endpointId);
+    const delegates = parentsWork === true && node.work === 'delegating' && !node.childWait;
+    const working = delegates || node.work === 'turn' || nodeWorking({ id: node.id, kind: node.kind }, sessions, chats, node.endpointId ?? endpointId);
     const groups = attentionGroupsOf({
         status: node.status,
         waits: waitsForPerson(node, listed),
@@ -59,23 +65,29 @@ function queueGroupOf(node: SidebarNode, listed: ReadonlySet<string>, endpointId
     return groups.includes('paused') ? 'paused' : groups.includes('working') ? 'working' : groups.includes('finished') ? 'finished' : null;
 }
 
+/* `view` is null for a run of a routine, which opens in Routines. */
+export function entryOf(
+    { key, endpointId, projectId, place }: Omit<QueueProject, 'project'>,
+    { node, view }: Pick<ProjectAgent, 'node' | 'view'>,
+    group: QueueGroup
+): QueueEntry {
+    const opens = view === null || !view.hidden || view.drawnBy !== undefined;
+    const target = { endpointId, projectId, viewId: view?.id ?? '', nodeId: node.id, ...(node.run ? { run: node.run } : {}) };
+
+    return { key: `${key}:${node.id}`, projectKey: key, group, node, endpointId, place, target: opens ? target : null };
+}
+
 export function queueEntries(projects: readonly QueueProject[], live: LiveAgents): QueueEntry[] {
-    const entries = projects.flatMap(({ key, endpointId, projectId, place, project }) => {
-        const agents = agentsIn(project);
+    const entries = projects.flatMap((queued) => {
+        const agents = agentsIn(queued.project);
         const listed = idsOf(agents);
 
-        return agents.flatMap(({ node, view }): QueueEntry[] => {
+        return agents.flatMap((agent): QueueEntry[] => {
+            const { node, view } = agent;
             // A hidden canvas is no place of the project, so its nodes count nowhere.
-            const group = view?.hidden && view.kind === 'canvas' ? null : queueGroupOf(node, listed, endpointId, live);
+            const group = view?.hidden && view.kind === 'canvas' ? null : queueGroupOf(node, listed, queued.endpointId, live);
 
-            if (group === null) {
-                return [];
-            }
-
-            const opens = view === null || !view.hidden || view.drawnBy !== undefined;
-            const target = { endpointId, projectId, viewId: view?.id ?? '', nodeId: node.id, ...(node.run ? { run: node.run } : {}) };
-
-            return [{ key: `${key}:${node.id}`, group, node, endpointId, place, target: opens ? target : null }];
+            return group === null ? [] : [entryOf(queued, agent, group)];
         });
     });
     const waits = entries.filter((entry) => entry.group === 'waiting').sort((before, next) => compareWaits(waitOf(before.node), waitOf(next.node)));

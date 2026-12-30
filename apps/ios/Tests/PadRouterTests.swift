@@ -1,88 +1,100 @@
 import RuimtePulsar
 import RuimteShared
 import RuimteTransport
+import SwiftUI
 import XCTest
 
 @testable import Ruimte
 
 final class PadRouterTests: XCTestCase {
-    @MainActor func testAColdStartOpensOnNowWithNoProjectInTheSidebar() {
+    @MainActor private func page(_ id: String) -> BesidePage { BesidePage(id: id) { EmptyView() } }
+
+    @MainActor func testAColdStartOpensOnHomeWithNoProjectInTheSidebar() {
         let router = PadRouter()
         XCTAssertEqual(router.detail, .now)
         XCTAssertNil(router.project)
     }
 
-    @MainActor func testOpeningAProjectPushesItAndGoingBackShowsNow() {
+    @MainActor func testAViewOpensInTheContentAndGoesWithItsProject() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.inspector = .git
+        router.open(page("diff"))
         let navigation = router.openProject(mac.workspace(), view: "chat")
         XCTAssertEqual(router.detail, .project)
         XCTAssertTrue(router.project === navigation)
         XCTAssertEqual(navigation.pendingViewID, "chat")
-        XCTAssertNil(router.inspector)
+        XCTAssertTrue(router.pages.isEmpty)
+        XCTAssertTrue(router.path.isEmpty, "The list in the sidebar stays as it is")
 
-        router.closeProject()
+        router.close(navigation)
         XCTAssertNil(router.project)
         XCTAssertEqual(router.detail, .now)
     }
 
-    @MainActor func testAProjectItsMachineDoesNotCloseStaysInViewAndSaysWhy() async {
+    @MainActor func testAProjectIsPushedInTheSidebarAndLeavesTheContentStanding() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let navigation = router.openProject(mac.workspace())
-        let row = UnifiedProjectRow(
-            machine: mac.machine, summary: ProjectRowWire.summary("app").projectSummary, connected: true)
+        let app = router.openProject(mac.workspace(), view: "chat")
+        let site = router.openProject(mac.workspace("site"))
+        XCTAssertEqual(router.path, [.project(site)])
+        XCTAssertTrue(router.project === app)
+        XCTAssertEqual(router.detail, .project)
 
-        await router.close(row, runtime: mac.runtime)
+        let again = router.openProject(mac.workspace())
+        XCTAssertTrue(again === app, "The project of the content is the same one in the list")
+        XCTAssertEqual(router.path, [.project(app)], "One project takes the place of the other")
 
-        XCTAssertNotNil(router.closeProblem)
-        XCTAssertTrue(router.project === navigation)
-    }
-
-    @MainActor func testAViewOpensBesideTheSidebarsProjectsAndOnlyTheProjectItselfIsPushed() {
-        let mac = LoneMachine()
-        defer { mac.connections.disconnectAll() }
-        let router = PadRouter()
-        router.openProject(mac.workspace(), view: "chat")
-        XCTAssertFalse(router.browsing, "A view from the sidebar, the Inbox or Search leaves the projects standing")
-        router.openProject(mac.workspace())
-        XCTAssertTrue(router.browsing)
         router.openProject(mac.workspace("site"), view: "notes")
-        XCTAssertFalse(router.browsing, "Another project's view does not push that project")
-        router.openProject(mac.workspace("site"))
-        router.closeProject()
-        XCTAssertFalse(router.browsing)
+        XCTAssertEqual(router.path, [.project(app)], "Another project's view does not push that project")
     }
 
-    @MainActor func testGoingBackFromAProjectLeavesAnotherPageWhereItIs() {
+    @MainActor func testTheCardsOfHomeTakeThePlaceOfTheAmberButtonOnlyWhileTheyShow() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.openProject(mac.workspace())
-        router.detail = .machines
-        router.closeProject()
-        XCTAssertEqual(router.detail, .machines)
+        router.sidebar = .all
+        XCTAssertTrue(router.listsNeedsYou)
+
+        let app = router.openProject(mac.workspace())
+        XCTAssertFalse(router.listsNeedsYou, "The project covers the cards")
+        router.close(app)
+        XCTAssertTrue(router.listsNeedsYou)
+
+        router.sidebar = .detailOnly
+        XCTAssertFalse(router.listsNeedsYou)
     }
 
-    @MainActor func testTheProjectAlreadyInTheSidebarKeepsItsState() {
+    @MainActor func testClosingAProjectLeavesAnotherPageWhereItIs() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        let first = router.openProject(mac.workspace())
-        router.inspector = .files
+        let app = router.openProject(mac.workspace(), view: "chat")
+        let site = router.openProject(mac.workspace("site"))
+        router.close(site)
+        XCTAssertTrue(router.path.isEmpty)
+        XCTAssertTrue(router.project === app)
+        XCTAssertEqual(router.detail, .project)
+
+        router.detail = .machine("mac")
+        router.close(app)
+        XCTAssertEqual(router.detail, .machine("mac"))
+    }
+
+    @MainActor func testTheProjectOfTheContentKeepsItsState() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        let first = router.openProject(mac.workspace(), view: "chat")
         router.detail = .now
         let again = router.openProject(mac.workspace(), view: "terminal")
         XCTAssertTrue(first === again)
-        XCTAssertEqual(router.inspector, .files)
         XCTAssertEqual(router.detail, .project)
         XCTAssertEqual(again.pendingViewID, "terminal")
 
-        let other = router.openProject(mac.workspace("site"))
+        let other = router.openProject(mac.workspace("site"), view: "notes")
         XCTAssertFalse(first === other)
-        XCTAssertNil(router.inspector)
     }
 
     @MainActor func testOneViewStandsInTheContentAndLeavesWhenTheProjectLostIt() {
@@ -90,74 +102,124 @@ final class PadRouterTests: XCTestCase {
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         let navigation = router.openProject(mac.workspace())
-        router.show(view: "chat")
-        router.show(view: "terminal")
+        router.show(view: "chat", in: navigation)
+        router.show(view: "terminal", in: navigation)
         XCTAssertEqual(navigation.selectedViewID, "terminal")
         XCTAssertEqual(router.shownID, "terminal")
 
         router.forget { $0 != "terminal" }
         XCTAssertNil(navigation.selectedViewID)
-        router.show(view: "chat")
+        router.show(view: "chat", in: navigation)
         router.forget { $0 == "chat" }
         XCTAssertEqual(navigation.selectedViewID, "chat")
     }
 
-    @MainActor func testAFileOrSubagentTakesTheContentUntilAViewOpens() {
+    @MainActor func testAPageOfAListGoesOverTheViewWithTheWayBackToIt() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         let navigation = router.openProject(mac.workspace())
-        router.show(view: "chat")
-        router.show(file: "/repo/pool.ts")
-        XCTAssertEqual(router.file, "/repo/pool.ts")
-        XCTAssertNil(router.shownID, "The sidebar marks no view while a file is shown")
-        router.show(
-            subagent: PadSubagent(chatID: "chat", crumb: SubagentCrumb(toolUseID: "tool", description: "Find loops")))
-        XCTAssertNil(router.file)
-        router.show(view: "chat")
-        XCTAssertNil(router.subagent)
-        XCTAssertEqual(router.shownID, "chat")
-        XCTAssertEqual(navigation.selectedViewID, "chat")
+        router.show(view: "chat", in: navigation)
+        router.open(page("pool.ts"))
+        XCTAssertTrue(router.shows("pool.ts"))
+        XCTAssertNil(router.shownID, "The sidebar marks the file and no view")
+        XCTAssertEqual(router.path, [.project(navigation)], "The list stays")
+
+        router.open(page("main.ts"))
+        XCTAssertEqual(router.pages, [page("main.ts")], "The next file takes the place of the one before")
+        router.pages = []
+        XCTAssertEqual(router.shownID, "chat", "Back leads to the view")
+
+        router.open(page("pool.ts"))
+        router.show(view: "terminal", in: navigation)
+        XCTAssertTrue(router.pages.isEmpty)
+        XCTAssertEqual(router.shownID, "terminal")
     }
 
-    @MainActor func testAFileFromTheFilesInspectorOpensInTheContentAtItsLineAndLeavesTheInspectorStanding() {
+    @MainActor func testTheRowOfTheFileADiffWentOnToIsMarked() {
+        let router = PadRouter()
+        router.sidebar = .all
+        router.open(page("pool.ts"))
+        router.stepped = "queue.ts"
+        XCTAssertTrue(router.shows("queue.ts"))
+        XCTAssertFalse(router.shows("pool.ts"))
+        router.open(page("README.md"))
+        XCTAssertTrue(router.shows("README.md"))
+    }
+
+    @MainActor func testARunGoesOnTopOfItsRoutineAndBackToWhereItStands() {
+        let router = PadRouter()
+        router.open(page("routine"))
+        router.follow(page("run"))
+        XCTAssertEqual(router.pages, [page("routine"), page("run")])
+        router.follow(page("routine"))
+        XCTAssertEqual(router.pages, [page("routine")])
+    }
+
+    @MainActor func testInAWindowWithOneColumnBackFromAFileLeadsToItsList() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.openProject(mac.workspace())
-        router.toggle(.files)
-        router.show(file: "/repo/pool.ts", line: 42)
-        XCTAssertEqual(router.file, "/repo/pool.ts")
-        XCTAssertEqual(router.fileLine, 42)
-        XCTAssertEqual(router.detail, .project)
-        XCTAssertEqual(router.inspector, .files, "Browsing goes on beside the file")
-        XCTAssertTrue(router.showsInspector)
+        router.compact = true
+        router.openProject(mac.workspace(), view: "chat")
+        let navigation = router.openProject(mac.workspace())
+        router.open(page("pool.ts"))
+        XCTAssertEqual(router.column, .detail)
+        XCTAssertEqual(router.alone, page("pool.ts"), "No view stands between the file and its list")
+        XCTAssertTrue(router.pages.isEmpty)
 
-        router.show(file: "/repo/main.ts")
-        XCTAssertEqual(router.file, "/repo/main.ts")
-        XCTAssertNil(router.fileLine, "A file opened from a folder starts at the top")
+        router.compact = false
+        XCTAssertTrue(router.shows("pool.ts"), "It stays when the window grows")
+        router.show(view: "chat", in: navigation)
+        XCTAssertNil(router.alone)
     }
 
-    @MainActor func testFilesAndGitBelongToAProjectFolder() {
-        let router = PadRouter()
-        router.toggle(.files)
-        XCTAssertNil(router.inspector, "Without a project there is no folder")
+    @MainActor func testClosingAProjectTakesWhatItsFilesOpenedAlong() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
-        router.openProject(mac.workspace())
-        router.toggle(.files)
-        XCTAssertEqual(router.inspector, .files)
-        router.toggle(.git)
-        XCTAssertEqual(router.inspector, .git)
-        router.toggle(.git)
-        XCTAssertNil(router.inspector)
+        let router = PadRouter()
+        let navigation = router.openProject(mac.workspace())
+        router.open(page("pool.ts"))
+        router.close(navigation)
+        XCTAssertNil(router.top)
+        XCTAssertEqual(router.detail, .now)
+    }
 
+    @MainActor func testFilesAndGitOpenOverTheProjectInTheSidebar() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        XCTAssertFalse(router.offersFilesAndGit, "Without a project there is no folder")
+        router.sidebar = .detailOnly
+        let navigation = router.openProject(mac.workspace(), view: "chat")
+        router.toggle(.files)
+        XCTAssertEqual(router.path, [.project(navigation)])
+        XCTAssertTrue(router.sidebarShown)
+        XCTAssertEqual(navigation.pendingSheet, .files)
+        XCTAssertEqual(router.detail, .project, "The view stays")
+
+        navigation.pendingSheet = nil
+        navigation.show(.files)
+        router.toggle(.git)
+        XCTAssertFalse(navigation.showingFiles)
+        XCTAssertEqual(navigation.pendingSheet, .git)
+
+        navigation.pendingSheet = nil
+        navigation.show(.git)
+        router.toggle(.git)
+        XCTAssertFalse(navigation.showingGit, "The same key leads back to the views")
+        XCTAssertNil(navigation.pendingSheet)
+    }
+
+    @MainActor func testTheChatsProjectHasNoFilesOrGit() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
         router.openProject(
             MobileWorkspace(
                 session: mac.runtime.session(for: mac.machine), projectID: "chats",
                 summary: ProjectRowWire.summary("chats", scratch: true).projectSummary))
-        router.toggle(.files)
-        XCTAssertNil(router.inspector, "The Chats project has no folder of its own")
+        XCTAssertFalse(router.offersFilesAndGit)
     }
 
     @MainActor func testAProjectRowOpensOnTheRouterOfTheAccountThatIsSignedInNow() {
@@ -174,58 +236,59 @@ final class PadRouterTests: XCTestCase {
         let open = after.openAction { closed = true }
         open(mac.workspace())
         XCTAssertTrue(closed)
-        XCTAssertEqual(after.project?.workspace.projectID, "app")
-        XCTAssertEqual(after.detail, .project)
-        XCTAssertNil(before.project)
+        XCTAssertEqual(after.listed?.workspace.projectID, "app")
+        XCTAssertNil(before.listed)
     }
 
-    @MainActor func testTheInspectorOnlyStandsBesideAProjectsContent() {
-        let mac = LoneMachine()
-        defer { mac.connections.disconnectAll() }
-        let router = PadRouter()
-        router.inspector = .files
-        XCTAssertFalse(router.showsInspector)
-        router.openProject(mac.workspace())
-        router.toggle(.files)
-        XCTAssertTrue(router.showsInspector)
-        router.detail = .now
-        XCTAssertFalse(router.showsInspector)
-    }
-
-    @MainActor func testASubagentStaysInTheInspectorUntilItsChatLeavesTheContent() {
+    @MainActor func testASubagentLeavesWithItsChat() {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PadRouter()
         let session = mac.runtime.session(for: mac.machine)
-        router.openProject(
-            MobileWorkspace(
-                session: session, projectID: "chats",
-                summary: ProjectRowWire.summary("chats", scratch: true).projectSummary))
-        router.show(view: "chat")
+        let navigation = router.openProject(mac.workspace())
+        router.show(view: "chat", in: navigation)
         let pane = PadSubagentPane(
             model: ChatModel(client: session.rpc, chatID: "chat"),
             crumb: SubagentCrumb(toolUseID: "tool", description: "Find loops"), session: nil)
         router.inspect(pane)
-        XCTAssertEqual(router.inspector, .subagent(pane))
-        XCTAssertTrue(router.showsInspector, "A sub-agent needs no project folder")
+        XCTAssertEqual(router.subagent, pane)
+        router.compact = true
+        router.compact = false
+        XCTAssertEqual(router.subagent, pane, "It stays over a window that shrinks and grows")
 
-        router.show(view: "chat")
-        XCTAssertNil(router.inspector)
-
-        router.inspect(pane)
-        router.show(subagent: PadSubagent(chatID: "chat", crumb: pane.crumb))
-        XCTAssertNil(router.inspector, "Open as view takes the sub-agent out of the inspector")
-        XCTAssertEqual(router.subagent?.crumb, pane.crumb)
+        router.show(view: "terminal", in: navigation)
+        XCTAssertNil(router.subagent)
     }
 
-    @MainActor func testANotificationFindsItsNodeAndAMachineOverviewOpensNow() {
+    @MainActor func testANotificationFindsItsNodeAndAMachineOverviewOpensTheList() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
         let router = PadRouter()
-        router.detail = .machines
+        router.openProject(mac.workspace())
+        router.hideSidebar()
         let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
         router.open(chat)
         XCTAssertEqual(router.detail, .notification(chat))
         router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"))
+        XCTAssertTrue(router.path.isEmpty, "What waits stands on top of the list")
+        XCTAssertTrue(router.sidebarShown)
+        XCTAssertEqual(router.detail, .notification(chat), "The content stays")
+    }
+
+    @MainActor func testANotificationOfAChatOfHomeOpensHomeWithTheListWhereItsCardStands() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        router.openProject(mac.workspace(), view: "terminal")
+        router.hideSidebar()
+        let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
+        router.open(chat, onHome: .box)
         XCTAssertEqual(router.detail, .now)
+        XCTAssertFalse(router.sidebarShown, "The prompt box is in the content")
+        XCTAssertEqual(router.homeMachine, "mac")
+        router.open(chat, onHome: .needsYou)
+        XCTAssertEqual(router.detail, .now)
+        XCTAssertTrue(router.sidebarShown)
     }
 
     @MainActor func testAProjectPageOpensANodeBesideItsListAndRemembersTheCanvasItStandsOn() {
@@ -242,7 +305,7 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(project.workspace.selectedID, "canvas")
         XCTAssertNil(navigation.openedViewID, "Nothing is pushed over a list that has its content beside it")
 
-        router.detail = .machines
+        router.detail = .machine("mac")
         XCTAssertNil(router.highlightedViewID, "The list marks nothing while another page shows")
     }
 
@@ -258,30 +321,15 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(router.detail, .now)
     }
 
-    @MainActor func testFilesAndGitStandInTheInspectorAndEverySheetElseStaysASheet() {
-        let project = ProjectRouterFixture()
-        defer { project.shutdown() }
-        let router = PadRouter()
-        let navigation = router.openProject(project.workspace)
-        XCTAssertEqual(router.placement, .beside)
-        router.present(.files, in: navigation)
-        XCTAssertEqual(router.inspector, .files)
-        router.present(.git, in: navigation)
-        XCTAssertEqual(router.inspector, .git)
-        XCTAssertFalse(navigation.showingFiles || navigation.showingGit)
-        router.present(.launches, in: navigation)
-        XCTAssertTrue(navigation.showingLaunches)
-    }
-
-    @MainActor func testLeavingAProjectPageClosesTheProjectAndNeverDismissesAPushedPage() {
+    @MainActor func testLeavingAProjectPageTakesItOutOfTheSidebar() {
         let project = ProjectRouterFixture()
         defer { project.shutdown() }
         let router = PadRouter()
         let navigation = router.openProject(project.workspace)
         var dismissed = false
         router.leave(navigation) { dismissed = true }
-        XCTAssertNil(router.project)
-        XCTAssertFalse(dismissed)
+        XCTAssertTrue(router.path.isEmpty)
+        XCTAssertFalse(dismissed, "The path of the router is the way back")
     }
 }
 

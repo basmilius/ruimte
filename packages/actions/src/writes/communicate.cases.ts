@@ -23,7 +23,8 @@ export const cases: WriteCases = {
             mentions: { value: ['apps/server/src/daemon.ts'], actors: ['person'] },
             skills: { value: ['review'], actors: ['person'] },
             chats: { value: ['chat-2'], actors: ['person'] },
-            quoteSource: { value: { itemId: 'item-9' }, actors: ['person'] },
+            quotes: { value: [{ from: 0, to: 5, source: { kind: 'reply', itemId: 'item-9' } }], actors: ['person'] },
+            listed: { value: true, actors: ['person'] },
             attachments: { value: [attachment], actors: ['person'] },
             references: { value: ['view-2'], actors: ['person'] }
         }

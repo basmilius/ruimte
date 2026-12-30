@@ -49,12 +49,15 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     /// The message on its way to the machine, kept apart from what is typed after it, so an app that ends meanwhile
     /// loses neither. A list, since a record cannot hold a record by value; it holds one at most.
     var leaving: [ChatDraftRecord]?
-    /// The part of an answer that goes above the text as a blockquote, which only another device puts there.
+    /// The one question the whole text answers, which stands apart from it and only another device puts there.
     var quote: String?
     /// The reply the quote was taken from.
     var quoteSource: String?
     /// What the machine keeps of this draft, as this composer last read or saved it.
     var base: ChatDraftBase?
+    /// The questions that stand in the text, each with its answer under it. In a queued message they are places in its
+    /// Markdown. Optional, so a draft saved before it still reads.
+    var quotes: [ChatQuote]?
 
     /// Whether it holds a message that did not go out, also one an app that ended was still sending.
     var holdsMessage: Bool {
@@ -264,7 +267,7 @@ final class ChatComposition {
         didSet {
             let hint = nextEdit
             nextEdit = nil
-            if text != oldValue && (!pills.isEmpty || !imports.isEmpty || removal != nil) {
+            if text != oldValue && (!pills.isEmpty || !quotes.isEmpty || !imports.isEmpty || removal != nil) {
                 follow(ChatAttachmentText.change(from: oldValue, to: text, hint: hint))
             }
             changed()
@@ -288,9 +291,11 @@ final class ChatComposition {
     private(set) var editing: ChatQueueEditing? { didSet { changed() } }
     /// The message on its way to the machine, no longer in the field.
     @ObservationIgnored private var leaving: ChatDraftRecord? { didSet { changed() } }
-    /// A quote taken over from another device, sent above the text.
+    /// The question the whole text answers, taken over from another device and sent above the text.
     private(set) var quote: String { didSet { changed() } }
     @ObservationIgnored private(set) var quoteSource: String?
+    /// The questions in the text itself, for a draft that is more than one question and its answer.
+    private(set) var quotes: [ChatQuote] { didSet { if quotes != oldValue { changed() } } }
     @ObservationIgnored var base: ChatDraftBase? { didSet { if base != oldValue { changed() } } }
     var imports: [ChatDraftImport] = []
     var problem: String?
@@ -342,6 +347,7 @@ final class ChatComposition {
         leaving = record.leaving?.first
         quote = record.quote ?? ""
         quoteSource = record.quoteSource
+        quotes = ChatQuote.valid(record.quotes ?? [], in: record.text)
         base = record.base
         putBack()
         // A second model of an open chat reads the draft too, and may not write over the one on screen.
@@ -377,9 +383,13 @@ final class ChatComposition {
         guard !isHeld else {
             throw DraftFailure(String(localized: "Finish the message that is open in this chat first."))
         }
-        var written = text
-        while written.last?.isWhitespace == true { written.removeLast() }
-        text = (written.isEmpty ? "" : written + "\n\n") + block + "\n\n"
+        if quotes.isEmpty {
+            var written = text
+            while written.last?.isWhitespace == true { written.removeLast() }
+            text = (written.isEmpty ? "" : written + "\n\n") + block + "\n\n"
+        } else {
+            put(body.above(ChatDraftBody(text: block + "\n\n")))
+        }
         selection = NSRange(location: (text as NSString).length, length: 0)
         await flush()
         if let storageProblem { throw DraftFailure(storageProblem) }
@@ -401,7 +411,11 @@ final class ChatComposition {
             }
             if !share.text.isEmpty {
                 let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                text = empty ? share.text : text + "\n\n" + share.text
+                if quotes.isEmpty {
+                    text = empty ? share.text : text + "\n\n" + share.text
+                } else {
+                    put(body.above(ChatDraftBody(text: share.text)))
+                }
             }
             for upload in added {
                 uploads.append(upload)
@@ -431,7 +445,26 @@ final class ChatComposition {
             uploads: uploads.map(\.descriptor), caret: selection.location, selectedLength: selection.length,
             deliveryUncertain: deliveryUncertain, references: references, editing: editing,
             imageRefs: Self.refs(pills, uploads: uploads), shares: shares.isEmpty ? nil : shares,
-            leaving: leaving.map { [$0] }, quote: quote.isEmpty ? nil : quote, quoteSource: quoteSource, base: base)
+            leaving: leaving.map { [$0] }, quote: quote.isEmpty ? nil : quote, quoteSource: quoteSource, base: base,
+            quotes: quotes.isEmpty ? nil : quotes)
+    }
+
+    /// The draft with every question in the text, also the one that stands apart from it.
+    private var body: ChatDraftBody {
+        quote.isEmpty
+            ? ChatDraftBody(text: text, pills: pills, quotes: quotes)
+            : ChatDraftBody(quote: quote, source: quoteSource, text: text, pills: pills)
+    }
+
+    /// Holds `body` in place of what stands here, a single answered question apart from its answer.
+    private func put(_ body: ChatDraftBody) {
+        let single = body.single
+        let held = single?.answer ?? body
+        text = held.text
+        pills = ChatAttachmentText.valid(held.pills, in: held.text, uploads: Set(uploads.map(\.id)))
+        quotes = held.quotes
+        quoteSource = single?.source
+        quote = single?.quote ?? ""
     }
 
     private static func refs(_ pills: [ChatDraftPill], uploads: [ChatUpload]) -> [ChatDraftImageRef]? {
@@ -447,14 +480,16 @@ final class ChatComposition {
         let text: String
         let pills: [ChatDraftPill]
         let uploads: [ChatUploadDescriptor]
+        let quotes: [ChatQuote]
     }
 
-    /// The draft as it would leave now, read once per version of it.
+    /// The files of the draft as it would leave now, read once per version of it.
     var wire: ChatAttachmentText.Wire {
-        let key = AnalysisKey(text: text, pills: pills, uploads: uploads.map(\.descriptor))
+        let key = AnalysisKey(text: text, pills: pills, uploads: uploads.map(\.descriptor), quotes: quotes)
         if let analyzed, analyzed.key == key { return analyzed.wire }
         let wire = ChatAttachmentText.wire(
-            text, slots: ChatAttachmentText.slots(text, pills: pills), uploads: key.uploads)
+            ChatDraftBody(text: text, quotes: quotes).quoted, slots: ChatAttachmentText.slots(text, pills: pills),
+            uploads: key.uploads)
         analyzed = (key, wire)
         return wire
     }
@@ -581,6 +616,7 @@ final class ChatComposition {
             pills = ChatAttachmentText.valid(
                 ChatAttachmentText.moved(pills, by: edit), in: text, uploads: Set(uploads.map(\.id)))
         }
+        if !quotes.isEmpty { quotes = ChatQuote.following(quotes, edit, in: text) }
         for index in imports.indices {
             imports[index].place = ChatAttachmentText.moved(imports[index].place, by: edit)
         }
@@ -600,7 +636,7 @@ final class ChatComposition {
 
     /// The files, skills and references that stand in the text as chips.
     var tokens: [ChatDraftToken] {
-        ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, references: picked)
+        ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, references: picked, outside: quotes)
     }
 
     var hasContent: Bool {
@@ -609,8 +645,8 @@ final class ChatComposition {
     var importing: Bool { imports.contains { $0.error == nil } }
     var restoreFailed: Bool { !canSave }
     var validation: String? {
-        if let problem = MessageLimits.textProblem(ChatQuote.with(quote, text: text)) { return problem }
-        let tokens = ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills)
+        if let problem = MessageLimits.textProblem(body.markdown().text) { return problem }
+        let tokens = ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, outside: quotes)
         if Set(tokens.filter { $0.kind == "@" }.map(\.value)).count > 64 {
             return String(localized: "Choose up to 64 file mentions.")
         }
@@ -714,6 +750,7 @@ final class ChatComposition {
         chats = []
         references = []
         uploads = []
+        quotes = []
         removeQuote()
         selection = NSRange(location: 0, length: 0)
         return taken
@@ -729,11 +766,52 @@ final class ChatComposition {
         let typed = selection
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let length = (text as NSString).length
-        prepend(message, pills: message.pills, uploads: message.uploads.map(files.upload))
+        prepend(message, body: message.body, uploads: message.uploads.map(files.upload))
         selection =
             empty
             ? Self.selection(of: message)
             : NSRange(location: typed.location + (text as NSString).length - length, length: typed.length)
+    }
+
+    /// Moves the message here above what `other` holds. A file that cannot be copied stays here, and `other` says why.
+    func move(to other: ChatComposition) {
+        let (message, held) = takeOut()
+        if held.isEmpty { other.prepend(message, body: message.body, uploads: []) }
+        Task {
+            if !held.isEmpty { uploads = await other.receive(message, files: held) + uploads }
+            // Saved there before it is let go here, so an app that ends meanwhile loses nothing.
+            await other.flush()
+            sent()
+            await flush()
+        }
+    }
+
+    /// Answers with the files it could not take.
+    private func receive(_ message: ChatDraftRecord, files held: [ChatUpload]) async -> [ChatUpload] {
+        var copies: [UUID: ChatUpload] = [:]
+        for upload in held {
+            do {
+                if let problem = MessageLimits.attachmentProblem(
+                    count: uploads.count + copies.count + 1,
+                    bytes: (uploads + copies.values).reduce(upload.size) { $0 + $1.size })
+                {
+                    throw DraftFailure(problem)
+                }
+                let data = try await Task.detached { try Data(contentsOf: upload.url) }.value
+                copies[upload.id] = try await files.stage(data: data, name: upload.name, mime: upload.mime)
+            } catch { problem = error.localizedDescription }
+        }
+        let body = message.body
+        let left = body.pills.filter { copies[$0.upload] == nil }
+        let rewrite = ChatTextRewrite(
+            body.text, replacing: left.map { (NSRange(location: $0.location, length: 1), "") })
+        let pills = body.pills.compactMap { pill in
+            copies[pill.upload].map { ChatDraftPill(location: rewrite.place(pill.location), upload: $0.id) }
+        }
+        prepend(
+            message, body: ChatDraftBody(text: rewrite.text, pills: pills, quotes: rewrite.place(body.quotes)),
+            uploads: held.compactMap { copies[$0.id] })
+        return held.filter { copies[$0.id] == nil }
     }
 
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {
@@ -742,10 +820,7 @@ final class ChatComposition {
         {
             throw DraftFailure(problem)
         }
-        let taken = Self.taken(incoming, uploads: added)
-        var record = incoming
-        record.text = taken.text
-        prepend(record, pills: taken.pills, uploads: added)
+        prepend(incoming, body: Self.taken(incoming, uploads: added), uploads: added)
     }
 
     /// Puts a queued message in the composer to edit where it stands. Going from one queued message to another keeps
@@ -755,16 +830,13 @@ final class ChatComposition {
         current.editing = nil
         current.deliveryUncertain = false
         let before = editing?.before ?? current
-        let taken = Self.taken(incoming, uploads: added)
         dismissRemoval()
-        text = taken.text
+        uploads = added
+        put(Self.taken(incoming, uploads: added))
         mentions = incoming.mentions
         skills = incoming.skills
         chats = incoming.chats
         references = incoming.references ?? []
-        uploads = added
-        pills = taken.pills
-        removeQuote()
         selection = NSRange(location: (text as NSString).length, length: 0)
         editing = ChatQueueEditing(messageID: messageID, before: before)
     }
@@ -782,22 +854,24 @@ final class ChatComposition {
         references = before.references ?? []
         uploads = before.uploads.map(files.upload)
         pills = ChatAttachmentText.valid(before.pills, in: text, uploads: Set(uploads.map(\.id)))
+        quotes = ChatQuote.valid(before.quotes ?? [], in: text)
         quoteSource = before.quoteSource
         quote = before.quote ?? ""
         selection = Self.selection(of: before)
         editing = nil
-        if keepingEdit { prepend(edit, pills: edit.pills, uploads: editUploads) }
+        if keepingEdit { prepend(edit, body: edit.body, uploads: editUploads) }
     }
 
-    /// The text of a message as the machine holds it, with the chips spelled as the composer shows them and each label
-    /// that names one of its files as a pill.
-    private static func taken(_ message: ChatDraftRecord, uploads: [ChatUpload]) -> (
-        text: String, pills: [ChatDraftPill]
-    ) {
-        let spelled = ChatDraftSyntax.spelling(
+    /// A message as the machine holds it, with the chips spelled as the composer shows them, each label that names one
+    /// of its files as a pill and its quotes the lines a draft holds them on.
+    private static func taken(_ message: ChatDraftRecord, uploads: [ChatUpload]) -> ChatDraftBody {
+        let quotes = ChatQuote.standing(message.quotes ?? [], in: message.text)
+        let drafted = ChatDraftSyntax.drafted(message.text, skills: message.skills, outside: quotes)
+        let labeled = ChatAttachmentText.fromWire(drafted.text, uploads: uploads.map(\.descriptor))
+        return ChatDraftSyntax.spelling(
             message.chats + (message.references ?? []),
-            in: ChatDraftSyntax.draftText(message.text, skills: message.skills))
-        return ChatAttachmentText.fromWire(spelled, uploads: uploads.map(\.descriptor))
+            in: ChatDraftBody(
+                message: labeled.text, pills: labeled.pills, quotes: labeled.rewrite.place(drafted.place(quotes))))
     }
 
     private static func selection(of record: ChatDraftRecord) -> NSRange {
@@ -806,27 +880,32 @@ final class ChatComposition {
         return NSRange(location: location, length: min(max(0, record.selectedLength), length - location))
     }
 
-    private func prepend(_ incoming: ChatDraftRecord, pills incomingPills: [ChatDraftPill], uploads added: [ChatUpload])
-    {
-        let kept = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        // A message holds one quote, so beside another one it stays in its text as the blockquote it would be sent as.
-        let incomingSource = incoming.quoteSource
-        let above = quote.isEmpty ? incoming.text : ChatQuote.with(incoming.quote ?? "", text: incoming.text)
-        let lead = (above as NSString).length - (incoming.text as NSString).length
-        let shift = (above as NSString).length + 2
-        let keptPills = kept ? pills.map { ChatDraftPill(location: $0.location + shift, upload: $0.upload) } : []
-        let incomingPills = incomingPills.map { ChatDraftPill(location: $0.location + lead, upload: $0.upload) }
-        text = kept ? above + "\n\n" + text : above
+    private func prepend(_ incoming: ChatDraftRecord, body above: ChatDraftBody, uploads added: [ChatUpload]) {
+        let below = body
+        let (upper, lower) = (above.single, below.single)
+        uploads = added + uploads
+        if above.quotes.isEmpty || upper != nil, below.quotes.isEmpty || lower != nil, upper == nil || lower == nil {
+            // One question at most, which stays apart above everything typed under it.
+            let (first, second) = (upper?.answer ?? above, lower?.answer ?? below)
+            let alone = second.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let shift = (first.text as NSString).length + 2
+            let single = upper ?? lower
+            put(
+                ChatDraftBody(
+                    text: alone ? first.text : first.text + "\n\n" + second.text,
+                    pills: first.pills
+                        + (alone
+                            ? []
+                            : second.pills.map { ChatDraftPill(location: $0.location + shift, upload: $0.upload) })))
+            quoteSource = single?.source
+            quote = single?.quote ?? ""
+        } else {
+            put(above.above(below))
+        }
         mentions = Array(Set(incoming.mentions + mentions)).sorted()
         skills = Array(Set(incoming.skills + skills)).sorted()
         chats = Self.merged(incoming.chats, before: chats)
         references = Self.merged(incoming.references ?? [], before: references)
-        uploads = added + uploads
-        pills = ChatAttachmentText.valid(incomingPills + keptPills, in: text, uploads: Set(uploads.map(\.id)))
-        if quote.isEmpty, let incoming = incoming.quote {
-            quoteSource = incomingSource
-            quote = incoming
-        }
         selection = NSRange(location: (text as NSString).length, length: 0)
     }
 
@@ -848,14 +927,19 @@ final class ChatComposition {
     /// person can read. Nil when nothing but files is left.
     var content: DraftContent? {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !quote.isEmpty else { return nil }
-        let sent = ChatDraftSyntax.sentText(
-            text, tokens: ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, references: picked))
+        let body = body
+        let sent = ChatDraftSyntax.sent(
+            body.text,
+            tokens: ChatDraftSyntax.tokens(
+                in: body.text, mentions: mentions, skills: skills, references: picked, outside: body.quotes))
+        let wire = ChatAttachmentText.wire(
+            sent.text, slots: ChatAttachmentText.slots(body.text, pills: body.pills), uploads: uploads.map(\.descriptor)
+        )
+        let quotes = wire.rewrite.place(sent.place(body.quotes)).map(DraftContentQuotesItem.init)
         let names = picked.filter { $0.title != $0.id }.map { ($0.id, $0.title) }
         return DraftContent(
-            text: ChatAttachmentText.wire(
-                sent, slots: ChatAttachmentText.slots(text, pills: pills), uploads: uploads.map(\.descriptor)
-            ).text,
-            quote: quote, quoteSource: quoteSource, mentions: mentions, skills: skills, chats: chats.map(\.id),
+            text: wire.text, quotes: quotes.isEmpty ? nil : quotes, mentions: mentions, skills: skills,
+            chats: chats.map(\.id),
             references: references.map(\.id),
             referenceNames: names.isEmpty ? nil : Dictionary(names, uniquingKeysWith: { first, _ in first }))
     }
@@ -872,11 +956,11 @@ final class ChatComposition {
     func join(_ draft: DraftContent?, rev: Int64) {
         quietly {
             let mine = record
-            let (minePills, mineUploads) = (pills, uploads)
+            let mineUploads = uploads
             uploads = []
             replace(with: draft)
             base = ChatDraftBase(rev: rev, draft: content)
-            prepend(mine, pills: minePills, uploads: mineUploads)
+            prepend(mine, body: mine.body, uploads: mineUploads)
         }
     }
 
@@ -887,13 +971,13 @@ final class ChatComposition {
                 ChatDraftReference(id: id, title: draft?.referenceNames?[id] ?? referenceName(id) ?? id)
             }
         }
-        text = ChatDraftSyntax.draftText(draft?.text ?? "", skills: draft?.skills ?? [])
+        let quoted = draft.map(ChatDraftBody.init(content:)) ?? ChatDraftBody()
+        let spelled = ChatDraftSyntax.drafted(quoted.text, skills: draft?.skills ?? [], outside: quoted.quotes)
+        put(ChatDraftBody(text: spelled.text, quotes: spelled.place(quoted.quotes)))
         mentions = draft?.mentions ?? []
         skills = draft?.skills ?? []
         chats = named(draft?.chats)
         references = named(draft?.references)
-        quoteSource = draft?.quoteSource
-        quote = draft?.quote ?? ""
         selection = NSRange(location: (text as NSString).length, length: 0)
     }
 

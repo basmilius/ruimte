@@ -18,7 +18,7 @@ struct PhoneProjectsPage: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             PageList {
-                if projects.open.isEmpty && projects.loading {
+                if projects.open.isEmpty && (runtime.loading || projects.loading) {
                     MobileLoadingRow(String(localized: "Loading projects"))
                         .frame(maxWidth: .infinity, minHeight: 120)
                         .accessibilityIdentifier("projects.loading")
@@ -202,5 +202,15 @@ struct PhoneProjectsPage: View {
                 problem = error.localizedDescription
             }
         }
+    }
+}
+
+/// A status, not a control, so it wears no glass and leaves the buttons beside it their own.
+struct ProjectsUpdatingItem: ToolbarContent {
+    var body: some ToolbarContent {
+        ToolbarItem(id: "projects.updating", placement: .topBarTrailing) {
+            MobileLoadingRow(String(localized: "Updating projects"))
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 }

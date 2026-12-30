@@ -30,7 +30,8 @@ enum ChatTargetRecorder {
 
     @MainActor static func record(_ now: NowModel) {
         let before = ChatTargetStore.projects()
-        let next = projects(now.inputs, entries: now.entries, unheard: now.unheard, before: before)
+        let next = projects(
+            now.inputs, entries: now.entries.filter { $0.designID == nil }, unheard: now.unheard, before: before)
         guard next != before else { return }
         ChatTargetStore.save(next)
         RuimteShortcuts.updateAppShortcutParameters()

@@ -6,7 +6,7 @@ import UIKit
 /// What the menu bar works on: the iPad window in front.
 @MainActor struct PadCommandTarget {
     let router: PadRouter
-    let now: NowModel
+    let waiting: () -> [String]
     let settings: () -> Void
 
     /// The chat in the content whose turn runs.
@@ -28,10 +28,10 @@ import UIKit
         }
     }
 
-    /// ⌘K clears the terminal that has the keyboard, as on the desktop, and opens the palette anywhere else.
+    /// ⌘K clears the terminal that has the keyboard, as on the desktop, and goes to the field of the sidebar anywhere else.
     func search() {
         if TerminalContainer.clearFocused() { return }
-        router.palette = true
+        router.search()
     }
 }
 
@@ -51,7 +51,7 @@ struct PadCommands: Commands {
             button("Settings", .settings) { $0.settings() }
         }
         CommandGroup(after: .newItem) {
-            button("New chat", .newChat) { $0.router.startNewChat() }
+            button("New chat", .newChat) { $0.router.newChat = true }
             Button("Open in new window") {
                 if let place = router?.place { openWindow(value: NewWindow(place: place)) }
             }
@@ -67,10 +67,8 @@ struct PadCommands: Commands {
         }
         CommandMenu("Go") {
             button("Search", .search) { $0.search() }
-            button("Inbox", .inbox) { $0.router.detail = .now }
-            button("Needs you", .needsYou) { target in
-                target.router.showNeedsYou(waiting: target.now.board.needsYou.map(\.target.itemID))
-            }
+            button("Home", .home) { $0.router.detail = .now }
+            button("Needs you", .needsYou) { $0.router.showNeedsYou(waiting: $0.waiting()) }
             Divider()
             button("Previous view", .previousView, enabled: router?.canStep == true) { $0.router.step(-1) }
             button("Next view", .nextView, enabled: router?.canStep == true) { $0.router.step(1) }
@@ -89,20 +87,11 @@ struct PadCommands: Commands {
     }
 }
 
-/// The keys of the iPad's own commands, which the palette names beside them.
+/// The keys of the iPad's own commands.
 enum PadKey: CaseIterable {
-    case search, newChat, settings, sidebar, previousView, nextView, needsYou
+    case search, newChat, settings, sidebar, previousView, nextView, needsYou, home
     // The desktop has no key for these.
-    case inbox, files, git, stopTurn
-
-    /// The key of a command the palette lists; nil for one without a key.
-    init?(_ action: PaletteCommand.Action) {
-        switch action {
-        case .newChat: self = .newChat
-        case .settings: self = .settings
-        default: return nil
-        }
-    }
+    case files, git, stopTurn
 
     var shortcut: KeyboardShortcut {
         switch self {
@@ -113,17 +102,10 @@ enum PadKey: CaseIterable {
         case .previousView: KeyboardShortcut("[", modifiers: [.command, .shift])
         case .nextView: KeyboardShortcut("]", modifiers: [.command, .shift])
         case .needsYou: KeyboardShortcut("p", modifiers: [.command, .option, .shift])
-        case .inbox: KeyboardShortcut("i", modifiers: [.command, .shift])
+        case .home: KeyboardShortcut("o", modifiers: [.command, .option])
         case .files: KeyboardShortcut("e", modifiers: [.command, .shift])
         case .git: KeyboardShortcut("g", modifiers: [.command, .shift])
         case .stopTurn: KeyboardShortcut(".", modifiers: .command)
         }
-    }
-
-    /// The shortcut as the system's menus write it, its modifiers in their order.
-    var label: String {
-        let glyphs: [(EventModifiers, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
-        let modifiers = glyphs.filter { shortcut.modifiers.contains($0.0) }.map(\.1).joined()
-        return modifiers + shortcut.key.character.uppercased()
     }
 }

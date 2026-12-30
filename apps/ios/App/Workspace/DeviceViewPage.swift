@@ -29,7 +29,9 @@ enum DeviceView {
     /// Where a swipe from the bottom starts, as the desktop's stream reads it, so a swipe up from there goes home.
     static let bottomEdge = 0.92
     static let iosButtons = ["home", "swipeHome", "appSwitcher", "lock", "siri"]
-    static let knownButtons: Set<String> = ["home", "back", "swipeHome", "appSwitcher", "lock", "siri"]
+    static let knownButtons: Set<String> = [
+        "home", "back", "swipeHome", "appSwitcher", "lock", "siri", "volumeUp", "volumeDown", "power", "playPause",
+    ]
 
     /// A reference names a device the way a person does, since the machine's id means nothing on another machine.
     static func matches(_ device: DeviceInfo, _ reference: StoredDeviceViewDevice) -> Bool {
@@ -39,6 +41,10 @@ enum DeviceView {
 
     static func resolve(_ reference: StoredDeviceViewDevice, in devices: [DeviceInfo]) -> DeviceInfo? {
         devices.first { matches($0, reference) }
+    }
+
+    static func reference(_ device: DeviceInfo) -> StoredDeviceViewDevice {
+        StoredDeviceViewDevice(platform: device.platform, kind: device.kind, name: device.name, runtime: device.runtime)
     }
 
     static func target(_ device: DeviceInfo) -> [String: JSONValue] {
@@ -83,12 +89,11 @@ enum DeviceView {
         return .failed(error.localizedDescription)
     }
 
-    /// Where a point lies on the screen of the device, as a share from its top left; nil outside it.
-    static func position(of point: CGPoint, in screen: CGRect) -> CGPoint? {
-        guard screen.width > 0, screen.height > 0, screen.contains(point) else { return nil }
-        return CGPoint(
-            x: min(1, max(0, (point.x - screen.minX) / screen.width)),
-            y: min(1, max(0, (point.y - screen.minY) / screen.height)))
+    /// Where a point lies on the screen of the device, as a share from its top left; a finger that slid off the screen
+    /// stays at its edge.
+    static func position(of point: CGPoint, in screen: CGSize) -> CGPoint {
+        guard screen.width > 0, screen.height > 0 else { return .zero }
+        return CGPoint(x: min(1, max(0, point.x / screen.width)), y: min(1, max(0, point.y / screen.height)))
     }
 
     static func fitted(_ size: CGSize, in bounds: CGRect) -> CGRect {
@@ -107,6 +112,13 @@ enum DeviceView {
         if fromBottom { input["edge"] = .string("bottom") }
         return .object(input)
     }
+
+    static func pinch(_ phase: String, _ first: CGPoint, _ second: CGPoint) -> JSONValue {
+        func share(_ point: CGPoint) -> JSONValue { .object(["x": .number(point.x), "y": .number(point.y)]) }
+        return .object([
+            "kind": .string("multiPointer"), "phase": .string(phase), "first": share(first), "second": share(second),
+        ])
+    }
 }
 
 /// One device view: finds its device on the machine, starts it when asked, and shows its screen from `device.frame`
@@ -116,6 +128,8 @@ enum DeviceView {
 final class DeviceViewModel {
     let client: any MachineRequesting
     let reference: StoredDeviceViewDevice?
+    /// The one device a person picked in a list, where two may share a name and runtime.
+    private let deviceID: DeviceInfo.ID?
     private(set) var phase: DeviceViewPhase
     private(set) var device: DeviceInfo?
     private(set) var frame: UIImage?
@@ -149,14 +163,14 @@ final class DeviceViewModel {
         phase = .streaming
     }
     @ObservationIgnored private var lastMove = Date.distantPast
-    @ObservationIgnored private var gestureFromBottom = false
 
     init(
-        client: any MachineRequesting, reference: StoredDeviceViewDevice?,
+        client: any MachineRequesting, reference: StoredDeviceViewDevice?, deviceID: DeviceInfo.ID? = nil,
         decode: @escaping DeviceFrameDecoder.Decode = DeviceFrameDecoder.image
     ) {
         self.client = client
         self.reference = reference
+        self.deviceID = deviceID
         self.decode = decode
         phase = reference == nil ? .noReference : .finding
     }
@@ -167,12 +181,16 @@ final class DeviceViewModel {
     var canStop: Bool {
         device?.state == .booted && device?.capabilities.shutdown == true
     }
+    var canRestart: Bool { canStop && device?.capabilities.boot == true }
     var title: String {
         reference.map { "\($0.name) · \($0.runtime)" } ?? String(localized: "Device")
     }
     var tools: [String] { device.map(DeviceTools.tools) ?? [] }
     /// A hardware keyboard types on the device while its screen shows, as the desktop's does with the focus there.
     var takesKeys: Bool { takesInput && tools.contains("keyboard") }
+    /// Whether this phone's own keyboard is up to type on the device.
+    var typing = false
+    @ObservationIgnored private var typed: Task<Void, Never>?
     var canErase: Bool { device.map(DeviceTools.canErase) ?? false }
     private(set) var erasing = false
     /// Why the machine refused the last shake or paste, until the person does something else on the device.
@@ -221,6 +239,12 @@ final class DeviceViewModel {
         }
     }
 
+    func restart() async {
+        await shutdown()
+        guard phase == .stopped else { return }
+        await boot()
+    }
+
     func retry() {
         frames.reset()
         opened = nil
@@ -240,18 +264,45 @@ final class DeviceViewModel {
 
     /// ⌘V pastes this phone's clipboard through the device's, so accents and emoji arrive as they are.
     func paste() {
-        guard let device, takesKeys, tools.contains("clipboard"),
-            client.machineAnswers(.deviceClipboard), let text = UIPasteboard.general.string
-        else { return }
+        guard let text = UIPasteboard.general.string else { return }
+        Task { await paste(text) }
+    }
+
+    private func paste(_ text: String) async {
+        guard let device, takesKeys, tools.contains("clipboard"), client.machineAnswers(.deviceClipboard) else {
+            return
+        }
         var payload = DeviceView.target(device)
         payload["text"] = .string(text)
         payload["paste"] = .bool(true)
-        Task { await ask(.deviceClipboard, payload: .object(payload)) }
+        await ask(.deviceClipboard, payload: .object(payload))
     }
 
-    func act(_ name: String) async {
+    /// What this phone's keyboard wrote, as keys of the device. An accent or an emoji has no key and is pasted, and
+    /// what follows waits for that, so the text arrives in order.
+    func type(_ text: String) {
+        let earlier = typed
+        typed = Task {
+            await earlier?.value
+            for part in DeviceKeys.typed(text) {
+                switch part {
+                case .keys(let strokes): strokes.forEach(stroke)
+                case .text(let text): await paste(text)
+                }
+            }
+        }
+    }
+
+    private func stroke(_ stroke: DeviceKeyStroke) {
+        if stroke.shift { key("down", usage: DeviceKeys.shift) }
+        key("down", usage: stroke.usage)
+        key("up", usage: stroke.usage)
+        if stroke.shift { key("up", usage: DeviceKeys.shift) }
+    }
+
+    func act(_ name: String, _ fields: [String: JSONValue] = [:]) async {
         guard let device else { return }
-        await ask(.deviceAction, payload: DeviceTools.action(device, name))
+        await ask(.deviceAction, payload: DeviceTools.action(device, name, fields))
     }
 
     private func ask(_ request: WireRequest, payload: JSONValue) async {
@@ -280,22 +331,36 @@ final class DeviceViewModel {
             fail(error)
         }
     }
+
     func rotate(left: Bool) {
         send(.object(["kind": .string("rotate"), "direction": .string(left ? "left" : "right")]))
     }
 
-    /// A touch on the screen, as down, moves and up. Moves go out at most every 16 ms; the last one always does.
-    func touch(_ phase: String, at position: CGPoint) {
+    /// A finger or a pinch on the screen, as down, moves and up. Moves go out at most every 16 ms; the up says where it
+    /// ended.
+    func touch(_ touch: DeviceTouch) {
         guard takesInput else { return }
-        if phase == "down" {
-            problem = nil
-            gestureFromBottom = position.y >= DeviceView.bottomEdge
-        } else if phase == "move" {
+        switch touch {
+        case .pointer(let phase, let position):
+            guard sends(phase) else { return }
+            let fromBottom = phase == .down && position.y >= DeviceView.bottomEdge
+            send(DeviceView.pointer(phase.rawValue, at: position, fromBottom: fromBottom))
+        case .pinch(let phase, let first, let second):
+            guard sends(phase) else { return }
+            send(DeviceView.pinch(phase.rawValue, first, second))
+        }
+    }
+
+    private func sends(_ phase: DeviceTouchPhase) -> Bool {
+        switch phase {
+        case .down: problem = nil
+        case .up: break
+        case .move:
             let now = Date()
-            guard now.timeIntervalSince(lastMove) >= 0.016 else { return }
+            guard now.timeIntervalSince(lastMove) >= 0.016 else { return false }
             lastMove = now
         }
-        send(DeviceView.pointer(phase, at: position, fromBottom: phase == "down" && gestureFromBottom))
+        return true
     }
 
     private func send(_ input: JSONValue) {
@@ -309,7 +374,10 @@ final class DeviceViewModel {
         guard let reference else { return }
         do {
             let result = try await client.request(.deviceList).decoded(as: DeviceListResult.self)
-            guard let found = DeviceView.resolve(reference, in: result.devices) else {
+            let match =
+                deviceID.map { id in result.devices.first { $0.id == id } }
+                ?? DeviceView.resolve(reference, in: result.devices)
+            guard let found = match else {
                 device = nil
                 frame = nil
                 detach()
@@ -391,10 +459,21 @@ struct DeviceViewPage: View {
     @State private var confirmsErase = false
     /// What the page that opened the device says under its title, which the device's state follows.
     private let subtitle: String?
+    /// Where the device goes as a view, for one that is shown outside a view.
+    private let placement: DevicePlacement?
 
     init(client: any MachineRequesting, reference: StoredDeviceViewDevice?, subtitle: String? = nil) {
         _model = State(initialValue: DeviceViewModel(client: client, reference: reference))
         self.subtitle = subtitle
+        placement = nil
+    }
+
+    init(client: any MachineRequesting, device: DeviceInfo, placement: DevicePlacement) {
+        _model = State(
+            initialValue: DeviceViewModel(
+                client: client, reference: DeviceView.reference(device), deviceID: device.id))
+        subtitle = device.displayRuntime.isEmpty ? nil : device.displayRuntime
+        self.placement = placement
     }
 
     /// Whether the device runs, as the machine reports it; nothing while it is between the two.
@@ -432,13 +511,16 @@ struct DeviceViewPage: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if model.takesInput && !model.buttons.isEmpty {
+            if model.takesInput && (model.takesKeys || !model.buttons.isEmpty) {
                 controls
             }
         }
         .toolbar {
             ToolbarItem(id: "device.actions", placement: .topBarTrailing) {
                 Menu {
+                    if let placement {
+                        Section { OpenDeviceAsView(placement: placement) }
+                    }
                     Section(model.title) {
                         if model.takesInput {
                             ForEach(model.buttons.filter { !["home", "back"].contains($0) }, id: \.self) { button in
@@ -457,6 +539,12 @@ struct DeviceViewPage: View {
                                     Task { await model.act("shake") }
                                 }
                             }
+                            if model.tools.contains("memoryWarning") {
+                                Button(String(localized: "Simulate memory warning"), lucideIcon: "memory-stick") {
+                                    Task { await model.act("memoryWarning") }
+                                }
+                            }
+                            if model.tools.contains("fold") { foldMenu }
                         }
                         if model.device != nil && !model.tools.isEmpty {
                             Button(String(localized: "Device tools"), lucideIcon: "sliders-horizontal") {
@@ -464,6 +552,11 @@ struct DeviceViewPage: View {
                             }
                         }
                         Button(String(localized: "Reload"), lucideIcon: "refresh-cw") { model.retry() }
+                    }
+                    if model.canRestart {
+                        Button(String(localized: "Restart"), lucideIcon: "rotate-cw") {
+                            Task { await model.restart() }
+                        }
                     }
                     if model.canErase {
                         Button(String(localized: "Erase…"), lucideIcon: "eraser", role: .destructive) {
@@ -514,11 +607,41 @@ struct DeviceViewPage: View {
             if model.buttons.contains("appSwitcher") {
                 control(DeviceViewPage.label("appSwitcher"), icon: "smartphone") { model.press("appSwitcher") }
             }
+            if model.takesKeys {
+                control(
+                    model.typing ? String(localized: "Hide keyboard") : String(localized: "Show keyboard"),
+                    icon: model.typing ? "keyboard-off" : "keyboard"
+                ) { model.typing.toggle() }
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 8)
         .glassEffect(.regular.interactive(), in: .capsule)
         .padding(.vertical, 8)
+    }
+
+    /// The poses of a foldable: Android's console knows closed and open alone.
+    private var foldMenu: some View {
+        Menu {
+            ForEach(
+                model.device?.platform == .ios ? ["closed", "tent", "tabletop", "book", "open"] : ["closed", "open"],
+                id: \.self
+            ) { pose in
+                Button(Self.poseName(pose)) { Task { await model.act("setFold", ["value": .string(pose)]) } }
+            }
+        } label: {
+            Label(String(localized: "Fold", comment: "Fold or unfold a foldable phone"), lucideIcon: "fold-vertical")
+        }
+    }
+
+    private static func poseName(_ pose: String) -> String {
+        switch pose {
+        case "closed": String(localized: "Folded shut", comment: "A pose of a foldable phone")
+        case "tent": String(localized: "Tent", comment: "A pose of a foldable phone")
+        case "tabletop": String(localized: "Tabletop", comment: "A pose of a foldable phone")
+        case "book": String(localized: "Book", comment: "A pose of a foldable phone")
+        default: String(localized: "Fully open", comment: "A pose of a foldable phone")
+        }
     }
 
     private func control(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -599,6 +722,10 @@ struct DeviceViewPage: View {
         case "lock": String(localized: "Lock", comment: "A button of a phone or tablet")
         case "siri": "Siri"
         case "back": String(localized: "Back", comment: "A button of a phone or tablet")
+        case "volumeUp": String(localized: "Volume up", comment: "A button of a phone or tablet")
+        case "volumeDown": String(localized: "Volume down", comment: "A button of a phone or tablet")
+        case "power": String(localized: "Power", comment: "A button of a phone or tablet")
+        case "playPause": String(localized: "Play or pause", comment: "A button of a phone or tablet")
         default: String(localized: "Home", comment: "A button of a phone or tablet")
         }
     }
@@ -610,16 +737,19 @@ struct DeviceViewPage: View {
         case "lock": "lock"
         case "siri": "mic"
         case "back": "undo-2"
+        case "volumeUp": "volume-2"
+        case "volumeDown": "volume-1"
+        case "power": "power"
+        case "playPause": "play"
         default: "house"
         }
     }
 }
 
-/// The device's screen, fitted to the page, that turns a finger into pointer input on the device.
+/// The device's screen, fitted to the page, that turns fingers into pointer input on the device.
 private struct DeviceScreen: View {
     let image: UIImage
     let model: DeviceViewModel
-    @State private var down = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -629,29 +759,14 @@ private struct DeviceScreen: View {
                 .interpolation(.medium)
                 .frame(width: screen.width, height: screen.height)
                 .clipShape(.rect(cornerRadius: 18))
+                .overlay {
+                    if model.takesInput { DeviceTouchSurface { model.touch($0) } }
+                }
                 .position(x: screen.midX, y: screen.midY)
-                .gesture(
-                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                        .onChanged { drag in
-                            guard let position = DeviceView.position(of: drag.location, in: screen) else { return }
-                            model.touch(down ? "move" : "down", at: position)
-                            down = true
-                        }
-                        .onEnded { drag in
-                            let position =
-                                DeviceView.position(of: drag.location, in: screen)
-                                ?? DeviceView.position(
-                                    of: CGPoint(
-                                        x: min(screen.maxX - 1, max(screen.minX, drag.location.x)),
-                                        y: min(screen.maxY - 1, max(screen.minY, drag.location.y))), in: screen)
-                            if down, let position { model.touch("up", at: position) }
-                            down = false
-                        },
-                    including: model.takesInput ? .all : .none
-                )
                 .accessibilityLabel("Screen of the device")
             if model.takesKeys {
-                DeviceKeyCatcher(model: model).frame(width: 1, height: 1).accessibilityHidden(true)
+                DeviceKeyCatcher(model: model, typing: model.typing).frame(width: 1, height: 1).accessibilityHidden(
+                    true)
             }
         }
     }

@@ -115,11 +115,18 @@ enum MobileStyle {
 }
 
 struct MobilePageSurface: ViewModifier {
+    @Environment(\.inSidebar) private var inSidebar
+
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MobileStyle.surface.ignoresSafeArea(.container))
-            .containerBackground(MobileStyle.surface, for: .navigation)
+            .background {
+                Group {
+                    if inSidebar { WorkspaceGround() } else { MobileStyle.surface }
+                }
+                .ignoresSafeArea(.container)
+            }
+            .containerBackground(inSidebar ? MobileStyle.canvas : MobileStyle.surface, for: .navigation)
     }
 }
 
@@ -136,25 +143,6 @@ struct MobileList<Content: View>: View {
                         trailing: MobileSpacing.margin))
         }
         .mobileFormList()
-        .buttonStyle(MobileListActionStyle())
-        .font(.callout)
-        .foregroundStyle(MobileStyle.text)
-    }
-}
-
-/// The iPad's sidebar: rows that light up when picked, without lines between them.
-struct MobileSidebarPage<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        List {
-            content
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 8, leading: 32, bottom: 8, trailing: 32))
-        }
-        .modifier(MobileSidebarList())
         .buttonStyle(MobileListActionStyle())
         .font(.callout)
         .foregroundStyle(MobileStyle.text)
@@ -245,6 +233,7 @@ extension View {
             .listSectionSpacing(MobileSpacing.small)
             .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
             .scrollContentBackground(.hidden)
+            .modifier(PageColumn())
             .modifier(MobilePageSurface())
             .font(.callout)
             .foregroundStyle(MobileStyle.text)

@@ -56,7 +56,7 @@ struct GitWorktreesPage: View {
         }
         .navigationTitle("Worktrees")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $diff) { target in
+        .contentDestination(item: $diff) { target in
             GitDiffPage(
                 client: client, target: target,
                 project: workspace.map { FilesProject(workspace: $0, openView: openView) })

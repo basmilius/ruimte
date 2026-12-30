@@ -53,7 +53,8 @@ import { useArtifactList } from '@/output/artifacts';
 import type { CopyToProjectRequest } from '@/output/CopyToProjectDialog';
 import { useLinkedMachines } from '@/output/linked-machines';
 import { KindTile, OutputProjectGlyph } from '@/output/look';
-import { openArtifact, useOutputRequest } from '@/output/open';
+import { useOutputRequest } from '@/output/open';
+import { openArtifactFrom } from '@/output/open-in-project';
 import { RemoveArtifactDialog, RemoveArtifactsDialog, type RemoveArtifactRequest, type RemoveArtifactsRequest } from '@/output/RemoveArtifactDialog';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpointIdOfMachine, useEndpointLabel } from '@/state/endpoints';
@@ -143,7 +144,7 @@ function ProjectOutput({ endpointId, projectId }: { endpointId: string; projectI
         }
 
         if (!toggle) {
-            openArtifact(artifactId, artifact.title);
+            void openArtifactFrom({ endpointId, projectId: artifact.projectId }, artifactId, artifact.title);
 
             return;
         }
@@ -364,7 +365,10 @@ function ArtifactRow({
 }) {
     const { t } = useTranslation('output');
     const maker = artifact.latest.provenance.maker;
-    const draggable = machineId === undefined && selected === undefined;
+    // A drag ends in a project, and on Home there is none on screen.
+    const inProject = useProject((s) => s.current !== null);
+    const draggable = inProject && machineId === undefined && selected === undefined;
+    const open = (): void => void openArtifactFrom({ endpointId, projectId: artifact.projectId, machineId }, artifact.artifactId, artifact.title);
 
     return (
         <ContextMenu.Root>
@@ -374,11 +378,7 @@ function ArtifactRow({
                         type="button"
                         aria-pressed={selected}
                         className="flex min-w-0 items-start gap-2.5 rounded-md px-2 py-2 text-left select-none hover:bg-surface-hover aria-pressed:bg-surface-active data-popup-open:bg-surface-hover"
-                        onClick={(event) =>
-                            actions === undefined
-                                ? openArtifact(artifact.artifactId, artifact.title, null, machineId)
-                                : actions.pick(artifact, event.nativeEvent)
-                        }
+                        onClick={(event) => (actions === undefined ? open() : actions.pick(artifact, event.nativeEvent))}
                         draggable={draggable}
                         onDragStart={(event) => draggable && startArtifactDrag(event.dataTransfer, artifact)}
                     />
@@ -408,8 +408,8 @@ function ArtifactRow({
                     artifact={artifact}
                     version={artifact.latest}
                     pinVersion={null}
-                    onOpen={() => openArtifact(artifact.artifactId, artifact.title, null, machineId)}
-                    onCopy={actions === undefined ? undefined : () => actions.copy(artifact)}
+                    onOpen={open}
+                    onCopy={actions === undefined || !inProject ? undefined : () => actions.copy(artifact)}
                     onRemove={actions === undefined ? undefined : () => actions.remove(artifact)}
                 />
             </ContextMenu.Popup>
