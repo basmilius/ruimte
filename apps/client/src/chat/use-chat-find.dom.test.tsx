@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { TimelineFind, TimelineFindOptions } from '@adecore/agents-react';
 import { deriveTimelineRows } from '@adecore/agents-react/chat';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
-import { act, useRef } from 'react';
+import { act, useEffect, useMemo, useRef, useState } from 'react';
 import * as searchModule from '@/chat/search';
 import { useTimelineFind } from '@/chat/use-chat-find';
 import * as highlights from '@/find/highlights';
@@ -232,5 +232,193 @@ describe('useTimelineFind', () => {
         } finally {
             painted.mockRestore();
         }
+    });
+
+    describe('requests a limit refused', () => {
+        const refused = (id: string, text: string, extra: Partial<Extract<ChatThreadItem, { kind: 'note' }>> = {}): ChatThreadItem => ({
+            id,
+            kind: 'note',
+            createdAt: 3,
+            turnId: null,
+            level: 'error',
+            text,
+            limit: { kind: 'usage' },
+            ...extra
+        });
+        let painted: ReturnType<typeof spyOn<typeof highlights, 'setFindHighlights'>>;
+        const marked = () => {
+            const [, matches, range] = painted.mock.calls.at(-1) ?? [];
+            return { count: matches?.length, text: range?.startContainer.textContent, at: range?.startOffset };
+        };
+
+        beforeEach(() => {
+            painted = spyOn(highlights, 'setFindHighlights');
+        });
+        afterEach(() => painted.mockRestore());
+
+        /* What a person does to the thread itself. */
+        let toggleTurn: (id: string) => void;
+        let toggleGroup: (id: string) => void;
+        const toggled = (open: ReadonlySet<string>, id: string) => new Set(open.has(id) ? [...open].filter((other) => other !== id) : [...open, id]);
+
+        /* The thread as the real rows have it, with the parts of a gathered line find can mark. */
+        function Harness({ items }: { items: readonly ChatThreadItem[] }) {
+            const frame = useRef<HTMLDivElement | null>(null);
+            const thread = useRef<HTMLDivElement | null>(null);
+            const scroller = useRef<HTMLDivElement | null>(null);
+            const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
+            const [expandedTurns, setExpandedTurns] = useState<ReadonlySet<string>>(new Set());
+            const structure = useMemo(() => Object.fromEntries(items.map((item) => [item.id, item])), [items]);
+            const order = useMemo(() => items.map((item) => item.id), [items]);
+            useEffect(() => {
+                toggleTurn = (id) => setExpandedTurns((open) => toggled(open, id));
+                toggleGroup = (id) => setExpandedGroups((open) => toggled(open, id));
+            }, []);
+            const rows = useMemo(
+                () => deriveTimelineRows([...items], { expandedGroups, expandedTurns, expandedSubagents: new Set(), activeTurnId: null }),
+                [items, expandedGroups, expandedTurns]
+            );
+            const find = useTimelineFind({
+                chatId: 'chat-find-limit',
+                frame,
+                thread,
+                scroller,
+                enabled: true,
+                rows,
+                structure,
+                order,
+                firstRowInView: () => 0,
+                openTurn: (id) => setExpandedTurns((open) => new Set([...open, id])),
+                openGroup: (id) => setExpandedGroups((open) => new Set([...open, id])),
+                openSubagent: () => undefined,
+                scrollToRow: () => undefined,
+                coveredHeight: () => 0,
+                stopFollowing: () => undefined
+            });
+
+            return (
+                <div
+                    ref={(element) => {
+                        frame.current = element;
+                        if (element !== null) {
+                            element.getClientRects = () => [new DOMRect(0, 0, 400, 300)] as unknown as DOMRectList;
+                        }
+                    }}
+                    tabIndex={-1}
+                    data-frame
+                >
+                    {find.bar}
+                    <div ref={scroller}>
+                        <div ref={thread}>
+                            {rows.map((row) =>
+                                row.kind === 'limit' ? (
+                                    <div key={row.id} data-find-item={row.id}>
+                                        <span data-find-field="summary">Hit the usage limit</span>
+                                        {row.expanded && (
+                                            <div data-find-field="output">{[...new Set(row.failures.map((failure) => failure.text))].join('\n')}</div>
+                                        )}
+                                    </div>
+                                ) : null
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        async function search(items: readonly ChatThreadItem[], text: string): Promise<void> {
+            page = mount();
+            await page.render(<Harness items={items} />);
+            page.host.querySelector<HTMLElement>('[data-frame]')!.focus();
+            await act(async () => void openFocusedFind());
+            await typeInto(page.host.querySelector<HTMLInputElement>('[data-find-bar] input')!, text);
+        }
+
+        const limit = { kind: 'usage' as const };
+        /* Folded, the turn hides the call between its two refusals, so they stand on one line. */
+        const overACall: ChatThreadItem[] = [
+            { id: 't1', kind: 'turn', createdAt: 1, turnId: 't1', state: 'error', endedAt: 9, costUsd: 0, limit: { kind: 'usage' } },
+            { id: 'a1', kind: 'assistant', createdAt: 2, turnId: 't1', text: 'Two reviews are running.', streaming: false },
+            refused('n1', 'The request failed: rate limit', { turnId: 't1', parentToolUseId: 'agent' }),
+            {
+                id: 'b1',
+                kind: 'tool',
+                createdAt: 4,
+                turnId: 't1',
+                toolUseId: 'b1',
+                name: 'Bash',
+                input: { command: 'ls' },
+                output: '',
+                state: 'done',
+                parentToolUseId: null
+            },
+            refused('n2', 'The model is over its limit', { turnId: 't1' })
+        ];
+        const line = (id: string) => page!.host.querySelector(`[data-find-item="${id}"]`);
+
+        const next = () => clickOn(page!.host.querySelector('[aria-label="Next match"]'));
+
+        test('each match is marked in the text of the line that gathers them', async () => {
+            const shown = 'The request failed: rate limit\nThe model is over its limit';
+            await search([refused('n1', 'The request failed: rate limit'), refused('n2', 'The model is over its limit')], 'limit');
+            await until(() => marked().at === shown.indexOf('limit'));
+            expect(marked()).toEqual({ count: 2, text: shown, at: shown.indexOf('limit') });
+
+            await next();
+            await until(() => marked().at === shown.lastIndexOf('limit'));
+        });
+
+        test('a line a folded turn makes of two, over the call it hides, has both its matches marked', async () => {
+            const shown = 'The request failed: rate limit\nThe model is over its limit';
+            await search(overACall, 'model');
+            await until(() => marked().at === shown.indexOf('model'));
+            expect(marked()).toEqual({ count: 1, text: shown, at: shown.indexOf('model') });
+
+            await typeInto(page!.host.querySelector<HTMLInputElement>('[data-find-bar] input')!, 'limit');
+            await until(() => marked().at === shown.indexOf('limit'));
+            await next();
+            await until(() => marked().at === shown.lastIndexOf('limit'));
+            expect(page!.host.textContent).toContain('2 / 2');
+        });
+
+        test('a match stays marked when its turn opens and its refusal gets a line of its own', async () => {
+            await search(overACall, 'model');
+            await until(() => marked().text?.includes('model') === true);
+
+            await act(async () => toggleTurn('t1'));
+            await until(() => marked().text === 'The model is over its limit');
+            expect(page!.host.textContent).toContain('1 / 1');
+        });
+
+        test('a match in a reply stays marked when the turn ends and the reply turns out to repeat the refusal', async () => {
+            const reset = 'The model is over its limit, it resets at noon';
+            const reply: ChatThreadItem = { id: 'a1', kind: 'assistant', createdAt: 2, turnId: 't1', text: reset, streaming: false };
+            const turn = { id: 't1', kind: 'turn', createdAt: 1, turnId: 't1', costUsd: 0 } as const;
+            await search([{ ...turn, state: 'running', endedAt: null }, reply], 'noon');
+            await until(() => page!.host.textContent?.includes('1 / 1') === true);
+
+            const ended = [
+                { ...turn, state: 'error' as const, endedAt: 9, limit },
+                reply,
+                refused('n1', 'The request failed: rate limit', { turnId: 't1' }),
+                refused('n2', reset, { turnId: 't1' })
+            ];
+            await page!.render(<Harness items={ended} />);
+            await until(() => marked().text === reset);
+            expect(marked().at).toBe(reset.indexOf('noon'));
+        });
+
+        test('a line a person folds stays folded', async () => {
+            await search(overACall, 'model');
+            await until(() => marked().text?.includes('model') === true);
+
+            await act(async () => toggleGroup('limit-n1'));
+            await until(() => marked().text === undefined);
+            expect(line('limit-n1')?.textContent).toBe('Hit the usage limit');
+
+            // The thread goes on, which draws the rows again.
+            await page!.render(<Harness items={[...overACall, { id: 'u2', kind: 'user', createdAt: 20, turnId: 't2', text: 'Go on' }]} />);
+            expect(line('limit-n1')?.textContent).toBe('Hit the usage limit');
+        });
     });
 });

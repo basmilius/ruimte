@@ -97,7 +97,11 @@ enum UiTone: String {
 /// What the interpreter knows about the components of this version, so a newer one reads as unknown.
 enum UiCatalog {
     static let version = UiCatalogData.version
-    static let components = UiCatalogData.components
+    /// In the catalog and without a view here, so a block shows their text instead of nothing.
+    static let undrawn: Set<String> = [
+        "Countdown", "Schedule", "Run", "Lines", "Line", "Weather", "NowPlaying",
+    ]
+    static let components = UiCatalogData.components.subtracting(undrawn)
     /// Parents whose text is read as written: code, a short tag and the labels of controls, whose accessible name
     /// and sent text are that same string.
     static let literalParents: Set<String> = [
