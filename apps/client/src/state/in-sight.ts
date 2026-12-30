@@ -2,7 +2,7 @@ import { isCanvasView, isChatHostView, isDesignView, isSessionView, type Project
 import { intersects, isMeasured, visibleRect, type Camera, type Rect } from '@/canvas-model/math';
 import { shownViewIdsIn } from '@/layout/split';
 import { liveCanvas, maximizedNodeOf, type CanvasNode, type CanvasState } from '@/state/canvas';
-import { activeDesignChat, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
+import { activeDesignChat, listsDesignChats, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { useHome } from '@/state/home';
 
@@ -85,10 +85,6 @@ export interface SightWorkspace {
     canvasOf(viewId: string): SightCanvas | null;
 }
 
-function listsChats(designId: string): boolean {
-    return useDesignChat.getState().listing[designId] === true;
-}
-
 type SightedView = { kind: 'design'; chat: string } | { kind: 'session'; view: ProjectView } | { kind: 'canvas'; canvas: SightCanvas };
 
 /*
@@ -103,7 +99,7 @@ function sightedViews(workspace: SightWorkspace): SightedView[] {
             return [];
         }
         if (isDesignView(view)) {
-            return listsChats(view.id) ? [] : [{ kind: 'design', chat: activeDesignChat(placeOfView(view), useDesignChat.getState().picked) }];
+            return listsDesignChats(view.id) ? [] : [{ kind: 'design', chat: activeDesignChat(placeOfView(view), useDesignChat.getState().picked) }];
         }
         if (isSessionView(view)) {
             return [{ kind: 'session', view }];
@@ -124,7 +120,7 @@ export function nodesInSightOf(workspace: SightWorkspace): string[][] {
         }
         const nodes = new Map(sighted.canvas.nodes.map((node) => [node.id, node]));
         return readableNodes(sighted.canvas)
-            .filter((id) => !listsChats(id))
+            .filter((id) => !listsDesignChats(id))
             .map((id) => shownChatOfNode(nodes.get(id) ?? { id, kind: 'unknown' }) ?? id);
     });
 }
@@ -153,7 +149,7 @@ export function chatsInSight(workspace: SightWorkspace, { planWidth }: { planWid
         const rect = visibleRect(canvas.camera, { w: canvas.viewport.w + planWidth, h: canvas.viewport.h });
         for (const node of canvas.nodes) {
             const inFront = canvas.maximized ? node.id === canvas.maximized : canvas.hidden?.has(node.id) !== true && intersects(node, rect);
-            const shown = inFront && !listsChats(node.id) ? shownChatOfNode(node) : null;
+            const shown = inFront && !listsDesignChats(node.id) ? shownChatOfNode(node) : null;
             if (shown !== null) {
                 chats.add(shown);
             }

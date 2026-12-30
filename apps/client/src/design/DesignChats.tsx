@@ -12,6 +12,8 @@ import { ChatAgentMenu } from '@/agents/AgentMenus';
 import { addDesignChat } from '@/agents/nodes';
 import { useDesignChatGlances } from '@/design/chat-glances';
 import { ChatBody } from '@/nodes/ChatBody';
+import { promptHeadline } from '@/prompts/prompt-headline';
+import { useCardPrompts } from '@/prompts/use-card-prompts';
 import { nodeWork } from '@/state/agent-work';
 import { isUnseen, useAttention } from '@/state/attention';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -73,10 +75,22 @@ const NEWS_DOT: Record<ChatNews, string> = {
     finished: 'bg-status-idle'
 };
 
+/* What a waiting chat asks: a request of its CLI, or a card Ruimte raised for it. Its last words where neither is known. */
+function ChatAsk({ chatId, line }: { chatId: string; line: string | undefined }) {
+    const endpointId = useEndpointId();
+    const ask = useChats((state) => state.activityByKey[endpointKey(endpointId, chatId)]?.info.requests);
+    const card = useCardPrompts(endpointId, chatId)[0];
+    const asked = chatWaitAsk(ask);
+
+    if (asked !== null) {
+        return waitAskLine(asked);
+    }
+
+    return card === undefined ? line : promptHeadline({ kind: 'host', nodeId: chatId, prompt: card });
+}
+
 function DesignChatList({ design, currentId, focused }: { design: DesignPlace; currentId: string; focused: boolean }) {
     const { t } = useTranslation('common');
-    const endpointId = useEndpointId();
-    const activity = useChats((state) => state.activityByKey);
     const pick = useDesignChat((state) => state.pick);
     const [openedAt] = useState(() => Date.now());
     const list = useRef<HTMLElement>(null);
@@ -96,8 +110,7 @@ function DesignChatList({ design, currentId, focused }: { design: DesignPlace; c
     const entries = design.chats.toReversed().map((chat): ChatListEntry => {
         const latest = news.get(chat.id);
         const glance = glances.get(chat.id);
-        const ask = latest === 'needs-you' ? chatWaitAsk(activity[endpointKey(endpointId, chat.id)]?.info.requests) : null;
-        const line = ask === null ? glance?.line : waitAskLine(ask);
+        const line = latest === 'needs-you' ? <ChatAsk chatId={chat.id} line={glance?.line} /> : glance?.line;
 
         return {
             id: chat.id,

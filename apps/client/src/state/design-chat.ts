@@ -84,6 +84,11 @@ export function designVersionKey(viewId: string): string {
     return `design-${viewId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 64);
 }
 
+/* Whether a design shows the list of its chats, so none of them is on screen. */
+export function listsDesignChats(designId: string): boolean {
+    return useDesignChat.getState().listing[designId] === true;
+}
+
 /* The chat a design shows: the one a person picked while it is still there, else the newest, so a chat just started or forked comes into view. */
 export function activeDesignChat(design: { id: string; chats: readonly { id: string }[] }, picked: Readonly<Record<string, string>>): string {
     const chosen = picked[design.id];

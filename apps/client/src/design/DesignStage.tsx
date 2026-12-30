@@ -36,7 +36,9 @@ import { CellViewContext } from '@/state/workspace-stores';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 import { focusCellOfView } from '@/surface/guest-focus';
 import { NodeNotice } from '@/surface/nodes/NodeNotice';
+import { orNull } from '@/transport-api/transport';
 import { DesignScene } from '@/ui/EmptyScenes';
+import { chatClientFor } from '@/workspace/connections';
 
 const MINUTE_MS = 60_000;
 /* How long the stage waits for what the page sends back over a message to it. */
@@ -199,6 +201,13 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     };
 
     const tell = async (prompt: string, attachments?: ChatAttachmentUpload[]): Promise<boolean> => {
+        const chats = chatClientFor(endpointId);
+
+        // While the list stood in its place, the machine may have let go of the chat. A read brings it back.
+        if (chats !== null && !chats.isMounted(chatId)) {
+            await orNull('chat.attach', chats.inspect(chatId));
+        }
+
         // The list of chats gives way to the one that takes the message.
         useDesignChat.getState().showList(designId, false);
 

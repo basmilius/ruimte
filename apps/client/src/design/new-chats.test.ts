@@ -61,6 +61,8 @@ describe('a chat that joins a design', () => {
         useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
 
         expect(useDesignChat.getState().listing).toEqual({ desktop: true });
+        // A comment on the page still goes to the chat the list came from.
+        expect(shownIn('second', 'third')).toBe('second');
     });
 
     test('changes nothing for a design that opens with its project', () => {

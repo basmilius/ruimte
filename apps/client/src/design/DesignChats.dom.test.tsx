@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useChats } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
+import { focusedChatId } from '@/chat/focused-chat';
 import { useStoredGlances } from '@/design/chat-glances';
 import { DesignChats } from '@/design/DesignChats';
+import { useSecrets } from '@/secrets/secrets';
 import { useAttention } from '@/state/attention';
 import { chatSinkFor } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -58,6 +60,7 @@ afterEach(async () => {
     useAttention.getState().setUnseen(new Set());
     useDesignChat.setState({ picked: {}, listing: {} });
     useStoredGlances.setState({}, true);
+    useSecrets.getState().setProposals(currentEndpointId(), []);
     setSystemTime();
 });
 
@@ -109,6 +112,17 @@ describe('the chats of a design', () => {
         expect(sections()).toEqual([]);
     });
 
+    test('leave no chat for a command to act on while the list stands in its place', async () => {
+        await mounted.render(<Column />);
+        expect(focusedChatId()).toBe('pricing-3');
+
+        await clickOn(toList());
+        expect(focusedChatId()).toBeNull();
+
+        await clickOn(row('pricing'));
+        expect(focusedChatId()).toBe('pricing');
+    });
+
     test('keep a chat the machine has no record of under the one started after it', async () => {
         machine.answer('chat.glances', () => ({ glances: { 'pricing-2': { startedAt: startOf('pricing-2') } } }));
         await mounted.render(<Column />);
@@ -157,6 +171,53 @@ describe('the chats of a design', () => {
         lines.pricing = 'Now with a yearly price';
         await report('pricing', { status: 'idle', usage: { ...usage, turns: 1 } });
         await until(() => row('pricing').textContent.includes('Now with a yearly price'));
+    });
+
+    test('take the last words away once the chat was cleared', async () => {
+        lines = { pricing: 'Three columns, one highlighted' };
+        await mounted.render(<Column />);
+        await clickOn(toList());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+
+        await clickOn(row('pricing'));
+        lines = {};
+        await clickOn(toList());
+        await until(() => !row('pricing').textContent.includes('Three columns, one highlighted'));
+    });
+
+    test('come once a lost link is back', async () => {
+        lines = { pricing: 'Three columns, one highlighted' };
+        await mounted.render(<Column />);
+        await act(async () => machine.drop());
+        await clickOn(toList());
+        expect(row('pricing').textContent).not.toContain('Three columns');
+
+        await act(async () => machine.reopen());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+    });
+
+    test('show the card a chat waits on ahead of its last words', async () => {
+        lines = { 'pricing-2': 'Bold type on black' };
+        await mounted.render(<Column />);
+        await act(async () =>
+            useSecrets.getState().setProposals(currentEndpointId(), [
+                {
+                    requestId: 'secret-1',
+                    nodeId: 'pricing-2',
+                    projectId: 'project',
+                    delivery: 'file',
+                    label: 'Stripe test key',
+                    reason: 'To test the checkout',
+                    replaces: false,
+                    createdAt: 1,
+                    expiresAt: 9_999_999_999_999
+                }
+            ])
+        );
+        await report('pricing-2', { status: 'needs-you' });
+        await clickOn(toList());
+        await until(() => row('pricing-2').textContent.includes('Stripe test key'));
+        expect(row('pricing-2').textContent).not.toContain('Bold type on black');
     });
 
     test('mark the last words of a chat that finished while nobody looked', async () => {

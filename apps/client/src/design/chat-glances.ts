@@ -1,42 +1,47 @@
 import { useChats } from '@adecore/agents-react/state';
-import { CHAT_GLANCES_MAX, type ChatGlance, type ViewChat } from '@ruimte/contracts';
-import { useEffect } from 'react';
+import { CHAT_GLANCES_MAX, type ChatGlance, type ChatInfo, type FromMachine, type ViewChat } from '@ruimte/contracts';
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { transportFor } from '@/transport';
 import { orNull } from '@/transport-api/transport';
-import { useMachineAnswers } from '@/transport/features';
+import { machineAnswers } from '@/transport/features';
+import { useEndpointConnection } from '@/transport/status';
 
-interface StoredGlance extends ChatGlance {
-    /* Where the chat was when it was asked for, so its next turn or crash asks again. Null for a chat its machine had not loaded. */
-    at: string | null;
+/* What the machine last said of each chat, by `endpointKey`. Kept, so a list opens with the lines it had while it asks again. */
+export const useStoredGlances = create<Record<string, ChatGlance>>(() => ({}));
+
+/* Where a chat is, so its next turn, crash or cleared thread asks again. Null for a chat its machine has not loaded. */
+function placeIn(info: FromMachine<ChatInfo> | undefined): string | null {
+    return info === undefined ? null : [info.usage.turns, info.status === 'error', info.failure?.at, info.agentSessionId].join(' ');
 }
 
-/* What the machine said of each chat, by `endpointKey`. Kept, so a list opens with the lines it had. */
-export const useStoredGlances = create<Record<string, StoredGlance>>(() => ({}));
-
 /*
- * When each chat started and what it last said, by id. A chat is asked for once, and again after each of its turns.
- * One the machine cannot say, as of a design a teammate shared, takes the moment of the one started after it.
+ * When each chat started and what it last said, by id. Every chat is asked for as the list opens, and again once it
+ * moved on or a lost link is back. One the machine cannot say, as of a design a teammate shared, takes the moment of
+ * the one started after it.
  */
 export function useDesignChatGlances(chats: readonly ViewChat[], now: number): ReadonlyMap<string, ChatGlance> {
     const endpointId = useEndpointId();
-    const activity = useChats((state) => state.activityByKey);
+    const connection = useEndpointConnection(endpointId);
+    // Not `activityByKey`, whose count of turns may be behind.
+    const statuses = useChats((state) => state.statusByKey);
     const stored = useStoredGlances();
-    const answers = useMachineAnswers(endpointId, 'chat.glances');
+    const [answered, setAnswered] = useState<Readonly<Record<string, string | null>>>({});
+    const answers = connection.status === 'open' && machineAnswers(connection, 'chat.glances');
     const glances = new Map<string, ChatGlance>();
-    const due: [chatId: string, at: string | null][] = [];
+    const due: [chatId: string, place: string | null][] = [];
     let later = now;
 
     for (const { id } of chats.toReversed()) {
         const key = endpointKey(endpointId, id);
-        const info = activity[key]?.info;
+        const info = statuses[key]?.info;
         const glance = stored[key];
-        const at = info === undefined ? null : `${info.usage.turns} ${info.status === 'error'}`;
+        const place = placeIn(info);
 
-        if (glance === undefined || (at !== null && glance.at !== at)) {
-            due.push([id, at]);
+        if (answered[key] !== place) {
+            due.push([id, place]);
         }
 
         later = info?.createdAt ?? glance?.startedAt ?? later;
@@ -46,21 +51,28 @@ export function useDesignChatGlances(chats: readonly ViewChat[], now: number): R
     const asked = JSON.stringify(due.slice(0, CHAT_GLANCES_MAX));
 
     useEffect(() => {
-        const askedAt = new Map(JSON.parse(asked) as typeof due);
+        const places = JSON.parse(asked) as typeof due;
 
-        if (!answers || askedAt.size === 0) {
+        if (!answers || places.length === 0) {
             return;
         }
 
-        void orNull('chat.glances', transportFor(endpointId)?.request('chat.glances', { chatIds: [...askedAt.keys()] })).then((answer) => {
-            const found = Object.entries(answer?.glances ?? {});
+        // An answer from before a chat moved on would put back words that are gone.
+        let outdated = false;
 
-            if (found.length > 0) {
-                useStoredGlances.setState(
-                    Object.fromEntries(found.map(([id, glance]) => [endpointKey(endpointId, id), { ...glance, at: askedAt.get(id) ?? null }]))
-                );
+        void orNull('chat.glances', transportFor(endpointId)?.request('chat.glances', { chatIds: places.map(([id]) => id) })).then((answer) => {
+            if (outdated || answer === null) {
+                return;
             }
+
+            useStoredGlances.setState(Object.fromEntries(Object.entries(answer.glances).map(([id, glance]) => [endpointKey(endpointId, id), glance])));
+            // Also the chats the machine left out, which it would leave out again.
+            setAnswered((before) => ({ ...before, ...Object.fromEntries(places.map(([id, place]) => [endpointKey(endpointId, id), place])) }));
         });
+
+        return () => {
+            outdated = true;
+        };
     }, [answers, asked, endpointId]);
 
     return glances;
