@@ -26,6 +26,28 @@ import UIKit
     }
 }
 
+@MainActor @Suite struct HomePagerViewTests {
+    /// The margin comes from the height of the row, so a row that grows with it never comes to rest.
+    @Test func columnsBesideEachOtherStayInTheirRoomWhateverMarginTheyKeep() async {
+        var height: CGFloat = 0
+        var pager = HomePager()
+        pager.resize(to: 750)
+        let row = HomePagerView(pager: .constant(pager), turning: .constant(false)) { _ in
+            ScrollView { Text("Column") }.contentMargins(.bottom, 216)
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            height = $0
+        }
+        .frame(width: 750, height: 166)
+        let window = UIWindow.showing(UIHostingController(rootView: row), size: CGSize(width: 750, height: 402))
+        defer { window.close() }
+        await displayFrames(2)
+        #expect(height == 166)
+    }
+}
+
 @Suite struct HomePagerTests {
     private func pager(_ width: CGFloat, at column: Int = 0, own: Bool = true) -> HomePager {
         var pager = HomePager(own: own)

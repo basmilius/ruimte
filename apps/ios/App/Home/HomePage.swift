@@ -238,6 +238,9 @@ struct HomePagerView<Column: View>: View {
             .frame(height: height, alignment: .top)
         }
         .frame(height: height)
+        // Never taller than its room. A column is at least as tall as the margin it keeps under the box, and that margin
+        // comes from this height, so in the little room halfway a turn the page would lay out again without an end.
+        .frame(minHeight: minHeight == nil ? 0 : nil, maxHeight: minHeight == nil ? .infinity : nil)
         // A column next to a shorter one shows whole while it comes in.
         .scrollClipDisabled(minHeight != nil)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
