@@ -38,6 +38,9 @@ import type { NodesOfView } from '@/state/view-nodes';
 type ReachedProject = ProjectReferablesResult['projects'][number];
 type Trail = NonNullable<Referable['trail']>;
 
+/* `searchOnly` keeps a row out of the menu until a person types after the `#`. */
+type ProjectReferable = Referable & { searchOnly?: boolean };
+
 /* What a `#` reads of a node. The project source hands over each of these, and a drag or a resize changes none. */
 type ReferableNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'path' | 'device' | 'machine' | 'chats'>;
 
@@ -126,8 +129,8 @@ function nodeReferables(node: ReferableNode, group: Referable['group'], above: T
 
 /*
  * What a message of `chatId` may point at with `#`: the nodes and texts of the canvas it is a node of,
- * then the views in sidebar order, never the chat itself. Two of one name and kind are told apart by
- * the canvas the node stands on.
+ * then the views in sidebar order with the nodes of each other canvas under it, never the chat itself.
+ * Two of one name and kind are told apart by the canvas the node stands on.
  */
 export function projectReferables(
     views: readonly ProjectView[],
@@ -135,7 +138,7 @@ export function projectReferables(
     textsOf: TextsOfView,
     chatId: string,
     draws?: (extensionId: string) => boolean
-): Referable[] {
+): ProjectReferable[] {
     // A later chat of a design node is no node of its own, so the canvas is the one its design stands on.
     const canvas = views.find((view) => isCanvasView(view) && !isUnlistedView(view) && nodesOf(view).some((node) => holdsChat(node, chatId)));
     const onCanvas: Referable[] =
@@ -148,24 +151,26 @@ export function projectReferables(
                   ...textsOf(canvas).map((text) => ({ id: text.id, name: canvasTextName(text.text), kind: 'text' as const, group: 'canvas' as const }))
               ];
     const taken = new Set([chatId, ...onCanvas.map((item) => item.id)]);
-    // A chat view stands on no canvas, so it reaches a node through the canvas that node stands on.
-    const nodesUnder = (view: ProjectView): Referable[] => {
-        if (canvas !== undefined || chatId === '' || !isCanvasView(view) || isUnlistedView(view)) {
+    // Large canvases would push the views out of the menu of a chat that has a canvas of its own to start from.
+    const nodesUnder = (view: ProjectView): ProjectReferable[] => {
+        if (view === canvas || chatId === '' || !isCanvasView(view) || isUnlistedView(view)) {
             return [];
         }
 
         const trail = [{ id: view.id, name: view.name, kind: 'canvas' as const }];
 
-        return nodesOf(view).flatMap((node) => nodeReferables(node, 'views', trail));
+        const nodes = nodesOf(view).flatMap((node) => nodeReferables(node, 'views', trail));
+
+        return canvas === undefined ? nodes : nodes.map((item) => ({ ...item, searchOnly: true }));
     };
-    const offered = views.flatMap((view) => {
+    const offered = views.flatMap((view): ProjectReferable[] => {
         const own = viewReferable(view, draws);
 
         return own === null ? nodesUnder(view) : [own, ...(view.kind === 'design' ? laterDesignChats(view, 'views') : []), ...nodesUnder(view)];
     });
     // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
     const viewIds = new Set(views.map((view) => view.id));
-    const items = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
+    const items: ProjectReferable[] = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
 
     if (canvas === undefined) {
         return items;
@@ -173,7 +178,8 @@ export function projectReferables(
 
     const labelCounts = new Map<string, number>();
 
-    for (const item of items) {
+    // What stands on another canvas has that canvas in its trail already.
+    for (const item of items.filter(({ searchOnly }) => searchOnly !== true)) {
         const key = `${item.kind}\0${item.name.toLowerCase()}`;
 
         labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
@@ -253,7 +259,7 @@ function sameTexts(before: readonly ProjectText[], next: readonly ProjectText[] 
     return next !== undefined && before.length === next.length && before.every((text, at) => text.id === next[at]!.id && text.text === next[at]!.text);
 }
 
-function sameReferables(before: readonly Referable[], next: readonly Referable[]): boolean {
+function sameReferables(before: readonly ProjectReferable[], next: readonly ProjectReferable[]): boolean {
     return (
         before.length === next.length &&
         before.every((item, i) => {
@@ -265,6 +271,7 @@ function sameReferables(before: readonly Referable[], next: readonly Referable[]
                 item.kind === other.kind &&
                 item.group === other.group &&
                 item.detail === other.detail &&
+                item.searchOnly === other.searchOnly &&
                 item.trail?.map((step) => step.name).join() === other.trail?.map((step) => step.name).join()
             );
         })
@@ -276,7 +283,7 @@ interface ReferablesRead {
     readonly texts: readonly (readonly ProjectText[])[];
     readonly chatId: string;
     readonly draws: (extensionId: string) => boolean;
-    readonly items: readonly Referable[];
+    readonly items: readonly ProjectReferable[];
 }
 
 /*

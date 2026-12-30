@@ -1153,8 +1153,8 @@ final class ChatModel {
     func chooseSuggestion(_ suggestion: ChatSuggestion) {
         var spelled = suggestion.value
         if let item = suggestion.referable {
-            spelled = item.name
-            let pick = ChatDraftReference(id: item.id, title: item.name)
+            spelled = ChatDraftSyntax.title(of: item.id, named: item.name, beside: composition.picked)
+            let pick = ChatDraftReference(id: item.id, title: spelled)
             if item.kind == "chat" {
                 if !composition.chats.contains(where: { $0.id == item.id }) { composition.chats.append(pick) }
             } else if !composition.references.contains(where: { $0.id == item.id }) {

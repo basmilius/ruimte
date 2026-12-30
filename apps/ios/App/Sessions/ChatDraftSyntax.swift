@@ -160,6 +160,20 @@ enum ChatDraftSyntax {
         }
     }
 
+    /// What a pick is spelled as in a draft: its name, with a number behind it when another pick goes by that name. One
+    /// picked before keeps the title the draft has for it.
+    static func title(of id: String, named name: String, beside picked: [ChatDraftReference]) -> String {
+        if let known = picked.first(where: { $0.id == id }) { return known.title }
+        let taken = Set(picked.map(\.title))
+        var title = name
+        var number = 2
+        while taken.contains(title) {
+            title = "\(name) \(number)"
+            number += 1
+        }
+        return title
+    }
+
     /// The references of one message under the titles its text spells them by now: the name each has today. Where two
     /// share that name, one goes by it and the other keeps the name it was sent under, or a number after the shared
     /// one when a view of the message goes by the sent name today.

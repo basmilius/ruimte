@@ -15,6 +15,7 @@ import XCTest
             let group: String
             let detail: String?
             let trail: [Step]?
+            let searchOnly: Bool?
         }
 
         struct Step: Decodable {
@@ -32,6 +33,7 @@ import XCTest
             let text: String
             let chats: [String]
             let references: [String]
+            let names: [String: String]
         }
 
         let chatId: String
@@ -67,6 +69,43 @@ import XCTest
         XCTAssertEqual(
             offered.map { $0.trail.map { "\($0.kind) \($0.id) \($0.name)" } },
             fixture.referables.map { ($0.trail ?? []).map { "\($0.kind) \($0.id) \($0.name)" } })
+        XCTAssertEqual(offered.map(\.searchOnly), fixture.referables.map { $0.searchOnly ?? false })
+    }
+
+    func testANodeOfAnotherCanvasShowsUnderThatCanvasOnlyOnceAPersonSearches() throws {
+        let fixture = try fixture()
+        let items = ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId)
+        func shown(_ query: String, exclude: [String] = []) -> [String] {
+            ChatReferables.suggestions(items, chatsOnly: false, query: query, exclude: exclude).map(\.id)
+        }
+        XCTAssertEqual(shown(""), fixture.referables.filter { $0.searchOnly != true }.map(\.id))
+        XCTAssertEqual(shown("research"), ["research", "archive", "old-research"])
+        XCTAssertEqual(shown("research", exclude: ["research"]), ["archive", "old-research"])
+        XCTAssertEqual(shown("lighter"), ["archive", "flyer", "flyer-later"])
+    }
+
+    func testAChipOfANodeOnAnotherCanvasNamesThatCanvas() throws {
+        let fixture = try fixture()
+        let items = ChatReferables.project(views: ProjectWire.stored(fixture.views), chatID: fixture.chatId)
+        let chips = ChatComposerChips(referables: items)
+        func label(_ id: String, spelled: String) -> String {
+            let look = chips.look(ChatDraftToken(range: NSRange(), value: id, kind: "#"), spelled: spelled)
+            return look.lead + look.label
+        }
+        XCTAssertEqual(label("research", spelled: "#Research"), "Research")
+        XCTAssertEqual(label("old-research", spelled: "#Research 2"), "Archive › Research 2")
+        let sent = ChatReferenceChip.look(
+            "old-research", chat: false, lookup: ChatReferenceLookup(items: items, known: true))
+        XCTAssertEqual(sent.trail.map(\.name), ["Archive"])
+    }
+
+    func testAPickedViewKeepsItsTitleInTheDraftAndATwinGetsANumber() {
+        let picked = [
+            ChatDraftReference(id: "a", title: "Research"), ChatDraftReference(id: "b", title: "Research 2"),
+        ]
+        XCTAssertEqual(ChatDraftSyntax.title(of: "a", named: "Renamed", beside: picked), "Research")
+        XCTAssertEqual(ChatDraftSyntax.title(of: "c", named: "Research", beside: picked), "Research 3")
+        XCTAssertEqual(ChatDraftSyntax.title(of: "c", named: "Other", beside: picked), "Other")
     }
 
     func testAReferenceWearsTheMarkItsSidebarRowWears() throws {
@@ -155,6 +194,7 @@ import XCTest
         XCTAssertEqual(payload.text("text").trimmingCharacters(in: .whitespaces), fixture.send.text)
         XCTAssertEqual(payload.list("chats").compactMap(\.stringValue), fixture.send.chats)
         XCTAssertEqual(payload.list("references").compactMap(\.stringValue), fixture.send.references)
+        XCTAssertEqual(payload["referenceNames"], .object(fixture.send.names.mapValues(JSONValue.string)))
         await model.composition.flush()
     }
 
