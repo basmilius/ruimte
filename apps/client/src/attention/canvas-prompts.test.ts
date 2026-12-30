@@ -14,6 +14,7 @@ import { isRuimtePrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import { endpointKey } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
 import { agentInfoOf } from '../../testing/agent-state';
+import { taskOf } from '../../testing/task';
 import { canvasPrompts, samePrompts, stackFront, standingRequestsOf, type CanvasPrompt, type CanvasPromptsInput } from './canvas-prompts';
 
 const ENDPOINT = 'local';
@@ -230,6 +231,30 @@ describe('canvasPrompts', () => {
         const { prompts, snoozed } = canvasPrompts({ ...base, snoozes: { [key('design')]: LATER, [key('docs')]: LATER } });
         expect(prompts).toEqual([]);
         expect(snoozed.map((prompt) => prompt.ownerId)).toEqual(['design', 'docs']);
+    });
+
+    test('a card of a sub-agent stands under the chat that delegated to it and names the agent, unless it has a node of its own', () => {
+        const secret: SecretRequest = {
+            requestId: 's1',
+            nodeId: 'helper',
+            projectId: 'p1',
+            delivery: 'file',
+            label: 'API key',
+            reason: 'To read the roadmap',
+            replaces: false,
+            createdAt: 10,
+            expiresAt: 900_010
+        };
+        const delegates = new Map([[key('docs'), [{ endpointId: ENDPOINT, task: taskOf('build', { title: 'Build the roadmap' }) }]]]);
+        const base = input({ nodes: [node('docs', 'chat')], chats: {}, secrets: [secret], delegates });
+        const { prompts } = canvasPrompts(base);
+
+        expect(prompts.map((prompt) => [kindOf(prompt), prompt.title, prompt.ownerId])).toEqual([['secret-request', 'docs', 'docs']]);
+        expect(prompts[0]!.subject).toMatchObject({ prompt: { source: { label: 'Build the roadmap' } } });
+        expect(canvasPrompts({ ...base, snoozes: { [key('docs')]: LATER } }).prompts).toEqual([]);
+
+        const placed = canvasPrompts({ ...base, nodes: [node('docs', 'chat'), node('helper', 'chat')] });
+        expect(placed.prompts.map((prompt) => prompt.ownerId)).toEqual(['helper']);
     });
 
     test('a snooze counts on the machine its node runs on', () => {

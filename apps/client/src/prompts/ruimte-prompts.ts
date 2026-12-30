@@ -66,6 +66,9 @@ export const PROPOSAL_CONFIRM = 'confirm';
 
 export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
+
+    /* The agent that asks, on a card that stands in the chat that delegated to it. */
+    source?: { label: string };
 }
 
 function isComputerChoice(choiceId: string): choiceId is ComputerApprovalChoice {

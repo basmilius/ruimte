@@ -15,6 +15,45 @@ export function openChildTasks(tasks: TasksById | undefined, parentId: string): 
         .sort((before, next) => before.createdAt - next.createdAt);
 }
 
+/* An agent below a chat whose cards show in that chat, the task it was given and the machine it runs on. */
+export interface Delegate {
+    endpointId: string;
+    task: Task;
+}
+
+/*
+ * The agents below this chat, at any depth. One in no view counts after its task settled too: a card outlives the
+ * turn that raised it, and a task settles with that turn. One among `placed` then asks where it stands.
+ */
+export function delegatesOf(chatId: string, byEndpoint: Readonly<Record<string, TasksById>>, endpointId: string, placed: ReadonlySet<string>): Delegate[] {
+    const found: Delegate[] = [];
+    const seen = new Set([endpointKey(endpointId, chatId)]);
+
+    const visit = (parentId: string, machine: string): void => {
+        // The newest task first, since an agent given several is called what it works on now.
+        const given = Object.values(byEndpoint[machine] ?? {})
+            .filter((task) => task.parentId === parentId && (task.status === 'open' || !placed.has(task.childId)))
+            .sort((before, next) => next.createdAt - before.createdAt);
+
+        for (const task of given) {
+            const childMachine = endpointOfNode(task, machine);
+            const key = endpointKey(childMachine, task.childId);
+
+            if (seen.has(key)) {
+                continue;
+            }
+
+            seen.add(key);
+            found.push({ endpointId: childMachine, task });
+            visit(task.childId, childMachine);
+        }
+    };
+
+    visit(chatId, endpointId);
+
+    return found;
+}
+
 /* Why the child of this task holds still, or null while it goes on. `endpointId` is the machine that keeps the task. */
 export function taskWait(task: Task, sessions: SessionsByKey, chats: ChatStatuses, endpointId: string): ChildWait | null {
     const key = endpointKey(endpointOfNode(task, endpointId), task.childId);

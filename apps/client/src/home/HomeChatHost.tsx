@@ -1,8 +1,9 @@
 import { ChatHostProvider, type ChatHost, type ChatHostLayer } from '@adecore/agents-react';
 import { useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCardPrompts } from '@/chat/card-prompts';
 import { CHAT_HOST } from '@/chat/host';
-import { useRuimtePrompts, WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
+import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
@@ -62,10 +63,11 @@ function useBoxPlaceholder(): string {
 /* The cards of the chat and of an agent under it, whose requests the chat shows by itself. */
 function useCardsOf(endpointId: string, chatId: string): ReturnType<ChatHost['prompts']['useExtra']> {
     const asking = useAskingChatId(endpointId, chatId) ?? chatId;
-    const own = useRuimtePrompts(endpointId, chatId);
-    const under = useRuimtePrompts(endpointId, asking);
+    const own = useCardPrompts(endpointId, chatId);
+    const under = useCardPrompts(endpointId, asking);
 
-    return asking === chatId ? own : [...own, ...under];
+    // A chat whose tasks this window knows brings the cards of the agents under it already.
+    return asking === chatId ? own : [...own, ...under.filter((prompt) => !own.some((shown) => shown.id === prompt.id))];
 }
 
 const BOX_HOST: ChatHostLayer = { ComposerSlot: HomeBoxMachine, useComposerPlaceholder: useBoxPlaceholder };
