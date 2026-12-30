@@ -71,6 +71,12 @@ final class RuntimeStartupTests: XCTestCase {
 
     // MARK: A tap that opened the app
 
+    private let window = "window"
+
+    private func chat(_ id: String) -> NotificationDestination {
+        NotificationDestination(machineID: "startup-machine", nodeID: id, target: "chat")
+    }
+
     private func widgetURL(_ machineID: String) throws -> URL {
         try XCTUnwrap(URL(string: "ruimte://node?machine=\(machineID)&node=chat&target=chat"))
     }
@@ -79,29 +85,39 @@ final class RuntimeStartupTests: XCTestCase {
         let fixture = try RuntimeStartupFixture()
         defer { fixture.close() }
         let notifications = fixture.runtime.notifications
-        notifications.openActivityURL(try widgetURL("startup-machine"))
-        XCTAssertNil(notifications.destination)
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        XCTAssertNil(notifications.destination(in: window, active: true))
         let startup = Task { await fixture.runtime.start() }
         await fixture.probe.waitForMachines()
         XCTAssertNotNil(fixture.runtime.account)
-        XCTAssertNil(notifications.destination, "The account is there and its machine is not")
+        XCTAssertNil(notifications.destination(in: window, active: true), "The account is there and its machine is not")
 
         await fixture.probe.releaseMachines()
         await startup.value
-        XCTAssertEqual(notifications.destination?.machineID, "startup-machine")
-        XCTAssertEqual(notifications.destination?.nodeID, "chat")
-        notifications.landed()
-        XCTAssertNil(notifications.destination)
+        XCTAssertEqual(notifications.destination(in: window, active: true)?.machineID, "startup-machine")
+        XCTAssertEqual(notifications.destination(in: window, active: true)?.nodeID, "chat")
+        XCTAssertNotNil(notifications.take(in: window, active: true))
+        XCTAssertNil(notifications.destination(in: window, active: true))
+    }
+
+    @MainActor func testALinkToANodeNeedsItsMachine() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        fixture.runtime.notifications.openActivityURL(try widgetURL(""), in: window)
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertNil(fixture.runtime.notifications.destination(in: window, active: true))
     }
 
     @MainActor func testATapOnAKeptMachineDoesNotWaitForTheAddressBook() async throws {
         let fixture = try RuntimeStartupFixture()
         defer { fixture.close() }
         fixture.kept.write([machine("startup-machine")], accountID: "startup-account")
-        fixture.runtime.notifications.openActivityURL(try widgetURL("startup-machine"))
+        fixture.runtime.notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
         let startup = Task { await fixture.runtime.start() }
         await fixture.probe.waitForMachines()
-        XCTAssertEqual(fixture.runtime.notifications.destination?.machineID, "startup-machine")
+        XCTAssertEqual(
+            fixture.runtime.notifications.destination(in: window, active: true)?.machineID, "startup-machine")
         await fixture.probe.releaseMachines()
         await startup.value
     }
@@ -111,13 +127,15 @@ final class RuntimeStartupTests: XCTestCase {
             let fixture = try RuntimeStartupFixture(machineFailure: offline)
             defer { fixture.close() }
             let notifications = fixture.runtime.notifications
-            notifications.openActivityURL(try widgetURL("gone"))
+            notifications.openActivityURL(try widgetURL("gone"), in: window)
             await fixture.probe.releaseMachines()
             await fixture.runtime.start()
-            XCTAssertNil(notifications.destination)
+            XCTAssertNil(notifications.destination(in: window, active: true))
 
             fixture.runtime.machines = [machine("gone")]
-            XCTAssertNil(notifications.destination, "It does not come up once the machine is there after all")
+            XCTAssertNil(
+                notifications.destination(in: window, active: true),
+                "It does not come up once the machine is there after all")
         }
     }
 
@@ -127,15 +145,105 @@ final class RuntimeStartupTests: XCTestCase {
         await fixture.probe.releaseMachines()
         await fixture.runtime.start()
         let notifications = fixture.runtime.notifications
-        notifications.openActivityURL(try widgetURL("startup-machine"))
-        XCTAssertNotNil(notifications.destination)
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        XCTAssertNotNil(notifications.destination(in: window, active: true))
         await fixture.runtime.signOut()
         // Without an account there is nothing to land on, so this one is not kept either.
-        notifications.ask(for: NotificationDestination(machineID: "startup-machine", nodeID: "chat", target: "chat"))
+        notifications.ask(for: chat("chat"), tap: notifications.tap(in: window))
 
         fixture.runtime.account = Account(id: "another-account", provider: .apple, login: nil)
         fixture.runtime.machines = [machine("startup-machine")]
-        XCTAssertNil(notifications.destination)
+        XCTAssertNil(notifications.destination(in: window, active: true))
+    }
+
+    @MainActor func testATapThatStillWaitsIsOverOnceThePersonGoesOnInItsWindow() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        let notifications = fixture.runtime.notifications
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        notifications.movedOn(in: "another window")
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertNotNil(notifications.destination(in: window, active: true))
+        notifications.movedOn(in: window)
+        XCTAssertNotNil(notifications.take(in: window, active: true), "One that can land is left to its window")
+
+        let next = try RuntimeStartupFixture()
+        defer { next.close() }
+        let waiting = next.runtime.notifications
+        let unread = waiting.tap()
+        waiting.openActivityURL(try widgetURL("startup-machine"), in: window)
+        waiting.movedOn(in: window)
+        await next.probe.releaseMachines()
+        await next.runtime.start()
+        XCTAssertNil(waiting.destination(in: window, active: true))
+        waiting.ask(for: chat("chat"), tap: unread)
+        XCTAssertNil(waiting.destination(in: window, active: true), "Nor does one whose push was still being read")
+    }
+
+    @MainActor func testATapIsOverAfterAWhile() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        var now = Date(timeIntervalSince1970: 0)
+        notifications.clock = { now }
+        let slow = notifications.tap(in: window)
+        notifications.ask(for: chat("chat"), tap: notifications.tap(in: window))
+        now += OutsideTap.life - 1
+        XCTAssertNotNil(notifications.destination(in: window, active: true))
+        now += 1
+        XCTAssertNil(notifications.take(in: window, active: true))
+        notifications.ask(for: chat("chat"), tap: slow)
+        XCTAssertNil(notifications.destination(in: window, active: true))
+    }
+
+    @MainActor func testTheNewestTapWinsWhicheverIsReadFirst() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        let older = notifications.tap()
+        let newer = notifications.tap()
+        notifications.ask(for: chat("newer"), tap: newer)
+        notifications.ask(for: chat("older"), tap: older)
+        XCTAssertEqual(notifications.take(in: window, active: true)?.nodeID, "newer")
+        notifications.ask(for: chat("older"), tap: older)
+        XCTAssertNil(notifications.destination(in: window, active: true), "Also once the newer one landed")
+    }
+
+    @MainActor func testATapReadUnderOneAccountDoesNotLandInTheNext() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        let tap = notifications.tap()
+        await fixture.runtime.signOut()
+        fixture.runtime.account = Account(id: "another-account", provider: .apple, login: nil)
+        fixture.runtime.machines = [machine("startup-machine")]
+        notifications.ask(for: chat("chat"), tap: tap)
+        XCTAssertNil(notifications.destination(in: window, active: true))
+        notifications.ask(for: chat("chat"), tap: notifications.tap())
+        XCTAssertNotNil(notifications.destination(in: window, active: true))
+    }
+
+    @MainActor func testALinkLandsInItsWindowAndANotificationInTheActiveOne() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        XCTAssertNil(notifications.take(in: "another window", active: true))
+        XCTAssertNotNil(notifications.take(in: window, active: false))
+
+        notifications.ask(for: chat("chat"), tap: notifications.tap())
+        XCTAssertNil(notifications.take(in: "another window", active: false))
+        XCTAssertNotNil(notifications.take(in: window, active: true))
+        XCTAssertNil(notifications.take(in: "another window", active: true), "One window takes it")
     }
 
     // MARK: The machines of an earlier start

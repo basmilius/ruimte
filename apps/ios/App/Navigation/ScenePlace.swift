@@ -131,6 +131,27 @@ extension PhoneRouter {
     }
 }
 
+/// What a window shows as far as a person chooses it. A tap from outside the app that still waits is over once it
+/// changes, but not when only a landing changed it.
+struct WindowStand: Equatable {
+    let landings: Int
+    let shown: [AnyHashable]
+
+    func left(for next: Self) -> Bool { landings == next.landings && shown != next.shown }
+}
+
+extension PadRouter {
+    var stand: WindowStand {
+        WindowStand(landings: landings, shown: [place, path, detail, pages, alone, needsYou, newChat, searching])
+    }
+}
+
+extension PhoneRouter {
+    var stand: WindowStand {
+        WindowStand(landings: landings, shown: [place, path, tab, needsYou])
+    }
+}
+
 /// Brings a window back where it stood, or to the place it was opened for, and keeps where it stands from then on.
 struct SceneRestoration: ViewModifier {
     let runtime: AppRuntime
@@ -175,10 +196,12 @@ struct SceneRestoration: ViewModifier {
         case .there:
             guard untouched else { return }
             if MobileDevice.isPad {
+                padRouter.landings += 1
                 padRouter.restore(target, runtime: runtime)
                 // A window made for one view has no use for the list yet.
                 if stored == nil, target.alone { padRouter.sidebar = .detailOnly }
             } else {
+                router.landings += 1
                 router.restore(target, runtime: runtime)
             }
         case .gone: stored = ScenePlace.stored(nil)

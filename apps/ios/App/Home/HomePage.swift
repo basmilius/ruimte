@@ -382,6 +382,7 @@ struct HomeKeeper: ViewModifier {
     /// The machine a notification asked Home for, taken once.
     var machine: Binding<String?> = .constant(nil)
     @Environment(\.scenePhase) private var phase
+    @Environment(\.voiceScene) private var scene
 
     func body(content: Content) -> some View {
         content
@@ -400,6 +401,9 @@ struct HomeKeeper: ViewModifier {
             }
             .onChange(of: landings) { _, _ in
                 if let answer = home.store?.kept.answer, answer.opens { answer.fold() }
+            }
+            .onChange(of: home.store?.kept.answer.opens) { _, opens in
+                if opens == true, let scene { runtime.notifications.movedOn(in: scene.id) }
             }
             .onAppear(perform: reconcile)
             .onDisappear { home.stop() }

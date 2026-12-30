@@ -69,12 +69,12 @@ import UIKit
         }
     }
 
-    static func receive(_ data: Data, response: NotificationResponse) async {
-        await hand { await $0.respond(data: data, response: response) }
+    static func receive(_ data: Data, response: NotificationResponse, tap: OutsideTap) async {
+        await hand { await $0.respond(data: data, response: response, tap: tap) }
     }
 
-    static func open(_ route: NotificationDestination) async {
-        await hand { $0.ask(for: route) }
+    static func open(_ route: NotificationDestination, tap: OutsideTap) async {
+        await hand { $0.ask(for: route, tap: tap) }
     }
 
     private static func hand(_ response: @escaping @MainActor (NotificationCoordinator) async -> Void) async {
@@ -136,13 +136,27 @@ private final class NotificationDeliveryBridge: NSObject, UNUserNotificationCent
             // UIKit's notification completion updates scene snapshots and must run on the main thread.
             defer { completionHandler() }
             guard let answer else { return }
+            let tap = NotificationAppDelegate.runtime.notifications.tap()
             if let route {
-                await NotificationAppDelegate.open(route)
+                await NotificationAppDelegate.open(route, tap: tap)
             } else if let data {
-                await NotificationAppDelegate.receive(data, response: answer)
+                await NotificationAppDelegate.receive(data, response: answer, tap: tap)
             }
         }
     }
+}
+
+/// A tap outside the app as it was made, before anything that takes time.
+struct OutsideTap {
+    /// Longer than a start with a slow network takes, and short enough that the person still expects the page.
+    static let life: TimeInterval = 30
+
+    let order: Int
+    let at: Date
+    /// The sign-in it was made under.
+    let session: Int
+    /// The window that got it. Without one, the active window takes it.
+    let scene: String?
 }
 
 struct NotificationDestination: Identifiable, Hashable {
@@ -185,14 +199,12 @@ struct NotificationDestination: Identifiable, Hashable {
     var supportsActivities: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     var problem: String?
     var busy = false
-    /// What a tap asked for, until a window takes it.
-    private var asked: NotificationDestination?
-    /// What was asked for once a window can go there. The machines this phone kept may miss one the account has, so
-    /// what they do not name waits for the start to end.
-    var destination: NotificationDestination? {
-        guard let runtime, runtime.account != nil, let asked else { return nil }
-        return !runtime.starting || knows(asked) ? asked : nil
-    }
+    /// What the newest tap asked for, until a window takes it.
+    private var asked: (destination: NotificationDestination, tap: OutsideTap)?
+    @ObservationIgnored private var issued = 0
+    /// The last tap that is over: a window took it, or the person went on to something else.
+    @ObservationIgnored private var settled = 0
+    @ObservationIgnored var clock: () -> Date = { .now }
     private var activityTasks: [String: Task<Void, Never>] = [:]
     private var activityDiscoveryTask: Task<Void, Never>?
     private var startTokenTask: Task<Void, Never>?
@@ -660,18 +672,60 @@ struct NotificationDestination: Identifiable, Hashable {
         await updateBadge()
     }
 
-    /// Leads a window to a place, at once or when the start has read the account. Without an account there is none.
-    func ask(for destination: NotificationDestination) {
-        guard let runtime, !runtime.signingOut, runtime.starting || runtime.account != nil else { return }
-        asked = destination
+    /// Notes a tap the moment it is made, so what is read before `ask` cannot change its place or its account.
+    func tap(in scene: String? = nil) -> OutsideTap {
+        issued += 1
+        return OutsideTap(order: issued, at: clock(), session: runtime?.sessionRevision ?? 0, scene: scene)
     }
 
-    /// A window took what was asked for, or nothing should.
-    func landed() { asked = nil }
+    /// Leads a window to a place, at once or when the start has read the account, unless the tap is over by now.
+    func ask(for destination: NotificationDestination, tap: OutsideTap) {
+        guard let runtime, !runtime.signingOut, runtime.starting || runtime.account != nil, stands(tap),
+            tap.order > asked?.tap.order ?? 0
+        else { return }
+        asked = (destination, tap)
+    }
+
+    /// Whether a tap may still lead somewhere.
+    private func stands(_ tap: OutsideTap) -> Bool {
+        tap.order > settled && tap.session == runtime?.sessionRevision
+            && clock().timeIntervalSince(tap.at) < OutsideTap.life
+    }
+
+    /// Whether a window can go where the tap leads. The machines this phone kept may miss one the account has, so what
+    /// they do not name waits for the start to end.
+    private var reachable: (destination: NotificationDestination, tap: OutsideTap)? {
+        guard let runtime, runtime.account != nil, let asked, stands(asked.tap),
+            !runtime.starting || knows(asked.destination)
+        else { return nil }
+        return asked
+    }
+
+    /// Where a window should go now.
+    func destination(in scene: String, active: Bool) -> NotificationDestination? {
+        guard let reachable, reachable.tap.scene.map({ $0 == scene }) ?? active else { return nil }
+        return reachable.destination
+    }
+
+    /// Hands a window its destination, once.
+    func take(in scene: String, active: Bool) -> NotificationDestination? {
+        guard let destination = destination(in: scene, active: active), let asked else { return nil }
+        settled = asked.tap.order
+        self.asked = nil
+        return destination
+    }
+
+    /// The person went on in a window, so a tap that still waits no longer takes them away. One that can land already
+    /// is left to its window.
+    func movedOn(in scene: String) {
+        guard reachable == nil, asked?.tap.scene ?? scene == scene else { return }
+        settled = issued
+        asked = nil
+    }
 
     /// Forgets what the start that just ended brought no account or machine for.
     func dropUnreachable() {
-        if let asked, runtime?.account == nil || !knows(asked) { landed() }
+        if let asked, runtime?.account == nil || !knows(asked.destination) { self.asked = nil }
     }
 
     private func knows(_ destination: NotificationDestination) -> Bool {
@@ -682,20 +736,26 @@ struct NotificationDestination: Identifiable, Hashable {
         runtime?.machines.contains { $0.id == machineID } == true
     }
 
-    func openActivityURL(_ url: URL) {
+    /// Whether a link names a machine of the account, or one the start may still bring.
+    private func mayList(_ machineID: String) -> Bool {
+        !machineID.isEmpty && (runtime?.starting == true || lists(machineID))
+    }
+
+    func openActivityURL(_ url: URL, in scene: String) {
+        let tap = tap(in: scene)
         if url.scheme == "ruimte", url.host == "now" {
-            ask(for: NotificationDestination(machineID: "", nodeID: "", target: "machine"))
+            ask(for: NotificationDestination(machineID: "", nodeID: "", target: "machine"), tap: tap)
             return
         }
         if url.scheme == "ruimte", url.host == "node" {
-            openWidgetURL(url)
+            openWidgetURL(url, tap: tap)
             return
         }
         guard url.scheme == "ruimte", url.host == "activity",
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let machine = parts.queryItems?.first(where: { $0.name == "machine" })?.value,
             let collapse = parts.queryItems?.first(where: { $0.name == "collapse" })?.value,
-            runtime?.starting == true || lists(machine),
+            mayList(machine),
             collapse == Self.collapseID(machineID: machine)
         else { return }
         if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
@@ -703,14 +763,14 @@ struct NotificationDestination: Identifiable, Hashable {
             let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
             target == "terminal" || target == "chat"
         {
-            ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target))
+            ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target), tap: tap)
         } else {
-            ask(for: NotificationDestination(machineID: machine, nodeID: "", target: "machine"))
+            ask(for: NotificationDestination(machineID: machine, nodeID: "", target: "machine"), tap: tap)
         }
     }
 
     /// A needs-you widget's row: the node it names, on a machine this phone still knows.
-    private func openWidgetURL(_ url: URL) {
+    private func openWidgetURL(_ url: URL, tap: OutsideTap) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let value = { (name: String) in items.first { $0.name == name }?.value ?? "" }
         let machine = value("machine")
@@ -718,9 +778,9 @@ struct NotificationDestination: Identifiable, Hashable {
         let target = value("target")
         // A view comes from the project widget, which lists every kind; the needs-you widgets name a session.
         guard !node.isEmpty, node.count <= 256, ["chat", "terminal", "view"].contains(target),
-            runtime?.starting == true || lists(machine)
+            mayList(machine)
         else { return }
-        ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target))
+        ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target), tap: tap)
     }
 
     private struct OpenedPush {
@@ -749,7 +809,7 @@ struct NotificationDestination: Identifiable, Hashable {
             route: NotificationDestination(machineID: machineID, nodeID: alert.nodeId, target: alert.target.rawValue))
     }
 
-    fileprivate func respond(data: Data, response: NotificationResponse) async {
+    fileprivate func respond(data: Data, response: NotificationResponse, tap: OutsideTap) async {
         let background = BackgroundTaskLease(name: "Answer a notification")
         defer { background.end() }
         let push: OpenedPush
@@ -757,20 +817,20 @@ struct NotificationDestination: Identifiable, Hashable {
             if response == .open {
                 problem = error.localizedDescription
             } else {
-                await post(.unsent, for: response, push: nil)
+                await post(.unsent, for: response, push: nil, tap: tap)
             }
             return
         }
         guard response != .open else {
             await markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
-            ask(for: push.route)
+            ask(for: push.route, tap: tap)
             return
         }
         // An answer leaves the open project where it was; the notice about one that did not land opens the chat.
         await NotificationAnswerDelivery(
             send: { attempt in try await self.send(response, to: push, attempt: attempt) },
             landed: { await self.markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID) },
-            failed: { problem in await self.post(problem, for: response, push: push) }
+            failed: { problem in await self.post(problem, for: response, push: push, tap: tap) }
         ).run()
     }
 
@@ -811,9 +871,9 @@ struct NotificationDestination: Identifiable, Hashable {
             id: key, expiresAt: max(Double(push.alert.expiresAt), now + 24 * 60 * 60 * 1000), now: now)
     }
 
-    private func post(_ problem: NotificationAnswerProblem, for response: NotificationResponse, push: OpenedPush?)
-        async
-    {
+    private func post(
+        _ problem: NotificationAnswerProblem, for response: NotificationResponse, push: OpenedPush?, tap: OutsideTap
+    ) async {
         var drafted = false
         if case .reply(let text) = response, let push, push.alert.target == .chat,
             let session = runtime?.session(machineID: push.route.machineID)
@@ -839,7 +899,7 @@ struct NotificationDestination: Identifiable, Hashable {
                 UNNotificationRequest(identifier: "ruimte.answer.\(UUID().uuidString)", content: content, trigger: nil))
         } catch {
             self.problem = message
-            ask(for: route)
+            ask(for: route, tap: tap)
         }
     }
 

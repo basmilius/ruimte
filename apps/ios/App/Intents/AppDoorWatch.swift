@@ -60,7 +60,7 @@ struct AppDoorWatch: ViewModifier {
                 })
         case .needsYou:
             // Home, whose first group it is, since a window that just opened does not know yet what waits.
-            runtime.notifications.ask(for: NotificationDestination(machineID: "", nodeID: "", target: "machine"))
+            lead(to: NotificationDestination(machineID: "", nodeID: "", target: "machine"))
         case .project(let project):
             let place = ScenePlace(machineID: project.machineID, projectID: project.projectID)
             if MobileDevice.isPad {
@@ -84,7 +84,10 @@ struct AppDoorWatch: ViewModifier {
         guard let share = await ShareLanding.shared.landAll(),
             runtime.machines.contains(where: { $0.id == share.machineID })
         else { return }
-        runtime.notifications.ask(
-            for: NotificationDestination(machineID: share.machineID, nodeID: share.chatID, target: "chat"))
+        lead(to: NotificationDestination(machineID: share.machineID, nodeID: share.chatID, target: "chat"))
+    }
+
+    private func lead(to destination: NotificationDestination) {
+        runtime.notifications.ask(for: destination, tap: runtime.notifications.tap(in: voiceScene.id))
     }
 }

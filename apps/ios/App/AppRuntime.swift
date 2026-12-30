@@ -57,7 +57,8 @@ final class AppRuntime {
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
     @ObservationIgnored private var startupTask: Task<Void, Never>?
     private var startupRevision = 0
-    private var sessionRevision = 0
+    /// Moves with every sign-in and sign-out, so what began before one can tell.
+    private(set) var sessionRevision = 0
     private(set) var connectionRevision = 0
 
     init(
@@ -211,8 +212,6 @@ final class AppRuntime {
         startupTask = nil
         loading = false
         starting = false
-        // Only signing in or out ends a start early, and what was asked belongs to the account before it.
-        notifications.landed()
     }
 
     func signIn(_ provider: ProviderId, window: UIWindow) async {

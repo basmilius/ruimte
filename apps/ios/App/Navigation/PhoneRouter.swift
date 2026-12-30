@@ -100,8 +100,9 @@ final class PhoneRouter {
     var needsYouFocus: String?
     /// Moves when a notification about a machine asked for the first column of Home.
     private(set) var homeAsked = 0
-    /// Moves with every tap from outside the app that landed here, which folds the answer over Home.
-    private(set) var landings = 0
+    /// Moves with every tap from outside the app that landed here, which folds the answer over Home, and with a place
+    /// the window came back to. What the person does themselves leaves it.
+    var landings = 0
     /// The machine whose Home a notification asked for, until Home stands on it.
     var homeMachine: String?
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.

@@ -82,8 +82,9 @@ final class PadRouter {
     var newChat = false
     /// Needs you under the amber button of the content column.
     var needsYou = false
-    /// Moves with every tap from outside the app that landed here, which folds the answer over Home.
-    private(set) var landings = 0
+    /// Moves with every tap from outside the app that landed here, which folds the answer over Home, and with a place
+    /// the window came back to. What the person does themselves leaves it.
+    var landings = 0
     /// The machine whose Home a notification asked for, until Home stands on it.
     var homeMachine: String?
 
@@ -158,6 +159,7 @@ final class PadRouter {
 
     /// A page of a list goes over what the content shows; another one takes the place of the one before.
     func open(_ page: BesidePage) {
+        dropPendingViews()
         if showsSidebarAlone {
             alone = page
             pages = []
@@ -170,6 +172,7 @@ final class PadRouter {
 
     /// A page a page of the content leads to goes on top of it, or back to where it stands already.
     func follow(_ page: BesidePage) {
+        dropPendingViews()
         if let index = pages.firstIndex(of: page) {
             pages.removeSubrange((index + 1)...)
         } else {

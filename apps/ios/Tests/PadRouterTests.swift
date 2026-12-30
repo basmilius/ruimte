@@ -358,6 +358,41 @@ final class PadRouterTests: XCTestCase {
         XCTAssertNil(other.pendingViewID)
     }
 
+    @MainActor func testAViewThatArrivesLateLeavesTheFileOpenedMeanwhile() async {
+        let project = ProjectRouterFixture()
+        defer { project.shutdown() }
+        let opened: [(PadRouter, BesidePage) -> Void] = [{ $0.open($1) }, { $0.follow($1) }]
+        for open in opened {
+            let router = PadRouter()
+            let navigation = router.openProject(project.workspace)
+            router.openProject(project.workspace, view: "later")
+            open(router, page("pool.ts"))
+            XCTAssertNil(navigation.pendingViewID)
+            XCTAssertEqual(router.pages, [page("pool.ts")])
+        }
+    }
+
+    @MainActor func testAWindowTellsWhatThePersonOpenedFromWhereItWasLed() {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        let router = PadRouter()
+        var before = router.stand
+        XCTAssertFalse(before.left(for: router.stand))
+
+        router.landings += 1
+        let navigation = router.openProject(mac.workspace(), view: "chat")
+        XCTAssertFalse(before.left(for: router.stand), "The window came back to its place by itself")
+        before = router.stand
+        router.show(view: "chat", in: navigation)
+        XCTAssertFalse(before.left(for: router.stand), "The view it waited for arrived")
+
+        router.open(page("pool.ts"))
+        XCTAssertTrue(before.left(for: router.stand))
+        before = router.stand
+        router.openProject(mac.workspace("site"), view: "notes")
+        XCTAssertTrue(before.left(for: router.stand))
+    }
+
     @MainActor func testATapFromOutsideClosesNeedsYou() {
         let router = PadRouter()
         router.needsYou = true

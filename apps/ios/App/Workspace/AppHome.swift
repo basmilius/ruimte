@@ -98,7 +98,7 @@ struct AppHome: View {
             if url == VoiceLiveAttributes.url {
                 voiceScene.showPanel()
             } else {
-                runtime.notifications.openActivityURL(url)
+                runtime.notifications.openActivityURL(url, in: sceneID)
             }
         }
         .preferredColorScheme(appearance.colorScheme)
@@ -115,10 +115,18 @@ struct AppHome: View {
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }
+        .onChange(of: stand) { before, now in
+            if before.left(for: now) { runtime.notifications.movedOn(in: sceneID) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification), perform: typed)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification), perform: typed)
         // Initial, since a tap may be what opens the window.
-        .onChange(of: runtime.notifications.destination, initial: true) { _, destination in
-            // Every window hears of it, and the first one takes it.
-            guard let destination, runtime.notifications.destination == destination else { return }
+        .onChange(
+            of: runtime.notifications.destination(in: sceneID, active: phase == .active), initial: true
+        ) { _, destination in
+            guard destination != nil,
+                let destination = runtime.notifications.take(in: sceneID, active: phase == .active)
+            else { return }
             SplashScreen.shared.skip()
             settings = false
             addingMachine = false
@@ -135,7 +143,6 @@ struct AppHome: View {
                 }
                 router.open(destination, waits: waits, onHome: place)
             }
-            runtime.notifications.landed()
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)
@@ -158,6 +165,18 @@ struct AppHome: View {
         Binding(get: { voiceScene.showsPanel }, set: { voiceScene.showsPanel = $0 })
     }
     private var usesSidebar: Bool { MobileDevice.isPad && hasWorkspace }
+
+    /// What the person has on screen here, the sheets over it included.
+    private var stand: WindowStand {
+        let stand = MobileDevice.isPad ? padRouter.stand : router.stand
+        return WindowStand(
+            landings: stand.landings, shown: stand.shown + [settings, addingMachine, voiceScene.showsPanel])
+    }
+
+    private func typed(_ change: Notification) {
+        guard let window, (change.object as? UIView)?.window === window else { return }
+        runtime.notifications.movedOn(in: sceneID)
+    }
 
     private var notificationStep: some View {
         NotificationStepPage(coordinator: runtime.notifications, onboarding: onboarding)
