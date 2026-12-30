@@ -600,7 +600,7 @@ describe('text that did not reach the disk', () => {
         drafts.keepUnsaved();
         expect(items.size).toBe(2);
 
-        drafts.forgetProject(MACHINE, PROJECT);
+        drafts.dropUnsaved(drafts.unsavedTexts(MACHINE, PROJECT));
         drafts.keepUnsaved();
         expect([...items.keys()]).toEqual([expect.stringContaining(OTHER)]);
     });
