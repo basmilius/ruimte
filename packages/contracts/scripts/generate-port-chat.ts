@@ -895,7 +895,7 @@ add('a turn a limit stopped keeps the message of the person', [refusedTurn('t1')
 
 function attempt(id: string, retried: boolean): Fields[] {
     return [
-        turn(id, 'error', { limit: OVERLOAD, ...(retried ? { origin: 'agent', label: 'Overloaded model' } : {}) }),
+        turn(id, 'error', { limit: OVERLOAD, ...(retried ? { origin: 'agent', label: 'the model was overloaded' } : {}) }),
         ...(retried ? [note(`${id}-again`, id, { text: 'Tried again after the model was overloaded' })] : []),
         failed(`${id}-error`, id, { text: 'Overloaded', limit: OVERLOAD })
     ];
@@ -947,7 +947,7 @@ for (let index = 0; index < 60; index += 1) {
         items.push(
             turn(turnId, state, {
                 ...(limit === undefined ? {} : { limit }),
-                ...pickLimit<Fields>([{}, failedWake, { origin: 'agent', label: 'Overloaded model' }, { origin: 'agent', taskIds: ['one'], label: 'Build' }])
+                ...pickLimit<Fields>([{}, failedWake, { origin: 'agent', label: 'the model was overloaded' }, { origin: 'agent', taskIds: ['one'], label: 'Build' }])
             })
         );
 

@@ -699,7 +699,7 @@ describe('resume at reset', () => {
 
         clock.advance(60_000);
         await daemon.until(() => daemon.tasks.get(taskId)?.status === 'done');
-        expect(turnsOf(daemon, childId)[1]).toMatchObject({ state: 'done', label: 'Overloaded model' });
+        expect(turnsOf(daemon, childId)[1]).toMatchObject({ state: 'done', label: 'the model was overloaded' });
     });
 
     test('the resume lapses when a person writes first, stops the chat or turns its switch off', async () => {
