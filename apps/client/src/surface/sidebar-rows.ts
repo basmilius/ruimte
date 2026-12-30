@@ -417,6 +417,16 @@ export function rowAfterArrow(order: string[], current: string | null, delta: -1
     return order[Math.min(order.length - 1, Math.max(0, at + delta))];
 }
 
+/* The row that takes the place of one that went: the first row after it that is still listed, or else the last one before it. */
+export function rowInPlaceOf(gone: string, before: readonly string[], now: readonly string[]): string | null {
+    const at = before.indexOf(gone);
+    if (at === -1) {
+        return now[0] ?? null;
+    }
+    const listed = new Set(now);
+    return before.slice(at + 1).find((id) => listed.has(id)) ?? before.slice(0, at).findLast((id) => listed.has(id)) ?? now[0] ?? null;
+}
+
 export interface SidebarGroup {
     key: string;
     endpointId: string;

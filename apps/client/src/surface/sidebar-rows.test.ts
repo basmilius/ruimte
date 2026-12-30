@@ -12,6 +12,7 @@ import {
     heaviestWork,
     nodePositions,
     rowAfterArrow,
+    rowInPlaceOf,
     rowOrder,
     snoozeTargetOf,
     viewNameOf,
@@ -248,6 +249,25 @@ describe('rowOrder', () => {
             'node:backend:claude',
             'node:backend:docs'
         ]);
+    });
+});
+
+describe('rowInPlaceOf', () => {
+    const before = ['a', 'b', 'c', 'd'];
+
+    test('takes the next row that is still listed', () => {
+        expect(rowInPlaceOf('b', before, ['a', 'c', 'd'])).toBe('c');
+        expect(rowInPlaceOf('b', before, ['a', 'd'])).toBe('d');
+    });
+
+    test('takes the row before it when nothing follows', () => {
+        expect(rowInPlaceOf('d', before, ['a', 'b', 'c'])).toBe('c');
+    });
+
+    test('takes the first row when none of the old ones is left, or the row was never listed', () => {
+        expect(rowInPlaceOf('b', before, ['x', 'y'])).toBe('x');
+        expect(rowInPlaceOf('z', before, ['a', 'b'])).toBe('a');
+        expect(rowInPlaceOf('b', before, [])).toBeNull();
     });
 });
 
