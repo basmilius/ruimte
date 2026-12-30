@@ -99,7 +99,7 @@ enum UiCatalog {
     static let version = UiCatalogData.version
     /// In the catalog and without a view here, so a block shows their text instead of nothing.
     static let undrawn: Set<String> = [
-        "Countdown", "Schedule", "Run", "Lines", "Line", "Weather", "NowPlaying",
+        "Countdown", "Schedule", "Run", "Lines", "Line", "Weather", "NowPlaying", "Projects", "Project",
     ]
     static let components = UiCatalogData.components.subtracting(undrawn)
     /// Parents whose text is read as written: code, a short tag and the labels of controls, whose accessible name
