@@ -241,6 +241,7 @@ function setup(
         window?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
         nextFrame?: (run: () => void) => () => void;
         aux?: string;
+        beforeLeave?: () => Promise<void>;
     } = {}
 ) {
     const stores = options.stores ?? defaultWorkspaceStores;
@@ -267,7 +268,8 @@ function setup(
         storage: memoryStorage(storage),
         window: options.window ?? null,
         nextFrame: options.nextFrame ?? null,
-        aux: options.aux ?? null
+        aux: options.aux ?? null,
+        beforeLeave: options.beforeLeave
     });
     if (open !== null) {
         // On the first tick, so a test can still set up what the daemon answers.
@@ -829,7 +831,7 @@ describe('ProjectClient', () => {
 
         await expect(client.leave()).rejects.toThrow();
         expect(transport.of('project.release')).toEqual([]);
-        await client.leave({ dropsConflict: true });
+        await client.leave({ dropsConflict: () => true });
         expect(transport.of('project.save')).toHaveLength(saves);
         expect(transport.of('project.release').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
         dispose();
@@ -846,10 +848,52 @@ describe('ProjectClient', () => {
 
         await expect(client.closeProject()).rejects.toThrow();
         expect(transport.of('project.close')).toEqual([]);
-        await client.closeProject({ dropsConflict: true });
+        await client.closeProject({ dropsConflict: () => true });
         expect(transport.of('project.save')).toHaveLength(saves);
         expect(transport.of('project.close').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
         expect(state.current).toBeNull();
+        dispose();
+    });
+
+    test.each(['leave', 'closeProject'] as const)(
+        'the answer about one conflict does not let go of the edits of the next, which came up while the drawings were saved (%s)',
+        async (exit) => {
+            const storage = new Map<string, string>();
+            const first = setup({ storage, stores: createWorkspaceStores() });
+            await tick();
+            canvasOf(first.stores).getState().addNode('chat', { x: 0, y: 0 });
+            first.transport.setStatus('closed');
+            await first.client.closeProject();
+            first.dispose();
+
+            let stands = true;
+            const beforeLeave = async (): Promise<void> => void (stands = false);
+            const second = setup({ storage, stores: createWorkspaceStores(), open: null, beforeLeave });
+            await second.client.openProject('p1');
+            emitChanged(second.transport, { ...document(12), name: 'renamed' });
+            expect(second.state.conflict?.rev).toBe(12);
+
+            await expect(second.client[exit]({ dropsConflict: () => stands })).rejects.toThrow();
+            expect(second.transport.of('project.release')).toEqual([]);
+            expect(second.transport.of('project.close')).toEqual([]);
+            expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(true);
+            second.dispose();
+        }
+    );
+
+    test('saving before an exit fails with what cannot be kept, and lets go of nothing', async () => {
+        const kept = { full: true };
+        const beforeLeave = (): Promise<void> => (kept.full ? Promise.reject(new Error('No room for the drawing')) : Promise.resolve());
+        const { transport, state, client, dispose } = setup({ beforeLeave });
+        await tick();
+        focusedCanvas().getState().addText({ x: 0, y: 0 });
+
+        await expect(client.saveForLeaving()).rejects.toThrow('No room for the drawing');
+        kept.full = false;
+        await client.saveForLeaving();
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(transport.of('project.release')).toEqual([]);
+        expect(state.current?.projectId).toBe('p1');
         dispose();
     });
 
@@ -866,7 +910,7 @@ describe('ProjectClient', () => {
         await second.client.openProject('p1');
         emitChanged(second.transport, { ...document(12), name: 'renamed' });
         expect(second.state.conflict?.rev).toBe(12);
-        await second.client.leave({ dropsConflict: true });
+        await second.client.leave({ dropsConflict: () => true });
         expect(second.transport.of('project.release')).toHaveLength(1);
         expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
         second.dispose();

@@ -9,10 +9,11 @@ import { nameOf } from '@/machines/machine-list';
 import { offersMachineRestart } from '@/machines/machine-lost';
 import { MachineCard } from '@/machines/MachineCard';
 import { useMachineEntry } from '@/machines/use-machine-entry';
+import { leaveForStart } from '@/project/leave';
 import { useEndpointId } from '@/state/current-endpoint';
 import { pool } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
-import { leaveWorkspace, showStart } from '@/workspace/connections';
+import { showStart } from '@/workspace/connections';
 
 /*
  * Stands over the whole workspace while the machine of the open project does not answer, so no
@@ -27,6 +28,7 @@ export function MachineLostScreen() {
     const lost = useMachineLost();
     const entry = useMachineEntry(endpointId);
     const [confirming, setConfirming] = useState(false);
+    const [unsaved, setUnsaved] = useState(false);
     const service = desktop()?.backgroundService ?? null;
     const serviceState = useBackgroundServiceState();
 
@@ -48,7 +50,7 @@ export function MachineLostScreen() {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                        void leaveWorkspace().then(showStart);
+                        void leaveForStart().then((outcome) => setUnsaved(typeof outcome === 'object'));
                     }}
                 >
                     {t('machineLost.openAnother')}
@@ -73,6 +75,15 @@ export function MachineLostScreen() {
                             throw new Error(next.failure);
                         }
                     }}
+                />
+                {/* Nothing can be saved or kept, and waiting for the machine is not the only way on. */}
+                <ConfirmDialog
+                    open={unsaved}
+                    onOpenChange={setUnsaved}
+                    title={t('machineLost.leaveUnsaved.title')}
+                    description={t('machineLost.leaveUnsaved.description')}
+                    confirmLabel={t('machineLost.leaveUnsaved.confirm')}
+                    onConfirm={async () => showStart()}
                 />
             </MachineCard>
         </div>

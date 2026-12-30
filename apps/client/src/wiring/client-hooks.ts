@@ -17,6 +17,7 @@ import { watchNodeActivity } from '@/state/node-activity';
 import { watchPushAttention } from '@/state/push-attention';
 import { watchSnoozes } from '@/state/snooze';
 import { textDrafts } from '@/state/text-drafts';
+import { holdUnkeptText } from '@/state/unsaved-close';
 import { machineAnswers } from '@/transport/features';
 import { pool } from '@/transport/index';
 import { reportPresence } from '@/transport/presence';
@@ -70,6 +71,7 @@ export function installClientHooks(): void {
 
     if (typeof window !== 'undefined') {
         window.addEventListener('pagehide', () => textDrafts.keepUnsaved());
+        window.addEventListener('beforeunload', (event) => holdUnkeptText(event));
     }
 
     watchEveryMachine((endpointId, transport) => watchPushAttention(endpointId, transport));

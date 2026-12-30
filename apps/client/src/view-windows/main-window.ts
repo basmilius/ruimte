@@ -1,23 +1,27 @@
 import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
+import i18next from 'i18next';
 import { dropAuxLocals } from '@/clients/project/client-local';
 import { runMenuCommand } from '@/commands/run';
 import { desktop } from '@/desktop/bridge';
 import { locateView } from '@/layout/split';
+import type { AuxWindowsOf } from '@/project/leave';
 import { offerViewUndo } from '@/project/view-trash';
 import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { browserStorage } from '@/state/stored-json';
+import { useToasts } from '@/state/toasts';
 import { provideViewHomes } from '@/state/view-homes';
 import { fireAndForget } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
 import { dropHandedDeletion, followHandedDeletions, readHandedDeletions } from './handed-deletions';
+import { askToLeave, type LeaveStep } from './leave-channel';
 import { readWindowMessage, tellWindow } from './messages';
 import { awayViewsOf, followAuxViews, pruneAuxViews } from './registry';
 import { answerWindow, isGranted, isOfProject, moveToNewWindow, resetWindows, takeFromWindow, ungrant } from './windows';
 
-/* How long a closing project waits for its auxiliary windows to let go of it. */
-const LEAVE_WAIT_MS = 3000;
+/* How long a closing project waits for an auxiliary window before it stays open for it. */
+const STEP_WAIT_MS = 10_000;
 
 /* More messages than this for a project in the back are dropped, so a window nobody returns to holds no growing list. */
 const HELD_LIMIT = 16;
@@ -297,50 +301,93 @@ export function startMainWindow(): () => void {
 }
 
 /*
- * An auxiliary window is a client of the project too. The machine ends what a project runs only once
- * its last client let go, so this waits until the windows are gone before the project closes.
+ * Has every auxiliary window of a project do one step of its way out. False as soon as one says it cannot, or when one
+ * stays silent, since either may hold an edit that is nowhere else; that window comes to the front.
  */
-export async function closeAuxWindowsOf(project: string): Promise<void> {
+async function stepAuxWindows(project: string, step: LeaveStep): Promise<boolean> {
     const shell = desktop();
     const list = shell?.auxWindows;
     const watch = shell?.onAuxWindows;
 
     if (list === undefined || watch === undefined) {
-        return;
+        return true;
     }
 
-    const alive = await list(project).catch(() => []);
+    const waiting = new Set(await list(project).catch(() => []));
 
-    if (alive.length === 0) {
-        return;
+    if (waiting.size === 0) {
+        return true;
     }
 
-    await new Promise<void>((resolve) => {
-        const done = (): void => {
-            clearTimeout(timer);
-            stop();
-            resolve();
+    const keeps = await new Promise<string | null>((resolve) => {
+        const settle = (): void => {
+            if (waiting.size === 0) {
+                done(null);
+            }
         };
 
-        const timer = setTimeout(done, LEAVE_WAIT_MS);
+        const stopAsking = askToLeave(project, step, (aux, ok) => {
+            if (!ok) {
+                done(aux);
+            } else if (step === 'save') {
+                waiting.delete(aux);
+                settle();
+            }
+        });
 
-        const stop = watch(() => {
+        // A window that is gone holds nothing any more, whatever closed it.
+        const stopWatching = watch(() => {
             void fireAndForget(
                 'auxWindows',
-                list(project).then((left) => {
-                    if (left.length === 0) {
-                        done();
+                list(project).then((alive) => {
+                    for (const aux of waiting) {
+                        if (!alive.includes(aux)) {
+                            waiting.delete(aux);
+                        }
                     }
+
+                    settle();
                 })
             );
         });
 
-        for (const aux of alive) {
-            tellWindow(auxWindowKey(project, aux), { type: 'leave' });
+        const timer = setTimeout(() => done([...waiting][0] ?? null), STEP_WAIT_MS);
+
+        function done(aux: string | null): void {
+            clearTimeout(timer);
+            stopAsking();
+            stopWatching();
+            resolve(aux);
         }
     });
 
-    const { endpointId, id } = splitKey(project);
-    dropAuxLocals(browserStorage(), endpointId, id);
-    pruneAuxViews(project, []);
+    if (keeps !== null) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:viewWindows.stillOpen') });
+        shell?.openWindow?.(auxWindowKey(project, keeps));
+
+        return false;
+    }
+
+    return true;
+}
+
+/*
+ * An auxiliary window is a client of the project too. The machine ends what a project runs only once
+ * its last client let go, so leaving waits until the windows are gone.
+ */
+export function auxWindowsOf(project: string): AuxWindowsOf {
+    return {
+        save: () => stepAuxWindows(project, 'save'),
+        leave: async () => {
+            if (!(await stepAuxWindows(project, 'leave'))) {
+                return false;
+            }
+
+            const { endpointId, id } = splitKey(project);
+            dropAuxLocals(browserStorage(), endpointId, id);
+            pruneAuxViews(project, []);
+
+            return true;
+        }
+    };
 }

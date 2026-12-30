@@ -7,16 +7,19 @@ import { listProjects } from '@/clients/project/list';
 import { closingCount, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { claimWindow } from '@/clients/project/window-claim';
 import { desktop } from '@/desktop/bridge';
-import { confirmLeavingConflict, DROPS_NOTHING, type LeaveAnswer } from '@/project/leave-conflict';
+import { NO_AUX_WINDOWS, readyToLeave, sayNotSaved, type AuxWindowsOf } from '@/project/leave';
+import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { ProjectSwitch, type SwitchOutcome, type SwitchRun, type SwitchState, type SwitchTarget } from '@/project/project-switch';
 import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
+import { projectTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
@@ -39,7 +42,7 @@ export interface SwitchDeps {
     current(): Whereabouts | null;
     /* False once `current` was left, which still draws it but saves nothing of it any more. */
     live(): boolean;
-    leave(options?: { dropsConflict?: boolean }): Promise<void>;
+    leave(leaving?: LeaveAnswer): Promise<void>;
     enter(endpointId: string, request: OpenRequest): Promise<void>;
     toStart(): void;
     /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it. */
@@ -135,7 +138,7 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
                 return;
             }
             if (here) {
-                await deps.leave({ dropsConflict: leaving.dropsConflict() });
+                await deps.leave(leaving);
                 left = here;
             }
             if (signal.aborted) {
@@ -202,15 +205,15 @@ export function openFolderOn(endpointId: string, folder: string, createFolder = 
 
 /*
  * Puts the open project away and goes back to the start screen, with the unsaved edits of an open
- * conflict dropped only when `dropsConflict` says so. The machine ends its sessions only once no other
+ * conflict dropped only as far as `leaving` covers it. The machine ends its sessions only once no other
  * client has it open.
  */
-export async function closeProject(options?: { dropsConflict?: boolean }): Promise<void> {
+export async function closeProject(leaving?: LeaveAnswer): Promise<void> {
     const workspace = windowWorkspace();
     if (!workspace) {
         return;
     }
-    await workspace.connection.projects.closeProject(options);
+    await workspace.connection.projects.closeProject(leaving);
     showStart();
 }
 
@@ -264,20 +267,40 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
     return transport.status === 'open' ? { sessions: local, otherClients: 0 } : null;
 }
 
-export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean): Promise<void> {
-    // Deleting takes the unsaved edits of an open conflict with it, which the person already agreed to.
-    if (isOpenHere(endpointId, projectId)) {
-        await closeProject({ dropsConflict: true });
-    }
+/*
+ * Deletes a project from its machine. Agreeing to the deletion says nothing about edits that were never saved, so
+ * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them.
+ */
+export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux: AuxWindowsOf = NO_AUX_WINDOWS): Promise<boolean> {
     const machine = machineFor(endpointId);
     if (!machine) {
         throw new Error(i18next.t('project:error.machineGone'));
+    }
+    if (!(await aux.save()) || !(await projectTextMayGo(endpointId, projectId))) {
+        return false;
+    }
+    const leaving = isOpenHere(endpointId, projectId) ? await readyToLeave() : DROPS_NOTHING;
+    if (leaving === null || !(await aux.leave())) {
+        return false;
+    }
+    if (isOpenHere(endpointId, projectId)) {
+        try {
+            await closeProject(leaving);
+        } catch (e) {
+            sayNotSaved(leaving, e);
+            return false;
+        }
+    }
+    // Text typed or kept while the project closed is no part of what the person answered about.
+    if (!(await projectTextMayGo(endpointId, projectId))) {
+        return false;
     }
     await machine.transport.request('project.delete', { projectId, removeFiles });
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
     textDrafts.forgetProject(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
+    return true;
 }
 
 function untilSeen(): Promise<void> {

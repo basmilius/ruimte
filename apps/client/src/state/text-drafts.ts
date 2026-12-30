@@ -58,6 +58,22 @@ function waitsForPerson(draft: TextDraft): boolean {
     return draft.problem?.kind === 'stale' || draft.problem?.kind === 'changed';
 }
 
+export interface UnsavedFiles {
+    endpointId: string;
+    paths: string[];
+}
+
+function byMachine(keys: readonly string[]): UnsavedFiles[] {
+    const files = new Map<string, string[]>();
+
+    for (const key of keys) {
+        const { endpointId, id } = splitKey(key);
+        files.set(endpointId, [...(files.get(endpointId) ?? []), id]);
+    }
+
+    return [...files].map(([endpointId, paths]) => ({ endpointId, paths }));
+}
+
 interface DraftsStore {
     /* Per machine and absolute path (`state/keys.ts`), so every surface on one file shares one draft. */
     rows: Record<string, TextDraft>;
@@ -420,6 +436,25 @@ export class TextDrafts {
     /* The page may be on its way out. */
     keepUnsaved(): void {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
+    }
+
+    /* Keeps every unsaved text, and says which files are left whose text goes with this window. */
+    unkept(): UnsavedFiles[] {
+        this.keepUnsaved();
+
+        return byMachine(
+            Object.entries(useTextDrafts.getState().rows).flatMap(([key, draft]) => (isUnsavedDraft(draft) && draft.unkept === true ? [key] : []))
+        );
+    }
+
+    /* The files with text made in a project that never reached the disk, also what an earlier page of it kept. */
+    unsavedIn(endpointId: string, projectId: string): string[] {
+        const { rows } = useTextDrafts.getState();
+        const here = [...this.pending].filter(
+            ([key, pending]) => isOfEndpoint(key, endpointId) && pending.projectId === projectId && isUnsavedDraft(rows[key])
+        );
+
+        return here.map(([key]) => splitKey(key).id);
     }
 
     /* The machine was forgotten, and what was typed in its files with it. */

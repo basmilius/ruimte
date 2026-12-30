@@ -53,6 +53,7 @@ function fake(projects: ListedProject[], overrides: Partial<ProjectMachine> = {}
         },
         remove: async (_endpointId, projectId) => {
             calls.removed.push(projectId);
+            return true;
         },
         rename: async (project, name) => {
             calls.renamed.push(`${project.projectId}:${name}`);
@@ -177,6 +178,19 @@ describe('project actions', () => {
             status: 'failed',
             error: { code: 'still-open' }
         });
+    });
+
+    test('a project the person kept for its unsaved edits is not said to be deleted', async () => {
+        const { registry } = fake([listed('atlas', 'Atlas')], { remove: async () => false });
+        const asked = await registry.execute('project.delete', { endpointId: 'mac', projectId: 'atlas', removeFiles: null }, PERSON_ACTION_CALL);
+        expect(asked.status).toBe('needs_confirmation');
+
+        if (asked.status === 'needs_confirmation') {
+            expect(await registry.confirm(asked.confirmationToken, true, PERSON_ACTION_CALL)).toMatchObject({
+                status: 'failed',
+                error: { code: 'not-deleted' }
+            });
+        }
     });
 
     test('Voice renames and marks a project, and never uploads an image, creates or deletes one', async () => {

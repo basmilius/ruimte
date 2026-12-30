@@ -78,6 +78,11 @@
         "retrying": "Probeert {{machine}} opnieuw te bereiken…",
         "silent": "{{machine}} antwoordt niet. Misschien slaapt hij.",
         "openAnother": "Ander project openen",
+        "leaveUnsaved": {
+            "title": "Weggaan zonder op te slaan?",
+            "description": "Kon je laatste wijzigingen aan dit project niet opslaan. Weggaan gooit ze weg.",
+            "confirm": "Weggaan zonder opslaan"
+        },
         "restart": "Machine herstarten"
     },
     "signIn": {
@@ -254,6 +259,7 @@
         "openInNewWindow": "Openen in nieuw venster",
         "toMainWindow": "Naar hoofdvenster verplaatsen",
         "held": "Sla eerst de wijzigingen in {{name}} op",
+        "stillOpen": "Het project is nog open in een ander venster",
         "showProject": "{{project}} tonen"
     },
     "toolbar": {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { ProjectDocument } from '@ruimte/contracts';
 import { useProject } from '@/state/project';
+import { showProject } from '../../testing/show-project';
 import { confirmLeavingConflict, useLeaveConflict } from './leave-conflict';
 
 const conflict: ProjectDocument = { version: 3, rev: 9, name: 'p', color: '#000', views: [] };
@@ -8,6 +9,7 @@ const conflict: ProjectDocument = { version: 3, rev: 9, name: 'p', color: '#000'
 afterEach(() => {
     useProject.getState().setConflict(null);
     useLeaveConflict.setState({ answer: null });
+    showProject(null);
 });
 
 describe('leaving a project', () => {
@@ -47,6 +49,17 @@ describe('leaving a project', () => {
 
         useProject.getState().setConflict(null);
         useProject.getState().setConflict({ ...conflict, rev: 11 });
+        expect(answer?.dropsConflict()).toBe(false);
+    });
+
+    test('the answer is about the project it was asked in, also when the next one opens on a conflict of its own', async () => {
+        showProject('a');
+        useProject.setState({ conflict });
+        const leaving = confirmLeavingConflict();
+        useLeaveConflict.getState().answer!(true);
+        const answer = await leaving;
+
+        useProject.setState({ current: { ...useProject.getState().current!, projectId: 'b' } });
         expect(answer?.dropsConflict()).toBe(false);
     });
 

@@ -1,24 +1,18 @@
 import { create } from 'zustand';
-import { useProject } from '@/state/project';
+import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
+import { currentProjectKey, useProject } from '@/state/project';
 
 export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | null }>(() => ({ answer: null }));
 
-/* A person's yes to leaving the project on screen. */
-export interface LeaveAnswer {
-    /* Whether the edits of the open conflict may go: only while the conflict they were asked about is still the one that stands. */
-    dropsConflict(): boolean;
-}
-
-export const DROPS_NOTHING: LeaveAnswer = { dropsConflict: () => false };
-
 /*
- * Follows the open conflict until it is settled, which leaving the project does too. The document under it may be
+ * Follows the open conflict until it is settled or another project takes the window. The document under it may be
  * replaced meanwhile, since a file that moves again is still the same question.
  */
 function openConflict(): LeaveAnswer {
+    const project = currentProjectKey();
     let stands = true;
     const stop = useProject.subscribe((state) => {
-        if (state.conflict === null) {
+        if (state.conflict === null || currentProjectKey() !== project) {
             stands = false;
             stop();
         }

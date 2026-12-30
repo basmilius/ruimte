@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { textDrafts } from '@/state/text-drafts';
+import { textDrafts, type DraftSaveReason } from '@/state/text-drafts';
 
 export interface PendingClose {
     endpointId: string;
@@ -16,13 +16,19 @@ export const useUnsavedClose = create<{ pending: PendingClose | null }>(() => ({
  * Closes a tab, a view or a node once what it shows is on disk. A file with unsaved changes is saved
  * first, and only one that will not save (it moved on disk, or the machine said no) is a question.
  */
-export function closeAfterSaving(endpointId: string, paths: readonly string[], run: () => void, dismissed?: () => void): void {
+export function closeAfterSaving(
+    endpointId: string,
+    paths: readonly string[],
+    run: () => void,
+    dismissed?: () => void,
+    reason: DraftSaveReason = 'manual'
+): void {
     const unsaved = [...new Set(paths)].filter((path) => textDrafts.isUnsaved(endpointId, path));
     if (unsaved.length === 0) {
         run();
         return;
     }
-    void Promise.all(unsaved.map((path) => textDrafts.save(endpointId, path))).then((saved) => {
+    void Promise.all(unsaved.map((path) => textDrafts.save(endpointId, path, reason))).then((saved) => {
         const failed = unsaved.filter((_, index) => !saved[index]);
         if (failed.length === 0) {
             run();
@@ -32,6 +38,55 @@ export function closeAfterSaving(endpointId: string, paths: readonly string[], r
         useUnsavedClose.getState().pending?.dismissed?.();
         useUnsavedClose.setState({ pending: { endpointId, paths: failed, run, dismissed } });
     });
+}
+
+/* The same as a question somebody waits for. An edit nobody typed is asked about and never saved on the way out. */
+function textMayGo(endpointId: string, paths: readonly string[]): Promise<boolean> {
+    return new Promise((resolve) => {
+        closeAfterSaving(
+            endpointId,
+            paths,
+            () => resolve(true),
+            () => resolve(false),
+            'afterDelay'
+        );
+    });
+}
+
+/* Whether this window may go as far as its text is concerned: what storage has no room for is saved, or let go of by the person. */
+export async function unkeptTextMayGo(): Promise<boolean> {
+    for (const { endpointId, paths } of textDrafts.unkept()) {
+        if (!(await textMayGo(endpointId, paths))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
+ * On `beforeunload`, the last moment a window can still stay: at `pagehide` a storage without room takes the text along
+ * unseen. The window goes by itself once the text is saved or the person let go of it.
+ */
+export function holdUnkeptText(event: Pick<Event, 'preventDefault'>, close: () => void = () => window.close()): void {
+    if (textDrafts.unkept().length === 0) {
+        return;
+    }
+
+    event.preventDefault();
+
+    void unkeptTextMayGo().then((goes) => {
+        if (goes) {
+            close();
+        }
+    });
+}
+
+/* Whether a project may go for good, which takes its kept text along. */
+export function projectTextMayGo(endpointId: string, projectId: string): Promise<boolean> {
+    textDrafts.restore(endpointId, projectId);
+
+    return textMayGo(endpointId, textDrafts.unsavedIn(endpointId, projectId));
 }
 
 export function dismissClose(): void {

@@ -1,6 +1,7 @@
-import { afterAll, afterEach, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { textDrafts } from '@/state/text-drafts';
-import { closeWithoutSaving, retryClose, useUnsavedClose, type PendingClose } from './unsaved-close';
+import { turnOver } from '../../testing/settle';
+import { closeWithoutSaving, dismissClose, holdUnkeptText, retryClose, useUnsavedClose, type PendingClose } from './unsaved-close';
 
 const saves = spyOn(textDrafts, 'save');
 const discards = spyOn(textDrafts, 'discard');
@@ -76,4 +77,50 @@ test('discard is explicit and limited to the failed files on their own machine',
         ['machine', '/b.ts']
     ]);
     expect(closed).toBe(true);
+});
+
+describe('a window that is about to go', () => {
+    const unkept = spyOn(textDrafts, 'unkept');
+
+    afterAll(() => unkept.mockRestore());
+
+    /* Whether the window was held, and how often it was closed afterwards. */
+    function leaveWindow(): { held: number; closed: number } {
+        const seen = { held: 0, closed: 0 };
+        holdUnkeptText({ preventDefault: () => (seen.held += 1) }, () => (seen.closed += 1));
+
+        return seen;
+    }
+
+    test('goes at once when every text is kept', () => {
+        unkept.mockReturnValue([]);
+        expect(leaveWindow()).toEqual({ held: 0, closed: 0 });
+    });
+
+    test('stays for text that is kept nowhere, until the person lets go of it', async () => {
+        unkept.mockReturnValue([{ endpointId: 'machine', paths: ['/a.ts'] }]);
+        const unsaved = spyOn(textDrafts, 'isUnsaved').mockReturnValue(true);
+        saves.mockResolvedValue(false);
+        discards.mockImplementation(() => undefined);
+
+        try {
+            const kept = leaveWindow();
+            await turnOver();
+            expect(useUnsavedClose.getState().pending?.paths).toEqual(['/a.ts']);
+            // An edit nobody typed waits for a person, so nothing is written as if they had saved it.
+            expect(saves.mock.calls).toEqual([['machine', '/a.ts', 'afterDelay']]);
+            dismissClose();
+            await turnOver();
+            expect(kept).toEqual({ held: 1, closed: 0 });
+
+            const left = leaveWindow();
+            await turnOver();
+            closeWithoutSaving(useUnsavedClose.getState().pending!);
+            await turnOver();
+            expect(discards).toHaveBeenCalledWith('machine', '/a.ts');
+            expect(left).toEqual({ held: 1, closed: 1 });
+        } finally {
+            unsaved.mockRestore();
+        }
+    });
 });

@@ -28,8 +28,8 @@ function spyDeps(start: Whereabouts | null, over: Partial<SwitchDeps> = {}): { d
         },
         current: () => current,
         live: () => live,
-        leave: async (options) => {
-            steps.push(options?.dropsConflict === true ? 'leave:drops' : 'leave');
+        leave: async (leaving) => {
+            steps.push(leaving?.dropsConflict() === true ? 'leave:drops' : 'leave');
             live = false;
         },
         enter: async (endpointId, request) => {
@@ -193,8 +193,8 @@ describe('leaving a conflict behind on the way to another project', () => {
                 asked = false;
                 return endpointId;
             },
-            leave: async (options) => {
-                if (options?.dropsConflict !== true) {
+            leave: async (leaving) => {
+                if (leaving?.dropsConflict() !== true) {
                     throw new Error('conflict');
                 }
             }

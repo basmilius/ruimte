@@ -183,8 +183,8 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
         if (window === null) {
             return false;
         }
-        if (phase === 'end') {
-            tabDrag.end();
+        if (phase === 'end' || phase === 'cancel') {
+            tabDrag.end(phase === 'cancel');
             return true;
         }
         const point = windowPointOf(grab);

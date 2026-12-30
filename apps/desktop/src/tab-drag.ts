@@ -104,8 +104,8 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
         }
     };
 
-    // A declaration, since `tick` ends a drag whose window went.
-    function end(): void {
+    // A declaration, since `tick` ends a drag whose window went. `keeps` leaves the project with the dragged window, wherever the pointer is.
+    function end(keeps = false): void {
         const current = drag;
         drag = null;
         if (current === null) {
@@ -116,7 +116,7 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
         if (dragged.isDestroyed()) {
             return;
         }
-        if (current.docked?.isDestroyed()) {
+        if (current.docked !== null && (keeps || current.docked.isDestroyed())) {
             undock(current, current.docked);
         }
         const { docked } = current;

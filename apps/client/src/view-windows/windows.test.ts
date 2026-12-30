@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { ProjectDocument, ProjectLocal, ProjectSummary } from '@ruimte/contracts';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { localIdOf, readClientLocal, writeClientLocal } from '@/clients/project/client-local';
@@ -19,7 +19,8 @@ import { AUX_COMMAND_RELAY } from './aux-commands';
 import { startAuxWindow } from './aux-window';
 import { carryToWindows, watchDragOut, windowDragType } from './drag';
 import { addHandedDeletion, readHandedDeletions } from './handed-deletions';
-import { startMainWindow } from './main-window';
+import { answerToLeave } from './leave-channel';
+import { auxWindowsOf, startMainWindow } from './main-window';
 import type { WindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { readAuxViews, writeAuxViews } from './registry';
@@ -576,5 +577,110 @@ describe('windowDragType', () => {
     test('names the project in lowercase, so a window of another project never takes the drag', () => {
         expect(windowDragType('local:P1')).toBe(windowDragType('local:P1').toLowerCase());
         expect(windowDragType('local:P1')).not.toBe(windowDragType('local:p1'));
+    });
+});
+
+describe('closing a project that has auxiliary windows', () => {
+    const own = auxWindowKey(PROJECT, 'w1');
+    let stopAnswering: () => void = () => undefined;
+
+    afterEach(() => {
+        stopAnswering();
+        stopAnswering = () => undefined;
+        useWindow.getState().show({ kind: 'start' });
+        useToasts.setState({ toasts: [] });
+    });
+
+    /* The window that closes the project, with the shell telling it of each window that goes. */
+    function closing(shell: FakeShell): void {
+        writeAuxViews(own, ['b']);
+        open(shell, ['a'], side('a'));
+        useProject.getState().setCurrent(null, 0, null);
+    }
+
+    test('waits for the window to save, then for it to be gone, also from a window that shows another project', async () => {
+        const shell = fakeShell(['w1']);
+        const steps: string[] = [];
+        closing(shell);
+        stopAnswering = answerToLeave(PROJECT, 'w1', async (step) => {
+            steps.push(step);
+
+            if (step === 'leave') {
+                shell.alive = [];
+                shell.changed();
+            }
+
+            return true;
+        });
+
+        expect(await auxWindowsOf(PROJECT).save()).toBe(true);
+        expect(readAuxViews()).toEqual({ [own]: ['b'] });
+        expect(await auxWindowsOf(PROJECT).leave()).toBe(true);
+        expect(steps).toEqual(['save', 'leave']);
+        expect(readAuxViews()).toEqual({});
+        expect(shell.opened).toEqual([]);
+    });
+
+    test.each(['save', 'leave'] as const)('a window that cannot %s keeps the project, and comes to the front', async (step) => {
+        const shell = fakeShell(['w1']);
+        closing(shell);
+        stopAnswering = answerToLeave(PROJECT, 'w1', async () => false);
+
+        expect(await auxWindowsOf(PROJECT)[step]()).toBe(false);
+        expect(shell.opened).toEqual([[own]]);
+        expect(readAuxViews()).toEqual({ [own]: ['b'] });
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'The project is still open in another window' }]);
+    });
+
+    test('a window that says nothing keeps the project', async () => {
+        jest.useFakeTimers();
+
+        try {
+            const shell = fakeShell(['w1']);
+            closing(shell);
+            const saved = auxWindowsOf(PROJECT).save();
+            await Promise.resolve();
+            await Promise.resolve();
+            jest.advanceTimersByTime(10_000);
+
+            expect(await saved).toBe(false);
+            expect(shell.opened).toEqual([[own]]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('an auxiliary window whose own edits cannot be saved stays, and one whose edits are saved goes', async () => {
+        const shell = fakeShell(['w1']);
+        const saves = { fail: true };
+        const projects = {
+            saveForLeaving: () => (saves.fail ? Promise.reject(new Error('The disk is full')) : Promise.resolve()),
+            leave: async () => undefined,
+            dispose: () => undefined
+        };
+        const kept = { dispose: () => undefined };
+        setAuxWindowId('w1');
+        open(shell, ['a', 'b'], side('b'));
+        useWindow.getState().show({
+            kind: 'workspace',
+            workspace: { connection: { endpointId: 'local', projects, drawings: kept, diagrams: kept, dispose: () => undefined } } as unknown as Workspace
+        });
+        let closed = 0;
+        stop = startAuxWindow({
+            close: () => {
+                closed += 1;
+                shell.alive = [];
+                shell.changed();
+            }
+        });
+        await settleAll();
+
+        expect(await auxWindowsOf(PROJECT).leave()).toBe(false);
+        expect(closed).toBe(0);
+        expect(useToasts.getState().toasts.some((toast) => toast.description === 'The disk is full')).toBe(true);
+
+        saves.fail = false;
+        expect(await auxWindowsOf(PROJECT).leave()).toBe(true);
+        expect(closed).toBe(1);
     });
 });

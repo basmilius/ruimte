@@ -18,6 +18,7 @@ import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { DROPS_NOTHING, type LeaveAnswer } from '@/state/leave-answer';
 import { stripOf } from '@/state/panel-state';
 import { same } from '@/state/same';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
@@ -360,18 +361,13 @@ export class ProjectClient {
     /*
      * Lets go of the project for another one. What is on screen is written first, and the daemon is told
      * the project is released rather than closed, since switching away does not put it under Recent.
-     * The stores keep what they hold, for the next client to load over. `dropsConflict` is for a person who let go
-     * of the edits of an open conflict, which cannot be written and would otherwise keep the project from being released.
+     * The stores keep what they hold, for the next client to load over. `leaving` is what the person
+     * answered about the edits of an open conflict, which cannot be written and otherwise keep the project here.
      */
-    async leave({ dropsConflict = false }: { dropsConflict?: boolean } = {}): Promise<void> {
-        this.takeHeldChange();
-        this.takeBackUnverified();
+    async leave(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
         const current = this.opened ? this.sink.getState().current : null;
-        if (current) {
-            this.documents.getState().purgeTrash();
-        }
-        await this.beforeLeave();
-        await this.flushOrDrop(dropsConflict);
+        await this.saveForLeaving(leaving);
+        this.forgetDroppedDraft(leaving);
 
         // Another project took the window meanwhile. The stores are about that one now, and its opening released this one.
         if (current !== null && !this.opened) {
@@ -390,18 +386,13 @@ export class ProjectClient {
      * Puts this project away. What is on screen is written first, so the daemon counts and ends the
      * sessions of the document as it stands. Whether anything ends is the daemon's call: another
      * client with the same project open keeps it running. Closing is this client's either way, so
-     * the row moves under Recent here even while the machine still has the project in use. `dropsConflict`
+     * the row moves under Recent here even while the machine still has the project in use. `leaving`
      * is what it is for `leave`.
      */
-    async closeProject({ dropsConflict = false }: { dropsConflict?: boolean } = {}): Promise<void> {
-        this.takeHeldChange();
-        this.takeBackUnverified();
+    async closeProject(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
         const current = this.sink.getState().current;
-        if (this.opened) {
-            this.documents.getState().purgeTrash();
-        }
-        await this.beforeLeave();
-        await this.flushOrDrop(dropsConflict);
+        await this.saveForLeaving(leaving);
+        this.forgetDroppedDraft(leaving);
         this.flushLocal();
         await this.remote.close();
         if (current) {
@@ -558,21 +549,40 @@ export class ProjectClient {
         }
     }
 
-    private async flushOrDrop(dropsConflict: boolean): Promise<void> {
-        const { conflict, current } = this.sink.getState();
+    /*
+     * Writes everything the project has on screen, or keeps it for the next open, and throws when neither works. It lets go of
+     * nothing, so an exit calls it while the window can still stay. The answer is read after the drawings were
+     * written, since the conflict it was about may be settled by then and another one open.
+     */
+    async saveForLeaving(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
+        this.takeHeldChange();
+        this.takeBackUnverified();
 
-        if (!dropsConflict || conflict === null) {
+        if (this.opened) {
+            this.documents.getState().purgeTrash();
+        }
+
+        await this.beforeLeave();
+
+        if (!this.dropsConflict(leaving)) {
             await this.flush();
+        }
+    }
 
+    private dropsConflict(leaving: LeaveAnswer): boolean {
+        return this.sink.getState().conflict !== null && leaving.dropsConflict();
+    }
+
+    /* A draft kept while the machine was away holds the edits the person let go of, and would bring the conflict back at the next open. */
+    private forgetDroppedDraft(leaving: LeaveAnswer): void {
+        const { current } = this.sink.getState();
+
+        if (current === null || !this.dropsConflict(leaving)) {
             return;
         }
 
         this.stopSaveTimer();
-
-        // A draft kept while the machine was away holds the same edits, and would bring the conflict back at the next open.
-        if (current !== null) {
-            this.forgetDraft(current.projectId);
-        }
+        this.forgetDraft(current.projectId);
     }
 
     /* Settles once the project is open on the daemon again after the link came back, at once when no reopen is on its way. */
