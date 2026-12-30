@@ -551,6 +551,7 @@ export class SessionManager {
         const settled = settleWaiting(this.waiting.get(session.id) ?? new Set(), outcome, session.agent?.status ?? null);
         this.waiting.set(session.id, settled.waiting);
         const updatedAt = Date.now();
+        session.heardAt = updatedAt;
         const request = requestOfHook(body, updatedAt);
         const requests = (session.agent?.agentSessionId === outcome.agentSessionId ? (session.agent.requests ?? []) : []).filter(
             (entry) => settled.waiting.has(entry.source) && entry.source !== request?.source
@@ -648,6 +649,11 @@ export class SessionManager {
 
     list(): SessionInfo[] {
         return [...this.sessions.values()].map((session) => this.info(session));
+    }
+
+    /* What the process monitor judges; `heardAt` stays on this machine and off the wire. */
+    processTargets(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; heardAt: number | null }[] {
+        return [...this.sessions.values()].map(({ id, pid, exited, agent, heardAt }) => ({ id, pid, exited, agent, heardAt }));
     }
 
     async attach(sessionId: string, clientId: string, cols?: number, rows?: number): Promise<{ screen: string; cols: number; rows: number; exited: boolean }> {

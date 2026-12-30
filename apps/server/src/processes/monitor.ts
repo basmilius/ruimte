@@ -49,7 +49,7 @@ class ProcessError extends CodedError<ProcessErrorCode> {}
 
 interface ProcessMonitorOptions {
     sampler: ProcessSampler | null;
-    sessions(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; label?: string }[];
+    sessions(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; heardAt: number | null; label?: string }[];
     chats(): { id: string; pid: number; provider: AgentKind; status: AgentStatus; updatedAt: number; quietNoted: boolean }[];
     /* What this daemon's sessions carry as `RUIMTE_CONTEXT_URL`, so a stray of another daemon on the machine is not ours. */
     contextUrl(): string | null;
@@ -407,16 +407,30 @@ export class ProcessMonitor {
                 }
                 const processes = group.entries.map((entry) => this.observed(latest, entry));
                 if (group.kind === 'terminal') {
-                    const agent = sessionsById.get(group.nodeId)?.agent;
+                    const session = sessionsById.get(group.nodeId);
+                    const agent = session?.agent;
                     const state =
                         agent && agent.live
-                            ? { kind: agent.kind, status: agent.status, updatedAt: agent.updatedAt, reportsEnd: this.options.reportsEnd(agent.kind) }
+                            ? {
+                                  kind: agent.kind,
+                                  status: agent.status,
+                                  updatedAt: agent.updatedAt,
+                                  heardAt: session.heardAt ?? agent.updatedAt,
+                                  reportsEnd: this.options.reportsEnd(agent.kind)
+                              }
                             : null;
                     return [{ nodeId: group.nodeId, kind: 'terminal', agent: state, processes }];
                 }
                 const chat = chatsById.get(group.nodeId);
                 const state = chat
-                    ? { kind: chat.provider, status: chat.status, updatedAt: chat.updatedAt, reportsEnd: false, quietNoted: chat.quietNoted }
+                    ? {
+                          kind: chat.provider,
+                          status: chat.status,
+                          updatedAt: chat.updatedAt,
+                          heardAt: chat.updatedAt,
+                          reportsEnd: false,
+                          quietNoted: chat.quietNoted
+                      }
                     : null;
                 return [{ nodeId: group.nodeId, kind: 'chat', agent: state, processes }];
             }),
