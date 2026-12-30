@@ -53,14 +53,37 @@ struct ComputerAction: Identifiable, Equatable {
 enum ChatComputerRun {
     static func rowID(_ firstCall: String) -> String { "computer-\(firstCall)" }
 
+    /// The key of a card closed over this call and those before it. A call opened later opens the card again.
+    static func closedKey(_ rowID: String, call: String) -> String { "\(rowID):\(call):closed" }
+
+    /// The key of a call that was folded while it kept the card open, which stays as it is.
+    static func heldKey(_ rowID: String, call: String) -> String { "\(rowID):\(call):held" }
+
     static func takes(_ tool: ChatToolItem) -> Bool { call(of: tool) != nil }
 
-    static func actions(_ tools: [ChatToolItem]) -> [ComputerAction] {
+    /// `typed` is what the agent typed before this run, which the words of it never tell either.
+    static func actions(_ tools: [ChatToolItem], typed: [String] = []) -> [ComputerAction] {
         let calls = tools.compactMap { tool in
             call(of: tool).map { ComputerCall(id: tool.id, state: tool.state, call: $0) }
         }
-        var reader = ComputerRunReader(calls)
+        var reader = ComputerRunReader(calls, typed: typed)
         return calls.map { reader.read($0) }
+    }
+
+    /// Hands every card what the agent typed before it, since a title typed in one run may be chosen from a menu in a
+    /// later one. Only what came before, so a finished card stays the row it was.
+    @MainActor static func rememberTyped(_ rows: inout [ChatTimelineEntry], of items: [ChatItemState]) {
+        let cards = Dictionary(
+            rows.indices.filter { rows[$0].kind == .computer }.compactMap { index in
+                rows[index].items.first.map { ($0.id, index) }
+            }, uniquingKeysWith: { first, _ in first })
+        guard !cards.isEmpty else { return }
+        var typed: [String] = []
+        for item in items {
+            if let index = cards[item.id] { rows[index].typedBefore = typed }
+            guard let tool = item.item.toolItem, let call = call(of: tool) else { continue }
+            typed += ComputerCall(id: tool.id, state: tool.state, call: call).typed
+        }
     }
 
     /// The apps of a run by name, in the order the agent came to them.
@@ -114,6 +137,15 @@ private struct ComputerCall {
         ComputerVerb.tools[tool] ?? input["action"]?.stringValue.flatMap { ComputerVerb.acts[$0] } ?? .click
     }
 
+    /// The text it types, in lowercase.
+    var typed: [String] {
+        let filled = input["steps"]?.arrayValue?.map { $0["value"] } ?? []
+        return ([input["text"], input["value"]] + filled).compactMap { given in
+            let text = given?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return text.isEmpty ? nil : text.lowercased()
+        }
+    }
+
     func text(_ field: String) -> String? {
         switch input[field] {
         case .string(let text)?: text.isEmpty ? nil : text
@@ -149,10 +181,11 @@ private struct ComputerRunReader {
     private var names: [String: String] = [:]
     private var labels: [String: [String: String]] = [:]
     private var menuItems: [String: [String: String]] = [:]
-    private var typed: [String] = []
+    private var typed: [String]
 
     /// Learns from the whole run first, so an app does not change its name between a call and its answer.
-    init(_ calls: [ComputerCall]) {
+    init(_ calls: [ComputerCall], typed: [String]) {
+        self.typed = typed
         for call in calls {
             learnApps(call.lines)
             if call.tool != "computer_apps", let asked = call.text("app"), let answered = call.answeredName {
@@ -162,11 +195,7 @@ private struct ComputerRunReader {
     }
 
     mutating func read(_ call: ComputerCall) -> ComputerAction {
-        let filled = call.input["steps"]?.arrayValue?.map { $0["value"] } ?? []
-        for given in [call.input["text"], call.input["value"]] + filled {
-            let text = given?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !text.isEmpty { typed.append(text.lowercased()) }
-        }
+        typed += call.typed
         let verb = call.verb
         let app = verb == .apps ? nil : app(of: call)
         let object = object(of: call, verb: verb, app: app)

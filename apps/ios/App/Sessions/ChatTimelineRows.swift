@@ -454,12 +454,17 @@ struct ChatTurnCounts: Equatable {
         }
         var row = ChatTimelineEntry(id: ChatComputerRun.rowID(steps.first?.id ?? ""), kind: .computer, items: steps)
         row.asides = asides
-        // A call a person opened stays in sight when the card goes on over it, as it does in a run of calls. The key names
-        // the last of them, so closing the card counts for the calls that were open then and not for one opened later.
-        let opened = asides.flatMap(\.tools).last { openCalls.contains($0.id) }
-        let toggleID = opened.map { Self.openByItself("\(row.id):\($0.id)") } ?? row.id
-        row.toggleID = toggleID
-        row.expanded = expandedGroups.contains(toggleID) != (opened != nil)
+        row.expanded = expandedGroups.contains(row.id)
+        guard !row.expanded else { return row }
+        // A call a person opened stays in sight when the card goes on over it. The card opens from there only, since the
+        // steps before it would push it out of view.
+        let calls = asides.flatMap { aside in aside.tools.map { (id: $0.id, after: aside.after) } }
+        let closed = calls.lastIndex { expandedGroups.contains(ChatComputerRun.closedKey(row.id, call: $0.id)) }
+        row.openAfter =
+            calls[(closed.map { $0 + 1 } ?? 0)...].first {
+                openCalls.contains($0.id) || expandedGroups.contains(ChatComputerRun.heldKey(row.id, call: $0.id))
+            }?.after
+        row.expanded = row.openAfter != nil
         return row
     }
 

@@ -227,7 +227,9 @@ final class ChatComputerRunTests: XCTestCase {
         func come(_ items: JSONValue...) {
             for item in items { presentation.upsert(item.setting("turnId", .string("turn")).chatItem) }
         }
-        func toggle() { presentation.toggleGroup(presentation.entries[0].toggleID ?? "") }
+        func toggle() {
+            presentation.toggleComputer(presentation.entries[0], open: !presentation.entries[0].expanded)
+        }
         presentation.toggleCall("one")
         come(call("b", "computer_act"))
         XCTAssertEqual(presentation.entries.map(\.id), ["computer-a"])
@@ -238,7 +240,41 @@ final class ChatComputerRunTests: XCTestCase {
         come(bash("two"))
         presentation.toggleCall("two")
         come(call("c", "computer_act"))
-        XCTAssertTrue(presentation.entries[0].expanded, "one opened after the card was closed opens it again")
+        XCTAssertEqual(presentation.entries[0].openAfter, "b", "one opened after the card was closed opens it again")
+    }
+
+    func testTheStepsAboveACommandAPersonOpenedStayAsTheyWereWhenTheCardTakesItIn() {
+        let steps = (1...20).map { call("s\($0)", "computer_act") }
+        let presentation = presentation([call("s0", "computer_state"), bash("early")] + steps + [bash("open")])
+        func shown() -> ComputerCardSteps { ComputerCardSteps(presentation.entries[0], tail: 3) }
+        XCTAssertEqual(shown().lines, 18..<21)
+        presentation.toggleCall("open")
+        presentation.upsert(call("next", "computer_act").setting("turnId", .string("turn")).chatItem)
+
+        XCTAssertEqual(presentation.entries.map(\.id), ["computer-s0"])
+        XCTAssertEqual(presentation.entries[0].openAfter, "s20")
+        XCTAssertEqual(shown().lines, 18..<21)
+        XCTAssertEqual(shown().whole.map(\.id), ["next"])
+        presentation.toggleCall("open")
+        XCTAssertEqual(presentation.entries[0].openAfter, "s20", "folding the command leaves the card as it is")
+
+        presentation.toggleComputer(presentation.entries[0], open: true)
+        XCTAssertEqual(shown().whole.count, 22)
+        XCTAssertFalse(shown().folds)
+    }
+
+    func testACardNeverNamesWhatWasTypedInAnEarlierOne() throws {
+        let title = "Budget for the garden"
+        let presentation = presentation([
+            act("t", "type", ["app": .string("Mail"), "text": .string(title)], "done\ttype\tMail"),
+            item("asked", "user"),
+            call("list", "computer_menu", ["app": .string("Mail")], "done\tmenu\tMail\nmenu\t  [7] \(title)"),
+            call("pick", "computer_menu", ["app": .string("Mail"), "item": .array([.string("7")])], state: "running"),
+        ])
+        let card = try XCTUnwrap(presentation.entries.first { $0.id == "computer-list" })
+        let tools = card.items.compactMap(\.item.toolItem)
+        XCTAssertEqual(ChatComputerRun.actions(tools).map(\.object), [nil, title])
+        XCTAssertEqual(ChatComputerRun.actions(tools, typed: card.typedBefore).map(\.object), [nil, nil])
     }
 
     func testACardThatIsDoneIsTheSameRowWhileALaterAnswerIsWritten() {

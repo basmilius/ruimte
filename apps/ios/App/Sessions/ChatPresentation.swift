@@ -114,6 +114,11 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var limit: ChatLimitRun?
     /// What a card of Computer Use went on over between two of its steps, which are its `items`.
     var asides: [ChatComputerAside] = []
+    /// The step a card of Computer Use is open from, while a command a person opened after it is all that keeps it open;
+    /// what came before stays folded. Nil while the card is wholly open or closed.
+    var openAfter: String?
+    /// What the agent typed before a card of Computer Use.
+    var typedBefore: [String] = []
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
@@ -148,7 +153,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
             && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
-            && lhs.asides == rhs.asides
+            && lhs.asides == rhs.asides && lhs.openAfter == rhs.openAfter && lhs.typedBefore == rhs.typedBefore
     }
 }
 
@@ -436,7 +441,7 @@ final class ChatPresentation {
             [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
         }
         let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
-        // The key of a card that opened over a call names that call too.
+        // A card also has keys that name a call in it.
         expandedGroups = expandedGroups.filter { id in
             kept.contains(id) || order.contains { id.hasPrefix("\(ChatComputerRun.rowID($0)):") }
         }
@@ -571,7 +576,7 @@ final class ChatPresentation {
             reveal(entryID: landing(id) ?? id, flashing: flashing)
             return true
         }
-        if !card.expanded { toggleGroup(card.toggleID ?? card.id) }
+        if !card.expanded || card.openAfter != nil { toggleComputer(card, open: true) }
         reveal(entryID: card.id, staying: true)
         revealedInside = ChatRowFlash(entryID: id)
         if flashing { flash = ChatRowFlash(entryID: id) }
@@ -629,6 +634,21 @@ final class ChatPresentation {
         rebuild()
     }
 
+    /// Opens a card of Computer Use wholly, or closes it over the commands in it that are open.
+    func toggleComputer(_ card: ChatTimelineEntry, open: Bool) {
+        if open {
+            expandedGroups.insert(card.id)
+            expandedGroups.subtract(
+                card.asides.flatMap(\.tools).map { ChatComputerRun.closedKey(card.id, call: $0.id) })
+        } else {
+            expandedGroups.remove(card.id)
+            if let last = card.asides.flatMap(\.tools).last {
+                expandedGroups.insert(ChatComputerRun.closedKey(card.id, call: last.id))
+            }
+        }
+        rebuild()
+    }
+
     func toggleLimit(_ run: ChatLimitRun) {
         if expandedGroups.isDisjoint(with: run.toggleIDs) {
             expandedGroups.formUnion(run.toggleIDs)
@@ -641,9 +661,11 @@ final class ChatPresentation {
     /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
     func toggleCall(_ id: String, holds: String? = nil) {
         if let holds { expandedGroups.insert(holds) }
-        // The card that is open only because this call is stays open when the call folds.
-        if let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }), card.toggleID != card.id {
-            expandedGroups.insert(card.id)
+        // The card that is open only because this call is stays open from there when the call folds.
+        if openCalls.contains(id), let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }),
+            card.openAfter != nil
+        {
+            expandedGroups.insert(ChatComputerRun.heldKey(card.id, call: id))
         }
         if !openCalls.insert(id).inserted { openCalls.remove(id) }
         rebuild()
@@ -711,6 +733,7 @@ final class ChatPresentation {
         let groups = ChatOutputCards.groups(visibleSaved, itemTimes: itemTimes)
         let cards = groups.map(ChatOutputCard.init(saved:))
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
+        ChatComputerRun.rememberTyped(&rows, of: all)
         let latestRun = rows.last { $0.kind == .computer }?.id
         if latestRun != latestComputerRun { latestComputerRun = latestRun }
         let marks = ChatForking.marks(entries: rows)

@@ -27,16 +27,15 @@ struct ChatComputerCard: View {
     private var narrow: Bool { width < Self.sideBySide }
     private var expanded: Bool { entry.expanded }
 
-    /// The bookmark of a reply the closed card does not show.
+    /// The bookmark of a reply the card does not show.
     private var bookmark: ChatBookmark? {
-        guard !expanded, presentation.ownThread else { return nil }
-        return entry.asides.lazy.flatMap(\.rows).compactMap { presentation.bookmarks[$0.id] }.first
+        guard presentation.ownThread else { return nil }
+        return ComputerCardSteps(entry).foldedAsides.lazy.flatMap(\.rows).compactMap { presentation.bookmarks[$0.id] }
+            .first
     }
 
-    private func toggle() { presentation.toggleGroup(entry.toggleID ?? entry.id) }
-
     var body: some View {
-        let actions = ChatComputerRun.actions(entry.items.compactMap(\.item.toolItem))
+        let actions = ChatComputerRun.actions(entry.items.compactMap(\.item.toolItem), typed: entry.typedBefore)
         let state = ComputerCardState(
             actions: actions, latest: presentation.latestComputerRun == entry.id,
             mode: store?.mode(of: chatID), wait: store?.wait(of: chatID), sessionApp: store?.app(of: chatID),
@@ -191,18 +190,22 @@ struct ChatComputerCard: View {
 
     @ViewBuilder private func list(_ state: ComputerCardState) -> some View {
         let tail = state.wait != nil ? 0 : narrow ? Self.tail.narrow : Self.tail.wide
-        let first = expanded ? 0 : max(0, state.actions.count - tail)
+        steps(state.actions, ComputerCardSteps(entry, tail: tail), closes: true)
+    }
+
+    /// The steps, under what unfolds the ones before them. `closes` is for a card without a line of its own to close it by.
+    private func steps(_ actions: [ComputerAction], _ steps: ComputerCardSteps, closes: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if first > 0 || expanded || !entry.asides.isEmpty {
-                ChatExpansionButton(expanding: !expanded) {
-                    toggle()
+            if steps.folds || closes && expanded {
+                ChatExpansionButton(expanding: steps.folds) {
+                    presentation.toggleComputer(entry, open: steps.folds)
                 } label: {
                     HStack(spacing: 8) {
-                        Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 14)
-                        if expanded {
+                        Image(lucide: steps.folds ? "chevron-right" : "chevron-down", size: 14)
+                        if !steps.folds {
                             Text("Show fewer")
-                        } else if first > 0 {
-                            Text("\(first) earlier actions")
+                        } else if steps.lines.lowerBound > 0 {
+                            Text("\(steps.lines.lowerBound) earlier actions")
                         } else {
                             Text("Show all")
                         }
@@ -214,7 +217,7 @@ struct ChatComputerCard: View {
                 .buttonStyle(.plain)
             }
             ComputerActionList(
-                actions: state.actions, first: first, store: store, steps: expanded ? entry.items : [],
+                actions: actions, steps: steps, openAfter: entry.openAfter, store: store,
                 asides: expanded ? asides : [:])
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -243,7 +246,9 @@ struct ChatComputerCard: View {
             String(localized: "\(actions.count) steps"),
             others.isEmpty ? nil : String(localized: "\(others.count) other tool calls"),
         ].compactMap { $0 }
-        return ChatLineCard(open: expanded, press: .folds { toggle() }, filled: true) {
+        return ChatLineCard(
+            open: expanded, press: .folds { presentation.toggleComputer(entry, open: !expanded) }, filled: true
+        ) {
             ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
         } words: {
             Text(verbatim: ComputerWords.used(apps)).chatLineName()
@@ -251,8 +256,42 @@ struct ChatComputerCard: View {
         } side: {
             if failed > 0 { Text("\(failed) failed").foregroundStyle(MobileStyle.statusError) }
         } content: {
-            ComputerActionList(actions: actions, first: 0, store: store, steps: entry.items, asides: asides)
+            steps(actions, ComputerCardSteps(entry), closes: false)
                 .padding(.horizontal, ChatLineMetrics.cardPadding).padding(.bottom, 10)
+        }
+    }
+}
+
+/// Which steps of a card stand in sight.
+@MainActor struct ComputerCardSteps {
+    /// The actions listed by themselves, without the thoughts and other work between them.
+    let lines: Range<Int>
+    /// The steps told whole, with what lies between them.
+    let whole: ArraySlice<ChatItemState>
+    /// What the card went on over and does not show.
+    let foldedAsides: ArraySlice<ChatComputerAside>
+
+    var folds: Bool { lines.lowerBound > 0 || !foldedAsides.isEmpty }
+
+    /// `tail` is how many of the last actions stay in sight above what the card shows whole. They stay when the card takes
+    /// in a command that stood open under it, so nothing above that command changes its height.
+    init(_ entry: ChatTimelineEntry, tail: Int = 0) {
+        let items = entry.items
+        func actions(_ steps: ArraySlice<ChatItemState>) -> Int { steps.count { $0.item.toolItem != nil } }
+        if let after = entry.openAfter, let index = items.firstIndex(where: { $0.id == after }) {
+            let count = actions(items[...index])
+            lines = max(0, count - tail)..<count
+            whole = items[(index + 1)...]
+            foldedAsides = entry.asides.prefix { $0.after != after }
+        } else if entry.expanded {
+            lines = 0..<0
+            whole = items[...]
+            foldedAsides = []
+        } else {
+            let count = actions(items[...])
+            lines = max(0, count - tail)..<count
+            whole = []
+            foldedAsides = entry.asides[...]
         }
     }
 }
@@ -359,28 +398,26 @@ private struct ComputerAsideReveal: ViewModifier {
     }
 }
 
-/// The actions of a run from `first` on, with a line where the agent went to another app, and the thoughts and other
-/// work between them where `steps` holds the whole run.
+/// The actions of a run that stand in sight, with a line where the agent went to another app, and the thoughts and other
+/// work between those told whole.
 private struct ComputerActionList: View {
     let actions: [ComputerAction]
-    let first: Int
+    let steps: ComputerCardSteps
+    let openAfter: String?
     let store: ComputerStore?
-    let steps: [ChatItemState]
     let asides: [String: ComputerAsideRows]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if steps.isEmpty {
-                ForEach(Array(actions.enumerated()).dropFirst(first), id: \.element.id) { index, _ in row(index) }
-            } else {
-                ForEach(steps) { record in
-                    if case .thinking(let thought) = record.item {
-                        let line = ChatThought.line(thought.text)
-                        if !line.isEmpty { self.line("brain", line) }
-                    } else if let index = actions.firstIndex(where: { $0.id == record.id }) {
-                        row(index)
-                        asides[record.id]
-                    }
+            ForEach(steps.lines.clamped(to: actions.indices), id: \.self) { row($0) }
+            if let openAfter { asides[openAfter] }
+            ForEach(steps.whole) { record in
+                if case .thinking(let thought) = record.item {
+                    let line = ChatThought.line(thought.text)
+                    if !line.isEmpty { self.line("brain", line) }
+                } else if let index = actions.firstIndex(where: { $0.id == record.id }) {
+                    row(index)
+                    asides[record.id]
                 }
             }
         }
