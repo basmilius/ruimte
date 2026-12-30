@@ -102,7 +102,7 @@ struct AppHome: View {
         .onOpenURL { url in
             SplashScreen.shared.skip()
             if url == VoiceLiveAttributes.url {
-                voiceScene.showPanel()
+                voiceScene.openPanel()
             } else {
                 runtime.notifications.openActivityURL(url, in: sceneID)
             }

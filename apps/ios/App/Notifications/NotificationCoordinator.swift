@@ -136,7 +136,8 @@ private final class NotificationDeliveryBridge: NSObject, UNUserNotificationCent
             // UIKit's notification completion updates scene snapshots and must run on the main thread.
             defer { completionHandler() }
             guard let answer else { return }
-            let tap = NotificationAppDelegate.runtime.notifications.tap()
+            // An answer opens nothing, unless it fails.
+            let tap = NotificationAppDelegate.runtime.notifications.tap(leads: route != nil || answer == .open)
             if let route {
                 await NotificationAppDelegate.open(route, tap: tap)
             } else if let data {
@@ -146,17 +147,29 @@ private final class NotificationDeliveryBridge: NSObject, UNUserNotificationCent
     }
 }
 
-/// A tap outside the app as it was made, before anything that takes time.
+/// A tap outside the app as it was made, before anything that takes time. Every step hands on this one, so what is
+/// heard late keeps the moment the person made it.
 struct OutsideTap {
     /// Longer than a start with a slow network takes, and short enough that the person still expects the page.
     static let life: TimeInterval = 30
 
+    /// Tells two taps of one moment apart.
     let order: Int
     let at: Date
+    let until: Date
     /// The sign-in it was made under.
     let session: Int
     /// The window that got it. Without one, the active window takes it.
     let scene: String?
+    /// Whether it means to open something. The answer to a notification only does once it failed.
+    let leads: Bool
+    /// Where it leads, once that is read.
+    var destination: NotificationDestination?
+
+    func concerns(_ scene: String) -> Bool { self.scene ?? scene == scene }
+
+    /// The one rule for which tap came first.
+    static func < (lhs: Self, rhs: Self) -> Bool { (lhs.at, lhs.order) < (rhs.at, rhs.order) }
 }
 
 struct NotificationDestination: Identifiable, Hashable {
@@ -199,13 +212,11 @@ struct NotificationDestination: Identifiable, Hashable {
     var supportsActivities: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     var problem: String?
     var busy = false
-    /// What the newest tap asked for, until a window takes it.
-    private var asked: (destination: NotificationDestination, tap: OutsideTap)?
+    /// The taps that may still lead somewhere. One leaves once a window took it or a later one, or the person went on.
+    private var taps: [OutsideTap] = []
+    /// When the person last went on in a window, or the tap it landed on was made. What is older comes too late.
+    @ObservationIgnored private var wentOn: [String: Date] = [:]
     @ObservationIgnored private var issued = 0
-    /// When the newest tap was made.
-    @ObservationIgnored private var issuedAt = Date.distantPast
-    /// The last tap that is over: a window took it, or the person went on to something else.
-    @ObservationIgnored private var settled = 0
     @ObservationIgnored var clock: () -> Date = { .now }
     private var activityTasks: [String: Task<Void, Never>] = [:]
     private var activityDiscoveryTask: Task<Void, Never>?
@@ -674,62 +685,94 @@ struct NotificationDestination: Identifiable, Hashable {
         await updateBadge()
     }
 
-    /// Notes a tap the moment it is made, so what is read before `ask` cannot change its place or its account.
-    func tap(in scene: String? = nil) -> OutsideTap {
+    /// Notes a tap, so what is read before `ask` cannot change its place or its account. `moment` is for one that is
+    /// heard later than the person made it.
+    func tap(
+        in scene: String? = nil, at moment: Date? = nil, for life: TimeInterval = OutsideTap.life, leads: Bool = true
+    ) -> OutsideTap {
+        let at = moment ?? clock()
         issued += 1
-        issuedAt = clock()
-        return OutsideTap(order: issued, at: issuedAt, session: runtime?.sessionRevision ?? 0, scene: scene)
+        let tap = OutsideTap(
+            order: issued, at: at, until: at.addingTimeInterval(life), session: runtime?.sessionRevision ?? 0,
+            scene: scene, leads: leads)
+        taps.removeAll { !stands($0) }
+        // Heard after the person already went on, or after a later tap landed.
+        if !wentOn.contains(where: { tap.concerns($0) && at < $1 }) { taps.append(tap) }
+        return tap
     }
 
     /// Leads a window to a place, at once or when the start has read the account, unless the tap is over by now.
     func ask(for destination: NotificationDestination, tap: OutsideTap) {
-        guard let runtime, !runtime.signingOut, stands(tap), tap.order > asked?.tap.order ?? 0,
-            runtime.starting || (runtime.account != nil && knows(destination))
+        guard let runtime, !runtime.signingOut,
+            runtime.starting || (runtime.account != nil && knows(destination)),
+            let index = taps.firstIndex(where: { $0.order == tap.order }), stands(tap)
         else { return }
-        asked = (destination, tap)
+        taps[index].destination = destination
+        // The person asked the same windows for something else since.
+        taps.removeAll { $0.scene == tap.scene && $0 < tap }
     }
 
     /// Whether a tap may still lead somewhere.
     private func stands(_ tap: OutsideTap) -> Bool {
-        tap.order > settled && tap.session == runtime?.sessionRevision
-            && clock().timeIntervalSince(tap.at) < OutsideTap.life
+        tap.session == runtime?.sessionRevision && clock() < tap.until
     }
 
-    /// Whether a window can go where the tap leads. The machines this phone kept may miss one the account has, so what
-    /// they do not name waits for the start to end, and one the account no longer has is never reached.
-    private var reachable: (destination: NotificationDestination, tap: OutsideTap)? {
-        guard let runtime, runtime.account != nil, let asked, stands(asked.tap),
-            knows(asked.destination)
+    /// The tap a window can go to now: its newest, once the account and the machine are there. The machines this phone
+    /// kept may miss one the account has, so what they do not name waits for the start to end, and one the account no
+    /// longer has is never reached.
+    private func reachable(in scene: String, active: Bool) -> OutsideTap? {
+        guard runtime?.account != nil,
+            let tap = taps.filter({ $0.destination != nil && ($0.scene.map { $0 == scene } ?? active) && stands($0) })
+                .max(by: <),
+            let destination = tap.destination, knows(destination)
         else { return nil }
-        return asked
+        return tap
     }
 
     /// Where a window should go now.
     func destination(in scene: String, active: Bool) -> NotificationDestination? {
-        guard let reachable, reachable.tap.scene.map({ $0 == scene }) ?? active else { return nil }
-        return reachable.destination
+        reachable(in: scene, active: active)?.destination
     }
 
     /// Hands a window its destination, once.
     func take(in scene: String, active: Bool) -> NotificationDestination? {
-        guard let destination = destination(in: scene, active: active), let asked else { return nil }
-        settled = asked.tap.order
-        self.asked = nil
-        return destination
+        guard let tap = reachable(in: scene, active: active) else { return nil }
+        settle(tap, in: scene)
+        return tap.destination
+    }
+
+    /// Whether a tap is the last thing a person asked its window for. One that lost is over.
+    func wins(_ tap: OutsideTap) -> Bool {
+        let outrun = taps.contains { other in
+            other.leads && tap < other && stands(other) && (tap.scene.map(other.concerns) ?? true)
+        }
+        guard !outrun, stands(tap) else {
+            taps.removeAll { $0.order == tap.order }
+            return false
+        }
+        return taps.contains { $0.order == tap.order }
+    }
+
+    /// A tap got what it asked for, and nothing the person asked that window for before may follow.
+    func settle(_ tap: OutsideTap, in scene: String? = nil) {
+        let scene = scene ?? tap.scene
+        taps.removeAll { other in
+            other.order == tap.order || (other < tap && (scene.map(other.concerns) ?? true))
+        }
+        if let scene { wentOn[scene] = max(wentOn[scene] ?? tap.at, tap.at) }
     }
 
     /// The person went on in a window, so a tap that still waits no longer takes them away. One that can land already
-    /// is left to its window, and so is one made after `moment`, when the person did something that is only now heard.
-    func movedOn(in scene: String, at moment: Date? = nil) {
-        guard reachable == nil, asked?.tap.scene ?? scene == scene, moment.map({ issuedAt <= $0 }) ?? true
-        else { return }
-        settled = issued
-        asked = nil
+    /// is left to its window.
+    func movedOn(in scene: String) {
+        wentOn[scene] = clock()
+        let landing = reachable(in: scene, active: true)?.order
+        taps.removeAll { $0.concerns(scene) && $0.order != landing }
     }
 
     /// Forgets what the start that just ended brought no account or machine for.
     func dropUnreachable() {
-        if let asked, runtime?.account == nil || !knows(asked.destination) { self.asked = nil }
+        taps.removeAll { tap in tap.destination.map { runtime?.account == nil || !knows($0) } ?? false }
     }
 
     private func knows(_ destination: NotificationDestination) -> Bool {

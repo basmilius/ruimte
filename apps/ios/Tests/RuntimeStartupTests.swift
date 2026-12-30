@@ -201,16 +201,46 @@ final class RuntimeStartupTests: XCTestCase {
         XCTAssertNil(notifications.take(in: window, active: true), "Its machine left while it waited for a window")
     }
 
-    @MainActor func testWhatAPersonAskedBeforeATapLeavesThatTap() async throws {
+    @MainActor func testWhatIsHeardLateKeepsItsPlaceAmongTheTaps() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        let moment = { Date(timeIntervalSince1970: $0) }
+        notifications.clock = { moment(10) }
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        XCTAssertFalse(notifications.wins(notifications.tap(in: window, at: moment(9))))
+        XCTAssertTrue(notifications.wins(notifications.tap(in: "another window", at: moment(9))))
+        XCTAssertNotNil(notifications.take(in: window, active: true))
+        XCTAssertFalse(
+            notifications.wins(notifications.tap(in: window, at: moment(9))), "Also once the newer one landed")
+
+        let later = notifications.tap(in: window, at: moment(11))
+        XCTAssertTrue(notifications.wins(later))
+        notifications.settle(later)
+        notifications.clock = { moment(20) }
+        notifications.movedOn(in: window)
+        let late = notifications.tap(in: window, at: moment(19))
+        XCTAssertFalse(notifications.wins(late), "The person went on after it")
+        notifications.ask(for: chat("chat"), tap: late)
+        XCTAssertNil(notifications.destination(in: window, active: true))
+    }
+
+    /// The link of the other window waits on, and says nothing about what a person does in this one.
+    @MainActor func testGoingOnInAWindowEndsItsTapWhileALinkWaitsInAnother() async throws {
         let fixture = try RuntimeStartupFixture()
         defer { fixture.close() }
         let notifications = fixture.runtime.notifications
-        notifications.clock = { Date(timeIntervalSince1970: 10) }
-        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
-        notifications.movedOn(in: window, at: Date(timeIntervalSince1970: 9))
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: "another window")
+        // The push of this one is still being read while the person types.
+        let notification = notifications.tap()
+        notifications.movedOn(in: window)
+        notifications.ask(for: chat("notified"), tap: notification)
         await fixture.probe.releaseMachines()
         await fixture.runtime.start()
-        XCTAssertNotNil(notifications.destination(in: window, active: true))
+        XCTAssertNil(notifications.destination(in: window, active: true))
+        XCTAssertEqual(notifications.take(in: "another window", active: false)?.nodeID, "chat")
     }
 
     @MainActor func testATapIsOverAfterAWhile() async throws {

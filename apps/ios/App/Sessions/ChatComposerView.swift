@@ -14,6 +14,7 @@ struct ChatComposerView: View {
     /// Nil leaves it to the machine's setting whether the message joins a running turn.
     let send: (ChatDelivery?) -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.movedOn) private var movedOn
     @State private var photos: [PhotosPickerItem] = []
     @State private var preview: URL?
     @State private var pastedText: String?
@@ -26,6 +27,16 @@ struct ChatComposerView: View {
 
     private var maximumHeight: CGFloat { max(44, min(200, availableHeight * 0.3)) }
 
+    /// The field writes here once it has the cursor. Where the app gave it that, `focused` says so already.
+    private var touched: Binding<Bool> {
+        Binding(
+            get: { focused },
+            set: { value in
+                if value, !focused { movedOn() }
+                focused = value
+            })
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !model.composition.quote.isEmpty { quoteStrip.padding(.top, 10) }
@@ -33,7 +44,7 @@ struct ChatComposerView: View {
                 contextStrip.padding(.top, 10)
             }
             HStack(alignment: .bottom, spacing: 6) {
-                editor(maximumHeight: maximumHeight, focus: $focused)
+                editor(maximumHeight: maximumHeight, focus: touched)
                     .padding(.vertical, 15)
                     .accessibilityFocused($editorAccessible)
                 if model.offersContinue {
@@ -48,7 +59,7 @@ struct ChatComposerView: View {
             // Keep the focus gesture behind controls and UIKit's text selection gestures.
             Color.clear
                 .contentShape(RoundedRectangle(cornerRadius: 26))
-                .onTapGesture { focused = true }
+                .onTapGesture { touched.wrappedValue = true }
                 .allowsHitTesting(!model.queueBusy)
                 .accessibilityHidden(true)
         }
@@ -74,7 +85,9 @@ struct ChatComposerView: View {
         .fileImporter(isPresented: $sheets.files, allowedContentTypes: [.item], allowsMultipleSelection: true) {
             result in
             switch result {
-            case .success(let urls): importFiles(urls)
+            case .success(let urls):
+                movedOn()
+                importFiles(urls)
             case .failure(let error): model.composition.problem = error.localizedDescription
             }
         }
@@ -84,6 +97,7 @@ struct ChatComposerView: View {
         )
         .onChange(of: photos) { _, selected in
             guard !selected.isEmpty else { return }
+            movedOn()
             photos = []
             let jobs = selected.enumerated().compactMap { index, item -> (UUID, PhotosPickerItem, String)? in
                 let name = String(localized: "Photo \(model.attachments.count + index + 1)")
@@ -236,6 +250,7 @@ struct ChatComposerView: View {
 
     private var continueButton: some View {
         Button {
+            movedOn()
             Task { await model.continueTurn() }
         } label: {
             Label(String(localized: "Continue"), lucideIcon: "play", iconSize: 14)
@@ -289,6 +304,7 @@ struct ChatComposerView: View {
     }
 
     private func importCapture(_ image: UIImage) {
+        movedOn()
         let name = String(localized: "Photo \(model.attachments.count + model.composition.imports.count + 1)") + ".jpg"
         guard let id = model.composition.reserve(name) else { return }
         Task {
@@ -328,6 +344,7 @@ struct ChatComposerView: View {
     }
 
     private func importProviders(_ providers: [NSItemProvider]) {
+        movedOn()
         for provider in providers {
             let name = provider.suggestedName ?? String(localized: "Pasted image")
             guard let id = model.composition.reserve(name) else { continue }

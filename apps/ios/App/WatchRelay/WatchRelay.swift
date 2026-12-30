@@ -253,7 +253,8 @@ import os
         guard let show = pendingShow else { return }
         pendingShow = nil
         guard Date.now.timeIntervalSince(show.at) < Self.showFor else { return }
-        runtime.notifications.ask(for: show.destination, tap: runtime.notifications.tap())
+        runtime.notifications.ask(
+            for: show.destination, tap: runtime.notifications.tap(at: show.at, for: Self.showFor))
     }
 
     // MARK: Timings

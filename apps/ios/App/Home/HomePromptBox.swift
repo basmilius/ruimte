@@ -182,13 +182,18 @@ private struct HomeMachineMenu<Words: View>: View {
     let runtime: AppRuntime
     let home: HomeModel
     @ViewBuilder let label: Words
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         Menu {
             Picker(
                 "Machine",
                 selection: Binding(
-                    get: { home.machineID ?? "" }, set: { home.pick($0, runtime: runtime) })
+                    get: { home.machineID ?? "" },
+                    set: { machineID in
+                        movedOn()
+                        home.pick(machineID, runtime: runtime)
+                    })
             ) {
                 ForEach(runtime.machines, id: \.id) { machine in
                     Text(verbatim: runtime.session(for: machine).endpoint.label ?? machine.name).tag(machine.id)
@@ -206,6 +211,7 @@ private struct HomeMachineMenu<Words: View>: View {
 struct HomeTabBarField: View {
     let runtime: AppRuntime
     let home: HomeModel
+    @Environment(\.movedOn) private var movedOn
 
     private var view: HomeAnswerView { home.store?.kept.answer.view ?? .none }
 
@@ -227,6 +233,7 @@ struct HomeTabBarField: View {
     private var field: some View {
         HStack(spacing: 0) {
             Button {
+                movedOn()
                 home.typing = true
             } label: {
                 HStack(spacing: MobileSpacing.small) {
@@ -278,6 +285,7 @@ private struct HomeFirstQuestion<Bar: View>: View {
     @ViewBuilder let bar: Bar
     @FocusState private var editing: Bool
     @Environment(\.homeFieldInTabBar) private var inTabBar
+    @Environment(\.movedOn) private var movedOn
 
     private var open: Bool { focused || store.asking || !store.draft.isEmpty }
 
@@ -317,7 +325,11 @@ private struct HomeFirstQuestion<Bar: View>: View {
         .disabled(store.asking)
         .modifier(HomeRestingField(rests: !open && inTabBar))
         .onChange(of: open, initial: true) { _, open in store.resting = !open }
-        .onChange(of: editing) { _, editing in focused = editing }
+        .onChange(of: editing) { _, editing in
+            // The app sets `focused` first, so a field that gets the cursor before it was touched.
+            if editing, !focused { movedOn() }
+            focused = editing
+        }
         .onChange(of: focused) { _, focused in if editing != focused { editing = focused } }
     }
 }

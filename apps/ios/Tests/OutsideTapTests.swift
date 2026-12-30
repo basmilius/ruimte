@@ -94,6 +94,92 @@ import UIKit
         #expect(notifications.destination(in: scene, active: true) == nil)
     }
 
+    @Test(arguments: [AppDoor.Place.needsYou, .voice, .newChat(nil)])
+    func aShortcutThatWaitedLeavesTheNewerTap(_ place: AppDoor.Place) async throws {
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let notifications = design.runtime.notifications
+        // A machine the start still has to bring, so the link waits after the shortcut is heard.
+        let late = design.runtime.machines.removeLast()
+        AppDoor.shared.open(place, at: .now.addingTimeInterval(-5))
+        notifications.ask(for: chat("newer", on: late.id), tap: notifications.tap(in: scene))
+        let voiceScene = VoiceScene(id: scene)
+        voiceScene.movedOn = movedOn(notifications)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: Color.clear.modifier(
+                    AppDoorWatch(
+                        runtime: design.runtime, now: NowModel(), router: PhoneRouter(), padRouter: PadRouter(),
+                        voiceScene: voiceScene, clear: {})
+                )
+                .environment(\.scenePhase, .active)))
+        defer { window.close() }
+        design.runtime.account = Account(id: "design-account", provider: .apple, login: nil)
+        for _ in 0..<100 where AppDoor.shared.request != nil { await displayFrames() }
+        #expect(AppDoor.shared.request == nil)
+        await displayFrames(3)
+
+        design.runtime.machines.append(late)
+        #expect(notifications.destination(in: scene, active: true)?.nodeID == "newer")
+        #expect(!voiceScene.showsPanel)
+    }
+
+    @Test func aMachinePickedForHomeEndsALinkThatWaits() async throws {
+        try NativePresentationProbe.enableAccessibility()
+        let domain = "OutsideTapTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let notifications = design.runtime.notifications
+        let machine = try #require(design.machines.first)
+        notifications.ask(for: chat("composer-queue", on: machine.id), tap: notifications.tap(in: scene))
+        let home = HomeModel(defaults: defaults)
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: HomeAgentColumns(
+                    part: .first, runtime: design.runtime, now: NowModel(), home: home, folds: .shared,
+                    doors: HomeDoors(open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, addMachine: {}),
+                    openLink: { _ in }, newChat: {}, openFolder: {}
+                )
+                .environment(\.movedOn, movedOn(notifications))))
+        defer { window.close() }
+        let session = try #require(design.runtime.session(machineID: machine.id))
+        let pressed = await press(session.endpoint.label ?? machine.name, in: window)
+        try #require(pressed)
+        #expect(home.machineID == machine.id)
+
+        design.runtime.account = Account(id: "design-account", provider: .apple, login: nil)
+        #expect(notifications.destination(in: scene, active: true) == nil)
+    }
+
+    @Test(arguments: [false, true]) func workInAComposerEndsALinkThatWaits(attaching: Bool) async throws {
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let notifications = design.runtime.notifications
+        let machineID = try #require(design.machines.first?.id)
+        notifications.ask(for: chat("composer-queue", on: machineID), tap: notifications.tap(in: scene))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = ChatModel(client: ScriptedMachine(), chatID: "chat", machineID: machineID, draftRoot: root)
+        let host = UIHostingController(
+            rootView: ComposerStage(model: model).environment(\.movedOn, movedOn(notifications)))
+        let window = UIWindow.showing(host)
+        defer { window.close() }
+        await displayFrames(2)
+        let field = try #require(host.view.descendant(of: ComposerTextView.self))
+        if attaching {
+            let attach = try #require(field.importItems)
+            attach([NSItemProvider(object: UIImage())])
+        } else {
+            #expect(field.becomeFirstResponder())
+        }
+        await displayFrames()
+
+        design.runtime.account = Account(id: "design-account", provider: .apple, login: nil)
+        #expect(notifications.destination(in: scene, active: true) == nil)
+    }
+
     private func movedOn(_ notifications: NotificationCoordinator) -> MovedOnAction {
         MovedOnAction(scene: scene) { [scene] in notifications.movedOn(in: scene) }
     }
@@ -111,5 +197,15 @@ import UIKit
             }
         }
         return false
+    }
+}
+
+private struct ComposerStage: View {
+    let model: ChatModel
+    @State private var sheets = ChatComposerSheets()
+    @State private var focused = false
+
+    var body: some View {
+        ChatComposerView(model: model, sheets: sheets, focused: $focused, availableHeight: 600) { _ in }
     }
 }

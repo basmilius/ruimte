@@ -410,6 +410,7 @@ private struct HomeNotice: View {
 private struct HomeMachineChoice: View {
     let runtime: AppRuntime
     let home: HomeModel
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         VStack(alignment: .leading, spacing: MobileSpacing.small) {
@@ -420,7 +421,10 @@ private struct HomeMachineChoice: View {
                 let session = runtime.session(for: machine)
                 HomeChoiceButton(
                     title: session.endpoint.label ?? machine.name, icon: session.icons.icon?.value ?? "server"
-                ) { home.pick(machine.id, runtime: runtime) }
+                ) {
+                    movedOn()
+                    home.pick(machine.id, runtime: runtime)
+                }
             }
         }
     }
