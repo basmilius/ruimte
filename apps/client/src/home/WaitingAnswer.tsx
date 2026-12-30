@@ -16,7 +16,10 @@ import { openRow, targetOf } from './row-target';
 export function WaitingAnswer({ row, onFocusEmpty }: { row: HomeRow; onFocusEmpty(): void }) {
     const { t } = useTranslation('shell');
     const { node } = row.entry;
-    const asking = useAskingNode(node.endpointId ?? row.entry.endpointId, node);
+    const own = { endpointId: node.endpointId ?? row.entry.endpointId, node };
+    const child = useAskingNode(own.endpointId, node);
+    // The tasks are those of the chat itself, also while an agent under it asks something.
+    const asking = row.held === undefined ? child : own;
     const machine = machineIn(
         useEndpoints((state) => state.endpoints),
         asking.endpointId

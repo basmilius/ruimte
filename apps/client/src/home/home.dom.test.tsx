@@ -1535,14 +1535,33 @@ describe('a chat of Home that asks the person something', () => {
         return chatInfoOf(chatId, { queue, queuePaused: true, ...patch });
     }
 
-    /* What the machine does with the queue of a chat, told to every client. */
-    function changeChat(chatId: string, patch: Partial<ChatInfo>): void {
-        chats = chats.map((info) => (info.chatId === chatId ? { ...info, ...patch } : info));
-        studio.emit('chat.status', { chatId, info: chats.find((info) => info.chatId === chatId)! });
+    /*
+     * What the machine does with the queue of a chat, told to every client one step at a time and in the order of
+     * `ChatCore`: a turn is over before anything holds the queue.
+     */
+    function changeChat(chatId: string, ...steps: Partial<ChatInfo>[]): void {
+        for (const step of steps) {
+            chats = chats.map((info) => (info.chatId === chatId ? { ...info, ...step } : info));
+            studio.emit('chat.status', { chatId, info: chats.find((info) => info.chatId === chatId)! });
+        }
+    }
+
+    /* The queue goes on with its first task. */
+    function goOn(chatId: string): void {
+        const { queue = [] } = chats.find((info) => info.chatId === chatId)!;
+        const lifted = { queueAsked: undefined, queueStops: undefined };
+        changeChat(chatId, lifted, { queuePaused: false }, { queue: queue.slice(1) }, { status: 'running', activeTurnId: 'next' });
+    }
+
+    function unqueue(chatId: string, messageId: string): void {
+        const { queue = [] } = chats.find((info) => info.chatId === chatId)!;
+        const left = queue.filter(({ id }) => id !== messageId);
+        changeChat(chatId, { queue: left, ...(left.length > 0 ? {} : { queueAsked: undefined, queueStops: undefined }) });
     }
 
     test('one that asked something and holds tasks shows both, and goes on with them', async () => {
-        await openWith(holding(left.chatId, { queueAsked: { turnId: 'turn' } }));
+        await openWith(holding(left.chatId, { status: 'running', activeTurnId: 'turn', queuePaused: false }));
+        expect(sectionTitled('Needs you')).toBeNull();
         studio.answer('chat.attach', ({ chatId }) => ({
             info: chats.find((info) => info.chatId === chatId)!,
             items: [
@@ -1556,7 +1575,7 @@ describe('a chat of Home that asks the person something', () => {
                 } as ChatItem
             ]
         }));
-        await act(async () => changeChat(left.chatId, { queueAsked: { turnId: 'later' } }));
+        await act(async () => changeChat(left.chatId, { status: 'idle', activeTurnId: null }, { queueAsked: { turnId: 'turn' } }, { queuePaused: true }));
         await until(() => sectionTitled('Needs you')?.textContent?.includes('Shall I publish them?') === true);
 
         const card = sectionTitled('Needs you')!;
@@ -1565,7 +1584,7 @@ describe('a chat of Home that asks the person something', () => {
         expect(card.textContent).not.toContain('The notes are ready.');
 
         studio.answer('chat.stopQueue', ({ chatId }) => {
-            changeChat(chatId, { status: 'running', activeTurnId: 'next', queueAsked: undefined, queuePaused: false });
+            goOn(chatId);
 
             return {};
         });
@@ -1578,7 +1597,7 @@ describe('a chat of Home that asks the person something', () => {
 
     test('the tasks of one the person paused can be removed', async () => {
         studio.answer('chat.unqueue', ({ chatId, messageId }) => {
-            changeChat(chatId, { queue: chats.find((info) => info.chatId === chatId)!.queue!.filter(({ id }) => id !== messageId) });
+            unqueue(chatId, messageId);
 
             return { message: { id: messageId, text: '', createdAt: 1 } };
         });
@@ -1588,6 +1607,24 @@ describe('a chat of Home that asks the person something', () => {
         await clickOn(button('Remove tasks'));
         await until(() => sectionTitled('Needs you') === null);
         expect(requestsOf('chat.unqueue')).toEqual(['task-0', 'task-1'].map((messageId) => ({ chatId: left.chatId, messageId })));
+    });
+
+    test('the tasks are those of the question itself while an agent it gave a task to asks something snoozed', async () => {
+        const task = taskOf('dig', { projectId: 'chats', parentId: left.chatId, childId: 'digger' });
+        useTasks.setState({ byEndpoint: { [STUDIO]: { [task.id]: task } } });
+        useSnoozes.getState().receive(STUDIO, [{ nodeId: 'digger', until: JUST_NOW + 24 * 60 * 60_000 }]);
+        release.push(() => useSnoozes.getState().receive(STUDIO, []));
+        studio.answer('chat.stopQueue', ({ chatId }) => {
+            goOn(chatId);
+
+            return {};
+        });
+        await openWith(holding(left.chatId), waiting('digger'));
+        await until(() => button('Go on') !== null);
+
+        await clickOn(button('Go on'));
+        await until(() => requestsOf('chat.stopQueue').length === 1);
+        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false }]);
     });
 
     test('what is queued behind a turn at work needs nobody', async () => {
