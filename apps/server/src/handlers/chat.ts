@@ -125,6 +125,9 @@ function registerRequests(
                 throw new CodedError('task-of-other-chat', 'This chat did not give this task. Stop it in the chat that did');
             }
             if (task.status === 'open') {
+                if (payload.childId !== undefined && payload.childId !== task.childId) {
+                    throw new CodedError('task-handed-over', 'Another agent has this task now, so nothing was stopped');
+                }
                 await stopNode(task.childId, reason);
             }
         });

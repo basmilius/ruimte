@@ -188,7 +188,7 @@ struct ChatAgentSheet: View {
             // The task may have settled or gone to another agent while the question stood.
             guard let row = latest(call, in: agent.openedBy), offered(row, of: agent) == kind else { return }
             do {
-                try await model.stopSubagent(call.toolUseID, in: agent.openedBy)
+                try await model.stopSubagent(call.toolUseID, in: agent.openedBy, kind: kind)
             } catch {
                 failure = error.localizedDescription
             }

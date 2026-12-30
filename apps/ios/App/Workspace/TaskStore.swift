@@ -9,6 +9,9 @@ final class TaskStore {
     private(set) var tasks: [String: AgentTask] = [:] {
         didSet { byChild = Self.newest(tasks.values) }
     }
+    /// The tasks heard of on this connection. One from before it may have gone to another agent meanwhile, so it says
+    /// nothing of a row until the machine names it again.
+    private(set) var heard: [String: AgentTask] = [:]
     /// The newest task each node was opened with, since a node given a task twice shows the one it works on now.
     private(set) var byChild: [String: AgentTask] = [:]
     @ObservationIgnored private var projects: [String: Int] = [:]
@@ -16,6 +19,7 @@ final class TaskStore {
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [.apply(.taskChanged, as: TaskChangedEvent.self) { [weak self] in self?.put($0.task) }],
+        connection: { [weak self] connected in if connected { self?.heard.removeAll() } },
         read: { [weak self] in await self?.askAll() })
 
     init(client: any MachineRequesting) { self.client = client }
@@ -26,6 +30,7 @@ final class TaskStore {
         live.stop()
         projects.removeAll()
         tasks.removeAll()
+        heard.removeAll()
     }
 
     func watch(_ projectID: String) {
@@ -44,17 +49,23 @@ final class TaskStore {
 
     /// What one project answered; a task of that project it no longer lists is gone.
     func setProjectTasks(_ projectID: String, _ list: [AgentTask]) {
-        var next = tasks.filter { $0.value.projectId != projectID }
-        for task in list { next[task.id] = task }
-        if next != tasks { tasks = next }
+        func replaced(_ known: [String: AgentTask]) -> [String: AgentTask] {
+            var next = known.filter { $0.value.projectId != projectID }
+            for task in list { next[task.id] = task }
+            return next
+        }
+        let (all, now) = (replaced(tasks), replaced(heard))
+        if all != tasks { tasks = all }
+        if now != heard { heard = now }
     }
 
     func put(_ task: AgentTask) {
-        guard tasks[task.id] != task else { return }
-        tasks[task.id] = task
+        if tasks[task.id] != task { tasks[task.id] = task }
+        if heard[task.id] != task { heard[task.id] = task }
     }
 
-    func task(_ id: String) -> AgentTask? { tasks[id] }
+    /// The task of a row, nil while this connection has yet to hear of it.
+    func task(_ id: String) -> AgentTask? { heard[id] }
 
     func childTask(_ childID: String) -> AgentTask? { byChild[childID] }
 

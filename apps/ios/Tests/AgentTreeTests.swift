@@ -227,6 +227,29 @@ import XCTest
         XCTAssertNotNil(given.agents.last?.toolUseID)
     }
 
+    func testAnAgentStandsUnderTheChatThatGaveItsTaskWhicheverComesFirst() {
+        var known = sources(
+            [task("lead", "fork", 10), task("lead", "origin", 20), task("origin", "worker", 5, id: "copied")],
+            subagents: ["fork": [summary("task-copied", child: "worker")]])
+        known.forkedAt = ["fork": 50]
+        for order in [["fork", "origin"], ["origin", "fork"]] {
+            let tree = AgentTree(chatID: "lead", items: order.map { row($0) }, sources: known)
+            XCTAssertEqual(
+                shape(tree.agents), order.map { $0 == "origin" ? "origin(worker)" : $0 }.joined(separator: " "))
+            let origin = tree.agents.first { $0.id == "origin" }
+            XCTAssertNotNil(origin?.agents.first?.call, "Only there it can be stopped")
+        }
+        let copied = row("worker", id: "task-copied")
+        let root = AgentTree(chatID: "lead", items: [copied, row("origin")], sources: known)
+        XCTAssertEqual(shape(root.agents), "origin(worker)")
+    }
+
+    func testAnAgentBelowTheOneItGaveATaskKeepsItsPlace() {
+        let known = sources([task("worker", "origin", 20), task("origin", "worker", 5, id: "copied")])
+        let tree = AgentTree(chatID: "fork", items: [row("worker", id: "task-copied")], sources: known)
+        XCTAssertEqual(shape(tree.agents), "worker(origin)")
+    }
+
     func testASettledAgentThatRunsAgainOnAnUnknownTaskReadsAsRunning() {
         let tree = AgentTree(
             chatID: "lead", items: [row("child")],

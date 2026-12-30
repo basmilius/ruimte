@@ -421,7 +421,7 @@ function StopAgent({ agent, stop, title, onClose }: { agent: TreeAgent; stop: Ag
     const send = (): void => {
         // Straight to the machine of the chat that started it: the action finds a chat's machine by its node, which a hidden one has not.
         machineTransport(openerMachine)
-            .request('chat.stopSubagent', { chatId: openedBy, toolUseId: stop.toolUseId })
+            .request('chat.stopSubagent', { chatId: openedBy, toolUseId: stop.toolUseId, ...(stop.kind === 'task' ? { childId: agent.id } : {}) })
             .catch((e: unknown) => {
                 useToasts.getState().show({ kind: 'error', title: t('agentTree.stopFailed', { title }), description: messageOf(e) });
             });

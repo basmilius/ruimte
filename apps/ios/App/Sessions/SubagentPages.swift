@@ -31,10 +31,12 @@ extension View {
 }
 
 extension ChatModel {
-    /// `chatID` is the chat that started it, which for one below another agent is not this chat.
-    func stopSubagent(_ toolUseID: String, in chatID: String) async throws {
-        _ = try await client.request(
-            .chatStopSubagent, payload: .object(["chatId": .string(chatID), "toolUseId": .string(toolUseID)]))
+    /// `chatID` is the chat that started it, which for one below another agent is not this chat. A stop of a task names
+    /// the agent it is for, since the machine may have given the task to another one that this app has yet to hear of.
+    func stopSubagent(_ toolUseID: String, in chatID: String, kind: SubagentStop) async throws {
+        var payload: [String: JSONValue] = ["chatId": .string(chatID), "toolUseId": .string(toolUseID)]
+        if case .task(let childID) = kind { payload["childId"] = .string(childID) }
+        _ = try await client.request(.chatStopSubagent, payload: .object(payload))
     }
 
     /// The question before a task stops, since that ends the agent working on it and every agent that one opened.
@@ -557,7 +559,7 @@ private struct SubagentStopButton: ViewModifier {
         // The task may have settled or gone to another agent while the question stood.
         guard stop == kind else { return }
         do {
-            try await model.stopSubagent(crumb.toolUseID, in: model.chatID)
+            try await model.stopSubagent(crumb.toolUseID, in: model.chatID, kind: kind)
         } catch {
             failure = error.localizedDescription
         }

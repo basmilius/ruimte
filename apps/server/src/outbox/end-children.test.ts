@@ -356,6 +356,26 @@ describe('stopping one task from the list of the chat that gave it', () => {
         expect(daemon.sessions.get(terminal)?.exited).toBe(true);
         expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
     });
+
+    test('refuses a stop meant for the agent that had the task before, and ends nothing', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat, terminal } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        await daemon.tasks.handOver(task.id, terminal);
+        const stop = (childId: string) => daemon.request('chat.stopSubagent', { chatId: 'chat-lead', toolUseId: `task-${task.id}`, childId });
+
+        expect(await stop(chat)).toMatchObject({ ok: false, error: { code: 'task-handed-over' } });
+        await daemon.worker.settled();
+        expect(daemon.sessions.get(terminal)?.exited).toBe(false);
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+        expect(daemon.tasks.get(task.id)?.status).toBe('open');
+
+        expect(await stop(terminal)).toMatchObject({ ok: true });
+        await daemon.worker.settled();
+        await daemon.adapter.forSession(terminal).exited;
+        expect(daemon.sessions.get(terminal)?.exited).toBe(true);
+    });
 });
 
 /* The wiring over a lineage that holds one child of `record`, with every end it owes written down. */

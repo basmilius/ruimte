@@ -33568,6 +33568,10 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 256
+      },
+      "childId": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [

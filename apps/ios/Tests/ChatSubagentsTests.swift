@@ -153,6 +153,19 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertNotEqual(stop("before"), stop("after"))
     }
 
+    @MainActor func testAStopOfATaskNamesTheAgentThePersonWasAskedAbout() async throws {
+        let machine = ScriptedMachine()
+        let model = ChatModel(client: machine, chatID: "lead", machineID: "machine")
+        try await model.stopSubagent("task-1", in: "lead", kind: .task("node"))
+        try await model.stopSubagent("use", in: "lead", kind: .native)
+        XCTAssertEqual(
+            machine.sent.map(\.payload),
+            [
+                .object(["chatId": .string("lead"), "toolUseId": .string("task-1"), "childId": .string("node")]),
+                .object(["chatId": .string("lead"), "toolUseId": .string("use")]),
+            ])
+    }
+
     /// The task list loads after the thread, and a closed project tells of no task.
     @MainActor func testAForkOffersNoStopForARowItCopiedWhileItsTaskIsUnknown() {
         let fields: [String: JSONValue] = ["origin": .string("ruimte"), "childId": .string("node")]
