@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { deriveTimelineRows } from '@adecore/agents-react/chat';
 import { EMPTY_FIND_QUERY, type FindQuery } from '@adecore/editor-react/models';
-import type { ChatItem, ChatToolItem } from '@ruimte/contracts';
+import { HOST_TASK_ORIGIN, taskRowId, type ChatItem, type ChatToolItem } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { subagentItem } from '../../testing/chat-info';
 import { computerLines } from './computer-lines';
 import { hitRow, indexRows, placeOfHit, searchChat } from './search';
 
@@ -91,6 +92,19 @@ describe('searchChat', () => {
 
         expect(keys([asks], query('left one'))).toEqual(['ask:output:0']);
         expect(keys([asks, question], query('left one'))).toEqual([]);
+    });
+
+    test('a call that opened a task is not found beside the row of that task', () => {
+        const start = tool('start', { cli: 'claude', task: 'Sort the sidebar' }, 'chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', {
+            name: 'mcp__ruimte__agent_start'
+        });
+        const row: ChatItem = {
+            ...subagentItem(taskRowId('task-1'), { description: 'Sort the sidebar', turnId: 't1', createdAt: 2 }),
+            origin: HOST_TASK_ORIGIN
+        };
+
+        expect(keys([start, row], query('sidebar'))).toEqual([`${row.id}:summary:0`]);
+        expect(keys([start], query('sidebar'))).toEqual(['start:summary:0']);
     });
 
     test('a call in a card is found by the line the card draws', () => {

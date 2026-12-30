@@ -274,6 +274,34 @@ export function sentByNotifyTool(call: ToolLookCall): CommandLookSent | null {
     return sentMessage({ id, text, project: project ?? null }, call);
 }
 
+/* The column with the task's id in the lines each of these tools answers with, by the kind of its line. */
+const TASK_COLUMNS: Readonly<Record<string, { readonly words: readonly string[]; readonly at: number; readonly column: number }>> = {
+    agent_start: { words: ['chat', 'terminal'], at: 1, column: 5 },
+    agent_team: { words: ['chat', 'terminal'], at: 1, column: 6 },
+    task_new: { words: ['task'], at: 0, column: 1 }
+};
+
+/*
+ * The tasks a call opened, or null for one that opened none. An answer that names a file which did not arrive in a
+ * worktree keeps its line, since the row of the task does not say so.
+ */
+export function tasksOpenedBy({ tool, input, output }: ToolLookCall): readonly string[] | null {
+    const place = Object.hasOwn(TASK_COLUMNS, tool) ? TASK_COLUMNS[tool]! : null;
+    const lines = (output ?? '').split('\n').map((line) => line.split('\t'));
+
+    if (place === null || input.dry_run === true || lines.some(([word]) => word === 'not-copied')) {
+        return null;
+    }
+
+    const ids = lines.flatMap((words) => {
+        const id = place.words.includes(words[place.at] ?? '') ? words[place.column] : undefined;
+
+        return id === undefined || id === '' ? [] : [id];
+    });
+
+    return ids.length === 0 ? null : ids;
+}
+
 /* `ruimte-context` as a tool of Ruimte's own in a chat, with the mark, the name of the part it works on and titles for ids. */
 const RUIMTE_COMMAND_LOOK: CommandLook = {
     program: 'ruimte-context',
@@ -294,6 +322,7 @@ const RUIMTE_TOOL_LOOK: ToolLook = {
     sentence: (count) => i18next.t('chat:commandLook.usedAny', { count }),
     useNames: useContextNames,
     sent: sentByNotifyTool,
+    openedTasks: tasksOpenedBy,
     runCard: { takes: takesComputerTool, Card: ComputerRunCard }
 };
 

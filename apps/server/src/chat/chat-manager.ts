@@ -104,6 +104,8 @@ export interface ChatFacts {
     turnEnded(chatId: string, state: 'done' | 'aborted' | 'error'): void;
     // The tasks a chat gave, so a chat loaded from disk shows a row for each even when a crash lost the write of one.
     taskRows(chatId: string): Task[];
+    // A task by its id, whichever chat gave it: a fork copies the rows of its original, so only the task says whose it is and who works on it.
+    taskOf(taskId: string): Task | undefined;
     // A cleared chat is a conversation that gave no task, so what it gave before wakes it no more; the rows stay for a person.
     dropWakes(chatId: string): Promise<void>;
     endChildren(chatId: string): Promise<unknown>;
@@ -275,6 +277,7 @@ export class ChatManager {
                     return digest === undefined ? {} : { instructions: digest };
                 },
                 taskRows: (chatId) => facts.taskRows(chatId),
+                taskOf: (taskId) => facts.taskOf(taskId),
                 clearing: async (chatId) => {
                     await facts.endChildren(chatId);
                 },

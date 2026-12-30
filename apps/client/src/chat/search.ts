@@ -1,5 +1,16 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, limitRowsOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
+import {
+    handbackReportOf,
+    limitRowsOf,
+    lookRunOf,
+    questionCallsOf,
+    sentMessageOf,
+    stripAnsi,
+    taskCallsOf,
+    todoListOf,
+    todosOf,
+    toolLine
+} from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -174,11 +185,12 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
     }
     const hits: ChatHit[] = [];
     const asking = questionCallsOf(items);
+    const delegated = taskCallsOf(items, RUIMTE_TOOL_LOOKS);
     const todos = todoTexts(items);
 
     for (const item of items) {
-        // The question itself stands in the thread, without a line for the call that asked it.
-        if (asking.has(item.id)) {
+        // The question itself stands in the thread, and so do the tasks a call opened, without a line for the call.
+        if (asking.has(item.id) || delegated.has(item.id)) {
             continue;
         }
 
