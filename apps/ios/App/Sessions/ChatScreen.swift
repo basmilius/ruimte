@@ -242,6 +242,15 @@ struct ChatScreen: View {
                 model: model, turnID: request.turnID, originalTitle: origin?.title ?? title, origin: origin?.shape,
                 forked: openFork)
         }
+        .mobileSheet(
+            item: Binding(
+                get: { model.presentation.pointsRequest }, set: { model.presentation.pointsRequest = $0 })
+        ) { request in
+            ChatQuoteSheet(request: request) { points in
+                model.composition.ask(points, from: request.itemID)
+                composerFocused = true
+            }
+        }
         .navigationDestination(
             item: Binding(get: { model.presentation.openRequest }, set: { model.presentation.openRequest = $0 })
         ) { id in

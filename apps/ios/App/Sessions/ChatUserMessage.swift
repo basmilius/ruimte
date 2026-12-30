@@ -518,8 +518,15 @@ struct ChatMessageMenu: ViewModifier {
     /// The thread whose bookmarks this row can hold; nil where a row takes none.
     var bookmarks: ChatPresentation?
     var itemID = ""
+    /// The thread whose composer can quote this row; nil where a row is no reply to answer.
+    var quotes: ChatPresentation?
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let quotes, !text.isEmpty {
+                Button(String(localized: "Reply per point"), lucideIcon: "text-quote") {
+                    quotes.pointsRequest = ChatQuoteRequest(itemID: itemID, text: text)
+                }
+            }
             if !text.isEmpty {
                 Button(String(localized: "Copy message"), lucideIcon: "copy") {
                     UIPasteboard.general.string = ChatThought.stripMarkdown(text)

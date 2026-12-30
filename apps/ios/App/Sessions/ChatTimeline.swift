@@ -1641,7 +1641,8 @@ struct ChatObservedRow: View {
                     ChatMessageMenu(
                         text: ChatSubagents.handbackReport(record.item) ?? text,
                         presentation: forkable ? presentation : nil, turnID: record.item.turnId ?? "",
-                        bookmarks: bookmarkable ? presentation : nil, itemID: record.id))
+                        bookmarks: bookmarkable ? presentation : nil, itemID: record.id,
+                        quotes: quotable ? presentation : nil))
         }
     }
 
@@ -1657,6 +1658,11 @@ struct ChatObservedRow: View {
 
     /// Whether this row can carry a bookmark: a message of the chat's own thread.
     private var bookmarkable: Bool { presentation.ownThread && ChatBookmarks.markable(record.item) }
+
+    private var quotable: Bool {
+        guard presentation.ownThread, case .assistant = record.item else { return false }
+        return record.item.parentToolUseID == nil
+    }
 
     /// Whether "Fork from here" belongs on this row: what the person asked or the answer of a turn.
     private var forkable: Bool {

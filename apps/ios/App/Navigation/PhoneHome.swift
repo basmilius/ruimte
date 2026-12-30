@@ -44,6 +44,7 @@ struct PhoneHome: View {
                         }
                     )
                     .environment(\.homeFieldInTabBar, true)
+                    .environment(\.homeFieldStands, showsField)
                 }
             } label: {
                 Label(String(localized: "Home"), lucideIcon: "house")
@@ -142,10 +143,15 @@ struct PhoneHome: View {
     /// The bar comes back only after a page over Home is gone, and a line that is there before it lies across the tabs.
     private func followRest() async {
         if homeRests { await TabBarPushes.barReturned() }
-        guard !Task.isCancelled, showsField != homeRests else { return }
-        // Only the way in is animated. Leaving Home, the next page gets its first layout in the same transaction and
-        // would grow out of the top left corner.
-        withAnimation(homeRests && !reduceMotion ? .smooth(duration: 0.3) : nil) { showsField = homeRests }
+        guard !Task.isCancelled else { return }
+        // Behind the picture of the bar it stands there at once. Leaving Home it goes at once too, since the next page
+        // gets its first layout in the same transaction and would grow out of the top left corner.
+        let animates = homeRests && !reduceMotion && !TabBarPushes.lineComes
+        if showsField != homeRests { withAnimation(animates ? .smooth(duration: 0.3) : nil) { showsField = homeRests } }
+        guard homeRests else { return }
+        // It is drawn in the frames after this one.
+        try? await Task.sleep(for: .milliseconds(50))
+        TabBarPushes.lineReturned()
     }
 
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.

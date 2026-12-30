@@ -70,6 +70,7 @@ struct ChatComposerPills: View {
                 Button(String(localized: "Command"), lucideIcon: "square-slash") { open { sheets.picker = "/" } }
             }
             .disabled(!model.connected)
+            ChatPromptMenus(model: model, stash: .shared) { focused = true }
         } label: {
             Image(lucide: "plus", size: 18).foregroundStyle(MobileStyle.text)
                 .frame(width: 38, height: 38)

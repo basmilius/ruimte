@@ -893,7 +893,7 @@ final class ChatComposition {
         {
             throw DraftFailure(problem)
         }
-        prepend(incoming, body: Self.taken(incoming, uploads: added), uploads: added)
+        prepend(incoming, body: Self.taken(incoming, files: added.map(\.descriptor)), uploads: added)
     }
 
     /// Puts a queued message in the composer to edit where it stands. Going from one queued message to another keeps
@@ -905,7 +905,7 @@ final class ChatComposition {
         let before = editing?.before ?? current
         dismissRemoval()
         uploads = added
-        put(Self.taken(incoming, uploads: added))
+        put(Self.taken(incoming, files: added.map(\.descriptor)))
         mentions = incoming.mentions
         skills = incoming.skills
         chats = incoming.chats
@@ -937,10 +937,10 @@ final class ChatComposition {
 
     /// A message as the machine holds it, with the chips spelled as the composer shows them, each label that names one
     /// of its files as a pill and its quotes the lines a draft holds them on.
-    private static func taken(_ message: ChatDraftRecord, uploads: [ChatUpload]) -> ChatDraftBody {
+    private static func taken(_ message: ChatDraftRecord, files: [ChatUploadDescriptor]) -> ChatDraftBody {
         let quotes = ChatQuote.standing(message.quotes ?? [], in: message.text)
         let drafted = ChatDraftSyntax.drafted(message.text, skills: message.skills, outside: quotes)
-        let labeled = ChatAttachmentText.fromWire(drafted.text, uploads: uploads.map(\.descriptor))
+        let labeled = ChatAttachmentText.fromWire(drafted.text, uploads: files)
         return ChatDraftSyntax.spelling(
             message.chats + (message.references ?? []),
             in: ChatDraftBody(
@@ -1039,19 +1039,115 @@ final class ChatComposition {
 
     private func replace(with draft: DraftContent?) {
         dismissRemoval()
-        let named = { [referenceName] (ids: [String]?) in
-            (ids ?? []).map { id in
-                ChatDraftReference(id: id, title: draft?.referenceNames?[id] ?? referenceName(id) ?? id)
-            }
-        }
-        let quoted = draft.map(ChatDraftBody.init(content:)) ?? ChatDraftBody()
-        let spelled = ChatDraftSyntax.drafted(quoted.text, skills: draft?.skills ?? [], outside: quoted.quotes)
-        put(ChatDraftBody(text: spelled.text, quotes: spelled.place(quoted.quotes)))
+        put(draft.map(Self.spelled) ?? ChatDraftBody())
         mentions = draft?.mentions ?? []
         skills = draft?.skills ?? []
-        chats = named(draft?.chats)
-        references = named(draft?.references)
+        chats = named(draft?.chats, in: draft)
+        references = named(draft?.references, in: draft)
         selection = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    private func named(_ ids: [String]?, in draft: DraftContent?) -> [ChatDraftReference] {
+        (ids ?? []).map { id in
+            ChatDraftReference(id: id, title: draft?.referenceNames?[id] ?? referenceName(id) ?? id)
+        }
+    }
+
+    private static func spelled(_ draft: DraftContent) -> ChatDraftBody {
+        let quoted = ChatDraftBody(content: draft)
+        let spelled = ChatDraftSyntax.drafted(quoted.text, skills: draft.skills ?? [], outside: quoted.quotes)
+        return ChatDraftBody(text: spelled.text, quotes: spelled.place(quoted.quotes))
+    }
+
+    /// Adds a draft that was put away under what stands here. A quote of another chat keeps its words but leads nowhere.
+    func add(_ draft: DraftContent, ownChat: Bool) {
+        var added = Self.spelled(draft)
+        if !ownChat { for index in added.quotes.indices { added.quotes[index].source = nil } }
+        put(body.above(added))
+        pick(
+            mentions: draft.mentions ?? [], skills: draft.skills ?? [], chats: named(draft.chats, in: draft),
+            references: named(draft.references, in: draft))
+        selection = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    /// Adds what a text now spells to the picks, after the ones that are there.
+    func pick(
+        mentions: [String] = [], skills: [String] = [], chats: [ChatDraftReference] = [],
+        references: [ChatDraftReference] = []
+    ) {
+        self.mentions = Array(Set(self.mentions + mentions)).sorted()
+        self.skills = Array(Set(self.skills + skills)).sorted()
+        self.chats = Self.merged(self.chats, before: chats)
+        self.references = Self.merged(self.references, before: references)
+    }
+
+    /// Lets go of everything here for good.
+    func clear() {
+        _ = takeOut()
+        sent()
+    }
+
+    /// Holds an earlier message in place of what stands here. Without `uploads` the labels of its `files` read as words.
+    func recall(_ message: ChatDraftRecord, files: [ChatUploadDescriptor] = [], uploads added: [ChatUpload] = []) {
+        dismissRemoval()
+        uploads = added
+        var body = Self.taken(message, files: added.isEmpty ? files : added.map(\.descriptor))
+        if added.isEmpty, !body.pills.isEmpty {
+            let images = files.filter(ChatAttachmentText.isImage)
+            let others = files.filter { !ChatAttachmentText.isImage($0) }
+            let words = body.pills.compactMap { pill -> (NSRange, String)? in
+                let place = NSRange(location: pill.location, length: 1)
+                if let n = images.firstIndex(where: { $0.id == pill.upload }) {
+                    return (place, ChatAttachmentText.word(image: true, n: n + 1))
+                }
+                return others.firstIndex { $0.id == pill.upload }.map {
+                    (place, ChatAttachmentText.word(image: false, n: $0 + 1))
+                }
+            }
+            let read = ChatTextRewrite(body.text, replacing: words)
+            body = ChatDraftBody(text: read.text, quotes: read.place(body.quotes))
+        }
+        put(body)
+        mentions = message.mentions
+        skills = message.skills
+        chats = message.chats
+        references = message.references ?? []
+        selection = NSRange(location: (text as NSString).length, length: 0)
+    }
+
+    // MARK: Questions
+
+    /// Adds points of a reply as questions to answer, and puts the caret under the first of them.
+    func ask(_ points: [String], from itemID: String) {
+        guard !points.isEmpty else { return }
+        var asked = ChatDraftBody()
+        for point in points {
+            let one = ChatDraftBody(quote: point, source: itemID, text: "")
+            asked = asked.text.isEmpty ? one : asked.above(one)
+        }
+        let before = body.quotes.count
+        put(body.above(asked))
+        // One question alone stands apart from the text, which then is its answer.
+        let caret = quote.isEmpty && quotes.indices.contains(before) ? quotes[before].answer?.to : nil
+        selection = NSRange(location: caret ?? (text as NSString).length, length: 0)
+    }
+
+    /// Whether the draft is nothing but questions and their answers.
+    var asksOnly: Bool {
+        let rest = ChatTextRewrite(
+            text,
+            replacing: quotes.map { (NSRange(location: $0.from, length: $0.end - $0.from), "") })
+        return rest.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The questions in the text nobody answered yet, where there is more than one question.
+    var openQuestions: [ChatQuote] {
+        guard quotes.count > 1 else { return [] }
+        let source = text as NSString
+        return quotes.filter { quote in
+            guard let answer = quote.answer else { return true }
+            return source.substring(with: answer.range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
     }
 
     /// Changes the draft without it counting as a change a person made.
