@@ -1,4 +1,4 @@
-import type { Reachability } from '@ruimte/contracts';
+import type { EndpointNameSource, Reachability } from '@ruimte/contracts';
 import type { LanDoor } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { create } from 'zustand';
@@ -23,6 +23,13 @@ export function localEndpointLabel(): string {
  */
 export function localMachineLabel(model: string | null): string {
     return model === null || model.trim() === '' ? localEndpointLabel() : i18next.t('state:localMachineWithModel', { model: model.trim() });
+}
+
+/* The name of a machine inside a sentence, where the "This" of this machine loses its capital. A name a person chose stays as typed. */
+export function machineInSentence(id: string, label: string, nameSource: EndpointNameSource): string {
+    const start = i18next.t('state:localMachineWithModel', { model: '' });
+
+    return id === LOCAL_ENDPOINT_ID && nameSource !== 'chosen' && label.startsWith(start) ? `${label.charAt(0).toLocaleLowerCase()}${label.slice(1)}` : label;
 }
 
 export interface Endpoint {

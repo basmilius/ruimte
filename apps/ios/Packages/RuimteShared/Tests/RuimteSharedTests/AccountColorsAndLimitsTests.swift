@@ -75,6 +75,19 @@ private let twoClaudes = """
     #expect(sections.first?.quiet == nil)
 }
 
+@Test func aCLIThatIsNotInstalledHasNoSection() throws {
+    let entry = { (kind: String, unavailable: UsageLimitsUnavailable?) in
+        UsageLimitsProvider(
+            kind: kind, account: nil, plan: nil, checkedAt: 1, source: .probe, windows: [], cost: nil,
+            unavailable: unavailable)
+    }
+    let limits = UsageLimits(providers: [
+        entry("claude", UsageLimitsUnavailable(reason: .failed, message: nil)),
+        entry("grok", UsageLimitsUnavailable(reason: .notInstalled, message: nil)),
+    ])
+    #expect(UsageLimitSection.sections(limits: limits, accounts: nil).map(\.kind) == ["claude"])
+}
+
 @Test func rowAgesTolerateSmallClockSkewWithoutCallingFarFutureValuesFresh() {
     for (checked, expected): (Int64, Double?) in [
         (0, nil), (-1, nil), (1_030_000, 0), (1_300_000, nil), (401_000, 599_000), (400_000, 600_000),

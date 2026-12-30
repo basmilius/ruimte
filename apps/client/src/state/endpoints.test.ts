@@ -7,6 +7,7 @@ import {
     endpointForDaemon,
     endpointIdOfMachine,
     localMachineLabel,
+    machineInSentence,
     parseStoredEndpoints,
     storedLocalDirect,
     socketUrlFor,
@@ -30,6 +31,9 @@ describe('endpoints', () => {
         expect(localMachineLabel('  Mac mini  ')).toBe('This Mac mini');
         expect(localMachineLabel(null)).toBe('This machine');
         expect(localMachineLabel('')).toBe('This machine');
+        expect(machineInSentence(LOCAL_ENDPOINT_ID, 'This Mac mini', 'default')).toBe('this Mac mini');
+        expect(machineInSentence('attic', 'This Mac mini', 'default')).toBe('This Mac mini');
+        expect(machineInSentence(LOCAL_ENDPOINT_ID, 'This Old House', 'chosen')).toBe('This Old House');
     });
 
     test('socketUrlFor puts the ticket in the query and leaves a row without one bare', () => {

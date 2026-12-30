@@ -91,8 +91,11 @@ function MachineRow({ entry }: { entry: MachineEntry }) {
     );
 }
 
-/* The machines and the ways to start, which stay in reach whatever the rest of Home holds. */
-export function OwnWays() {
+/*
+ * The machines and the ways to start, which stay in reach whatever the rest of Home holds. Only beside an empty page,
+ * which shows the ways to start itself, are those left out here.
+ */
+export function OwnWays({ startsOnPage }: { startsOnPage: boolean }) {
     const { t } = useTranslation(['home', 'shell']);
     const { before, offersSignIn, offersChat, chats } = useWays();
     const machines = useMachineEntries();
@@ -100,21 +103,34 @@ export function OwnWays() {
 
     return (
         <>
-            <FoldingSection id="start" label={t('shell:start.start')}>
-                <Way icon={FolderOpen} label={t('shell:projectMenu.openFolder')} disabled={waits} onClick={() => useUi.getState().openFolderBrowser()} />
-                {offersChat && <Way icon={MessageSquarePlus} label={t('shell:chats.newChat')} row="chat-new" disabled={waits} onClick={newChat} />}
-                {chats.map((row) => (
-                    <Way
-                        key={row.endpointId}
-                        icon={MessagesSquare}
-                        label={t('shell:chats.name')}
-                        endpointId={row.endpointId}
-                        disabled={waits}
-                        onClick={(event) => openProjectClickAction(event, row.endpointId, row.summary.projectId)}
-                    />
-                ))}
-                <Way icon={MonitorSmartphone} label={t('shell:start.connectMachine')} disabled={waits} onClick={() => addMachineDialog.set('add')} />
-            </FoldingSection>
+            {(!startsOnPage || chats.length > 0) && (
+                <FoldingSection id="start" label={t('shell:start.start')}>
+                    {!startsOnPage && (
+                        <Way
+                            icon={FolderOpen}
+                            label={t('shell:projectMenu.openFolder')}
+                            disabled={waits}
+                            onClick={() => useUi.getState().openFolderBrowser()}
+                        />
+                    )}
+                    {!startsOnPage && offersChat && (
+                        <Way icon={MessageSquarePlus} label={t('shell:chats.newChat')} row="chat-new" disabled={waits} onClick={newChat} />
+                    )}
+                    {chats.map((row) => (
+                        <Way
+                            key={row.endpointId}
+                            icon={MessagesSquare}
+                            label={t('shell:chats.name')}
+                            endpointId={row.endpointId}
+                            disabled={waits}
+                            onClick={(event) => openProjectClickAction(event, row.endpointId, row.summary.projectId)}
+                        />
+                    ))}
+                    {!startsOnPage && (
+                        <Way icon={MonitorSmartphone} label={t('shell:start.connectMachine')} disabled={waits} onClick={() => addMachineDialog.set('add')} />
+                    )}
+                </FoldingSection>
+            )}
             {!waits && machines.length !== 1 && (
                 <FoldingSection id="machines" beginsFolded={machines.length > 0} label={t('shell:start.machines')}>
                     {machines.length === 0 && <p className="px-2 text-xs text-text-muted">{t('shell:start.noMachines')}</p>}

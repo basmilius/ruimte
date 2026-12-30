@@ -149,10 +149,24 @@ struct MachineUsagePage: View {
         }
     }
 
+    /// The accounts the page can filter by: those the summary names, so the default account of a CLI nobody used here is
+    /// left out. The picked one stays whatever the summary says. None before the first summary; every account of a
+    /// machine whose summary names none.
+    static func filterAccounts(
+        _ entries: [ProviderAccountEntry], summary: UsageSummary?, picked: String?
+    ) -> [ProviderAccountEntry] {
+        guard let summary else { return [] }
+        guard let named = summary.accounts.map({ Set($0.map(\.id)) }) else { return entries }
+        return entries.filter { named.contains($0.id) || $0.id == picked }
+    }
+
     /// All accounts, or one: the provider's mark in the account's color and the account's name.
     @ViewBuilder private var accountMenu: some View {
-        let entries = (accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }
-        if entries.count > 1 {
+        let entries = Self.filterAccounts(
+            (accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }, summary: summary,
+            picked: account)
+        // One account is nothing to pick from, unless the page is held to one: then this is the way back to all of them.
+        if entries.count > 1 || (account != nil && summary != nil) {
             let picked = entries.first { $0.id == account }
             Menu {
                 Button(String(localized: "All accounts")) { account = nil }

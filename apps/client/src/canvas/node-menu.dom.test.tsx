@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
+import { NODE_ACCENT_COLORS, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { useDocument } from '@/state/document';
 import { useUi } from '@/state/ui';
@@ -45,6 +45,14 @@ function savedNode(id: string): ProjectNode | undefined {
 /* What crosses the wire, where a key set to undefined is gone. */
 function sentNode(id: string): Record<string, unknown> {
     return JSON.parse(JSON.stringify(savedNode(id) ?? null)) as Record<string, unknown>;
+}
+
+function header(): HTMLElement {
+    return frameOf(canvas, CHAT.id).querySelector<HTMLElement>('header')!;
+}
+
+function pickedStrength(): string | undefined {
+    return document.querySelector('[role="menuitemradio"][aria-checked="true"]')?.textContent ?? undefined;
 }
 
 function savedChat(): ProjectNode | undefined {
@@ -121,10 +129,77 @@ describe('the menu of a chat node', () => {
         await clickOn(menuItem('Teal'));
         await act(async () => windowWorkspace()!.connection.projects.flush());
         expect(savedChat()?.accent).toBe('teal');
+        expect(sentNode(CHAT.id)).not.toHaveProperty('accentStrength');
+    });
+
+    test('a strength picked on a node without a color waits for the color picked next, and None forgets both', async () => {
+        await openNodeMenu(CHAT.id);
+        await openSubmenu('Color');
+        expect(pickedStrength()).toBe('Quiet');
+
+        await clickOn(menuItem('Bold'));
+        expect(pickedStrength()).toBe('Bold');
+        await act(async () => windowWorkspace()!.connection.projects.flush());
+        expect(machine.requests('project.save')).toHaveLength(0);
+
+        await clickOn(menuItem('Teal'));
+        await act(async () => windowWorkspace()!.connection.projects.flush());
+        expect(sentNode(CHAT.id)).toMatchObject({ accent: 'teal', accentStrength: 'bold' });
+
+        await clickOn(menuItem('None'));
+        expect(pickedStrength()).toBe('Quiet');
+        await act(async () => windowWorkspace()!.connection.projects.flush());
+        expect(sentNode(CHAT.id)).not.toHaveProperty('accent');
+        expect(sentNode(CHAT.id)).not.toHaveProperty('accentStrength');
+    });
+
+    test('the strength of a colored node changes at once with the menu open, and the next color keeps it', async () => {
+        await openNodeMenu(CHAT.id);
+        await openSubmenu('Color');
+        await clickOn(menuItem('Orange'));
+        expect(header().style.backgroundColor).not.toBe(NODE_ACCENT_COLORS.orange);
+
+        await clickOn(menuItem('Bold'));
+        expect(menuItem('Orange')).not.toBeNull();
+        expect(header().style.backgroundColor).toBe(NODE_ACCENT_COLORS.orange);
+
+        await clickOn(menuItem('Blue'));
+        expect(header().style.backgroundColor).toBe(NODE_ACCENT_COLORS.blue);
+        await act(async () => windowWorkspace()!.connection.projects.flush());
+        expect(sentNode(CHAT.id)).toMatchObject({ accent: 'blue', accentStrength: 'bold' });
+    });
+
+    test('the keyboard reaches both strengths, sideways as well, and picks one', async () => {
+        await openNodeMenu(CHAT.id);
+        await openSubmenu('Color');
+        await clickOn(menuItem('Teal'));
+        await act(async () => menuItem('Quiet')!.focus());
+
+        await pressKey(document.activeElement!, 'ArrowRight');
+        expect(document.activeElement).toBe(menuItem('Bold'));
+        await pressKey(document.activeElement!, 'ArrowLeft');
+        expect(document.activeElement).toBe(menuItem('Quiet'));
+        await pressKey(document.activeElement!, 'ArrowDown');
+        expect(document.activeElement).toBe(menuItem('Bold'));
+        await pressKey(document.activeElement!, 'ArrowDown');
+        expect(document.activeElement).toBe(menuItem('Red'));
+        await pressKey(document.activeElement!, 'ArrowUp');
+
+        await pressKey(document.activeElement!, 'Enter');
+        expect(pickedStrength()).toBe('Bold');
+        expect(header().style.backgroundColor).toBe(NODE_ACCENT_COLORS.teal);
     });
 });
 
 describe('the menu of a note', () => {
+    test('offers no strength, since a note is its color all over', async () => {
+        await openNodeMenu(OLD_NOTE.id);
+        await openSubmenu('Color');
+        expect(menuItem('Teal')).not.toBeNull();
+        expect(pickedStrength()).toBeUndefined();
+        expect(menuItem('Quiet')).toBeNull();
+    });
+
     test('offers one Color, checked on the paper an old note shows, and no Note color', async () => {
         expect(frameOf(canvas, OLD_NOTE.id).dataset.paper).toBe('blue');
         await openNodeMenu(OLD_NOTE.id);

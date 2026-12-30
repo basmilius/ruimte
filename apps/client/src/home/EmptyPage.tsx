@@ -6,9 +6,11 @@ import { useTranslation } from 'react-i18next';
 import { MachineGlyph } from '@/machines/MachineGlyph';
 import { newChat } from '@/project/new-chat';
 import { useHome } from '@/state/home';
+import { useProjectList } from '@/state/project-list';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { useKeyOf } from '@/surface/shortcut-overrides';
+import { useAgentStanding } from './agent-standing';
 import { suggest, useQuestion } from './asking';
 import type { HomeMachine } from './home-machine';
 import { useOtherDevices } from './other-devices';
@@ -17,6 +19,8 @@ import { takeOver } from './take-over';
 import { addMachineDialog, useWays } from './ways';
 
 const EXAMPLES = ['morning', 'open', 'week'] as const;
+/* What a person without a project can ask, whose agents and projects have nothing to tell yet. */
+const FIRST_EXAMPLES = ['firstHome', 'firstProject', 'firstAgent'] as const;
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
     const title = useId();
@@ -93,10 +97,16 @@ function Elsewhere({ endpointId, state }: { endpointId: string; state: HomeState
 function Examples({ endpointId }: { endpointId: string }) {
     const { t } = useTranslation('home');
     const { sending } = useQuestion(endpointId);
+    const missing = useAgentStanding(endpointId) === 'missing';
+    const hasProjects = useProjectList((state) => state.projects.some((project) => project.endpointId === endpointId && project.summary.scratch !== true));
+
+    if (missing) {
+        return null;
+    }
 
     return (
-        <Group label={t('examples.label')}>
-            {EXAMPLES.map((example) => (
+        <Group label={t(hasProjects ? 'examples.label' : 'examples.firstLabel')}>
+            {(hasProjects ? EXAMPLES : FIRST_EXAMPLES).map((example) => (
                 <Tile
                     key={example}
                     size="sm"

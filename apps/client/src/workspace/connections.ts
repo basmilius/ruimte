@@ -19,6 +19,7 @@ import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
+import { forgetMachinePanels } from '@/state/panel-memory';
 import type { LeaveAnswer } from '@/state/project';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
 import { textDrafts } from '@/state/text-drafts';
@@ -563,6 +564,7 @@ function prune(): void {
 /* Everything one machine held, for a row that is forgotten or a session that was revoked. */
 export function dropMachine(endpointId: string): void {
     useChatTextSizes.getState().forgetMachine(endpointId);
+    forgetMachinePanels(endpointId);
     const machine = machines.get(endpointId);
     machines.delete(endpointId);
     machine?.dispose();

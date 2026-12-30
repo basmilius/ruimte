@@ -1,3 +1,4 @@
+import { channelsOf, contrastOf } from '@/canvas-model/contrast';
 import type { PaletteSide } from '@/state/palette';
 
 const LIGHT_TEXT = '#ffffff';
@@ -18,26 +19,8 @@ interface AccentContrast {
     onSurface: string;
 }
 
-function channelsOf(hex: string): [number, number, number] {
-    const value = Number.parseInt(hex.slice(1), 16);
-    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-}
-
 function hexOf(channels: readonly number[]): string {
     return `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, '0')).join('')}`;
-}
-
-function luminanceOf(channels: readonly number[]): number {
-    const [red, green, blue] = channels.map((channel) => {
-        const value = channel / 255;
-        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
-}
-
-export function contrastOf(first: string, second: string): number {
-    const [lighter, darker] = [luminanceOf(channelsOf(first)), luminanceOf(channelsOf(second))].sort((a, b) => b - a);
-    return (lighter! + 0.05) / (darker! + 0.05);
 }
 
 /* Both colors are six-digit hex. Pure, so it is the same for a window, a test and the terminal. */

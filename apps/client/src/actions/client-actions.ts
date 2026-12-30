@@ -149,7 +149,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             return { output: { terminalId, terminal } };
         },
         'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quotes, listed, attachments, references }, call) => {
-            const chat = chatTitled(chatId);
+            const chat = chatTitled(chatId, call);
             const text = call.actor.kind === 'person' ? prompt : prompt.trim();
             if (text.trim() === '' && (attachments ?? []).length === 0) {
                 throw new ActionRefusal('empty-prompt', 'A message needs text or an attachment.');

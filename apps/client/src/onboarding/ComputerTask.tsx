@@ -31,7 +31,7 @@ export function ComputerTask({ machine, computer, next }: ComputerTaskProps) {
                     <span className="grow">
                         {!ready && (
                             <Button className="-ml-3" onClick={next.go}>
-                                {t('computer.skip')}
+                                {t('hub.skip')}
                             </Button>
                         )}
                     </span>

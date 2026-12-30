@@ -5,7 +5,18 @@ import { errorText } from '../error-text.ts';
 import { pickedItems, type FeedItem, type Feeds } from './feeds.ts';
 import { feedsOf, problemsOf } from './home-cards.ts';
 import type { HomeRole } from './home-chat.ts';
-import { filledCards, isPending, type HomeStore, type PageContent, type StoredCard, type StoredDevice, type StoredHeading } from './home-store.ts';
+import {
+    isPending,
+    laidOut,
+    moved,
+    stopped,
+    writtenOver,
+    type HomeStore,
+    type PageContent,
+    type StoredCard,
+    type StoredDevice,
+    type StoredHeading
+} from './home-store.ts';
 import type { Home } from './home.ts';
 
 /* A card of a layout: the head of one to fill, or the id of one that stands and keeps what it says, with its new place if it moves. */
@@ -79,11 +90,6 @@ function isPlaced(card: HomeCardPlace): card is CardHead {
     return 'title' in card;
 }
 
-/* The card in another place. It keeps everything it says. */
-function moved(card: StoredCard, { column = card.column, wide = card.wide }: Pick<CardMove, 'column' | 'wide'>): StoredCard {
-    return column === card.column && wide === card.wide ? card : { ...card, column, wide };
-}
-
 /* A site that wrote nothing for so long most likely moved its feed. */
 const OLD_FEED_MS = 60 * 24 * 60 * 60_000;
 
@@ -103,12 +109,6 @@ function feedWarnings({ url, only, without }: ReturnType<typeof feedsOf>[number]
     ];
 }
 
-/* A page before a chat laid it out, and the cards that stood there once it had. */
-interface LaidOver {
-    page: PageContent;
-    laid: ReadonlySet<string>;
-}
-
 type MakeHeading = (title: string) => StoredHeading;
 
 function headingOf(device: StoredDevice, title: string | undefined, make: MakeHeading): StoredHeading | null {
@@ -126,9 +126,6 @@ function unknownCard(id: string, device: StoredDevice, say: string): ToolRefusal
 /* The pages of Home as an agent reads and writes them: its own words, and never anything a card read. */
 export class HomeAgent {
     private readonly deps: HomeAgentDeps;
-    /* The pages as they stood before each chat laid them out, by device, until its turn ends. */
-    private readonly before = new Map<string, Map<string, LaidOver>>();
-
     /* The feeds without anything new each chat was told of, until its turn ends. */
     private readonly toldOld = new Map<string, Set<string>>();
 
@@ -201,15 +198,13 @@ export class HomeAgent {
             throw new ToolRefusal('bad-arguments', `cards names ${twice.id} twice`);
         }
 
-        const stood = new Map<string, PageContent>();
-
-        const written = await this.change(caller, devices, revision, (device, make) => {
+        return await this.change(caller, devices, revision, (device, make) => {
             const next = cards.map((place) => {
                 const { id } = place;
-                const laid = placed.get(id);
+                const head = placed.get(id);
 
-                if (laid !== undefined) {
-                    return laid;
+                if (head !== undefined) {
+                    return head;
                 }
 
                 const card = device.page.cards.find((candidate) => candidate.id === id);
@@ -221,28 +216,8 @@ export class HomeAgent {
                 return moved(card, place);
             });
 
-            // A page this chat laid out and has yet to fill is no page to give back; the one before it is.
-            if (!device.page.cards.some((card) => card.pendingBy === caller)) {
-                stood.set(device.id, { heading: device.page.heading, cards: filledCards(device.page) });
-            }
-
-            return { heading: headingOf(device, heading, make), cards: next };
+            return laidOut(device.page, caller, { heading: headingOf(device, heading, make), cards: next });
         });
-
-        const laid = new Set(cards.map(({ id }) => id));
-        const before = new Map(this.before.get(caller));
-
-        for (const { id } of written.devices) {
-            const page = stood.get(id) ?? before.get(id)?.page;
-
-            if (page !== undefined) {
-                before.set(id, { page, laid });
-            }
-        }
-
-        this.before.set(caller, before);
-
-        return written;
     }
 
     /* Writes what one card says, in the place it has on each page. */
@@ -273,7 +248,11 @@ export class HomeAgent {
             const { pendingBy: _pendingBy, writtenFrom: _writtenFrom, ...head } = card;
             const filled = this.signed(caller, { ...head, ...body });
 
-            return { heading: headingOf(device, heading, make), cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)) };
+            return {
+                heading: headingOf(device, heading, make),
+                cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)),
+                before: writtenOver(device.page.before, caller)
+            };
         });
 
         return { ...written, warnings: [...old, ...written.warnings] };
@@ -285,71 +264,32 @@ export class HomeAgent {
 
         const written = await this.change(caller, devices, revision, (device) => {
             const { heading, cards } = device.page;
+            const stood = writtenOver(device.page.before, caller);
 
             if (card !== undefined) {
-                return { heading, cards: withCard(cards, card, before) };
+                return { heading, cards: withCard(cards, card, before), before: stood };
             }
 
             if (!cards.some((candidate) => candidate.id === remove)) {
                 throw unknownCard(String(remove), device, '');
             }
 
-            return { heading, cards: cards.filter((candidate) => candidate.id !== remove) };
+            return { heading, cards: cards.filter((candidate) => candidate.id !== remove), before: stood };
         });
 
         return { ...written, warnings: [...old, ...written.warnings] };
     }
 
-    /*
-     * The turn of a chat ended, so nobody fills what it left empty. Such a card goes, or says again what it said before
-     * the turn, in the place it has now, since an agent asked only to move cards may lay them out and leave it at that.
-     * A page on which nothing was filled is again the one from before, unless the same cards stand on it, and without
-     * the cards somebody took off meanwhile.
-     */
+    /* An agent stopped, so nobody fills what it left empty (`stopped`). */
     settle(caller: string): void {
         const { store, home } = this.deps;
-        const before = this.before.get(caller);
-        this.before.delete(caller);
         this.toldOld.delete(caller);
 
-        if (!store.devices.some(({ page }) => page.cards.some((card) => card.pendingBy === caller))) {
-            return;
+        const left = store.devices.filter(({ page }) => page.cards.some(({ pendingBy }) => pendingBy === caller));
+
+        if (left.length > 0) {
+            home.write(new Map(left.map(({ id, page }) => [id, stopped(page, caller)])));
         }
-
-        const pages = store.devices
-            .filter(({ page }) => page.cards.some((card) => card.pendingBy === caller))
-            .map(({ id, page }): [string, PageContent] => {
-                const over = before?.get(id);
-                const stands = new Set(page.cards.map((card) => card.id));
-                const stood = over && { ...over.page, cards: over.page.cards.filter((card) => stands.has(card.id) || !over.laid.has(card.id)) };
-
-                // A card that stayed as it was fills nothing either, or a card would go for one that never came.
-                const nothingFilled = page.cards.every(
-                    (card) =>
-                        card.pendingBy === caller ||
-                        stood?.cards.some(({ id: other, title, ui }) => other === card.id && title === card.title && ui === card.ui)
-                );
-
-                const cards = page.cards.flatMap((card) => {
-                    if (card.pendingBy !== caller) {
-                        return [card];
-                    }
-
-                    const old = stood?.cards.find((candidate) => candidate.id === card.id);
-
-                    return old === undefined ? [] : [moved(old, { column: card.column, wide: card.wide ?? false })];
-                });
-
-                if (stood !== undefined && nothingFilled) {
-                    const sameCards = cards.length === page.cards.length && cards.length === stood.cards.length;
-
-                    return [id, sameCards ? { heading: stood.heading, cards } : stood];
-                }
-
-                return [id, { heading: page.heading, cards }];
-            });
-
-        home.write(new Map(pages));
     }
 
     /* While agents may not reach the other projects, an agent of one reads only the cards written there, and one in Chats its own. */

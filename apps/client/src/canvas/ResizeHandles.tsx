@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { drawnFrameOf } from '@/canvas-model/bold-frame';
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
 import { useWorldPointer } from '@/canvas/use-world-pointer';
 import { useCanvas, useCanvasCamera } from '@/state/canvas';
@@ -62,17 +63,21 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
             ...Object.values(nodes)
                 .filter((node) => !hidden.has(node.id) && !(node.kind === 'group' && node.collapsed === true))
                 // A folded node keeps its header's height and changes only its width.
-                .map(({ id, x, y, w, h, kind, collapsed }) => ({
-                    id,
-                    x,
-                    y,
-                    w,
-                    h,
-                    group: kind === 'group',
-                    stack: stacking[id] ?? 1,
-                    selected: selection.has(id),
-                    ...(collapsed === true ? { edges: FOLDED_EDGES } : {})
-                })),
+                .map((node) => {
+                    const { x, y, w, h } = drawnFrameOf(node);
+
+                    return {
+                        id: node.id,
+                        x,
+                        y,
+                        w,
+                        h,
+                        group: node.kind === 'group',
+                        stack: stacking[node.id] ?? 1,
+                        selected: selection.has(node.id),
+                        ...(node.collapsed === true ? { edges: FOLDED_EDGES } : {})
+                    };
+                }),
             ...Object.entries(cards).map(([id, card]) => ({
                 id,
                 ...card.rect,
@@ -90,7 +95,7 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
             return null;
         }
         if (resizing !== null) {
-            const frame = nodes[resizing] ?? cards[resizing]?.rect;
+            const frame = nodes[resizing] === undefined ? cards[resizing]?.rect : drawnFrameOf(nodes[resizing]);
             return grabbed?.nodeId === resizing && frame !== undefined ? heldHandle({ ...frame, id: resizing }, grabbed.edge, point, zoom) : null;
         }
         return quiet ? null : resizeHandle(candidates, point, zoom);
@@ -113,10 +118,13 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
     }, [morphing, lastShape]);
 
     // Kept by hand: an effect depends on it.
-    const current = useMemo(
-        () => (handle === null ? null : { handle, rail: handleRail((nodes[handle.nodeId] ?? cards[handle.nodeId]?.rect)!, handle, zoom), zoom }),
-        [cards, handle, nodes, zoom]
-    );
+    const current = useMemo(() => {
+        if (handle === null) {
+            return null;
+        }
+        const node = nodes[handle.nodeId];
+        return { handle, rail: handleRail(node === undefined ? cards[handle.nodeId]!.rect : drawnFrameOf(node), handle, zoom), zoom };
+    }, [cards, handle, nodes, zoom]);
 
     /* A handle that jumps to the node beside it fades out where it was while the new one fades in. */
     const previous = useRef<Shown | null>(null);

@@ -1456,13 +1456,9 @@
                 "title": "Let Ruimte change CLI settings?",
                 "description": "Ruimte adds a few lines to your agents' settings. They also apply outside Ruimte.",
                 "status": "Shows when a terminal works, is done or needs you.",
-                "statusAndTool": "Shows when a terminal works, is done or needs you, and lets it use Ruimte without asking.",
-                "tool": "Lets Ruimte's own tool run without asking.",
-                "doneAndTool": "Shows when a terminal is done, and lets it use Ruimte without asking."
+                "done": "Shows when a terminal is done."
             },
             "off": "Without this, {{provider}} terminals show no status or alerts. Chats still do.",
-            "codexRule": "Codex may also use Ruimte outside its sandbox. Without this it asks you every time.",
-            "antigravityRule": "Antigravity may also use Ruimte without asking you every time.",
             "files": "Ruimte writes to:",
             "filesFailed": "Could not read which files this changes: {{reason}}",
             "allow": "Allow",

@@ -339,7 +339,10 @@ enum CanvasEditing {
         let value: JSONValue? = accent.flatMap { RuimteColors.nodeAccents[$0] == nil ? nil : .string($0) }
         return changing(canvas, id: id) { node in
             guard ProjectKinds.editsOnCanvas(node.text("kind")) else { return node }
-            let colored = node.setting("accent", value)
+            // The phone picks no strength: a color keeps the one the desktop gave the node, and none takes it off.
+            let colored =
+                value == nil
+                ? node.setting("accent", nil).setting("accentStrength", nil) : node.setting("accent", value)
             return node.text("kind") == "note" ? colored.setting("color", nil) : colored
         }
     }
@@ -441,6 +444,7 @@ enum CanvasEditing {
             "id", "kind", "title", "titleSource", "x", "y", "w", "h", "accent", "cwd", "command", "resume",
             "provider", "account", "providerFixed", "runtimeMode", "url", "browserOwner", "device", "collapsed",
             "memberIds", "expandedHeight", "worktree", "body", "color", "viewId", "path", "raw", "machine",
+            "accentStrength",
         ]
         let carried = (node.objectValue ?? [:]).filter { !known.contains($0.key) }
         var view: JSONValue = .object([
@@ -461,6 +465,7 @@ enum CanvasEditing {
             var metadata = carried
             for key in [
                 "cwd", "command", "resume", "provider", "account", "providerFixed", "runtimeMode", "accent",
+                "accentStrength",
             ] {
                 metadata[key] = node[key]
             }

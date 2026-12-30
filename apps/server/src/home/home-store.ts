@@ -27,11 +27,24 @@ export type StoredCard = z.infer<typeof StoredCardSchema>;
 const StoredHeadingSchema = z.looseObject({ title: z.string(), from: z.string().optional(), routine: z.boolean().optional(), at: z.number().optional() });
 export type StoredHeading = z.infer<typeof StoredHeadingSchema>;
 
+/* A page as it stood before empty cards were laid over it. */
+const PageBeforeSchema = z.object({
+    heading: StoredHeadingSchema.nullable(),
+    cards: z.array(StoredCardSchema),
+    /* The one agent that wrote on the page since, which from then on is the only one this gives anything back to. */
+    writtenBy: z.string().optional(),
+    /* The rev of the page it belongs to. A Ruimte that does not know it carries it along while it writes the page on, after which it says nothing. */
+    rev: z.number()
+});
+type PageBefore = Omit<z.infer<typeof PageBeforeSchema>, 'rev'>;
+
 const StoredPageSchema = z.looseObject({
     rev: z.number().int().nonnegative(),
     updatedAt: z.number().nullable(),
     heading: StoredHeadingSchema.nullable(),
-    cards: z.array(StoredCardSchema)
+    cards: z.array(StoredCardSchema),
+    /* There while a card is empty. One that does not read is left out, so it never costs the page itself. */
+    before: PageBeforeSchema.optional().catch(undefined)
 });
 export type StoredPage = z.infer<typeof StoredPageSchema>;
 
@@ -63,7 +76,10 @@ const HomeFileSchema = z.looseObject({
 });
 type HomeFile = z.infer<typeof HomeFileSchema>;
 
-export type PageContent = Pick<StoredPage, 'heading' | 'cards'>;
+export interface PageContent extends Pick<StoredPage, 'heading' | 'cards'> {
+    /* Without it nothing old comes back. */
+    before?: PageBefore;
+}
 
 const MAX_CHOICES = 64;
 
@@ -75,6 +91,76 @@ export function isPending({ pendingBy }: StoredCard): boolean {
 
 export function filledCards({ cards }: Pick<PageContent, 'cards'>): StoredCard[] {
     return cards.filter((card) => !isPending(card));
+}
+
+/* The card in another place. It keeps everything it says. */
+export function moved(card: StoredCard, { column = card.column, wide = card.wide }: Partial<Pick<StoredCard, 'column' | 'wide'>>): StoredCard {
+    return column === card.column && wide === card.wide ? card : { ...card, column, wide };
+}
+
+/* What stood before once this agent wrote on the page: nothing as soon as that makes two. */
+export function writtenOver(before: PageBefore | undefined, agent: string): PageBefore | undefined {
+    return before === undefined || (before.writtenBy ?? agent) !== agent ? undefined : { ...before, writtenBy: agent };
+}
+
+/*
+ * The page as an agent lays it out. One without an empty card of its own is written. Any other passes on the page
+ * nobody wrote over yet, or keeps the one there is as it would be without its empty cards.
+ */
+export function laidOut(page: PageContent, agent: string, { heading, cards }: PageContent): PageContent {
+    if (!cards.some(({ pendingBy }) => pendingBy === agent)) {
+        return { heading, cards, before: writtenOver(page.before, agent) };
+    }
+
+    if (page.before !== undefined && page.before.writtenBy === undefined) {
+        return { heading, cards, before: page.before };
+    }
+
+    const stood = allStopped(page);
+
+    return { heading, cards, before: { heading: stood.heading, cards: stood.cards } };
+}
+
+/*
+ * The page once an agent stopped. A card it left empty goes, or says again what it said before in the place it has now,
+ * since an agent asked only to move cards may lay them out and leave it at that. When nobody wrote anything and no card
+ * is empty anymore, the page is the one from before, unless the same cards stand on it.
+ */
+export function stopped({ heading, cards: standing, before }: PageContent, agent: string): PageContent {
+    const old = before !== undefined && (before.writtenBy ?? agent) === agent ? before.cards : [];
+
+    const cards = standing.flatMap((card) => {
+        if (card.pendingBy !== agent) {
+            return [card];
+        }
+
+        const said = old.find(({ id }) => id === card.id);
+
+        return said === undefined ? [] : [moved(said, { column: card.column, wide: card.wide ?? false })];
+    });
+
+    if (before === undefined || before.writtenBy !== undefined || cards.some(isPending)) {
+        return { heading, cards, before };
+    }
+
+    const sameCards = cards.length === before.cards.length && cards.every(({ id }) => before.cards.some((card) => card.id === id));
+
+    return { heading: before.heading, cards: sameCards ? cards : before.cards };
+}
+
+function allStopped(page: PageContent): PageContent {
+    return [...new Set(page.cards.flatMap(({ pendingBy }) => pendingBy ?? []))].reduce(stopped, page);
+}
+
+/* The page as a start finds it: every agent stopped with the machine, and lays its cards out again if it goes on. */
+function pageAtStart({ before, ...page }: StoredPage, rev: number): StoredPage {
+    if (!page.cards.some(isPending)) {
+        return page;
+    }
+
+    const { heading, cards } = allStopped({ ...page, before: before?.rev === page.rev ? before : undefined });
+
+    return { ...page, rev, heading, cards };
 }
 
 function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
@@ -108,15 +194,12 @@ export class HomeStore {
             this.setAside();
         }
 
-        this.state = read ?? { revision: 0, devices: [] };
+        const state = read ?? { revision: 0, devices: [] };
+        // A page that changes takes a new rev like any other write, so nobody writes over it on what they saw before.
+        const revision = state.revision + 1;
+        const devices = state.devices.map((device) => ({ ...device, page: pageAtStart(device.page, revision) }));
 
-        // Whoever laid them out stopped with the machine, and lays them out again if it goes on.
-        if (this.state.devices.some(({ page }) => page.cards.some(isPending))) {
-            this.state = {
-                ...this.state,
-                devices: this.state.devices.map((device) => ({ ...device, page: { ...device.page, cards: filledCards(device.page) } }))
-            };
-        }
+        this.state = { ...state, revision: devices.some(({ page }) => page.rev === revision) ? revision : state.revision, devices };
     }
 
     get revision(): number {
@@ -196,9 +279,14 @@ export class HomeStore {
         const devices = this.state.devices.map((device) => {
             const content = pages.get(device.id);
 
-            return content === undefined
-                ? device
-                : { ...device, page: { ...device.page, rev: revision, updatedAt, heading: content.heading, cards: content.cards } };
+            if (content === undefined) {
+                return device;
+            }
+
+            const { heading, cards } = content;
+            const before = content.before && cards.some(isPending) ? { ...content.before, rev: revision } : undefined;
+
+            return { ...device, page: { ...device.page, rev: revision, updatedAt, heading, cards, before } };
         });
 
         this.commit({ ...this.state, revision, devices });

@@ -59,6 +59,21 @@ describe('view list', () => {
         expect((await fx.invoke('view_list', {}, 'chat')).lines.at(-2)).toBe('self\tchat-1');
     });
 
+    test('leaves out a hidden chat, and so do the views a refusal offers', async () => {
+        const next = content();
+        next.views.push({ kind: 'chat', id: 'inline-1', name: 'Inline edit', node: {}, hidden: true });
+        await fx.replaceContent(next);
+
+        const { lines } = await fx.invoke('view_list', {});
+        expect(lines.some((line) => line.startsWith('chat-1\t'))).toBe(true);
+        expect(lines.some((line) => line.includes('inline-1'))).toBe(false);
+
+        const refused = await fx.invoke('view_edit', { view_id: 'missing', name: 'Mine' });
+        expect(refused.lines[0]).toStartWith('refused\tunknown-view\t');
+        expect(refused.lines.some((line) => line.includes('chat-1'))).toBe(true);
+        expect(refused.lines.some((line) => line.includes('inline-1'))).toBe(false);
+    });
+
     test('the last column is whether view delete would remove that view for the caller', async () => {
         const mine = await fx.made('Notes');
         expect(await fx.deleteColumn()).toEqual({ main: 'no', 'sep-1': 'no', board: 'no', 'chat-1': 'no', 'sketch-1': 'no', [mine]: 'yes' });

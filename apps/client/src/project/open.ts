@@ -14,6 +14,7 @@ import { showViewOnceThere } from '@/project/show-view-once';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
+import { forgetProjectPanels } from '@/state/panel-memory';
 import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
@@ -299,6 +300,7 @@ export async function deleteProject(endpointId: string, projectId: string, remov
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
     textDrafts.forgetProject(endpointId, projectId);
+    forgetProjectPanels(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
     return true;
 }

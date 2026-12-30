@@ -18,6 +18,7 @@ import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
+import { forgetProjectPanels } from '@/state/panel-memory';
 import { stripOf } from '@/state/panel-state';
 import { DROPS_NOTHING, type LeaveAnswer } from '@/state/project';
 import { same } from '@/state/same';
@@ -409,6 +410,11 @@ export class ProjectClient {
         this.documents.getState().load(null, null);
         this.panels.load(undefined);
         this.sink.setCurrent(null, 0);
+
+        // After the project left the screen, so a panel that is still up cannot put it back.
+        if (current) {
+            forgetProjectPanels(this.endpointId(), current.projectId);
+        }
     }
 
     async rename(name: string, color?: string): Promise<void> {

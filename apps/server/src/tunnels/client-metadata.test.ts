@@ -76,8 +76,17 @@ describe('addresses that are not public', () => {
         '0:0:0:0:0:0:7f00:1',
         '2002:7f00:1::1',
         // Reserved ranges, IPv6 outside global unicast and a Teredo address.
-        '192.0.2.1',
-        '192.0.66.2',
+        '192.0.0.0',
+        '192.0.0.255',
+        '192.0.2.0',
+        '192.0.2.255',
+        // Mapped and NAT64, for a reserved range and for a public address beside it.
+        '::ffff:192.0.0.1',
+        '::ffff:c000:1',
+        '::ffff:192.0.2.1',
+        '::ffff:c000:201',
+        '::ffff:192.0.78.9',
+        '64:ff9b::c000:201',
         '198.18.0.1',
         '203.0.113.9',
         '2001:db8::1',
@@ -90,7 +99,20 @@ describe('addresses that are not public', () => {
         expect(isBlockedAddress(address)).toBe(true);
     });
 
-    test.each(['93.184.216.34', '172.32.0.1', '2606:4700:4700::1111'])('%s is public', (address) => {
+    test.each([
+        '93.184.216.34',
+        '172.32.0.1',
+        '2606:4700:4700::1111',
+        // Next to the two reserved parts of 192.0.0.0/16, and WordPress.com inside it.
+        '191.255.255.255',
+        '192.0.1.0',
+        '192.0.1.255',
+        '192.0.3.0',
+        '192.0.78.9',
+        '192.0.78.17',
+        '192.0.255.255',
+        '192.1.0.0'
+    ])('%s is public', (address) => {
         expect(isBlockedAddress(address)).toBe(false);
     });
 });
