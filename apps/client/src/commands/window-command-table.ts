@@ -10,6 +10,7 @@ import {
     FolderOpen,
     Fullscreen,
     Gauge,
+    House,
     Info,
     Keyboard,
     ListChecks,
@@ -69,6 +70,13 @@ export const WINDOW_COMMANDS = {
     'settings-editor': { key: 'editorSettings', icon: CodeXml, palette: true },
     'settings-machines': { key: 'machines', icon: Server, palette: true },
     'settings-computer': { key: 'computerUse', icon: MousePointer2, palette: true },
+    home: {
+        key: 'home',
+        icon: House,
+        binds: 'window',
+        palette: true,
+        menu: { menu: 'go', group: 'palette', order: 5, when: (context) => context.workspace }
+    },
     'window-new': {
         key: 'newWindow',
         icon: AppWindow,

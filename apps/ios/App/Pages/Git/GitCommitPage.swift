@@ -223,7 +223,7 @@ struct GitCommitPage: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $diff) { target in GitDiffPage(client: client, target: target) }
+        .contentDestination(item: $diff) { target in GitDiffPage(client: client, target: target) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             GitBottomBar {
                 GitBarButton(title: String(localized: "Commit and push")) { Task { await commit(push: true) } }

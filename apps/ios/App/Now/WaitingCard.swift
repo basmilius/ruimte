@@ -37,6 +37,13 @@ enum WaitingAsk: Hashable {
     case request(NowRequest)
     case card(WaitingCard)
 
+    var id: String {
+        switch self {
+        case .request(let request): "request:\(request.requestID)"
+        case .card(let card): "card:\(card.id)"
+        }
+    }
+
     var createdAt: Double {
         switch self {
         case .request(let request): request.createdAt
@@ -74,7 +81,7 @@ enum WaitingAsk: Hashable {
 }
 
 extension ProjectViewEntry {
-    /// Everything it waits on, the oldest first, so a card that comes in never takes the place of the one being read.
+    /// Everything it waits on, the oldest first.
     var asks: [WaitingAsk] {
         (requests.map(WaitingAsk.request) + cards.map(WaitingAsk.card)).sorted { $0.createdAt < $1.createdAt }
     }
@@ -89,9 +96,9 @@ extension ProjectViewEntry {
             comment: "What an agent asks, and how many more things it waits on")
     }
 
-    /// The request its card shows; nil while an older card stands in its place.
-    var shownRequest: NowRequest? {
-        if kind == "chat", case .request(let request) = asks.first { return request }
-        return nil
+    /// The one its card shows: the one that was on screen while it still waits, however old what came in later is.
+    func shownAsk(held: String?) -> WaitingAsk? {
+        let asks = asks
+        return asks.first { $0.id == held } ?? asks.first
     }
 }

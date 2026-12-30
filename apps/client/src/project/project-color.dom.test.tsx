@@ -82,5 +82,7 @@ describe('the color of a project', () => {
         await act(async () => useSettings.setState({ projectGlow: 'off' }));
         await until(() => glow()?.dataset.off === 'true');
         expect(glowColor()).toBe('');
+        // The ground is lowered only as far as there is grain to lift it.
+        expect(page.host.querySelector<HTMLElement>('.ade-workspace')?.style.getPropertyValue('--workspace-glow-strength')).toBe('0');
     });
 });

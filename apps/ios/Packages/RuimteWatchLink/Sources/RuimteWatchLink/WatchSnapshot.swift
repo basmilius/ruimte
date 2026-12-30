@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the Inbox and the work of every machine look like to the watch, as the iPhone last read it.
+/// What Home and the work of every machine look like to the watch, as the iPhone last read it.
 public struct WatchSnapshot: Codable, Equatable, Sendable {
     public enum Account: String, WatchWord {
         case signedIn = "signed-in"

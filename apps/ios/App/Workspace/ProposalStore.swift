@@ -19,9 +19,9 @@ final class ProposalStore {
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
     /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards or
-    /// the Inbox reads its projects.
+    /// Home reads its projects.
     private(set) var unread: Set<WireRequest> = []
-    /// What a person answered or sends from this phone, so a card answered in the chat leaves the Inbox too.
+    /// What a person answered or sends from this phone, so a card answered in the chat leaves Home too.
     let proposalAnswers = ChatProposalAnswers()
     let secretAnswers = ChatSecretAnswers()
     @ObservationIgnored private let client: any MachineRequesting
@@ -54,7 +54,7 @@ final class ProposalStore {
         secretAnswers.update([])
     }
 
-    /// Reads again what the last read missed, for a chat or an Inbox that shows its cards now. Each missed list is asked on its own,
+    /// Reads again what the last read missed, for a chat or Home that shows its cards now. Each missed list is asked on its own,
     /// since a refresh would join a read still waiting on the other list and ask nothing new.
     func readAgainIfFailed() async {
         await readLists { unread.contains($0) }
@@ -70,7 +70,7 @@ final class ProposalStore {
         proposalAnswers.cards.filter { $0.chatID == chatID }.sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// Every card that stands and was not answered here, for the Inbox.
+    /// Every card that stands and was not answered here, for Home.
     var waiting: [WaitingCard] {
         proposalAnswers.cards.map(WaitingCard.proposal) + secretAnswers.cards.map(WaitingCard.secret)
     }

@@ -360,7 +360,7 @@ final class TerminalContainer: UIScrollView {
     @objc func eraseLine() { terminal.send(txt: "\u{15}") }
     @objc func clearScrollback() { terminal.onClear?() }
 
-    /// Clears the terminal that has the keyboard; false when none has it. The palette has the same key in the menu bar,
+    /// Clears the terminal that has the keyboard; false when none has it. Search has the same key in the menu bar,
     /// which may get it first.
     static func clearFocused() -> Bool {
         UIApplication.shared.sendAction(#selector(clearScrollback), to: nil, from: nil, for: nil)

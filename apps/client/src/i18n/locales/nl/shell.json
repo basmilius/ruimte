@@ -733,9 +733,7 @@
         "openHint": "Eerdere chats"
     },
     "start": {
-        "failed": "Het startscherm kon niet worden getoond",
         "start": "Starten",
-        "recent": "Recent",
         "machines": "Machines",
         "noMachines": "Nog geen machines op je account. Log op een machine in op de desktop-app, dan verschijnt hij hier.",
         "notConnected": "niet verbonden",
@@ -747,14 +745,9 @@
         "signInForMachinesApp": "Log in om je machines vanuit deze app te openen.",
         "reachMachines": "Bereik je machines.",
         "lookingUpMachines": "Je machines opzoeken…",
-        "waitsForMachines": "Je machines verschijnen hier zo",
         "openFolderFirst": "De map van iets waar je aan werkt",
-        "onAMachine": "Op een machine",
-        "projectIsAFolder": "Een project is elke map waarin je werkt. Ruimte zet er een .ruimte-map in.",
         "connectMachine": "Machine verbinden",
-        "throughAccount": "Via je account",
-        "commandPalette": "Opdrachtenpalet",
-        "whatsNew": "Wat is er nieuw"
+        "throughAccount": "Via je account"
     },
     "palette": {
         "newAgent": {
@@ -847,6 +840,7 @@
             "keepAwakeWorking": "Computer wakker houden terwijl agents werken",
             "keepAwakeAlways": "Computer altijd wakker houden",
             "toggleFlag": "Vlag zetten of weghalen",
+            "home": "Ga naar Home",
             "newWindow": "Nieuw venster",
             "moveToNewWindow": "Project naar nieuw venster verplaatsen",
             "moveViewToNewWindow": "Weergave naar nieuw venster verplaatsen",
@@ -1265,6 +1259,7 @@
         "launchesBeforeStartOff": "Niets uitvoeren",
         "launchesAfterSettle": "Als een worktree-chat klaar is",
         "launchesAfterSettleOff": "Niets uitvoeren",
+        "home": "Home",
         "newWindow": "Nieuw venster",
         "newChat": "Nieuwe chat",
         "newChatInWorktree": "Nieuwe chat in worktree…",

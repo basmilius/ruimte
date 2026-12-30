@@ -5,7 +5,7 @@ import RuimteShared
 import RuimteTransport
 import SwiftUI
 
-/// Search, as the iPhone's Search tab and the iPad's palette. Its field is the tab bar's or the palette's, so this page
+/// Search, as the iPhone's Search tab and in the iPad's sidebar. Its field is the tab bar's or the sidebar's, so this page
 /// only lists. Without text it offers what waits and works, a few actions and what was opened from here before; with
 /// text it finds views, files, actions and messages over every machine.
 struct SearchPage: View {
@@ -14,8 +14,10 @@ struct SearchPage: View {
     let runtime: AppRuntime
     let navigator: any PaletteNavigator
     @Binding var query: String
-    /// The iPad's palette, which names the keys of what has one, marks a row with the arrow keys and opens it on Return.
-    var palette = false
+    /// The view beside the results, whose row is marked.
+    var shownID: String?
+    /// Goes up with every Return in the iPad's field, which opens the first result for a person at a keyboard.
+    var returns = 0
     let showSettings: () -> Void
     let addMachine: () -> Void
     @State private var files = PaletteFiles()
@@ -23,34 +25,13 @@ struct SearchPage: View {
     @State private var recents = SearchRecents.load()
     @State private var newChat: NewChatTarget?
     @State private var usage: NewChatTarget?
-    /// The row the arrow keys moved to; nil leaves the first one marked.
-    @State private var picked: String?
     @AppStorage(Settings.appearance) private var appearance
     @Environment(\.openMobileWorkspace) private var openWorkspace
 
     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let groups = groups
-        if palette {
-            let items = groups.flatMap(\.items)
-            let ids = items.map(\.id)
-            let current = PaletteSelection.current(picked, in: ids)
-            ScrollViewReader { scroll in
-                VStack(spacing: 0) {
-                    PaletteField(query: $query) { offset in
-                        picked = PaletteSelection.step(picked, by: offset, in: ids)
-                        if let picked { scroll.scrollTo(picked) }
-                    } submit: {
-                        submit(items.first { $0.id == current })
-                    }
-                    list(groups, current: current)
-                }
-            }
-            .onChange(of: typed) { picked = nil }
-        } else {
-            list(groups, current: nil).navigationTitle("Search")
-        }
+        list(groups).navigationTitle("Search")
     }
 
     private var groups: [PaletteItemGroup] {
@@ -58,12 +39,12 @@ struct SearchPage: View {
         return (typed.isEmpty ? suggestions(commands) : results(commands)).filter { !$0.items.isEmpty }
     }
 
-    private func list(_ groups: [PaletteItemGroup], current: String?) -> some View {
+    private func list(_ groups: [PaletteItemGroup]) -> some View {
         let typed = typed
         return PageList {
             ForEach(groups) { group in
                 PageGroup(group.title) {
-                    ForEach(group.items) { item in row(item, picked: item.id == current).id(item.id) }
+                    ForEach(group.items) { item in row(item).id(item.id) }
                 }
             }
             if searching {
@@ -91,6 +72,9 @@ struct SearchPage: View {
         }
         .onSubmit(of: .search) {
             recents = SearchRecents.add(.query(typed), to: recents)
+        }
+        .onChange(of: returns) { _, _ in
+            if !typed.isEmpty, let first = groups.first?.items.first { open(first) }
         }
         .mobileSheet(item: $newChat) { target in
             if let session = runtime.session(machineID: target.machineID) {
@@ -127,20 +111,20 @@ struct SearchPage: View {
 
     private func results(_ commands: [PaletteCommand]) -> [PaletteItemGroup] {
         let typed = typed
-        let views = PaletteRanking.rank(now.entries, query: typed, text: \.title, extra: \.projectName)
-            .prefix(8).map { entry in
-                PaletteItem.view(
-                    entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))",
-                    tone: palette ? ProjectOverview.tone(entry) : nil)
-            }
+        let views = PaletteRanking.rank(
+            now.entries.filter { $0.designID == nil }, query: typed, text: \.title, extra: \.projectName
+        )
+        .prefix(8).map { entry in
+            PaletteItem.view(
+                entry, detail: "\(entry.projectName) · \(ProjectKinds.label(entry.kind))", tone: nil)
+        }
         let found = PaletteRanking.rank(
             projects.open + projects.recent, query: typed, text: { $0.summary.name }, extra: { $0.machine.name }
         ).prefix(4).map(PaletteItem.project)
         let matching = PaletteRanking.rank(commands, query: typed, text: \.title).prefix(6)
         return [
             PaletteItemGroup(
-                title: palette ? String(localized: "Chats and views") : String(localized: "Views"),
-                items: views + found),
+                title: String(localized: "Views"), items: views + found),
             PaletteItemGroup(
                 title: String(localized: "Files"),
                 items: files.query == typed ? files.results.map(PaletteItem.file) : []),
@@ -162,72 +146,58 @@ struct SearchPage: View {
         files.failures + messages.failures.filter { !files.failures.contains($0) }
     }
 
-    /// Return in the palette: the marked row, or else the query kept for Recent.
-    private func submit(_ item: PaletteItem?) {
-        if let item { open(item) } else { recents = SearchRecents.add(.query(typed), to: recents) }
-    }
-
-    private func row(_ item: PaletteItem, picked: Bool) -> some View {
+    private func row(_ item: PaletteItem) -> some View {
         Button {
             open(item)
         } label: {
-            face(item, picked: picked)
+            face(item)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    @ViewBuilder private func face(_ item: PaletteItem, picked: Bool) -> some View {
+    @ViewBuilder private func face(_ item: PaletteItem) -> some View {
         switch item {
         case .view(let entry, let detail, let tone):
-            PageRow(title: entry.title, subtitle: detail, picked: picked) {
+            PageRow(title: entry.title, subtitle: detail, picked: entry.target.itemID == shownID) {
                 ViewGlyph(entry: entry)
             } trailing: {
-                HStack(spacing: MobileSpacing.small) {
-                    if let tone { MobileStateMark(tone: tone) }
-                    PaletteReturnMark(shown: picked)
-                }
+                if let tone { MobileStateMark(tone: tone) }
             }
         case .project(let project):
             PageRow(
                 title: project.summary.name, subtitle: "\(project.machine.name) · \(String(localized: "Project"))",
-                muted: !project.connected, picked: picked
+                muted: !project.connected
             ) {
                 ProjectBadge(summary: project.summary, session: runtime.session(for: project.machine), size: 24)
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .file(let file):
-            PageRow(title: file.name, subtitle: "\(file.projectName) · \(file.place)", picked: picked) {
+            PageRow(title: file.name, subtitle: "\(file.projectName) · \(file.place)") {
                 FileIcon(path: file.path, size: 18).frame(width: PageMetrics.glyph)
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .command(let command):
-            PageRow(title: command.title, picked: picked) {
+            PageRow(title: command.title) {
                 PageGlyph(icon: command.icon)
             } trailing: {
-                HStack(spacing: MobileSpacing.small) {
-                    if palette, let keys = PadKey(command.action)?.label {
-                        Text(verbatim: keys).monospacedDigit().accessibilityLabel("Shortcut \(keys)")
-                    }
-                    PaletteReturnMark(shown: picked)
-                }
+                EmptyView()
             }
         case .message(let hit):
             PageRow(
                 title: "\u{201C}\(hit.snippet)\u{201D}",
-                subtitle: "\(hit.chatTitle) · \(Format.moment(hit.createdAt))", picked: picked
+                subtitle: "\(hit.chatTitle) · \(Format.moment(hit.createdAt))"
             ) {
                 PageGlyph(icon: "message-square")
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         case .recent(let recent):
-            PageRow(title: recent.title, subtitle: recent.detail, picked: picked) {
+            PageRow(title: recent.title, subtitle: recent.detail) {
                 PageGlyph(icon: "rotate-ccw-clock")
             } trailing: {
-                PaletteReturnMark(shown: picked)
+                EmptyView()
             }
         }
     }
@@ -280,47 +250,6 @@ struct SearchPage: View {
             case .settings: navigation.pendingSheet = .settings
             }
         }
-    }
-}
-
-private struct PaletteReturnMark: View {
-    let shown: Bool
-
-    var body: some View {
-        if shown { LucideIcon(name: "corner-down-left", size: 15).accessibilityLabel("Return") }
-    }
-}
-
-/// The palette's own field at its top, focused as the palette opens so typing starts at once. The arrows leave the
-/// focus here and move the marked row.
-private struct PaletteField: View {
-    @Binding var query: String
-    let step: (Int) -> Void
-    let submit: () -> Void
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(lucide: "search", size: 16).foregroundStyle(MobileStyle.muted)
-            TextField("Projects, views, files, actions", text: $query)
-                .font(.title3)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.go)
-                .focused($focused)
-                .onSubmit(submit)
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
-                    step(press.key == .upArrow ? -1 : 1)
-                    return .handled
-                }
-                .accessibilityIdentifier("palette.field")
-        }
-        .padding(.horizontal, MobileSpacing.large)
-        .frame(height: 48)
-        .background(MobileStyle.fill, in: .capsule)
-        .padding([.horizontal, .top], 14)
-        .padding(.bottom, 6)
-        .onAppear { focused = true }
     }
 }
 

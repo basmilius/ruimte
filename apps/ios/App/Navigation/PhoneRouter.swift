@@ -1,13 +1,13 @@
 import Foundation
 import Observation
 
-/// Inbox, Projects, Routines and Machines, and Search in a circle of its own.
+/// Home, Projects, Routines and Machines, and Search in a circle of its own.
 enum PhoneTab: Hashable {
-    case inbox, projects, routines, machines, search
+    case home, projects, routines, machines, search
 
     var title: String {
         switch self {
-        case .inbox: String(localized: "Inbox")
+        case .home: String(localized: "Home")
         case .projects: String(localized: "Projects")
         case .routines: String(localized: "Routines")
         case .machines: String(localized: "Machines")
@@ -55,14 +55,14 @@ struct ProjectFileTarget: Hashable {
     let path: String
 }
 
-/// Where the iPhone stands: the tab under the stack and the pages pushed over it. A project opened from a machine goes
-/// to Projects and a view opened from the Inbox stays under the Inbox.
+/// Where the iPhone stands: the tab under the stack and the pages pushed over it. What a person opens from Home stays
+/// under Home, and a project opened anywhere else goes to Projects.
 ///
 /// Every route is a value of `path`, which the stack only shortens once a pop settles; a swipe back the person takes
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
 @MainActor @Observable
 final class PhoneRouter {
-    var tab = PhoneTab.inbox {
+    var tab = PhoneTab.home {
         // Search raises its field itself, in place of the tab bar; raised from here, it opens in the bar at the top.
         didSet {
             if tab != .search { searching = false }
@@ -98,22 +98,27 @@ final class PhoneRouter {
     }
     /// The node whose request a notification landed on, first and outlined in Needs you.
     var needsYouFocus: String?
+    /// Moves when a notification about a machine asked for the first column of Home.
+    private(set) var homeAsked = 0
+    /// The machine whose Home a notification asked for, until Home stands on it.
+    var homeMachine: String?
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
     var searchQuery = ""
     /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
     var searching = false
 
-    /// The project open over Projects.
+    /// The project open over the selected tab.
     var project: WorkspaceNavigation? {
         if case .project(let navigation) = path.first { return navigation }
         return nil
     }
 
-    /// Opens a project over Projects, and with `view` that view once the project holds it.
+    /// Opens a project over Home when a person is there, else over Projects, and with `view` that view once the project
+    /// holds it.
     @discardableResult func openProject(_ workspace: MobileWorkspace, view: String? = nil) -> WorkspaceNavigation {
         let navigation = WorkspaceNavigation(workspace: workspace)
         navigation.pendingViewID = view
-        tab = .projects
+        if tab != .home { tab = .projects }
         path = [.project(navigation)]
         return navigation
     }
@@ -131,17 +136,26 @@ final class PhoneRouter {
         path = [.view(target)]
     }
 
-    /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
-    /// the Inbox, and any other its chat or terminal on its own over the tab the person was on.
-    func open(_ notification: NotificationDestination, waits: Bool) {
+    /// A notification about a request lands where the person was, with Needs you over it. One about a machine or a chat
+    /// of Home opens Home, and any other its chat or terminal on its own over the tab the person was on.
+    func open(_ notification: NotificationDestination, waits: Bool, onHome place: HomeChatPlace? = nil) {
+        if let place {
+            tab = .home
+            path = []
+            homeMachine = notification.machineID
+            // The box stands under every column, the cards only in the first.
+            if place == .needsYou { homeAsked += 1 }
+            return
+        }
         if waits {
             needsYou = true
             needsYouFocus = notification.nodeID
             return
         }
         if notification.opensMachine {
-            tab = .inbox
+            tab = .home
             path = []
+            homeAsked += 1
         } else {
             path = [.notification(notification)]
         }
@@ -175,8 +189,8 @@ final class PhoneRouter {
     }
 }
 
-/// Where the palette's results go: on an iPhone the stack over the Search tab, on an iPad the sidebar's project and
-/// the content beside it.
+/// Where the results of Search go: on an iPhone the stack over the Search tab, on an iPad the content beside them or
+/// the stack in the sidebar.
 @MainActor protocol PaletteNavigator {
     func show(view target: ProjectViewTarget)
     func show(file: ProjectFileTarget)

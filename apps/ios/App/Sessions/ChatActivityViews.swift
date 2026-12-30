@@ -6,8 +6,6 @@ struct ChatLiveLabel: View {
     let text: AttributedString
     var active = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var visible = false
 
     init(text: String, active: Bool = true) {
         self.init(attributed: AttributedString(text), active: active)
@@ -22,25 +20,49 @@ struct ChatLiveLabel: View {
         Text(text)
             .foregroundStyle(MobileStyle.muted)
             .overlay {
-                if active && !reduceMotion && visible && scenePhase == .active {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                        GeometryReader { geometry in
-                            let phase =
-                                context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                            LinearGradient(
-                                colors: [.clear, MobileStyle.text, .clear], startPoint: .leading, endPoint: .trailing
-                            )
-                            .frame(width: geometry.size.width)
-                            .offset(x: geometry.size.width * (phase * 3 - 1.5))
-                        }
-                    }
-                    .mask(Text(text))
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
+                if active && !reduceMotion {
+                    ChatLiveSheen()
+                        .mask(Text(text))
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                 }
             }
-            .onAppear { visible = true }
-            .onDisappear { visible = false }
+    }
+}
+
+/// The light that passes over words while something works.
+private struct ChatLiveSheen: UIViewRepresentable {
+    func makeUIView(context: Context) -> ChatLiveSheenView { ChatLiveSheenView() }
+
+    func updateUIView(_ view: ChatLiveSheenView, context: Context) {}
+}
+
+final class ChatLiveSheenView: LoopingLayersView {
+    private let light = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        light.startPoint = CGPoint(x: 0, y: 0.5)
+        light.endPoint = CGPoint(x: 1, y: 0.5)
+        layer.addSublayer(light)
+        // A layer keeps the color it got, so the other appearance needs a new one.
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Self, _) in view.setNeedsLayout() }
+    }
+
+    override func place() {
+        let color = UIColor(MobileStyle.text).resolvedColor(with: traitCollection)
+        let clear = color.withAlphaComponent(0)
+        light.colors = [clear.cgColor, color.cgColor, clear.cgColor]
+        // Rests beside the words, where nothing of it shows.
+        light.frame = bounds.offsetBy(dx: -1.5 * bounds.width, dy: 0)
+    }
+
+    override func loop() {
+        let pass = CABasicAnimation(keyPath: "transform.translation.x")
+        pass.fromValue = 0
+        pass.toValue = 3 * bounds.width
+        pass.loops(every: 1.6, frames: 30)
+        light.add(pass, forKey: "pass")
     }
 }
 

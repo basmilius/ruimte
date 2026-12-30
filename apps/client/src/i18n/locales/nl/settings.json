@@ -73,7 +73,7 @@
         },
         "projectGlow": {
             "label": "Gloed in projectkleur",
-            "description": "Verlicht de hoek rond de naam van het project in de projectkleur.",
+            "description": "Verlicht de hoek rond de naam van het project in de projectkleur. Home gebruikt de accentkleur.",
             "off": "Uit",
             "subtle": "Subtiel",
             "normal": "Normaal"

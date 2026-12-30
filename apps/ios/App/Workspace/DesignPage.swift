@@ -13,6 +13,8 @@ struct DesignPage: View {
     let workspace: MobileWorkspace
     let design: DesignPlace
     let title: String
+    /// The chat it was opened on from outside; asked for again, it comes back into view.
+    let asked: String?
     @State private var side = Side.chat
     /// The chat a person picked, here or by a reference to it, one device's and never saved, as the desktop keeps it per window.
     @State private var picked: String?
@@ -26,6 +28,7 @@ struct DesignPage: View {
         self.workspace = workspace
         self.design = design
         self.title = title
+        asked = picked
         _picked = State(initialValue: picked)
         _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
     }
@@ -58,6 +61,11 @@ struct DesignPage: View {
                 ToolbarItem(placement: .topBarTrailing) { chatsMenu }
             }
         }
+        .onChange(of: asked) { _, next in
+            guard let next else { return }
+            picked = next
+            side = .chat
+        }
         .task(id: "\(workspace.session.generation):\(chat.id)") { await prepare() }
         .task {
             await RemotePageLifecycle.run(client: workspace.client, events: [.accountsChanged], load: catalog.load)
@@ -80,6 +88,8 @@ struct DesignPage: View {
             client: workspace.client, chatID: chat.id, title: title, isPrepared: ready == chat.id,
             workspace: workspace
         )
+        // The page of the design does this for its first chat alone.
+        .modifier(DesignChatSeen(session: workspace.session, chat: chat.id))
         .id(chat.id)
     }
 
@@ -144,6 +154,21 @@ struct DesignPage: View {
         guard outcome == .saved else { return }
         AppUsage.count(.chatStarted)
         picked = entry.stableID
+    }
+}
+
+/// Marks a chat read while it is in view.
+private struct DesignChatSeen: ViewModifier {
+    let session: SharedMachineSession
+    let chat: String
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                session.attention.focus(chat)
+                Task { await session.markSeen(chat) }
+            }
+            .onDisappear { session.attention.blur(chat) }
     }
 }
 

@@ -7,8 +7,10 @@ struct WorkspacePage: View {
     /// The router the page stands in: on an iPad the list opens views beside it instead of over it.
     let navigator: any ProjectNavigator
     var gitLines: ProjectGitLines?
-    /// What the iPhone's card for a machine that does not answer opens its diagnostics with.
+    /// What the card for a machine that does not answer opens its diagnostics with.
     var runtime: AppRuntime?
+    /// The page beside the iPad's list already has that card, or the mic.
+    var besideContent = false
     private var workspace: MobileWorkspace { navigation.workspace }
     @State private var showDiagnostics = false
     @Environment(\.dismiss) private var dismiss
@@ -29,48 +31,30 @@ struct WorkspacePage: View {
     @Environment(\.voiceScene) private var voiceScene
     @Environment(\.showRoutines) private var showRoutines
 
-    private var isSidebar: Bool { navigator.placement == .beside }
-
     var body: some View {
         Group {
-            if isSidebar {
-                // The machine-lost card stands in the content column, so the sidebar stays usable to go back.
-                PhoneProjectList(
-                    workspace: workspace, state: listState, views: listedViews,
-                    selectedID: navigation.selectedViewID, open: openView, act: act, header: AnyView(sidebarTitle),
-                    highlightedID: navigator.highlightedViewID
-                )
-                .overlay {
-                    if !workspace.ready {
-                        openingStatus
-                    } else if workspace.isScratch && listedViews.isEmpty {
-                        noChats
-                    }
+            // The list stands from the first frame of the push. Swapping it in for the status once the project
+            // opened, as the push settles, made the bar drop its items for a moment and bring them back.
+            PhoneProjectList(
+                workspace: workspace, state: listState, views: listedViews,
+                selectedID: navigation.selectedViewID, open: openView, act: act,
+                header: workspace.isScratch ? nil : AnyView(pills), highlightedID: navigator.highlightedViewID
+            )
+            .opacity(workspace.session.lost ? 0.3 : 1)
+            .allowsHitTesting(!workspace.session.lost)
+            .overlay {
+                if workspace.session.lost {
+                    EmptyView()
+                } else if !workspace.ready {
+                    openingStatus
+                } else if workspace.isScratch && listedViews.isEmpty {
+                    noChats
                 }
-            } else {
-                // The list stands from the first frame of the push. Swapping it in for the status once the project
-                // opened, as the push settles, made the bar drop its items for a moment and bring them back.
-                PhoneProjectList(
-                    workspace: workspace, state: listState, views: listedViews,
-                    selectedID: navigation.selectedViewID, open: openView, act: act,
-                    header: workspace.isScratch ? nil : AnyView(phonePills), page: true
-                )
-                .opacity(workspace.session.lost ? 0.3 : 1)
-                .allowsHitTesting(!workspace.session.lost)
-                .overlay {
-                    if workspace.session.lost {
-                        EmptyView()
-                    } else if !workspace.ready {
-                        openingStatus
-                    } else if workspace.isScratch && listedViews.isEmpty {
-                        noChats
-                    }
-                }
-                .modifier(MobilePageSurface())
             }
+            .modifier(MobilePageSurface())
         }
         .overlay(alignment: .bottom) {
-            if !isSidebar && workspace.session.lost {
+            if !besideContent && workspace.session.lost {
                 MachineLostCard(
                     session: workspace.session, diagnostics: runtime == nil ? nil : { showDiagnostics = true },
                     otherProject: { dismiss() })
@@ -78,17 +62,6 @@ struct WorkspacePage: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                if isSidebar && workspace.ready && !workspace.session.connected {
-                    HStack {
-                        if MachineLost.retrying(failedAttempts: workspace.session.failedAttempts) {
-                            MobileLoadingRow(String(localized: "Reconnecting to your machine"))
-                        } else {
-                            Text("Could not reconnect to your machine.").font(.caption)
-                            Spacer()
-                            Button("Try again") { workspace.session.reconnect() }
-                        }
-                    }.frame(maxWidth: .infinity).padding(8).background(.thinMaterial)
-                }
                 if let notice = workspace.notice {
                     HStack {
                         Text("An agent opened a view").font(.subheadline)
@@ -123,12 +96,10 @@ struct WorkspacePage: View {
                 UnsavedEditsNote(workspace: workspace)
             }
         }
-        .navigationTitle(isSidebar ? "" : workspace.title)
-        .modifier(PhoneSubtitle(text: isSidebar ? nil : phoneSubtitle))
+        .navigationTitle(workspace.title)
+        .modifier(PhoneSubtitle(text: subtitle))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isSidebar { sidebarToolbar } else { phoneToolbar }
-        }
+        .toolbar { toolbar }
         .navigationDestination(item: $navigation.openedViewID) { id in viewDestination(id) }
         .task { workspace.start() }
         .onAppear { AppUsage.screen(.screenProject) }
@@ -143,7 +114,7 @@ struct WorkspacePage: View {
         .onChange(of: navigation.pendingSheet) { _, _ in showPendingSheet() }
         .onChange(of: navigation.pendingKind) { _, _ in Task { await makePendingKind() } }
         .task(id: workspace.ready) {
-            guard !isSidebar, workspace.ready, !workspace.isScratch, let gitLines else { return }
+            guard workspace.ready, !workspace.isScratch, let gitLines else { return }
             await gitLines.refresh(
                 UnifiedProjectRow.ID(machineID: workspace.session.machine.id, projectID: workspace.projectID),
                 folder: workspace.folder, client: workspace.client)
@@ -175,7 +146,7 @@ struct WorkspacePage: View {
         ) {
             if let item = settingsView { ViewSettingsSheet(workspace: workspace, item: item) }
         }
-        .mobileSheet(isPresented: phoneSheet($navigation.adding), onDismiss: afterNewView) {
+        .mobileSheet(isPresented: $navigation.adding, onDismiss: afterNewView) {
             NewViewSheet(workspace: workspace) { newView = $0 }
         }
         // A sheet everywhere: the page brings its own stack and its own Close and Done, and pushed into the project's
@@ -202,45 +173,45 @@ struct WorkspacePage: View {
             }
         }
         .modifier(
-            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingUsage) {
+            ProjectTool(isPresented: $navigation.showingUsage) {
                 MachineUsagePage(client: workspace.client)
             }
         )
         .modifier(
-            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingFiles)) {
+            ProjectTool(isPresented: $navigation.showingFiles) {
                 ProjectFilesPage(workspace: workspace) { id in
-                    navigation.showingFiles = false
+                    leaveList { navigation.showingFiles = false }
                     openView(id)
                 }
             }
         )
         .modifier(
-            ProjectTool(pushed: !isSidebar, isPresented: $showProcesses) {
+            ProjectTool(isPresented: $showProcesses) {
                 ProcessesPage(
                     client: workspace.client, titles: workspace.nodeTitles, machineName: workspace.session.machine.name
                 ) { id in
-                    showProcesses = false
+                    leaveList { showProcesses = false }
                     openView(id)
                 }
             }
         )
         .modifier(
-            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingGit)) {
+            ProjectTool(isPresented: $navigation.showingGit) {
                 GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace) { id in
-                    navigation.showingGit = false
+                    leaveList { navigation.showingGit = false }
                     openView(id)
                 }
             }
         )
         .modifier(
-            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingLaunches) {
+            ProjectTool(isPresented: $navigation.showingLaunches) {
                 LaunchesPage(
                     client: workspace.client, projectID: workspace.projectID, folder: workspace.folder,
                     projectName: workspace.title)
             }
         )
         .modifier(
-            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingOutput) {
+            ProjectTool(isPresented: $navigation.showingOutput) {
                 OutputPage(
                     context: OutputContext(workspace: workspace), projectID: workspace.projectID,
                     projectName: workspace.title)
@@ -298,9 +269,9 @@ struct WorkspacePage: View {
     /// Voice, a new view or chat, and the project's menu. The Chats project's folder is the machine's own, so its menu
     /// has no settings and no way to close it. The entries wait for the project, not the item, so the item stays the
     /// same through a push the project opens during.
-    @ToolbarContentBuilder private var phoneToolbar: some ToolbarContent {
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         // Voice stands in a glass of its own, apart from what acts on the project.
-        if let runtime, let voiceScene, showsVoice(runtime.voice, scene: voiceScene) {
+        if !besideContent, let runtime, let voiceScene, showsVoice(runtime.voice, scene: voiceScene) {
             ToolbarItem(id: "project.voice", placement: .topBarTrailing) {
                 VoiceMicButton(
                     voice: runtime.voice, scene: voiceScene,
@@ -352,7 +323,7 @@ struct WorkspacePage: View {
     }
 
     /// Files, Git, Launches and Output under the title, as the pills the desktop's panels are on a phone.
-    private var phonePills: some View {
+    private var pills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MobileSpacing.small) {
                 MobilePill(title: String(localized: "Files"), icon: "folder") { navigation.showingFiles = true }
@@ -406,7 +377,7 @@ struct WorkspacePage: View {
     /// A view, or on an iPhone a node its canvas lists, which opens on its own over the list.
     @ViewBuilder private func viewDestination(_ id: String) -> some View {
         if let item = workspace.item(id) {
-            ProjectItemPage(workspace: workspace, item: item).id(id)
+            ProjectItemPage(workspace: workspace, item: item, designChat: navigation.designChats[id]).id(id)
                 .toolbar { NeedsYouToolbarItem(nodeID: id) }
                 .toolbar(.hidden, for: .tabBar)
         } else {
@@ -423,7 +394,7 @@ struct WorkspacePage: View {
     }
 
     /// The machine and, once git answered, the branch.
-    private var phoneSubtitle: String {
+    private var subtitle: String {
         [workspace.session.machine.name, gitLine?.branchName].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -492,7 +463,7 @@ struct WorkspacePage: View {
         case .heading(let item):
             renameText = ""
             renamed = item.projectItem
-        case .file: navigator.present(.files, in: navigation)
+        case .file: navigation.show(.files)
         }
     }
 
@@ -516,9 +487,9 @@ struct WorkspacePage: View {
         navigator.open(view: id, in: navigation, animation: reduceMotion ? nil : .default)
     }
 
-    /// A page of the iPhone's project page; on an iPad its content has a place of its own and it never stands.
-    private func phoneSheet(_ binding: Binding<Bool>) -> Binding<Bool> {
-        isSidebar ? .constant(false) : binding
+    /// Files or Git goes for the view that opens over it; one beside the iPad's list leaves it standing.
+    private func leaveList(_ leave: () -> Void) {
+        if navigator.placement == .pushed { leave() }
     }
 
     private func closeProject() async {
@@ -534,93 +505,19 @@ struct WorkspacePage: View {
     private func showPendingSheet() {
         guard workspace.ready, let sheet = navigation.pendingSheet else { return }
         navigation.pendingSheet = nil
-        navigator.present(sheet, in: navigation)
+        navigation.show(sheet)
     }
 
-    /// The project's name over its views in the iPad's sidebar, where the bar holds the way back and its buttons.
-    private var sidebarTitle: some View {
-        Section {
-            Text(workspace.isScratch ? String(localized: "Chats") : workspace.title).font(.title3.weight(.semibold))
-                .foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
-                .padding(.vertical, 8)
-                .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .listSectionSeparator(.hidden)
-    }
-
-    /// The bar of the project in the iPad's sidebar: its menu with what the iPhone's pills open besides Files and Git,
-    /// which stand in the inspector, and a new view (a new chat in the Chats project) as a popover from the plus.
-    @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Section {
-                    if !workspace.isScratch {
-                        Button(String(localized: "Launches"), lucideIcon: "rocket") {
-                            navigation.showingLaunches = true
-                        }
-                    }
-                    if OutputMachine.answers(workspace.client) {
-                        Button(String(localized: "Output"), lucideIcon: "package") { navigation.showingOutput = true }
-                    }
-                }
-                Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
-                Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
-                    navigation.showingUsage = true
-                }
-                if !workspace.isScratch {
-                    Section {
-                        Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
-                            navigation.showingSettings = true
-                        }
-                    }
-                }
-            } label: {
-                Image(lucide: "ellipsis")
-            }
-            .accessibilityLabel("Project menu")
-            .accessibilityIdentifier("project.menu")
-            .disabled(!workspace.ready)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            if workspace.isScratch {
-                Button(String(localized: "New chat"), lucideIcon: "message-square-plus") { navigation.newChat = true }
-                    .disabled(!workspace.ready)
-            } else {
-                Button(String(localized: "Add view"), lucideIcon: "plus") { navigation.adding = true }
-                    .disabled(!workspace.ready)
-                    .accessibilityIdentifier("sidebar.newView")
-                    .popover(isPresented: $navigation.adding, arrowEdge: .top) {
-                        NewViewSheet(workspace: workspace) { newView = $0 }
-                            .frame(minWidth: 380, minHeight: 460)
-                            .modifier(MobileSheetSurface())
-                    }
-                    .onChange(of: navigation.adding) { _, adding in
-                        if !adding { afterNewView() }
-                    }
-            }
-        }
-    }
 }
 
-/// A tool of a project: pushed over the iPhone's project page with the amber button on it, a sheet beside the iPad's
-/// list.
+/// A tool of a project, pushed over its page with the amber button on it.
 private struct ProjectTool<Page: View>: ViewModifier {
-    let pushed: Bool
     @Binding var isPresented: Bool
     @ViewBuilder let page: () -> Page
 
     func body(content: Content) -> some View {
-        if pushed {
-            content.navigationDestination(isPresented: $isPresented) {
-                page().toolbar { NeedsYouToolbarItem() }
-            }
-        } else {
-            content.mobileSheet(isPresented: $isPresented) {
-                ClosablePage(isPresented: $isPresented) { page() }
-            }
+        content.navigationDestination(isPresented: $isPresented) {
+            page().toolbar { NeedsYouToolbarItem() }
         }
     }
 }

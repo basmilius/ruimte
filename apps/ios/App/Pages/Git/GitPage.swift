@@ -96,7 +96,7 @@ struct GitPage: View {
                     }
                 }, switchRoot: switchRoot(to:))
         }
-        .navigationDestination(item: $conflictFile) { target in
+        .contentDestination(item: $conflictFile) { target in
             GitConflictFilePage(client: client, session: repositories.conflicts[path: target.cwd], path: target.path)
         }
         .navigationDestination(isPresented: $showRepositories) {

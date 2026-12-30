@@ -159,6 +159,7 @@ export function ChatBody({
             disabled={status !== 'open'}
             readOnly={!composerWrites(trail)}
             workflowPill={!workflowsBeside}
+            collapsible="scrolled"
             providerFixed={providerFixed}
             onSend={send}
             onRetarget={retarget}

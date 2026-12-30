@@ -68,6 +68,101 @@ final class RuntimeStartupTests: XCTestCase {
         let session = try await fixture.runtime.vault?.restore()
         XCTAssertNil(session)
     }
+
+    // MARK: The machines of an earlier start
+
+    private func machine(_ id: String, name: String = "Kept") -> Machine {
+        Machine(
+            id: id, name: name, icon: nil, publicKey: String(repeating: "k", count: 43),
+            brokerUrl: "wss://broker.test", lastSeenAt: nil)
+    }
+
+    @MainActor func testAStartHasTheKeptMachinesAndTheirProjectsBeforeTheAddressBookAnswers() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        fixture.kept.write([machine("startup-machine")], accountID: "startup-account")
+        let project = ProjectRowWire.summary("acme", name: "acme-web", opened: 1)
+        fixture.defaults.set(
+            try JSONValue.array([project]).encoded(), forKey: ProjectsCache.key(machineID: "startup-machine"))
+        let startup = Task { await fixture.runtime.start() }
+        await fixture.probe.waitForMachines()
+
+        XCTAssertEqual(fixture.runtime.machines.map(\.name), ["Kept"])
+        XCTAssertFalse(fixture.runtime.machinesLoaded, "Only an answer of the address book counts as the list")
+        let projects = UnifiedProjects(defaults: fixture.defaults)
+        defer { projects.stop() }
+        projects.reconcile(runtime: fixture.runtime)
+        XCTAssertEqual(projects.lastUsed.map(\.summary.name), ["acme-web"])
+        let session = fixture.runtime.session(for: machine("startup-machine"))
+
+        await fixture.probe.releaseMachines()
+        await startup.value
+        XCTAssertEqual(fixture.runtime.machines.map(\.name), ["Computer"])
+        XCTAssertTrue(fixture.runtime.machinesLoaded)
+        XCTAssertTrue(
+            fixture.runtime.session(for: machine("startup-machine")) === session,
+            "The same machine goes on with the link the start opened")
+        XCTAssertEqual(fixture.kept.read(accountID: "startup-account").map(\.name), ["Computer"])
+    }
+
+    @MainActor func testAKeptMachineTheAddressBookNoLongerNamesGoesWithItsPairing() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        let gone = machine("gone")
+        fixture.kept.write([gone, machine("startup-machine")], accountID: "startup-account")
+        let pairings = UserDefaultsPairingStore(defaults: fixture.defaults)
+        let identity = PairingIdentity(machineID: gone.id, machineKey: gone.publicKey, clientKey: "client")
+        pairings.insert(identity)
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertEqual(fixture.runtime.machines.map(\.id), ["startup-machine"])
+        XCTAssertFalse(pairings.contains(identity))
+        XCTAssertEqual(fixture.kept.read(accountID: "startup-account").map(\.id), ["startup-machine"])
+    }
+
+    @MainActor func testSigningOutForgetsTheKeptMachines() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertFalse(fixture.kept.read(accountID: "startup-account").isEmpty)
+        await fixture.runtime.signOut()
+        XCTAssertTrue(fixture.kept.read(accountID: "startup-account").isEmpty)
+    }
+
+    @MainActor func testTheKeptMachinesOfAnotherAccountAreNeverUsed() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        fixture.kept.write([machine("theirs")], accountID: "another-account")
+        let startup = Task { await fixture.runtime.start() }
+        await fixture.probe.waitForMachines()
+        XCTAssertTrue(fixture.runtime.machines.isEmpty)
+        XCTAssertTrue(fixture.kept.read(accountID: "another-account").isEmpty)
+        await fixture.probe.releaseMachines()
+        await startup.value
+    }
+
+    @MainActor func testASessionThatEndedTakesTheKeptMachinesAlong() async throws {
+        let fixture = try RuntimeStartupFixture(sessionEnded: true)
+        defer { fixture.close() }
+        fixture.kept.write([machine("startup-machine")], accountID: "startup-account")
+        await fixture.runtime.start()
+        XCTAssertNil(fixture.runtime.account)
+        XCTAssertTrue(fixture.runtime.machines.isEmpty)
+        XCTAssertTrue(fixture.kept.read(accountID: "startup-account").isEmpty)
+    }
+
+    @MainActor func testWithoutANetworkTheKeptMachinesStay() async throws {
+        let fixture = try RuntimeStartupFixture(machineFailure: true)
+        defer { fixture.close() }
+        fixture.kept.write([machine("startup-machine")], accountID: "startup-account")
+        fixture.runtime.connections.pathChanged(reachable: false)
+        await fixture.runtime.start()
+        XCTAssertTrue(fixture.runtime.offline)
+        XCTAssertEqual(fixture.runtime.machines.map(\.name), ["Kept"])
+        XCTAssertFalse(fixture.runtime.machinesLoaded)
+        XCTAssertEqual(fixture.kept.read(accountID: "startup-account").map(\.name), ["Kept"])
+    }
 }
 
 final class NotificationSyncTests: XCTestCase {
@@ -331,17 +426,18 @@ private actor NotificationSyncProbe {
 private final class RuntimeStartupFixture {
     let runtime: AppRuntime
     let probe: RuntimeStartupProbe
+    let defaults: UserDefaults
+    var kept: MachineListCache { MachineListCache(defaults: defaults) }
     private let domain = "app.ruimte.tests.startup.\(UUID().uuidString)"
-    private let defaults: UserDefaults
     private let connections: MachineConnections
 
-    init(providerFailure: Bool = false) throws {
+    init(providerFailure: Bool = false, machineFailure: Bool = false, sessionEnded: Bool = false) throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
         let connections = MachineConnections(monitorPaths: false)
-        let probe = RuntimeStartupProbe(providerFailure: providerFailure)
+        let probe = RuntimeStartupProbe(providerFailure: providerFailure, machineFailure: machineFailure)
         let client = AddressBookClient(fetch: { try await probe.fetch($0) })
         let key = DeviceKey()
-        let vault = signedInVault(accountID: "startup-account", key: key)
+        let vault = signedInVault(accountID: "startup-account", key: key, ended: sessionEnded)
         let pushStore = try SharedPushStore(accessGroup: domain, suiteName: domain)
         self.defaults = defaults
         self.connections = connections
@@ -359,15 +455,19 @@ private final class RuntimeStartupFixture {
 
 private struct RuntimeStartupSessionAPI: SessionAPI {
     let session: SessionResult
+    let ended: Bool
     func exchange(_ payload: SessionExchangePayload) async throws -> SessionResult { session }
-    func refresh(_ payload: SessionRefreshPayload) async throws -> SessionResult { session }
+    func refresh(_ payload: SessionRefreshPayload) async throws -> SessionResult {
+        if ended { throw AddressBookRequestError(code: "unauthorized", status: 401, message: "Signed out") }
+        return session
+    }
     func endSession(accessToken: String) async throws {}
 }
 
 private let testAccessToken = String(repeating: "a", count: 43)
 
 /// A vault that holds the session of an account which signed in just now.
-private func signedInVault(accountID: String, key: DeviceKey) -> SessionVault {
+private func signedInVault(accountID: String, key: DeviceKey, ended: Bool = false) -> SessionVault {
     let account = Account(id: accountID, provider: .apple, login: nil)
     let now = Int64(Date().timeIntervalSince1970 * 1000)
     let session = SessionResult(
@@ -375,11 +475,12 @@ private func signedInVault(accountID: String, key: DeviceKey) -> SessionVault {
         refreshToken: String(repeating: "r", count: 43), expiresAt: now + 86_400_000, account: account)
     let store = MemorySessionStore(
         StoredSession(refreshToken: session.refreshToken, expiresAt: session.expiresAt, account: account))
-    return SessionVault(client: RuntimeStartupSessionAPI(session: session), store: store, signer: { key })
+    return SessionVault(client: RuntimeStartupSessionAPI(session: session, ended: ended), store: store, signer: { key })
 }
 
 private actor RuntimeStartupProbe {
     private var providerFailure: Bool
+    private let machineFailure: Bool
     private var providerCalls = 0
     private var machineCalls = 0
     private var arrived = false
@@ -387,7 +488,10 @@ private actor RuntimeStartupProbe {
     private var arrivals: [CheckedContinuation<Void, Never>] = []
     private var requests: [CheckedContinuation<Void, Never>] = []
 
-    init(providerFailure: Bool) { self.providerFailure = providerFailure }
+    init(providerFailure: Bool, machineFailure: Bool) {
+        self.providerFailure = providerFailure
+        self.machineFailure = machineFailure
+    }
     func recoverProviders() { providerFailure = false }
     func counts() -> (machines: Int, providers: Int) { (machineCalls, providerCalls) }
     func waitForMachines() async {
@@ -407,6 +511,7 @@ private actor RuntimeStartupProbe {
             if providerFailure { throw URLError(.notConnectedToInternet) }
             data = Data(#"{"providers":["apple","github"]}"#.utf8)
         } else {
+            if machineFailure { throw URLError(.notConnectedToInternet) }
             machineCalls += 1
             arrived = true
             let waiting = arrivals

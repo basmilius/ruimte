@@ -1,0 +1,199 @@
+import Foundation
+import RuimtePulsar
+import RuimteTransport
+import Testing
+
+@testable import Ruimte
+
+enum HomeAskingWire {
+    static func agent(_ id: String, _ title: String) -> ChatInfoSubagentsItem {
+        ChatInfoSubagentsItem(id: id, toolUseId: id, title: title, status: .running, childId: id)
+    }
+
+    static func app(_ chat: String) -> JSONValue {
+        .object([
+            "requestId": .string("app-\(chat)"), "nodeId": .string(chat), "surface": .string("chat"),
+            "nodeTitle": .null, "projectId": .null, "projectName": .null,
+            "app": .object(["name": .string("Numbers"), "bundleId": .string("com.apple.Numbers")]),
+            "command": .string("open"), "createdAt": .number(1), "expiresAt": .number(601),
+        ])
+    }
+
+    static func question(_ ids: [String]) -> JSONValue {
+        .object([
+            "requestId": .string("ask"), "itemId": .string("ask"), "kind": .string("question"),
+            "createdAt": .number(5),
+            "question": .object([
+                "questions": .array(
+                    ids.map {
+                        .object([
+                            "id": .string($0), "header": .string($0), "question": .string("Which \($0)?"),
+                            "choices": .array([.object(["label": .string("One"), "description": .string("")])]),
+                            "multiSelect": .bool(false),
+                        ])
+                    })
+            ]),
+        ])
+    }
+}
+
+/// What the chats of Home ask, which no project lists.
+@Suite(.serialized) @MainActor struct HomeAskingTests {
+    private let machine = Machine(
+        id: "mac-\(UUID().uuidString)", name: "MacBook Pro", icon: nil, publicKey: String(repeating: "A", count: 43),
+        brokerUrl: "wss://broker.test", lastSeenAt: nil)
+    private let lone = LoneMachine()
+    private let now = NowModel()
+    private let session: SharedMachineSession
+
+    init() {
+        lone.runtime.machines = [machine]
+        now.reconcile(runtime: lone.runtime)
+        session = lone.runtime.session(for: machine)
+    }
+
+    private func stop() {
+        now.stop()
+        lone.connections.disconnectAll()
+    }
+
+    private func chat(_ id: String) -> HomeChat { HomeChat(projectID: "chats", chatID: id) }
+
+    private var standing: HomeStanding {
+        HomeStanding(machineID: machine.id, last: chat("last"), replaced: [chat("before")])
+    }
+
+    private func tell(_ id: String, _ status: String, _ fields: [String: JSONValue] = [:]) {
+        let info = ChatWire.info(fields.merging(["chatId": .string(id), "status": .string(status)]) { $1 })
+        session.attention.receive(chat: id, info: info.chatInfo)
+    }
+
+    private func agents(_ ids: [String: String]) -> JSONValue {
+        .array(
+            ids.map { id, title in
+                .object([
+                    "id": .string(id), "toolUseId": .string(id), "title": .string(title), "status": .string("running"),
+                    "childId": .string(id),
+                ])
+            })
+    }
+
+    private var needsYou: [HomeWait] { now.home(with: ScheduledBoard(), of: standing).needsYou }
+    private var badge: Int { now.attention(with: ScheduledBoard(), of: standing) }
+
+    @Test func aReplacedChatStandsInNeedsYouOnlyWhileItAsks() throws {
+        defer { stop() }
+        tell("before", "running")
+        #expect(needsYou.isEmpty)
+        tell("before", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        let entry = try #require(needsYou.first?.entry)
+        #expect(entry.title == "Earlier question")
+        #expect(entry.ofHome && entry.requestChatID == "before")
+        #expect(now.request(of: entry)?.inlineQuestion?.text == "Which year?")
+        #expect(badge == 1)
+        tell("before", "running")
+        #expect(needsYou.isEmpty && badge == 0)
+        tell("before", "needs-you", ["suggestedTitle": .string("Release notes")])
+        #expect(needsYou.first?.entry.title == "Release notes")
+    }
+
+    /// The amber button of a page over Home, and what it opens.
+    @Test func aReplacedChatWaitsUnderTheButtonOfOtherPages() {
+        defer { stop() }
+        tell("last", "needs-you")
+        tell("before", "running")
+        #expect(now.board(of: standing).needsYou.isEmpty)
+        tell("before", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        #expect(now.board(of: standing).needsYou.map(\.target.itemID) == ["before"])
+        #expect(now.board(of: nil).needsYou.isEmpty)
+    }
+
+    /// Codex counts its requests from zero in every chat.
+    @Test func anAnswerLeavesTheSameRequestOfAnotherChatStanding() async {
+        defer { stop() }
+        let two = HomeStanding(machineID: machine.id, last: nil, replaced: [chat("before"), chat("other")])
+        for id in ["before", "other"] {
+            tell(id, "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        }
+        await now.answers.send(
+            .chatAnswer, payload: .object([:]),
+            key: NowAnswers.key(machineID: machine.id, chatID: "before", requestID: "ask"), client: ScriptedMachine())
+        let asked = now.board(of: two).needsYou.filter { now.request(of: $0) != nil }
+        #expect(asked.map(\.target.itemID) == ["other"])
+    }
+
+    @Test func theLastChatCountsOnTheBadgeAndHasNoCard() {
+        defer { stop() }
+        tell("last", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        #expect(needsYou.isEmpty, "It asks at the prompt box")
+        #expect(badge == 1)
+        tell("before", "needs-you")
+        #expect(badge == 2)
+    }
+
+    @Test func anAgentUnderAReplacedChatIsAnsweredInItsOwnChat() throws {
+        defer { stop() }
+        tell("before", "running", ["subagents": agents(["helper": "Read the logs"])])
+        tell("helper", "running", ["subagents": agents(["deeper": "Read one log"])])
+        tell("deeper", "needs-you", ["requests": .array([HomeAskingWire.question(["log"])])])
+        let wait = try #require(needsYou.first)
+        #expect(wait.entry.requestChatID == "deeper")
+        #expect(wait.asks == "Read one log")
+        #expect(wait.entry.title == "Earlier question")
+    }
+
+    /// An app an agent asks for leaves its chat running.
+    @Test func aCardForAnAppCountsWithoutAStatus() throws {
+        defer { stop() }
+        tell("before", "running")
+        tell("last", "running")
+        session.proposals.setApps(
+            ComputerApprovals(approvals: .array([HomeAskingWire.app("before"), HomeAskingWire.app("last")])))
+        let entry = try #require(needsYou.first?.entry)
+        #expect(entry.cards.map(\.chatID) == ["before"])
+        #expect(needsYou.count == 1)
+        #expect(badge == 2)
+    }
+
+    @Test func aSnoozedOneIsQuiet() {
+        defer {
+            session.snoozes.clear("before")
+            stop()
+        }
+        tell("before", "needs-you")
+        session.snoozes.snooze("before", until: .distantFuture)
+        #expect(needsYou.isEmpty && badge == 0)
+    }
+
+    /// The chat opens nowhere, so its card asks every question itself.
+    @Test func aRequestWithSeveralQuestionsIsAnsweredOneAfterAnother() throws {
+        defer { stop() }
+        tell("before", "needs-you", ["requests": .array([HomeAskingWire.question(["year", "month"])])])
+        let request = try #require(needsYou.first.flatMap { now.request(of: $0.entry) })
+        var draft = NowRequestDraft(reply: "2026", replying: true)
+        #expect(draft.take(["year": "2026"], of: request) == nil)
+        #expect(draft == NowRequestDraft(given: ["year": "2026"]), "Nothing typed is offered to the next question")
+        #expect(draft.take(["month": "May"], of: request) == ["year": "2026", "month": "May"])
+    }
+
+    /// Another question would take the chat away, and its card with it.
+    @Test(arguments: ["last", "helper"])
+    func theBoxStaysWithTheLastChatWhileACardOfItWaits(asker: String) {
+        defer { stop() }
+        tell("last", "running", ["subagents": agents(["helper": "Read the logs"])])
+        #expect(session.cardHolders(under: "last").isEmpty)
+        session.proposals.setApps(ComputerApprovals(approvals: .array([HomeAskingWire.app(asker)])))
+        #expect(session.cardHolders(under: "last").map(\.chatID) == [asker])
+
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        #expect(box.boxed?.chatID == "next" && !box.continues)
+        box.last?.model.info = ChatWire.info(["chatId": .string("last")]).chatInfo
+        box.follow(chat: chat("last"), next: chat("next"), held: true)
+        #expect(box.boxed?.chatID == "last" && box.continues)
+
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        #expect(!box.continues, "The next message is a question again")
+    }
+}

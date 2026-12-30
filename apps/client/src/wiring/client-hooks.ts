@@ -3,9 +3,11 @@ import type { ActionRegistry } from '@ruimte/actions';
 import { provideClientActionLoader } from '@/action-port/client-action-loader';
 import { diagramExportKind } from '@/diagram/export-kind';
 import { drawingExportKind } from '@/drawing/export-kind';
+import { launchApprovalAnswers } from '@/launches/approval-answer';
 import { watchNewClients } from '@/machine-ui/new-clients';
 import { provideExtensionChat } from '@/nodes/extension-chat';
 import { PlanSync } from '@/plan/plans';
+import { provideLaunchApprovalAnswers } from '@/prompts/launch-answers';
 import { exportKindRegistry } from '@/registry/export-kinds';
 import { provideFileDocument, provideRender } from '@/render-port/render-port';
 import { canvasExportKind, chatExportKind, fileExportKind, noteExportKind } from '@/render/export-kinds';
@@ -43,7 +45,8 @@ function loadActions(): Promise<ActionRegistry<void>> {
 /*
  * Installs the late hooks, so no lower layer imports the feature that fills it: the loader of the action registry, the
  * chat body of an extension, the render stage and what it renders of each kind, the document view of an extension's
- * `<FileDocument>`, the live link of a text draft and what every machine's link is watched for. Once per process, whoever
+ * `<FileDocument>`, the live link of a text draft, the answers to a launch's approval card, which Home draws without a
+ * workspace, and what every machine's link is watched for. Once per process, whoever
  * calls it first: `main.tsx`, the DOM harness and the unit preload all take this same wiring.
  */
 export function installClientHooks(): void {
@@ -63,6 +66,7 @@ export function installClientHooks(): void {
     installSettingsSections();
     installWindowDialogs();
     textDrafts.provideLinks(liveDraftLink);
+    provideLaunchApprovalAnswers(launchApprovalAnswers);
 
     if (typeof window !== 'undefined') {
         window.addEventListener('pagehide', () => textDrafts.keepUnsaved());

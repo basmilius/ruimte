@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { dirname } from 'node:path';
 import type { ChatCore } from '@adecore/agents/chat';
 import type { AgentLineageStore, NoticeStore, TaskStore } from '@adecore/agents/coordination';
-import { chatIsWorking, type ChatInfo } from '@ruimte/contracts';
+import { chatIsWorking, isHiddenChatView, type ChatInfo } from '@ruimte/contracts';
 import { ChatError } from '../chat/errors.ts';
 import { moveChat, type MoveChatDeps } from '../chat/move-chat.ts';
 import { chatMoveInfo, type MoveInfoDeps } from '../chat/move-info.ts';
@@ -33,13 +33,14 @@ export interface ChatMoveWiring {
     proposals: Pick<ProjectProposals, 'stands' | 'moved' | 'pauseHold'>;
 }
 
+/* Whether a chat a person sees stands in Chats. The one of Home stands there out of sight, and belongs to no project. */
 export function chatIsInChats(store: Pick<ProjectStore, 'index' | 'scratchFolder'>, chatId: string): boolean {
     const place = store.index.locate(chatId);
     return (
         place !== null &&
         place.folder === store.scratchFolder &&
         place.canvasId === null &&
-        (store.index.viewsOf(place.projectId) ?? []).some((view) => view.id === chatId && view.kind === 'chat')
+        (store.index.viewsOf(place.projectId) ?? []).some((view) => view.id === chatId && view.kind === 'chat' && !isHiddenChatView(view))
     );
 }
 

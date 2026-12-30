@@ -23,7 +23,7 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.path, [.view(target)])
     }
 
-    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnTheInbox() {
+    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnHome() {
         let router = PhoneRouter()
         router.tab = .projects
         let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
@@ -33,8 +33,25 @@ final class PhoneRouterTests: XCTestCase {
 
         router.tab = .search
         router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"), waits: false)
-        XCTAssertEqual(router.tab, .inbox)
+        XCTAssertEqual(router.tab, .home)
         XCTAssertEqual(router.path, [])
+        XCTAssertEqual(router.homeAsked, 1, "What waits stands in the first column, whichever one Home was left at")
+    }
+
+    @MainActor func testANotificationOfAChatOfHomeOpensHomeAndNoPageOfItsOwn() {
+        let router = PhoneRouter()
+        router.tab = .projects
+        let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
+        router.open(chat, waits: false, onHome: .box)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.path, [])
+        XCTAssertEqual(router.homeAsked, 0, "The prompt box stands under every column")
+        XCTAssertEqual(router.homeMachine, "mac")
+
+        router.tab = .projects
+        router.open(chat, waits: false, onHome: .needsYou)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.homeAsked, 1, "The card of a replaced chat stands in the first column")
     }
 
     @MainActor func testEachTabKeepsItsOwnStack() {
@@ -115,12 +132,22 @@ final class PhoneRouterTests: XCTestCase {
         let mac = LoneMachine()
         defer { mac.connections.disconnectAll() }
         let router = PhoneRouter()
-        router.showRecentProjects()
+        router.tab = .machines
         router.openProject(mac.workspace(), view: "chat")
         XCTAssertEqual(router.tab, .projects)
         XCTAssertEqual(router.path.count, 1)
         XCTAssertEqual(router.project?.workspace.projectID, "app")
         XCTAssertEqual(router.project?.pendingViewID, "chat")
+    }
+
+    @MainActor func testAProjectOpenedFromHomeStaysUnderHome() {
+        let project = ProjectRouterFixture()
+        defer { project.shutdown() }
+        let router = PhoneRouter()
+        let navigation = router.openProject(project.workspace)
+        XCTAssertEqual(router.tab, .home)
+        XCTAssertEqual(router.path, [.project(navigation)])
+        XCTAssertEqual(router.path(of: .projects), [], "Projects keeps its own list")
     }
 
     @MainActor func testAProjectPageOpensANodeOnItsOwnAndRemembersTheCanvasItStandsOn() {
@@ -150,16 +177,13 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(project.workspace.selectedID, "notes")
     }
 
-    @MainActor func testAPushedProjectPageKeepsEverySheetAndDismissesItselfToLeave() {
+    @MainActor func testAPushedProjectPageDismissesItselfToLeave() {
         let project = ProjectRouterFixture()
         defer { project.shutdown() }
         let router = PhoneRouter()
         let navigation = router.openProject(project.workspace)
         XCTAssertEqual(router.placement, .pushed)
         XCTAssertNil(router.highlightedViewID)
-        router.present(.files, in: navigation)
-        router.present(.git, in: navigation)
-        XCTAssertTrue(navigation.showingFiles && navigation.showingGit)
 
         var dismissed = false
         router.leave(navigation) { dismissed = true }

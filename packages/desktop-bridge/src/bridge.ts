@@ -249,6 +249,8 @@ export interface DesktopBridge {
        own. Absent under `bun dev`, where Vite's proxy makes the page's own origin the machine, and
        from a shell from before the scheme, whose page the machine served. */
     daemonUrl?: string;
+    /* Whether this window is the one of a cold start that plays the splash screen. */
+    splash?: boolean;
     pickFolder(initialPath?: string): Promise<string | null>;
     openExternal(url: string): Promise<void>;
     /* Opens a pane of System Settings on macOS, only the ones the shell allows (`isSystemSettingsPane`). */

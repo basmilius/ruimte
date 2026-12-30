@@ -526,13 +526,13 @@ describe('forkChat', () => {
             createdAt: 0,
             turnId: 'turn-2',
             text: '> An earlier\n\nWhy?',
-            quoteSource: { itemId: 'answer-1' }
+            quotes: [{ from: 0, to: 12, answer: { from: 14, to: 18 }, source: { kind: 'reply', itemId: 'answer-1' } }]
         };
         const items = [turn('turn-1', { lastUuid: 'u-1' }), user('user-1', 'turn-1'), reply, turn('turn-2', { lastUuid: 'u-2' }), quoting];
         const { deps, asked } = stub({ info: info('claude'), items });
         await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-2' });
         const written = asked.written[0]!.items;
-        expect(written.find((item) => item.id === 'user-2')).toMatchObject({ quoteSource: { itemId: 'answer-1' } });
+        expect(written.find((item) => item.id === 'user-2')).toMatchObject({ quotes: [{ from: 0, to: 12, source: { kind: 'reply', itemId: 'answer-1' } }] });
         expect(written.some((item) => item.id === 'answer-1')).toBe(true);
     });
 

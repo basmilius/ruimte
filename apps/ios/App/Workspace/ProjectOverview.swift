@@ -156,7 +156,8 @@ enum ProjectOverview {
         for view in views where !view.isDivider {
             activity.views += 1
             if view.kind == .chat { activity.chats += 1 }
-            for id in [view.id] + view.nodes.map(\.id) where !id.isEmpty {
+            let ids = ([view.row] + view.nodes.map(\.row)).flatMap { [$0.id] + $0.chats }
+            for id in ids where !id.isEmpty {
                 let status = attention.statuses[id]
                 // A child that waits by its own status is counted as itself, so its parent is not counted again.
                 // A child paused on a limit waits on no answer, so it counts no wait, as on the desktop.

@@ -61,6 +61,8 @@ export interface SidebarNode {
     activity?: number | null;
     /* The design this row is one chat of, which has no name or menu of a node to offer. */
     chatOf?: string;
+    /* A design in a project of another window, which the wire lists as the chat it holds. */
+    design?: boolean;
     /* The chats of a design with several, which this one row speaks for; each waits under "Needs you" by itself. */
     chats?: SidebarNode[];
 }

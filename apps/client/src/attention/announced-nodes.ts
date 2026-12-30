@@ -1,7 +1,9 @@
 import { useChats } from '@adecore/agents-react/state';
 import { isRecentProject, type AgentStatus, type ProjectSidebarView, type WaitAsk } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { sidebarMachineSnapshot } from '@/project/sidebar-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { useHome } from '@/state/home';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { nodeStop, stopCause } from '@/state/node-stop';
 import { useProject } from '@/state/project';
@@ -27,8 +29,11 @@ export interface AnnouncedNode {
     /* Null for a node of the project on screen, whose document says it. */
     viewId: string | null;
 
-    /* Whether its project is on screen in this window. */
+    /* Whether its project is on screen in this window, or Home for a chat of Home. */
     here: boolean;
+
+    /* A chat of Home, which stands in no project a window shows. */
+    ofHome?: true;
 
     status: AgentStatus | undefined;
 
@@ -121,8 +126,41 @@ function backgroundNodes(): AnnouncedNode[] {
     });
 }
 
+/* The chats of this device's Home, which the machine tells of like any other while no list holds them. */
+function homeNodes(): AnnouncedNode[] {
+    const { chats: kept, shown } = useHome.getState();
+    const sessions = useSessions.getState().byKey;
+    const chats = useChats.getState().statusByKey;
+
+    return Object.entries(kept).flatMap(([endpointId, ids]) => {
+        const snapshot = sidebarMachineSnapshot(endpointId);
+
+        return snapshot === null
+            ? []
+            : ids.map((id): AnnouncedNode => {
+                  const row = `chat:${id}`;
+
+                  return {
+                      key: endpointKey(endpointId, id),
+                      id,
+                      title: i18next.t('shell:menu.home'),
+                      project: null,
+                      viewId: null,
+                      here: shown === endpointId,
+                      ofHome: true,
+                      status: snapshot.statuses[row],
+                      stop: stopCause(snapshot.stops[row] ?? null),
+                      ask: nodeWaitAsk({ id, kind: 'chat' }, sessions, chats, endpointId),
+                      asksWithStatus: false,
+                      waitingSince: snapshot.waitingSince[row] ?? Infinity,
+                      turn: snapshot.turnMarks[row]
+                  };
+              });
+    });
+}
+
 /*
- * The nodes of the project on screen and of every other open one, on each machine this window has a link
+ * The chats of Home, the nodes of the project on screen and of every other open one, on each machine this window has a link
  * to. An auxiliary window never leaves its project, so it speaks for no other.
  */
 export function announcedNodes(): AnnouncedNode[] {
@@ -132,7 +170,14 @@ export function announcedNodes(): AnnouncedNode[] {
         return shown;
     }
 
-    const keys = new Set(shown.map((node) => node.key));
+    const nodes = new Map<string, AnnouncedNode>();
 
-    return [...shown, ...backgroundNodes().filter((node) => !keys.has(node.key))];
+    // Each once, as the first that has it: a window that shows Chats may hold a chat of Home as well.
+    for (const node of [...homeNodes(), ...shown, ...backgroundNodes()]) {
+        if (!nodes.has(node.key)) {
+            nodes.set(node.key, node);
+        }
+    }
+
+    return [...nodes.values()];
 }
