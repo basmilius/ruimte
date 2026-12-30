@@ -104,7 +104,7 @@ describe('making a project of a chat, or moving it into one', () => {
     test('says why a chat cannot move, turns the fields off and keeps the window in Chats', async () => {
         await open(() => ({ ...INFO, refusal: { reason: 'agents' } }));
         await ask('make');
-        await until(() => dialog()!.textContent!.includes('A chat that an agent started cannot move'));
+        await until(() => dialog()!.textContent!.includes('This chat cannot move to a project yet'));
         expect(nameField().disabled).toBe(true);
         expect(footerButtons()).toEqual(['Close']);
         await clickOn(button('Close') ?? null);

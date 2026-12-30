@@ -157,7 +157,11 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                 setRecheck((n) => n + 1);
             }
         };
-        const stops = [transport.on('chat.status', ({ chatId }) => askAgain(chatId)), transport.on('task.changed', ({ task }) => askAgain(task.parentId))];
+        const stops = [
+            transport.on('chat.status', ({ chatId }) => askAgain(chatId)),
+            transport.on('session.status', ({ sessionId }) => askAgain(sessionId)),
+            transport.on('task.changed', ({ task }) => askAgain(task.parentId))
+        ];
         return () => stops.forEach((stop) => stop());
     }, [transport, request.chatId, waitsOnAgents]);
 

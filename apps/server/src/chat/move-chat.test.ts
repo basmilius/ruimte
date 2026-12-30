@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
@@ -304,7 +304,7 @@ describe('moving a chat from Chats into a project', () => {
         await daemon.lineage.put({ projectId: chatsId, nodeId: chatId, openedBy: 'chat-0', depth: 1, agent: true });
         await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject({
             code: 'move-refused',
-            message: expect.stringContaining('An agent started this chat')
+            message: expect.stringContaining('an agent started it')
         });
         expect(existsSync(join(root, 'vinyl'))).toBe(false);
     });
@@ -600,7 +600,7 @@ describe('moving a chat from Chats into a project', () => {
             // Only the first agent arrived, its lineage still names Chats, and the pages went ahead of the record.
             await store.hiddenAgents.rehome([{ ...child!, projectId: to }]);
             await mkdir(join(root, 'vinyl', designTo), { recursive: true });
-            await writeFile(join(root, 'vinyl', designTo, 'index.html'), '<p>sleeve</p>');
+            await rename(join(store.scratchFolder, DESIGN, 'index.html'), join(root, 'vinyl', designTo, 'index.html'));
             await newScratchChat(store, {}, OUTSIDE_CHECKOUT);
             await daemon.pruned();
             expect(daemon.lineage.madeBy(childId)).toBe(chatId);
@@ -614,6 +614,47 @@ describe('moving a chat from Chats into a project', () => {
             expect(daemon.movedTasks.ofProject(to).map((task) => task.id)).toEqual([taskId]);
             expect(daemon.chats.get(childId)!.info.cwd).toBe(join(root, 'vinyl'));
             expect(journal.pending()).toEqual([]);
+        });
+
+        test('an agent that was out of memory goes on in Chats after a move that is taken back', async () => {
+            expect(await daemon.chats.unloadIdle(childId)).toBe(true);
+            expect(daemon.chats.get(childId)).toBeUndefined();
+            await expect(failingFiles()).rejects.toBe(FAILED);
+            await say(childId, 'write: marker.txt here');
+            expect(await readFile(join(store.scratchFolder, 'marker.txt'), 'utf8')).toBe('here\n');
+        });
+
+        test('a move that is taken back leaves a task that was given in the project there', async () => {
+            const { summary } = await store.openProject({ folder: join(root, 'vinyl'), name: 'vinyl', createFolder: true });
+            const task = await daemon.tasks.open({ projectId: summary.projectId, parentId: chatId, childId: 'chat-there', title: 'There', prompt: 'x' }, 1);
+            await daemon.tasks.settle(task.id, 'done', null, 2);
+            await expect(failingFiles()).rejects.toBe(FAILED);
+            expect(daemon.movedTasks.ofProject(summary.projectId).map(({ id }) => id)).toEqual([task.id]);
+        });
+
+        test('tells a design agent the folder its pages have in the project', async () => {
+            await mkdir(join(root, 'vinyl', DESIGN), { recursive: true });
+            await store.hiddenAgents.put({ ...store.hiddenAgents.get(childId)!, design: DESIGN });
+            await moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps());
+            const design = store.hiddenAgents.get(childId)!.design!;
+            expect(design).not.toBe(DESIGN);
+            await say(childId, 'go on');
+            expect(JSON.stringify(itemsOf(daemon, childId).at(-1))).toContain(`The pages of your design are now in \`${design}\``);
+        });
+
+        test('refuses while an agent stands on a canvas of Chats or works in a worktree', async () => {
+            const refused = { code: 'move-refused', message: expect.stringContaining('on a canvas of Chats or in a worktree') };
+            const child = store.hiddenAgents.get(childId)!;
+            await store.hiddenAgents.put({ ...child, node: { ...child.node, cwd: join(root, 'worktree') } });
+            await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject(refused);
+            await store.hiddenAgents.put(child);
+
+            const lines = await invokeTool(daemon, chatId, 'view_new', { kind: 'canvas', name: 'Board' });
+            await invokeTool(daemon, chatId, 'agent_start', { cli: 'claude', view: lines[0]!.split('\t')[0], task: 'Draw', prompt: 'draw' });
+            await daemon.until(() => daemon.tasks.all().every((task) => task.wake === 'sent'));
+            await daemon.worker.settled();
+            await daemon.until(() => daemon.chats.get(chatId)?.info.status === 'idle');
+            await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject(refused);
         });
 
         test('refuses while one of them works', async () => {

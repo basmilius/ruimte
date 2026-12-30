@@ -49,6 +49,11 @@ export class MovedTaskStore {
             .filter((task) => task.projectId === projectId);
     }
 
+    /* The tasks that came to this project from another one, without the ones that were given in it. */
+    movedTo(projectId: string): Task[] {
+        return this.ofProject(projectId).filter((task) => this.tasks.get(task.id)?.projectId !== projectId);
+    }
+
     /* Memory takes all of them before the first file is written, so no prune sees only some of them. */
     async move(taskIds: readonly string[], projectId: string): Promise<void> {
         await Promise.all(

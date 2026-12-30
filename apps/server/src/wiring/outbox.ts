@@ -197,8 +197,8 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
     const pruneMoved = async (projectId: string, kept: ReadonlySet<string>): Promise<void> => {
         const gone = new Set(
             movedTasks
-                .ofProject(projectId)
-                .filter((task) => tasks.get(task.id)?.projectId !== projectId && !kept.has(task.parentId) && !placedElsewhere(task.parentId, projectId))
+                .movedTo(projectId)
+                .filter((task) => !kept.has(task.parentId) && !placedElsewhere(task.parentId, projectId))
                 .map((task) => task.id)
         );
         const given = tasks.all().filter((task) => gone.has(task.id));

@@ -31,7 +31,7 @@ import { moveOwnFiles } from './own-files.ts';
 const REFUSAL_SENTENCES: Record<ChatMoveRefusal['reason'], string> = {
     'not-in-chats': 'Only a chat in Chats can move to a project',
     working: 'This chat is still working. Stop it or wait for it to finish, then try again',
-    agents: 'An agent started this chat. It cannot move to a project yet',
+    agents: 'This chat cannot move to a project yet: an agent started it, or one of its agents works on a canvas of Chats or in a worktree',
     tasks: 'Agents of this chat are still working. Stop them or wait for them to finish, then try again',
     owed: 'Something is still waiting to run in this chat. Try again in a moment',
     messages: 'This chat has unread messages from other chats. Move it after its next turn'

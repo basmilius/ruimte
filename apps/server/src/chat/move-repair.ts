@@ -42,7 +42,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, { chatId, to: ta
         // The target never took the chat, or gave it back before a stop cut the rest of the way back short.
         if (placedByChats) {
             await placeAgents(chatId, agents, { from: targetId, to: chatsId, back: true }, deps);
-            await moveDesigns(agents, { scratch: deps.scratchFolder, target: folder }, { back: true, undo: null });
+            await moveDesigns(agents, { scratch: deps.scratchFolder, target: folder }, { back: true });
         }
         for (const id of [chatId, ...agents.map(({ agent }) => agent.node.id)]) {
             const info = await loadOrNull(deps.chats, id);
@@ -58,7 +58,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, { chatId, to: ta
     }
     await placeAgents(chatId, agents, { from: chatsId, to: targetId, back: false }, deps);
     let complete = true;
-    await moveDesigns(agents, { scratch: deps.scratchFolder, target: target.folder }, { back: false, undo: null }).catch((e: unknown) => {
+    await moveDesigns(agents, { scratch: deps.scratchFolder, target: target.folder }, { back: false }).catch((e: unknown) => {
         complete = false;
         console.error(`Moving the designs of a repaired chat move failed: ${errorText(e)}`);
     });

@@ -8,7 +8,9 @@ export interface MoveRefusalDeps {
     agents: {
         /* The hidden agents that move along, the ones those opened included. */
         under(chatId: string): readonly string[];
-        /* A process or a turn that runs, a question that waits, or work that is owed. */
+        /* Whether one of them has a place of its own that cannot go along: on a canvas of Chats, or in a worktree. */
+        rooted(chatId: string): boolean;
+        /* A turn that runs, a question that waits, or work that is owed. */
         working(agentId: string): boolean;
     };
     tasks: { involving(chatId: string): ReadonlyArray<Pick<Task, 'status'>> };
@@ -28,7 +30,7 @@ export function moveRefusal(chatId: string, deps: MoveRefusalDeps): ChatMoveRefu
         return { reason: 'working' };
     }
     // Its start is held to the folder of the project it was opened in, so the new folder would be refused.
-    if (deps.lineage.startedBy(chatId) !== null) {
+    if (deps.lineage.startedBy(chatId) !== null || deps.agents.rooted(chatId)) {
         return { reason: 'agents' };
     }
     const agents = deps.agents.under(chatId);

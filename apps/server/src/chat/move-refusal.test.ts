@@ -9,7 +9,7 @@ function deps(overrides: Partial<MoveRefusalDeps> = {}): MoveRefusalDeps {
         inChats: () => true,
         working: () => false,
         lineage: { startedBy: () => null },
-        agents: { under: () => [], working: () => false },
+        agents: { under: () => [], rooted: () => false, working: () => false },
         tasks: { involving: () => [] },
         outbox: outbox(),
         notices: { waiting: () => [] },
@@ -41,14 +41,18 @@ describe('moveRefusal', () => {
         expect(moveRefusal('chat-1', deps({ lineage: { startedBy: () => 'chat-0' } }))).toEqual({ reason: 'agents' });
     });
 
+    test('refuses a chat with an agent that cannot leave its place', () => {
+        expect(moveRefusal('chat-1', deps({ agents: { under: () => [], rooted: () => true, working: () => false } }))).toEqual({ reason: 'agents' });
+    });
+
     test('refuses while an agent of the chat works, and lets the chat go once its agents are done', () => {
         const under = (): string[] => ['agent-1', 'agent-2'];
-        expect(moveRefusal('chat-1', deps({ agents: { under, working: (id) => id === 'agent-2' } }))).toEqual({ reason: 'tasks' });
-        expect(moveRefusal('chat-1', deps({ agents: { under, working: () => false } }))).toBeNull();
+        expect(moveRefusal('chat-1', deps({ agents: { under, rooted: () => false, working: (id) => id === 'agent-2' } }))).toEqual({ reason: 'tasks' });
+        expect(moveRefusal('chat-1', deps({ agents: { under, rooted: () => false, working: () => false } }))).toBeNull();
     });
 
     test('refuses an open task of the chat or of an agent under it, and no settled one', () => {
-        const agents = { under: () => ['agent-1'], working: () => false };
+        const agents = { under: () => ['agent-1'], rooted: () => false, working: () => false };
         const only = (owner: string, status: Task['status']): MoveRefusalDeps['tasks'] => ({ involving: (id) => (id === owner ? [{ status }] : []) });
         expect(moveRefusal('chat-1', deps({ agents, tasks: only('chat-1', 'open') }))).toEqual({ reason: 'tasks' });
         expect(moveRefusal('chat-1', deps({ agents, tasks: only('agent-1', 'open') }))).toEqual({ reason: 'tasks' });
