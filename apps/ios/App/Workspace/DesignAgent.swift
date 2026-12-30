@@ -7,11 +7,16 @@ import RuimteTransport
 /// answers `design.agent` with the folder it works in; any other agent with none.
 @MainActor @Observable
 final class DesignAgentFolders {
-    /// By the agent's node id: its folder, absolute, or nil for an agent that makes no design. An agent's folder
-    /// never changes, so an answer is kept for good.
-    private(set) var folders: [String: String?] = [:]
+    /// By project and the agent's node id: its folder, absolute, or nil for an agent that makes no design. It changes
+    /// only when the agent's chat moves to another project, so an answer is kept for good.
+    private(set) var folders: [Key: String?] = [:]
     @ObservationIgnored private let client: any MachineRequesting
-    @ObservationIgnored private var asking: Set<String> = []
+    @ObservationIgnored private var asking: Set<Key> = []
+
+    struct Key: Hashable {
+        let project: String
+        let agent: String
+    }
 
     init(client: any MachineRequesting) {
         self.client = client
@@ -19,23 +24,24 @@ final class DesignAgentFolders {
 
     /// The folder of a hidden design agent; nil for any other agent, on a machine from before design agents, and
     /// while the machine has not answered.
-    func folder(_ agentID: String) -> String? {
-        folders[agentID] ?? nil
+    func folder(project: String, agent: String) -> String? {
+        folders[Key(project: project, agent: agent)] ?? nil
     }
 
     /// Asks once per agent. A failed ask is asked again the next time the row shows, which stays a plain row
     /// meanwhile.
     func ask(project: String, agent: String) async {
-        guard folders[agent] == nil, !asking.contains(agent), !project.isEmpty,
+        let key = Key(project: project, agent: agent)
+        guard folders[key] == nil, !asking.contains(key), !project.isEmpty,
             client.machineAnswers(.designAgent)
         else { return }
-        asking.insert(agent)
-        defer { asking.remove(agent) }
+        asking.insert(key)
+        defer { asking.remove(key) }
         guard
             let answer = try? await client.request(
                 .designAgent, payload: .object(["projectId": .string(project), "agentId": .string(agent)]))
         else { return }
-        folders[agent] = .some(answer["folder"]?.stringValue)
+        folders[key] = .some(answer["folder"]?.stringValue)
     }
 }
 

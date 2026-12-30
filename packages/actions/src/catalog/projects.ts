@@ -67,7 +67,7 @@ export const PROJECTS_ACTIONS = {
     'chat.move': {
         title: 'Move AI Chat out of Chats',
         description:
-            'Moves an AI Chat of the Chats project into a project on its machine: one that is in the list, or a new one made in a folder. The chat keeps its conversation and works in the project folder from its next turn. Refused while it works, or while it has agents, tasks, owed work, waiting messages or a pull request watch.',
+            'Moves an AI Chat of the Chats project into a project on its machine: one that is in the list, or a new one made in a folder. The chat keeps its conversation and works in the project folder from its next turn. The agents it started go along. Refused while it or one of those agents works, while it has an open task, owed work, waiting messages or a pull request watch, and for a chat an agent started.',
         effect: 'shared',
         domain: 'projects',
         actors: PERSON,

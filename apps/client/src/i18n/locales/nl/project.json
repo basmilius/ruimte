@@ -85,8 +85,8 @@
         "refusal": {
             "not-in-chats": "Alleen een chat in Chats kan naar een project.",
             "working": "Deze chat is nog bezig. Stop hem, of wacht tot hij klaar is.",
-            "agents": "Een chat met agents kan nog niet naar een project.",
-            "tasks": "Een chat met taken kan nog niet naar een project.",
+            "agents": "Deze chat kan nog niet naar een project. Een agent startte hem, of een van zijn agents werkt op een canvas of in een worktree.",
+            "tasks": "Agents van deze chat zijn nog bezig. Stop ze, of wacht tot ze klaar zijn.",
             "owedAt": "Deze chat gaat om {{time}} vanzelf verder. Stuur eerst een bericht, of zet dat uit.",
             "owed": "Er wacht nog werk voor deze chat. Probeer het opnieuw als dat klaar is.",
             "messages": "Berichten van andere chats wachten op de volgende turn. Verplaats hem daarna."

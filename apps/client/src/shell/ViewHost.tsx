@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Canvas } from '@/canvas/Canvas';
 import { FileViewer } from '@/files/FileViewer';
+import { moveChatDialog } from '@/project/dialogs';
 import { newChatOn } from '@/project/new-chat';
 import { viewKindRegistry } from '@/registry/view-kinds';
 import { ProjectStartScreen } from '@/shell/ProjectStartScreen';
@@ -86,16 +87,18 @@ export function ViewSurface({ view }: { view: CellView }) {
  */
 function ChatsStart() {
     const endpointId = useProject((s) => s.currentEndpointId);
+    // A move takes the last chat out of Chats before the window follows it, and a new chat would pull the window back.
+    const moving = moveChatDialog.useRequest() !== null;
     const asked = useRef(false);
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
-        if (endpointId === null || asked.current) {
+        if (endpointId === null || asked.current || moving) {
             return;
         }
         asked.current = true;
         void newChatOn(endpointId).then((shown) => setFailed(!shown));
-    }, [endpointId]);
+    }, [endpointId, moving]);
 
     return failed ? <ProjectStartScreen /> : <div className="absolute inset-0 bg-surface" />;
 }

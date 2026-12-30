@@ -46,7 +46,7 @@ export function projectSearch(
             agents: new AgentSource({
                 ...threads,
                 chatsOf: agentChats,
-                tasksOf: (projectId) => stores.tasks.ofProject(projectId),
+                tasksOf: (projectId) => stores.movedTasks.ofProject(projectId),
                 searchable: (chatId) => index.agentSource(chatId)?.kind === 'chat',
                 titleOf: (nodeId) => index.titleFor(nodeId)
             }),

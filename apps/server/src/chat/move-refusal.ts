@@ -4,19 +4,23 @@ export interface MoveRefusalDeps {
     inChats(chatId: string): boolean;
     /* A turn runs, or the chat waits on a person. A chat nobody loaded since a restart does neither. */
     working(chatId: string): boolean;
-    lineage: {
-        /* Counts agents that ended too, since their records go with the Chats write. */
-        openedCount(chatId: string): number;
-        startedBy(chatId: string): string | null;
+    lineage: { startedBy(chatId: string): string | null };
+    agents: {
+        /* The hidden agents that move along, the ones those opened included. */
+        under(chatId: string): readonly string[];
+        /* Whether one of them has a place of its own that cannot go along: on a canvas of Chats, or in a worktree. */
+        rooted(chatId: string): boolean;
+        /* A turn that runs, a question that waits, or work that is owed. */
+        working(agentId: string): boolean;
     };
-    tasks: { involving(chatId: string): ReadonlyArray<Pick<Task, 'parentId' | 'childId' | 'status'>> };
+    tasks: { involving(chatId: string): ReadonlyArray<Pick<Task, 'status'>> };
     outbox: { ofTarget(target: string): readonly unknown[]; owed(kind: 'resume-limit', target: string): { notBefore: number } | undefined };
     notices: { waiting(chatId: string): readonly unknown[] };
 }
 
 /*
  * Why a chat cannot leave Chats now, or null. Each reason is something the write that removes the
- * view from Chats would end or orphan: a fork's lineage is the one thing that travels, so it refuses nothing.
+ * view from Chats would end or orphan. A fork's lineage and agents that are done travel, so they refuse nothing.
  */
 export function moveRefusal(chatId: string, deps: MoveRefusalDeps): ChatMoveRefusal | null {
     if (!deps.inChats(chatId)) {
@@ -25,11 +29,12 @@ export function moveRefusal(chatId: string, deps: MoveRefusalDeps): ChatMoveRefu
     if (deps.working(chatId)) {
         return { reason: 'working' };
     }
-    if (deps.lineage.openedCount(chatId) > 0 || deps.lineage.startedBy(chatId) !== null) {
+    // Its start is held to the folder of the project it was opened in, so the new folder would be refused.
+    if (deps.lineage.startedBy(chatId) !== null || deps.agents.rooted(chatId)) {
         return { reason: 'agents' };
     }
-    // Any status as a parent, since a settled task is pruned with the chat that gave it.
-    if (deps.tasks.involving(chatId).some((task) => task.parentId === chatId || (task.childId === chatId && task.status === 'open'))) {
+    const agents = deps.agents.under(chatId);
+    if (agents.some((id) => deps.agents.working(id)) || [chatId, ...agents].some((id) => deps.tasks.involving(id).some((task) => task.status === 'open'))) {
         return { reason: 'tasks' };
     }
     if (deps.outbox.ofTarget(chatId).length > 0) {

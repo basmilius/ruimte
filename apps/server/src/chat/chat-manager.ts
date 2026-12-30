@@ -40,10 +40,10 @@ import { namedSkills, skillNote, withSkillTitlesRead } from '../skills/skill-not
 import { TurnUsage } from '../stats/turn-usage.ts';
 import { countChatStarted } from '../stats/usage-stats.ts';
 import { AgentImages } from './agent-images.ts';
+import { fileTranscript } from './claude-move.ts';
 import { continueOnWake, continuedInForkNote } from './continue-on.ts';
 import { ChatError } from './errors.ts';
 import { InlineEditNotes } from './inline-edit.ts';
-import { fileTranscript } from './move-chat.ts';
 
 // What a resumed CLI is told: its transcript ends where the process did, and a tool call that was out is lost to it.
 export const RESUME_PROMPT =
