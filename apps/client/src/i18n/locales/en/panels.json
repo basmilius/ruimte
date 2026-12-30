@@ -234,6 +234,7 @@
             "notConnected": "The machine is not connected.",
             "saveFailed": "The machine did not save the file.",
             "notText": "The file is not text any more.",
+            "notKept": "Storage is full. Your unsaved text is lost when this window closes.",
             "review": "Review changes",
             "agentWrote": "{{name}} wrote to {{file}} while you had unsaved changes."
         },

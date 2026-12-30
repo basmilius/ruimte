@@ -200,7 +200,7 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
             if (!(await machine.close(endpointId, project.summary, () => closeAuxWindowsOf(endpointKey(endpointId, projectId))))) {
                 throw new ActionRefusal(
                     'still-open',
-                    `“${project.name}” is still open: its save conflict was not left behind, or the tab beside it did not open. Do not claim it is closed.`
+                    `“${project.name}” is still open: its save conflict was not left behind, its last edits could not be saved, or the tab beside it did not open. Do not claim it is closed.`
                 );
             }
             return { output: { ...projectOutput(project), sessions: answer?.sessions ?? null, otherClients: answer?.otherClients ?? null } };

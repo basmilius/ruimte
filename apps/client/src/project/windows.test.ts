@@ -6,9 +6,9 @@ import { useToasts } from '@/state/toasts';
 import type { Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { showProject } from '../../testing/show-project';
-import { useLeaveConflict } from './leave-conflict';
+import { DROPS_NOTHING, useLeaveConflict } from './leave-conflict';
 import { NO_TABS, startWindowTabs, useWindowTabs, type TabsShell } from './window-tabs';
-import { closeProjectOn, goHome, moveToNewWindow, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
+import { closeProjectOn, goHome, moveToNewWindow, startWindowDrag, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
 
 function spyMove(over: Partial<MoveDeps> = {}): { deps: Partial<MoveDeps>; steps: string[] } {
     const steps: string[] = [];
@@ -22,7 +22,7 @@ function spyMove(over: Partial<MoveDeps> = {}): { deps: Partial<MoveDeps>; steps
                 }
             },
             hasProject: () => true,
-            confirm: async () => true,
+            confirm: async () => DROPS_NOTHING,
             flush: async () => {
                 steps.push('flush');
             },
@@ -42,7 +42,11 @@ function spyMove(over: Partial<MoveDeps> = {}): { deps: Partial<MoveDeps>; steps
 }
 
 describe('moving the project to a new window', () => {
-    afterEach(() => useWindowTabs.setState({ tabs: NO_TABS }));
+    afterEach(() => {
+        useWindowTabs.setState({ tabs: NO_TABS });
+        useProject.setState({ conflict: null, error: null });
+        useToasts.setState({ toasts: [] });
+    });
 
     test('with tabs the window goes on to the tab beside it, and the moved one leaves its tabs', async () => {
         useWindowTabs.setState({ tabs: { keys: ['local:a', 'local:b'], active: 'local:a' } });
@@ -72,15 +76,59 @@ describe('moving the project to a new window', () => {
     });
 
     test('staying with a conflict moves nothing', async () => {
-        const { deps, steps } = spyMove({ confirm: async () => false });
+        const { deps, steps } = spyMove({ confirm: async () => null });
         expect(await moveToNewWindow(deps)).toBe(false);
         expect(steps).toEqual([]);
     });
 
-    test('a save that cannot be written does not keep the project from moving', async () => {
-        const { deps, steps } = spyMove({ flush: () => Promise.reject(new Error('conflict')) });
+    test('a save that fails keeps the project in this window and says why', async () => {
+        const { deps, steps } = spyMove({
+            flush: () => {
+                useProject.setState({ error: 'The disk is full' });
+                return Promise.reject(new Error('Could not save the project'));
+            }
+        });
+        expect(await moveToNewWindow(deps)).toBe(false);
+        expect(steps).toEqual([]);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'Could not save the project', description: 'The disk is full' }]);
+    });
+
+    test('the edits of a conflict the person leaves behind do not hold the move, and nobody is asked again', async () => {
+        const dropped: boolean[] = [];
+        const { deps, steps } = spyMove({
+            confirm: async () => ({ dropsConflict: () => true }),
+            flush: async ({ dropsConflict }) => void dropped.push(dropsConflict),
+            leave: async ({ dropsConflict }) => void dropped.push(dropsConflict),
+            showTab: async (_key, leaving) => void dropped.push(leaving.dropsConflict())
+        });
         expect(await moveToNewWindow(deps)).toBe(true);
-        expect(steps).toEqual(['move', 'leave', 'start']);
+        expect(steps).toEqual(['move', 'start']);
+        useWindowTabs.setState({ tabs: { keys: ['local:a', 'local:b'], active: 'local:a' } });
+        expect(await moveToNewWindow(deps)).toBe(true);
+        expect(dropped).toEqual([true, true, true, true]);
+    });
+
+    test('a conflict that comes up while the last edits are saved keeps the project here, which its own banner says', async () => {
+        const { deps, steps } = spyMove({
+            flush: () => {
+                useProject.setState({ conflict: { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'] });
+                return Promise.reject(new Error('conflict'));
+            }
+        });
+        expect(await moveToNewWindow(deps)).toBe(false);
+        expect(steps).toEqual([]);
+        expect(useToasts.getState().toasts).toEqual([]);
+    });
+
+    test('a window dragged by its only tab stays put while an edit cannot be saved', async () => {
+        const started: string[] = [];
+        const shell = { tabDrag: async (phase: string) => started.push(phase) > 0 };
+        expect(await startWindowDrag('local:a', { x: 1, y: 1 }, { shell, flush: () => Promise.reject(new Error('The disk is full')) })).toBe(false);
+        expect(started).toEqual([]);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', description: 'The disk is full' }]);
+
+        expect(await startWindowDrag('local:a', { x: 1, y: 1 }, { shell, flush: async () => undefined })).toBe(true);
+        expect(started).toEqual(['start']);
     });
 
     test('nothing moves from the start screen or without a shell that keeps windows', async () => {
@@ -122,6 +170,7 @@ describe('tearing a tab out of the window', () => {
         stop?.();
         stop = null;
         showProject(null);
+        useToasts.setState({ toasts: [] });
         useSettings.setState({ projectNavigation: previousNavigation });
     });
 
@@ -174,6 +223,19 @@ describe('tearing a tab out of the window', () => {
         expect(shell.heard.at(-1)).toBe('hold local:a local:b');
     });
 
+    test.each([
+        ['an edit cannot be saved', { flush: () => Promise.reject(new Error('The disk is full')) }, 1],
+        ['the person stays with a conflict', { confirm: async () => null }, 0]
+    ] as [string, Partial<Pick<MoveDeps, 'confirm' | 'flush'>>, number][])('the tab on screen comes back when %s', async (_case, over, toasts) => {
+        const shell = windowShell('local:b');
+        await windowWith(['a', 'b'], shell);
+        const { deps } = spyTearOut(shell.shell, 'local:b');
+        expect(await tearOutTab('local:b', { x: 10, y: 10 }, 80, { ...deps, ...over })).toBe(false);
+        expect(shell.heard.some((line) => line.startsWith('start'))).toBe(false);
+        expect(useWindowTabs.getState().tabs).toEqual({ keys: ['local:a', 'local:b'], active: 'local:b' });
+        expect(useToasts.getState().toasts).toHaveLength(toasts);
+    });
+
     test('nothing tears out without a shell that follows the pointer', async () => {
         await windowWith(['a', 'b'], windowShell('local:b'));
         const { deps } = spyTearOut(null, 'local:b');
@@ -188,20 +250,28 @@ describe('closing the project on screen', () => {
     afterEach(() => {
         useLeaveConflict.setState({ answer: null });
         useProject.setState({ conflict: null });
+        useToasts.setState({ toasts: [] });
         useSettings.setState({ projectNavigation: previousNavigation });
         showProject(null);
     });
 
-    function showWithConflict(steps: string[]): ProjectSummary {
+    function showWithConflict(steps: string[], over: { flush?(): Promise<void> } = {}): ProjectSummary {
         useSettings.setState({ projectNavigation: 'switcher' });
         showProject('a');
         const projects = {
-            closeProject: async () => {
+            flush: async () => undefined,
+            closeProject: async (options?: { dropsConflict?: boolean }) => {
+                if (options?.dropsConflict !== true && useProject.getState().conflict !== null) {
+                    throw new Error('conflict');
+                }
                 steps.push('close');
                 showProject(null);
-            }
+            },
+            ...over
         };
-        useWindow.setState({ content: { kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace } });
+        const saved = { flush: async () => undefined };
+        const connection = { projects, drawings: saved, diagrams: saved };
+        useWindow.setState({ content: { kind: 'workspace', workspace: { connection } as unknown as Workspace } });
         useProject.setState({ conflict: { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'] });
         return useProject.getState().current!;
     }
@@ -220,6 +290,29 @@ describe('closing the project on screen', () => {
         useLeaveConflict.getState().answer!(true);
         expect(await closing).toBe(true);
         expect(steps).toEqual(['let go', 'close']);
+    });
+
+    test('a conflict that comes up after the answer keeps the project open', async () => {
+        const steps: string[] = [];
+        const summary = showWithConflict(steps);
+        const { conflict } = useProject.getState();
+        const closing = closeProjectOn('local', summary, async () => {
+            useProject.setState({ conflict: null });
+            useProject.setState({ conflict });
+        });
+        useLeaveConflict.getState().answer!(true);
+        expect(await closing).toBe(false);
+        expect(steps).toEqual([]);
+        expect(useProject.getState().current?.projectId).toBe('a');
+    });
+
+    test('a save that fails keeps the project and its auxiliary windows, and says why', async () => {
+        const steps: string[] = [];
+        const summary = showWithConflict(steps, { flush: () => Promise.reject(new Error('The disk is full')) });
+        useProject.setState({ conflict: null });
+        expect(await closeProjectOn('local', summary, async () => void steps.push('let go'))).toBe(false);
+        expect(steps).toEqual([]);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', description: 'The disk is full' }]);
     });
 });
 

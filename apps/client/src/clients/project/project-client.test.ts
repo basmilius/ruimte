@@ -835,6 +835,43 @@ describe('ProjectClient', () => {
         dispose();
     });
 
+    test('closing with a conflict left behind saves nothing, and still closes the project on the machine', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        transport.rev = 12;
+        emitChanged(transport, { ...document(12), name: 'renamed' });
+        await tick(10);
+        const saves = transport.of('project.save').length;
+
+        await expect(client.closeProject()).rejects.toThrow();
+        expect(transport.of('project.close')).toEqual([]);
+        await client.closeProject({ dropsConflict: true });
+        expect(transport.of('project.save')).toHaveLength(saves);
+        expect(transport.of('project.close').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
+        expect(state.current).toBeNull();
+        dispose();
+    });
+
+    test('a conflict that came from edits made offline goes with them, and does not come back at the next open', async () => {
+        const storage = new Map<string, string>();
+        const first = setup({ storage, stores: createWorkspaceStores() });
+        await tick();
+        canvasOf(first.stores).getState().addNode('chat', { x: 0, y: 0 });
+        first.transport.setStatus('closed');
+        await first.client.closeProject();
+        first.dispose();
+
+        const second = setup({ storage, stores: createWorkspaceStores(), open: null });
+        await second.client.openProject('p1');
+        emitChanged(second.transport, { ...document(12), name: 'renamed' });
+        expect(second.state.conflict?.rev).toBe(12);
+        await second.client.leave({ dropsConflict: true });
+        expect(second.transport.of('project.release')).toHaveLength(1);
+        expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
+        second.dispose();
+    });
+
     test('a client another project took the window from while it was leaving touches neither', async () => {
         const { transport, client, dispose } = setup();
         await tick();

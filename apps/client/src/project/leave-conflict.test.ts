@@ -12,7 +12,7 @@ afterEach(() => {
 
 describe('leaving a project', () => {
     test('asks nothing without an open conflict', async () => {
-        expect(await confirmLeavingConflict()).toBe(true);
+        expect((await confirmLeavingConflict())?.dropsConflict()).toBe(false);
         expect(useLeaveConflict.getState().answer).toBeNull();
     });
 
@@ -22,7 +22,7 @@ describe('leaving a project', () => {
         expect(useLeaveConflict.getState().answer).not.toBeNull();
 
         useLeaveConflict.getState().answer!(true);
-        expect(await leaving).toBe(true);
+        expect((await leaving)?.dropsConflict()).toBe(true);
         expect(useLeaveConflict.getState().answer).toBeNull();
     });
 
@@ -31,8 +31,28 @@ describe('leaving a project', () => {
         const first = confirmLeavingConflict();
         const second = confirmLeavingConflict();
 
-        expect(await first).toBe(false);
+        expect(await first).toBeNull();
         useLeaveConflict.getState().answer!(false);
-        expect(await second).toBe(false);
+        expect(await second).toBeNull();
+    });
+
+    test('the answer holds while the file moves on under the conflict, and not for the next one', async () => {
+        useProject.getState().setConflict(conflict);
+        const leaving = confirmLeavingConflict();
+        useLeaveConflict.getState().answer!(true);
+        const answer = await leaving;
+
+        useProject.getState().setConflict({ ...conflict, rev: 10 });
+        expect(answer?.dropsConflict()).toBe(true);
+
+        useProject.getState().setConflict(null);
+        useProject.getState().setConflict({ ...conflict, rev: 11 });
+        expect(answer?.dropsConflict()).toBe(false);
+    });
+
+    test('a conflict that comes up after nothing was asked is not covered', async () => {
+        const answer = await confirmLeavingConflict();
+        useProject.getState().setConflict(conflict);
+        expect(answer?.dropsConflict()).toBe(false);
     });
 });

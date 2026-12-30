@@ -371,12 +371,7 @@ export class ProjectClient {
             this.documents.getState().purgeTrash();
         }
         await this.beforeLeave();
-
-        if (dropsConflict && this.sink.getState().conflict !== null) {
-            this.stopSaveTimer();
-        } else {
-            await this.flush();
-        }
+        await this.flushOrDrop(dropsConflict);
 
         // Another project took the window meanwhile. The stores are about that one now, and its opening released this one.
         if (current !== null && !this.opened) {
@@ -395,9 +390,10 @@ export class ProjectClient {
      * Puts this project away. What is on screen is written first, so the daemon counts and ends the
      * sessions of the document as it stands. Whether anything ends is the daemon's call: another
      * client with the same project open keeps it running. Closing is this client's either way, so
-     * the row moves under Recent here even while the machine still has the project in use.
+     * the row moves under Recent here even while the machine still has the project in use. `dropsConflict`
+     * is what it is for `leave`.
      */
-    async closeProject(): Promise<void> {
+    async closeProject({ dropsConflict = false }: { dropsConflict?: boolean } = {}): Promise<void> {
         this.takeHeldChange();
         this.takeBackUnverified();
         const current = this.sink.getState().current;
@@ -405,7 +401,7 @@ export class ProjectClient {
             this.documents.getState().purgeTrash();
         }
         await this.beforeLeave();
-        await this.flush();
+        await this.flushOrDrop(dropsConflict);
         this.flushLocal();
         await this.remote.close();
         if (current) {
@@ -559,6 +555,23 @@ export class ProjectClient {
             if (outcome === 'failed') {
                 throw new Error(i18next.t('project:error.projectNotSaved'));
             }
+        }
+    }
+
+    private async flushOrDrop(dropsConflict: boolean): Promise<void> {
+        const { conflict, current } = this.sink.getState();
+
+        if (!dropsConflict || conflict === null) {
+            await this.flush();
+
+            return;
+        }
+
+        this.stopSaveTimer();
+
+        // A draft kept while the machine was away holds the same edits, and would bring the conflict back at the next open.
+        if (current !== null) {
+            this.forgetDraft(current.projectId);
         }
     }
 
