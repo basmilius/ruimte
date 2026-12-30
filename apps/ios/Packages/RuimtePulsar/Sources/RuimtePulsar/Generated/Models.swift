@@ -16281,12 +16281,14 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
     public let `issuedAt`: Int64
     public let `readThrough`: Int64
     public let `finishedAt`: Int64?
+    public let `readAt`: Int64?
 
-    public init(`nodeId`: String, `issuedAt`: Int64, `readThrough`: Int64, `finishedAt`: Int64? = nil) {
+    public init(`nodeId`: String, `issuedAt`: Int64, `readThrough`: Int64, `finishedAt`: Int64? = nil, `readAt`: Int64? = nil) {
         self.`nodeId` = `nodeId`
         self.`issuedAt` = `issuedAt`
         self.`readThrough` = `readThrough`
         self.`finishedAt` = `finishedAt`
+        self.`readAt` = `readAt`
     }
 
     public init(from decoder: Decoder) throws {
@@ -16295,6 +16297,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         `issuedAt` = try container.decode(Int64.self, forKey: .`issuedAt`)
         `readThrough` = try container.decode(Int64.self, forKey: .`readThrough`)
         `finishedAt` = try container.decodeIfPresent(Int64.self, forKey: .`finishedAt`)
+        `readAt` = try container.decodeIfPresent(Int64.self, forKey: .`readAt`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -16303,6 +16306,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         try container.encode(`issuedAt`, forKey: .`issuedAt`)
         try container.encode(`readThrough`, forKey: .`readThrough`)
         try container.encodeIfPresent(`finishedAt`, forKey: .`finishedAt`)
+        try container.encodeIfPresent(`readAt`, forKey: .`readAt`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -16310,6 +16314,7 @@ public struct PushAttentionEntry: Codable, Sendable, Equatable {
         case `issuedAt` = "issuedAt"
         case `readThrough` = "readThrough"
         case `finishedAt` = "finishedAt"
+        case `readAt` = "readAt"
     }
 }
 

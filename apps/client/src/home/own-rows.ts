@@ -2,7 +2,7 @@ import type { ChatQueuedMessage, ProjectSummary } from '@ruimte/contracts';
 import { entryOf, queueEntries, type QueueEntry, type QueueGroup, type QueueProject } from '@/overview/queue-entries';
 import type { AgentStores } from '@/sidebar/agent-node';
 import { endpointKey } from '@/state/keys';
-import type { FinishedAt } from '@/state/push-attention';
+import type { TurnEnds } from '@/state/push-attention';
 import { agentsIn, idsOf, waitsForPerson, type ProjectAgent } from '@/surface/sidebar-rows';
 
 export interface HomeProject extends QueueProject {
@@ -26,8 +26,9 @@ export interface HomeRow {
     held?: readonly ChatQueuedMessage[];
 }
 
-/* Read ones make room for later ones; an unread one always stands there. */
+/* Read ones make room for later ones and go after a while; an unread one always stands there. */
 const FINISHED_ROWS = 10;
+const READ_STAYS_MS = 60 * 60_000;
 
 export type HomeGroup = 'waiting' | 'working' | 'stopped' | 'finished';
 export type HomeGroups = Record<HomeGroup, HomeRow[]>;
@@ -67,12 +68,14 @@ function isAtRest({ node }: ProjectAgent, listed: ReadonlySet<string>): boolean 
 /*
  * The attention queue of every open project as Home lists it. Each thing that waits keeps a card of its own, so
  * the count is the one of attention, and a sub-agent's stands at the agent it works for. Everywhere else a
- * sub-agent has no row. What finished last stands first, over all projects, also after a person read it. `hidden` are chats that are answered on Home itself.
+ * sub-agent has no row. What finished last stands first, over all projects, and stays for an hour after a person read
+ * it. `hidden` are chats that are answered on Home itself.
  */
 export function homeGroups(
     projects: readonly HomeProject[],
-    stores: Pick<AgentStores, 'sessions' | 'chats'> & { finishedAt: FinishedAt },
-    hidden: ReadonlySet<string>
+    stores: Pick<AgentStores, 'sessions' | 'chats'> & { turnEnds: TurnEnds },
+    hidden: ReadonlySet<string>,
+    now: number
 ): HomeGroups {
     const groups: HomeGroups = { waiting: [], working: [], stopped: [], finished: [] };
     const known = new Map(
@@ -81,8 +84,7 @@ export function homeGroups(
 
     const queued = queueEntries(projects, { ...stores, parentsWork: true });
     const placed = new Set(queued.map(({ key }) => key));
-    const endOf = ({ node }: ProjectAgent, project: HomeProject): number | null =>
-        stores.finishedAt[endpointKey(node.endpointId ?? project.endpointId, node.id)] ?? null;
+    const endOf = ({ node }: ProjectAgent, project: HomeProject) => stores.turnEnds[endpointKey(node.endpointId ?? project.endpointId, node.id)];
 
     for (const entry of queued) {
         const place = known.get(entry.projectKey);
@@ -109,7 +111,7 @@ export function homeGroups(
             agent: root,
             entry,
             asks: group === 'waiting' ? (asking?.title ?? null) : null,
-            finishedAt: group === 'finished' ? endOf(root, place.project) : null
+            finishedAt: group === 'finished' ? (endOf(root, place.project)?.at ?? null) : null
         });
     }
 
@@ -119,10 +121,12 @@ export function homeGroups(
 
         for (const agent of agents.values()) {
             const entry = entryOf(project, agent, 'finished');
-            const finishedAt = endOf(agent, project);
+            const end = endOf(agent, project);
 
             if (
-                finishedAt !== null &&
+                end !== undefined &&
+                // A turn a person watched end is read before it ended.
+                Math.max(end.at, end.readAt ?? 0) > now - READ_STAYS_MS &&
                 entry.target !== null &&
                 !placed.has(entry.key) &&
                 !hidden.has(agent.node.id) &&
@@ -130,7 +134,7 @@ export function homeGroups(
                 rootOf(agent, agents) === agent &&
                 isAtRest(agent, listed)
             ) {
-                groups.finished.push({ key: entry.key, project, agent, entry, asks: null, finishedAt });
+                groups.finished.push({ key: entry.key, project, agent, entry, asks: null, finishedAt: end.at });
             }
         }
     }

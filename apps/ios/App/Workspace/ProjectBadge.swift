@@ -2,43 +2,8 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// A machine's name over its projects, with its round trip while it answers and since when it is gone once it does not.
-struct ProjectMachineHeading: View {
-    let machine: Machine
-    let session: SharedMachineSession
-    let reach: MachineLinkState
-    @ScaledMetric(relativeTo: .subheadline) private var glyph = 14.0
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.small) {
-            LucideIcon(name: session.icons.icon?.value ?? machine.icon?.value ?? "server", size: glyph)
-                .foregroundStyle(MobileStyle.muted)
-                .centeredOnFirstLine(of: .subheadline)
-                .accessibilityHidden(true)
-            Text(verbatim: machine.name).font(.subheadline.weight(.semibold))
-                .foregroundStyle(reach == .offline ? MobileStyle.muted : MobileStyle.text)
-                .lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: MobileSpacing.small)
-            HStack(spacing: 6) {
-                Circle().fill(reach == .offline || reach == .connecting ? MobileStyle.faint : MobileStyle.positive)
-                    .frame(width: 7, height: 7)
-                Text(verbatim: state).monospacedDigit().lineLimit(1)
-            }
-            .font(.footnote)
-            .foregroundStyle(MobileStyle.muted)
-        }
-        .padding(.top, MobileSpacing.small)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .task(id: reach) {
-            if case .connected = reach { await session.endpoint.followLatency() }
-        }
-    }
-
-    private var state: String {
-        ProjectMachineHeading.state(reach: reach, latency: session.endpoint.latency, lastSeen: session.lastSeen)
-    }
-
+/// A machine's round trip while it answers, and since when it is gone once it does not.
+enum MachineStateLine {
     static func state(reach: MachineLinkState, latency: Int?, lastSeen: Date?, now: Date = .now) -> String {
         switch reach {
         case .connected(let relayed):

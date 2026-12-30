@@ -35,7 +35,7 @@ struct PhoneHome: View {
                                 guard let workspace = workspace(for: target) else { return }
                                 router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                             },
-                            addMachine: addMachine)
+                            openSheet: { router.openProject($0).pendingSheet = $1 }, addMachine: addMachine)
                     )
                     .modifier(
                         HomeAnswerSheet(home: home, shows: router.tab == .home && router.path(of: .home).isEmpty) {
@@ -143,7 +143,9 @@ struct PhoneHome: View {
     private func followRest() async {
         if homeRests { await TabBarPushes.barReturned() }
         guard !Task.isCancelled, showsField != homeRests else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsField = homeRests }
+        // Only the way in is animated. Leaving Home, the next page gets its first layout in the same transaction and
+        // would grow out of the top left corner.
+        withAnimation(homeRests && !reduceMotion ? .smooth(duration: 0.3) : nil) { showsField = homeRests }
     }
 
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.

@@ -268,6 +268,38 @@ import UIKit
         )
     }
 
+    private static let now = Date(timeIntervalSince1970: 1_000_000)
+
+    /// One that ended this many minutes before `now`.
+    private func ended(_ id: String, _ minutes: Double, read: Double? = nil, unseen: Bool = false) -> ProjectViewEntry {
+        func moment(_ minutes: Double) -> Double { (Self.now.timeIntervalSince1970 - minutes * 60) * 1000 }
+        var entry = entry(id)
+        entry.finishedAt = moment(minutes)
+        entry.readAt = read.map(moment)
+        entry.unseen = unseen
+        return entry
+    }
+
+    private func finished(_ ended: [ProjectViewEntry]) -> [String] {
+        var board = NowBoard()
+        board.recentlyFinished = ended
+        return HomeBoard(board, entries: [], at: Self.now) { _ in nil }.entries(in: .finished).map(\.title)
+    }
+
+    @Test func oneThatWasReadStaysAnHourAndAnUnreadOneUntilItIsRead() {
+        let shown = finished([
+            ended("watched", 59), ended("just-read", 300, read: 59), ended("read-long-ago", 300, read: 61),
+            ended("older-machine", 61), ended("unread", 3000, unseen: true),
+        ])
+        #expect(shown == ["watched", "just-read", "unread"])
+    }
+
+    @Test func anUnreadOneStandsBeyondTheLastTen() {
+        let read = (1...11).map { ended("read-\($0)", Double($0)) }
+        let shown = finished(read + [ended("unread", 40, unseen: true)])
+        #expect(shown == (1...10).map { "read-\($0)" } + ["unread"])
+    }
+
     @Test func whatStandsStillIsOneSectionWithTheFailedFirst() {
         var board = NowBoard()
         board.working = [entry("works")]
@@ -297,7 +329,7 @@ import UIKit
             "orphan": task("Clean up", of: "gone", child: "orphan"),
         ]
         let entries = ["lead", "works", "asks", "alone", "orphan"].map { entry($0) }
-        let home = HomeBoard(board, entries: entries) { tasks[$0.itemID] }
+        let home = HomeBoard(board, entries: entries, at: Self.now) { tasks[$0.itemID] }
         #expect(home.needsYou.map(\.entry.title) == ["asks", "alone"])
         #expect(home.needsYou.map(\.root.title) == ["lead", "alone"])
         #expect(home.needsYou.map(\.asks) == ["Write the notes", nil])
@@ -307,9 +339,9 @@ import UIKit
     /// Sub-agents have no row, so however many of them finished last, they take no place of an agent that has one.
     @Test func theLastTenThatFinishedAreCountedAfterTheSubagentsWentOut() {
         var board = NowBoard()
-        board.recentlyFinished = (1...12).map { entry("child-\($0)") } + (1...11).map { entry("own-\($0)") }
+        board.recentlyFinished = (1...12).map { ended("child-\($0)", 1) } + (1...11).map { ended("own-\($0)", 2) }
         let entries = board.recentlyFinished + [entry("lead")]
-        let home = HomeBoard(board, entries: entries) {
+        let home = HomeBoard(board, entries: entries, at: Self.now) {
             $0.itemID.hasPrefix("child") ? task("Part", of: "lead", child: $0.itemID) : nil
         }
         #expect(home.entries(in: .finished).map(\.title) == (1...10).map { "own-\($0)" })
@@ -319,8 +351,8 @@ import UIKit
         var board = NowBoard()
         board.needsYou = [entry("asks")]
         board.working = [entry("works")]
-        #expect(HomeBoard(board, entries: [], away: ["mac"]) { _ in nil }.isEmpty)
-        #expect(!HomeBoard(board, entries: [], away: ["mini"]) { _ in nil }.isEmpty)
+        #expect(HomeBoard(board, entries: [], away: ["mac"], at: Self.now) { _ in nil }.isEmpty)
+        #expect(!HomeBoard(board, entries: [], away: ["mini"], at: Self.now) { _ in nil }.isEmpty)
     }
 
     /// The first column moves its rows only for one that comes, goes or changes place.
@@ -329,7 +361,7 @@ import UIKit
             var board = NowBoard()
             board.working = working
             board.recentlyFinished = finished
-            return HomeOwnRows(board: HomeBoard(board, entries: []) { _ in nil })
+            return HomeOwnRows(board: HomeBoard(board, entries: [], at: Self.now) { _ in nil })
         }
         let renamed = entry("a", title: "Another name")
         let before = rows(working: [entry("a"), entry("b")], finished: [])
@@ -337,7 +369,7 @@ import UIKit
         #expect(after != before)
         #expect(after.order == before.order)
         #expect(rows(working: [entry("b"), entry("a")], finished: []).order != before.order)
-        #expect(rows(working: [entry("b")], finished: [entry("a")]).order != before.order)
+        #expect(rows(working: [entry("b")], finished: [ended("a", 1)]).order != before.order)
     }
 }
 

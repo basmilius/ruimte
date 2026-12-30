@@ -7,13 +7,18 @@ struct HomeDoors {
     let open: (ProjectViewTarget) -> Void
     let openRoutine: (ScheduledRoute) -> Void
     let openProject: (ProjectViewTarget) -> Void
+    /// Opens a project with a sheet or page of it on top.
+    let openSheet: (MobileWorkspace, ProjectSheet) -> Void
     let addMachine: () -> Void
 
     /// The doors as the rows a person presses open them. A chat that was made meanwhile goes through the plain ones.
     @MainActor func pressed(_ movedOn: MovedOnAction) -> Self {
         HomeDoors(
             open: movedOn.then(open), openRoutine: movedOn.then(openRoutine), openProject: movedOn.then(openProject),
-            addMachine: addMachine)
+            openSheet: { workspace, sheet in
+                movedOn()
+                openSheet(workspace, sheet)
+            }, addMachine: addMachine)
     }
 }
 
@@ -42,6 +47,7 @@ struct HomeOwnColumn: View {
     @State private var stack = HomeStack()
     @State private var turn = HomeCardTurn()
     @State private var allProjects = false
+    @State private var closing: UnifiedProjectRow?
     @State private var rows = HomeOwnRows()
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.movedOn) private var movedOn
@@ -74,6 +80,7 @@ struct HomeOwnColumn: View {
                 now: now, scheduled: scheduled, projects: projects, home: home, covered: covered, rows: $rows)
         }
         .modifier(NowWatch(now: now, followUp: followUp))
+        .modifier(ProjectClosing(runtime: runtime, projects: projects, closing: $closing))
     }
 
     // MARK: Needs you
@@ -262,8 +269,7 @@ struct HomeOwnColumn: View {
             ) {
                 ForEach(shown) { row in
                     Button {
-                        movedOn()
-                        openWorkspace(row.workspace(runtime))
+                        openProject(row)
                     } label: {
                         HomeRow(
                             title: row.summary.name,
@@ -279,21 +285,18 @@ struct HomeOwnColumn: View {
                             .grayscale(row.recent ? 1 : 0).opacity(row.recent ? 0.5 : 1)
                         } trailing: {
                             if several {
-                                LucideIcon(
-                                    name: runtime.session(for: row.machine).icons.icon?.value ?? row.machine.icon?.value
-                                        ?? "server", size: 14
-                                )
-                                .foregroundStyle(MobileStyle.faint)
+                                ProjectMachineMark(machine: row.machine, session: runtime.session(for: row.machine))
+                                    .accessibilityHidden(true)
                             }
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { projectMenu(row) }
                     .accessibilityIdentifier("projects.project.\(row.id.projectID)")
                 }
                 ForEach(chats) { row in
                     Button {
-                        movedOn()
-                        openWorkspace(row.workspace(runtime))
+                        openProject(row)
                     } label: {
                         HomeRow(
                             title: String(localized: "Chats"), detail: chats.count > 1 ? machineName(row) : nil
@@ -306,6 +309,7 @@ struct HomeOwnColumn: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .contextMenu { projectMenu(row) }
                     .accessibilityIdentifier("projects.chats.\(row.machine.id)")
                 }
                 if some.count < open.count + closed.count {
@@ -319,6 +323,19 @@ struct HomeOwnColumn: View {
                 }
             }
         }
+    }
+
+    private func openProject(_ row: UnifiedProjectRow) {
+        movedOn()
+        openWorkspace(row.workspace(runtime))
+    }
+
+    private func projectMenu(_ row: UnifiedProjectRow) -> some View {
+        ProjectMenu(
+            row: row,
+            open: { sheet in
+                if let sheet { doors.openSheet(row.workspace(runtime), sheet) } else { openProject(row) }
+            }, close: { closing = row })
     }
 
     private var ways: some View {

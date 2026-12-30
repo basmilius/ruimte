@@ -118,6 +118,8 @@ final class AttentionStore {
     private var stoppedAt: [String: Double] = [:]
     /// When the machine says a session's last turn ended, in epoch milliseconds.
     private var endedAt: [String: Double] = [:]
+    /// When a person last read a session, on any device, in epoch milliseconds.
+    private(set) var readAt: [String: Double] = [:]
     /// The machine keeps every turn that ended, so nothing is marked from statuses seen here.
     private var marksTurns = false
     private var pushEntries: [String: PushAttentionEntry] = [:]
@@ -266,8 +268,11 @@ final class AttentionStore {
         let issued = max(entry.issuedAt, previous?.issuedAt ?? 0)
         let read = max(entry.readThrough, previous?.readThrough ?? 0)
         let ended = [entry.finishedAt, previous?.finishedAt].compactMap { $0 }.max()
-        pushEntries[id] = PushAttentionEntry(nodeId: id, issuedAt: issued, readThrough: read, finishedAt: ended)
+        let looked = [entry.readAt, previous?.readAt].compactMap { $0 }.max()
+        pushEntries[id] = PushAttentionEntry(
+            nodeId: id, issuedAt: issued, readThrough: read, finishedAt: ended, readAt: looked)
         if let ended { endedAt[id] = Double(ended) }
+        if let looked, readAt[id] != Double(looked) { readAt[id] = Double(looked) }
         if read > 0 {
             if read >= issued { unseen.remove(id) }
             if read > (previous?.readThrough ?? 0) {
@@ -333,6 +338,7 @@ final class AttentionStore {
             let timed = ids.union(pushEntries.keys)
             if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
             if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }
+            if let kept = Self.pruned(readAt, to: timed) { readAt = kept }
             if let kept = Self.pruned(readings, to: ids) { readings = kept }
             let marked = ids.union(unreadPushIDs)
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }

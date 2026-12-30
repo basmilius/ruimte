@@ -45,12 +45,13 @@ struct MachinesPage: View {
     /// How many projects a machine has open and how many agents work on it, for the line under its name.
     var counts: (String) -> (projects: Int, working: Int)? = { _ in nil }
     @State private var limits: MachineLimitsTarget?
+    @State private var forgetting: Machine?
 
     var body: some View {
         let sessions = runtime.machines.map { MachineItem(session: runtime.session(for: $0)) }
             .onlineFirst { $0.session.linkState == .offline }
         PageList {
-            if runtime.machines.isEmpty {
+            if runtime.machines.isEmpty && runtime.forgottenMachines.isEmpty {
                 NoMachinesView(
                     runtime: runtime,
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
@@ -60,6 +61,20 @@ struct MachinesPage: View {
                         MachineSessionRow(
                             session: item.session, selected: selectedID == item.id, counts: counts(item.id)
                         ) { open(item.id) }
+                        .contextMenu {
+                            Button(String(localized: "Reconnect"), lucideIcon: "refresh-cw") {
+                                item.session.tryAgain()
+                            }
+                            Divider()
+                            ForgetMachineButton { forgetting = item.session.machine }
+                        }
+                    }
+                }
+                if !runtime.forgottenMachines.isEmpty {
+                    PageGroup(String(localized: "Forgotten", comment: "The machines this device does not connect to")) {
+                        ForEach(runtime.forgottenMachines, id: \.id) { machine in
+                            ForgottenMachineRow(machine: machine) { runtime.useAgain(machine.id) }
+                        }
                     }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
@@ -85,8 +100,57 @@ struct MachinesPage: View {
             MachineUsagePage(
                 client: target.session.rpc, machineName: target.session.machine.name, account: target.account)
         }
+        .modifier(MachineForgetting(runtime: runtime, forgetting: $forgetting))
         .navigationTitle("Machines")
         .onAppear { AppUsage.screen(.screenMachines) }
+    }
+}
+
+struct ForgetMachineButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(String(localized: "Forget on this device…"), lucideIcon: "unplug", action: action)
+    }
+}
+
+/// Asks before this device forgets a machine, and does it.
+struct MachineForgetting: ViewModifier {
+    let runtime: AppRuntime
+    @Binding var forgetting: Machine?
+    var forgotten: () -> Void = {}
+
+    func body(content: Content) -> some View {
+        let name = forgetting.map { runtime.session(machineID: $0.id)?.endpoint.label ?? $0.name } ?? ""
+        content.alert(
+            String(localized: "Forget \(name) on this device?"), isPresented: $forgetting.isPresent(),
+            presenting: forgetting
+        ) { machine in
+            Button("Forget", role: .destructive) {
+                runtime.forgetOnThisDevice(machine.id)
+                forgotten()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(
+                "This device no longer connects to it. It stays in your account, and you can connect it again under Machines."
+            )
+        }
+    }
+}
+
+/// A machine of the account this device does not connect to, with the way to use it again.
+private struct ForgottenMachineRow: View {
+    let machine: Machine
+    let connect: () -> Void
+
+    var body: some View {
+        PageRow(title: machine.name, muted: true) {
+            PageGlyph(icon: machine.icon?.value ?? "server", color: MobileStyle.faint)
+        } trailing: {
+            Button("Connect", action: connect).buttonStyle(.mobileCapsuleSmall)
+        }
+        .accessibilityIdentifier("machines.forgotten.\(machine.id)")
     }
 }
 

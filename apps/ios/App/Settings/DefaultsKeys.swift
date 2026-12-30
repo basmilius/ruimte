@@ -92,6 +92,27 @@ enum Settings {
     func forget() { defaults.removeObject(forKey: Self.key) }
 }
 
+/// The ids of the machines a person forgot on this device. They outlast a sign-out, so the same account comes back
+/// without them.
+@MainActor struct ForgottenMachines {
+    private static let key = "ruimte.ios.forgottenMachines"
+    let defaults: UserDefaults
+
+    var ids: Set<String> { Set(defaults.stringArray(forKey: Self.key) ?? []) }
+
+    func insert(_ id: String) { write(ids.union([id])) }
+
+    func remove(_ id: String) { write(ids.subtracting([id])) }
+
+    /// Drops what the account no longer has.
+    func keep(_ listed: Set<String>) { write(ids.intersection(listed)) }
+
+    private func write(_ next: Set<String>) {
+        guard next != ids else { return }
+        defaults.set(next.sorted(), forKey: Self.key)
+    }
+}
+
 /// A machine's last project list, kept so the home screen draws before the machine answers.
 enum ProjectsCache {
     static func key(machineID: String) -> String { "ruimte.ios.projects.\(machineID)" }
