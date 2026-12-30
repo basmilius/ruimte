@@ -38,8 +38,13 @@ async function pause(): Promise<void> {
     await turnOver();
 }
 
-const saves = () => machine.requests('draft.set').map(({ draft }) => draft?.text ?? null);
-const conflict = () => useDraftSync.getState().conflicts[KEY];
+function saves() {
+    return machine.requests('draft.set').map(({ draft }) => draft?.text ?? null);
+}
+
+function conflict() {
+    return useDraftSync.getState().conflicts[KEY];
+}
 
 function start(answers = true): void {
     stop = watchDrafts('studio', machine, () => answers);

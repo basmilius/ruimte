@@ -129,11 +129,12 @@ export function presetTokens(preset: PalettePreset, side: PaletteSide): PaletteS
     return preset === 'default' ? {} : tintedTokens(preset, side);
 }
 
-/* A preset as one round swatch: its color and a lighter step of it, split on the diagonal. The grounds
-   themselves are too close to gray to tell apart at this size, so the swatch shows the scale they come
-   from (500 and 300); the default shows the plain grays of Neutral. The lighter half has a hairline edge,
-   an alpha over its own color like every border, so it stands off a light ground; the darker half
-   covers that edge on its side, since it stands off by itself. */
+/*
+ * A preset as one round swatch: its color and a lighter step of it, split on the diagonal. The grounds themselves are
+ * too close to gray to tell apart at this size, so the swatch shows the scale they come from (500 and 300); the default
+ * shows the plain grays of Neutral. The hairline edge, an alpha like every border, sets the lighter half off from a light
+ * ground.
+ */
 export function presetSwatch(preset: PalettePreset): string {
     const steps = TAILWIND_STEPS[preset === 'default' ? 'neutral' : preset];
     const [lighter, color] = [steps[3]!, steps[5]!].map(([lightness, chroma, hue]) => oklchHex(lightness, chroma, hue));

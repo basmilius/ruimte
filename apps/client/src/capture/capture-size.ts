@@ -21,7 +21,6 @@ export interface CaptureSize {
     contentHeight: number;
 }
 
-/* Pixels per CSS pixel at a scale, given the device pixel ratio of the window. */
 export function pixelsPerCssPixel(scale: CaptureScaleChoice, devicePixelRatio: number): number {
     return scale === 'screen' ? devicePixelRatio : 1;
 }

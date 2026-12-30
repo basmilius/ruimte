@@ -39,7 +39,9 @@ async function show(): Promise<void> {
     );
 }
 
-const lines = (): string[] => Array.from(page.host.querySelectorAll('.line'), (line) => line.textContent ?? '');
+function lines(): string[] {
+    return Array.from(page.host.querySelectorAll('.line'), (line) => line.textContent ?? '');
+}
 
 test('a file past the size an editor takes shows its lines without being fetched whole', async () => {
     await show();

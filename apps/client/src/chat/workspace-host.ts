@@ -36,10 +36,8 @@ import { openFileLink, parseChatFileRef, resolveFileRef, type FileRef } from '@/
 import { isComposerShortcut } from '@/surface/terminal-keymap';
 
 /*
- * What the chat takes from Ruimte that only a workspace draws: the find over a thread, dictation, the
- * cards the machine raises beside a chat's own prompts (a launch's approval among them), a card in the thread for what it saved to
- * Output, the card of a design agent's task, Ruimte's skills after `$`, the ways to a file or another chat of the project, the 3D
- * view of a Model block, and the new chat a send opens beside its own. The workspace hands it to the chat views under it, a layer over `CHAT_HOST`.
+ * What the chat takes from Ruimte that only a workspace draws. The workspace hands it to the chat views under it, a
+ * layer over `CHAT_HOST`.
  */
 export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
     intelligentUi: { openLink: openUiLink, openUrl: openUiUrl },

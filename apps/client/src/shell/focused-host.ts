@@ -10,7 +10,6 @@ interface FocusedHost {
     splitOff: boolean;
 }
 
-/* The focused cell as a host of tabs, or null when it is none. */
 export function focusedHost(): FocusedHost | null {
     const { layout } = useDocument.getState();
     const cell = layout === null ? null : cellAt(layout, layout.focus);

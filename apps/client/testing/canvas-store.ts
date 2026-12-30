@@ -2,7 +2,6 @@ import { createCanvasStore, type CanvasNode } from '@/state/canvas';
 
 type CanvasStore = ReturnType<typeof createCanvasStore>;
 
-/* A canvas store that opened a view with these nodes. */
 export function canvasWith(...nodes: CanvasNode[]): CanvasStore {
     const store = createCanvasStore();
     store.getState().loadView({ kind: 'canvas', id: 'view', name: 'Canvas', nodes, texts: [], edges: [], layouts: [] }, null);

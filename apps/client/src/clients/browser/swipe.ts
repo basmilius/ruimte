@@ -1,7 +1,6 @@
 /*
- * Whether a run of wheel samples from a page is a two-finger swipe back or forward. Pure, so the
- * registry feeds it what the guest preload reports and acts on what comes out; the travel and the
- * dominance are pinned in `swipe.test.ts` without a trackpad.
+ * Whether a run of wheel samples from a page is a two-finger swipe back or forward. Pure, so `swipe.test.ts` pins the
+ * travel and the dominance without a trackpad.
  */
 
 export interface WheelSample {
