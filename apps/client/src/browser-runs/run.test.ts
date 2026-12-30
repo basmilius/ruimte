@@ -59,6 +59,13 @@ describe('a run of browser_run calls', () => {
         expect(readBrowserRun([later], []).address).toBe('localhost/carts');
     });
 
+    test('a call the agent wrote wrong counts only when it did not write it again', () => {
+        const wrong = call({ url: 'http://localhost/a', steps: [{ do: 'wait' }] }, 'refused bad-step: step 1, wait: needs one of role', 'error');
+        expect(readBrowserRun([wrong], []).failed).toBe(1);
+        const again = call({ url: 'http://localhost/a' }, 'session\ts1\thttp://localhost/a\npage\tchrome\tdone\t0/0\tA');
+        expect(readBrowserRun([wrong, again], []).failed).toBe(0);
+    });
+
     test('a stop by the person is no failure', () => {
         const steps = [{ do: 'click', text: 'Build' }];
         const run = readBrowserRun(

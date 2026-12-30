@@ -303,7 +303,9 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
     }
 
     const last = batches.at(-1);
-    const lines = new Map(batches.map((batch) => [batch.id, batchLines(batch)]));
+    // A call written wrong did nothing, and the agent writes it again: only when it ends there is there something to say.
+    const corrected = (batch: Batch): boolean => batch !== last && batch.refused?.startsWith('bad-') === true;
+    const lines = new Map(batches.map((batch) => [batch.id, corrected(batch) ? [] : batchLines(batch)]));
     const at = batches.findLast((batch) => batch.running);
     const sessionOf = open.at(-1);
     const address = sessionOf?.address ?? batches.map((batch) => batch.ended ?? batch.opens).findLast((there) => there !== null) ?? null;
