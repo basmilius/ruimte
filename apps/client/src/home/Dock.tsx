@@ -19,7 +19,7 @@ import { homeErrorOf } from './home-errors';
 import type { HomeMachine } from './home-machine';
 import { HomeChatHost } from './HomeChatHost';
 import { answerHome, askHome, prepareHomeChat, switchHomeChat, type HomePage } from './pages';
-import { useAnswer } from './use-answer';
+import { useAnswer, useWholeAnswer } from './use-answer';
 
 function Conversation({ endpointId, chatId, failure }: { endpointId: string; chatId: string; failure: string | null }) {
     const { t } = useTranslation(['home', 'common']);
@@ -123,6 +123,7 @@ function useBoxed(endpointId: string, last: string | null, next: string | null, 
 function ChatBox({ endpointId, focusWithin, onFocusWithin, last, next, usable, placeholder }: ChatBoxProps) {
     const { status } = useEndpointConnection(endpointId);
     const answer = useAnswer(last);
+    useWholeAnswer(endpointId, last);
     const boxed = useBoxed(endpointId, last, next, answer.view === 'open');
     const chatId = boxed?.chatId ?? null;
     const follows = boxed?.follows === true;

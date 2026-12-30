@@ -565,6 +565,15 @@ describe('a page that fills while its agent works', () => {
         expect(mac.heard.at(-1)!.document.heading?.title).toBe('The news');
     });
 
+    test('is not taken over while none of its cards is filled', async () => {
+        const { chatId } = await start();
+        const { document } = await phone.watch(PHONE);
+        await mac.watch(MAC);
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
+
+        expect(refusalOf(await phone.ask('home.take', { deviceId: PHONE.id, from: MAC.id, baseRev: document.rev }))).toBe('nothing-to-take');
+    });
+
     test('has no empty card after a restart, nor on a device that takes it over', async () => {
         const { chatId } = await start();
         const { document } = await phone.watch(PHONE);

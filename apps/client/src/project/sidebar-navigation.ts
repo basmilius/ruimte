@@ -22,13 +22,18 @@ function currentProject(): { endpointId: string | null; projectId: string | null
     return { endpointId: useProject.getState().currentEndpointId, projectId: useProject.getState().current?.projectId ?? null };
 }
 
-/* True once this window shows the project, which it may not when the project went to another window. */
-export async function showSidebarProject(endpointId: string, projectId: string): Promise<boolean> {
+/* Where a project shows after a person asked for it: another window that has it comes to the front instead. */
+export async function placeProject(endpointId: string, projectId: string): Promise<'here' | 'elsewhere' | 'failed'> {
     if ((await openProject(endpointId, projectId)) !== 'done') {
-        return false;
+        return 'failed';
     }
     const current = currentProject();
-    return current.endpointId === endpointId && current.projectId === projectId;
+    return current.endpointId === endpointId && current.projectId === projectId ? 'here' : 'elsewhere';
+}
+
+/* True once this window shows the project, which it may not when the project went to another window. */
+export async function showSidebarProject(endpointId: string, projectId: string): Promise<boolean> {
+    return (await placeProject(endpointId, projectId)) === 'here';
 }
 
 /* Puts the conversation at the end of a trail of sub-agents in front in its chat, or with an empty one the chat's own. */
