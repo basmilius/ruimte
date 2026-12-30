@@ -745,7 +745,7 @@ struct ChatScreen: View {
         guard
             let childID = model.subagentRows.first(where: { row in
                 guard let id = row.childId, !carded.contains(id) else { return false }
-                return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)
+                return row.status == .running && ChatSubagents.childWaiting(row, task: nil, attention: attention)
             })?.childId
         else { return nil }
         let child = promptFeed.model(for: childID)

@@ -1,6 +1,7 @@
 import { CodedError } from '@adecore/agents';
 import type { ChatCore } from '@adecore/agents/chat';
 import { chatHandlers, type AgentHandler } from '@adecore/agents/host';
+import { HOST_TASK_ORIGIN, taskIdOfRow } from '@ruimte/contracts';
 import type {
     ChatContinueOnPayload,
     ChatContinueOnResult,
@@ -15,7 +16,8 @@ import type {
     ChatMoveInfoResult,
     ChatMovePayload,
     ChatMoveResult,
-    ChatSummarizeResult
+    ChatSummarizeResult,
+    Task
 } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
 import type { Dispatcher } from '../dispatcher.ts';
@@ -42,6 +44,7 @@ export interface ChatDeps {
     providers: ProviderRegistry;
     beforeKill: BeforeKill;
     stopNode(nodeId: string, reason: string): Promise<void>;
+    taskOf(taskId: string): Task | undefined;
     forks: ChatForkHandlers;
     moves: ChatMoveHandlers;
     machineOf: MachineOfNode;
@@ -69,7 +72,7 @@ export function chatArea(deps: ChatDeps): Area {
 
 function registerRequests(
     dispatcher: Dispatcher,
-    { manager, providers, beforeKill, stopNode, forks, moves, machineOf, storedHidden, starting }: ChatDeps
+    { manager, providers, beforeKill, stopNode, taskOf, forks, moves, machineOf, storedHidden, starting }: ChatDeps
 ): void {
     // What the daemon answers differently from a host of chats alone: a task's row stops its node, a stop or a
     // removal first owes the end of the agents a chat opened, and a fork lands on the canvas.
@@ -115,7 +118,16 @@ function registerRequests(
     });
 
     dispatcher.register('chat.stopSubagent', async (payload) => {
-        await manager.stopSubagent(payload.chatId, payload.toolUseId, stopNode);
+        // A fork copies the rows of the tasks its original gave, and such a copy keeps the first child after a handover, so only the task says whose it is and who works on it.
+        await manager.stopSubagent(payload.chatId, payload.toolUseId, async (_childId, reason) => {
+            const task = taskOf(taskIdOfRow({ id: payload.toolUseId, origin: HOST_TASK_ORIGIN }) ?? '');
+            if (task?.parentId !== payload.chatId) {
+                throw new CodedError('task-of-other-chat', 'This chat did not give this task. Stop it in the chat that did');
+            }
+            if (task.status === 'open') {
+                await stopNode(task.childId, reason);
+            }
+        });
         return {};
     });
 

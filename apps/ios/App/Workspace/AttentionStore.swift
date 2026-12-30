@@ -106,6 +106,8 @@ final class AttentionStore {
     private(set) var runs: [String: ChatRun] = [:]
     /// The agents each chat started, in the short form its info has of them.
     private(set) var subagents: [String: [ChatInfoSubagentsItem]] = [:]
+    /// When each chat that is a fork was made, in epoch milliseconds.
+    private(set) var forkedAt: [String: Double] = [:]
     /// What each chat is called by its CLI, for one no project names.
     private(set) var titles: [String: String] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
@@ -224,6 +226,7 @@ final class AttentionStore {
         if runs[id] != run { runs[id] = run }
         let started = info.subagents.flatMap { $0.isEmpty ? nil : $0 }
         if subagents[id] != started { subagents[id] = started }
+        if forkedAt[id] != info.forkOf?.at { forkedAt[id] = info.forkOf?.at }
         if titles[id] != info.suggestedTitle { titles[id] = info.suggestedTitle }
         let provider = info.provider
         if !provider.isEmpty {

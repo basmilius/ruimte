@@ -103,7 +103,8 @@ struct TreeAgent: Identifiable {
     var endedAt: Double?
     /// When the limit lifts that a paused one stopped on.
     var resumesAt: Double?
-    /// The chat that started it.
+    /// The chat that started it, or in a fork the original once the task went to another agent, since only there its
+    /// conversation follows it.
     let openedBy: String
     /// The call its conversation is read by in the chat that started it.
     var toolUseID: String?
@@ -260,7 +261,8 @@ struct TreeAgent: Identifiable {
             guard seen.insert(childID).inserted else { continue }
             let call = latest[childID] ?? row
             let task = task(of: call)
-            var agent = node(childID, call: call, task: task, openedBy: chatID)
+            let handedOn = task.flatMap { $0.childId == call.childID ? nil : $0.parentId }
+            var agent = node(childID, call: call, task: task, openedBy: handedOn ?? chatID)
             // A fork copies the rows of the tasks its original gave. Only the original's follow the task, so only
             // there a stop is sure to reach the agent.
             if let task, task.parentId != chatID { agent.call = nil }

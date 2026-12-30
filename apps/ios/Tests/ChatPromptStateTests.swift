@@ -187,6 +187,18 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertNil(state.active)
     }
 
+    @MainActor func testARequestUnderAnotherConversationNamesTheChatThatAsks() {
+        let machine = ScriptedMachine()
+        let chat = ChatModel(client: machine, chatID: "chat", machineID: "machine")
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: nil).label, "Main chat")
+        chat.info = ChatWire.info(["suggestedTitle": .string("Release notes")]).chatInfo
+        XCTAssertEqual(
+            ChatPromptSource(asking: chat, sources: nil), ChatPromptSource(label: "Release notes", provider: "claude"))
+        let tasks = TaskStore(client: machine)
+        tasks.put(TaskWire.task("1", child: "chat"))
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: ChatAgentSources(tasks: tasks)).label, "Task 1")
+    }
+
     @MainActor func testANoteOfAWaitingChildBringsItsRequestToTheFront() {
         let state = ChatPromptState()
         let own = request("own")

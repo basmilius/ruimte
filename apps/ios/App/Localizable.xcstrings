@@ -30351,6 +30351,16 @@
         }
       }
     },
+    "Main chat" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoofdchat"
+          }
+        }
+      }
+    },
     "Make it a project in Ruimte on the machine." : {
       "localizations" : {
         "nl" : {

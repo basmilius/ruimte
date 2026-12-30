@@ -1,6 +1,7 @@
 import Foundation
 import RuimteIntelligentUI
 import RuimtePulsar
+import RuimteTransport
 import SwiftUI
 import Testing
 import UIKit
@@ -274,5 +275,91 @@ import UIKit
         // The web views of the drawings load their pages once the layout settled.
         try await Task.sleep(for: .milliseconds(1_200))
         try window.save(to: Self.folder, name: name)
+    }
+}
+
+extension ChatTimelineSnapshots {
+    private static func taskRow(_ child: String) -> JSONValue {
+        ChatWire.item([
+            "id": .string("task-1"), "kind": .string("subagent"), "toolUseId": .string("task-1"),
+            "description": .string("Fix the login test"), "status": .string("running"), "origin": .string("ruimte"),
+            "childId": .string(child), "startedAt": .number(Date.now.timeIntervalSince1970 * 1000 - 95_000),
+            "finishedAt": .null, "itemsTruncated": .bool(false), "background": .bool(true),
+        ])
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUIMTE_CHAT_SNAPSHOTS"] != nil))
+    func issue268Approval() async throws {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        let approval = ChatWire.item([
+            "id": .string("ask"), "kind": .string("approval"), "requestId": .string("ask"),
+            "toolName": .string("Bash"), "input": .object(["command": .string("git push origin main")]),
+            "decision": .string("pending"), "canAllowAlways": .bool(false), "createdAt": .number(1),
+        ])
+        let machine = ScriptedMachine([
+            .chatAttach: { _ in
+                .object([
+                    "info": ChatWire.info([
+                        "suggestedTitle": .string("Release 2.4"), "status": .string("needs-you"),
+                        "activeTurnId": .string("turn"), "running": .bool(true),
+                    ]),
+                    "items": .array([Self.taskRow("child"), approval]),
+                ])
+            },
+            .chatSubagent: { _ in
+                .object([
+                    "items": .array([
+                        ChatWire.item([
+                            "id": .string("text"), "kind": .string("assistant"),
+                            "text": .string("The login test fails on the redirect. I am looking at the session cookie."),
+                        ])
+                    ]),
+                    "history": .object(["cursor": .null, "start": .number(0), "total": .number(1)]),
+                    "pending": .array([]), "source": .string("claude-transcript"), "live": .bool(true),
+                    "context": .object([
+                        "provider": .string("claude"), "cwd": .string("/work"), "chatId": .string("child"),
+                    ]),
+                ])
+            },
+        ])
+        let model = session.retainChat(ChatModel(client: machine, chatID: "chat", machineID: "machine"))
+        defer { session.releaseChat(model) }
+        let crumb = SubagentCrumb(Self.taskRow("child").chatItem.subagentItem!)
+        for dark in [false, true] {
+            try await Self.render(
+                NavigationStack { SubagentConversationPage(model: model, crumb: crumb, session: session) },
+                name: "approval-\(dark ? "dark" : "light")", dark: dark, until: { !model.pending.isEmpty })
+        }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["RUIMTE_CHAT_SNAPSHOTS"] != nil))
+    func issue268ForkRow() async throws {
+        let client = ScriptedMachine()
+        let tasks = TaskStore(client: client)
+        tasks.put(
+            TaskWire.task(
+                "1", parent: "lead", child: "after", created: Date.now.timeIntervalSince1970 * 1000 - 95_000))
+        let attention = AttentionStore(client: client)
+        attention.receive(
+            chat: "before", info: ChatWire.info(["chatId": .string("before"), "model": .string("claude-opus-5-6")]).chatInfo)
+        attention.receive(
+            chat: "after",
+            info: ChatWire.info([
+                "chatId": .string("after"), "provider": .string("codex"), "model": .string("gpt-5.5-codex"),
+                "status": .string("needs-you"),
+            ]).chatInfo)
+        let presentation = ChatPresentation()
+        presentation.agentSources = ChatAgentSources(tasks: tasks, attention: attention)
+        let row = ChatItemState(Self.taskRow("before").chatItem)
+        let view = VStack(alignment: .leading) {
+            ChatSubagentRow(branch: ChatSubagentBranch(row, children: [:]), presentation: presentation)
+        }
+        .padding(20)
+        for dark in [false, true] {
+            try await Self.render(
+                view, name: "fork-row-\(dark ? "dark" : "light")", dark: dark, size: CGSize(width: 402, height: 90))
+        }
     }
 }

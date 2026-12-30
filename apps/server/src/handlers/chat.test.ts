@@ -29,6 +29,7 @@ function register(started: string[]): Dispatcher {
         providers: {} as ProviderRegistry,
         beforeKill: async () => undefined,
         stopNode: async () => undefined,
+        taskOf: () => undefined,
         forks: { fork: noMoves, info: noMoves, handoff: noMoves, summarize: noMoves, continueOn: noMoves },
         moves: { info: noMoves, move: noMoves },
         machineOf: (nodeId) => (nodeId === 'remote' ? 'machine-b' : null),

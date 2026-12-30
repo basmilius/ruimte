@@ -88,7 +88,8 @@ struct ChatAgentSheet: View {
                     open(
                         SubagentCrumb(
                             toolUseID: toolUseID, description: agent.title,
-                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy, row: agent.call?.item))
+                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy, row: agent.call?.item,
+                            stops: agent.call != nil))
                 }
             },
             fold: { fold(line.id, open: !line.open, byItself: agent.trouble != nil) }
@@ -159,7 +160,12 @@ struct ChatAgentSheet: View {
 
     private func offered(_ call: AgentCall, of agent: TreeAgent) -> SubagentStop? {
         ChatSubagents.stop(
-            call, task: task(of: call), in: agent.openedBy, turnRunning: turnRunning(agent.openedBy))
+            call, task: task(of: call), in: agent.openedBy, forkedAt: forkedAt(agent.openedBy),
+            turnRunning: turnRunning(agent.openedBy))
+    }
+
+    private func forkedAt(_ chatID: String) -> Double? {
+        chatID == model.chatID ? model.info?.forkOf?.at : attention?.forkedAt[chatID]
     }
 
     private func turnRunning(_ chatID: String) -> Bool {

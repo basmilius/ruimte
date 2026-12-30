@@ -204,7 +204,8 @@ struct SubagentConversationPage: View {
     /// The requests of the delegated chat this conversation is, answered in that chat and not the parent.
     private var delegatedPrompts: [ChatPromptSubject] {
         guard let delegated = conversation.delegatedChat else { return [] }
-        return conversation.pending.map { ChatPromptSubject(chatID: delegated.chatID, item: $0) }
+        let source = ChatPromptSource(label: crumb.description, provider: delegated.provider)
+        return conversation.pending.map { ChatPromptSubject(chatID: delegated.chatID, item: $0, source: source) }
     }
 
     init(
@@ -237,7 +238,8 @@ struct SubagentConversationPage: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SubagentComposerDock(
-                model: model, prompts: prompts, delegatedProvider: conversation.delegatedChat?.provider,
+                model: model, prompts: prompts, sources: root.agentSources,
+                delegatedProvider: conversation.delegatedChat?.provider,
                 availableHeight: viewportHeight)
         }
         .onGeometryChange(for: CGFloat.self) {
@@ -380,6 +382,7 @@ private struct HoldsChat: ViewModifier {
 private struct SubagentComposerDock: View {
     let model: ChatModel
     let prompts: ChatPromptState
+    let sources: ChatAgentSources?
     let delegatedProvider: String?
     let availableHeight: CGFloat
 
@@ -398,10 +401,12 @@ private struct SubagentComposerDock: View {
             }
             .padding(.leading, 20).padding(.trailing, 6)
         } prompt: { pending in
-            if let chatID = prompts.subjects.first(where: { $0.item == pending })?.chatID {
+            let subject = prompts.subjects.first { $0.item == pending }
+            if let chatID = subject?.chatID {
                 ChatPromptCard(
                     prompts: prompts, item: pending, connected: model.connected, hasDraft: false,
-                    denyReason: model.takesDenyReason(provider: delegatedProvider), availableHeight: availableHeight
+                    denyReason: model.takesDenyReason(provider: delegatedProvider), availableHeight: availableHeight,
+                    source: subject?.source
                 ) { action, values in
                     var payload = values
                     payload["chatId"] = .string(chatID)
@@ -409,7 +414,8 @@ private struct SubagentComposerDock: View {
                 }
             } else {
                 ChatPromptCard(
-                    prompts: prompts, item: pending, model: model, hasDraft: false, availableHeight: availableHeight)
+                    prompts: prompts, item: pending, model: model, hasDraft: false, availableHeight: availableHeight,
+                    source: ChatPromptSource(asking: model, sources: sources))
             }
         }
         .frame(maxWidth: MobileMetrics.chatColumn)
@@ -479,8 +485,11 @@ private struct SubagentStopButton: ViewModifier {
     private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) }
     private var task: AgentTask? { record.flatMap(ChatSubagents.taskID).flatMap { tasks?.task($0) } }
     private var stop: SubagentStop? {
-        record.flatMap {
-            ChatSubagents.stop(AgentCall($0), task: task, in: model.chatID, turnRunning: model.working)
+        guard crumb.stops else { return nil }
+        return record.flatMap {
+            ChatSubagents.stop(
+                AgentCall($0), task: task, in: model.chatID, forkedAt: model.info?.forkOf?.at,
+                turnRunning: model.working)
         }
     }
 

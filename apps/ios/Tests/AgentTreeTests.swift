@@ -188,6 +188,10 @@ import XCTest
         XCTAssertEqual(shape(fork.agents), "after")
         XCTAssertNil(fork.agents[0].call)
         XCTAssertNotNil(fork.agents[0].toolUseID)
+        XCTAssertEqual(fork.agents[0].openedBy, "lead", "Only the original's row follows the task to its new agent")
+        let kept = AgentTree(
+            chatID: "fork", items: [row("child")], sources: sources([task("lead", "child", 10, id: "task-child")]))
+        XCTAssertEqual(kept.agents[0].openedBy, "fork")
     }
 
     func testASettledAgentThatRunsAgainOnAnUnknownTaskReadsAsRunning() {

@@ -35,9 +35,11 @@ private struct ChatSubagentOwnRow: View {
     private var expanded: Bool { !opens && presentation.expandedSubagents.contains(item.id) }
     private var opens: Bool { ChatSubagents.canOpen(item) }
 
+    private var task: AgentTask? { ChatSubagents.taskID(item).flatMap { presentation.agentSources?.tasks?.task($0) } }
+
     /// The project a task's child may make a design in, and that child's id.
     private var designSource: (workspace: MobileWorkspace, agent: String)? {
-        guard item.origin == .ruimte, let agent = item.childId, !agent.isEmpty,
+        guard item.origin == .ruimte, let agent = ChatSubagents.childID(item, task: task), !agent.isEmpty,
             let workspace = presentation.agentSources?.workspace
         else { return nil }
         return (workspace, agent)
@@ -53,7 +55,7 @@ private struct ChatSubagentOwnRow: View {
                 row
             }
         }
-        .task(id: "\(item.childId ?? ""):\(presentation.connected)") {
+        .task(id: "\(ChatSubagents.childID(item, task: task) ?? ""):\(presentation.connected)") {
             guard let source = designSource, presentation.connected else { return }
             await source.workspace.session.designAgents.ask(project: source.workspace.projectID, agent: source.agent)
         }
@@ -62,7 +64,7 @@ private struct ChatSubagentOwnRow: View {
     /// The conversation opens on a page of its own, as a row of the sub-agent list does.
     private var press: ChatLinePress {
         opens
-            ? .leads { presentation.conversationRequest = SubagentCrumb(item) }
+            ? .leads { presentation.conversationRequest = SubagentCrumb(item, task: task) }
             : .folds { presentation.toggleSubagent(item.id) }
     }
 
@@ -184,9 +186,10 @@ struct ChatTaskLine: View {
 
     var body: some View {
         let task = ChatSubagents.taskID(item).flatMap { sources?.tasks?.task($0) }
-        let child = item.childId.flatMap { sources?.attention?.agents[$0] }
+        let child = ChatSubagents.childID(item, task: task).flatMap { sources?.attention?.agents[$0] }
         let state = ChatSubagents.taskRowState(
-            item, task: task, childWaiting: ChatSubagents.childWaiting(item, attention: sources?.attention))
+            item, task: task,
+            childWaiting: ChatSubagents.childWaiting(item, task: task, attention: sources?.attention))
         ChatLine(tone: state == .failed ? .failed : nil, open: open, press: press) {
             if state == .running {
                 Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)

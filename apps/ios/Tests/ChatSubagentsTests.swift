@@ -121,7 +121,7 @@ final class ChatSubagentsTests: XCTestCase {
     @MainActor func testStopIsOfferedByTheSameRulesAsTheDesktop() {
         let task = agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string("node")])
         let stop = { (item: ChatSubagentItem, task: AgentTask?, chat: String, turnRunning: Bool) in
-            ChatSubagents.stop(AgentCall(item), task: task, in: chat, turnRunning: turnRunning)
+            ChatSubagents.stop(AgentCall(item), task: task, in: chat, forkedAt: nil, turnRunning: turnRunning)
         }
         XCTAssertEqual(stop(agent("n"), nil, "lead", false), .mark)
         XCTAssertNil(stop(agent("n"), nil, "lead", true))
@@ -136,6 +136,33 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertNil(stop(task, given, "fork", true))
         let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)
         XCTAssertNil(stop(task, settled, "lead", true))
+    }
+
+    /// The task list loads after the thread, and a closed project tells of no task.
+    @MainActor func testAForkOffersNoStopForARowItCopiedWhileItsTaskIsUnknown() {
+        let fields: [String: JSONValue] = ["origin": .string("ruimte"), "childId": .string("node")]
+        let stop = { (started: Double, task: AgentTask?) in
+            ChatSubagents.stop(
+                AgentCall(self.agent("task-1", started: started, extra: fields)), task: task, in: "fork", forkedAt: 50,
+                turnRunning: true)
+        }
+        XCTAssertNil(stop(10, nil))
+        XCTAssertEqual(stop(60, nil), .task)
+        XCTAssertEqual(stop(60, TaskWire.task("1", parent: "fork", child: "node", created: 60)), .task)
+    }
+
+    @MainActor func testARowOfATaskThatWasHandedOnLeadsToTheAgentThatHasItNow() {
+        let row = agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string("before")])
+        let kept = TaskWire.task("1", parent: "lead", child: "before")
+        XCTAssertNil(SubagentCrumb(row, task: kept).chatID)
+        XCTAssertTrue(SubagentCrumb(row, task: kept).stops)
+        XCTAssertEqual(ChatSubagents.childID(row, task: nil), "before")
+
+        let moved = TaskWire.task("1", parent: "lead", child: "after")
+        let crumb = SubagentCrumb(row, task: moved)
+        XCTAssertEqual(crumb.chatID, "lead")
+        XCTAssertFalse(crumb.stops, "A fork may not stop the agent of its original")
+        XCTAssertEqual(ChatSubagents.childID(row, task: moved), "after")
     }
 
     @MainActor func testTheTimeIsHowLongItRunsOrWhenItEnded() {
