@@ -191,6 +191,13 @@ describe('the tasks a call opened', () => {
         expect(tasksOpenedBy({ tool: 'agent_start', input: {}, state: 'running', output: null })).toBeNull();
     });
 
+    test('leave the call its line when its answer says what the row of the task does not', () => {
+        expect(opened('task_new', ['task\ttask-3\tchat-a\twaiting', 'next\tEnd your turn'])).toBeNull();
+        const start = 'chat-a\tchat\tmain\tclaude\tedge-1\ttask-1';
+        expect(opened('agent_start', [start, 'design\t/work/atlas/.ruimte/designs/shop\tthe folder its pages go in'])).toBeNull();
+        expect(opened('agent_start', [start, 'later\ta line this version does not know'])).toBeNull();
+    });
+
     test('leave the call its line when a file did not arrive in a worktree', () => {
         expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', 'not-copied\t.env\tpermission denied'])).toBeNull();
     });

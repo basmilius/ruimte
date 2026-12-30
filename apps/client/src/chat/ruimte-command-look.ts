@@ -281,23 +281,33 @@ const TASK_COLUMNS: Readonly<Record<string, { readonly words: readonly string[];
     task_new: { words: ['task'], at: 0, column: 1 }
 };
 
+/* Lines that say nothing a person misses beside the row of the task: the lines drawn to it, its group and what the agent does next. */
+function isAside(words: readonly string[]): boolean {
+    return words[0] === 'reads' || words[0] === 'next' || words[1] === 'group';
+}
+
 /*
- * The tasks a call opened, or null for one that opened none. An answer that names a file which did not arrive in a
- * worktree keeps its line, since the row of the task does not say so.
+ * The tasks a call opened, or null for one that opened none. A call also keeps its line when its answer holds anything
+ * the row of the task does not say, such as a file that did not arrive or a task that waits for earlier work.
  */
 export function tasksOpenedBy({ tool, input, output }: ToolLookCall): readonly string[] | null {
     const place = Object.hasOwn(TASK_COLUMNS, tool) ? TASK_COLUMNS[tool]! : null;
-    const lines = (output ?? '').split('\n').map((line) => line.split('\t'));
 
-    if (place === null || input.dry_run === true || lines.some(([word]) => word === 'not-copied')) {
+    if (place === null || input.dry_run === true) {
         return null;
     }
 
-    const ids = lines.flatMap((words) => {
-        const id = place.words.includes(words[place.at] ?? '') ? words[place.column] : undefined;
+    const lines = (output ?? '')
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.split('\t'));
+    const agents = lines.filter((words) => place.words.includes(words[place.at] ?? ''));
 
-        return id === undefined || id === '' ? [] : [id];
-    });
+    if (lines.some((words) => !agents.includes(words) && !isAside(words)) || (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))) {
+        return null;
+    }
+
+    const ids = agents.flatMap((words) => words[place.column] || []);
 
     return ids.length === 0 ? null : ids;
 }
