@@ -2,17 +2,16 @@ import { Markdown } from '@adecore/agents-react/chat/ui';
 import { useChats } from '@adecore/agents-react/state';
 import { Button, messageOf } from '@adecore/ui';
 import { formatNumber, useFormatLocale } from '@adecore/ui/format';
-import type { ChatQueuedMessage } from '@ruimte/contracts';
+import type { ChatAttachResult, ChatQueuedMessage, FromMachine } from '@ruimte/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { chatOf, lastTextOf } from '@/attention/chat-read';
 import { endpointKey } from '@/state/keys';
 import { fireAndForget, TransportError } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { machineTransport } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
 import { chatClientFor } from '@/workspace/connections';
-import { closingQuestion, holdOf, isTask } from './held-tasks';
+import { closingQuestion, holdOf, type ClosingQuestion } from './held-tasks';
 
 const SHOWN_TASKS = 4;
 
@@ -20,7 +19,7 @@ const SHOWN_TASKS = 4;
 interface HoldRead {
     hold: string;
     seq: number | undefined;
-    question: string | null;
+    question: ClosingQuestion | null;
 }
 
 /* Something else holds the tasks by now than what the person saw. */
@@ -36,6 +35,13 @@ async function load(endpointId: string, chatId: string): Promise<void> {
     }
 }
 
+function questionOf({ info, items }: FromMachine<ChatAttachResult>): ClosingQuestion | null {
+    const reply =
+        info.queueAsked === undefined ? undefined : items.findLast((item) => item.kind === 'assistant' && !item.parentToolUseId && item.text.trim() !== '');
+
+    return reply?.kind === 'assistant' ? closingQuestion(reply) : null;
+}
+
 async function readHold(endpointId: string, chatId: string): Promise<HoldRead | null> {
     await load(endpointId, chatId);
     const read = await chatClientFor(endpointId)?.inspect(chatId);
@@ -47,23 +53,37 @@ async function readHold(endpointId: string, chatId: string): Promise<HoldRead | 
     return {
         hold: holdOf(read.info),
         seq: read.seq,
-        question: read.info.queueAsked === undefined ? null : closingQuestion(lastTextOf(chatOf(read)) ?? '')
+        question: questionOf(read)
     };
 }
 
-async function goOn(endpointId: string, chatId: string, tasks: readonly ChatQueuedMessage[], seq: number | undefined): Promise<void> {
-    await load(endpointId, chatId);
+async function goOn(endpointId: string, chatId: string, tasks: readonly ChatQueuedMessage[], shown: HoldRead | null): Promise<void> {
     const transport = machineTransport(endpointId);
+    const [missed, next] = tasks.filter((message) => message.undelivered !== undefined);
 
-    if (tasks.some(isTask)) {
+    if (missed === undefined) {
+        await load(endpointId, chatId);
+
         try {
-            await transport.request('chat.stopQueue', { chatId, stops: false, ...(seq === undefined ? {} : { seq }) });
+            await transport.request('chat.stopQueue', { chatId, stops: false, ...(shown?.seq === undefined ? {} : { seq: shown.seq }) });
         } catch (e) {
             throw e instanceof TransportError && e.code === 'request-not-found' ? new HoldChangedError() : e;
         }
-    } else if (tasks[0] !== undefined) {
-        await transport.request('chat.sendNow', { chatId, messageId: tasks[0].id });
+
+        return;
     }
+
+    // `chat.sendNow` takes no seq, so the hold is read right before it.
+    if ((await readHold(endpointId, chatId))?.hold !== shown?.hold) {
+        throw new HoldChangedError();
+    }
+
+    if (next !== undefined) {
+        // The queue skips a message the agent never got, so without a pause the tasks would go out ahead of the next one.
+        await transport.request('chat.stopQueue', { chatId, stops: true });
+    }
+
+    await transport.request('chat.sendNow', { chatId, messageId: missed.id });
 }
 
 async function removeTasks(endpointId: string, chatId: string, tasks: readonly ChatQueuedMessage[]): Promise<void> {
@@ -113,7 +133,7 @@ export function HeldTasks({ endpointId, chatId, tasks }: { endpointId: string; c
     const act = (work: typeof goOn): void => {
         setBusy(true);
         setFailure(null);
-        work(endpointId, chatId, tasks, shown?.seq)
+        work(endpointId, chatId, tasks, shown)
             .catch(async (e: unknown) => {
                 if (!(e instanceof HoldChangedError)) {
                     setFailure(messageOf(e));
@@ -131,7 +151,14 @@ export function HeldTasks({ endpointId, chatId, tasks }: { endpointId: string; c
 
     return (
         <div className="flex flex-col gap-2 p-3 text-sm">
-            {shown !== null && shown.question !== null && <Markdown text={shown.question} fileLinks={false} />}
+            {shown?.question?.text != null && <Markdown text={shown.question.text} fileLinks={false} />}
+            {shown?.question != null && shown.question.options.length > 0 && (
+                <ul className="flex list-disc flex-col gap-1 pl-4">
+                    {shown.question.options.map((option, i) => (
+                        <li key={i}>{option}</li>
+                    ))}
+                </ul>
+            )}
             <p className="text-xs text-text-muted">{t('needsYou.tasks', { count: tasks.length, shown: formatNumber(tasks.length) })}</p>
             <ul className="flex flex-col gap-1">
                 {tasks.slice(0, SHOWN_TASKS).map(({ id, text, attachments }) => (

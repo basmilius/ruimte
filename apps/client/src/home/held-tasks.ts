@@ -1,4 +1,5 @@
-import type { ChatInfo, ChatQueuedMessage } from '@ruimte/contracts';
+import type { UiNode } from '@adecore/intelligent-ui';
+import type { ChatAssistantItem, ChatInfo, ChatQueuedMessage } from '@ruimte/contracts';
 
 type QueueInfo = Pick<ChatInfo, 'activeTurnId' | 'queue' | 'queuePaused' | 'queueAsked' | 'queueStops' | 'resumeAt'>;
 
@@ -25,12 +26,47 @@ export function holdOf({ queuePaused, queueStops, queueAsked }: QueueInfo): stri
     return JSON.stringify([queuePaused === true, queueStops === true, queueAsked?.turnId ?? null]);
 }
 
-/* The paragraph a reply ends with, which holds the question it asks; null where a block of code or UI ends it. */
-export function closingQuestion(reply: string): string | null {
-    const last = reply
+/* What a reply asks at its end, and the labels of the choices it offers. */
+export interface ClosingQuestion {
+    text: string | null;
+    options: readonly string[];
+}
+
+/* Null where a block of code ends it. */
+function lastParagraph(text: string): string | null {
+    const last = text
         .trim()
         .split(/\n\s*\n/)
         .at(-1);
 
     return last === undefined || last === '' || last.endsWith('```') ? null : last;
+}
+
+function choiceLabels(node: UiNode): string[] {
+    if (node.type !== 'Choice') {
+        return node.children.flatMap(choiceLabels);
+    }
+
+    const label = node.children
+        .map((child) => child.fallback)
+        .join('')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    return label === '' ? [] : [label];
+}
+
+/* The paragraph a reply ends with holds its question. Beside choices that is the one before them, unless the one after them asks. */
+export function closingQuestion({ text, ui = [], uiAnswers }: Pick<ChatAssistantItem, 'text' | 'ui' | 'uiAnswers'>): ClosingQuestion {
+    for (const block of ui.toReversed()) {
+        const options = uiAnswers?.[block.id] === undefined ? block.nodes.flatMap(choiceLabels) : [];
+
+        if (options.length > 0) {
+            const after = lastParagraph(text.slice(block.end));
+
+            return { text: after?.includes('?') ? after : (lastParagraph(text.slice(0, block.start)) ?? after), options };
+        }
+    }
+
+    return { text: lastParagraph(text), options: [] };
 }

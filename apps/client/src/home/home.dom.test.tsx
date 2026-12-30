@@ -1596,6 +1596,51 @@ describe('a chat of Home that asks the person something', () => {
         expect(studio.chatsMade().map(({ chatId }) => chatId)).toContain(left.chatId);
     });
 
+    test('the choices its question offers stand on the card', async () => {
+        const source = '<Choices><Choice>Ship it</Choice><Choice>Hold it</Choice></Choices>';
+        const before = 'Ship or hold?\n\n';
+        const text = `${before}\`\`\`ruimte-ui\n${source}\n\`\`\``;
+        const ui = [{ ...compileUiBlock(source, { id: 'pick', final: true }), start: before.length, end: text.length }];
+        const said = { kind: 'assistant', id: 'said', createdAt: 1, turnId: 'turn', text, streaming: false, ui } as unknown as ChatItem;
+        await openWith(holding(left.chatId, { queueAsked: { turnId: 'turn' } }));
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chats.find((info) => info.chatId === chatId)!, seq: 7, items: [said] }));
+        await act(async () => changeChat(left.chatId, { queueStops: true }));
+
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Ship it') === true);
+        expect(sectionTitled('Needs you')?.textContent).toContain('Ship or hold?');
+        expect(sectionTitled('Needs you')?.textContent).toContain('Hold it');
+    });
+
+    test.each([
+        [['staging'], ['chat.sendNow staging']],
+        [
+            ['staging', 'quietly'],
+            ['chat.stopQueue true', 'chat.sendNow staging']
+        ]
+    ])('messages the agent never got go out before the tasks behind them: %j', async (missed, expected) => {
+        const [task] = holding(left.chatId).queue!;
+        const queue = [...missed.map((id, i) => ({ id, text: `Use ${id}`, createdAt: i, steering: true, undelivered: 'unsent' as const })), task!];
+        const sent: string[] = [];
+
+        studio.answer('chat.stopQueue', ({ stops }) => {
+            sent.push(`chat.stopQueue ${stops}`);
+
+            return {};
+        });
+
+        studio.answer('chat.sendNow', ({ messageId }) => {
+            sent.push(`chat.sendNow ${messageId}`);
+
+            return {};
+        });
+        await openWith(holding(left.chatId, { queue }));
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+
+        await clickOn(button('Go on'));
+        await until(() => sent.length === expected.length);
+        expect(sent).toEqual(expected);
+    });
+
     test('the tasks of one the person paused can be removed', async () => {
         studio.answer('chat.unqueue', ({ chatId, messageId }) => {
             unqueue(chatId, messageId);
