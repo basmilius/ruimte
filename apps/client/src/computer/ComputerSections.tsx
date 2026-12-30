@@ -12,8 +12,9 @@ import { WithReason } from '@/machine-ui/MachineSettings';
 import { SetUpMachineDialog } from '@/machine-ui/SetUpMachineDialog';
 import { useListedMachines } from '@/machines/machine-list';
 import { SettingsSection } from '@/machines/SettingsSection';
-import { machineInSentence, type Endpoint } from '@/state/endpoints';
+import type { Endpoint } from '@/state/endpoints';
 import { hasLocalMachine } from '@/state/local-machine';
+import { useMachineInSentence } from '@/state/server';
 
 /* Computer use, a tab of Agents: it is something an agent may do, held to by the machine that runs it. */
 export function ComputerSections() {
@@ -70,7 +71,7 @@ function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boole
     const { t } = useTranslation('settings');
 
     const { connected, status, grants, setup, local, busy, error, setEnabled, setAgentScreen, openGrant, checkAgain, revoke } = useComputerMachine(endpoint.id);
-    const enable = t('computer.enable', { machine: machineInSentence(endpoint.id, endpoint.label) });
+    const enable = t('computer.enable', { machine: useMachineInSentence(endpoint.id, endpoint.label) });
 
     return (
         <>

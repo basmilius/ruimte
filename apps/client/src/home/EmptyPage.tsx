@@ -98,7 +98,7 @@ function Examples({ endpointId }: { endpointId: string }) {
     const { t } = useTranslation('home');
     const { sending } = useQuestion(endpointId);
     const missing = useAgentStanding(endpointId) === 'missing';
-    const hasProjects = useProjectList((state) => state.projects.some(({ summary }) => summary.scratch !== true));
+    const hasProjects = useProjectList((state) => state.projects.some((project) => project.endpointId === endpointId && project.summary.scratch !== true));
 
     if (missing) {
         return null;

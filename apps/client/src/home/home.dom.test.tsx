@@ -921,6 +921,18 @@ describe('the page of this device', () => {
         expect(text()).not.toContain('Install an agent');
     });
 
+    test('the only machine without an agent still lets a person manage the Homes of other devices', async () => {
+        home = { ...home, devices: [...home.devices, LAPTOP] };
+        studio.answer('provider.list', () => ({ providers: [fakeProvider('claude', 'Claude Code', { installed: false })] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Install an agent on Studio to ask something here.'));
+
+        await until(() => button('Studio, options for Home') !== null);
+        await clickOn(button('Studio, options for Home'));
+        expect(document.body.querySelector('[aria-label="Remove Travel laptop"]')).not.toBeNull();
+    });
+
     test('a machine nobody is logged in on says so over the prompt box', async () => {
         studio.answer('provider.list', () => ({ providers: [fakeProvider('claude', 'Claude Code')] }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -958,6 +970,19 @@ describe('the page of this device', () => {
         } finally {
             width.mockRestore();
         }
+    });
+
+    test('a project on another machine does not count for the examples of this one', async () => {
+        studio.answer('project.list', () => ({ projects: [] }));
+        studio.answer('project.sidebar', () => ({ projects: [] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        useProjectList.getState().setProjects(STUDIO, []);
+        useHome.setState({ machine: STUDIO });
+        await open();
+
+        await until(() => button('How do I start my first project?') !== null);
+        expect(button('Show what changed in my projects this week')).toBeNull();
     });
 
     /* Sends the first question, on a machine that makes the chat and then fails the question itself with `code`. */
