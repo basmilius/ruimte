@@ -126,6 +126,17 @@ final class HomeAnswer {
     private func set(_ how: Put) { if let exchange { put = (exchange.id, how) } }
 }
 
+extension ChatModel {
+    /// A long answer fills the page a chat opens with, and its question is in one before it.
+    var missesQuestion: Bool {
+        isAttached && history.cursor != nil && !items.contains { $0.userItem != nil }
+    }
+
+    func loadQuestion() async {
+        while missesQuestion, !Task.isCancelled, await loadOlderNow() {}
+    }
+}
+
 /// Follows the chat of the last question. In a view of its own, since its items change with every word.
 struct HomeAnswerReader: View {
     let model: ChatModel
@@ -141,6 +152,7 @@ struct HomeAnswerReader: View {
             .onChange(of: Seen(exchange: HomeExchange(items: model.items), working: model.working), initial: true) {
                 _, seen in answer.see(seen.exchange, working: seen.working)
             }
+            .task(id: model.missesQuestion) { await model.loadQuestion() }
             .task(id: answer.view) {
                 guard answer.view == .updated else { return }
                 try? await Task.sleep(for: .seconds(6))

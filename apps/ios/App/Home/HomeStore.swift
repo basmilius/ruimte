@@ -303,14 +303,17 @@ final class HomeStore {
     /// Asks what stands in the composer of the empty chat. Where another chat took its place, that one is asked.
     func ask(_ delivery: ChatDelivery?, in model: ChatModel) async throws {
         var next: HomeChat?
+        var typing = false
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
             do { next = try await self.prepare() } catch { throw DraftFailure(Self.message(for: error)) }
+            // The message is taken out by now, so this is what came after it, which nobody sent yet.
+            typing = model.composition.hasContent
             if next?.chatID != model.chatID { throw replaced }
         }
         guard let next, next.chatID != model.chatID, model.composition.hasContent else { return }
         // Its files move along with the box (`HomeBoxChats.carry`), and the person sends them there.
-        guard model.attachments.isEmpty else { throw replaced }
+        guard model.attachments.isEmpty, !typing else { throw replaced }
         handOver(model)
         model.sendProblem = nil
         await ask()

@@ -202,6 +202,25 @@ import XCTest
         XCTAssertFalse(stops([:]), "Picked back")
     }
 
+    func testSendNowStopsATurnForACommandAndNotForAPath() {
+        client.answered = [.chatMoveQueued, .chatStopQueue]
+        model.providers = [ProviderWire.provider("claude", capabilities: ["steer": .bool(true)]).providerInfo]
+        model.info =
+            ChatWire.info([
+                "status": .string("running"), "running": .bool(true), "activeTurnId": .string("t1"),
+                "slashCommands": .array([.string("team/review")]),
+            ]).chatInfo
+        func stops(_ text: String) -> Bool {
+            model.sendNowStops(ChatInfoQueueItem(id: "waiting", text: text, createdAt: 0))
+        }
+        for command in ["/review", "/review the tests", "/apps/web:deploy", "/apps/web:deploy now", "/team/review"] {
+            XCTAssertTrue(stops(command), command)
+        }
+        for message in ["/src/app.ts fails", "/src/app.ts:12 fails", "Look at /review", "Deploy it"] {
+            XCTAssertFalse(stops(message), message)
+        }
+    }
+
     func testAQueuedMessageKeepsItsQuotesWhenItIsEdited() async throws {
         let text = "Before\n\n> One\n\nYes\n\n> Two\n\nNo\n\n---\n\nAfter"
         let quote = { (from: Int64, answer: Int64, id: String) in

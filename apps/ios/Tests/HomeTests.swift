@@ -915,6 +915,21 @@ import UIKit
         #expect(model.sendProblem == nil)
     }
 
+    /// The question goes to another chat by itself only while nothing was typed after it, which nobody sent.
+    @Test func whatWasTypedAfterAQuestionIsNotSentAlong() async {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", next: "home-next", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        machine.meanwhile[.homePrepare] = { model.draft = "And delete" }
+        await #expect(throws: DraftFailure.self) { try await store.ask(nil, in: model) }
+        #expect(machine.payloads(.chatSend).isEmpty)
+        #expect(model.draft.contains("Show the release") && model.draft.contains("And delete"))
+    }
+
     /// The box goes to the chat for the next question, and what was typed meanwhile is meant for that one.
     @Test func whatWasTypedMovesToTheNextChatUnlessItMayHaveArrived() {
         let machine = HomeMachine()

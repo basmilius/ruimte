@@ -630,8 +630,16 @@ final class ChatModel {
 
     /// Whether the running turn can take `text`. A goal runs turns of its own and a command opens one.
     private func joinsTurn(_ text: String) -> Bool {
-        canSteer && info?.goal?.status != .active
-            && ChatDraftSyntax.matches(#"^\s*/[^\s/]+(?:\s|$)"#, in: text).isEmpty
+        canSteer && info?.goal?.status != .active && !opensWithCommand(text)
+    }
+
+    /// As the machine reads it (`isSlashCommand` in ADE CORE): a first word with a second slash is a path, unless the
+    /// CLI listed it or it names a skill of a subfolder, such as `/apps/web:deploy`.
+    private func opensWithCommand(_ text: String) -> Bool {
+        guard let first = text.split(whereSeparator: \.isWhitespace).first, first.hasPrefix("/") else { return false }
+        let word = String(first.dropFirst())
+        return !word.contains("/") || info?.slashCommands.contains(word) == true
+            || !ChatDraftSyntax.matches(#":[A-Za-z][^/]*$"#, in: word).isEmpty
     }
 
     /// Where the draft goes now: `listed` makes it a task of the queue, also while that is paused. Mirrors the desktop's

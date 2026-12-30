@@ -395,6 +395,9 @@ private struct HomeChatComposer<Bar: View>: View {
         .mobileSheet(isPresented: $sheets.settings) {
             if let model = chats.boxed { ChatRunSettings(model: model) }
         }
+        .mobileSheet(isPresented: $sheets.queue) {
+            if let model = chats.boxed { ChatQueueSheet(model: model) { focused = true } }
+        }
     }
 
     @ViewBuilder private func box(_ model: ChatModel) -> some View {
