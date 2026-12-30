@@ -39,7 +39,8 @@ export type PageQuestion =
     | { op: 'value'; locator: BrowserLocator }
     | { op: 'set'; locator: BrowserLocator; value: string }
     | { op: 'select'; locator: BrowserLocator; option: string }
-    | { op: 'reveal' | 'focus'; locator: BrowserLocator }
+    /* `focus` gives it the focus, `focused` asks whether it or something in it has that. */
+    | { op: 'reveal' | 'focus' | 'focused'; locator: BrowserLocator }
     | { op: 'edge'; to: 'top' | 'bottom' }
     | { op: 'look'; lines: number };
 
@@ -47,6 +48,17 @@ const PAGE_SCRIPT = String.raw`async (question) => {
     const norm = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
     const cut = (text, max) => (text.length > max ? text.slice(0, max - 1) + '\u2026' : text);
     const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE']);
+
+    const boxless = (el) => getComputedStyle(el).display === 'contents';
+    /* An element without a box of its own, as every slot is, counts as not visible while what is in it is drawn. */
+    const drawn = (el) => {
+        if (typeof el.checkVisibility !== 'function' || el.checkVisibility()) {
+            return true;
+        }
+        const outer = el.assignedSlot ?? el.parentElement ?? el.getRootNode().host;
+        return boxless(el) && (!outer || drawn(outer));
+    };
+    const hidden = (el) => !drawn(el) || getComputedStyle(el).visibility !== 'visible';
 
     const visible = (el) => {
         if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true })) {
@@ -115,11 +127,11 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         if (node.tagName === 'IMG') {
             return ' ' + (node.alt ?? '') + ' ';
         }
-        if (typeof node.checkVisibility === 'function' && !node.checkVisibility({ visibilityProperty: true })) {
+        if (hidden(node)) {
             return '';
         }
         const children = node.shadowRoot ? node.shadowRoot.childNodes : node.tagName === 'SLOT' && node.assignedNodes().length > 0 ? node.assignedNodes() : node.childNodes;
-        const inline = getComputedStyle(node).display.startsWith('inline');
+        const inline = boxless(node) || getComputedStyle(node).display.startsWith('inline');
         const text = [...children].map(textOf).join('');
         return inline ? text : ' ' + text + ' ';
     };
@@ -189,6 +201,10 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             }
             if (inside) {
                 return true;
+            }
+            // Nothing to click or see of its own, so the text is that of the element around it.
+            if (boxless(el)) {
+                return false;
             }
             if (!button && !el.shadowRoot && el.tagName !== 'SLOT' && !norm(el.textContent).toLowerCase().includes(low)) {
                 return false;
@@ -287,6 +303,8 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         }
         return false;
     };
+    /* A point on slotted text answers with the element the text was written in, not with the one it is drawn in. */
+    const draws = (el, hit) => [...(hit.shadowRoot ? hit.childNodes : [])].some((node) => node.nodeType === Node.TEXT_NODE && node.assignedSlot && holds(el, node.assignedSlot));
     const focused = () => {
         let el = document.activeElement;
         while (el?.shadowRoot?.activeElement) {
@@ -310,7 +328,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         }
         const hits = (point) => {
             const hit = point.inside ? deepHit(point.x, point.y) : null;
-            return hit && (holds(el, hit) || [...(el.labels ?? [])].some((label) => holds(label, hit))) ? { ok: true } : { ok: false, hit };
+            return hit && (holds(el, hit) || draws(el, hit) ||[...(el.labels ?? [])].some((label) => holds(label, hit))) ? { ok: true } : { ok: false, hit };
         };
         if (!hits(center(el)).ok) {
             reveal(el);
@@ -333,10 +351,9 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         return { state: 'ok', what, x: point.x, y: point.y, field: fieldOf(el) };
     };
 
-    const write = (el, value) => {
-        const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const write = (el, proto, property, value) => {
         // Past a setter a framework put on the element itself, or it would not see the change.
-        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+        Object.getOwnPropertyDescriptor(proto, property).set.call(el, value);
         el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
     };
@@ -386,7 +403,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             lines.push([JSON.stringify(locator), ...notes].join('\t'));
         };
         const visit = (el) => {
-            if (SKIP.has(el.tagName) || el.getAttribute('aria-hidden') === 'true' || (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true }) && el.tagName !== 'BODY')) {
+            if (SKIP.has(el.tagName) || el.getAttribute('aria-hidden') === 'true' || (hidden(el) && el.tagName !== 'BODY')) {
                 return;
             }
             if (el.tagName === 'IFRAME') {
@@ -465,10 +482,16 @@ const PAGE_SCRIPT = String.raw`async (question) => {
                 reveal(el);
             }
             return { state: 'ok', what: describe(el), ...center(el), field: fieldOf(el) };
+        case 'focused': {
+            const at = focused();
+            // What a click in rich text gives the focus is the whole of it, around the element a locator may name.
+            const around = el.isContentEditable && at?.isContentEditable && holds(at, el);
+            return holds(el, at) || around ? { state: 'ok', what: describe(el), ...center(el), field: fieldOf(el) } : { state: 'unfocused', what: describe(el) };
+        }
         case 'value':
             return { state: 'ok', value: valueOf(el) };
         case 'set':
-            write(el, question.value);
+            write(el, HTMLInputElement.prototype, 'value', question.value);
             return el.value === question.value ? { state: 'ok', value: el.value } : { state: 'refused', options: [] };
         case 'select': {
             const options = [...el.options];
@@ -477,9 +500,14 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             if (!option || option.matches(':disabled')) {
                 return { state: 'no-option', options: options.slice(0, 20).map((candidate) => norm(candidate.label)) };
             }
+            const { label, value, index } = option;
             el.focus();
-            write(el, option.value);
-            return { state: 'ok', value: norm(option.label) };
+            // By its place, since several options may have one value.
+            write(el, HTMLSelectElement.prototype, 'selectedIndex', index);
+            // A framework draws right after the event, and may put its own choice back then.
+            await null;
+            const chosen = el.options[el.selectedIndex];
+            return chosen && chosen.label === label && chosen.value === value ? { state: 'ok', value: norm(label) } : { state: 'refused', options: [] };
         }
     }
 }`;

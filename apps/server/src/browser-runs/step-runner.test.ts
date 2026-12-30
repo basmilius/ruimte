@@ -24,7 +24,11 @@ beforeEach(() => {
     addresses = [];
     const nothing = (): void => undefined;
     const size = { width: 800, height: 600 };
-    page = new FakePage(size, { console: nothing, dialog: nothing, blocked: nothing, gone: nothing }, new FakeBrowser({} as never, site));
+    page = new FakePage(
+        size,
+        { console: nothing, dialog: nothing, blocked: nothing, gone: nothing },
+        new FakeBrowser({ network: { request: async () => null } } as never, site)
+    );
     runner = new StepRunner({
         driver: page,
         size,
@@ -135,6 +139,40 @@ describe('steps', () => {
         expect(await outcome({ do: 'fill', label: 'Name', value: '' })).toMatchObject({ code: 'not-filled', message: expect.stringContaining('keeps') });
         site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? 'Ada' : '' }));
         expect((await outcome({ do: 'fill', label: 'Name', value: '' })).code).toBe('ok');
+    });
+
+    test('a fill types nothing when its click did not bring the focus to the field', async () => {
+        site.answer = answer('focused', () => ({ state: 'unfocused', what: 'textbox "Name"' }));
+        expect(await outcome({ do: 'fill', label: 'Name', value: 'Ada' })).toMatchObject({
+            code: 'no-focus',
+            message: expect.stringContaining('textbox "Name"')
+        });
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'press', 'release']);
+    });
+
+    test.each([
+        ['the old value', 'Grace', 'Grace', 'Ada', 'not-filled'],
+        ['nothing', 'Grace', '', 'Ada', 'not-filled'],
+        ['the value it already had', 'Ada', 'Ada', 'Ada', 'ok'],
+        ['the value in the format of the field', '55-55', '12-34', '1234', 'ok']
+    ])('a fill after which a field holds %s', async (_what, before, after, value, code) => {
+        site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? before : after }));
+        expect((await outcome({ do: 'fill', label: 'Name', value })).code).toBe(code);
+    });
+
+    test('a select fails when the page puts its choice back', async () => {
+        site.answer = (question) =>
+            question.op === 'find'
+                ? { state: 'ok', what: 'list "Size"', x: 1, y: 1, field: 'select' }
+                : question.op === 'select'
+                  ? { state: 'refused', options: [] }
+                  : undefined;
+        expect(await outcome({ do: 'select', label: 'Size', option: 'XL' })).toMatchObject({ code: 'not-selected', message: expect.stringContaining('"XL"') });
+    });
+
+    test('a go tells the address of the page it came to', async () => {
+        await outcome({ do: 'go', url: 'http://localhost:3000/carts' });
+        expect(addresses.at(-1)).toBe('http://localhost:3000/carts');
     });
 
     test('a key goes nowhere when what it is for takes no focus', async () => {

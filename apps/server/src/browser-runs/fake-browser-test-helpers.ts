@@ -98,6 +98,7 @@ export class FakePage implements PageDriver {
             case 'look':
                 return ['{"role":"heading","name":"Welcome"}'];
             case 'value':
+                return { state: 'ok', value: this.inputs.findLast((input) => input.kind === 'text')?.text ?? '' };
             case 'set':
             case 'select':
                 return { state: 'ok', value: 'x' };

@@ -178,7 +178,11 @@ export class StepRunner {
     }
 
     private async loaded(): Promise<void> {
-        await this.poll(COMPLETE_LIMIT_MS, async () => ((await this.ask<PageState>({ op: 'state' })).ready === 'complete' ? true : null));
+        await this.poll(COMPLETE_LIMIT_MS, async () => {
+            const { ready, url } = await this.ask<PageState>({ op: 'state' });
+            this.report.address(url);
+            return ready === 'complete' ? true : null;
+        });
     }
 
     private ask<T>(question: PageQuestion): Promise<T> {
@@ -271,35 +275,38 @@ export class StepRunner {
                 return;
             }
         }
-        const before = value === '' ? await this.ask<FieldChange>({ op: 'value', locator }) : null;
+        const before = await this.ask<FieldChange>({ op: 'value', locator });
         await this.click(x, y, 'left', 1);
+        // A label or a script may send the focus elsewhere, and the keys would change that instead.
+        await this.element({ op: 'focused', locator }, locator);
         await this.driver.input({ kind: 'key', phase: 'down', key: 'a', code: 'KeyA', modifiers: CTRL });
         await this.driver.input({ kind: 'key', phase: 'up', key: 'a', code: 'KeyA', modifiers: CTRL });
         if (value === '') {
             for (const input of keyChord('Backspace')) {
                 await this.driver.input(input);
             }
-            await this.cleared(locator, what, before?.state === 'ok' ? before.value : '');
-            return;
+        } else {
+            await this.driver.input({ kind: 'text', text: value });
         }
-        await this.driver.input({ kind: 'text', text: value });
-        const held = await this.poll(POLL_MS * 5, () => this.ask<FieldChange>({ op: 'value', locator }));
-        if (held?.state === 'ok' && held.value === '') {
-            throw new StepProblem('not-filled', `${what} is still empty after typing`);
-        }
+        await this.filled(locator, what, value, before.state === 'ok' ? before.value : '');
     }
 
-    /* A mask or a default may stand in a field that was cleared, so only the value it had counts as not cleared. */
-    private async cleared(locator: BrowserLocator, what: string, before: string): Promise<void> {
-        if (before === '') {
-            return;
-        }
-        const gone = await this.poll(POLL_MS * 5, async () => {
+    /* A mask, a format or a default may change what was typed, so only an empty field and the value it had before count as not filled. */
+    private async filled(locator: BrowserLocator, what: string, value: string, before: string): Promise<void> {
+        const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
+        let problem = '';
+        await this.poll(POLL_MS * 5, async () => {
             const held = await this.ask<FieldChange>({ op: 'value', locator });
-            return held.state === 'ok' && held.value === before ? null : true;
+            if (held.state !== 'ok' || squeezed(held.value) === squeezed(value) || (held.value !== '' && held.value !== before)) {
+                problem = '';
+                return true;
+            }
+            problem =
+                value === '' ? 'keeps its value after clearing' : held.value === '' ? 'is still empty after typing' : 'still holds its old value after typing';
+            return null;
         });
-        if (gone === null) {
-            throw new StepProblem('not-filled', `${what} keeps its value after clearing`);
+        if (problem !== '') {
+            throw new StepProblem('not-filled', `${what} ${problem}`);
         }
     }
 
@@ -311,6 +318,9 @@ export class StepRunner {
         const change = await this.ask<FieldChange>({ op: 'select', locator, option });
         if (change.state === 'no-option') {
             throw new StepProblem('no-option', `${what} has no option "${option}", only ${change.options.join(', ')}`);
+        }
+        if (change.state === 'refused') {
+            throw new StepProblem('not-selected', `${what} does not keep "${option}"; the page puts another choice back`);
         }
         if (change.state !== 'ok') {
             throw new StepProblem('moving', `${what} went away before its option was picked`);

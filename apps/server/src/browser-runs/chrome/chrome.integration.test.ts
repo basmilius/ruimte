@@ -33,9 +33,22 @@ const LONG = 'A name that goes on for much longer than a list has room for, '.re
 const FIELDS = `<!doctype html><title>Fields</title><h1>Nothing to focus</h1><input aria-label="Search" autofocus>
 <input aria-label="Locked" value="fixed" readonly><input aria-label="Stubborn" value="kept" oninput="this.value='kept'"><input aria-label="Name" value="Ada">
 <select aria-label="Plan"><option>Free</option><optgroup label="Gone" disabled><option>Old</option></optgroup></select>
+<input aria-label="Shy" value="old" onfocus="this.blur()"><div contenteditable aria-label="Note"><p>Old note</p></div>
+<select aria-label="Twice"><option value="1">One</option><option value="1">Uno</option></select><select aria-label="Fixed" onchange="this.selectedIndex=0"><option>First</option><option>Second</option></select>
 <p>Row</p><p>Row</p><button onclick="document.title='First'">${LONG}one</button><button onclick="document.title='Second'">${LONG}two</button>
 <div id="host"></div><script>const root=document.getElementById('host').attachShadow({mode:'open'});root.innerHTML='<input aria-label="Inside">';
 document.addEventListener('keydown',(event)=>{window.keys=(window.keys??'')+event.composedPath()[0].ariaLabel+event.key})</script>`;
+
+/* Elements without a box of their own around ones that have one, and around ones that are hidden. */
+const BOXLESS = `<!doctype html><title>Boxless</title><div style="display:contents"><button>In a wrapper</button><p>Words in a wrapper</p>
+<div style="display:none"><button>Not drawn</button></div><div style="visibility:hidden"><button>Not seen</button></div></div>
+<div style="display:none"><div style="display:contents"><button>Under one not drawn</button></div></div>
+<div style="display:contents;visibility:hidden">Hidden words<button>Hidden in a wrapper</button></div>
+<x-frame><button>In a slot</button><button slot="nowhere">Without a slot</button></x-frame>
+<x-button onclick="document.title='Pressed'">Text</x-button>
+<button onclick="document.title='Saved'"><span style="display:contents">Save</span></button>
+<script>const define=(name,html)=>customElements.define(name,class extends HTMLElement{connectedCallback(){this.attachShadow({mode:'open'}).innerHTML=html}});
+define('x-frame','<section><slot></slot></section>');define('x-button','<button><slot></slot></button>')</script>`;
 
 let home: string;
 let site: ReturnType<typeof Bun.serve>;
@@ -57,6 +70,8 @@ function pageOf(request: Request): Response {
             );
         case '/fields':
             return html(FIELDS);
+        case '/boxless':
+            return html(BOXLESS);
         case '/other':
             return html('<!doctype html><title>Other</title><h1>Other page</h1>');
         case '/moving':
@@ -215,12 +230,37 @@ describe.skipIf(findChrome() === null || process.platform === 'win32')('browser_
         expect(await after({ do: 'fill', label: 'Locked', value: 'x' })).toMatchObject({ code: 'read-only' });
         expect(await after({ do: 'fill', label: 'Stubborn', value: '' })).toMatchObject({ code: 'not-filled' });
         expect(await after({ do: 'fill', label: 'Name', value: '' })).toMatchObject({ state: 'done' });
+        expect(await after({ do: 'fill', label: 'Stubborn', value: 'new' })).toMatchObject({ code: 'not-filled' });
+        expect(await after({ do: 'fill', label: 'Note', value: 'New note' }, { do: 'wait', text: 'New note', seconds: 1 })).toMatchObject({ state: 'done' });
+        expect(await after({ do: 'fill', label: 'Shy', value: 'new' })).toMatchObject({ code: 'no-focus' });
         expect(await after({ do: 'select', label: 'Plan', option: 'Old' })).toMatchObject({ code: 'no-option' });
+        const second = 'document.querySelector("[aria-label=Twice]").selectedIndex';
+        expect(await after({ do: 'select', label: 'Twice', option: 'Uno' }, { do: 'eval', script: second })).toMatchObject({ state: 'done', text: '1' });
+        expect(await after({ do: 'select', label: 'Fixed', option: 'Second' })).toMatchObject({ code: 'not-selected' });
         expect(await after({ do: 'wait', text: 'Row', nth: 2 })).toMatchObject({ state: 'done' });
         expect(await after({ do: 'wait', text: 'Row', nth: 3, seconds: 1 })).toMatchObject({ code: 'timeout' });
         expect(await after({ do: 'press', key: 'Enter', role: 'heading' })).toMatchObject({ code: 'no-focus' });
         const inside = await after({ do: 'press', key: 'a', label: 'Inside' }, { do: 'eval', script: 'window.keys' });
         expect(inside).toMatchObject({ state: 'done', text: expect.stringMatching(/^"[^E]*Insidea"$/) });
+    }, 60_000);
+
+    test('reads through an element without a box of its own, once, and past what is hidden', async () => {
+        const { session, looks } = await run({ url: `${base}/boxless`, steps: [{ do: 'look' }] });
+        expect(looks[0]!.lines.map((line) => line.replace(/^text\t/, ''))).toEqual([
+            '{"role":"button","name":"In a wrapper"}',
+            'Words in a wrapper',
+            '{"role":"button","name":"In a slot"}',
+            '{"role":"button","name":"Text"}',
+            '{"role":"button","name":"Save"}'
+        ]);
+        for (const [step, title] of [
+            [{ do: 'click', role: 'button', name: 'Text' }, 'Pressed'],
+            [{ do: 'click', text: 'Save' }, 'Saved'],
+            [{ do: 'click', text: 'Text' }, 'Pressed']
+        ] as const) {
+            expect((await run({ session, steps: [step] })).pages[0]).toMatchObject({ state: 'done', note: title });
+        }
+        await run({ session, steps: [{ do: 'close' }] });
     }, 60_000);
 
     test('finds every element by the locator an outline gave it, also one with a long name', async () => {
