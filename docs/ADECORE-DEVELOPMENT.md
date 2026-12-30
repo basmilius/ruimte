@@ -20,6 +20,8 @@ ADECORE_PATH=/path/to/adecore bun run adecore:link
 ADECORE_PATH=/path/to/adecore bun run adecore:status
 ```
 
+The command comes from `@adecore/dev`, and `scripts/adecore.ts` only passes it what differs in Ruimte. That package itself is never linked, so unfinished work in the checkout cannot break the way back. When the command stops because it cannot find `@adecore/dev`, run `bun install --frozen-lockfile` once.
+
 ## Switching back to npm
 
 ```sh
@@ -45,9 +47,9 @@ bun run adecore:bump 0.24.0
 
 The version lives in one place, `workspaces.catalog` in the root `package.json`. Every workspace manifest writes `"catalog:"` for an `@adecore/*` dependency, in any section. `adecore:bump` sets every `@adecore/*` catalog entry to the version, in the root manifest and in the copy the daemon image uses (`apps/server/docker/workspace-package.json`), runs `bun install` and then `adecore:status --npm`.
 
-- Before it changes a file it waits until every catalog package has its tarball for that version on npm (30 tries, 10 seconds apart), so a release that is still propagating never half-installs `node_modules`.
+- Before it changes a file it waits until every catalog package has its tarball for that version on npm (60 tries, 10 seconds apart), so a release that is still propagating never half-installs `node_modules`.
 - A workspace that pins an `@adecore/*` package itself, a package the catalog lacks, or a catalog entry that is no exact version stops it before any change. `adecore:check` reports the same, and `bun run lint` runs it.
-- The image catalog must list the same packages as the root's. `adecore:check` and a unit test hold the two equal.
+- The image catalog must list the same packages as the root's. `adecore:check` holds the two equal.
 - A failed install restores the manifests and `bun.lock`.
 - It fails, leaving the files in place, when a package in `bun.lock` is on another version (ADE CORE releases every package under one version, so that means two copies) or an installed package differs from the catalog.
 - It refuses a linked checkout and names the linked package. Switch with `adecore:npm`, bump, then `adecore:link` to go on locally.

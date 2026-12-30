@@ -86,14 +86,14 @@ describe('a ruimte-context call in a chat', () => {
 
     test('reads as the part of Ruimte it works on, without the program and the shell around it', () => {
         expect(lineOf('call-click')).toBe('Ruimte Computer Useclick "Ruimte Dev" --element 438 --state+ head');
-        expect(lineOf('call-plain')).toBe('Bashls -la');
+        expect(lineOf('call-plain')).toBe('Commandls -la');
     });
 
     test('draws a node and a view of the project as the reference chips of a message, the ids still behind them', () => {
         const line = lineOf('call-go')!;
         expect(line).toStartWith('Ruimte Browsergo Feature: Views#Downloads');
         expect(line).toContain('--view #Feature: Views');
-        expect(line).not.toContain('Bash');
+        expect(line).not.toContain('Command');
         const chips = [...page.host.querySelectorAll('[data-find-item="call-go"] [data-chip="reference"]')];
         expect(chips.map((chip) => chip.getAttribute('data-chip-value'))).toEqual(['browser-3f2a9k1d', 'main']);
         const hidden = [...page.host.querySelectorAll('[data-find-item="call-go"] .sr-only')].map((element) => element.textContent);

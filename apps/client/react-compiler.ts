@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { REACT_PACKAGES } from '@adecore/dev/react-compiler';
 import type { ReactCompilerOptions } from 'oxc-transform-react';
 import { escapeRegExp } from './src/find/escape-regexp.ts';
 
@@ -15,7 +16,7 @@ export const MAY_HOLD_REACT = /forwardRef|memo|\b(?:[A-Z]|use[A-Z0-9])/;
 export const COMPILER_RUNTIME = fileURLToPath(new URL('./src/compiler-runtime.ts', import.meta.url));
 
 /* From npm, Vite would pre-bundle these, which runs no plugin over them; served as modules they compile the way a linked checkout does. */
-export const REACT_COMPILED_PACKAGES = ['@adecore/ui', '@adecore/terminal', '@adecore/agents-react', '@adecore/editor-react', '@adecore/charts'];
+export const REACT_COMPILED_PACKAGES = [...REACT_PACKAGES];
 
 // Bun passes native paths and Vite uses forward slashes even on Windows.
 function sourcePattern(directory: string, local = false): RegExp {
