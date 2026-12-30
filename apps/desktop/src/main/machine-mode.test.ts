@@ -38,6 +38,7 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
             }
         },
         settleCaptures: async () => options.keepsRecording !== true,
+        settleWindows: async () => options.keepsRecording !== true,
         relaunch: () => void events.push('relaunch'),
         later: (run) => void later.push(run)
     });
@@ -98,8 +99,8 @@ describe('machine:choose', () => {
     test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
         const shell = rig('local', { keepsRecording: true });
 
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
         shell.runLater();
         expect(shell.events).toEqual([]);
     });

@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { RequestMap } from '@ruimte/contracts';
-import type { DesktopBridge } from '@ruimte/desktop-bridge';
+import type { CloseAnswer, DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
+import { startWindowClosing } from '@/project/window-closing';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
 import { goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
@@ -207,4 +208,79 @@ test('a drawing the machine refuses keeps the project here, also with a newer st
     expect(asked).toEqual([]);
     expect(machine.requests('drawing.save')).toHaveLength(1);
     expect(liveDrawing(SKETCH.id)!.elements).toHaveLength(2);
+});
+
+describe('a window that closes', () => {
+    let answers: CloseAnswer[];
+    let close: () => void;
+    let expire: () => void;
+    let stop: () => void;
+
+    beforeEach(() => {
+        answers = [];
+        installDesktop({
+            onWindowClosing: (listener) => {
+                close = listener;
+
+                return () => undefined;
+            },
+            answerWindowClosing: (answer) => void answers.push(answer)
+        });
+        stop = startWindowClosing((run) => {
+            expire = run;
+
+            return () => undefined;
+        });
+    });
+
+    afterEach(() => stop());
+
+    test('goes at once with nothing to save', async () => {
+        close();
+        await until(() => answers.length > 1);
+
+        expect(answers).toEqual(['ready', 'close']);
+        expect(machine.requests('project.save')).toEqual([]);
+    });
+
+    test('waits for the last save of the project and of a drawing', async () => {
+        const project = Promise.withResolvers<{ rev: number }>();
+        const drawing = Promise.withResolvers<{ rev: number }>();
+        machine.answer('project.save', () => project.promise);
+        machine.answer('drawing.save', () => drawing.promise);
+        useDocument.getState().renameView(SKETCH.id, 'Renamed');
+        await act(async () => liveDrawing(SKETCH.id)!.addElement(BOX));
+        close();
+        await until(() => machine.requests('drawing.save').length === 1);
+        drawing.resolve({ rev: 4 });
+        await until(() => machine.requests('project.save').length === 1);
+        expect(answers).toEqual(['ready']);
+
+        project.resolve({ rev: 2 });
+        await until(() => answers.length > 1);
+        expect(answers).toEqual(['ready', 'close']);
+    });
+
+    test.each([
+        ['the machine refuses the save', false, 'stay'],
+        ['the save takes too long', true, 'close']
+    ] as const)('asks the person when %s', async (_why, slow, outcome) => {
+        machine.answer('project.save', slow ? () => Promise.withResolvers<never>().promise : refuse);
+        useDocument.getState().renameView(SKETCH.id, 'Renamed');
+        close();
+        await until(() => machine.requests('project.save').length === 1);
+
+        if (slow) {
+            expire();
+        }
+
+        await until(() => useLeaveConflict.getState().answer !== null);
+        expect(useLeaveConflict.getState().reason).toBe('unsaved');
+        expect(answers).toEqual(['ready', 'asking']);
+
+        useLeaveConflict.getState().answer!(outcome === 'close');
+        await until(() => answers.length > 2);
+        expect(answers.at(-1)).toBe(outcome);
+        expect(workspaceIsLive()).toBe(true);
+    });
 });

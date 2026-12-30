@@ -121,6 +121,8 @@ const bridge = {
     moveToNewWindow: (at) => invoke('window:move-to-new', at ?? null),
     setWindowState: (state) => send('window:state', state),
     closeWindowIfOthers: () => invoke('window:close-if-others'),
+    onWindowClosing: on('window:closing'),
+    answerWindowClosing: (answer) => send('window:close-answer', answer),
     holdTabs: (keys) => invoke('window:hold', keys),
     tabDrag: (phase, key, grab, whole, tabWidth) => invoke('window:tab-drag', phase, key, grab, whole, tabWidth ?? null),
     onShowProject: on('window:show-project'),

@@ -20,8 +20,8 @@ interface QuitOptions {
     /* Asks the person whether the quit may end what it ends; true when nothing needs asking. */
     ask(): Promise<boolean>;
 
-    /* False when a recording keeps the app open. */
-    settleCaptures(): Promise<boolean>;
+    /* False when a recording keeps the app open, or a person who stays for edits that could not be saved. */
+    settleWindows(): Promise<boolean>;
 
     /* Whether the person switched to no machine here. That is on disk already, so the machine a refused quit left running still ends with the next. */
     switchedOff(): boolean;
@@ -106,7 +106,7 @@ export function createQuit(options: QuitOptions) {
 
         /* What the windows ask before a quit closes them. `update` is a quit an install started, after it closed them. */
         async confirm({ update }: { update: boolean }): Promise<boolean> {
-            const goes = update || ((allowed || (await options.ask().catch(() => true))) && (await options.settleCaptures()));
+            const goes = update || ((allowed || (await options.ask().catch(() => true))) && (await options.settleWindows()));
 
             if (goes) {
                 allowed = true;

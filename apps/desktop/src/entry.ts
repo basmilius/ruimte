@@ -38,6 +38,7 @@ import { installSpeech } from './main/speech';
 import { sendShellReports, startTelemetry } from './main/telemetry';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
+import { installWindowClosing } from './main/window-closing';
 import { installWindows } from './main/windows';
 import { createQuit } from './quit';
 import { quitQuestion } from './quit-question';
@@ -169,6 +170,13 @@ const captureHolds = installCaptureHolds(ipc, {
     language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
+const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
+
+/* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
+async function settleWindows(): Promise<boolean> {
+    return (await captureHolds.settle()) && (await windowClosing.settle(windows.all().map((window) => window.id)));
+}
+
 const interfaceLanguage = installLanguage(ipc);
 
 /* The language of a native question: the interface's, or the system's first until a page said which. */
@@ -182,16 +190,20 @@ function dropWindowShares(windowId: number): void {
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
     captureHolds.set(windowId, null);
+    windowClosing.drop(windowId);
 }
 
 const quit = createQuit({
     app,
     machine,
     ask: () => askBeforeQuit(),
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
     switchedOff: () => localMachine && machineModeStore.read() === 'none',
     sendReports: (ms) => sendShellReports(ms),
-    calledOff: () => windowChannels.setLeaving(false),
+    calledOff: () => {
+        windowChannels.setLeaving(false);
+        windowClosing.calledOff();
+    },
     later: (run, ms) => {
         const timer = setTimeout(run, ms);
 
@@ -242,7 +254,7 @@ let coldStart = true;
  * the launcher's pipe, so Ctrl+C in that terminal does not close it.
  */
 async function relaunchApp(args?: string[]): Promise<void> {
-    if (!(await captureHolds.settle())) {
+    if (!(await settleWindows())) {
         return;
     }
 
@@ -254,6 +266,7 @@ installMachineMode(ipc, {
     machine,
     store: machineModeStore,
     settleCaptures: () => captureHolds.settle(),
+    settleWindows,
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
@@ -325,6 +338,13 @@ function createWindow(
     }
     window.once('ready-to-show', () => (inactive ? window.showInactive() : window.show()));
     contents.on('before-input-event', (_event, input) => pageKeys.saw(input));
+    window.on('close', (event) => {
+        if (!windowClosing.mayClose(id, () => !window.isDestroyed() && window.close())) {
+            event.preventDefault();
+        }
+    });
+    // A page that still holds a recording refuses after all.
+    contents.on('will-prevent-unload', () => windowClosing.calledOff(id));
     window.on('closed', () => {
         menu.forget(id);
         dropWindowShares(id);
@@ -450,9 +470,14 @@ const updates = installUpdates(ipc, {
     windows,
     machine,
     askBeforeQuit,
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
     confirmQuit: (confirmed) => {
         quit.allow(confirmed);
+
+        if (!confirmed) {
+            windowClosing.calledOff();
+        }
+
         // An install closes the windows before `before-quit` fires.
         windowChannels.setLeaving(confirmed);
     }

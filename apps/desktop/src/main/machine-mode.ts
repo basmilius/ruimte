@@ -9,6 +9,8 @@ interface MachineModeOptions {
     store: MachineModeFile;
     /* A window that holds a recording would stop the restart halfway; false when the person keeps it, and then nothing changes. */
     settleCaptures(): Promise<boolean>;
+    /* The same for everything that keeps a window open, edits that could not be saved included. */
+    settleWindows(): Promise<boolean>;
     /* Quits and starts the app again, without the question the page already asked. */
     relaunch(): void;
     /* Runs after the current call, so the reply reaches the page before the windows go. */
@@ -34,8 +36,8 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
         const stopMachine = options.mode === 'local' && next === 'none';
         switching = true;
         try {
-            if (!(await options.settleCaptures())) {
-                throw new Error('A recording keeps the app open');
+            if (!(await options.settleWindows())) {
+                throw new Error('A window keeps the app open');
             }
 
             // A write that fails rejects here, before anything stopped.
