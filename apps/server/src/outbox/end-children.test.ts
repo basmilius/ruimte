@@ -320,6 +320,62 @@ describe('stopping one task from the list of the chat that gave it', () => {
         await stopLeadTurn(daemon);
         expect(wakeTurns(daemon)).toEqual([]);
     });
+
+    test('refuses the copy of the row in a fork and leaves the agent of the original running', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        const row = daemon.chats.get('chat-lead')!.thread.get(`task-${task.id}`)!;
+        await daemon.request('chat.create', { chatId: 'chat-fork', provider: 'claude', cwd: folder, cols: 80, rows: 24 });
+        daemon.chats.get('chat-fork')!.thread.upsert(row);
+
+        expect(await daemon.request('chat.stopSubagent', { chatId: 'chat-fork', toolUseId: `task-${task.id}` })).toMatchObject({
+            ok: false,
+            error: { code: 'task-of-other-chat' }
+        });
+        await daemon.worker.settled();
+
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+        expect(daemon.tasks.get(task.id)?.status).toBe('open');
+    });
+
+    test('ends the agent that has the task now when the row still names the one before', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat, terminal } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        const row = daemon.chats.get('chat-lead')!.thread.get(`task-${task.id}`)!;
+        await daemon.tasks.handOver(task.id, terminal);
+        daemon.chats.get('chat-lead')!.thread.upsert(row);
+
+        expect(await daemon.request('chat.stopSubagent', { chatId: 'chat-lead', toolUseId: `task-${task.id}` })).toMatchObject({ ok: true });
+        await daemon.worker.settled();
+        await daemon.adapter.forSession(terminal).exited;
+
+        expect(daemon.sessions.get(terminal)?.exited).toBe(true);
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+    });
+
+    test('refuses a stop meant for the agent that had the task before, and ends nothing', async () => {
+        const daemon = await boot();
+        await leadWorking(daemon, folder);
+        const { chat, terminal } = await twoRunningChildren(daemon);
+        const task = daemon.tasks.ofParent('chat-lead').find((candidate) => candidate.childId === chat)!;
+        await daemon.tasks.handOver(task.id, terminal);
+        const stop = (childId: string) => daemon.request('chat.stopSubagent', { chatId: 'chat-lead', toolUseId: `task-${task.id}`, childId });
+
+        expect(await stop(chat)).toMatchObject({ ok: false, error: { code: 'task-handed-over' } });
+        await daemon.worker.settled();
+        expect(daemon.sessions.get(terminal)?.exited).toBe(false);
+        expect(daemon.chats.get(chat)?.info.activeTurnId).not.toBeNull();
+        expect(daemon.tasks.get(task.id)?.status).toBe('open');
+
+        expect(await stop(terminal)).toMatchObject({ ok: true });
+        await daemon.worker.settled();
+        await daemon.adapter.forSession(terminal).exited;
+        expect(daemon.sessions.get(terminal)?.exited).toBe(true);
+    });
 });
 
 /* The wiring over a lineage that holds one child of `record`, with every end it owes written down. */

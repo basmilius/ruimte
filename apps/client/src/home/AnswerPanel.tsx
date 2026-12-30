@@ -21,7 +21,8 @@ import type { Answer } from './use-answer';
 /* How long the line stays that says the page changed. The card lights up as well. */
 const UPDATED_MS = 6000;
 
-function Line({ className, ...props }: ComponentProps<'div'>) {
+/* A line of its own over the prompt box. */
+export function Line({ className, ...props }: ComponentProps<'div'>) {
     return (
         <div
             className={clsx(

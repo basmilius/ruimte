@@ -52,7 +52,7 @@ class FakeSampler implements ProcessSampler {
 function monitorWith(sampler: ProcessSampler | null, signals: [number, string][] = [], extra: Partial<ConstructorParameters<typeof ProcessMonitor>[0]> = {}) {
     return new ProcessMonitor({
         sampler,
-        sessions: () => [{ id: 'term-1', pid: 200, exited: false, agent: null }],
+        sessions: () => [{ id: 'term-1', pid: 200, exited: false, agent: null, heardAt: null }],
         chats: () => [],
         contextUrl: () => null,
         projectOf: (nodeId) => (nodeId === 'term-1' ? 'project-1' : null),

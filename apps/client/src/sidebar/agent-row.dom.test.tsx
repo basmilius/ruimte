@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useDrafts } from '@adecore/agents-react/chat';
 import { projectSidebarViews, type ChatInfo, type ProjectView, type RoutineEntry } from '@ruimte/contracts';
 import { act } from 'react';
+import { useDocument } from '@/state/document';
 import { useProcessWarnings } from '@/state/processes';
 import { useProjectList } from '@/state/project-list';
 import { useRoutinesStage } from '@/state/routines-stage';
@@ -11,7 +12,7 @@ import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { canvasOf, emptyCanvas, projectSummary, terminalNode } from '../../testing/project-fixtures';
 import { routineEntry, routineRun } from '../../testing/routine-fixtures';
 import { taskOf } from '../../testing/task';
 
@@ -38,6 +39,11 @@ let previousSettings: Partial<ReturnType<typeof useSettings.getState>>;
 
 function row(id: string): HTMLElement | null {
     return page.host.querySelector<HTMLElement>(`[data-sidebar-row$="${id}"]`);
+}
+
+/* What a screen reader says about a row once the keyboard is on it, after its name. */
+function description(id: string): string {
+    return document.getElementById(row(id)!.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
 }
 
 /* The marks at the right edge of a row, by what a screen reader hears or by the icon. */
@@ -132,11 +138,79 @@ describe('the row of an agent', () => {
             expect(marks(`there-${name}`)).toEqual(marks(`here-${name}`));
         }
 
-        expect(row('there-busy')!.querySelector('[aria-label="Working, but nothing heard for a while"]')).not.toBeNull();
+        expect(marks('there-busy')).toContain('Process warning');
+        expect(description('there-busy')).toBe('Working, but nothing heard for a while. See Processes to step in.');
+        expect(description('here-busy')).toBe(description('there-busy'));
+        expect(row('there-idle')!.hasAttribute('aria-describedby')).toBe(false);
         expect(row('there-busy')!.querySelector('[aria-label="Running"]')).not.toBeNull();
         expect(marks('there-idle').length).toBeGreaterThan(1);
         // A shell at its prompt has no agent at work.
         expect(marks('there-shell').some((mark) => mark.includes('rounded-full'))).toBe(false);
+    });
+
+    test('a folded canvas says which agent a warning is about and what is wrong', async () => {
+        const warning = { pid: 4312, startTime: 1, since: NOW - 12 * 60_000 };
+        await act(async () => {
+            useDocument.setState((state) => ({ views: [...state.views, canvasOf('canvas-tests', [terminalNode('Tests')])] }));
+            useProcessWarnings.getState().setAlerts(
+                ENDPOINT,
+                [
+                    { ...warning, id: 'busy', kind: 'busy-after-turn', nodeId: 'Tests', name: 'vitest', value: 98 },
+                    { ...warning, id: 'elsewhere', kind: 'orphan', nodeId: 'here-shell', name: 'node', value: null }
+                ],
+                []
+            );
+        });
+
+        expect(description('canvas-tests')).toBe('Tests: vitest still uses 98% of a core after its turn, PID 4312. See Processes to step in.');
+        expect(description('here-shell')).toBe('node is still running after its terminal closed, PID 4312. See Processes to step in.');
+    });
+
+    test('tells identical workers apart by their PID and counts what it leaves out', async () => {
+        await act(async () => {
+            useProcessWarnings.getState().setAlerts(
+                ENDPOINT,
+                [1, 2, 3, 4, 5, 6].map((worker) => ({
+                    id: `worker-${worker}`,
+                    kind: 'busy-after-turn' as const,
+                    nodeId: 'here-shell',
+                    pid: 4310 + worker,
+                    startTime: 1,
+                    since: NOW - 60_000,
+                    name: 'vitest',
+                    value: 98
+                })),
+                []
+            );
+        });
+
+        const said = description('here-shell');
+        expect(said.match(/PID \d+/g)).toEqual(['PID 4311', 'PID 4312', 'PID 4313', 'PID 4314']);
+        expect(said).toEndWith('And 2 more. See Processes to step in.');
+        expect(marks('here-shell')).toContain('6 process warnings');
+    });
+
+    test('shortens the title of a node in its warning', async () => {
+        const title = 'Run every suite of the client and the server again '.repeat(4).trim();
+        await act(async () => {
+            useDocument.setState((state) => ({ views: [...state.views, canvasOf('canvas-long', [{ ...terminalNode('long'), title }])] }));
+            useProcessWarnings
+                .getState()
+                .setAlerts(ENDPOINT, [{ id: 'long', kind: 'orphan', nodeId: 'long', pid: 4312, startTime: 1, since: NOW, name: 'node', value: null }], []);
+        });
+        const mark = row('canvas-long')!.querySelector<HTMLElement>('.lucide-triangle-alert')!.parentElement!;
+        await act(async () => {
+            mark.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true, pointerType: 'mouse' }));
+            mark.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
+            mark.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            mark.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+        });
+        await until(() => document.querySelector('[role="tooltip"]') !== null);
+
+        const shown = document.querySelector('[role="tooltip"]')!.textContent!;
+        expect(shown).toStartWith('Run every suite of the client and the se…');
+        expect(shown).not.toContain(title);
+        expect(description('canvas-long')).toStartWith('Run every suite of the client and the se…: node is still running');
     });
 
     test('a routine run that waits on a person stands under Needs you and opens in Routines', async () => {

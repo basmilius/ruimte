@@ -41,13 +41,13 @@ export function createCanvasNodesSlice(
 > {
     return {
         // A node of an unknown kind is written back as read apart from its frame, so a color, a title or a patch would never reach the file.
-        setNodeColor(id, accent) {
+        setNodeColor(id, accent, strength) {
             set((s) => {
                 const node = s.nodes[id];
                 if (!node || isUnknownNode(node)) {
                     return {};
                 }
-                return { nodes: { ...s.nodes, [id]: { ...node, ...nodeColorPatch(node, accent) } }, ...remember(s) };
+                return { nodes: { ...s.nodes, [id]: { ...node, ...nodeColorPatch(node, accent, strength) } }, ...remember(s) };
             });
         },
         renameNode(id, title, source = 'user') {

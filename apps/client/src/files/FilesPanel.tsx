@@ -39,6 +39,7 @@ import { dropMovesOf } from '@/files/file-rename';
 import { FileSearch as FileSearchFlow, type FileSearchResult } from '@/files/file-search';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FileCopyRow } from '@/files/FileCopyRow';
+import { lastListings, readTogether, rememberedListing, withReadings, type FolderReading, type Listed } from '@/files/folder-listings';
 import { repoParts } from '@/files/git-tree';
 import { GitTreeMarks } from '@/files/GitTreeMarks';
 import { NewEntryRow } from '@/files/NewEntryRow';
@@ -51,6 +52,7 @@ import { filesRootOf, useFilesRoot } from '@/state/files-root';
 import { useGit } from '@/state/git';
 import { boundGroupsOf, gitTargets, type BoundGroup, type GitTarget } from '@/state/git-target';
 import { endpointKey } from '@/state/keys';
+import { panelKey } from '@/state/panel-memory';
 import { useProject } from '@/state/project';
 import { fileManagerName, useServer } from '@/state/server';
 import { useSettings } from '@/state/settings';
@@ -85,7 +87,6 @@ import {
     revealableInFiles,
     treePathOf,
     withoutClosedBranches,
-    sameEntries,
     type EntryCache
 } from '@/surface/panels/files-tree';
 import { revealFile } from '@/surface/reveal-file';
@@ -111,22 +112,7 @@ const FILES_TREE_CSS = `
 `;
 
 const EMPTY_MATCHES: readonly string[] = [];
-const EMPTY_CACHE: EntryCache = new Map();
 const NO_FAILURES: ReadonlyMap<string, string> = new Map();
-
-interface Listed {
-    root: string | null;
-    byDir: EntryCache;
-    /* Why a folder without a listing has none. One with a listing keeps it when a later read fails. */
-    failed: ReadonlyMap<string, string>;
-}
-
-const NOTHING_LISTED: Listed = { root: null, byDir: EMPTY_CACHE, failed: NO_FAILURES };
-
-/* What was read of `root`: nothing yet while `listed` still holds another one. */
-function listedOf(listed: Listed, root: string | null): Listed {
-    return listed.root === root ? listed : NOTHING_LISTED;
-}
 
 /* The link being down is no failure of the folder: the watch reads it again once the machine is back. */
 function isLinkDown(error: unknown): boolean {
@@ -135,14 +121,15 @@ function isLinkDown(error: unknown): boolean {
 
 /*
  * The folder of the open project, or one of its worktrees, as a tree; the file it opens is drawn by
- * the preview panel next to it. Directories are listed one at a time: the first `fs.list` is the
- * folder itself, and every expand asks for what it opened. The daemon watches the folder while the
+ * the preview panel next to it. The folder itself and what was left open in it are listed first, and
+ * every expand asks for what it opened. The daemon watches the folder while the
  * panel is up, so a file an agent writes shows up on its own. The React Compiler leaves this as written
  * (a try without a catch), so its memos stay by hand.
  */
 export function FilesPanel() {
     const { t } = useTranslation('panels');
     const folder = useProject((s) => s.current?.folder ?? null);
+    const projectId = useProject((s) => s.current?.projectId ?? null);
     const platform = useServer((s) => s.platform);
     const showHidden = useSettings((s) => s.filesShowHidden);
     const endpointId = useEndpointId();
@@ -179,9 +166,11 @@ export function FilesPanel() {
     // Inside a worktree the tree is one checkout, whose branch the chip already names.
     const repoRows = useMemo(() => repoRowsOf(root ?? '', root === null || worktree !== null ? [] : checkouts), [root, worktree, checkouts]);
 
-    /* The listings carry the folder they belong to, so a project or worktree switch drops them
-       without an effect that would render twice to empty the tree. */
-    const [listed, setListed] = useState(NOTHING_LISTED);
+    /* The listings carry the visit they belong to, so a switch drops them without an effect that
+       would render twice to empty the tree. */
+    const listingKey = projectId === null || root === null ? null : panelKey(endpointId, projectId, root);
+    const start = useMemo(() => rememberedListing(listingKey, root), [listingKey, root]);
+    const [listed, setListed] = useState<Listed>(start);
     const [query, setQuery] = useState('');
     const search = useRef(new FileSearchFlow());
     const [searchResult, setSearchResult] = useState<{ key: string; result: FileSearchResult } | null>(null);
@@ -190,11 +179,18 @@ export function FilesPanel() {
     const currentSearch = searchResult?.key === searchKey ? searchResult.result : null;
     const matches = currentSearch?.kind === 'ready' ? currentSearch.files : EMPTY_MATCHES;
 
-    const cacheRef = useRef<EntryCache>(EMPTY_CACHE);
+    const cacheRef = useRef<EntryCache>(start.byDir);
     const expandedRef = useRef<ReadonlySet<string>>(new Set());
     const directoriesRef = useRef<ReadonlySet<string>>(new Set());
     const resettingRef = useRef(false);
-    const rootRef = useRef(root);
+    /* The visit on screen, or null once the panel is gone. A read asked for by any other one is dropped. */
+    const visitRef = useRef<symbol | null>(null);
+    /* Which read of a folder is on screen, so an older one that comes in later does not replace it. */
+    const readCount = useRef(0);
+    const shownReads = useRef(new Map<string, number>());
+    /* The folders that are being read, by their latest read, and the ones that changed before a first listing of them was on screen. */
+    const pendingReads = useRef(new Map<string, number>());
+    const changedMeanwhile = useRef(new Set<string>());
     const [menuPath, setMenuPath] = useState<string | null>(null);
     /* The rows the open context menu acts on: one, or the whole selection when the row is part of one. */
     const [menuTargets, setMenuTargets] = useState<string[]>([]);
@@ -218,7 +214,7 @@ export function FilesPanel() {
     const createRequest = useFiles((s) => s.createRequest);
     /* The reveal that was answered, so a listing arriving later does not scroll the tree again. */
     const answeredReveal = useRef(0);
-    const { byDir: cache, failed } = listedOf(listed, root);
+    const { byDir: cache, failed } = listed.visit === start.visit ? listed : start;
     const reveal = useFiles((s) => s.reveal);
     const quickLook = useQuickLook(endpointId, folder);
 
@@ -291,42 +287,85 @@ export function FilesPanel() {
     }, [root, checkouts, menuPath]);
 
     const load = useCallback(
-        async (dir: string): Promise<void> => {
-            try {
-                // Always with the hidden entries: the eye button then rebuilds from the cache alone.
-                const result = await perform('file.list', { path: dir, hidden: true });
-                // The tree went to another root while this folder was read, whose listings it would replace.
-                if (rootRef.current !== root) {
+        (wanted: Iterable<string>): void => {
+            const read = async (dir: string): Promise<{ dir: string; asked: number; reading: FolderReading | null }> => {
+                readCount.current += 1;
+                const asked = readCount.current;
+                pendingReads.current.set(dir, asked);
+
+                try {
+                    // Always with the hidden entries: the eye button then rebuilds from the cache alone.
+                    const { entries } = await perform('file.list', { path: dir, hidden: true });
+
+                    return { dir, asked, reading: { dir, entries } };
+                } catch (error: unknown) {
+                    return { dir, asked, reading: isLinkDown(error) ? null : { dir, reason: messageOf(error) } };
+                }
+            };
+
+            const request = (dirs: Iterable<string>): void => {
+                // An action that waited on the machine asks after the tree may have gone elsewhere.
+                if (visitRef.current === start.visit) {
+                    readTogether([...dirs].map(read), take);
+                }
+            };
+
+            const take = (landed: readonly Awaited<ReturnType<typeof read>>[]): void => {
+                if (visitRef.current !== start.visit) {
                     return;
                 }
-                setListed((current) => {
-                    const held = listedOf(current, root);
-                    const before = held.byDir.get(dir);
-                    if (before !== undefined && sameEntries(before, result.entries)) {
-                        return current;
+
+                const readings: FolderReading[] = [];
+                const again: string[] = [];
+
+                for (const { dir, asked, reading } of landed) {
+                    if (pendingReads.current.get(dir) === asked) {
+                        pendingReads.current.delete(dir);
                     }
-                    const failed = new Map(held.failed);
-                    failed.delete(dir);
-                    return { root, byDir: new Map(held.byDir).set(dir, result.entries), failed };
-                });
-            } catch (error: unknown) {
-                if (rootRef.current !== root || isLinkDown(error)) {
-                    return;
+
+                    if (changedMeanwhile.current.delete(dir)) {
+                        again.push(dir);
+                    }
+
+                    if (reading !== null && asked > (shownReads.current.get(dir) ?? 0)) {
+                        shownReads.current.set(dir, asked);
+                        readings.push(reading);
+
+                        // Before React draws it, so a change that comes in until then is read too.
+                        if ('entries' in reading) {
+                            cacheRef.current = new Map(cacheRef.current).set(dir, reading.entries);
+                        }
+                    }
                 }
-                const reason = messageOf(error);
-                setListed((current) => {
-                    const held = listedOf(current, root);
-                    return held.byDir.has(dir) ? current : { root, byDir: held.byDir, failed: new Map(held.failed).set(dir, reason) };
-                });
-            }
+
+                setListed((current) => withReadings(current.visit === start.visit ? current : start, readings));
+                request(again);
+            };
+
+            request(wanted);
         },
-        [root]
+        [start]
     );
 
     useEffect(() => {
         cacheRef.current = cache;
-        rootRef.current = root;
-    }, [cache, root]);
+    }, [cache]);
+
+    useEffect(() => {
+        visitRef.current = start.visit;
+        pendingReads.current.clear();
+        changedMeanwhile.current.clear();
+
+        return () => {
+            visitRef.current = null;
+        };
+    }, [start]);
+
+    useEffect(() => {
+        if (listingKey !== null && listed.visit === start.visit) {
+            lastListings.put(listingKey, listed.byDir);
+        }
+    }, [listed, listingKey, start]);
 
     useEffect(() => {
         // What the project remembered is where the tree starts, and what it has to fetch to get there.
@@ -336,10 +375,7 @@ export function FilesPanel() {
             return;
         }
         const loadAll = (): void => {
-            const dirs = new Set([root, ...[...expandedRef.current].map((dir) => absoluteOf(root, dir)), ...cacheRef.current.keys()]);
-            for (const dir of dirs) {
-                void load(dir);
-            }
+            load(new Set([root, ...[...expandedRef.current].map((dir) => absoluteOf(root, dir)), ...cacheRef.current.keys()]));
         };
         // Listed at once and again when the watch is sure of every write, so one that fell in between still shows.
         const watch = folderWatches.watch(endpointId, root, loadAll);
@@ -362,10 +398,13 @@ export function FilesPanel() {
         }
         return transport.on('fs.changed', (payload) => {
             for (const path of payload.paths) {
-                if (cacheRef.current.has(path)) {
-                    void load(path);
+                // The answer on its way may be from before this change, and nothing of the folder is on screen to compare it with.
+                if (!cacheRef.current.has(path) && pendingReads.current.has(path)) {
+                    changedMeanwhile.current.add(path);
                 }
             }
+
+            load(payload.paths.filter((path) => cacheRef.current.has(path)));
         });
     }, [transport, root, load]);
 
@@ -415,12 +454,7 @@ export function FilesPanel() {
             const opened = newlyExpanded(expandedRef.current, open);
             expandedRef.current = open;
             useFiles.getState().setExpandedDirs([...open]);
-            for (const path of opened) {
-                const absolute = absoluteOf(root, path);
-                if (!cacheRef.current.has(absolute)) {
-                    void load(absolute);
-                }
-            }
+            load([...opened].map((path) => absoluteOf(root, path)).filter((absolute) => !cacheRef.current.has(absolute)));
             // The tree keeps a folder under a closed one open, so it would open again with its parent.
             for (const dir of reported) {
                 if (!open.has(dir)) {
@@ -617,9 +651,7 @@ export function FilesPanel() {
 
     const reloadListed = (): void => {
         setListed((current) => (current.failed.size === 0 ? current : { ...current, failed: NO_FAILURES }));
-        for (const dir of new Set([...cacheRef.current.keys(), ...failed.keys()])) {
-            void load(dir);
-        }
+        load(new Set([...cacheRef.current.keys(), ...failed.keys()]));
     };
 
     const cancelEntry = (): void => {
@@ -650,7 +682,7 @@ export function FilesPanel() {
         cancelEntry();
         setEntryBusy(false);
         // The machine's change report settles for a moment; asking its listing now keeps the new row from blinking out and back.
-        void load(parentPath);
+        load([parentPath]);
         if (kind === 'file') {
             useFiles.getState().open(path, tabLimit);
             useFiles.getState().requestCaret(path);

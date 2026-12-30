@@ -9,7 +9,7 @@ import { SingleFlight } from '@adecore/utils/async';
 import type { AgentInfo, AgentKind, AgentLaunch, ContextSource, RuntimeMode, SessionInfo } from '@ruimte/contracts';
 import type { AgentStore } from '../agents/agent-store.ts';
 import { codexIndexIn } from '../agents/codex-title.ts';
-import { borrowedHook, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
+import { borrowedHook, endsTurn, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { contextHint, toolsNote } from '../context/context-note.ts';
@@ -195,6 +195,7 @@ export class SessionManager {
     private readonly screenWatchers = new Map<string, Set<(sessionId: string) => void>>();
     private readonly observers = new Set<SessionSink>();
     private readonly exitListeners = new Set<(sessionId: string, exitCode: number) => void>();
+    private readonly turnEndListeners = new Set<(sessionId: string) => void>();
     private readonly tokens = new Map<string, string>();
     // Ids whose kill is in flight: the exit that follows removes the session instead of parking it.
     private readonly killing = new Set<string>();
@@ -234,6 +235,8 @@ export class SessionManager {
     private readonly personShell: () => string;
     // Told when the process tree of a session is about to change or just did: the end of a turn, an exit, a kill.
     onProcessChange: ((sessionId: string, phase: ProcessChangePhase) => void) | null = null;
+    // Told at every accepted hook of a session, also one that changes nothing about its agent.
+    onAgentHeard: ((sessionId: string) => void) | null = null;
     // Whether the process monitor found the agent of a session gone while its status still says it runs.
     isAgentGone: (sessionId: string) => boolean = () => false;
     // Whether a shell holds its terminal's foreground; null when that cannot be told.
@@ -550,6 +553,8 @@ export class SessionManager {
         const settled = settleWaiting(this.waiting.get(session.id) ?? new Set(), outcome, session.agent?.status ?? null);
         this.waiting.set(session.id, settled.waiting);
         const updatedAt = Date.now();
+        session.heardAt = updatedAt;
+        this.onAgentHeard?.(session.id);
         const request = requestOfHook(body, updatedAt);
         const requests = (session.agent?.agentSessionId === outcome.agentSessionId ? (session.agent.requests ?? []) : []).filter(
             (entry) => settled.waiting.has(entry.source) && entry.source !== request?.source
@@ -583,6 +588,11 @@ export class SessionManager {
         }
         if (agent === null || agent.status === 'idle' || agent.status === 'error') {
             this.onProcessChange?.(session.id, 'changed');
+        }
+        if (endsTurn(outcome)) {
+            for (const listener of [...this.turnEndListeners]) {
+                listener(session.id);
+            }
         }
         return 'applied';
     }
@@ -642,6 +652,11 @@ export class SessionManager {
 
     list(): SessionInfo[] {
         return [...this.sessions.values()].map((session) => this.info(session));
+    }
+
+    /* What the process monitor judges; `heardAt` stays on this machine and off the wire. */
+    processTargets(): { id: string; pid: number; exited: boolean; agent: AgentInfo | null; heardAt: number | null }[] {
+        return [...this.sessions.values()].map(({ id, pid, exited, agent, heardAt }) => ({ id, pid, exited, agent, heardAt }));
     }
 
     async attach(sessionId: string, clientId: string, cols?: number, rows?: number): Promise<{ screen: string; cols: number; rows: number; exited: boolean }> {
@@ -769,6 +784,14 @@ export class SessionManager {
         this.exitListeners.add(listener);
         return () => {
             this.exitListeners.delete(listener);
+        };
+    }
+
+    /* Hears every turn of an agent in a terminal that ended, as its hooks report it. */
+    observeTurnEnd(listener: (sessionId: string) => void): () => void {
+        this.turnEndListeners.add(listener);
+        return () => {
+            this.turnEndListeners.delete(listener);
         };
     }
 

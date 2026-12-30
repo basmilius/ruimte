@@ -4,6 +4,7 @@ import {
     PROJECT_VIEW_KINDS,
     emptyCanvasView,
     isHiddenCanvasView,
+    isHiddenView,
     type ProjectContent,
     type ProjectIconChoice,
     type ProjectView,
@@ -51,7 +52,7 @@ export function viewKindsFor(flag: ViewField): string {
 
 /* The views a refusal offers instead; the caller passes the ones its tool would actually take. */
 export function viewLines(views: readonly ProjectView[]): string[] {
-    return views.filter((view) => !isHiddenCanvasView(view)).map((view) => `view\t${view.id}\t${view.kind}\t${field(view.name ?? '')}`);
+    return views.filter((view) => !isHiddenView(view)).map((view) => `view\t${view.id}\t${view.kind}\t${field(view.name ?? '')}`);
 }
 
 /*

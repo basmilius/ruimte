@@ -6,7 +6,7 @@ const AgentIntegrationsDialog = lazyDialog(
     () => import('@/agents/AgentIntegrationsDialog'),
     'AgentIntegrationsDialog',
     agentIntegrationsDialog.store,
-    (state) => state.open
+    (state) => state.request !== null
 );
 
 export const AGENT_DIALOGS: readonly DialogContribution[] = [{ id: 'agent-integrations', surface: 'agentIntegrations', component: AgentIntegrationsDialog }];

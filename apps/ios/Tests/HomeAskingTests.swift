@@ -142,6 +142,26 @@ enum HomeAskingWire {
         #expect(wait.entry.title == "Earlier question")
     }
 
+    /// A fork copies the rows of its original, and those keep the first agent of a task.
+    @Test func aTaskThatWentToAnotherAgentIsFollowedThere() throws {
+        defer { stop() }
+        let row: JSONValue = .object([
+            "id": .string("task-t1"), "toolUseId": .string("task-t1"), "title": .string("Read the logs"),
+            "status": .string("running"), "origin": .string("ruimte"), "childId": .string("previous"),
+        ])
+        let fork: JSONValue = .object(["chatId": .string("origin"), "turnId": .string("turn"), "at": .number(15)])
+        tell("before", "running", ["subagents": .array([row]), "forkOf": fork])
+        for id in ["previous", "now"] {
+            tell(id, "needs-you", ["requests": .array([HomeAskingWire.question(["log"])])])
+        }
+        #expect(session.askers(under: "before").map(\.chatID) == ["before"], "The task is not known yet")
+        #expect(needsYou.isEmpty)
+
+        session.tasks.put(TaskWire.task("t1", parent: "origin", child: "now"))
+        #expect(session.askers(under: "before").map(\.chatID) == ["before", "now"])
+        #expect(try #require(needsYou.first).entry.requestChatID == "now")
+    }
+
     /// An app an agent asks for leaves its chat running.
     @Test func aCardForAnAppCountsWithoutAStatus() throws {
         defer { stop() }

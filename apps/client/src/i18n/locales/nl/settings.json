@@ -1456,13 +1456,9 @@
                 "title": "Mag Ruimte CLI-instellingen aanpassen?",
                 "description": "Ruimte voegt een paar regels toe aan de instellingen van je agents. Die gelden ook buiten Ruimte.",
                 "status": "Toont wanneer een terminal werkt, klaar is of je nodig heeft.",
-                "statusAndTool": "Toont wanneer een terminal werkt, klaar is of je nodig heeft, en laat hem Ruimte gebruiken zonder te vragen.",
-                "tool": "Laat de eigen tool van Ruimte draaien zonder te vragen.",
-                "doneAndTool": "Toont wanneer een terminal klaar is, en laat hem Ruimte gebruiken zonder te vragen."
+                "done": "Toont wanneer een terminal klaar is."
             },
             "off": "Zonder dit tonen terminals met {{provider}} geen status of meldingen. Chats wel.",
-            "codexRule": "Codex mag Ruimte ook buiten zijn sandbox gebruiken. Zonder dit vraagt het je elke keer.",
-            "antigravityRule": "Antigravity mag Ruimte ook gebruiken zonder je elke keer te vragen.",
             "files": "Ruimte schrijft in:",
             "filesFailed": "Kon niet lezen welke bestanden dit wijzigt: {{reason}}",
             "allow": "Toestaan",

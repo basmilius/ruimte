@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { NODE_ACCENT_NAMES } from '@ruimte/contracts';
-import { contrastOf } from '@/state/accent-contrast';
+import { contrastOf } from '@/canvas-model/contrast';
 import { notePaperClass } from '../canvas-model/accents';
 
 const STYLES = await Bun.file(new URL('../styles.css', import.meta.url)).text();

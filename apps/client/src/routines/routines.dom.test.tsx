@@ -425,6 +425,24 @@ describe('Routines', () => {
         }
     });
 
+    test("a person answers a run's chat from the workspace", async () => {
+        machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: [], seq: 0 }));
+        machine.answer('chat.send', () => ({ queued: false, turnId: 'turn-1' }));
+        routines = [{ ...MORNING, runs: MORNING.runs.map((run) => (run.runId === 'thu' ? { ...run, chatId: 'chat-answered' } : run)) }];
+        await openStage();
+        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
+        await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'morning' }, 'thu'));
+        const composer = (): Element | null => stage()?.querySelector('.chat-column .cm-content') ?? null;
+        await until(() => composer() !== null);
+
+        await typePrompt(stage()!.querySelector('.chat-column')!, 'Leave the merges out');
+        await pressKey(promptEditor(stage()!.querySelector('.chat-column')!).contentDOM, 'Enter');
+        await until(() => machine.requests('chat.send').length === 1);
+
+        expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: 'chat-answered', text: 'Leave the merges out' });
+        expect(promptEditor(stage()!.querySelector('.chat-column')!).state.doc.toString()).toBe('');
+    });
+
     test('a machine without routines shows no clock', async () => {
         await act(async () => machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => !type.startsWith('routine.'))));
         await until(() => document.body.querySelector('nav[aria-label="Tools"] button[aria-label="Search"]') !== null);

@@ -31,6 +31,24 @@ enum TreeAgentState: String {
     }
 }
 
+/// Which agent a row means now. The one answer every row, page, list and Stop goes by.
+enum RowAgent: Equatable {
+    /// The row names the agent that has the task.
+    case known(String)
+    /// The row is a fork's copy and its task is not known here, so the agent it names may have handed the task on.
+    case unknown
+    /// The task went to another agent than the row names. Only the row of the chat that gave it follows the task.
+    case handedOver(to: String, giver: String)
+
+    /// Nil while nobody can tell.
+    var id: String? {
+        switch self {
+        case .known(let id), .handedOver(let id, _): id
+        case .unknown: nil
+        }
+    }
+}
+
 /// The row of the chat that started an agent: whole in the chat's own thread, and the short form its machine sends of
 /// every other chat.
 struct AgentCall {
@@ -40,7 +58,8 @@ struct AgentCall {
     let status: ChatSubagentStatus
     let stopped: Bool
     let origin: String?
-    let childID: String?
+    /// The agent the row names, which may be out of date: `agent(task:forkedAt:)` says who it means.
+    fileprivate let childID: String?
     let parentToolUseID: String?
     /// Whether the CLI itself can stop it.
     let native: Bool
@@ -86,6 +105,17 @@ struct AgentCall {
     }
 
     var taskID: String? { ChatSubagents.taskID(id: id, origin: origin) }
+
+    /// Nil for an agent the CLI runs itself.
+    func agent(task: AgentTask?, forkedAt: Double?) -> RowAgent? {
+        guard let childID else { return nil }
+        guard let task else { return copied(forkedAt: forkedAt) ? .unknown : .known(childID) }
+        return task.childId == childID ? .known(childID) : .handedOver(to: task.childId, giver: task.parentId)
+    }
+
+    /// Whether the chat got this row when it was forked at `forkedAt`. The short form has no time, so in a fork each of
+    /// its rows may be one.
+    private func copied(forkedAt: Double?) -> Bool { forkedAt.map { (item?.startedAt ?? 0) <= $0 } ?? false }
     var word: SubagentStatusWord { status == .failed && stopped ? .cancelled : SubagentStatusWord(status) }
 }
 
@@ -103,7 +133,7 @@ struct TreeAgent: Identifiable {
     var endedAt: Double?
     /// When the limit lifts that a paused one stopped on.
     var resumesAt: Double?
-    /// The chat that started it.
+    /// The chat whose row it stands for.
     let openedBy: String
     /// The call its conversation is read by in the chat that started it.
     var toolUseID: String?
@@ -175,6 +205,12 @@ struct TreeAgent: Identifiable {
         /// Chats between turns that still run something in the background.
         var working: Set<String> = []
         var subagents: [String: [ChatInfoSubagentsItem]] = [:]
+        /// When each chat that is a fork was made.
+        var forkedAt: [String: Double] = [:]
+
+        func agent(of call: AgentCall, in chatID: String) -> RowAgent? {
+            call.agent(task: call.taskID.flatMap { tasks[$0] }, forkedAt: forkedAt[chatID])
+        }
     }
 
     struct Counts: Equatable {
@@ -188,8 +224,19 @@ struct TreeAgent: Identifiable {
 
     /// `items` are the rows of the chat's own thread; below those, the tasks and what the machine says of each chat.
     init(chatID: String, items: [ChatSubagentItem], sources: Sources) {
-        var builder = Builder(sources: sources, seen: [chatID])
-        agents = builder.own(chatID, rows: items.map(AgentCall.init))
+        let rows = items.map(AgentCall.init)
+        // The walk may meet a fork's copy of a row before the chat that gave the task, so it goes again until it knows
+        // every agent a chat gave its task to.
+        var given: Set<String> = []
+        while true {
+            var builder = Builder(sources: sources, chatID: chatID, given: given)
+            let walked = builder.own(chatID, rows: rows)
+            guard builder.given != given else {
+                agents = walked
+                return
+            }
+            given = builder.given
+        }
     }
 
     var counts: Counts {
@@ -221,10 +268,16 @@ struct TreeAgent: Identifiable {
     /// What the open tasks say of the agents that gave them.
     let delegated: DelegatedWork
     var seen: Set<String>
+    /// The agents that stand under the chat that gave them their task, so a copied row does not take them.
+    private(set) var given: Set<String>
+    /// The chats the walk is in now, the root first.
+    private var path: [String]
 
-    init(sources: AgentTree.Sources, seen: Set<String>) {
+    init(sources: AgentTree.Sources, chatID: String, given: Set<String>) {
         self.sources = sources
-        self.seen = seen
+        self.given = given
+        seen = [chatID]
+        path = [chatID]
         delegated = DelegatedWork(
             tasks: sources.tasks.values,
             busy: { sources.statuses[$0] == .running || sources.working.contains($0) },
@@ -234,13 +287,25 @@ struct TreeAgent: Identifiable {
 
     private func task(of call: AgentCall) -> AgentTask? { call.taskID.flatMap { sources.tasks[$0] } }
 
-    /// A task handed on to another account keeps its row and names a new child, which only the task itself says.
-    private func child(of call: AgentCall) -> String? { call.childID.map { task(of: call)?.childId ?? $0 } }
+    /// An agent the walk is in stays where it is, or two that gave each other a task would both drop out.
+    private mutating func give(_ ids: some Sequence<String>) { given.formUnion(ids.filter { !path.contains($0) }) }
+
+    /// Whether a fork copied this row and the agent stands under the chat that gave its task.
+    private func standsElsewhere(_ call: AgentCall, in chatID: String) -> Bool {
+        task(of: call).map { $0.parentId != chatID && given.contains($0.childId) } ?? false
+    }
 
     mutating func own(_ chatID: String, rows: [AgentCall]) -> [TreeAgent] {
+        give(
+            rows.compactMap { row in
+                task(of: row).map { $0.parentId == chatID } ?? true ? sources.agent(of: row, in: chatID)?.id : nil
+            })
+        let rows = rows.filter { !standsElsewhere($0, in: chatID) }
         let calls = Set(rows.map(\.toolUseID))
         // An agent that was given more work has a row for each task, and stands once in the place of its first.
-        let latest = Dictionary(rows.compactMap { row in child(of: row).map { ($0, row) } }) { $1 }
+        let latest = Dictionary(rows.compactMap { row in sources.agent(of: row, in: chatID)?.id.map { ($0, row) } }) {
+            $1
+        }
         return own(chatID, rows: rows, calls: calls, latest: latest, under: [])
     }
 
@@ -252,7 +317,7 @@ struct TreeAgent: Identifiable {
         var agents: [TreeAgent] = []
         for row in rows
         where Self.parent(of: row, among: calls) == parent && !above.contains(row.toolUseID) {
-            guard let childID = child(of: row) else {
+            guard let childID = sources.agent(of: row, in: chatID)?.id else {
                 let below = own(chatID, rows: rows, calls: calls, latest: latest, under: above + [row.toolUseID])
                 agents.append(native(row, openedBy: chatID, agents: below))
                 continue
@@ -273,13 +338,17 @@ struct TreeAgent: Identifiable {
     private mutating func under(_ chatID: String, since: Double) -> [TreeAgent] {
         let summaries = (sources.subagents[chatID] ?? []).map(AgentCall.init)
         let rows = Dictionary(summaries.compactMap { call in call.taskID.map { ($0, call) } }) { $1 }
-        // The newest row of each agent whose task this client does not know. A known task says itself which agent has it.
-        let untold = summaries.filter { $0.childID != nil && task(of: $0) == nil }
-        let newestUntold = Dictionary(untold.map { ($0.childID ?? "", $0) }) { $1 }
+        // The rows of the agents whose task this client does not know. A known task says itself which agent has it.
+        let untold = summaries.compactMap { call -> (id: String, call: AgentCall)? in
+            guard task(of: call) == nil else { return nil }
+            return sources.agent(of: call, in: chatID)?.id.map { ($0, call) }
+        }
+        let newestUntold = Dictionary(untold.map { ($0.id, $0.call) }) { $1 }
         let given = sources.tasks.values
             .filter { $0.parentId == chatID && ($0.status == .open || $0.createdAt >= since || rows[$0.id] != nil) }
             .sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
         let newest = Dictionary(given.map { ($0.childId, $0) }) { $1 }
+        give(given.map(\.childId) + untold.map(\.id))
         var agents: [TreeAgent] = []
         for childID in Self.unique(given.map(\.childId)) {
             guard let task = newest[childID] else { continue }
@@ -289,13 +358,20 @@ struct TreeAgent: Identifiable {
             let call = rows[task.id] ?? (task.status == .open ? AgentCall(open: task) : nil)
             agents.append(node(childID, call: call, task: task, openedBy: chatID))
         }
-        for childID in Self.unique(untold.compactMap(\.childID)) where seen.insert(childID).inserted {
+        for childID in Self.unique(untold.map(\.id)) where seen.insert(childID).inserted {
             agents.append(node(childID, call: newestUntold[childID], task: nil, openedBy: chatID))
         }
         // A machine dates a task and never a sub-agent of the CLI's own, so between the two there is no order to keep.
-        let natives = summaries.filter { $0.childID == nil && $0.taskID == nil }
-        return agents
-            + own(chatID, rows: natives, calls: Set(natives.map(\.toolUseID)), latest: [:], under: [])
+        // A row a fork copied stands with them: its task was given by another chat, or is not known at all.
+        let rest = summaries.filter { call in
+            switch sources.agent(of: call, in: chatID) {
+            case nil: return call.taskID == nil
+            case .unknown: return true
+            case .known, .handedOver:
+                return task(of: call).map { $0.parentId != chatID } ?? false
+            }
+        }
+        return agents + own(chatID, rows: rest)
     }
 
     private mutating func node(_ id: String, call: AgentCall?, task: AgentTask?, openedBy: String) -> TreeAgent {
@@ -314,6 +390,9 @@ struct TreeAgent: Identifiable {
                 TreeAgentState(word)
             }
         let title = task?.title ?? ""
+        path.append(id)
+        let agents = under(id, since: task?.createdAt ?? 0)
+        path.removeLast()
         return TreeAgent(
             id: id, title: title.isEmpty ? call?.title ?? "" : title, state: state,
             ask: waits
@@ -323,7 +402,7 @@ struct TreeAgent: Identifiable {
             endedAt: task?.settledAt ?? call?.item?.finishedAt,
             resumesAt: state == .paused ? task?.paused?.until.map { Double($0) } : nil, openedBy: openedBy,
             toolUseID: call?.toolUseID ?? task.map { "task-\($0.id)" }, call: call,
-            agents: under(id, since: task?.createdAt ?? 0))
+            agents: agents)
     }
 
     private func native(_ call: AgentCall, openedBy: String, agents: [TreeAgent]) -> TreeAgent {
@@ -363,9 +442,9 @@ struct TreeAgent: Identifiable {
 extension AgentTree.Sources {
     @MainActor init(tasks: TaskStore?, attention: AttentionStore?) {
         self.init(
-            tasks: tasks?.tasks ?? [:], statuses: attention?.statuses ?? [:], waits: attention?.waits ?? [:],
+            tasks: tasks?.heard ?? [:], statuses: attention?.statuses ?? [:], waits: attention?.waits ?? [:],
             working: attention.map { $0.delegating.union($0.activity.filter { !$0.value.background.isEmpty }.keys) }
                 ?? [],
-            subagents: attention?.subagents ?? [:])
+            subagents: attention?.subagents ?? [:], forkedAt: attention?.forkedAt ?? [:])
     }
 }

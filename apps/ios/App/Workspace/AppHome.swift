@@ -135,9 +135,10 @@ struct AppHome: View {
             addingMachine = false
             // The page looks its node up in Now, which may not have heard yet of a machine that arrived with it.
             now.reconcile(runtime: runtime)
+            let session = runtime.session(machineID: destination.machineID)
             let place = HomeChatMemory().place(
                 of: destination.nodeID, on: destination.machineID,
-                subagents: runtime.session(machineID: destination.machineID)?.attention.subagents ?? [:])
+                sources: .init(tasks: session?.tasks, attention: session?.attention))
             if MobileDevice.isPad {
                 padRouter.open(destination, onHome: place)
             } else {

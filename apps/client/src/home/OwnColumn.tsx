@@ -84,7 +84,7 @@ function useReplacedRows(machine: HomeMachine | null, home: HomeState | null, st
  * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. Of the chats of Home
  * only the replaced ones wait here, since the prompt box asks for the last one. `machine` is null while that of Home is away.
  */
-export function OwnColumn({ machine, home }: { machine: HomeMachine | null; home: HomeState | null }) {
+export function OwnColumn({ machine, home, startsOnPage }: { machine: HomeMachine | null; home: HomeState | null; startsOnPage: boolean }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
     const finishedAt = useFinishedAt();
@@ -142,7 +142,7 @@ export function OwnColumn({ machine, home }: { machine: HomeMachine | null; home
                     )
             )}
             <OwnProjects />
-            <OwnWays />
+            <OwnWays startsOnPage={startsOnPage} />
         </div>
     );
 }

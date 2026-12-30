@@ -20,7 +20,7 @@ interface Ways {
     chats: ProjectMenuRow[];
 }
 
-/* The ways to start from here, which the first column always ends with and an empty page leads with. */
+/* The ways to start from here, which an empty page leads with and the first column ends with otherwise. */
 export function useWays(): Ways {
     const endpoints = useEndpoints((state) => state.endpoints);
     const projects = useProjectList((state) => state.projects);

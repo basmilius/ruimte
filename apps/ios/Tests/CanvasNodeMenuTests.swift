@@ -126,6 +126,18 @@ import Testing
         #expect(CanvasEditing.coloring(canvas, id: "u", accent: "teal").list("nodes")[2] == canvas.list("nodes")[2])
     }
 
+    @Test func aColorKeepsTheStrengthTheDesktopGaveItAndNoneTakesItOff() {
+        let bold = JSONValue.object([
+            "nodes": .array([
+                node("b", "chat").setting("accent", .string("blue")).setting("accentStrength", .string("bold"))
+            ])
+        ])
+        let recolored = CanvasEditing.coloring(bold, id: "b", accent: "red").list("nodes")[0]
+        #expect(recolored["accent"] == .string("red"))
+        #expect(recolored["accentStrength"] == .string("bold"))
+        #expect(CanvasEditing.coloring(bold, id: "b", accent: nil).list("nodes")[0]["accentStrength"] == nil)
+    }
+
     @Test func aGroupFramesItsMembersOnTheGridWithRoomForItsTitle() throws {
         let canvas: JSONValue = .object([
             "nodes": .array([
@@ -282,9 +294,15 @@ import Testing
         #expect(view["node"]?["cwd"] == .string("app"))
         #expect(view["node"]?["futureSession"] == future)
         #expect(view["node"]?["machine"] == nil)
+        let bold = { (node: JSONValue) in
+            node.setting("accent", .string("blue")).setting("accentStrength", .string("bold"))
+        }
+        #expect(CanvasEditing.view(for: bold(chat))["node"]?["accentStrength"] == .string("bold"))
         let reference: JSONValue = .object(["platform": .string("ios"), "name": .string("iPhone 17")])
         let device = CanvasEditing.view(
-            for: node("dev", "device").setting("device", reference).setting("futureDevice", future))
+            for: bold(node("dev", "device")).setting("device", reference).setting("futureDevice", future))
+        // No strength without the color it belongs to, which such a view does not keep.
+        #expect(device["accentStrength"] == nil)
         #expect(device["device"] == reference)
         #expect(device["node"] == nil)
         #expect(device["futureDevice"] == future)

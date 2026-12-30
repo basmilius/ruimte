@@ -4,6 +4,7 @@ import type {
     AgentStatus,
     CanvasNodeKind,
     NodeTitleSource,
+    ProcessAlert,
     ProjectIconChoice,
     ProjectSummary,
     ProjectViewKind,
@@ -26,6 +27,11 @@ export interface SidebarRun extends RoutineRunRef {
     error: string | null;
 }
 
+export interface SidebarAlert extends ProcessAlert {
+    /* The agent it is about, on a row that speaks for several. */
+    agent?: string;
+}
+
 export interface SidebarNode {
     id: string;
     title: string;
@@ -45,8 +51,8 @@ export interface SidebarNode {
     childWait?: ChildWait | null;
     /* A chat with something typed and never sent. */
     draft: boolean;
-    /* The machine warns about the processes of this node. */
-    alert?: boolean;
+    /* What the machine warns of about the processes of this node. */
+    alerts?: readonly SidebarAlert[];
     /* Since when its machine heard nothing from an agent in the middle of a turn. */
     silentSince?: number | null;
     /* Its turn ended while nobody was looking, and nobody has looked since. */
@@ -245,6 +251,16 @@ export function heaviestWork(nodes: readonly SidebarNode[]): AgentWork | null {
     return null;
 }
 
+/* The warnings of the nodes a row speaks for, each naming its own. */
+export function alertsAmong(nodes: readonly SidebarNode[]): SidebarAlert[] {
+    return nodes.flatMap((node) => (node.alerts ?? []).map((alert) => ({ ...alert, agent: node.title || undefined })));
+}
+
+/* The `aria-describedby` of a row, whose mark writes out its warnings under `alertsId`. */
+export function describedByAlerts({ alerts }: Pick<SidebarNode, 'alerts'>, alertsId: string): string | undefined {
+    return alerts !== undefined && alerts.length > 0 ? alertsId : undefined;
+}
+
 /* One state for a design's chats: what waits on a person first, then a problem, then work, and only then a turn that ended unseen. */
 export function withChats(own: SidebarNode, chats: SidebarNode[]): SidebarNode {
     const waiting = chats.filter((chat) => chat.status === 'needs-you');
@@ -260,7 +276,7 @@ export function withChats(own: SidebarNode, chats: SidebarNode[]): SidebarNode {
         wait: (awake[0] ?? waiting[0])?.wait,
         childWait: chats.find((chat) => chat.childWait)?.childWait ?? null,
         draft: chats.some((chat) => chat.draft),
-        alert: chats.some((chat) => chat.alert),
+        alerts: alertsAmong(chats),
         silentSince: chats.find((chat) => typeof chat.silentSince === 'number')?.silentSince ?? null,
         finished: work === null && status !== 'needs-you' && chats.some((chat) => chat.finished),
         stop: stopped?.stop ?? null,

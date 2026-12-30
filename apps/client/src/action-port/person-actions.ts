@@ -9,7 +9,8 @@ import {
     type AgentKind,
     type ComputerApprovalChoice,
     type DeviceReference,
-    type NodeAccent
+    type NodeAccent,
+    type NodeAccentStrength
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
@@ -168,9 +169,9 @@ export function renameNodeAction(viewId: string | null, nodeId: string, name: st
     }
 }
 
-export function colorNodeAction(viewId: string | null, nodeId: string, color: NodeAccent | null): void {
+export function colorNodeAction(viewId: string | null, nodeId: string, color: NodeAccent | null, strength?: NodeAccentStrength): void {
     if (viewId !== null) {
-        void perform('node.setColor', { viewId, nodeId, color }).catch(ignoreRefusal);
+        void perform('node.setColor', { viewId, nodeId, color, strength }).catch(ignoreRefusal);
     }
 }
 

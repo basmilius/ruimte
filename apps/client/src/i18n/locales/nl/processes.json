@@ -3,14 +3,18 @@
     "alert": {
         "unnamedProcess": "Een proces",
         "unnamedAgent": "De agent",
-        "silent": "Werkt, maar is al {{elapsed}} stil",
+        "silent": "Aan het werk, maar al een tijd stil",
         "busyAfterTurn": "{{name}} gebruikt nog {{percent}} van een core na de turn",
         "memory": "{{name}} gebruikt {{size}}",
         "agentGone": "{{agent}} is gestopt maar staat nog als actief",
         "orphan": "{{name}} draait nog nadat de terminal sloot",
         "probeHung": "{{name}}, gestart door Ruimte, draait al {{elapsed}}",
-        "more_one": "{{text}}, en nog {{count}}",
-        "more_other": "{{text}}, en nog {{count}}"
+        "pid": "PID {{pid}}",
+        "count_one": "Procesmelding",
+        "count_other": "{{count}} procesmeldingen",
+        "more_one": "En nog {{count}}",
+        "more_other": "En nog {{count}}",
+        "whereToAct": "Ga naar Processen om in te grijpen."
     },
     "volume": {
         "low": "Nog maar {{free}} van {{total}} vrij op de schijf met {{folder}}",

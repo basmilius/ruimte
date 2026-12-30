@@ -1,12 +1,14 @@
 import { Button, ContextMenu, Icon, Tooltip } from '@adecore/ui';
 import clsx from 'clsx';
 import { AppWindow, CalendarClock, FolderOpen } from 'lucide-react';
+import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ElapsedTime } from '@/attention/WaitLabel';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { ViewGlyph } from '@/project/ViewGlyph';
 import { canOpenWindows, wantsNewWindow } from '@/project/windows';
 import { AgentMarks, ICON_SLOT } from '@/sidebar/AgentRow';
+import { describedByAlerts } from '@/surface/sidebar-rows';
 import type { HomeRow } from './own-rows';
 import { ROW } from './row-style';
 import { openRow, openRowInNewWindow, placeOf, targetOf } from './row-target';
@@ -72,6 +74,7 @@ export function OpenRowItems({ row }: { row: HomeRow }) {
 }
 
 export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolean }) {
+    const alertsId = useId();
     const place = placeOf(row.project, showMachine);
     const gone = targetOf(row) === null;
     // No machine says when a turn began. Its last change for a person is that moment, until somebody opens the agent.
@@ -83,6 +86,7 @@ export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolea
             <Tooltip label={place}>
                 <ContextMenu.Trigger
                     render={<Button className={ROW} disabled={gone} />}
+                    aria-describedby={describedByAlerts(row.agent.node, alertsId)}
                     onClick={(event) => (wantsNewWindow(event) ? openRowInNewWindow(row) : openRow(row))}
                 >
                     <AgentName row={row} />
@@ -90,7 +94,7 @@ export function OwnRow({ row, showMachine }: { row: HomeRow; showMachine: boolea
                     <span className="grow" />
                     <span className="flex shrink-0 items-center gap-2">
                         {since !== null && <ElapsedTime since={since} />}
-                        <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} timed={since === null} />
+                        <AgentMarks node={row.agent.node} endpointId={row.project.endpointId} alertsId={alertsId} timed={since === null} />
                         {/* The room of the mark it had, so the times stay in one column. */}
                         {read && <span aria-hidden className="size-3" />}
                     </span>

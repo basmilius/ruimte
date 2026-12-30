@@ -22,6 +22,8 @@ export function homeRefusal(code: string | undefined): string | null {
             return i18next.t('home:refused.projectsNotReachable');
         case 'home-unreadable':
             return i18next.t('home:refused.homeUnreadable');
+        case 'provider-not-installed':
+            return i18next.t('home:refused.noAgent');
         default:
             return null;
     }

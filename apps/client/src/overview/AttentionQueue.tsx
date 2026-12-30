@@ -3,7 +3,7 @@ import { Button, Dialog, IconButton, ScrollArea, Segmented } from '@adecore/ui';
 import { formatNumber, useFormatLocale } from '@adecore/ui/format';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAskingNode } from '@/attention/asking-node';
 import { WaitingPrompt } from '@/attention/NeedsYouCard';
@@ -21,6 +21,7 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { projectNodes } from '@/state/view-nodes';
 import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
+import { describedByAlerts } from '@/surface/sidebar-rows';
 import { useMediaQuery } from '@/surface/useMediaQuery';
 import { chatScopeOf } from '@/workspace/chat-scope';
 import { QUEUE_GROUPS, queueEntries, type QueueEntry, type QueueGroup, type QueueProject } from './queue-entries';
@@ -120,6 +121,7 @@ function QueueBody({
     const [answered, setAnswered] = useState<string | null>(null);
     const [unfolded, setUnfolded] = useState<readonly QueueGroup[]>([]);
     const wide = useMediaQuery('(min-width: 768px)');
+    const listId = useId();
     const rows = useRef(new Map<string, HTMLButtonElement>());
     const back = useRef<HTMLButtonElement | null>(null);
     const detail = useRef<HTMLDivElement | null>(null);
@@ -169,6 +171,8 @@ function QueueBody({
 
     const row = (entry: QueueEntry) => {
         const { key, node } = entry;
+        // A list of ids is split on spaces, and a key may hold one.
+        const alertsId = `${listId}-${encodeURIComponent(key)}`;
 
         return (
             <Button
@@ -186,6 +190,7 @@ function QueueBody({
                 }}
                 className={clsx('w-full justify-start gap-2 px-3 text-left', activeKey === key && 'bg-surface-hover text-text')}
                 aria-pressed={activeKey === key}
+                aria-describedby={describedByAlerts(node, alertsId)}
                 onClick={() => {
                     detailRequested.current = true;
                     setAnswered(null);
@@ -197,7 +202,7 @@ function QueueBody({
                 </span>
                 <AgentTitle node={node} place={entry.place} />
                 <span className="flex shrink-0 items-center gap-2">
-                    <AgentMarks node={node} endpointId={entry.endpointId} timed />
+                    <AgentMarks node={node} endpointId={entry.endpointId} alertsId={alertsId} timed />
                 </span>
             </Button>
         );

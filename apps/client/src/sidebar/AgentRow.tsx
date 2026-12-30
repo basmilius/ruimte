@@ -1,13 +1,13 @@
 import { AgentIcon } from '@adecore/agents-react/providers';
 import { Icon, Pill, Tooltip } from '@adecore/ui';
 import type { AgentKind, AgentStatus, CanvasNodeKind } from '@ruimte/contracts';
-import { TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackgroundMark } from '@/attention/BackgroundMark';
 import { EndMark } from '@/attention/StopMark';
 import { ChildWaitLabel, ElapsedTime, WaitLabel } from '@/attention/WaitLabel';
 import { WorkingMark } from '@/attention/WorkingMark';
+import { ProcessAlertIcon } from '@/processes/ProcessAlertMark';
 import type { AgentWork } from '@/state/agent-work';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
 import { Favicon } from '@/surface/Favicon';
@@ -66,18 +66,6 @@ function RowStatus({
     return status && <StatusDot status={status} plain />;
 }
 
-function AlertMark({ silent }: { silent: boolean }) {
-    const { t } = useTranslation('shell');
-    const label = t(silent ? 'attention.silentTurn' : 'sidebar.processWarning');
-    return (
-        <Tooltip label={label}>
-            <span role="img" aria-label={label} className="inline-flex shrink-0 text-status-needs-you">
-                <Icon icon={TriangleAlert} size={12} />
-            </span>
-        </Tooltip>
-    );
-}
-
 /* When a row came to stand as it does, as far as its machine says; a turn that goes on has no such moment. */
 function standsSince({ stop, silentSince, finished, status, activity }: Marked): number | null {
     if (stop?.state === 'failed') {
@@ -89,13 +77,26 @@ function standsSince({ stop, silentSince, finished, status, activity }: Marked):
     return silentSince ?? (finished || status === 'error' ? (activity ?? null) : null);
 }
 
-type Marked = Pick<SidebarNode, 'status' | 'work' | 'draft' | 'alert' | 'childWait'> & Partial<SidebarNode>;
+type Marked = Pick<SidebarNode, 'status' | 'work' | 'draft' | 'alerts' | 'childWait'> & Partial<SidebarNode>;
 
 /*
  * What an agent's row says at its right edge, the same in every list: the sidebar, "Needs you", another
  * project and the attention queue. `timed` also dates what is no wait, for a list a person reads to the end.
+ * The row points `aria-describedby` at `alertsId` while its node has warnings (`describedByAlerts`).
  */
-export function AgentMarks({ node, endpointId, timed = false, children }: { node: Marked; endpointId: string; timed?: boolean; children?: ReactNode }) {
+export function AgentMarks({
+    node,
+    endpointId,
+    alertsId,
+    timed = false,
+    children
+}: {
+    node: Marked;
+    endpointId: string;
+    alertsId: string;
+    timed?: boolean;
+    children?: ReactNode;
+}) {
     const needsYou = node.status === 'needs-you';
     const since = timed && !needsYou ? standsSince(node) : null;
     return (
@@ -104,7 +105,7 @@ export function AgentMarks({ node, endpointId, timed = false, children }: { node
             {node.task && showsTaskMark(node.task, node.work, node.finished === true) && <TaskMark task={node.task} />}
             {since !== null && <ElapsedTime since={since} />}
             <EndMark status={node.status} stop={node.stop} finished={node.finished === true && !node.childWait} />
-            {node.alert && <AlertMark silent={typeof node.silentSince === 'number'} />}
+            {node.alerts && <ProcessAlertIcon alerts={node.alerts} descriptionId={alertsId} />}
             {children}
             {node.snoozedUntil && <SnoozedMark until={node.snoozedUntil} />}
             {node.childWait && !needsYou && <ChildWaitLabel wait={node.childWait} />}

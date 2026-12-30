@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
-import { useChats } from '@adecore/agents-react/state';
+import { useChats, useProviderAccountsStore } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
 import { compileUiBlock } from '@adecore/intelligent-ui';
 import { isApplePlatform } from '@adecore/ui';
@@ -16,6 +16,7 @@ import {
     type HomeState,
     type ProjectSidebarView,
     type ProjectView,
+    type ProviderAccounts,
     type RequestType,
     type Task
 } from '@ruimte/contracts';
@@ -49,6 +50,7 @@ import { useTasks } from '@/state/tasks';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport-api/transport';
+import { setMachineProviders } from '@/transport/machine-providers';
 import { dropMachine, showStart } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
@@ -57,6 +59,7 @@ import { clickOn, mount, pressKey, until, untilUnderFakeClock, type Mounted } fr
 import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
+import { fakeProvider } from '../../testing/fake-provider';
 import { machineBridge } from '../../testing/machine-bridge';
 import { canvasOf, chatView, projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
@@ -191,6 +194,11 @@ function button(label: string, within: ParentNode = document.body): HTMLElement 
     const named = (element: Element): boolean => element.getAttribute('aria-label') === label || element.textContent?.trim() === label;
 
     return [...within.querySelectorAll<HTMLElement>('button')].find(named) ?? null;
+}
+
+/* The tile of an empty page, which says what it does under its name. */
+function openFolderTile(): HTMLButtonElement | null {
+    return [...page.host.querySelectorAll('button')].find((element) => element.textContent?.startsWith('Open folder')) ?? null;
 }
 
 function sectionTitled(title: string): HTMLElement | null {
@@ -776,7 +784,7 @@ describe('an app that runs no machine', () => {
 
         expect(text()).toContain('Sign in to open your machines from this app.');
         expect(text()).not.toContain('This machine');
-        expect((button('Open folder') as HTMLButtonElement).disabled).toBe(true);
+        expect(openFolderTile()?.disabled).toBe(true);
     });
 
     test('a window with a machine of its own does not wait for the account', async () => {
@@ -784,9 +792,9 @@ describe('an app that runs no machine', () => {
         // A machine behind the pool, so the local row never opens a socket of its own.
         release.push(connectFakeMachine(new FakeMachine()));
         await open();
-        await until(() => button('Open folder') !== null);
+        await until(() => openFolderTile() !== null);
 
-        expect((button('Open folder') as HTMLButtonElement).disabled).toBe(false);
+        expect(openFolderTile()?.disabled).toBe(false);
         expect(text()).not.toContain('from this app');
     });
 
@@ -880,7 +888,7 @@ describe('the page of this device', () => {
         expect(text()).not.toContain('No agent is set up on this machine.');
 
         await clickOn(button('Send'));
-        await until(() => text().includes('No agent is set up on this machine.'));
+        await until(() => text().includes('That machine has no agent yet. Install one under Settings › Providers.'));
         expect(box()?.textContent).toBe(question);
         expect(studio.requests('chat.send')).toEqual([]);
 
@@ -888,6 +896,93 @@ describe('the page of this device', () => {
         await clickOn(button('Send'));
         await until(() => studio.requests('chat.send').length === 1);
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'home-chat', text: question });
+    });
+
+    test('a machine without an agent offers to install one instead of taking a question, and takes one once it is there', async () => {
+        let installed = false;
+        const providers = () => ({ providers: [fakeProvider('claude', 'Claude Code', { installed })] });
+        studio.answer('provider.list', providers);
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Install an agent on Studio to ask something here.'));
+
+        expect(page.host.querySelector('.cm-content')).toBeNull();
+        expect(sectionTitled('Ask')).toBeNull();
+        expect(studio.requests('home.prepare')).toEqual([]);
+
+        await clickOn(button('Install', page.host));
+        expect(useUi.getState().settings).toMatchObject({ open: true, section: 'providers' });
+        await act(async () => useUi.getState().setSettings({ open: false }));
+
+        installed = true;
+        await act(async () => setMachineProviders(STUDIO, providers().providers));
+        await until(() => page.host.querySelector('.cm-content') !== null);
+        await until(() => studio.requests('home.prepare').length === 1);
+        expect(text()).not.toContain('Install an agent');
+    });
+
+    test('the only machine without an agent still lets a person manage the Homes of other devices', async () => {
+        home = { ...home, devices: [...home.devices, LAPTOP] };
+        studio.answer('provider.list', () => ({ providers: [fakeProvider('claude', 'Claude Code', { installed: false })] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('Install an agent on Studio to ask something here.'));
+
+        await until(() => button('Studio, options for Home') !== null);
+        await clickOn(button('Studio, options for Home'));
+        expect(document.body.querySelector('[aria-label="Remove Travel laptop"]')).not.toBeNull();
+    });
+
+    test('a machine nobody is logged in on says so over the prompt box', async () => {
+        studio.answer('provider.list', () => ({ providers: [fakeProvider('claude', 'Claude Code')] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await act(async () =>
+            useProviderAccountsStore.getState().set(STUDIO, {
+                accounts: { claude: { kind: 'claude' } },
+                statuses: [
+                    { id: 'claude', kind: 'claude', state: 'signed-out', email: null, plan: null, organization: null, home: '', message: null, checkedAt: 1 }
+                ]
+            } as ProviderAccounts)
+        );
+        await until(() => text().includes('Log in to an agent on Studio to ask something here.'));
+        expect(page.host.querySelector('.cm-content')).not.toBeNull();
+    });
+
+    test('a person without a project gets questions that need none, and the ways to start stand on screen once', async () => {
+        const width = spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1400);
+
+        try {
+            studio.answer('project.list', () => ({ projects: [] }));
+            studio.answer('project.sidebar', () => ({ projects: [] }));
+            addMachine(studio, STUDIO, 'Studio', ATLAS);
+            useProjectList.getState().setProjects(STUDIO, []);
+            await open();
+            await until(() => button('How do I start my first project?') !== null);
+
+            expect(button('Show what changed in my projects this week')).toBeNull();
+            expect([...page.host.querySelectorAll('button')].filter((row) => row.textContent?.includes('Open folder'))).toHaveLength(1);
+
+            // Once an agent wrote the page, the first column is the only place left for them.
+            await act(async () => void changeHome({ document: pageOf([]) }));
+            await until(() => text().includes('Two builds finished'));
+            expect(button('Open folder')).not.toBeNull();
+        } finally {
+            width.mockRestore();
+        }
+    });
+
+    test('a project on another machine does not count for the examples of this one', async () => {
+        studio.answer('project.list', () => ({ projects: [] }));
+        studio.answer('project.sidebar', () => ({ projects: [] }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        useProjectList.getState().setProjects(STUDIO, []);
+        useHome.setState({ machine: STUDIO });
+        await open();
+
+        await until(() => button('How do I start my first project?') !== null);
+        expect(button('Show what changed in my projects this week')).toBeNull();
     });
 
     /* Sends the first question, on a machine that makes the chat and then fails the question itself with `code`. */

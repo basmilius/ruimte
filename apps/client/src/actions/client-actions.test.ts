@@ -130,6 +130,31 @@ describe('client actions', () => {
         expect(cleared).toEqual(['home-chat']);
     });
 
+    test('only a person sends to a chat no view holds, such as the run of a routine', async () => {
+        const sent: string[] = [];
+        const registry = createClientActionRegistry(useDocument, {
+            sendChat: async (id) => {
+                sent.push(id);
+                return { queued: false };
+            }
+        });
+        const input = { chatId: 'run-chat', prompt: 'Go on' };
+
+        for (const call of [VOICE_ACTION_CALL, { actor: { kind: 'automation', id: 'routine' }, context: undefined } as const]) {
+            expect(await registry.execute('chat.send', input, call)).toMatchObject({ error: { code: 'unknown-chat' } });
+        }
+        for (const call of [
+            { actor: { kind: 'agent', id: 'lead' }, context: undefined },
+            { actor: { kind: 'extension', id: 'acme.pack' }, context: undefined }
+        ] as const) {
+            expect(await registry.execute('chat.send', input, call)).toMatchObject({ error: { code: 'forbidden-action' } });
+        }
+        expect(sent).toEqual([]);
+
+        expect((await registry.execute('chat.send', input, PERSON_ACTION_CALL)).status).toBe('completed');
+        expect(sent).toEqual(['run-chat']);
+    });
+
     test('a missing chat or a daemon failure never reports a successful clear', async () => {
         const registry = createClientActionRegistry(useDocument, {
             clearChat: async () => {

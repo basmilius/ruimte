@@ -3,8 +3,7 @@
     "description": "How Ruimte works, your agents and computer use.",
     "welcome": {
         "title": "Welcome to Ruimte",
-        "bodyThree": "Space for AI Engineering. Start with three short tasks, in any order, now or later.",
-        "bodyTwo": "Space for AI Engineering. Start with two short tasks, in any order, now or later.",
+        "body": "Space for AI Engineering. Start with a few short tasks, in any order, now or later.",
         "start": "Get started",
         "notNow": "Not now"
     },
@@ -15,7 +14,8 @@
         "tasks": "Tasks",
         "closeNote": "Close this whenever you like. It is under Settings › About.",
         "next": "Next: {{task}}",
-        "finish": "Finish"
+        "finish": "Finish",
+        "skip": "Skip for now"
     },
     "tasks": {
         "intro": {
@@ -29,6 +29,12 @@
             "header": "Ruimte looked for agent CLIs on {{machine}}.",
             "sub": "Not set up yet",
             "done": "{{clis}} logged in"
+        },
+        "integrations": {
+            "title": "CLI settings",
+            "header": "See when an agent in a terminal works, is done or needs you.",
+            "sub": "Needs your answer",
+            "done": "Answered"
         },
         "computer": {
             "title": "Computer use",
@@ -67,8 +73,7 @@
         "doneWhen": "Done once one provider is logged in"
     },
     "computer": {
-        "info": "Agents can see and operate the apps on this machine, once you allow each app.",
-        "skip": "Skip for now"
+        "info": "Agents can see and operate the apps on this machine, once you allow each app."
     },
     "done": {
         "title": "You're all set",

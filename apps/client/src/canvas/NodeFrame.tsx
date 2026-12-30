@@ -1,8 +1,8 @@
 import { useSubagentTrail } from '@adecore/agents-react/chat';
 import { SubagentTitleCrumb } from '@adecore/agents-react/chat/ui';
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { ButtonGroup, ErrorBoundary, Pill, messageOf, Tooltip, FileIcon, Icon, IconButton, ContextMenu, tintStyle } from '@adecore/ui';
-import { notePaperOf, type CanvasNodeKind, type ProjectNode } from '@ruimte/contracts';
+import { ButtonGroup, ErrorBoundary, Pill, messageOf, Tooltip, FileIcon, Icon, IconButton, ContextMenu } from '@adecore/ui';
+import { accentStrengthOf, notePaperOf, type CanvasNodeKind, type ProjectNode } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, CirclePower, CircleX, Crosshair, GitBranch, Hand, Shrink, X, type LucideIcon } from 'lucide-react';
 import { memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -13,8 +13,18 @@ import { EndMark } from '@/attention/StopMark';
 import { ChildWaitLabel } from '@/attention/WaitLabel';
 import { WorkingMark } from '@/attention/WorkingMark';
 import { useBrowserDisplayTitle } from '@/browser/title';
-import { accentColor, accentHeaderStyle, accentShades, notePaperClass, notePaperFill } from '@/canvas-model/accents';
-import type { Point } from '@/canvas-model/math';
+import {
+    accentColor,
+    accentHeaderStyle,
+    accentShades,
+    boldHeaderStyle,
+    noteHeaderStyle,
+    notePaperBorder,
+    notePaperClass,
+    notePaperFill
+} from '@/canvas-model/accents';
+import { boldFrameOf } from '@/canvas-model/bold-frame';
+import type { Point, Rect } from '@/canvas-model/math';
 import { useHeldWhileVisible, useRenderZoom } from '@/canvas/culling';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { useGhostLanding } from '@/canvas/ghost-landing';
@@ -53,6 +63,7 @@ import { useNodeInViewport } from '@/state/node-in-view';
 import { useProject } from '@/state/project';
 import { selectedIds } from '@/state/selection';
 import { useChildTask } from '@/state/tasks';
+import { useTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { KindIcon } from '@/surface/canvas/KindIcon';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
@@ -75,6 +86,9 @@ const STATUS_MARK: Partial<Record<AgentStatus, { icon: LucideIcon; className: st
     error: { icon: CircleX, className: 'text-status-error' },
     exited: { icon: CirclePower, className: 'text-text-faint' }
 };
+
+/* The edge of every node but a bold one, whose frame `.node-bold` draws; a utility here would win over it. */
+const EDGE = 'rounded-xl border';
 
 /* A group is a frame under its nodes: a faint tint of its accent, never a surface of its own. It darkens
    from `hoverGroupId` and not from `:hover`, since a node in the group is its sibling in the DOM. */
@@ -103,12 +117,38 @@ function StatusMark({ status, work, chatId, endpointId }: { status: AgentStatus;
 }
 
 /* What a chat waits on, muted beside its mark, so a canvas tells why a chat is quiet without opening it. */
-function WaitingOnLine({ chatId, endpointId }: { chatId: string; endpointId: string }) {
+function WaitingOnLine({ chatId, endpointId, bold }: { chatId: string; endpointId: string; bold: boolean }) {
     const waitingOn = useWaitingOn(chatId, endpointId);
     if (waitingOn === null) {
         return null;
     }
-    return <span className="max-w-60 min-w-0 shrink truncate text-xs text-text-muted">{waitingOn}</span>;
+    // The softer ink of a bold header is for its icons; words stay in the full one.
+    return <span className={clsx('max-w-60 min-w-0 shrink truncate text-xs', bold ? 'text-text' : 'text-text-muted')}>{waitingOn}</span>;
+}
+
+/*
+ * What stands in a header in colors of its own: its signs, its pills, a favicon. On a bold header they get a plate of the
+ * surface, or orange is lost on orange, and `data-theme` gives them the tokens of the theme back from under
+ * `boldHeaderStyle`. On any other header it is no box at all, and it stays the same element so a pick remounts nothing.
+ */
+function HeaderPlate({ bold, pills = false, children }: { bold: boolean; pills?: boolean; children: ReactNode }) {
+    const theme = useTheme((s) => s.resolved);
+    return (
+        <span
+            data-theme={bold ? theme : undefined}
+            data-header-plate={bold ? '' : undefined}
+            className={
+                bold
+                    ? clsx(
+                          'inline-flex shrink-0 items-center rounded-md bg-surface text-text-muted empty:hidden',
+                          pills ? 'gap-1 has-data-session-ports:max-w-1/2' : 'h-5 gap-1.5 px-1'
+                      )
+                    : 'contents'
+            }
+        >
+            {children}
+        </span>
+    );
 }
 
 function WorktreePill({ worktree }: { worktree: { path: string; branch: string } }) {
@@ -262,9 +302,14 @@ export const NodeFrame = memo(function NodeFrame({ id, z, waits }: { id: string;
     );
 });
 
-/* The color and the edge a node has before anything is drawn in it. */
-function frameLook(node: ProjectNode): { className: string; style: CSSProperties } {
+function placeOf({ x, y, w, h }: Rect): CSSProperties {
+    return { left: x, top: y, width: w, height: h };
+}
+
+/* The color and the edge a node has before anything is drawn in it. A maximized one has no edge, so no bold frame either. */
+function frameLook(node: ProjectNode, maximized = false): { className: string; style: CSSProperties; framed?: true } {
     const accent = accentColor(node.accent);
+    const shadow = !maximized && 'shadow-node';
 
     if (node.kind === 'group') {
         return {
@@ -279,12 +324,16 @@ function frameLook(node: ProjectNode): { className: string; style: CSSProperties
         const noteAccent = accentColor(paper ?? 'yellow');
 
         return {
-            className: clsx('border-border', noteAccent ? 'bg-clip-padding' : notePaperClass(paper)),
-            style: noteAccent ? { borderColor: accentShades(noteAccent).frameBorder, backgroundColor: notePaperFill(paper) } : {}
+            className: clsx('border-border', shadow, noteAccent ? 'bg-clip-padding' : notePaperClass(paper)),
+            style: noteAccent ? { borderColor: notePaperBorder(noteAccent), backgroundColor: notePaperFill(paper) } : {}
         };
     }
 
-    return { className: 'border-border bg-surface', style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
+    if (accent && !maximized && accentStrengthOf(node) === 'bold') {
+        return { framed: true, className: 'node-bold', style: { ...placeOf(boldFrameOf(node)), '--node-accent': accent } as CSSProperties };
+    }
+
+    return { className: clsx('border-border bg-surface', shadow), style: accent ? { borderColor: accentShades(accent).frameBorder } : {} };
 }
 
 /* Where a node goes, in its own color, until it is drawn. It carries the node's id, so a press on it selects and drags the node. */
@@ -302,8 +351,8 @@ function NodeSheet({ id, z }: { id: string; z: number }) {
         <div
             data-node-id={id}
             data-surface="node"
-            className={clsx('absolute rounded-xl border', node.kind === 'group' ? GROUP_FRAME : 'shadow-node', look.className)}
-            style={{ left: node.x, top: node.y, width: node.w, height: node.h, zIndex: z, ...look.style }}
+            className={clsx('absolute', !look.framed && EDGE, node.kind === 'group' && GROUP_FRAME, look.className)}
+            style={{ ...placeOf(node), zIndex: z, ...look.style }}
         />
     );
 }
@@ -388,7 +437,8 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const isNote = node.kind === 'note';
     const frameAccent = !isGroup && !isNote ? accent : undefined;
     const noteAccent = isNote ? accentColor(notePaperOf(node) ?? 'yellow') : undefined;
-    const look = frameLook(node);
+    const look = frameLook(node, maximized);
+    const bold = accentStrengthOf(node) === 'bold';
     // A newer Ruimte's node: it moves, resizes and goes away like any other, and nothing else about it is this version's to change.
     const isUnknown = node.kind === 'unknown';
     const kind = kinds.find((candidate) => candidate.id === node.kind);
@@ -421,18 +471,15 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 className={clsx(
                     // isolate: xterm's layers carry z-indexes; without a stacking context they would paint over a node added later.
                     'absolute isolate flex flex-col overflow-hidden contain-[layout_style] focus-visible:outline-none',
-                    maximized ? 'origin-top-left' : 'rounded-xl border',
-                    isGroup ? (hovered ? GROUP_FRAME_HOVER : GROUP_FRAME) : !maximized && 'shadow-node',
+                    maximized ? 'origin-top-left' : !look.framed && EDGE,
+                    isGroup && (hovered ? GROUP_FRAME_HOVER : GROUP_FRAME),
                     (selected || linkTarget) && !maximized && 'node-selected',
                     /* Never a transparent border: a surface clips to its padding box, so that would show a line of
                        bare canvas. A group's border is its color, which tells one group from another. */
                     look.className
                 )}
                 style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.w,
-                    height: node.h,
+                    ...placeOf(node),
                     ...maximizedPlace,
                     zIndex: z,
                     ...look.style
@@ -458,6 +505,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
             >
                 <header
                     data-node-header
+                    data-bold={bold ? '' : undefined}
                     className={clsx(
                         'group/header flex h-[39px] shrink-0 items-center gap-2 pr-1 text-text-muted',
                         // The collapse button carries 6px of optical padding, so 4px puts its glyph in the column of a node's kind icon.
@@ -471,10 +519,11 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     )}
                     style={
                         frameAccent
-                            ? accentHeaderStyle(frameAccent)
+                            ? bold
+                                ? boldHeaderStyle(frameAccent)
+                                : accentHeaderStyle(frameAccent)
                             : noteAccent
-                              ? // A note is its color all over, so a hover is a shade of it over the paper rather than over a surface.
-                                { borderColor: accentShades(noteAccent).headerBorder, ...tintStyle(noteAccent, 'transparent') }
+                              ? noteHeaderStyle(noteAccent)
                               : undefined
                     }
                     onDoubleClick={(e) => {
@@ -507,9 +556,13 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         {node.provider ? (
                             <AgentIcon kind={node.provider} />
                         ) : node.kind === 'browser' ? (
-                            <Favicon id={id} />
+                            <HeaderPlate bold={bold}>
+                                <Favicon id={id} />
+                            </HeaderPlate>
                         ) : node.kind === 'file' && node.path ? (
-                            <FileIcon path={node.path} size={14} />
+                            <HeaderPlate bold={bold}>
+                                <FileIcon path={node.path} size={14} />
+                            </HeaderPlate>
                         ) : (
                             <Icon icon={NODE_KIND_ICONS[node.kind]} size={14} />
                         )}
@@ -518,48 +571,58 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         <span className={clsx('flex min-w-0 items-center', renaming && 'grow')} onDoubleClick={() => setRenaming(!isUnknown)}>
                             {isChat && !renaming ? (
                                 <SubagentTitleCrumb chatId={chatId}>
-                                    <Title id={id} title={visibleTitle} editing={false} muted={inSubagents} onDone={() => setRenaming(false)} />
+                                    <Title id={id} title={visibleTitle} editing={false} muted={inSubagents && !bold} onDone={() => setRenaming(false)} />
                                 </SubagentTitleCrumb>
                             ) : (
                                 <Title id={id} title={visibleTitle} editing={renaming} muted={false} onDone={() => setRenaming(false)} />
                             )}
                         </span>
                     </span>
-                    {!renaming && <FlagMarkOf id={id} />}
-                    {collapsed && <Pill className="tabular-nums">{t('group.inside', { count: node.memberIds?.length ?? 0 })}</Pill>}
-                    {hiddenNeedsYou && <StatusDot status="needs-you" />}
-                    {kind?.afterTitle && <kind.afterTitle {...headerProps} />}
-                    {node.machine !== undefined && nodeEndpointId !== workspaceId && !renaming && (
-                        <MachinePill machineId={node.machine} endpointId={nodeEndpointId} narrow={node.w < MACHINE_PILL_MIN_WIDTH} />
-                    )}
-                    {!renaming && waitingFor.map(({ machine, count }) => <RemoteWaitPill key={machine} machine={machine} count={count} />)}
-                    {nodeWorktree && !renaming && <WorktreePill worktree={nodeWorktree} />}
-                    {isGroup && !node.worktree && groupWorktrees.length > 0 && (
-                        <Tooltip label={groupWorktrees.map((worktree) => worktree.branch).join(', ')}>
-                            <Pill className="tabular-nums" icon={<Icon icon={GitBranch} size={12} />}>
-                                {t('group.worktrees', { count: groupWorktrees.length })}
-                            </Pill>
-                        </Tooltip>
-                    )}
-                    {isGroup && node.worktree && <WorktreePill worktree={node.worktree} />}
-                    {kind?.beforeStatus && <kind.beforeStatus {...headerProps} />}
+                    <HeaderPlate bold={bold}>{!renaming && <FlagMarkOf id={id} />}</HeaderPlate>
+                    <HeaderPlate bold={bold} pills>
+                        {collapsed && <Pill className="tabular-nums">{t('group.inside', { count: node.memberIds?.length ?? 0 })}</Pill>}
+                        {hiddenNeedsYou && <StatusDot status="needs-you" />}
+                        {kind?.afterTitle && <kind.afterTitle {...headerProps} />}
+                        {node.machine !== undefined && nodeEndpointId !== workspaceId && !renaming && (
+                            <MachinePill machineId={node.machine} endpointId={nodeEndpointId} narrow={node.w < MACHINE_PILL_MIN_WIDTH} />
+                        )}
+                        {!renaming && waitingFor.map(({ machine, count }) => <RemoteWaitPill key={machine} machine={machine} count={count} />)}
+                        {nodeWorktree && !renaming && <WorktreePill worktree={nodeWorktree} />}
+                        {isGroup && !node.worktree && groupWorktrees.length > 0 && (
+                            <Tooltip label={groupWorktrees.map((worktree) => worktree.branch).join(', ')}>
+                                <Pill className="tabular-nums" icon={<Icon icon={GitBranch} size={12} />}>
+                                    {t('group.worktrees', { count: groupWorktrees.length })}
+                                </Pill>
+                            </Tooltip>
+                        )}
+                        {isGroup && node.worktree && <WorktreePill worktree={node.worktree} />}
+                        {kind?.beforeStatus && <kind.beforeStatus {...headerProps} />}
+                    </HeaderPlate>
                     {/* The child's own label already says that it waits, so the line only speaks without one. */}
-                    {isChat && !childWait && !renaming && <WaitingOnLine chatId={chatId} endpointId={nodeEndpointId} />}
-                    {childWait && !renaming && <ChildWaitLabel wait={childWait} />}
-                    {status && !renaming && <StatusMark status={status} work={work} chatId={isChat ? chatId : undefined} endpointId={nodeEndpointId} />}
-                    {task && !renaming && showsTaskMark(task, work, unseen) && <TaskMark task={task} />}
-                    {/* Looking clears it, so this is for a canvas zoomed out and a window beside another app. */}
-                    {/* A paused chat says so in the pill of its limit. */}
-                    {stop?.state !== 'paused' && !renaming && <EndMark status={status} stop={stop} finished={unseen && work === null} />}
-                    {!renaming && <ProcessAlertMark alerts={processAlerts} />}
+                    {isChat && !childWait && !renaming && <WaitingOnLine chatId={chatId} endpointId={nodeEndpointId} bold={bold} />}
+                    <HeaderPlate bold={bold}>
+                        {childWait && !renaming && <ChildWaitLabel wait={childWait} />}
+                        {status && !renaming && <StatusMark status={status} work={work} chatId={isChat ? chatId : undefined} endpointId={nodeEndpointId} />}
+                        {task && !renaming && showsTaskMark(task, work, unseen) && <TaskMark task={task} />}
+                        {/* Looking clears it, so this is for a canvas zoomed out and a window beside another app. */}
+                        {/* A paused chat says so in the pill of its limit. */}
+                        {stop?.state !== 'paused' && !renaming && <EndMark status={status} stop={stop} finished={unseen && work === null} />}
+                        {!renaming && <ProcessAlertMark alerts={processAlerts} />}
+                    </HeaderPlate>
                     {unsavedFile && (
                         <Tooltip label={t('file.unsaved')}>
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-text-muted" />
                         </Tooltip>
                     )}
                     {kind?.controls === 'buttons' && <ButtonGroup ref={setFileControls} render={<span />} className="shrink-0" />}
-                    {kind?.controls === 'row' && <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />}
-                    {kind?.toolbar && <kind.toolbar {...headerProps} />}
+                    {kind?.controls === 'row' && (
+                        <HeaderPlate bold={bold} pills>
+                            <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5 in-data-header-plate:p-0.5" />
+                        </HeaderPlate>
+                    )}
+                    <HeaderPlate bold={bold} pills>
+                        {kind?.toolbar && <kind.toolbar {...headerProps} />}
+                    </HeaderPlate>
                     <NodeHeaderSlot nodeId={id} />
                     {isNote && <SlotRow place="noteToolbar" context={() => ({ node: nodeInfoOf(id) })} />}
                     <ButtonGroup className="shrink-0">

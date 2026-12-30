@@ -65,7 +65,7 @@ export function agentNode(
         wait: waitDetailsOf(node, sessions, chats, waitingSince, endpointId, cardWaits),
         childWait: childWaitOf(node.id, tasks[machine], sessions, chats, machine),
         draft: (node.kind === 'chat' || node.kind === 'design') && drafts.includes(node.id),
-        alert: alerts.length > 0,
+        alerts,
         silentSince: alerts.find((alert) => alert.kind === 'silent')?.since ?? null,
         // Work it left running wakes it again, so it has not finished. What a machine holds unread may also be a wait, and the row says that itself.
         finished: work === null && status !== 'needs-you' && isUnseen(unseen, machine, node.id),

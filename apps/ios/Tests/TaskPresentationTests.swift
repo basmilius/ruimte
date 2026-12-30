@@ -73,6 +73,32 @@ final class TaskPresentationTests: XCTestCase {
         XCTAssertEqual(store.childTask("c")?.status, .cancelled)
     }
 
+    /// The task may have gone to another agent while the link was down, and only a project somebody watches is read again.
+    @MainActor func testATaskFromBeforeTheConnectionDoesNotOverrideARow() async {
+        let machine = ScriptedMachine()
+        let store = TaskStore(client: machine)
+        store.start()
+        defer { store.stop() }
+        let row = ChatWire.item([
+            "id": .string("task-1"), "kind": .string("subagent"), "toolUseId": .string("task-1"),
+            "status": .string("running"), "childId": .string("after"), "origin": .string("ruimte"),
+        ]).chatItem.subagentItem!
+        let named = { (forkedAt: Double?) in ChatSubagents.current(row, in: store, forkedAt: forkedAt).childId }
+        store.put(TaskWire.task("1", child: "before"))
+        XCTAssertEqual(named(nil), "before")
+
+        machine.setConnected(false)
+        machine.setConnected(true)
+        XCTAssertEqual(named(nil), "after")
+        XCTAssertNil(named(5), "Nobody can tell for the copy of a fork")
+        let sources = AgentTree.Sources(tasks: store, attention: nil)
+        XCTAssertEqual(AgentTree(chatID: "parent", items: [row], sources: sources).agents.map(\.id), ["after"])
+        XCTAssertNotNil(store.childTask("before"), "What only shows a task keeps it until it is read again")
+
+        store.put(TaskWire.task("1", child: "before"))
+        XCTAssertEqual(named(nil), "before", "The same task heard again counts")
+    }
+
     @MainActor func testAParentWaitsThroughAnOpenChildThatNeedsYouOrIsPaused() {
         let store = TaskStore(client: ScriptedMachine())
         store.put(TaskWire.task("ask", project: "p", parent: "lead", child: "asks", created: 2, status: "open"))
