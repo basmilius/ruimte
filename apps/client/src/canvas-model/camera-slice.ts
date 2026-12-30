@@ -32,6 +32,8 @@ interface CameraActions {
     zoomAt(factor: number, anchor: Point): void;
     settleZoom(anchor: Point): void;
     zoomTo(zoom: number, anchor?: Point): void;
+    /* The camera that shows everything on the surface, or null while there is nothing or no size to show it in. */
+    overview(): Camera | null;
     fitAll(): void;
     zoomToSelection(): void;
     /* Runs a change from outside, and fits what it brings to a surface that was empty and never looked around on. */
@@ -120,6 +122,12 @@ export function createCameraSlice<TState extends CameraSlice>(
         zoomTo(zoom, anchor) {
             const { camera, viewport } = get();
             set({ camera: zoomAround(camera, zoom, anchor ?? { x: viewport.w / 2, y: viewport.h / 2 }) });
+        },
+        overview() {
+            const state = get();
+            const bounds = surface.boundsOfAll(state);
+
+            return bounds === null ? null : cameraToFit(bounds, state.viewport);
         },
         fitAll() {
             const state = get();

@@ -1,4 +1,4 @@
-import { clampZoom, type Point } from '@/canvas-model/math';
+import { clampZoom, ZOOM_MAX, ZOOM_MIN, type Point } from '@/canvas-model/math';
 import { windowFrames, type FrameClock } from '@/surface/canvas/pan-batch';
 
 /* The zoom one notch of a mouse wheel takes: ten percent, so a few notches cross a node rather than the whole canvas. */
@@ -39,6 +39,15 @@ export function wheelZoomOf(event: { deltaY: number; deltaMode: number }): Wheel
     }
     const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, pixels));
     return { kind: 'pinch', factor: Math.exp(-delta * 0.01) };
+}
+
+/* Whether a zoom passes 100% or arrives at one of its ends, which a person feels in the trackpad. */
+export function passesDetent(before: number, after: number): boolean {
+    if (before === after) {
+        return false;
+    }
+
+    return after === ZOOM_MIN || after === ZOOM_MAX || (before < 1 && after >= 1) || (before > 1 && after <= 1);
 }
 
 interface ZoomGlideCamera {

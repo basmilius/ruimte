@@ -87,6 +87,14 @@ export interface GapGuide {
     equal: boolean;
 }
 
+/* What lines up right now: a line another node stands on, or a gap another gap is equal to. */
+export function alignmentsOf(guides: readonly AlignmentGuide[], gaps: readonly GapGuide[]): ReadonlySet<string> {
+    return new Set([
+        ...guides.map((guide) => `${guide.axis}:${guide.position.toFixed(3)}`),
+        ...gaps.filter((gap) => gap.equal).map((gap) => `gap:${gap.axis}:${measure(gap)}`)
+    ]);
+}
+
 type Gap = Omit<GapGuide, 'equal'>;
 
 interface IndexedGap extends Gap {

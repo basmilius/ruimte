@@ -124,6 +124,13 @@
             "description": "The bar under a canvas or drawing.",
             "always": "Always",
             "edge": "Near the bottom edge"
+        },
+        "trackpad": {
+            "title": "Trackpad"
+        },
+        "haptics": {
+            "label": "Haptic feedback",
+            "description": "Feel a tick when nodes line up, a line reaches a node, or the zoom reaches 100% or its limit."
         }
     },
     "editor": {

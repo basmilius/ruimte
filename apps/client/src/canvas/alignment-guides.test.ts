@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lineBounds } from '../canvas-model/line-geometry';
 import type { Rect } from '../canvas-model/math';
-import { alignmentGuides, gapGuides, stationaryGaps, type GapGuide } from './alignment-guides';
+import { alignmentGuides, alignmentsOf, gapGuides, stationaryGaps, type GapGuide } from './alignment-guides';
 
 const rect = { x: 80, y: 160, w: 480, h: 320 };
 
@@ -112,4 +112,15 @@ test('stationary gaps measured once answer every drag position as freshly measur
     for (const moving of [[node(1056, 0)], [node(1056, 368)], [node(0, 736)], [node(1056, 736)], [node(1060, 0)], [node(1064, 0), node(1064, 368)]]) {
         expect(gapGuides(moving, stationary, reused)).toEqual(gapsAround(moving, stationary));
     }
+});
+
+test('what lines up stays the same while the drag follows a guide, and changes with another guide or an equal gap', () => {
+    const guide = { axis: 'x', position: 80, start: 0, end: 320 } as const;
+    const gap = { axis: 'x', start: 480, end: 528, position: 160, equal: true } as const;
+    const along = alignmentsOf([guide], []);
+
+    expect(alignmentsOf([{ ...guide, end: 900 }], [])).toEqual(along);
+    expect(alignmentsOf([{ ...guide, position: 96 }], [])).not.toEqual(along);
+    expect(alignmentsOf([guide], [{ ...gap, equal: false }])).toEqual(along);
+    expect(alignmentsOf([guide], [gap])).not.toEqual(along);
 });

@@ -2,6 +2,7 @@ import { Select } from '@adecore/ui';
 import { formatDayClock, useFormatLocale, formatMoney, FORMAT_LANGUAGE, FORMAT_REGION_CHOICES, FORMAT_SYSTEM, regionName } from '@adecore/ui/format';
 import { SettingsRow } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
+import { hasTrackpad } from '@/desktop/bridge';
 import { chooseLanguage, chooseRegion } from '@/i18n/index';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { APP_LANGUAGES, LANGUAGE_LABELS, LANGUAGE_SYSTEM } from '@/state/languages';
@@ -137,6 +138,11 @@ export function GeneralPane() {
                     }
                 />
             </SettingsSection>
+            {hasTrackpad() && (
+                <SettingsSection title={t('general.trackpad.title')}>
+                    <SettingSwitchRow id="general.haptics" setting="trackpadHaptics" />
+                </SettingsSection>
+            )}
         </>
     );
 }

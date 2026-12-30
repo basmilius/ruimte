@@ -63,6 +63,11 @@ export function canSwipeBetweenPages(): boolean {
     return desktop()?.platform === 'darwin';
 }
 
+/* Haptic feedback, which only the trackpad of a Mac has. */
+export function hasTrackpad(): boolean {
+    return desktop()?.trackpad !== undefined;
+}
+
 /* Whether this window can tell active time from time away, which only the desktop app can. */
 export function canTellIdle(): boolean {
     return desktop()?.idleState !== undefined;

@@ -42,13 +42,16 @@ import { resizedText } from '@/canvas/text-resize';
 import { TextElementView } from '@/canvas/TextElementView';
 import { TextToolbar } from '@/canvas/TextToolbar';
 import { NODES_AT_ONCE } from '@/canvas/turns';
+import { useSmartZoom } from '@/canvas/use-smart-zoom';
 import { CanvasLayers, CanvasNodeLayers } from '@/extensions/ContributedSlots';
 import { SelectionBar } from '@/extensions/SlotSurfaces';
 import { pinScroll } from '@/layout/pin-scroll';
 import { showFileOnCanvas } from '@/project/views';
 import { isNodeActive, maximizedNodeOf, useCanvas, useCanvasCamera, useCanvasStore, type CanvasState } from '@/state/canvas';
+import type { LinkDraft } from '@/state/canvas-model';
 import { useEndpointId } from '@/state/current-endpoint';
 import { canLink } from '@/state/edge-lines';
+import { haptic } from '@/state/haptics';
 import { defaultNodeSize } from '@/state/node-size';
 import { carriesFiles, carriesPaths, dropEffectFor, dropPoints, droppedPaths } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
@@ -145,6 +148,17 @@ function linkTargetAt(state: CanvasState, from: string, clientX: number, clientY
     const id = linkTargetUnder(clientX, clientY)?.id ?? null;
     // A target that would take no line says nothing either.
     return id !== null && state.nodes[id]?.collapsed !== true && canLink(state.edges, from, id) ? id : null;
+}
+
+/* The end of a line being drawn follows the pointer, with a tick in the trackpad once it would land on something. */
+function drawLinkTo(state: CanvasState, draft: Omit<LinkDraft, 'to'>, point: Point, pointer: { clientX: number; clientY: number }): void {
+    const over = linkTargetAt(state, draft.from, pointer.clientX, pointer.clientY) ?? undefined;
+
+    if (over !== undefined && over !== state.linkDraft?.over) {
+        haptic('alignment');
+    }
+
+    state.setLinkDraft({ ...draft, to: toWorld(state.camera, point), over });
 }
 
 function blurActive(): void {
@@ -394,7 +408,7 @@ export function Canvas() {
         };
     }, [canvasStore]);
 
-    const flushWheel = useWheelCamera(rootRef, canvasStore, {
+    const { flush: flushWheel, glideTo } = useWheelCamera(rootRef, canvasStore, {
         // The maximized node stays where it is, so a camera moving behind it would only be lost.
         locks: () => {
             const s = canvasStore.getState();
@@ -421,6 +435,8 @@ export function Canvas() {
             return !zooming && ownerId !== null && ownerId !== undefined && (isNodeActive(s.bodyFocusId, ownerId) || maximizedNodeOf(s) === ownerId);
         }
     });
+
+    useSmartZoom(rootRef, canvasStore, glideTo);
 
     const screenPoint = (e: { clientX: number; clientY: number }): Point => {
         const rect = rootRef.current!.getBoundingClientRect();
@@ -530,6 +546,9 @@ export function Canvas() {
     };
 
     const onPointerDownCapture = (e: ReactPointerEvent): void => {
+        // A press aims at what is under it now, which a glide would move away.
+        flushWheel();
+
         if (e.button === 0 && !isInFloatingLayer(e.target)) {
             const target = e.target as HTMLElement;
             const nodeId = target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId ?? null;
@@ -760,11 +779,7 @@ export function Canvas() {
         notePointer(canvasStore, point);
         if (!g) {
             if (s.linkDraft?.aiming) {
-                s.setLinkDraft({
-                    ...s.linkDraft,
-                    to: toWorld(s.camera, point),
-                    over: linkTargetAt(s, s.linkDraft.from, e.clientX, e.clientY) ?? undefined
-                });
+                drawLinkTo(s, s.linkDraft, point, e);
             }
             return;
         }
@@ -840,12 +855,7 @@ export function Canvas() {
                 break;
             }
             case 'link':
-                s.setLinkDraft({
-                    from: g.from,
-                    to: toWorld(s.camera, point),
-                    fromSide: g.fromSide,
-                    over: linkTargetAt(s, g.from, e.clientX, e.clientY) ?? undefined
-                });
+                drawLinkTo(s, { from: g.from, fromSide: g.fromSide }, point, e);
                 break;
         }
     };
