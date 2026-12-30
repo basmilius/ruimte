@@ -375,6 +375,11 @@ public enum WireSchema {
                     throw WireValidationError.invalid("Missing \(path).\(key)")
                 }
             }
+            if let source = object["quoteSource"], properties["quotes"] != nil, properties["quoteSource"] == nil,
+                result["quotes"] == nil
+            {
+                result["quotes"] = quotes(of: source, in: object["text"]?.stringValue ?? "")
+            }
             for refinement in schema["x-refinements"]?.arrayValue ?? [] {
                 guard refinementHolds(refinement, result) else { throw fail() }
             }
@@ -383,6 +388,26 @@ public enum WireSchema {
         default: throw WireValidationError.invalid("Unsupported generated schema at \(path)")
         }
         return value
+    }
+
+    /// The `quotes` of a message from a machine before them, which named the source of the one blockquote its text opens
+    /// with. Reads as ADE CORE's `stored-json.ts` does.
+    private static func quotes(of source: JSONValue, in text: String) -> JSONValue? {
+        guard let itemID = source["itemId"], itemID.stringValue != nil,
+            let block = text.range(of: #"^(?:>(?: [^\n]*)?(?:\n|\z))+"#, options: .regularExpression)
+        else { return nil }
+        func place(_ index: String.Index) -> JSONValue { .number(Double(index.utf16Offset(in: text))) }
+        func end(from start: String.Index, to end: String.Index) -> String.Index {
+            text[start..<end].lastIndex { !$0.isWhitespace }.map(text.index(after:)) ?? start
+        }
+        let question = end(from: text.startIndex, to: block.upperBound)
+        var quote: [String: JSONValue] = [
+            "from": .number(0), "to": place(question), "source": .object(["kind": .string("reply"), "itemId": itemID]),
+        ]
+        if let answer = text[question...].firstIndex(where: { !$0.isWhitespace }) {
+            quote["answer"] = .object(["from": place(answer), "to": place(end(from: answer, to: text.endIndex))])
+        }
+        return .array([.object(quote)])
     }
 
     /// The key on a member of an open union this app cannot read, which the generated decoders read as `unknown`.
