@@ -51,8 +51,8 @@ export class HomeChats {
     private readonly deps: HomeChatsDeps;
     /* One at a time, so two windows of a device that ask at once get the same chat. */
     private last: Promise<unknown> = Promise.resolve();
-    /* The chat that is being made, which stands among the ones that leave until it works. */
-    private making: string | null = null;
+    /* The chats that are being made or wait for the choice they were made for, which stand among the ones that leave until then. */
+    private readonly held = new Set<string>();
 
     constructor(deps: HomeChatsDeps) {
         this.deps = deps;
@@ -62,7 +62,7 @@ export class HomeChats {
     of(deviceId: string): { chat: HomeChat | null; next: HomeChat | null; leaving: HomeChat[] } {
         const { store } = this.deps;
         const device = store.device(deviceId);
-        const leaving = store.leaving.filter((chat) => chat.deviceId === deviceId && chat.chatId !== this.making && this.standing(chat) !== null);
+        const leaving = store.leaving.filter((chat) => chat.deviceId === deviceId && !this.held.has(chat.chatId) && this.standing(chat) !== null);
 
         return {
             chat: this.standing(device?.chat),
@@ -89,9 +89,13 @@ export class HomeChats {
 
     /* Every chat of Home, by id. */
     get ids(): string[] {
+        return this.chatsKept.map(({ chatId }) => chatId);
+    }
+
+    private get chatsKept(): HomeChat[] {
         const { devices, leaving } = this.deps.store;
 
-        return [...devices.flatMap(({ chat, next }) => [chat, next]), ...leaving].flatMap((chat) => (chat == null ? [] : [chat.chatId]));
+        return [...devices.flatMap(({ chat, next }) => [chat, next]), ...leaving].flatMap((chat) => (chat == null ? [] : [chat]));
     }
 
     roleOf(chatId: string): HomeRole | null {
@@ -142,37 +146,76 @@ export class HomeChats {
                 return await this.make(deviceId, 'next', { provider, selection, runtimeMode });
             }
 
-            const info = chat === null ? null : await this.deps.chats.readChatInfo(chat.chatId).catch(() => null);
-            const runtimeMode = info?.runtimeMode;
+            const opening = await this.openingOf(chat);
 
-            if (provider !== undefined) {
-                return await this.make(deviceId, 'next', { provider, selection, runtimeMode });
-            }
-
-            if (info === null) {
-                return await this.make(deviceId, 'next', {});
-            }
-
-            try {
-                return await this.make(deviceId, 'next', { provider: info.provider, account: info.account, selection: info.selection, runtimeMode });
-            } catch (e) {
-                console.warn('The next chat of Home could not start as the last one did:', errorText(e));
-
-                return await this.make(deviceId, 'next', { runtimeMode });
-            }
+            return provider === undefined
+                ? await this.makeLike(deviceId, 'next', opening)
+                : await this.make(deviceId, 'next', { provider, selection, runtimeMode: opening.runtimeMode });
         });
+    }
+
+    /*
+     * Asks a choice on a card in a chat of its own, which starts the way the empty one would. That one stays with the
+     * prompt box, whose question may be on its way there. A chat whose choice was not sent goes again.
+     */
+    async askApart<Answer>(deviceId: string, send: (chatId: string) => Promise<Answer>): Promise<Answer> {
+        const { chatId } = await this.alone(async () => {
+            const { chat, next } = this.of(deviceId);
+
+            return await this.makeLike(deviceId, null, await this.openingOf(next ?? chat));
+        });
+
+        try {
+            const answer = await send(chatId);
+            this.asked(chatId);
+
+            return answer;
+        } finally {
+            this.held.delete(chatId);
+            this.sweepSoon();
+        }
+    }
+
+    /* Whether this is the chat a device last asked something in. */
+    isLast(chatId: string): boolean {
+        return this.deps.store.devices.some(({ chat }) => chat?.chatId === chatId);
+    }
+
+    /* A fork went on with the last chat of a device under another account, and stands where that one stood. */
+    tookOver(chatId: string, fork: HomeChat): void {
+        const { store, moved } = this.deps;
+        const deviceId = this.deviceOf(chatId);
+
+        if (deviceId === null) {
+            return;
+        }
+
+        if (this.isLast(chatId)) {
+            store.setChats(deviceId, { chat: fork });
+        } else {
+            // Something else was asked while the fork was made.
+            store.leave([{ ...fork, deviceId }]);
+        }
+
+        moved();
     }
 
     /* A person's message went into the thread of a chat, which makes the one that waited for it the chat of its device. */
     asked(chatId: string): void {
         const { store, moved } = this.deps;
         const device = store.devices.find(({ next }) => next?.chatId === chatId);
+        const apart = this.held.has(chatId) ? store.leaving.find((leaving) => leaving.chatId === chatId) : undefined;
 
         if (device?.next != null) {
             store.setChats(device.id, { chat: device.next, next: null });
-            moved();
-            this.sweepSoon();
+        } else if (apart !== undefined && store.device(apart.deviceId) !== null) {
+            store.setChats(apart.deviceId, { chat: { projectId: apart.projectId, chatId } });
+        } else {
+            return;
         }
+
+        moved();
+        this.sweepSoon();
     }
 
     /* Removes the chats that made place for another and are done, whenever one of them may be. */
@@ -199,13 +242,44 @@ export class HomeChats {
         return chat != null && this.deps.projects.index.locate(chat.chatId)?.projectId === chat.projectId ? { ...chat } : null;
     }
 
-    /* Out of memory after a while without a window on it, and a message goes only to a chat that is in it. */
-    private async load({ projectId, chatId }: HomeChat): Promise<ChatInfo> {
-        const { projects, chats } = this.deps;
-        await this.reopen(projectId);
-        const view = projects.index.viewsOf(projectId)?.find((candidate): candidate is ProjectChatView => candidate.id === chatId && candidate.kind === 'chat');
+    private viewOf({ projectId, chatId }: HomeChat): ProjectChatView | undefined {
+        return this.deps.projects.index
+            .viewsOf(projectId)
+            ?.find((candidate): candidate is ProjectChatView => candidate.id === chatId && candidate.kind === 'chat');
+    }
 
-        return await chats.create({ chatId, cwd: join(projects.scratchFolder, chatId), provider: view?.node.provider, account: view?.node.account });
+    /* A folder of its own, or that of the chat it took over. */
+    private folderOf(chat: HomeChat): string {
+        return this.viewOf(chat)?.node.cwd ?? join(this.deps.projects.scratchFolder, chat.chatId);
+    }
+
+    /* Out of memory after a while without a window on it, and a message goes only to a chat that is in it. */
+    private async load(chat: HomeChat): Promise<ChatInfo> {
+        await this.reopen(chat.projectId);
+        const node = this.viewOf(chat)?.node;
+
+        return await this.deps.chats.create({ chatId: chat.chatId, cwd: this.folderOf(chat), provider: node?.provider, account: node?.account });
+    }
+
+    private async openingOf(chat: HomeChat | null): Promise<Opening> {
+        const info = chat === null ? null : await this.deps.chats.readChatInfo(chat.chatId).catch(() => null);
+
+        return info === null ? {} : { provider: info.provider, account: info.account, selection: info.selection, runtimeMode: info.runtimeMode };
+    }
+
+    /* Makes a chat that starts as another one did, or with only its mode where that cannot start anymore. */
+    private async makeLike(deviceId: string, place: ChatPlace | null, opening: Opening): Promise<HomeChat> {
+        try {
+            return await this.make(deviceId, place, opening);
+        } catch (e) {
+            if (opening.provider === undefined) {
+                throw e;
+            }
+
+            console.warn('The next chat of Home could not start as the last one did:', errorText(e));
+
+            return await this.make(deviceId, place, { runtimeMode: opening.runtimeMode });
+        }
     }
 
     /* A wake waits while its project is closed, so a chat a person asks something takes Chats out of Recent. */
@@ -217,7 +291,8 @@ export class HomeChats {
         }
     }
 
-    private async make(deviceId: string, place: ChatPlace, opening: Opening): Promise<HomeChat> {
+    /* Without a place the chat stays held, for whoever made it to let go. */
+    private async make(deviceId: string, place: ChatPlace | null, opening: Opening): Promise<HomeChat> {
         const { store, projects, chats, installed, insideCheckout, moved } = this.deps;
         const { projectId } = await scratchProject(projects, insideCheckout);
         const provider = opening.provider ?? (await installed())[0];
@@ -234,7 +309,7 @@ export class HomeChats {
         const chat = { projectId, chatId };
         // Kept as one that leaves until it works, so it counts as a chat of Home before its CLI starts and nobody is told of one that fails.
         store.leave([{ ...chat, deviceId }]);
-        this.making = chatId;
+        this.held.add(chatId);
 
         try {
             await mkdir(cwd);
@@ -242,15 +317,18 @@ export class HomeChats {
             const start = chats.startingPoint(provider, opening.selection);
             const runtimeMode = opening.runtimeMode ?? start.runtimeMode;
             await chats.create({ chatId, provider, ...account, cwd, selection: start.selection, ...(runtimeMode === undefined ? {} : { runtimeMode }) });
-            store.setChats(deviceId, { [place]: chat });
+
+            if (place !== null) {
+                store.setChats(deviceId, { [place]: chat });
+                this.held.delete(chatId);
+            }
         } catch (e) {
+            this.held.delete(chatId);
             await bestEffort('Ending a Home chat', this.deps.end(chatId));
             await bestEffort('Removing the view of a Home chat', this.dropView(chat));
             await bestEffort('Removing the folder of a Home chat', rm(cwd, { recursive: true, force: true }));
             await bestEffort('Forgetting a Home chat', (async () => store.left(chatId))());
             throw e;
-        } finally {
-            this.making = null;
         }
 
         moved();
@@ -264,6 +342,12 @@ export class HomeChats {
 
         for (const chat of [...store.leaving]) {
             const { chatId } = chat;
+
+            if (this.held.has(chatId)) {
+                continue;
+            }
+
+            const folder = this.folderOf(chat);
 
             if (this.standing(chat) !== null) {
                 if (owed(chatId)) {
@@ -281,9 +365,13 @@ export class HomeChats {
                 await this.dropView(chat);
             }
 
-            // What its agent made for the person in there stays.
-            await bestEffort('Removing the empty folder of a Home chat', rmdir(join(this.deps.projects.scratchFolder, chatId)));
             store.left(chatId);
+
+            // What its agent made for the person in there stays, and so does a folder another chat took over.
+            if (!this.chatsKept.some((kept) => this.folderOf(kept) === folder)) {
+                await bestEffort('Removing the empty folder of a Home chat', rmdir(folder));
+            }
+
             moved();
         }
     }

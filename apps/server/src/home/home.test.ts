@@ -348,6 +348,36 @@ describe('a chat of Home', () => {
         expect((await mac.watch(MAC)).chat).toEqual(chat);
     });
 
+    test('goes on under another account as the chat of its device, out of sight and in the same folder', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { scratchFolder } = machine.daemon.bundles.projects.store;
+        const first = await ask('limit:1600');
+        const next = await prepare();
+
+        const { chatId } = resultOf(await mac.ask<{ chatId: string }>('chat.continueOn', { chatId: first.chatId, account: 'personal' }));
+        expect(chatId).not.toBe(first.chatId);
+        expect(await mac.watch(MAC)).toMatchObject({ chat: { ...first, chatId }, next });
+        expect(machine.daemon.bundles.projects.store.index.isHiddenChat(chatId)).toBe(true);
+        expect(await homeTools(chatId)).toContain('home_card');
+
+        await machine.settled(chatId);
+        await machine.daemon.bundles.home.chats.settled();
+        expect(chatIds()).toEqual(expect.arrayContaining([chatId, next.chatId]));
+        expect(chatIds()).not.toContain(first.chatId);
+        expect(await readdir(scratchFolder)).toContain(first.chatId);
+
+        await machine.restart();
+        mac = machine.client();
+        expect(await start()).toEqual({ ...first, chatId });
+        expect(machine.daemon.chats.get(chatId)!.info).toMatchObject({ account: 'personal', cwd: join(scratchFolder, first.chatId) });
+
+        await ask('Something else');
+        await machine.daemon.bundles.home.chats.settled();
+        expect(chatIds()).not.toContain(chatId);
+        expect(await readdir(scratchFolder)).not.toContain(first.chatId);
+    });
+
     test('is made anew once its view is gone, which its device hears', async () => {
         const first = await start();
         await machine.daemon.bundles.projects.store.mutate(first.projectId, (content) => ({

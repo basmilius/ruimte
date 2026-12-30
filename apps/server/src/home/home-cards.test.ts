@@ -61,6 +61,11 @@ function shownBlocks(): string[] {
     return [...HOME_BLOCKS_NOTE.matchAll(/`(<[^`]+>)`/g)].map(([, markup]) => markup!).filter((markup) => markup.includes('</') || markup.endsWith('/>'));
 }
 
+/* The chat the last choice went to. */
+async function asked(): Promise<HomeChat> {
+    return (await mac.watch(MAC)).chat!;
+}
+
 async function working(chatId: string): Promise<void> {
     await machine.daemon.chats.create({ chatId, provider: 'claude', cwd: machine.root });
     await machine.daemon.chats.send(chatId, 'slow');
@@ -258,16 +263,15 @@ describe('what a person does on a card', () => {
         const plan = await put('plan', '<Choices><Choice context="Start with the lexer">Start now</Choice></Choices>', { title: 'A plan for today' });
 
         resultOf(await choose(plan));
-        await machine.daemon.until(() => turnsOf(machine.daemon, chat.chatId).some((turn) => turn.state === 'done'));
+        const { chatId } = await asked();
+        await machine.daemon.until(() => turnsOf(machine.daemon, chatId).some((turn) => turn.state === 'done'));
 
         const sent = machine.daemon.chats
-            .get(chat.chatId)!
+            .get(chatId)!
             .thread.list()
             .flatMap((item) => (item.kind === 'user' ? [item.text] : []));
         expect(sent).toEqual(['Start now\n\nStart with the lexer']);
-        expect(machine.lastAnswer(chat.chatId)).toContain(
-            '"Work Mac" (desktop, device mac-1), where the person pressed a choice on the card "A plan for today"'
-        );
+        expect(machine.lastAnswer(chatId)).toContain('"Work Mac" (desktop, device mac-1), where the person pressed a choice on the card "A plan for today"');
 
         await put('plan', '<Summary>Done</Summary>');
         expect(refusalOf(await choose(plan))).toBe('block-stale');
@@ -292,7 +296,8 @@ describe('what a person does on a card', () => {
     test('answers a choice that is sent again with what the first one did, also once the card changed and after a restart', async () => {
         const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
         const first = resultOf(await choose(plan, { requestId: 'press-1' }));
-        await machine.settled(chat.chatId);
+        const { chatId } = await asked();
+        await machine.settled(chatId);
         await put('plan', '<Summary>Started</Summary>');
 
         expect(resultOf(await choose(plan, { requestId: 'press-1' }))).toEqual(first);
@@ -303,7 +308,7 @@ describe('what a person does on a card', () => {
 
         expect(resultOf(await choose(plan, { requestId: 'press-1' }))).toMatchObject({ turnId: first.turnId! });
         resultOf(await mac.ask('home.start', {}));
-        expect(turnsOf(machine.daemon, chat.chatId)).toHaveLength(1);
+        expect(turnsOf(machine.daemon, chatId)).toHaveLength(1);
         // Another press is a choice of its own.
         expect(refusalOf(await choose(plan, { requestId: 'press-2' }))).toBe('block-stale');
     });
@@ -311,11 +316,12 @@ describe('what a person does on a card', () => {
     test('answers it so too when the chat that had the choice is gone', async () => {
         const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
         const first = resultOf(await choose(plan, { requestId: 'press-1' }));
-        await machine.settled(chat.chatId);
+        const { chatId } = await asked();
+        await machine.settled(chatId);
         const other = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
         await machine.say(mac, other, 'Something else');
         await machine.daemon.bundles.home.chats.settled();
-        expect(machine.daemon.chats.get(chat.chatId)).toBeUndefined();
+        expect(machine.daemon.chats.get(chatId)).toBeUndefined();
 
         await machine.restart();
         mac = machine.client();
@@ -329,9 +335,23 @@ describe('what a person does on a card', () => {
         const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
         await Promise.all([choose(plan, { requestId: 'press-1' }), choose(plan, { requestId: 'press-2' })]);
 
-        const last = (await mac.watch(MAC)).chat!;
+        const last = await asked();
         expect(last.chatId).not.toBe(chat.chatId);
         expect(turnsOf(machine.daemon, last.chatId)).toHaveLength(1);
+    });
+
+    test('asks a choice pressed while a question is on its way from the prompt box apart from it', async () => {
+        const plan = await put('plan', '<Choices><Choice>Start now</Choice></Choices>');
+        resultOf(await mac.ask('chat.configure', { chatId: chat.chatId, runtimeMode: 'supervised' }));
+        resultOf(await choose(plan));
+        const pressed = await asked();
+        expect(pressed.chatId).not.toBe(chat.chatId);
+        expect(machine.daemon.chats.get(pressed.chatId)!.info.runtimeMode).toBe('supervised');
+
+        await machine.say(mac, chat, 'What is new?');
+
+        expect(turnsOf(machine.daemon, chat.chatId)).toHaveLength(1);
+        expect((await mac.watch(MAC)).chat).toEqual(chat);
     });
 
     test('never sends what a card read to an agent that may not reach other projects', async () => {
@@ -343,7 +363,8 @@ describe('what a person does on a card', () => {
 
         await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
         resultOf(await choose(plan));
-        await machine.daemon.until(() => machine.lastAnswer(chat.chatId).includes('Rewrite the lexer'));
+        const { chatId } = await asked();
+        await machine.daemon.until(() => machine.lastAnswer(chatId).includes('Rewrite the lexer'));
     });
 });
 
@@ -380,12 +401,12 @@ describe('a choice whose readings take a while', () => {
             chats: {
                 of: () => ({ chat: null, next: null, leaving: [] }),
                 has: () => true,
-                prepare: async () => {
+                askApart: async (_deviceId: string, send: (chatId: string) => Promise<ChatSendResult>) => {
                     whileStarting(() => {
                         open = [];
                     });
 
-                    return { projectId: 'chats', chatId: 'home' };
+                    return await send('home');
                 }
             } as unknown as HomeChats,
             readings,

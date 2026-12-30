@@ -132,10 +132,20 @@ export function chatDeps(input: AreaInput): ChatDeps {
                         chats: chatManager,
                         tasks: work.tasks.coordinator,
                         lineage: stores.lineage,
-                        fork: (fork, opener) => forkChat(forkDeps, fork, opener, true)
+                        fork: async (fork, opener) => {
+                            const hidden = home.chats.isLast(fork.chatId);
+                            const made = await forkChat(forkDeps, fork, opener, { hidden });
+                            const place = store.index.locate(made.nodeId);
+
+                            if (hidden && place !== null) {
+                                home.chats.tookOver(fork.chatId, { projectId: place.projectId, chatId: made.nodeId });
+                            }
+
+                            return made;
+                        }
                     },
                     payload
-                )
+                ).finally(() => home.chats.sweepSoon())
         },
         moves: chatMover,
         machineOf: (nodeId) => store.machineOfNode(nodeId),
