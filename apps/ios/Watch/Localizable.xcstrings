@@ -941,6 +941,16 @@
         }
       }
     },
+    "You denied this request." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt dit verzoek geweigerd."
+          }
+        }
+      }
+    },
     "You: %@" : {
       "localizations" : {
         "nl" : {

@@ -164,7 +164,7 @@ private struct DeniedPage: View {
 
     var body: some View {
         MessagePage(
-            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "The agent has your answer."
+            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "You denied this request."
         ) {
             if let chatID = request.chatID {
                 TextFieldLink(prompt: Text("Add a note")) {
