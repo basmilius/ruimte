@@ -165,7 +165,8 @@ struct MachineUsagePage: View {
         let entries = Self.filterAccounts(
             (accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }, summary: summary,
             picked: account)
-        if entries.count > 1 {
+        // One account is nothing to pick from, unless the page is held to one: then this is the way back to all of them.
+        if entries.count > 1 || (account != nil && summary != nil) {
             let picked = entries.first { $0.id == account }
             Menu {
                 Button(String(localized: "All accounts")) { account = nil }

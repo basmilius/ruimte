@@ -227,14 +227,20 @@ final class SessionWorkspaceTests: XCTestCase {
         fixture.wire.answers[.providerList] = ProviderWire.list([
             ProviderWire.provider("claude"), ProviderWire.provider("codex", installed: false),
         ])
+        fixture.wire.answers[.accountsList] = AccountsWire.snapshot(accounts: [
+            "claude": .object(["kind": .string("claude")]), "codex": .object(["kind": .string("codex")]),
+            "spare": .object(["kind": .string("codex")]), "blocked": .object(["kind": .string("codex")]),
+        ])
         await fixture.open()
         let model = ProjectAccountsModel(workspace: fixture.workspace)
         await model.catalog.load()
         XCTAssertEqual(model.entries.map(\.id), ["claude"])
 
-        await fixture.wire.choose(["codex": .object(["default": .string("codex")])]).value
+        await fixture.wire.choose([
+            "codex": .object(["default": .string("codex"), "off": .array([.string("blocked")])])
+        ]).value
 
-        XCTAssertEqual(model.entries.map(\.id), ["claude", "codex"])
+        XCTAssertEqual(Set(model.entries.map(\.id)), ["claude", "codex", "blocked"], "Not one the project never named")
         XCTAssertEqual(model.chosen?.id, "codex")
     }
 

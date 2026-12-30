@@ -19,11 +19,11 @@ final class ProjectAccountsModel {
     /// save by the time it returns.
     private var accounts: JSONValue? { workspace.document["accounts"] }
     /// The accounts of the CLIs installed on the machine, since every CLI has a default account, installed or not. One
-    /// the project already says something about stays, so the choice can be undone.
+    /// the project itself names stays, so the choice can be undone.
     var entries: [ProviderAccountEntry] {
         let installed = Set((catalog.providers ?? []).filter(\.installed).map(\.kind))
         return (catalog.accounts?.entries ?? []).filter {
-            installed.contains($0.kind) || defaultAccount($0.kind) != nil || !off($0.kind).isEmpty
+            installed.contains($0.kind) || defaultAccount($0.kind) == $0.id || off($0.kind).contains($0.id)
         }
     }
 
