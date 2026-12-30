@@ -916,6 +916,25 @@ describe('ProjectClient', () => {
         second.dispose();
     });
 
+    test('a client another project took the window from while the machine closed its project leaves the stores to that project', async () => {
+        const { transport, state, client, dispose } = setup({ stores: defaultWorkspaceStores });
+        await tick();
+        const answer = Promise.withResolvers<void>();
+        const reach = transport.request.bind(transport);
+        transport.request = (type, payload) => (type === 'project.close' ? answer.promise.then(() => reach(type, payload)) : reach(type, payload));
+        const closing = client.closeProject();
+        await tick();
+
+        dispose();
+        useDocument.getState().load(document(1, [canvasView('next')]), { activeViewId: 'next', views: {} });
+        state.current = summary('p2');
+        answer.resolve();
+        await closing;
+        expect(transport.of('project.close').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
+        expect(useDocument.getState().views.map((view) => view.id)).toEqual(['next']);
+        expect(state.current?.projectId).toBe('p2');
+    });
+
     test('a client another project took the window from while it was leaving touches neither', async () => {
         const { transport, client, dispose } = setup();
         await tick();

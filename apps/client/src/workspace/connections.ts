@@ -20,7 +20,7 @@ import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type E
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { forgetMachinePanels } from '@/state/panel-memory';
-import type { LeaveAnswer } from '@/state/project';
+import { currentProjectKey, type LeaveAnswer } from '@/state/project';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
 import { textDrafts } from '@/state/text-drafts';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
@@ -452,8 +452,7 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
  * is in, and the stores keep what they hold, but nothing saves any more. The project client wrote
  * what was pending and the daemon was told the project is released.
  */
-export async function leaveWorkspace(leaving?: LeaveAnswer): Promise<void> {
-    const workspace = windowWorkspace();
+export async function leaveWorkspace(leaving?: LeaveAnswer, workspace: Workspace | null = windowWorkspace()): Promise<void> {
     if (!workspace || disposed.has(workspace.connection)) {
         return;
     }
@@ -464,6 +463,32 @@ export async function leaveWorkspace(leaving?: LeaveAnswer): Promise<void> {
         stores.project.getState().setSwitching(true);
     }
     disposeConnection(workspace.connection);
+}
+
+/*
+ * The project an exit is about, taken before the exit waits for anything. The window may go on to another project
+ * during any of those waits, and an exit then lets go of nothing more.
+ */
+export interface Departure {
+    readonly key: string;
+    readonly workspace: Workspace;
+    /* Whether the window still shows the project, also once it was left or closed. */
+    onScreen(): boolean;
+    /* Whether it is on screen and still open, so there is something to save and to leave. */
+    stands(): boolean;
+}
+
+export function departing(): Departure | null {
+    const workspace = windowWorkspace();
+    const key = currentProjectKey();
+
+    if (workspace === null || key === null) {
+        return null;
+    }
+
+    const onScreen = (): boolean => windowWorkspace() === workspace && (currentProjectKey() ?? key) === key;
+
+    return { key, workspace, onScreen, stands: () => onScreen() && !disposed.has(workspace.connection) };
 }
 
 /* False for a window without a project, and for one that still shows the project it left. */

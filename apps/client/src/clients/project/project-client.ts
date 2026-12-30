@@ -392,24 +392,32 @@ export class ProjectClient {
      */
     async closeProject(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
         const current = this.sink.getState().current;
+        const views = this.documents.getState().exportViews();
+        const wasOpen = this.opened;
+        // Another project may take the window during any wait below. The stores are about that one from then on.
+        const overtaken = (): boolean => wasOpen && !this.opened;
         await this.saveForLeaving(leaving);
-        this.forgetDroppedDraft(leaving);
-        this.flushLocal();
+        if (!overtaken()) {
+            this.forgetDroppedDraft(leaving);
+            this.flushLocal();
+        }
         await this.remote.close();
         if (current) {
-            this.forgetSessions(this.endpointId(), this.documents.getState().exportViews());
+            this.forgetSessions(this.endpointId(), views);
             if (this.transport.status === 'open' && !this.locallyDrafted) {
                 await fireAndForget('project.close', this.transport.request('project.close', { projectId: current.projectId }));
             }
             rememberClosedProject(this.endpointId(), current.projectId, this.storage);
             this.sink.patchProject({ ...current, closedAt: Date.now() });
         }
-        this.remember(null);
-        this.opened = false;
-        this.base = null;
-        this.documents.getState().load(null, null);
-        this.panels.load(undefined);
-        this.sink.setCurrent(null, 0);
+        if (!overtaken()) {
+            this.remember(null);
+            this.opened = false;
+            this.base = null;
+            this.documents.getState().load(null, null);
+            this.panels.load(undefined);
+            this.sink.setCurrent(null, 0);
+        }
 
         // After the project left the screen, so a panel that is still up cannot put it back.
         if (current) {

@@ -23,7 +23,7 @@ import { projectTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
+import { departing, enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type Departure, type OpenRequest } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 
@@ -206,15 +206,16 @@ export function openFolderOn(endpointId: string, folder: string, createFolder = 
 /*
  * Puts the open project away and goes back to the start screen, with the unsaved edits of an open
  * conflict dropped only as far as `leaving` covers it. The machine ends its sessions only once no other
- * client has it open.
+ * client has it open. A project that came on screen meanwhile stays there.
  */
-export async function closeProject(leaving?: LeaveAnswer): Promise<void> {
-    const workspace = windowWorkspace();
-    if (!workspace) {
+export async function closeProject(leaving?: LeaveAnswer, departure: Departure | null = departing()): Promise<void> {
+    if (departure === null) {
         return;
     }
-    await workspace.connection.projects.closeProject(leaving);
-    showStart();
+    await departure.workspace.connection.projects.closeProject(leaving);
+    if (departure.onScreen()) {
+        showStart();
+    }
 }
 
 export function isOpenHere(endpointId: string, projectId: string): boolean {
@@ -276,24 +277,22 @@ export async function deleteProject(endpointId: string, projectId: string, remov
     if (!machine) {
         throw new Error(i18next.t('project:error.machineGone'));
     }
-    if ((await aux?.save()) === false || !(await projectTextMayGo(endpointId, projectId))) {
+    // What the person let go of, so an auxiliary window that keeps the same text on its way out raises no second question.
+    const dropped = new Map<string, string>();
+    if ((await aux?.save()) === false || !(await projectTextMayGo(endpointId, projectId, dropped))) {
         return false;
     }
-    const { readyToLeave, sayNotSaved } = await import('@/project/leave');
-    const leaving = isOpenHere(endpointId, projectId) ? await readyToLeave() : DROPS_NOTHING;
-    if (leaving === null || (await aux?.leave()) === false) {
+    const departure = isOpenHere(endpointId, projectId) ? departing() : null;
+    const { readyToLeave, saveDeparture, stepped } = await import('@/project/leave');
+    const leaving = departure === null ? DROPS_NOTHING : await readyToLeave(departure);
+    if (leaving === null || (departure !== null && !(await stepped(departure, leaving, saveDeparture))) || (await aux?.leave()) === false) {
         return false;
     }
-    if (isOpenHere(endpointId, projectId)) {
-        try {
-            await closeProject(leaving);
-        } catch (e) {
-            sayNotSaved(leaving, e);
-            return false;
-        }
+    if (departure?.stands() === true && !(await stepped(departure, leaving, () => closeProject(leaving, departure)))) {
+        return false;
     }
     // Text typed or kept while the project closed is no part of what the person answered about.
-    if (!(await projectTextMayGo(endpointId, projectId))) {
+    if (!(await projectTextMayGo(endpointId, projectId, dropped))) {
         return false;
     }
     await machine.transport.request('project.delete', { projectId, removeFiles });

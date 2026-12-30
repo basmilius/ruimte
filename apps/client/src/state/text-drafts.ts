@@ -402,6 +402,17 @@ export class TextDrafts {
 
     /* The project opened: what an earlier page left unsaved in it is a draft again, and a save of it is tried. */
     restore(endpointId: string, projectId: string): void {
+        for (const key of this.bringBack(endpointId, projectId)) {
+            void this.save(endpointId, splitKey(key).id, 'afterDelay');
+        }
+
+        this.retry(endpointId);
+    }
+
+    /* Makes drafts of the text an earlier page left unsaved in the project, and answers the ones that may save by themselves. */
+    bringBack(endpointId: string, projectId: string): string[] {
+        const saves: string[] = [];
+
         for (const [key, { disk, mtime, text, staged }] of keptDraftsOf(endpointId, projectId)) {
             const current = useTextDrafts.getState().rows[key];
 
@@ -417,11 +428,11 @@ export class TextDrafts {
             }
 
             if (!staged) {
-                void this.save(endpointId, splitKey(key).id, 'afterDelay');
+                saves.push(key);
             }
         }
 
-        this.retry(endpointId);
+        return saves;
     }
 
     /* The machine is back: every save that failed is tried again. One that waits for a person keeps waiting. */
@@ -438,13 +449,20 @@ export class TextDrafts {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
     }
 
-    /* Keeps every unsaved text, and says which files are left whose text goes with this window. */
-    unkept(): UnsavedFiles[] {
+    /* Keeps every unsaved text, and says which files are left whose text is only in this window, of one project (`endpointKey`) when given. */
+    unkept(project?: string): UnsavedFiles[] {
         this.keepUnsaved();
 
-        return byMachine(
-            Object.entries(useTextDrafts.getState().rows).flatMap(([key, draft]) => (isUnsavedDraft(draft) && draft.unkept === true ? [key] : []))
-        );
+        const { rows } = useTextDrafts.getState();
+        const keys = Object.keys(rows).filter((key) => isUnsavedDraft(rows[key]) && rows[key]?.unkept === true);
+
+        return byMachine(project === undefined ? keys : keys.filter((key) => this.isOf(key, project)));
+    }
+
+    private isOf(key: string, project: string): boolean {
+        const { endpointId, id } = splitKey(project);
+
+        return isOfEndpoint(key, endpointId) && this.pending.get(key)?.projectId === id;
     }
 
     /* The files with text made in a project that never reached the disk, also what an earlier page of it kept. */

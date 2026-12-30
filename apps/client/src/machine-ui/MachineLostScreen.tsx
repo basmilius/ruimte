@@ -9,11 +9,11 @@ import { nameOf } from '@/machines/machine-list';
 import { offersMachineRestart } from '@/machines/machine-lost';
 import { MachineCard } from '@/machines/MachineCard';
 import { useMachineEntry } from '@/machines/use-machine-entry';
-import { leaveForStart } from '@/project/leave';
+import { leaveForStart, showLeft } from '@/project/leave';
 import { useEndpointId } from '@/state/current-endpoint';
 import { pool } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
-import { showStart } from '@/workspace/connections';
+import { departing } from '@/workspace/connections';
 
 /*
  * Stands over the whole workspace while the machine of the open project does not answer, so no
@@ -50,7 +50,11 @@ export function MachineLostScreen() {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                        void leaveForStart().then((outcome) => setUnsaved(typeof outcome === 'object'));
+                        const departure = departing();
+
+                        if (departure !== null) {
+                            void leaveForStart(departure).then((outcome) => setUnsaved(typeof outcome === 'object'));
+                        }
                     }}
                 >
                     {t('machineLost.openAnother')}
@@ -83,7 +87,7 @@ export function MachineLostScreen() {
                     title={t('machineLost.leaveUnsaved.title')}
                     description={t('machineLost.leaveUnsaved.description')}
                     confirmLabel={t('machineLost.leaveUnsaved.confirm')}
-                    onConfirm={async () => showStart()}
+                    onConfirm={async () => showLeft()}
                 />
             </MachineCard>
         </div>

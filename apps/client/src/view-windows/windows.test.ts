@@ -632,6 +632,15 @@ describe('closing a project that has auxiliary windows', () => {
         expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'The project is still open in another window' }]);
     });
 
+    test('windows that cannot be listed keep the project, and it says so', async () => {
+        const shell = fakeShell(['w1']);
+        shell.bridge.auxWindows = () => Promise.reject(new Error('The shell did not answer'));
+        closing(shell);
+
+        expect(await auxWindowsOf(PROJECT).save()).toBe(false);
+        expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', title: 'The project is still open in another window' }]);
+    });
+
     test('a window that says nothing keeps the project', async () => {
         jest.useFakeTimers();
 

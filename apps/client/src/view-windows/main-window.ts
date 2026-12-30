@@ -313,7 +313,20 @@ async function stepAuxWindows(project: string, step: LeaveStep): Promise<boolean
         return true;
     }
 
-    const waiting = new Set(await list(project).catch(() => []));
+    const alive = await list(project).catch((e: unknown) => {
+        console.warn('The auxiliary windows of the project could not be listed', e);
+
+        return null;
+    });
+
+    if (alive === null) {
+        // Any of them may hold an edit, so not knowing which there are is no reason to go on.
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:viewWindows.stillOpen') });
+
+        return false;
+    }
+
+    const waiting = new Set(alive);
 
     if (waiting.size === 0) {
         return true;

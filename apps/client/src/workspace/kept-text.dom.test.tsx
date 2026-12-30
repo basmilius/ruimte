@@ -150,6 +150,35 @@ test('deleting a project asks about text that cannot be saved, and keeps the pro
     expect(machine.requests('project.delete')).toHaveLength(1);
 });
 
+test('deleting asks once, after one try, about text an auxiliary window keeps again on its way out', async () => {
+    await openProject();
+    machine.answer('project.delete', () => ({}));
+    machine.answer('fs.write', () => {
+        throw new TransportError('denied', 'Read only');
+    });
+    textDrafts.open(ENDPOINT_ID, PATH, { text: 'one', mtime: 1 });
+    textDrafts.edit(ENDPOINT_ID, PATH, 'typed');
+    window.dispatchEvent(new Event('pagehide'));
+    const kept = Object.entries({ ...localStorage }).filter(([key]) => key.includes(PATH));
+    const questions: number[] = [];
+    const stop = useUnsavedClose.subscribe(({ pending }) => void (pending !== null && questions.push(machine.requests('fs.write').length)));
+
+    const deleting = deleteProject(ENDPOINT_ID, 'project-atlas', false, {
+        save: async () => true,
+        leave: async () => {
+            kept.forEach(([key, value]) => localStorage.setItem(key, value));
+
+            return true;
+        }
+    });
+    await until(() => useUnsavedClose.getState().pending !== null);
+    closeWithoutSaving(useUnsavedClose.getState().pending!);
+    expect(await deleting).toBe(true);
+    stop();
+    expect(questions).toEqual([1]);
+    expect(Object.keys(localStorage).some((key) => key.includes(PATH))).toBe(false);
+});
+
 test('deleting a project that is not open asks about the text an earlier page kept for it', async () => {
     await openProject();
     machine.answer('project.delete', () => ({}));
@@ -165,6 +194,7 @@ test('deleting a project that is not open asks about the text an earlier page ke
     const deleting = deleteProject(ENDPOINT_ID, 'project-atlas', false);
     await until(() => useUnsavedClose.getState().pending !== null);
     expect(useUnsavedClose.getState().pending?.paths).toEqual([PATH]);
+    expect(machine.requests('fs.write')).toHaveLength(1);
     dismissClose();
     expect(await deleting).toBe(false);
     expect(machine.requests('project.delete')).toEqual([]);

@@ -2,13 +2,13 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
-import { savedUnasked, sayNotSaved } from '@/project/leave';
+import { savedUnasked, stepped } from '@/project/leave';
 import { useDocument } from '@/state/document';
 import { currentProjectKey, DROPS_NOTHING, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
-import { leaveWorkspace } from '@/workspace/connections';
+import { departing, leaveWorkspace } from '@/workspace/connections';
 import { AUX_COMMAND_RELAY } from './aux-commands';
 import { addHandedDeletion } from './handed-deletions';
 import { idOf, placeItems } from './items';
@@ -144,16 +144,14 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     };
 
     const takeStep = async (step: LeaveStep): Promise<boolean> => {
-        if (!(await savedUnasked())) {
+        const departure = departing();
+
+        if (departure === null || !(await savedUnasked(departure))) {
             return false;
         }
 
         if (step === 'leave') {
-            try {
-                await leaveWorkspace();
-            } catch (e) {
-                sayNotSaved(DROPS_NOTHING, e);
-
+            if (!(await stepped(departure, DROPS_NOTHING, ({ workspace }, leaving) => leaveWorkspace(leaving, workspace)))) {
                 return false;
             }
 

@@ -5,7 +5,8 @@ export interface PendingClose {
     endpointId: string;
     /* The files that did not save, absolute on the daemon's machine. */
     paths: readonly string[];
-    run(): void;
+    /* `dropped` is the text the person let go of, per file, when they did. */
+    run(dropped?: ReadonlyMap<string, string>): void;
     /* The question was put away without closing: kept editing, or the dialog was dismissed. */
     dismissed?(): void;
 }
@@ -19,7 +20,7 @@ export const useUnsavedClose = create<{ pending: PendingClose | null }>(() => ({
 export function closeAfterSaving(
     endpointId: string,
     paths: readonly string[],
-    run: () => void,
+    run: PendingClose['run'],
     dismissed?: () => void,
     reason: DraftSaveReason = 'manual'
 ): void {
@@ -41,21 +42,27 @@ export function closeAfterSaving(
 }
 
 /* The same as a question somebody waits for. An edit nobody typed is asked about and never saved on the way out. */
-function textMayGo(endpointId: string, paths: readonly string[]): Promise<boolean> {
+function textMayGo(endpointId: string, paths: readonly string[], dropped?: Map<string, string>): Promise<boolean> {
     return new Promise((resolve) => {
         closeAfterSaving(
             endpointId,
             paths,
-            () => resolve(true),
+            (texts) => {
+                texts?.forEach((text, path) => dropped?.set(path, text));
+                resolve(true);
+            },
             () => resolve(false),
             'afterDelay'
         );
     });
 }
 
-/* Whether this window may go as far as its text is concerned: what storage has no room for is saved, or let go of by the person. */
-export async function unkeptTextMayGo(): Promise<boolean> {
-    for (const { endpointId, paths } of textDrafts.unkept()) {
+/*
+ * Whether this window may go as far as its text is concerned, or one project (`endpointKey`) may go to another window:
+ * what storage has no room for is saved, or let go of by the person.
+ */
+export async function unkeptTextMayGo(project?: string): Promise<boolean> {
+    for (const { endpointId, paths } of textDrafts.unkept(project)) {
         if (!(await textMayGo(endpointId, paths))) {
             return false;
         }
@@ -82,11 +89,24 @@ export function holdUnkeptText(event: Pick<Event, 'preventDefault'>, close: () =
     });
 }
 
-/* Whether a project may go for good, which takes its kept text along. */
-export function projectTextMayGo(endpointId: string, projectId: string): Promise<boolean> {
-    textDrafts.restore(endpointId, projectId);
+/*
+ * Whether a project may go for good, which takes its kept text along. `dropped` holds the text the person let go of
+ * already: a file that still or again has exactly that is not asked about twice, and any other text is.
+ */
+export function projectTextMayGo(endpointId: string, projectId: string, dropped: Map<string, string> = new Map()): Promise<boolean> {
+    textDrafts.bringBack(endpointId, projectId);
 
-    return textMayGo(endpointId, textDrafts.unsavedIn(endpointId, projectId));
+    const paths = textDrafts.unsavedIn(endpointId, projectId).filter((path) => {
+        if (textDrafts.draft(endpointId, path)?.text !== dropped.get(path)) {
+            return true;
+        }
+
+        textDrafts.discard(endpointId, path);
+
+        return false;
+    });
+
+    return textMayGo(endpointId, paths, dropped);
 }
 
 export function dismissClose(): void {
@@ -97,10 +117,11 @@ export function dismissClose(): void {
 
 /* The answer to that question: the drafts go, the files stay as they are on disk. */
 export function closeWithoutSaving(pending: PendingClose): void {
+    const dropped = new Map(pending.paths.map((path) => [path, textDrafts.draft(pending.endpointId, path)?.text ?? '']));
     for (const path of pending.paths) {
         textDrafts.discard(pending.endpointId, path);
     }
-    pending.run();
+    pending.run(dropped);
 }
 
 export async function retryClose(pending: PendingClose): Promise<void> {
