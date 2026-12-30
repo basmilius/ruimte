@@ -47,7 +47,7 @@ export interface PageHost {
     unpaused(): Promise<void>;
     changed(): void;
     /* The page is through the steps of a call, or failed one. */
-    through(): void;
+    through(page: RunPage): void;
     address(url: string): void;
     writeShot(page: string, image: Uint8Array): Promise<string>;
 }
@@ -159,7 +159,7 @@ export class RunPage {
         this.state = this.driver === null ? 'starting' : 'working';
         this.work = this.run(browser, url, steps).finally(() => {
             this.work = null;
-            this.host.through();
+            this.host.through(this);
             this.host.changed();
         });
         this.host.changed();

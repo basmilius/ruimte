@@ -311,6 +311,28 @@ describe('a close step', () => {
         expect(await run({ session, steps: [{ do: 'look' }] })).toMatchObject({ ended: false, pages: [{ state: 'done' }, { state: 'done' }] });
         expect((await run({ session, steps: [CLOSE] })).ended).toBe(true);
     });
+
+    test('that a page never came to is off for good, whatever a later call does on that page', async () => {
+        browsers.answer = (question, page) => (question.op === 'find' && page.size.width === 1280 ? { state: 'none' } : undefined);
+        const steps: BrowserStep[] = [{ do: 'wait', seconds: 30 }, CLICK, { do: 'wait', seconds: 40 }, CLOSE];
+        const { session, pages } = await run({ url: LOCAL, browsers: BOTH, steps });
+        expect(pages.map((page) => page.state)).toEqual(['failed', 'waiting']);
+
+        await run({ session, browsers: ['chrome'], steps: [{ do: 'look' }] });
+        expect(await run({ session })).toMatchObject({ ended: false, pages: [{ state: 'done' }, { state: 'done', at: 4 }] });
+        expect(browsers.launched[0]!.closed).toBe(false);
+    });
+
+    test('that a page came to still counts after a later call failed on that page', async () => {
+        browsers.answer = (question, page) => (question.op === 'find' && page.size.width === 1280 ? { state: 'none' } : undefined);
+        const { session } = await run({ url: LOCAL, browsers: BOTH });
+        const slow = call({ session, browsers: ['chrome@390x844'], steps: [{ do: 'wait', seconds: 30 }] });
+        await until(() => runs.status().sessions[0]?.busy === true);
+        await run({ session, browsers: ['chrome'], steps: [CLOSE] });
+        expect(await run({ session, browsers: ['chrome'], steps: [CLICK] })).toMatchObject({ ended: false, pages: [{ code: 'not-found' }] });
+
+        expect(await passing(slow)).toMatchObject({ ended: true });
+    });
 });
 
 describe('public addresses', () => {

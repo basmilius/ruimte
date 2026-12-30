@@ -53,8 +53,8 @@ export class RunSession {
     private settleOver: (ending: Ending) => void = () => undefined;
     private browser: Promise<BrowserProcess | null> | null = null;
     private readonly stopping = new AbortController();
-    /* Per call that ends in a close step, the pages that have to get there. */
-    private closers: RunPage[][] = [];
+    /* Per call that ends in a close step, the pages that still have to get there. */
+    private closers: Set<RunPage>[] = [];
     private ending: Ending | null = null;
     private paused = false;
     private resumers: Array<() => void> = [];
@@ -76,7 +76,7 @@ export class RunSession {
                     held: () => this.gate.asking,
                     unpaused: () => this.unpaused(),
                     changed: () => this.changed(),
-                    through: () => this.through(),
+                    through: (page) => this.through(page),
                     address: (url) => this.arrived(url),
                     writeShot: (page, image) => options.writeShot(`${this.id}-${page}`, image)
                 })
@@ -118,7 +118,7 @@ export class RunSession {
         }
         const usable = pages.filter((page) => page.usable);
         if (steps.at(-1)?.do === 'close' && usable.length > 0) {
-            this.closers.push(usable);
+            this.closers.push(new Set(usable));
         }
         for (const page of usable) {
             page.begin(this.launched(), url, steps);
@@ -166,10 +166,17 @@ export class RunSession {
         return this.browser;
     }
 
-    /* A page that failed before the close step keeps the session open, so its agent can look at what went wrong. */
-    private through(): void {
-        this.closers = this.closers.filter((pages) => pages.some((page) => page.busy) || pages.every((page) => page.reached || !page.usable));
-        if (this.ending === null && this.closers.length > 0 && !this.pages.some((page) => page.busy)) {
+    /*
+     * A page that failed before the close step takes that call off the list, so its agent can look at what went wrong.
+     * What a later call does on a page changes nothing for the ones before it.
+     */
+    private through(page: RunPage): void {
+        const got = page.reached || !page.usable;
+        this.closers = this.closers.filter((waiting) => got || !waiting.has(page));
+        for (const waiting of this.closers) {
+            waiting.delete(page);
+        }
+        if (this.ending === null && this.closers.some((waiting) => waiting.size === 0) && !this.pages.some((other) => other.busy)) {
             this.options.closes(this);
         }
     }
