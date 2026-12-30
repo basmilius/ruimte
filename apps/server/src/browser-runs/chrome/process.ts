@@ -31,6 +31,8 @@ const FLAGS = [
     '--disable-extensions',
     '--disable-sync',
     '--disable-breakpad',
+    // What a new page would fetch by itself before the agent goes anywhere.
+    '--disable-features=PreconnectToSearch,Translate,OptimizationHints,MediaRouter',
     '--mute-audio',
     '--hide-scrollbars',
     // An empty profile has nothing to keep in a keychain, and asking for one puts a dialog on the person's screen.

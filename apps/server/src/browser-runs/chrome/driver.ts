@@ -4,7 +4,7 @@ import { keyEventOf } from '../../browser/key-event.ts';
 import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from '../../browser/page-console.ts';
 import { errorText as wordsOf } from '../../error-text.ts';
 import { reservedPorts } from '../../ports/reserved-ports.ts';
-import { serveSocks } from '../../visuals/socks-proxy.ts';
+import { serveSocks, SOCKS_REPLY } from '../../visuals/socks-proxy.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
 import {
     ScriptError,
@@ -324,18 +324,25 @@ class ChromePage implements PageDriver {
 class ChromeBrowser implements BrowserProcess {
     private readonly process: ChromeProcess;
     private readonly network: NetworkGate;
+    private readonly proxyPort: number;
     private readonly release: () => void;
 
-    constructor(process: ChromeProcess, network: NetworkGate, release: () => void) {
+    constructor(process: ChromeProcess, network: NetworkGate, proxyPort: number, release: () => void) {
         this.process = process;
         this.network = network;
+        this.proxyPort = proxyPort;
         this.release = release;
     }
 
     /* Every page gets a context of its own, so two pages share no cookies and no storage. */
     async page(size: PageSize, events: PageEvents): Promise<PageDriver> {
         const { connection } = this.process;
-        const { browserContextId: contextId } = await connection.send<{ browserContextId: string }>('Target.createBrowserContext', { disposeOnDetach: true });
+        const { browserContextId: contextId } = await connection.send<{ browserContextId: string }>('Target.createBrowserContext', {
+            disposeOnDetach: true,
+            proxyServer: `socks5://127.0.0.1:${this.proxyPort}`,
+            // Chrome goes to loopback past any proxy unless this takes that rule away.
+            proxyBypassList: '<-loopback>'
+        });
         await connection.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: contextId });
         const { targetId } = await connection.send<{ targetId: string }>('Target.createTarget', {
             url: 'about:blank',
@@ -354,7 +361,7 @@ class ChromeBrowser implements BrowserProcess {
     }
 }
 
-/* Chrome, or a browser built on it, in a process of its own per session, whose every connection passes the session's gate. */
+/* Chrome, or a browser built on it, in a process of its own per session, whose pages connect through the session's gate and which itself reaches nothing. */
 export class ChromeEngine implements BrowserEngine {
     private readonly find: () => string | null;
 
@@ -367,21 +374,21 @@ export class ChromeEngine implements BrowserEngine {
         if (path === null) {
             return null;
         }
-        const proxy = await serveSocks(
-            (request) => network.connect(request),
-            () => undefined
-        );
-        const unreserve = reservedPorts.reserve(proxy.port);
+        const nothing = (): void => undefined;
+        const pages = await serveSocks((request) => network.connect(request), nothing);
+        // Chrome looks for updates and more by itself, which no agent asked for and no person should be asked about.
+        const own = await serveSocks(async () => ({ reply: SOCKS_REPLY.notAllowed }), nothing);
+        const unreserve = [pages, own].map(({ port }) => reservedPorts.reserve(port));
         const release = (): void => {
-            proxy.close();
-            unreserve();
+            [pages, own].forEach((proxy) => proxy.close());
+            unreserve.forEach((free) => free());
         };
         try {
-            const process = await startChrome(path, profile, proxy.port, () => {
+            const process = await startChrome(path, profile, own.port, () => {
                 release();
                 crashed();
             });
-            return new ChromeBrowser(process, network, release);
+            return new ChromeBrowser(process, network, pages.port, release);
         } catch (e) {
             release();
             throw e;

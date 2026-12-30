@@ -6,6 +6,7 @@ import { AddressGate } from './address-gate.ts';
 
 const NAMES: Record<string, string[]> = {
     'example.com': ['93.184.216.34'],
+    'www.google.com': ['93.184.216.35'],
     'nas.home': ['192.168.1.4'],
     // A public name whose owner points it at this machine as well.
     'rebind.example': ['127.0.0.1', '93.184.216.34'],
@@ -95,6 +96,14 @@ describe('a connection', () => {
         gate.answered(false);
         expect(await connect('example.com')).toEqual({ reply: SOCKS_REPLY.notAllowed });
         expect(asked).toHaveLength(1);
+    });
+
+    test('the browser makes by itself asks nobody, and a page that wants the same address does', async () => {
+        expect(await connect('www.google.com')).toEqual({ reply: SOCKS_REPLY.notAllowed });
+        expect(asked).toEqual([]);
+        void gate.request('https://www.google.com/');
+        await turnOver();
+        expect(asked).toEqual(['www.google.com']);
     });
 
     test('is refused to a port of Ruimte and to a name nobody knows', async () => {

@@ -19,6 +19,7 @@
 
 - This machine and its network are free. Below Full access the first public address raises one card for the session, whether `url`, a step, a link, a redirect or a script led there. A no holds for the session too. The mode is read at every request.
 - Two layers hold this, and both have to stay. `AddressGate.request` keeps each request of the browser waiting while the card is up. `AddressGate.connect` sits in the SOCKS proxy every connection goes through (`../visuals/socks-proxy.ts`). It resolves the name itself and connects only to the addresses it checked, so a name that answers differently a moment later, or a socket the first layer never saw, reaches nothing.
+- What Chrome fetches by itself (updates, its search engine) goes to a proxy that refuses everything, since only the contexts of the pages get the session's proxy. The little that still comes from a page's context raises no card (`BROWSER_OWN`).
 - A name counts as public as soon as one of its addresses is.
 - A port Ruimte listens on is refused in every mode.
 - A card holds the chat at `needs-you` and wakes nobody: the call that waits goes on by itself.

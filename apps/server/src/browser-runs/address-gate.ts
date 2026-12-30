@@ -33,6 +33,12 @@ type Answer = 'none' | 'yes' | 'no';
 
 const DEFAULT_PORTS: Readonly<Record<string, number>> = { 'http:': 80, 'https:': 443, 'ws:': 80, 'wss:': 443 };
 
+/*
+ * Where a browser goes by itself, which no person should be asked about. A page that wants one of these is held as a
+ * request first, and that asks.
+ */
+const BROWSER_OWN = /(^|\.)(google|googleapis|gstatic|microsoft|bing|msn|brave)\.com$/;
+
 function bareHost(hostname: string): string {
     return hostname
         .replace(/^\[|\]$/g, '')
@@ -117,7 +123,7 @@ export class AddressGate implements NetworkGate {
             return { reply: SOCKS_REPLY.notAllowed };
         }
         if (kind === 'public' && !this.open) {
-            if (this.answer === 'none') {
+            if (this.answer === 'none' && !BROWSER_OWN.test(bareHost(host))) {
                 this.deps.ask(port === 443 || port === 80 ? host : `${host}:${port}`);
             }
             return { reply: SOCKS_REPLY.notAllowed };
