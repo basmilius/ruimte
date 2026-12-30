@@ -191,7 +191,10 @@ struct SubagentConversationPage: View {
     /// The chat whose thread this is: a delegated agent's own, else the one that started the agent.
     private var chatID: String { conversation.delegatedChat?.chatID ?? model.chatID }
     private var workspace: MobileWorkspace? { root.agentSources?.workspace }
-    private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) ?? crumb.row }
+    private var record: ChatSubagentItem? {
+        (model.subagentRow(toolUseID: crumb.toolUseID) ?? crumb.row)
+            .map { ChatSubagents.current($0, in: root.agentSources?.tasks) }
+    }
     private var task: AgentTask? {
         (record.flatMap(ChatSubagents.taskID) ?? ChatSubagents.taskID(id: crumb.toolUseID, origin: "ruimte"))
             .flatMap { root.agentSources?.tasks?.task($0) }

@@ -743,10 +743,11 @@ struct ChatScreen: View {
         let carded = Set(prompts.subjects.compactMap(\.chatID))
         let attention = machineSession?.attention
         guard
-            let childID = model.subagentRows.first(where: { row in
-                guard let id = row.childId, !carded.contains(id) else { return false }
-                return row.status == .running && ChatSubagents.childWaiting(row, task: nil, attention: attention)
-            })?.childId
+            let childID = model.subagentRows.lazy.map({ ChatSubagents.current($0, in: machineSession?.tasks) }).first(
+                where: { row in
+                    guard let id = row.childId, !carded.contains(id) else { return false }
+                    return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)
+                })?.childId
         else { return nil }
         let child = promptFeed.model(for: childID)
         let attach: ChatPromptGap.Child.Attach =

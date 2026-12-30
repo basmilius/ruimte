@@ -11,7 +11,7 @@ struct ChatSubagentRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let item = branch.item {
-                ChatSubagentOwnRow(item: item, children: branch.children, presentation: presentation)
+                ChatSubagentOwnRow(record: item, children: branch.children, presentation: presentation)
             }
             if !branch.nested.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +26,7 @@ struct ChatSubagentRow: View {
 }
 
 private struct ChatSubagentOwnRow: View {
-    let item: ChatSubagentItem
+    let record: ChatSubagentItem
     let children: [ChatItemState]
     let presentation: ChatPresentation
     @State private var showingResult = false
@@ -35,11 +35,15 @@ private struct ChatSubagentOwnRow: View {
     private var expanded: Bool { !opens && presentation.expandedSubagents.contains(item.id) }
     private var opens: Bool { ChatSubagents.canOpen(item) }
 
-    private var task: AgentTask? { ChatSubagents.taskID(item).flatMap { presentation.agentSources?.tasks?.task($0) } }
+    private var task: AgentTask? {
+        ChatSubagents.taskID(record).flatMap { presentation.agentSources?.tasks?.task($0) }
+    }
+    private var item: ChatSubagentItem { ChatSubagents.current(record, task: task) }
+    private var crumb: SubagentCrumb { SubagentCrumb(record, task: task) }
 
     /// The project a task's child may make a design in, and that child's id.
     private var designSource: (workspace: MobileWorkspace, agent: String)? {
-        guard item.origin == .ruimte, let agent = ChatSubagents.childID(item, task: task), !agent.isEmpty,
+        guard item.origin == .ruimte, let agent = item.childId, !agent.isEmpty,
             let workspace = presentation.agentSources?.workspace
         else { return nil }
         return (workspace, agent)
@@ -49,13 +53,13 @@ private struct ChatSubagentOwnRow: View {
         Group {
             if let source = designSource, let folder = source.workspace.session.designAgents.folder(source.agent) {
                 ChatDesignTaskCard(
-                    item: item, agentID: source.agent, folder: folder, workspace: source.workspace,
+                    item: item, crumb: crumb, agentID: source.agent, folder: folder, workspace: source.workspace,
                     presentation: presentation)
             } else {
                 row
             }
         }
-        .task(id: "\(ChatSubagents.childID(item, task: task) ?? ""):\(presentation.connected)") {
+        .task(id: "\(item.childId ?? ""):\(presentation.connected)") {
             guard let source = designSource, presentation.connected else { return }
             await source.workspace.session.designAgents.ask(project: source.workspace.projectID, agent: source.agent)
         }
@@ -64,7 +68,7 @@ private struct ChatSubagentOwnRow: View {
     /// The conversation opens on a page of its own, as a row of the sub-agent list does.
     private var press: ChatLinePress {
         opens
-            ? .leads { presentation.conversationRequest = SubagentCrumb(item, task: task) }
+            ? .leads { presentation.conversationRequest = crumb }
             : .folds { presentation.toggleSubagent(item.id) }
     }
 
@@ -186,10 +190,9 @@ struct ChatTaskLine: View {
 
     var body: some View {
         let task = ChatSubagents.taskID(item).flatMap { sources?.tasks?.task($0) }
-        let child = ChatSubagents.childID(item, task: task).flatMap { sources?.attention?.agents[$0] }
+        let child = item.childId.flatMap { sources?.attention?.agents[$0] }
         let state = ChatSubagents.taskRowState(
-            item, task: task,
-            childWaiting: ChatSubagents.childWaiting(item, task: task, attention: sources?.attention))
+            item, task: task, childWaiting: ChatSubagents.childWaiting(item, attention: sources?.attention))
         ChatLine(tone: state == .failed ? .failed : nil, open: open, press: press) {
             if state == .running {
                 Spinner(size: ChatLineMetrics.icon).foregroundStyle(MobileStyle.statusRunning)

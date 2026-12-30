@@ -156,15 +156,34 @@ enum ChatSubagents {
         return task.isEmpty ? nil : task
     }
 
-    /// The agent on a row: a task handed on names its new one, which the row a fork copied never does.
-    static func childID(_ agent: ChatSubagentItem, task: AgentTask?) -> String? {
-        agent.childId.map { task?.childId ?? $0 }
+    /// A row as its task stands now: who works on it and how it ended. The row a fork copied never learns either, and
+    /// the row of the chat that gave the task may lag.
+    @MainActor static func current(_ agent: ChatSubagentItem, in tasks: TaskStore?) -> ChatSubagentItem {
+        current(agent, task: taskID(agent).flatMap { tasks?.task($0) })
     }
 
-    @MainActor static func childWaiting(_ agent: ChatSubagentItem, task: AgentTask?, attention: AttentionStore?)
-        -> Bool
-    {
-        guard let id = childID(agent, task: task), let attention else { return false }
+    static func current(_ agent: ChatSubagentItem, task: AgentTask?) -> ChatSubagentItem {
+        guard let task else { return agent }
+        let status: ChatSubagentStatus =
+            switch task.status {
+            case .open: .running
+            case .done: .done
+            case .failed, .cancelled: .failed
+            case .unknown: agent.status
+            }
+        return ChatSubagentItem(
+            id: agent.id, createdAt: agent.createdAt, turnId: agent.turnId, kind: agent.kind,
+            toolUseId: agent.toolUseId, description: agent.description, subagentType: agent.subagentType,
+            model: agent.model, prompt: agent.prompt, background: agent.background, status: status,
+            stopped: agent.stopped, startedAt: agent.startedAt, finishedAt: task.settledAt, summary: agent.summary,
+            result: task.result?.text ?? agent.result, usage: agent.usage, lastTool: agent.lastTool,
+            outputFile: agent.outputFile, itemsTruncated: agent.itemsTruncated, native: agent.native,
+            origin: agent.origin, childId: agent.childId.map { _ in task.childId },
+            parentToolUseId: agent.parentToolUseId)
+    }
+
+    @MainActor static func childWaiting(_ agent: ChatSubagentItem, attention: AttentionStore?) -> Bool {
+        guard let id = agent.childId, let attention else { return false }
         return attention.needsYou(id) || attention.waits[id] != nil
     }
 
@@ -243,14 +262,15 @@ enum ChatSubagents {
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
     /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
     /// of the original, so there is none for a task known to be of another chat. While the task is not known,
-    /// `forkedAt` tells the copied rows from the fork's own.
+    /// `forkedAt` tells the copied rows from the fork's own. There is none either while the row and the task name
+    /// different agents, since an older machine stops the one on the row.
     static func stop(
         _ call: AgentCall, task: AgentTask?, in chatID: String, forkedAt: Double?, turnRunning: Bool
     ) -> SubagentStop? {
         guard call.status == .running else { return nil }
         if call.origin == "ruimte" {
             if let task {
-                guard task.parentId == chatID, task.status == .open else { return nil }
+                guard task.parentId == chatID, task.status == .open, task.childId == call.childID else { return nil }
             } else if let forkedAt, (call.item?.startedAt ?? 0) <= forkedAt {
                 return nil
             }

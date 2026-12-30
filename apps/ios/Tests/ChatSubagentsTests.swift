@@ -134,6 +134,8 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(stop(task, nil, "lead", true), .task, "A closed project tells of no task")
         XCTAssertNil(stop(agent("t", extra: ["origin": .string("ruimte")]), given, "lead", false))
         XCTAssertNil(stop(task, given, "fork", true))
+        let moved = TaskWire.task("1", parent: "lead", child: "after", created: 10)
+        XCTAssertNil(stop(task, moved, "lead", true), "An older machine stops the agent its row still names")
         let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)
         XCTAssertNil(stop(task, settled, "lead", true))
     }
@@ -156,13 +158,37 @@ final class ChatSubagentsTests: XCTestCase {
         let kept = TaskWire.task("1", parent: "lead", child: "before")
         XCTAssertNil(SubagentCrumb(row, task: kept).chatID)
         XCTAssertTrue(SubagentCrumb(row, task: kept).stops)
-        XCTAssertEqual(ChatSubagents.childID(row, task: nil), "before")
+        XCTAssertEqual(ChatSubagents.current(row, task: nil).childId, "before")
 
         let moved = TaskWire.task("1", parent: "lead", child: "after")
         let crumb = SubagentCrumb(row, task: moved)
         XCTAssertEqual(crumb.chatID, "lead")
         XCTAssertFalse(crumb.stops, "A fork may not stop the agent of its original")
-        XCTAssertEqual(ChatSubagents.childID(row, task: moved), "after")
+        XCTAssertEqual(ChatSubagents.current(row, task: moved).childId, "after")
+    }
+
+    @MainActor func testACopiedRowOfATaskThatFinishedNoLongerRuns() async throws {
+        try NativePresentationProbe.enableAccessibility()
+        let started = Date.now.timeIntervalSince1970 * 1000 - 95_000
+        let row = agent("task-1", started: started, extra: ["origin": .string("ruimte"), "childId": .string("before")])
+        let tasks = TaskStore(client: ScriptedMachine())
+        let presentation = ChatPresentation()
+        presentation.agentSources = ChatAgentSources(tasks: tasks)
+        let host = UIHostingController(
+            rootView: ChatSubagentRow(
+                branch: ChatSubagentBranch(ChatItemState(.subagent(row)), children: [:]), presentation: presentation))
+        let window = UIWindow.showing(host, size: CGSize(width: 402, height: 200))
+        defer { window.close() }
+        _ = NativePresentationProbe.labels(in: host.view)
+        await displayFrames(10)
+        XCTAssertFalse(NativePresentationProbe.labels(in: host.view).contains { $0.contains("3s") })
+
+        tasks.put(
+            TaskWire.task(
+                "1", parent: "lead", child: "after", created: started, status: "done", settled: started + 3_000))
+        await displayFrames(10)
+        let labels = NativePresentationProbe.labels(in: host.view)
+        XCTAssertTrue(labels.contains { $0.contains("3s") }, "\(labels)")
     }
 
     @MainActor func testTheTimeIsHowLongItRunsOrWhenItEnded() {

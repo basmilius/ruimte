@@ -17,6 +17,7 @@ struct ChatDesignOpen: Identifiable, Hashable {
 /// there from the start so the thread never jumps, and the pages with the way into the design under it.
 struct ChatDesignTaskCard: View {
     let item: ChatSubagentItem
+    let crumb: SubagentCrumb
     let agentID: String
     let folder: String
     let workspace: MobileWorkspace
@@ -29,8 +30,7 @@ struct ChatDesignTaskCard: View {
     var body: some View {
         let task = ChatSubagents.taskID(item).flatMap { sources?.tasks?.task($0) }
         let state = ChatSubagents.taskRowState(
-            item, task: task,
-            childWaiting: ChatSubagents.childWaiting(item, task: task, attention: sources?.attention))
+            item, task: task, childWaiting: ChatSubagents.childWaiting(item, attention: sources?.attention))
         let entries = listing.pages ?? []
         let newestFirst = entries.map(\.name)
         let names = DesignAgentPages.byName(newestFirst)
@@ -39,8 +39,7 @@ struct ChatDesignTaskCard: View {
         let shown = DesignAgentPages.cardPage(newestFirst, picked: picked, result: state == .done ? item.result : nil)
         VStack(alignment: .leading, spacing: 0) {
             ChatTaskLine(
-                item: item, sources: sources,
-                press: .leads { presentation.conversationRequest = SubagentCrumb(item, task: task) },
+                item: item, sources: sources, press: .leads { presentation.conversationRequest = crumb },
                 line: line(state, pages: names, inProgress)
             )
             .accessibilityHint("Opens the conversation")
