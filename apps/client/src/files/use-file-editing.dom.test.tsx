@@ -1,5 +1,8 @@
 import { afterEach, expect, test } from 'bun:test';
 import { act } from 'react';
+import { DraftBar } from '@/files/DraftBar';
+import { endpointKey } from '@/state/keys';
+import { useTextDrafts } from '@/state/text-drafts';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { windowWorkspace } from '@/workspace/window';
 import { mount, until, type Mounted } from '../../testing/dom';
@@ -21,6 +24,7 @@ let page: Mounted;
 afterEach(async () => {
     await page?.unmount();
     workspace?.close();
+    useTextDrafts.setState({ rows: {} });
 });
 
 test('an editor re-reads indentation only when its configuration can have changed', async () => {
@@ -46,4 +50,29 @@ test('an editor re-reads indentation only when its configuration can have change
         );
         await until(() => page.host.querySelector('output')?.textContent === String(tabSize));
     }
+});
+
+test('a file whose text the storage has no room for says so until it is kept', async () => {
+    const show = (unkept: boolean): void =>
+        useTextDrafts.setState({
+            rows: {
+                [endpointKey('local', '/work/atlas/greet.ts')]: {
+                    disk: 'one',
+                    mtime: 1,
+                    text: 'typed',
+                    saving: false,
+                    problem: { kind: 'error', message: 'The disk is full.' },
+                    unkept
+                }
+            }
+        });
+    show(true);
+    page = mount();
+    await page.render(<DraftBar endpointId="local" path="/work/atlas/greet.ts" />);
+    expect(page.host.textContent).toContain('Not saved. The disk is full.');
+    expect(page.host.textContent).toContain('Your unsaved text is lost when this window closes.');
+
+    await act(async () => show(false));
+    expect(page.host.textContent).toContain('Not saved. The disk is full.');
+    expect(page.host.textContent).not.toContain('is lost when this window closes');
 });

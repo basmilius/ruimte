@@ -14,7 +14,7 @@ import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { hasLocalMachine, isRealMachine } from '@/state/local-machine';
 import { forgetProjectPanels } from '@/state/panel-memory';
-import { useProject } from '@/state/project';
+import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
@@ -40,7 +40,7 @@ export interface SwitchDeps {
     current(): Whereabouts | null;
     /* False once `current` was left, which still draws it but saves nothing of it any more. */
     live(): boolean;
-    leave(): Promise<void>;
+    leave(leaving?: LeaveAnswer): Promise<void>;
     enter(endpointId: string, request: OpenRequest): Promise<void>;
     toStart(): void;
     /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it. */
@@ -75,9 +75,10 @@ function requestOf(plan: SwitchPlan): OpenRequest {
  * at a time: when another window has it, that one comes to the front. Then the open project is left
  * and the next one is built in a workspace of its own. A run remembers what it left and what it
  * entered, so going back undoes exactly that. A project an earlier run left and could not replace is
- * still on screen without its clients: picking it opens it again, and so does going back.
+ * still on screen without its clients: picking it opens it again, and so does going back. `leaving` is
+ * what the person answered about the open project, and it is read only once that project is left.
  */
-export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS): SwitchRun {
+export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leaving: LeaveAnswer = DROPS_NOTHING): SwitchRun {
     let left: Whereabouts | null = null;
     let entered = false;
     /* What the window showed when it asked the shell for the next project, which going back asks for again. */
@@ -135,7 +136,7 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS): Switc
                 return;
             }
             if (here) {
-                await deps.leave();
+                await deps.leave(leaving);
                 left = here;
             }
             if (signal.aborted) {
@@ -173,20 +174,22 @@ function targetOf(plan: SwitchPlan): SwitchTarget {
     };
 }
 
-async function begin(plan: SwitchPlan): Promise<SwitchOutcome> {
+async function begin(plan: SwitchPlan, answered?: LeaveAnswer): Promise<SwitchOutcome> {
     const stays = plan.kind === 'project' && isOpenHere(plan.endpointId, plan.projectId);
-    if (!stays && !(await confirmLeavingConflict())) {
+    const leaving = stays ? DROPS_NOTHING : (answered ?? (await confirmLeavingConflict()));
+    if (leaving === null) {
         return 'cancelled';
     }
-    return projectSwitch.start(targetOf(plan), () => switchRun(plan));
+    return projectSwitch.start(targetOf(plan), () => switchRun(plan, REAL_DEPS, leaving));
 }
 
 /*
  * Opens a project on the machine it belongs to. The only way in: a project id means nothing without
- * the daemon that minted it, so picking one out of the union is also picking a machine.
+ * the daemon that minted it, so picking one out of the union is also picking a machine. `answered` is
+ * for a caller that asked about the open conflict already.
  */
-export function openProject(endpointId: string, projectId: string): Promise<SwitchOutcome> {
-    return begin({ kind: 'project', endpointId, projectId });
+export function openProject(endpointId: string, projectId: string, answered?: LeaveAnswer): Promise<SwitchOutcome> {
+    return begin({ kind: 'project', endpointId, projectId }, answered);
 }
 
 /*
@@ -200,14 +203,14 @@ export function openFolderOn(endpointId: string, folder: string, createFolder = 
 
 /*
  * Puts the open project away and goes back to the start screen, with the unsaved edits of an open
- * conflict dropped. The machine ends its sessions only once no other client has it open.
+ * conflict dropped only as far as `leaving` covers it. The machine ends its sessions only once no other client has it open.
  */
-export async function closeProject(): Promise<void> {
+export async function closeProject(leaving?: LeaveAnswer): Promise<void> {
     const workspace = windowWorkspace();
     if (!workspace) {
         return;
     }
-    await workspace.connection.projects.closeProject();
+    await workspace.connection.projects.closeProject(leaving);
     showStart();
 }
 

@@ -27,6 +27,9 @@ export interface TextDraft {
     problem: DraftProblem | null;
     /* What the file holds now when it moved under unsaved text; `disk` stays the version the text started from, which is the base of the three-way merge. */
     incoming?: DiskText;
+
+    /* The storage had no room for this text, so it is gone with the window until a later try fits or the file is saved. */
+    unkept?: boolean;
 }
 
 /* Why a draft is written: a person's save, the pause after typing, the editor losing focus, or a workspace edit of a server. */
@@ -461,8 +464,14 @@ export class TextDrafts {
         const { disk, mtime, text } = draft;
         const staged = pending.staged || (pending.timer === null && pending.saving === null && draft.problem === null);
 
-        if (keepDraft(key, { projectId: pending.projectId, disk, mtime, text, staged })) {
+        const kept = keepDraft(key, { projectId: pending.projectId, disk, mtime, text, staged });
+
+        if (kept) {
             pending.kept = text;
+        }
+
+        if (kept === (draft.unkept === true)) {
+            this.patch(key, { unkept: !kept });
         }
     }
 
@@ -597,7 +606,18 @@ export class TextDrafts {
     private patch(key: string, patch: Partial<TextDraft>): void {
         useTextDrafts.setState((state) => {
             const draft = state.rows[key];
-            return draft === undefined ? state : { rows: { ...state.rows, [key]: { ...draft, ...patch } } };
+
+            if (draft === undefined) {
+                return state;
+            }
+
+            const next = { ...draft, ...patch };
+
+            if (!isUnsavedDraft(next)) {
+                delete next.unkept;
+            }
+
+            return { rows: { ...state.rows, [key]: next } };
         });
 
         const pending = this.pending.get(key);
