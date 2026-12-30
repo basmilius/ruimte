@@ -660,6 +660,7 @@
 		D616EC684C06CA978977C775 /* UnsavedWorkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0904971DCF2C35252FBA139A /* UnsavedWorkTests.swift */; };
 		D6BD49E3D99BE3D5B7B40C1C /* NotificationKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51167A89B96782CD4AA52810 /* NotificationKeys.swift */; };
 		D6FD6C3785D1017DC74B3E80 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360CC2CFC02B68B045C92968 /* NotificationService.swift */; };
+		D7F804B3528B8EEC8971881F /* HeldTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29A453B73EB4A8B22D801EF /* HeldTasks.swift */; };
 		D7FA9A3E252629C6B70568CA /* ProcessesPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = D96A6B0E983DF98BFAA61C16 /* ProcessesPage.swift */; };
 		D819BB1F52A98EAF51DC5495 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2C204ABF7BF115B3485C914E /* Assets.xcassets */; };
 		D8460325BECE2663E0DF590E /* NotePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6F3DF81A826E0BBEC6CEFF5 /* NotePage.swift */; };
@@ -1413,6 +1414,7 @@
 		C205D0519ECDE583796BB7C6 /* VoiceLiveIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLiveIntents.swift; sourceTree = "<group>"; };
 		C207235C16067C091A466267 /* LaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchTests.swift; sourceTree = "<group>"; };
 		C24E5433D507E46BA990EE06 /* WebPageChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPageChromeTests.swift; sourceTree = "<group>"; };
+		C29A453B73EB4A8B22D801EF /* HeldTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldTasks.swift; sourceTree = "<group>"; };
 		C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPageChrome.swift; sourceTree = "<group>"; };
 		C330157D0E634A036392CFE8 /* UiTextViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiTextViews.swift; sourceTree = "<group>"; };
 		C33862540C4519EE0DC0C754 /* WatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelay.swift; sourceTree = "<group>"; };
@@ -1986,6 +1988,7 @@
 		523460D8B893AFBD246215E1 /* Home */ = {
 			isa = PBXGroup;
 			children = (
+				C29A453B73EB4A8B22D801EF /* HeldTasks.swift */,
 				3672ED85DB328CCDD6A8E696 /* HomeAgentColumns.swift */,
 				ADF4167F6DE38BD0DFFF5555 /* HomeAnswer.swift */,
 				00AD1EEA5A7E7AEE7C1B6960 /* HomeArrivals.swift */,
@@ -3557,6 +3560,7 @@
 				A10BE060E0ECDBC7B47DB491 /* GitWorktreePage.swift in Sources */,
 				52044F16FB5C9FC9FF67A877 /* GitWorktrees.swift in Sources */,
 				DFF7EA05554B39FA0B032ACA /* GitWorktreesPage.swift in Sources */,
+				D7F804B3528B8EEC8971881F /* HeldTasks.swift in Sources */,
 				7BDA8AE78026E5E7574A0665 /* HomeAgentColumns.swift in Sources */,
 				862912DF6C0CB25F24956031 /* HomeAnswer.swift in Sources */,
 				B5A64C1951E205790484714B /* HomeArrivals.swift in Sources */,

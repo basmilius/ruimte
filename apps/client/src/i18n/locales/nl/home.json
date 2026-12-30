@@ -9,7 +9,13 @@
     },
     "needsYou": {
         "subagent": "Gevraagd door zijn sub-agent {{title}}",
-        "replaced": "Eerdere vraag"
+        "replaced": "Eerdere vraag",
+        "tasks_one": "{{shown}} taak wacht",
+        "tasks_other": "{{shown}} taken wachten",
+        "moreTasks": "nog {{shown}}",
+        "goOn": "Verdergaan",
+        "removeTasks": "Taken verwijderen",
+        "changed": "Er houdt nu iets anders deze taken tegen. Bekijk ze en klik weer op Verdergaan."
     },
     "own": {
         "working": "Aan het werk",

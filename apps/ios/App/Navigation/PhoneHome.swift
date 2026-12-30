@@ -130,7 +130,7 @@ struct PhoneHome: View {
                 machine: Bindable(router).homeMachine)
         )
         .modifier(
-            HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
+            HomeWatch(runtime: runtime, now: now, scheduled: scheduled, home: home) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
     }
@@ -290,14 +290,43 @@ struct HomeWatch: ViewModifier {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     let openTarget: () -> VoiceScene.Place?
     @Environment(\.voiceScene) private var voiceScene
 
     func body(content: Content) -> some View {
         content
             .modifier(ScheduledWatch(runtime: runtime, model: scheduled))
+            .background { NeedsYouWidgetFollower(now: now, scheduled: scheduled, home: home) }
             .task(id: runtime.account?.id) { await AccountPictures.shared.load(for: runtime.account) }
             .onAppear { voiceScene?.openTarget = openTarget }
+    }
+}
+
+/// Hands the needs-you widgets what Home lists. In a view of its own, as `HomeWaitingReader` is.
+private struct NeedsYouWidgetFollower: View {
+    let now: NowModel
+    let scheduled: ScheduledModel
+    let home: HomeModel
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Color.clear
+            .onChange(of: now.board(with: scheduled.board(now: .now), of: home.standing)) { record() }
+            // A machine may answer without changing the board.
+            .onChange(of: now.unheard) { record() }
+            .onChange(of: now.unreadRoutines(scheduled)) { record() }
+            .onChange(of: now.lost) { record() }
+            // A quiet board changes nothing, and its widget would look older than it is.
+            .onChange(of: phase, initial: true) { _, current in
+                if current == .active { record() }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func record() {
+        guard now.loaded else { return }
+        NeedsYouWidgetRecorder.record(now, scheduled: scheduled, home: home.standing)
     }
 }
 

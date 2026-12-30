@@ -152,8 +152,6 @@ struct AppHome: View {
             runtime.connections.setScene(sceneID, foreground: current != .background)
             if current == .active {
                 Task { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
-                // A quiet board changes nothing, and its widget would look older than it is.
-                if now.loaded { NeedsYouWidgetRecorder.record(now) }
             }
             if current == .background, !runtime.machines.isEmpty { UsageWidgetRefresh.schedule() }
         }
@@ -351,7 +349,6 @@ private struct NowFollower: View {
     private func record() {
         guard now.loaded else { return }
         ProjectWidgetRecorder.record(now)
-        NeedsYouWidgetRecorder.record(now)
         ChatTargetRecorder.record(now)
         NotificationSounds.recordNodes(
             now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)

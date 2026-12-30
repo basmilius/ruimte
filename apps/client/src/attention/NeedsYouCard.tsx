@@ -12,22 +12,14 @@ import {
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
-import type {
-    ChatAttachResult,
-    ComputerApproval,
-    FromMachine,
-    LaunchApproval,
-    MergeProposal,
-    ProjectProposal,
-    SecretRequest,
-    TunnelProposal
-} from '@ruimte/contracts';
+import type { ComputerApproval, LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
 import { useAskingNode } from '@/attention/asking-node';
 import { canvasPrompts, idOfPrompt, stackFront, type CanvasPrompt } from '@/attention/canvas-prompts';
+import { chatOf, lastTextOf } from '@/attention/chat-read';
 import { useHeldChat } from '@/attention/held-chat';
 import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
@@ -83,33 +75,12 @@ function clientsOn(endpointId: string): ChatPromptClients {
     };
 }
 
-/* Enough of a chat for its prompts: every item that came with the read, the requests from before its page among them. */
-function chatOf(result: FromMachine<ChatAttachResult>): ChatState {
-    const byId = Object.fromEntries([...(result.pending ?? []), ...result.items].map((item) => [item.id, item]));
-    return { info: result.info, items: byId, structure: byId, order: Object.keys(byId) };
-}
-
 interface WaitingPrompts {
     /* Null until the chat was read. */
     prompts: CanvasPrompt[] | null;
     failed: boolean;
     lastText: string | null;
     reread(): void;
-}
-
-/* Existing words only: the queue adds no model turn to summarize a finished turn. */
-function lastTextOf(chat: ChatState | undefined): string | null {
-    for (const id of [...(chat?.order ?? [])].reverse()) {
-        const item = chat?.items[id];
-        const text = item?.kind === 'assistant' && !item.parentToolUseId ? item.text : item?.kind === 'note' && item.level === 'error' ? item.text : '';
-        const trimmed = text.trim();
-
-        if (trimmed) {
-            return trimmed;
-        }
-    }
-
-    return null;
 }
 
 function QueueExcerpt({ text }: { text: string }) {

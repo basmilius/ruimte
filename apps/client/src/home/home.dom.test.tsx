@@ -1486,7 +1486,7 @@ describe('a chat of Home that asks the person something', () => {
         studio.answer('chat.attach', ({ chatId }) => {
             const info = chats.find((known) => known.chatId === chatId) ?? chatInfoOf(chatId);
 
-            return { info, items: info.requests === undefined ? [] : [APPROVAL] };
+            return { info, seq: 7, items: info.requests === undefined ? [] : [APPROVAL] };
         });
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
@@ -1523,6 +1523,194 @@ describe('a chat of Home that asks the person something', () => {
         await clickOn(button(label, sectionTitled('Needs you')!));
         await until(() => requestsOf(type).length === 1);
         expect(requestsOf(type)[0]).toEqual(payload);
+    });
+
+    /* A chat at rest whose tasks wait for the person. */
+    function holding(chatId: string, patch: Partial<ChatInfo> = {}): ChatInfo {
+        const queue = ['Update the changelog', 'Tag the release'].map((text, i) => ({ id: `task-${i}`, text, createdAt: i }));
+
+        return chatInfoOf(chatId, { queue, queuePaused: true, ...patch });
+    }
+
+    /*
+     * What the machine does with the queue of a chat, told to every client one step at a time and in the order of
+     * `ChatCore`: a turn is over before anything holds the queue.
+     */
+    function changeChat(chatId: string, ...steps: Partial<ChatInfo>[]): void {
+        for (const step of steps) {
+            chats = chats.map((info) => (info.chatId === chatId ? { ...info, ...step } : info));
+            studio.emit('chat.status', { chatId, info: chats.find((info) => info.chatId === chatId)! });
+        }
+    }
+
+    /* The queue goes on with its first task. */
+    function goOn(chatId: string): void {
+        const { queue = [] } = chats.find((info) => info.chatId === chatId)!;
+        const lifted = { queueAsked: undefined, queueStops: undefined };
+        changeChat(chatId, lifted, { queuePaused: false }, { queue: queue.slice(1) }, { status: 'running', activeTurnId: 'next' });
+    }
+
+    function unqueue(chatId: string, messageId: string): void {
+        const { queue = [] } = chats.find((info) => info.chatId === chatId)!;
+        const left = queue.filter(({ id }) => id !== messageId);
+        changeChat(chatId, { queue: left, ...(left.length > 0 ? {} : { queueAsked: undefined, queueStops: undefined }) });
+    }
+
+    test('one that asked something and holds tasks shows both, and goes on with them', async () => {
+        await openWith(holding(left.chatId, { status: 'running', activeTurnId: 'turn', queuePaused: false }));
+        expect(sectionTitled('Needs you')).toBeNull();
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chats.find((info) => info.chatId === chatId)!,
+            seq: 7,
+            items: [
+                {
+                    kind: 'assistant',
+                    id: 'said',
+                    createdAt: 1,
+                    turnId: 'turn',
+                    text: 'The notes are ready.\n\nShall I publish them?',
+                    streaming: false
+                } as ChatItem
+            ]
+        }));
+        await act(async () => changeChat(left.chatId, { status: 'idle', activeTurnId: null }, { queueAsked: { turnId: 'turn' } }, { queuePaused: true }));
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Shall I publish them?') === true);
+
+        const card = sectionTitled('Needs you')!;
+        expect(card.textContent).toContain('2 tasks wait');
+        expect(card.textContent).toContain('Update the changelog');
+        expect(card.textContent).not.toContain('The notes are ready.');
+
+        studio.answer('chat.stopQueue', ({ chatId }) => {
+            goOn(chatId);
+
+            return {};
+        });
+        await clickOn(button('Go on', card));
+        await until(() => sectionTitled('Needs you') === null);
+        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
+        // At rest for a while it left the memory of its machine, which then refuses both.
+        expect(studio.chatsMade().map(({ chatId }) => chatId)).toContain(left.chatId);
+    });
+
+    test('the choices its question offers stand on the card', async () => {
+        const source = '<Choices><Choice>Ship it</Choice><Choice>Hold it</Choice></Choices>';
+        const before = 'Ship or hold?\n\n';
+        const text = `${before}\`\`\`ruimte-ui\n${source}\n\`\`\``;
+        const ui = [{ ...compileUiBlock(source, { id: 'pick', final: true }), start: before.length, end: text.length }];
+        const said = { kind: 'assistant', id: 'said', createdAt: 1, turnId: 'turn', text, streaming: false, ui } as unknown as ChatItem;
+        await openWith(holding(left.chatId, { queueAsked: { turnId: 'turn' } }));
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chats.find((info) => info.chatId === chatId)!, seq: 7, items: [said] }));
+        await act(async () => changeChat(left.chatId, { queueStops: true }));
+
+        await until(() => sectionTitled('Needs you')?.textContent?.includes('Ship it') === true);
+        expect(sectionTitled('Needs you')?.textContent).toContain('Ship or hold?');
+        expect(sectionTitled('Needs you')?.textContent).toContain('Hold it');
+    });
+
+    test.each([
+        [['staging'], ['chat.sendNow staging']],
+        [
+            ['staging', 'quietly'],
+            ['chat.stopQueue true', 'chat.sendNow staging']
+        ]
+    ])('messages the agent never got go out before the tasks behind them: %j', async (missed, expected) => {
+        const [task] = holding(left.chatId).queue!;
+        const queue = [...missed.map((id, i) => ({ id, text: `Use ${id}`, createdAt: i, steering: true, undelivered: 'unsent' as const })), task!];
+        const sent: string[] = [];
+
+        studio.answer('chat.stopQueue', ({ stops }) => {
+            sent.push(`chat.stopQueue ${stops}`);
+
+            return {};
+        });
+
+        studio.answer('chat.sendNow', ({ messageId }) => {
+            sent.push(`chat.sendNow ${messageId}`);
+
+            return {};
+        });
+        await openWith(holding(left.chatId, { queue }));
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+
+        await clickOn(button('Go on'));
+        await until(() => sent.length === expected.length);
+        expect(sent).toEqual(expected);
+    });
+
+    test('the tasks of one the person paused can be removed', async () => {
+        studio.answer('chat.unqueue', ({ chatId, messageId }) => {
+            unqueue(chatId, messageId);
+
+            return { message: { id: messageId, text: '', createdAt: 1 } };
+        });
+        await openWith(holding(left.chatId, { queueStops: true }));
+        await until(() => button('Remove tasks') !== null);
+
+        await clickOn(button('Remove tasks'));
+        await until(() => sectionTitled('Needs you') === null);
+        expect(requestsOf('chat.unqueue')).toEqual(['task-0', 'task-1'].map((messageId) => ({ chatId: left.chatId, messageId })));
+    });
+
+    test('the tasks are those of the question itself while an agent it gave a task to asks something snoozed', async () => {
+        const task = taskOf('dig', { projectId: 'chats', parentId: left.chatId, childId: 'digger' });
+        useTasks.setState({ byEndpoint: { [STUDIO]: { [task.id]: task } } });
+        useSnoozes.getState().receive(STUDIO, [{ nodeId: 'digger', until: JUST_NOW + 24 * 60 * 60_000 }]);
+        release.push(() => useSnoozes.getState().receive(STUDIO, []));
+        studio.answer('chat.stopQueue', ({ chatId }) => {
+            goOn(chatId);
+
+            return {};
+        });
+        await openWith(holding(left.chatId), waiting('digger'));
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+
+        await clickOn(button('Go on'));
+        await until(() => requestsOf('chat.stopQueue').length === 1);
+        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
+    });
+
+    test('a press on what held the tasks before is refused, and the next one counts for what holds them now', async () => {
+        await openWith(holding(left.chatId));
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+
+        // Another device went on and paused again, and the machine did not tell of it yet.
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chats.find((info) => info.chatId === chatId)!, seq: 12, items: [] }));
+        studio.answer('chat.stopQueue', ({ chatId, seq }) => {
+            if (seq !== 12) {
+                throw new TransportError('request-not-found', 'What holds the queue changed');
+            }
+
+            goOn(chatId);
+
+            return {};
+        });
+        await clickOn(button('Go on'));
+        await until(() => text().includes('Something else holds these tasks now.') && button('Go on')?.hasAttribute('disabled') === false);
+
+        await clickOn(button('Go on'));
+        await until(() => sectionTitled('Needs you') === null);
+        expect(requestsOf('chat.stopQueue')).toEqual([7, 12].map((seq) => ({ chatId: left.chatId, stops: false, seq })));
+    });
+
+    test('what is queued behind a turn at work needs nobody', async () => {
+        await openWith(holding(left.chatId, { status: 'running', activeTurnId: 'turn', queueStops: true, queuePaused: false }));
+
+        expect(sectionTitled('Needs you')).toBeNull();
+    });
+
+    test('the last chat of a machine that kept Home before asks in Needs you', async () => {
+        addMachine(attic, ATTIC, 'Attic', BOREALIS);
+        attic.answer('home.watch', () => ({ ...home, chat: null, next: null, leaving: [] }));
+        useHome.setState({ machine: STUDIO });
+        await openWith(waiting(last.chatId));
+        await until(() => button('Allow', dock()) !== null);
+
+        await act(async () => useHome.setState({ machine: ATTIC }));
+        await until(() => sectionTitled('Needs you') !== null && button('Allow', sectionTitled('Needs you')!) !== null);
+        await clickOn(button('Allow', sectionTitled('Needs you')!));
+        await until(() => requestsOf('chat.approve').length === 1);
+        expect(requestsOf('chat.approve')[0]).toMatchObject({ chatId: last.chatId });
     });
 
     test('the chats of Home stay known to this app once Home is off screen, for what it announces', async () => {
