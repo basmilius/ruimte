@@ -233,6 +233,7 @@ describe('the attention queue', () => {
                 'Refactor',
                 'Release notes'
             ]);
+            expect(document.getElementById(titles[2]!.getAttribute('aria-describedby')!)?.textContent).toStartWith('Working, but nothing heard for a while');
             expect(titles[1]!.querySelector('[aria-label="The last turn ended with an error"]')).not.toBeNull();
             expect(titles[3]!.textContent).toContain(formatMoment(resumeAt, NOW));
             expect(titles[3]!.textContent).toContain('Stopped on a usage limit. Resumes at');

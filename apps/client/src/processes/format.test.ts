@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProcessAlert, ProcessGroup, ProcessPoint } from '@ruimte/contracts';
-import { alertActions, alertPlacement, alertText, chartSeries, formatBytes, formatPercent, formatRate, groupTitle } from './format.ts';
+import { alertActions, alertDetail, alertPlacement, alertText, chartSeries, formatBytes, formatPercent, formatRate, groupTitle } from './format.ts';
 
 function alert(overrides: Partial<ProcessAlert>): ProcessAlert {
     return {
@@ -54,9 +54,14 @@ describe('the series', () => {
 
 describe('the warnings', () => {
     test('say what is wrong in one sentence and offer the button that fits', () => {
-        expect(alertText(alert({ kind: 'silent', since: 0 }), 14 * 60_000)).toBe('Working, but silent for 14 min');
+        expect(alertText(alert({ kind: 'silent', since: 0 }), 14 * 60_000)).toBe('Working, but nothing heard for a while');
         expect(alertActions(alert({ kind: 'busy-after-turn' }))).toEqual(['show', 'terminate']);
         expect(alertActions(alert({ kind: 'agent-gone' }))).toEqual(['resume']);
+    });
+
+    test('add only the pid, since the start of a busy stretch moves with the measurements of the machine', () => {
+        expect(alertDetail(alert({ kind: 'busy-after-turn' }))).toBe('PID 201');
+        expect(alertDetail(alert({ kind: 'agent-gone', pid: null }))).toBeNull();
     });
 
     test('sit under their node, else under the row of their process, else above the list', () => {
