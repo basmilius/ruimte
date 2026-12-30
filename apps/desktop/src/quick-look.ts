@@ -13,7 +13,11 @@ export interface QuickLookFiles {
 /* The endpoint id the client gives the machine this app runs, the only one whose folders are on this disk. */
 const LOCAL_KEY_PREFIX = 'local:';
 
-/* The folder of a project in the daemon's registry, or null when the registry does not name it. */
+/* The folder of the project a window shows, or null when it is on another machine or the daemon's registry does not name it. */
+export function projectFolderOf(windowKey: string | null, registry: string | null): string | null {
+    return registry === null || !windowKey?.startsWith(LOCAL_KEY_PREFIX) ? null : registryFolderOf(registry, windowKey.slice(LOCAL_KEY_PREFIX.length));
+}
+
 function registryFolderOf(registry: string, projectId: string): string | null {
     try {
         const parsed: unknown = JSON.parse(registry);
@@ -34,11 +38,10 @@ function registryFolderOf(registry: string, projectId: string): string | null {
  * file inside the folder of the project the window shows, on this machine, once links are resolved.
  */
 export async function quickLookPath(windowKey: string | null, requested: unknown, files: QuickLookFiles): Promise<string | null> {
-    if (windowKey === null || !windowKey.startsWith(LOCAL_KEY_PREFIX) || typeof requested !== 'string' || !isAbsolute(requested)) {
+    if (typeof requested !== 'string' || !isAbsolute(requested)) {
         return null;
     }
-    const registry = await files.registry();
-    const folder = registry === null ? null : registryFolderOf(registry, windowKey.slice(LOCAL_KEY_PREFIX.length));
+    const folder = projectFolderOf(windowKey, await files.registry());
     if (folder === null) {
         return null;
     }

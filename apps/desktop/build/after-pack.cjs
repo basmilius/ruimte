@@ -29,6 +29,7 @@ module.exports = async (context) => {
     if (platform === 'darwin') {
         // Speech to Text ships on macOS only; see `apps/speech-bridge/README.md`.
         expectFiles([join(native, 'speech-bridge')], `No speech helper; ${COMPILE_HINT}`);
+        expectFiles([join(resources, 'native', 'drag-out.node')], 'No drag-out module; run `bun run --cwd apps/desktop build` first');
         expectFiles([join(native, 'serve-sim-duo-hid')], `No iPhone Duo guest helper; ${COMPILE_HINT}`);
         expectFiles([join(native, 'serve-sim-camera-helper'), join(native, 'libSimCameraInjector.dylib')], `No simulator camera helper; ${COMPILE_HINT}`);
         expectFiles(

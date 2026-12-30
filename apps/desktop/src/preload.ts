@@ -44,8 +44,9 @@ const localMachineBridge = {
 const localMacBridge = {
     revealComputerUse: () => invoke('shell:reveal-computer-use'),
     previewFile: (path) => invoke('quick-look:show', path),
-    closeFilePreview: () => send('quick-look:close')
-} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
+    closeFilePreview: () => send('quick-look:close'),
+    dragFilesOut: (paths) => send('drag-out:offer', paths)
+} satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'dragFilesOut' | 'revealComputerUse'>;
 
 const bridge = {
     extensions: {
