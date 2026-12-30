@@ -18,6 +18,7 @@ import { installCaptureControls } from './main/capture-controls';
 import { installCaptureHolds } from './main/capture-holds';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installComputerUseReveal, installDialogs } from './main/dialogs';
+import { installDragOut } from './main/drag-out';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuestQuestions } from './main/guest-questions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
@@ -433,6 +434,11 @@ const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login
 if (localMachine && process.platform === 'darwin') {
     installComputerUseReveal(ipc, repoRoot);
     installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
+    installDragOut(ipc, {
+        modulePath: join(app.isPackaged ? process.resourcesPath : here, 'native', 'drag-out.node'),
+        ruimteHome,
+        keyOf: (window) => windows.keyOf(window)
+    });
 }
 
 const windowChannels = installWindows(ipc, { windows, theme });

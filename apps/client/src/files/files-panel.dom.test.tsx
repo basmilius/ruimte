@@ -3,9 +3,10 @@ import type { FsEntry, GitStatus } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFilesRoot } from '@/state/files-root';
 import { useUi } from '@/state/ui';
+import { draggedPaths } from '@/surface/canvas/drop';
 import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { buttonWithText, chip, everything, menuItem, treeRow, typeInto } from '../../testing/dom-helpers';
+import { buttonWithText, chip, everything, installDesktop, menuItem, removeDesktop, treeRow, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, gitStatus } from '../../testing/project-fixtures';
@@ -56,14 +57,42 @@ function emptyLine(): string | null {
     return line?.querySelector<HTMLElement>('[data-item-section="content"]')?.dataset.emptyLabel ?? null;
 }
 
-/* happy-dom hands React no event from inside the shadow root, so the right click lands on the host with the path of its row. */
-async function rightClick(path: string): Promise<void> {
+/* happy-dom hands React no event from inside the shadow root, so the event lands on the host with the path of its row. */
+async function dispatchOnRow(path: string, event: Event): Promise<void> {
     const host = page.host.querySelector<HTMLElement>('.adecore-file-tree-host')!;
     host.dataset.itemPath = path;
     await act(async () => {
-        host.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 40, clientY: 40, button: 2 }));
+        host.dispatchEvent(event);
     });
     delete host.dataset.itemPath;
+}
+
+/* What a drag of the row hands the desktop shell, and what it carries for a drop inside the app. */
+async function dragRow(path: string): Promise<{ offered: string[][]; inside: string[] }> {
+    const offered: string[][] = [];
+    const dataTransfer = new DataTransfer();
+    installDesktop({ dragFilesOut: (paths) => void offered.push(paths) });
+    await dispatchOnRow(path, Object.assign(new Event('dragstart', { bubbles: true, composed: true }), { dataTransfer }));
+
+    return { offered, inside: draggedPaths(dataTransfer) };
+}
+
+async function openPanel(options: { thisMachine?: boolean } = {}): Promise<void> {
+    workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} }, {}, options);
+    page = mount();
+    await page.renderApp();
+    await act(async () => useUi.getState().setPanel({ open: true, kind: 'files' }));
+    await until(() => chip('2 repos') !== null && treeRow('Makefile') !== null);
+}
+
+async function closePanel(): Promise<void> {
+    await act(async () => useUi.getState().setPanel({ open: false, kind: 'files' }));
+    await page.unmount();
+    workspace.close();
+}
+
+async function rightClick(path: string): Promise<void> {
+    await dispatchOnRow(path, new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true, clientX: 40, clientY: 40, button: 2 }));
 }
 
 beforeEach(async () => {
@@ -80,21 +109,28 @@ beforeEach(async () => {
     machine.answer('git.status', ({ cwd }) => (cwd === API ? status('develop', 2) : cwd === WORKTREE ? status('lexer') : status('main')));
     machine.answer('git.worktree-list', () => ({ worktrees: [{ path: WORKTREE, branch: 'lexer' }] }));
     machine.answer('fs.search', () => ({ files: ['api/feeds.yaml', 'web/FeedList.vue'], truncated: false }));
-    workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
-    page = mount();
-    await page.renderApp();
-    await act(async () => useUi.getState().setPanel({ open: true, kind: 'files' }));
-    await until(() => chip('2 repos') !== null && treeRow('Makefile') !== null);
+    await openPanel();
 });
 
 afterEach(async () => {
-    await act(async () => useUi.getState().setPanel({ open: false, kind: 'files' }));
-    await page.unmount();
-    workspace.close();
+    await closePanel();
+    removeDesktop();
     useFilesRoot.setState({ picked: {} });
 });
 
 describe('the files panel', () => {
+    test('a dragged file of this machine is offered to the desktop shell by its full path, beside what a drop inside the app reads', async () => {
+        await closePanel();
+        // Without the desktop shell this window has no machine of its own.
+        installDesktop();
+        await openPanel({ thisMachine: true });
+        expect(await dragRow('Makefile')).toEqual({ offered: [[`${FOLDER}/Makefile`]], inside: ['Makefile'] });
+    });
+
+    test('a dragged file of another machine only goes to a drop inside the app', async () => {
+        expect(await dragRow('Makefile')).toEqual({ offered: [], inside: ['Makefile'] });
+    });
+
     test('a worktree picked in the chip roots the tree there, and Project goes back', async () => {
         await clickOn(chip('2 repos'));
         await until(() => menuItem('lexer') !== null);

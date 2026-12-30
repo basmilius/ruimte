@@ -32,6 +32,7 @@ import { perform } from '@/action-port/perform';
 import { folderWatches } from '@/controllers/fs-watch';
 import { soleRepo, useGitCheckouts, useProjectRepos, withoutNestedCheckouts, type GitCheckoutRef } from '@/controllers/git-repos';
 import { useProjectNodes, useWorktrees, worktreeLists } from '@/controllers/worktrees';
+import { desktop } from '@/desktop/bridge';
 import { fileInfoOf } from '@/extensions/file-info';
 import { SlotRow } from '@/extensions/SlotSurfaces';
 import { BranchMenu } from '@/files/BranchMenu';
@@ -47,6 +48,7 @@ import { isQuickLookKey, useQuickLook } from '@/files/quick-look';
 import { basenameOf, dirnameOf } from '@/paths/file-path';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
+import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useFiles } from '@/state/files';
 import { filesRootOf, useFilesRoot } from '@/state/files-root';
 import { useGit } from '@/state/git';
@@ -630,6 +632,11 @@ export function FilesPanel() {
         // The canvas needs directory slashes; a chat mention only needs the path.
         writePathsDrag(event.dataTransfer, named);
         writeMentionDrag(event.dataTransfer, named.map(dirPathOf));
+
+        // A file of another machine is not on this disk, so only its path can be dragged.
+        if (endpointId === LOCAL_ENDPOINT_ID) {
+            desktop()?.dragFilesOut?.(paths.map((entry) => absoluteOf(root, dirPathOf(entry))));
+        }
     };
 
     const expandAll = (): void => {

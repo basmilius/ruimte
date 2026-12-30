@@ -409,6 +409,10 @@ export interface DesktopBridge {
        machine this app runs. Absent off macOS and without a machine of its own. */
     previewFile?(path: string): Promise<boolean>;
     closeFilePreview?(): void;
+    /* Puts files and folders on the drag this window is starting, so it can end in another app, which gets a copy. The
+       shell leaves out what is outside the folder of the project this window shows. Call it from `dragstart`. Absent
+       off macOS and without a machine of its own. */
+    dragFilesOut?(paths: string[]): void;
     /* Without the update methods the client shows no update button and About says where updates come from. */
     updateState?(): Promise<UpdateState>;
     onUpdateState?(listener: (state: UpdateState) => void): () => void;
