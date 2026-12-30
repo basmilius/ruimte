@@ -74,6 +74,7 @@ struct ChatTurnCounts: Equatable {
             }
             let turn = items.first { $0.item.turnItem != nil }
             let turnItem = turn?.item.turnItem
+            var start: ChatTimelineEntry?
             if let turn, let turnItem {
                 // A turn without a selection (older ones, or one the CLI started on its own) compares the next with
                 // the one before it.
@@ -87,17 +88,30 @@ struct ChatTurnCounts: Equatable {
                 }
                 // A turn a message opened needs no line of its own when that message stands right above it.
                 if turnItem.origin == .agent && !ChatPresentation.opensUnderItsMessages(turnItem, rows: rows) {
-                    rows.append(ChatTimelineEntry(id: "start-\(turnID)", kind: .turnStart, items: [turn]))
+                    start = ChatTimelineEntry(id: "start-\(turnID)", kind: .turnStart, items: [turn])
                 }
             }
             let active = turnID == activeTurnID || turnItem?.state == .running
-            if let turn, let turnItem, !active {
-                rows += settledRows(turnID, turn: turn, turnItem: turnItem, items: items, children: children)
-            } else {
-                rows += activeRows(turnID, turn: turn, items: items, active: active, children: children)
-            }
+            let turnRows =
+                if let turn, let turnItem, !active {
+                    settledRows(turnID, turn: turn, turnItem: turnItem, items: items, children: children)
+                } else {
+                    activeRows(turnID, turn: turn, items: items, active: active, children: children)
+                }
+            rows += Self.joined(start, turnRows)
         }
         return rows
+    }
+
+    /// The line of why the agent went on, taken into the header of its work right under it, so the turn opens on one
+    /// line (`joinStart`). Words the agent said before it started working keep the two apart.
+    private static func joined(_ start: ChatTimelineEntry?, _ rows: [ChatTimelineEntry]) -> [ChatTimelineEntry] {
+        guard let start else { return rows }
+        guard var header = rows.first, header.kind == .turnFold || header.kind == .activity else {
+            return [start] + rows
+        }
+        header.start = start.items.first
+        return [header] + rows.dropFirst()
     }
 
     /// Items grouped by turn, in the order the turns first appear; a run of items without one keeps its place.

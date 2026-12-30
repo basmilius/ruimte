@@ -55,6 +55,36 @@ describe('which node the working agent is in', () => {
         expect(nodeWork(thread, {}, chats, 'local')).toBeNull();
     });
 
+    test('a chat whose child agents all hold still is held, and works again once one of them goes on', () => {
+        const limited = taskOf('k1', { parentId: 'c1', childId: 'c2', paused: { kind: 'usage', until: 900 } });
+        const other = taskOf('k2', { parentId: 'c1', childId: 'c3' });
+        const chats = { 'local:c1': chatStateOf('idle'), 'local:c2': chatStateOf('idle'), 'local:c3': chatStateOf('running') };
+
+        expect(nodeWork(thread, {}, chats, 'local', { k1: limited })).toBe('held');
+        expect(nodeWork(thread, {}, chats, 'local', { k1: limited, k2: other })).toBe('delegating');
+        expect(nodeWork(thread, {}, { ...chats, 'local:c3': chatStateOf('needs-you') }, 'local', { k1: limited, k2: other })).toBe('held');
+    });
+
+    test('its own sub-agents and commands still show while its child agents hold still', () => {
+        const tasks = { k1: taskOf('k1', { parentId: 'c1', childId: 'c2', paused: { kind: 'usage' as const } }) };
+        const background = [{ id: 'b1', kind: 'shell' as const, description: 'Dev server', command: 'bun dev', startedAt: 1 }];
+
+        expect(nodeWork(thread, {}, { 'local:c1': chatStateOf('idle', { delegating: true }) }, 'local', tasks)).toBe('delegating');
+        expect(nodeWork(thread, {}, { 'local:c1': { info: chatInfoOf('c1', { status: 'idle', background }) } }, 'local', tasks)).toBe('background');
+    });
+
+    test('a child agent holds still through its own child agents, and not while something of its own runs', () => {
+        const tasks = {
+            k1: taskOf('k1', { parentId: 'c1', childId: 'c2' }),
+            k2: taskOf('k2', { parentId: 'c2', childId: 'c3', paused: { kind: 'usage' as const } })
+        };
+        const chats = { 'local:c1': chatStateOf('idle'), 'local:c2': chatStateOf('idle') };
+
+        expect(nodeWork(thread, {}, chats, 'local', tasks)).toBe('held');
+        expect(nodeWork(thread, {}, { ...chats, 'local:c2': chatStateOf('idle', { delegating: true }) }, 'local', tasks)).toBe('delegating');
+        expect(nodeWork(thread, {}, { ...chats, 'local:c3': chatStateOf('running') }, 'local', tasks)).toBe('delegating');
+    });
+
     test('a node that is no agent never works, whatever status it carries', () => {
         expect(nodeWorking({ id: 'b1', kind: 'browser', status: 'running' }, {}, {}, 'local')).toBe(false);
     });

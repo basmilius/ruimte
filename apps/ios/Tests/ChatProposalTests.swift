@@ -284,7 +284,7 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(answers.cards.map(\.id), ["launch:l2"])
     }
 
-    func testAYesFromTheInboxFollowsTheStartOfAProjectThisPhoneDoesNotHaveOpen() async throws {
+    func testAYesFromHomeFollowsTheStartOfAProjectThisPhoneDoesNotHaveOpen() async throws {
         let approval = try JSONValue.object([
             "requestId": .string("l1"), "projectId": .string("elsewhere"), "launchId": .string("dev"),
             "name": .string("Dev"), "held": .array([]), "restart": .bool(false), "changed": .bool(false),
@@ -353,7 +353,7 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertTrue(answers.sending.isEmpty)
     }
 
-    func testACardAnsweredInTheInboxLeavesItsChatTooAndOneAnsweredElsewhereLeavesBoth() async throws {
+    func testACardAnsweredOnHomeLeavesItsChatTooAndOneAnsweredElsewhereLeavesBoth() async throws {
         let machine = ProposalMachine(answering: [.tunnelProposalDecline])
         machine.replies[.tunnelProposalDecline] = .object(["accepted": .bool(true)])
         let store = ProposalStore(client: machine)
@@ -429,7 +429,7 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertTrue(read, "The app cards reach the store")
         let cards = store.cards(for: "chat")
         XCTAssertEqual(cards.map(\.id), ["computer:a1", "computer:a2", "computer:a3"])
-        XCTAssertEqual(store.waiting.count, 4, "the card of a terminal waits in the Inbox")
+        XCTAssertEqual(store.waiting.count, 4, "the card of a terminal waits on Home")
 
         for (card, answer) in zip(cards, [ChatProposalAnswer.confirm, .always, .decline]) {
             await store.proposalAnswers.answer(card, answer, client: machine)

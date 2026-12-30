@@ -22,6 +22,7 @@
         "@adecore/drawing": "catalog:",
         "@adecore/editor": "catalog:",
         "@adecore/editor-react": "catalog:",
+        "@adecore/intelligent-ui": "catalog:",
         "@adecore/lsp": "catalog:",
         "@adecore/merge": "catalog:",
         "@adecore/plan": "catalog:",

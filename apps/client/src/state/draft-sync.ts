@@ -80,26 +80,22 @@ function put(field: keyof DraftSyncStore, key: string, draft: StoredDraft | null
 
 /* What travels of a draft: all but its files, whose places in the text become the labels a person can read. */
 function contentOf(draft: ChatDraft): DraftContent | null {
-    const { text, quote = '', quoteSource, mentions, skills, chats, references, referenceNames } = packDraft(draft, { files: false });
+    const { text, quotes, mentions, skills, chats, references, referenceNames } = packDraft(draft, { files: false });
 
-    if (text.trim() === '' && quote === '') {
+    if (text.trim() === '') {
         return null;
     }
 
-    return { text, quote, quoteSource, mentions, skills, chats, references, referenceNames };
+    return { text, quotes, mentions, skills, chats, references, referenceNames };
 }
 
+/*
+ * Whether two drafts say the same. The quotes stay out of it: their words are in the text, and a machine from
+ * before them hands a draft back without, which would otherwise be saved again for good.
+ */
 function sameContent(first: DraftContent | null, second: DraftContent | null): boolean {
     const read = (draft: DraftContent): string =>
-        JSON.stringify([
-            draft.text,
-            draft.quote ?? '',
-            draft.quoteSource ?? '',
-            draft.mentions ?? [],
-            draft.skills ?? [],
-            draft.chats ?? [],
-            draft.references ?? []
-        ]);
+        JSON.stringify([draft.text, draft.mentions ?? [], draft.skills ?? [], draft.chats ?? [], draft.references ?? []]);
 
     return first === null || second === null ? first === second : read(first) === read(second);
 }
@@ -283,7 +279,8 @@ class DraftSync {
             return;
         }
 
-        if (sameContent(mine, theirs.draft)) {
+        // Read as the composer would, since one from before `quotes` holds its quote beside the text.
+        if (sameContent(mine, theirs.draft === null ? null : contentOf(unpackDraft(theirs.draft)))) {
             know(key, { rev: theirs.rev, dirty: false });
             put('conflicts', key, null);
         } else if (known !== undefined && known.rev === theirs.rev && (known.dirty || mine !== null)) {

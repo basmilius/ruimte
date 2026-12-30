@@ -1,6 +1,6 @@
 import Foundation
 
-/// One row of Search, whichever group it stands in, so the palette's selection runs over all of them.
+/// One row of Search, whichever group it stands in.
 enum PaletteItem: Identifiable {
     case view(ProjectViewEntry, detail: String, tone: MobileTone?)
     case project(UnifiedProjectRow)
@@ -26,17 +26,4 @@ struct PaletteItemGroup: Identifiable {
     let title: String
     let items: [PaletteItem]
     var id: String { title }
-}
-
-/// The one row Return opens. Until an arrow moved it, and whenever its row left, that is the first.
-enum PaletteSelection {
-    static func current(_ picked: String?, in ids: [String]) -> String? {
-        picked.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
-    }
-
-    /// The row `offset` further, which stops at the first and the last.
-    static func step(_ picked: String?, by offset: Int, in ids: [String]) -> String? {
-        guard let current = current(picked, in: ids), let index = ids.firstIndex(of: current) else { return nil }
-        return ids[min(max(index + offset, 0), ids.count - 1)]
-    }
 }

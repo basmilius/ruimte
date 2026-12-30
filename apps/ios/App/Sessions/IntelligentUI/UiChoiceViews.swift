@@ -1,5 +1,6 @@
 import RuimtePulsar
 import RuimteShared
+import RuimteTransport
 import SwiftUI
 import UIKit
 
@@ -12,7 +13,7 @@ struct UiChoicesView: View {
         let choices = node.children.filter { !$0.isText }
         let ordered = choices.filter { $0.bool("primary") == true } + choices.filter { $0.bool("primary") != true }
         UiRows(nodes: ordered) { choice in UiNodeView(node: choice, parent: node.type, context: context) }
-            .background(UiTileStyle.tile)
+            .background { Rectangle().fill(UiTileStyle.tile) }
             .accessibilityLabel(String(localized: "Choices"))
     }
 }
@@ -42,11 +43,11 @@ struct UiChoiceView: View {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
         }
         let answeredID = model.answer?["choiceId"]?.stringValue
-        let chosen = answeredID == node.id || (model.sending && context.local.pick("choosing") == node.id)
+        let chosen = model.chose(node.id) || (model.sending && context.local.pick("choosing") == node.id)
         let waiting = context.streaming
         let refused = model.readings.values.contains { $0["state"] == .string("refused") }
         let unavailable = node.bool("disabled") == true || !context.host.connected || refused
-        let failed = model.answer == nil && model.failedChoiceID == node.id
+        let failed = model.failed(node.id)
         let closed = waiting || unavailable || model.answer != nil || model.sending
         // A live reading or a changed input closes a block for a moment; only what lasts dims the rows.
         let reading = !closed && !model.canChoose
@@ -83,16 +84,16 @@ struct UiChoiceView: View {
                 .background(MobileStyle.panel)
             }
             if failed {
-                Text("Could not send. Try again.").font(.caption).foregroundStyle(MobileStyle.statusError)
+                Text(verbatim: UiReason.choice(model.choiceFailure)).font(.caption)
+                    .foregroundStyle(MobileStyle.statusError)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, UiCardMetrics.padding).padding(.bottom, 8)
             }
         }
         .animation(.easeOut(duration: 0.15), value: waiting)
         .sensoryFeedback(trigger: answeredID) { _, next in next == node.id ? .success : nil }
         .onChange(of: failed) { _, failed in
-            if failed {
-                AccessibilityNotification.Announcement(String(localized: "Could not send. Try again.")).post()
-            }
+            if failed { AccessibilityNotification.Announcement(UiReason.choice(model.choiceFailure)).post() }
         }
         .task(id: chosen && model.sending) {
             slow = false

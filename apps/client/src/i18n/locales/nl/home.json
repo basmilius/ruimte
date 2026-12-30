@@ -1,0 +1,100 @@
+{
+    "pager": {
+        "label": "Kolommen",
+        "own": "Je agents",
+        "ownWaiting_one": "Je agents, {{shown}} wacht op jou",
+        "ownWaiting_other": "Je agents, {{shown}} wachten op jou",
+        "first": "Eerste kolom van je pagina",
+        "second": "Tweede kolom van je pagina"
+    },
+    "needsYou": {
+        "subagent": "Gevraagd door zijn sub-agent {{title}}",
+        "replaced": "Eerdere vraag"
+    },
+    "own": {
+        "working": "Aan het werk",
+        "stopped": "Gestopt",
+        "finished": "Klaar",
+        "projects": "Projecten",
+        "allProjects": "Alle projecten tonen",
+        "fewerProjects": "Minder projecten tonen",
+        "connecting": "Verbinden met je machines…",
+        "failed": "Je agents konden niet worden getoond"
+    },
+    "page": {
+        "failed": "Je pagina kon niet worden gelezen. {{reason}}"
+    },
+    "table": {
+        "empty": "Hier staat nu niets"
+    },
+    "card": {
+        "linkWithoutProject": "Deze link hoort niet bij een project",
+        "choiceFailed": "Je keuze is niet verstuurd"
+    },
+    "refused": {
+        "pageChanged": "Je pagina is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
+        "nothingToTake": "Die pagina is leeg.",
+        "deviceInUse": "Dat apparaat heeft Home nu open.",
+        "deviceNotFound": "Dat apparaat heeft hier geen Home meer.",
+        "cardChanged": "Deze kaart is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
+        "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw.",
+        "projectsNotReachable": "Zet \"Agents mogen alle open projecten bereiken\" aan onder Instellingen, Agents, en probeer het opnieuw.",
+        "homeUnreadable": "Het bestand met je Home is niet te lezen."
+    },
+    "device": {
+        "desktop": "desktop-app",
+        "web": "browser",
+        "iphone": "iPhone",
+        "ipad": "iPad"
+    },
+    "machine": {
+        "choose": "Welke machine bewaart je Home?",
+        "keeps": "Machine die je Home bewaart",
+        "outdated": "Werk {{machine}} bij om Home daar te gebruiken."
+    },
+    "box": {
+        "placeholder": "Vraag iets of pas Home aan",
+        "followUp": "Stel een vervolgvraag",
+        "away": "{{machine}} is niet verbonden",
+        "label": "Bericht aan Home",
+        "menu": "{{machine}}, opties voor Home",
+        "failed": "Het invoerveld kon niet worden getoond"
+    },
+    "answer": {
+        "label": "Laatste antwoord",
+        "working": "Bezig…",
+        "stop": "Stoppen",
+        "menu": "Meer voor dit antwoord",
+        "copy": "Antwoord kopiëren",
+        "keep": "Op Home bewaren",
+        "keepRequest": "Bewaar dit antwoord als kaart op Home.",
+        "again": "Opnieuw proberen",
+        "updated": "Home is bijgewerkt"
+    },
+    "conversation": {
+        "open": "Gesprek tonen",
+        "title": "Gesprek op Home"
+    },
+    "examples": {
+        "label": "Vraag om een pagina",
+        "morning": "Laat zien wat mijn agents vannacht hebben afgerond en wat nog op mij wacht",
+        "open": "Laat de open pull requests van mijn projecten zien en welke falen",
+        "week": "Laat zien wat er deze week in mijn projecten is veranderd"
+    },
+    "take": {
+        "useHomeOf": "Gebruik de Home van",
+        "empty": "leeg",
+        "title": "De Home van {{device}} gebruiken?",
+        "description": "Die vervangt de pagina op dit apparaat.",
+        "changedTitle": "Deze pagina is veranderd. Toch de Home van {{device}} gebruiken?",
+        "changedDescription": "Je pagina is net bijgewerkt. Bekijk hem voordat je hem vervangt.",
+        "confirm": "Pagina vervangen",
+        "failed": "De Home van {{device}} kon niet worden gebruikt"
+    },
+    "forget": {
+        "action": "{{device}} verwijderen",
+        "title": "{{device}} verwijderen?",
+        "description": "Dit verwijdert de pagina ervan. Open je Home daar opnieuw, dan begint die leeg.",
+        "confirm": "Verwijderen"
+    }
+}

@@ -24,7 +24,8 @@ struct ProjectViewPage: View {
             if let workspace {
                 if let item = shownItem(workspace) {
                     ProjectItemPage(
-                        workspace: workspace, item: item, showsProject: true, projectName: preview?.projectName)
+                        workspace: workspace, item: item, showsProject: true, projectName: preview?.projectName,
+                        designChat: item.id == target.itemID ? nil : target.itemID)
                 } else if workspace.ready && arrived != nil {
                     ContentUnavailableView(
                         String(localized: "This view was removed"), lucideIcon: "square-x",
@@ -44,15 +45,15 @@ struct ProjectViewPage: View {
             guard let workspace, workspace.ready, arrived == nil else { return }
             arrived = await workspace.arrival(of: target.itemID)
             // The project remembers what was opened last, also when the view stood on its own.
-            if workspace.canOpen(target.itemID) {
-                workspace.select(workspace.rememberedView(opening: target.itemID))
+            if let holder = workspace.holder(of: target.itemID), !holder.isDivider {
+                workspace.select(workspace.rememberedView(opening: holder.id))
             }
         }
     }
 
     /// One expression for the preview and the opened row, so the page under them stays the same view.
     private func shownItem(_ workspace: MobileWorkspace) -> ProjectItem? {
-        if workspace.ready { return workspace.item(target.itemID) }
+        if workspace.ready { return workspace.holder(of: target.itemID) }
         return workspace.problem == nil ? preview?.item : nil
     }
 }

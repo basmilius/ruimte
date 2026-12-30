@@ -11,6 +11,10 @@ struct UiBlockView: View {
     /// Chat, item and block, which keys what a person opened here (a tab, a folded section).
     let localKey: String
     let flash: UUID?
+    /// Whether the block draws the card around it. On Home it stands in a card that is there already.
+    let framed: Bool
+    /// Whether the reply it stands in still comes in.
+    let isArriving: Bool
     @State private var highlighted = false
     @AccessibilityFocusState private var focused: Bool
     @Environment(\.uiHost) private var host
@@ -19,17 +23,26 @@ struct UiBlockView: View {
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
 
-    init(model: UiBlockModel, localKey: String, flash: UUID? = nil) {
+    init(
+        model: UiBlockModel, localKey: String, flash: UUID? = nil, framed: Bool = true, isArriving: Bool = false
+    ) {
         self.model = model
         self.localKey = localKey
         self.flash = flash
+        self.framed = framed
+        self.isArriving = isArriving
         _streamed = State(initialValue: !model.complete)
     }
 
     var body: some View {
         let nodes = UiNode.list(model.nodes)
-        let shownAsText = UiBlockText.of(
-            block: model.block, evaluated: nodes, diagnostics: model.diagnostics, error: model.error)
+        // Only a finished block can fail; until then a part that cannot be read may be half of one that can.
+        let unfinished = !model.isCurrent || (isArriving && !model.complete)
+        let shownAsText =
+            unfinished
+            ? nil
+            : UiBlockText.of(
+                block: model.block, evaluated: nodes, diagnostics: model.diagnostics, error: model.error)
         let wantedDiffs = openDiffs(nodes)
         let patched = Set(wantedDiffs.filter { model.diffs[$0]?["state"] == .string("patch") })
         let layout = UiBlockLayout(nodes, patched: patched)
@@ -39,13 +52,14 @@ struct UiBlockView: View {
             catalogVersion: model.block["catalogVersion"]?.numberValue.map { Int($0) },
             openDiffs: Set(wantedDiffs))
         // Words, links and pictures alone need no card around them.
-        let loose = shownAsText == nil && layout.loose
+        let loose = framed && shownAsText == nil && layout.loose
         let folded = context.local.flag(Self.foldKey) == true
         VStack(alignment: .leading, spacing: 0) {
             content(nodes, shownAsText: shownAsText, context: context)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: nodes.map(\.id))
             UiBlockFooter(context: context, nodes: nodes, shownAsText: shownAsText, framed: !loose)
         }
+        .environment(\.uiUnfinished, unfinished)
         .frame(
             maxWidth: .infinity, minHeight: context.streaming && !loose && !folded ? max(44, floor) : nil,
             alignment: .topLeading
@@ -53,7 +67,7 @@ struct UiBlockView: View {
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             if !model.complete && !folded { floor = max(floor, height) }
         }
-        .modifier(UiBlockFrame(framed: !loose))
+        .modifier(UiBlockFrame(framed: framed && !loose))
         .background {
             RoundedRectangle(cornerRadius: ChatLineMetrics.cardRadius)
                 .fill(MobileStyle.accent.opacity(highlighted ? 0.18 : 0))
@@ -86,8 +100,8 @@ struct UiBlockView: View {
             }
             streamed = false
         }
-        .task(id: linkCheck(nodes)) { await checkLinks(nodes) }
-        .task(id: diffCheck(nodes)) { await readDiffs(nodes) }
+        .task(latest: linkCheck(nodes)) { await checkLinks(nodes) }
+        .task(latest: diffCheck(nodes)) { await readDiffs(nodes) }
     }
 
     private func activate() {
@@ -100,11 +114,11 @@ struct UiBlockView: View {
     ) -> some View {
         let layout = context.layout
         let whole = shownAsText != nil
-        if !whole && layout.loose {
+        if framed && !whole && layout.loose {
             UiLooseParts(parts: layout.parts, context: context)
         } else {
             let headed = !whole && layout.headed
-            let waiting = !whole && context.streaming && layout.parts.isEmpty
+            let waiting = !whole && (context.streaming || !model.isCurrent) && layout.parts.isEmpty
             let below = whole || waiting || !layout.parts.isEmpty
             let open = context.local.flag(Self.foldKey) != true
             VStack(alignment: .leading, spacing: 0) {
@@ -142,13 +156,13 @@ struct UiBlockView: View {
         node.type == "Choices" || node.children.contains(where: holdsChoices)
     }
 
-    /// The links a final block shows without a reading yet, such as after an input changed what one points to.
+    /// The links a final block has to ask for, such as after an input changed what one points to.
     private func linkCheck(_ nodes: [UiNode]) -> [String] {
-        guard model.complete, host.connected, host.open != nil else { return [] }
+        guard model.complete, model.isCurrent, host.connected, host.open != nil else { return [] }
         var ids: [String] = []
         func visit(_ nodes: [UiNode]) {
             for node in nodes where node.error == nil && node.complete {
-                if UiCatalog.hasLinkTarget(node), model.resolvedLinks[node.id] == nil { ids.append(node.id) }
+                if UiCatalog.hasLinkTarget(node), model.asksLink(node.id) { ids.append(node.id) }
                 visit(node.children)
             }
         }
@@ -156,18 +170,15 @@ struct UiBlockView: View {
         return Array(ids.prefix(64))
     }
 
-    /// Asks the daemon once per link whether it is a chip, so a link reads right before anyone taps it; the daemon
-    /// checks again at the tap.
+    /// Asks the daemon whether each link is a chip, so a link reads right before anyone taps it; the daemon checks
+    /// again at the tap.
     private func checkLinks(_ nodes: [UiNode]) async {
-        for id in linkCheck(nodes) {
-            guard !Task.isCancelled else { return }
-            _ = try? await model.link(nodeID: id)
-        }
+        await model.checkLinks { linkCheck(nodes) }
     }
 
     /// The open Diffs a final block shows the change of, on a machine that reads diffs.
     private func openDiffs(_ nodes: [UiNode]) -> [String] {
-        model.complete && host.readsDiffs ? UiOpenDiff.wanted(nodes) : []
+        model.complete && model.isCurrent && host.readsDiffs ? UiOpenDiff.wanted(nodes) : []
     }
 
     private func diffCheck(_ nodes: [UiNode]) -> [String] {
@@ -260,6 +271,8 @@ enum UiMotion {
 extension EnvironmentValues {
     /// Set inside a node a failed read dimmed, so a stale node within it does not dim twice.
     @Entry fileprivate var uiDimmed = false
+    /// Whether the block is still written or read, in which nothing has failed yet.
+    @Entry var uiUnfinished = false
 }
 
 /// A node whose live read failed dims its last value until a read succeeds, as the desktop's `chat-ui-stale`.
@@ -302,6 +315,7 @@ struct UiNodeView: View {
     let node: UiNode
     let parent: String
     let context: UiRenderContext
+    @Environment(\.uiOnHome) private var onHome
 
     var body: some View {
         if let problem = UiFallbackProblem.of(node, catalogVersion: context.catalogVersion) {
@@ -333,7 +347,12 @@ struct UiNodeView: View {
         case "Parts": UiPartsView(node: node, context: context)
         case "EntityList": UiEntityListView(node: node, context: context)
         case "Entry": UiEntryView(node: node, context: context)
-        case "Table": UiTableView(node: node, context: context)
+        case "Table":
+            if onHome {
+                HomeTableView(node: node, context: context)
+            } else {
+                UiTableView(node: node, context: context)
+            }
         case "Chart": UiChartView(node: node, context: context)
         case "Shifts": UiShiftsView(node: node, context: context)
         case "Shift": UiShiftView(node: node, context: context)
@@ -381,12 +400,17 @@ struct UiNodeView: View {
 }
 
 /// One part of a block as the Markdown it stands for, under a line that says why. A person
-/// reads it as a repair, never as an error, so nothing here is red.
+/// reads it as a repair, never as an error, so nothing here is red. While the block is written its place is held.
 struct UiFallbackPart: View {
     let fallback: String
     let problem: UiFallbackProblem
+    @Environment(\.uiUnfinished) private var unfinished
 
     var body: some View {
+        if unfinished { UiSkeleton() } else { words }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label {
                 switch problem {

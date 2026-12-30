@@ -3,7 +3,7 @@ import Foundation
 import RuimtePulsar
 import RuimteWatchLink
 
-/// Turns what the Inbox shows into what the watch shows.
+/// Turns what Home shows into what the watch shows.
 enum WatchState {
     static let finishedLimit = 10
 

@@ -69,8 +69,8 @@ import UIKit
     @Test func aTouchLandsAsAShareOfTheFittedScreen() {
         let screen = DeviceView.fitted(CGSize(width: 100, height: 200), in: CGRect(x: 0, y: 0, width: 300, height: 400))
         #expect(screen == CGRect(x: 50, y: 0, width: 200, height: 400))
-        #expect(DeviceView.position(of: CGPoint(x: 150, y: 100), in: screen) == CGPoint(x: 0.5, y: 0.25))
-        #expect(DeviceView.position(of: CGPoint(x: 40, y: 100), in: screen) == nil)
+        #expect(DeviceView.position(of: CGPoint(x: 100, y: 100), in: screen.size) == CGPoint(x: 0.5, y: 0.25))
+        #expect(DeviceView.position(of: CGPoint(x: -10, y: 500), in: screen.size) == CGPoint(x: 0, y: 1))
         let pointer = DeviceView.pointer("down", at: CGPoint(x: 0.5, y: 0.95), fromBottom: true)
         #expect(pointer["edge"] == .string("bottom"))
         #expect(DeviceView.pointer("up", at: .zero)["edge"] == nil)
@@ -85,7 +85,7 @@ import UIKit
         #expect(open?["stream"] == .string("events"))
         #expect(open?["formats"] == .array([.string("jpeg")]))
 
-        model.touch("down", at: CGPoint(x: 0.5, y: 0.96))
+        model.touch(.pointer(.down, CGPoint(x: 0.5, y: 0.96)))
         await machine.waitForRequest(.deviceInput)
         let input = machine.sent.first { $0.type == .deviceInput }?.payload
         #expect(input?["deviceId"] == .string("UDID-1"))
@@ -93,6 +93,51 @@ import UIKit
         #expect(input?["input"]?["phase"] == .string("down"))
         #expect(input?["input"]?["x"] == .number(0.5))
         #expect(input?["input"]?["y"] == .number(0.96))
+    }
+
+    @Test func oneFingerIsAPointerThatWaitsToSeeWhetherASecondFollows() {
+        let start = CGPoint(x: 0.5, y: 0.5)
+        let far = CGPoint(x: 0.5, y: 0.2)
+        var touches = DeviceTouches<Int>()
+        #expect(touches.began(1, at: start).isEmpty)
+        #expect(touches.ended(1, at: start) == [.pointer(.down, start), .pointer(.up, start)])
+
+        #expect(touches.began(2, at: start).isEmpty)
+        #expect(touches.settle() == [.pointer(.down, start)])
+        #expect(touches.settle().isEmpty)
+        #expect(touches.moved(2, to: far) == [.pointer(.move, far)])
+        #expect(touches.ended(2, at: far) == [.pointer(.up, far)])
+
+        #expect(touches.began(3, at: start).isEmpty)
+        #expect(touches.moved(3, to: far) == [.pointer(.down, start), .pointer(.move, far)])
+    }
+
+    @Test func twoFingersAreAPinchUntilTheFirstOneLifts() {
+        let first = CGPoint(x: 0.4, y: 0.5)
+        let second = CGPoint(x: 0.6, y: 0.5)
+        let wide = CGPoint(x: 0.9, y: 0.5)
+        var touches = DeviceTouches<Int>()
+        #expect(touches.began(1, at: first).isEmpty)
+        #expect(touches.began(2, at: second) == [.pinch(.down, first, second)])
+        #expect(touches.began(3, at: wide).isEmpty)
+        #expect(touches.moved(2, to: wide) == [.pinch(.move, first, wide)])
+        #expect(touches.ended(1, at: first) == [.pinch(.up, first, wide)])
+        #expect(touches.moved(2, to: second).isEmpty)
+        #expect(touches.ended(2, at: second).isEmpty)
+
+        _ = touches.began(4, at: first)
+        _ = touches.settle()
+        #expect(touches.began(5, at: second) == [.pointer(.up, first), .pinch(.down, first, second)])
+    }
+
+    @Test func aDevicePickedInAListIsThatOneWhenTwoShareAName() async {
+        let twin = Self.device().setting("deviceId", .string("UDID-2"))
+        let machine = ScriptedMachine.streaming(Self.device())
+        machine.list([Self.device(), twin])
+        let model = DeviceViewModel(
+            client: machine, reference: Self.reference.deviceReference, deviceID: twin.deviceInfo.id)
+        await model.refresh()
+        #expect(machine.sent.first { $0.type == .deviceOpen }?.payload["deviceId"] == .string("UDID-2"))
     }
 
     @Test func aDeviceThatStreamsVideoOrIsMissingSaysSoInsteadOfAScreen() async {

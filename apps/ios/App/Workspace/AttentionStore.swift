@@ -83,7 +83,8 @@ struct ChatActivity: Hashable {
 extension ChatActivity {
     init(info: ChatInfo) {
         self.init(
-            queued: info.queue?.count ?? 0,
+            // One sent into the running turn is on its way to the agent, not waiting for its turn.
+            queued: (info.queue ?? []).count { $0.steering != true },
             background: (info.background ?? []).map {
                 Background(
                     description: $0.description, startedAt: $0.startedAt, shell: $0.kind == .shell,
@@ -105,6 +106,8 @@ final class AttentionStore {
     private(set) var runs: [String: ChatRun] = [:]
     /// The agents each chat started, in the short form its info has of them.
     private(set) var subagents: [String: [ChatInfoSubagentsItem]] = [:]
+    /// What each chat is called by its CLI, for one no project names.
+    private(set) var titles: [String: String] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
     /// Chats whose last turn failed or stopped on a limit.
     private(set) var stops: [String: NodeStop] = [:]
@@ -221,6 +224,7 @@ final class AttentionStore {
         if runs[id] != run { runs[id] = run }
         let started = info.subagents.flatMap { $0.isEmpty ? nil : $0 }
         if subagents[id] != started { subagents[id] = started }
+        if titles[id] != info.suggestedTitle { titles[id] = info.suggestedTitle }
         let provider = info.provider
         if !provider.isEmpty {
             let model = info.model ?? ""
@@ -280,6 +284,7 @@ final class AttentionStore {
     }
 
     private func refresh() async {
+        var answered = false
         do {
             let snapshot = try await client.request(.pushAttention, payload: .object([:]))
                 .decoded(as: PushAttentionResult.self)
@@ -287,8 +292,7 @@ final class AttentionStore {
             marksFrom = snapshot.marksFrom.map(Double.init)
             marksTurns = snapshot.turns == true
             for entry in snapshot.entries { receivePush(entry) }
-            let unread = pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)
-            await onUnread?(Set(unread))
+            answered = true
         } catch { report("Could not read what is unread", error) }
         let known = Set(statuses.keys)
         do {
@@ -316,6 +320,7 @@ final class AttentionStore {
             if let kept = Self.pruned(agents, to: ids) { agents = kept }
             if let kept = Self.pruned(runs, to: ids) { runs = kept }
             if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
+            if let kept = Self.pruned(titles, to: ids) { titles = kept }
             if let kept = Self.pruned(activity, to: ids) { activity = kept }
             if let kept = Self.pruned(stops, to: ids) { stops = kept }
             let timed = ids.union(pushEntries.keys)
@@ -325,6 +330,11 @@ final class AttentionStore {
             let marked = ids.union(unreadPushIDs)
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }
         } catch { report("Could not read the state of the sessions", error) }
+        // Last, since it asks iOS for its notifications, which may take long to answer and holds up nothing here.
+        // A read that was called off holds what the machine said on an earlier link.
+        guard answered, !Task.isCancelled else { return }
+        // Gathered only now, or a push that came in during the lists would count as read and lose its notification.
+        await onUnread?(Set(pushEntries.values.filter { $0.readThrough < $0.issuedAt }.map(\.nodeId)))
     }
 
     /// A read that was called off or lost its link says nothing here, since the next link reads again.

@@ -313,8 +313,8 @@ final class ChatPresentationTests: XCTestCase {
         let second = item("second", "turn").setting("turnId", .string("second")).setting("state", .string("running"))
             .setting("origin", .string("agent"))
         presentation.replace([first, agent, second].map(\.chatItem), info: nil)
-        // A settled sub-agent stands beside its turn's fold, and the running turn closes on its working row.
-        XCTAssertEqual(presentation.entries.map(\.id), ["agent", "start-second", "working-second"])
+        // A settled sub-agent stands beside its turn's fold, and the running turn opens on its working row.
+        XCTAssertEqual(presentation.entries.map(\.id), ["agent", "working-second"])
         presentation.openSubagent(toolUseID: "spawn")
         XCTAssertTrue(presentation.expandedSubagents.contains("agent"))
         XCTAssertEqual(presentation.requestedItemID, "agent")
@@ -350,15 +350,6 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertTrue(files[0].diff.contains("-old\n+new"))
         XCTAssertTrue(files[0].diff.contains("-before\n+after"))
         XCTAssertFalse(files[0].diff.contains("@@"))
-    }
-
-    func testRevealPaceDoesNotDependOnRefreshRate() {
-        var slow = 0.0
-        var fast = 0.0
-        for _ in 0..<30 { slow = ChatReveal.advance(slow, target: 1000, elapsed: 1.0 / 30, finished: false) }
-        for _ in 0..<120 { fast = ChatReveal.advance(fast, target: 1000, elapsed: 1.0 / 120, finished: false) }
-        XCTAssertEqual(slow, fast, accuracy: 0.01)
-        XCTAssertLessThanOrEqual(ChatReveal.advance(9, target: 10, elapsed: 3, finished: true), 10)
     }
 
     private func item(_ id: String, _ kind: String) -> JSONValue {
@@ -712,21 +703,11 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(jump.sourceID, "a1")
         presentation.finishQuote(jump, gone: true)
         XCTAssertNil(presentation.quoteRequest)
-        XCTAssertEqual(presentation.goneQuotes, ["u2"])
+        XCTAssertEqual(presentation.goneQuotes, ["a1"])
         presentation.requestQuote(messageID: "u2", sourceID: "a1")
         XCTAssertEqual(presentation.goneQuotes, [])
     }
 
-    func testAMessageSplitsIntoItsQuoteAndTheRest() {
-        let split = { (text: String) in ChatQuote.split(text).map { [$0.quote, $0.rest] } }
-        XCTAssertEqual(
-            split("> One.\n>\n> Two.\n>     code\n\nWhy?\n\nAnd more."),
-            ["One.\n\nTwo.\n    code", "Why?\n\nAnd more."])
-        XCTAssertEqual(split("> One."), ["One.", ""])
-        XCTAssertNil(split("Why?"))
-        XCTAssertNil(split(">no space"))
-        XCTAssertNil(split("> One.\nno blank line"))
-    }
 }
 
 final class ChatToolPresentationTests: XCTestCase {

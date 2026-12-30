@@ -7,6 +7,8 @@ import { shortcut } from '@adecore/ui';
  */
 export const DEFAULT_KEYS = {
     palette: shortcut('Mod+K'),
+    // O for overview: with H, macOS hides the other apps and the editor replaces.
+    home: shortcut('Mod+Alt+O'),
     'find-in-files': shortcut('Mod+Shift+F'),
     settings: shortcut('Mod+,'),
     // The key beside the one of Settings.

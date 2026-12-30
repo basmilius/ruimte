@@ -28,5 +28,6 @@ export const NAMESPACES = [
     'databases',
     'inline-edit',
     'output',
-    'routines'
+    'routines',
+    'home'
 ] as const;

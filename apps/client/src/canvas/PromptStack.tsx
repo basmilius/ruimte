@@ -2,7 +2,7 @@ import { useChatHost } from '@adecore/agents-react';
 import { pageKey, answerPrompt, promptCreatedAt, useFocusAfterAnswer, usePromptSession, PROMPT_SURFACE, PromptView } from '@adecore/agents-react/prompts';
 import { useProviders } from '@adecore/agents-react/state';
 import { ButtonGroup, ErrorBoundary, Icon, IconButton, Menu, Pill, Tooltip, isApplePlatform } from '@adecore/ui';
-import { formatClock, formatMoment } from '@adecore/ui/format';
+import { formatClock, formatMoment, formatNumber } from '@adecore/ui/format';
 import clsx from 'clsx';
 import { AlarmClock, AlarmClockOff, ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
@@ -193,7 +193,7 @@ function SourceRow({
             {count > 1 && (
                 <ButtonGroup render={<span />} className="shrink-0">
                     <IconButton icon={ChevronLeft} size="xs" label={t('promptStack.previous')} disabled={index === 0} onClick={() => onStep(-1)} />
-                    <span className="px-1 tabular-nums">{t('promptStack.position', { index: index + 1, count })}</span>
+                    <span className="px-1 tabular-nums">{t('promptStack.position', { index: formatNumber(index + 1), count: formatNumber(count) })}</span>
                     <IconButton icon={ChevronRight} size="xs" label={t('promptStack.next')} disabled={index === count - 1} onClick={() => onStep(1)} />
                 </ButtonGroup>
             )}

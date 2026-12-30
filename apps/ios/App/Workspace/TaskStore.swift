@@ -62,8 +62,17 @@ final class TaskStore {
         Dictionary(tasks.map { ($0.childId, $0) }) { $0.createdAt <= $1.createdAt ? $1 : $0 }
     }
 
-    var parentsWithOpenTasks: Set<String> {
-        Set(tasks.values.filter { $0.status == .open }.map(\.parentId))
+    /// What the open tasks say of the agents that gave them. The rules are those of `taskHeld` and `nodeWork` in the
+    /// desktop client.
+    func delegated(_ attention: AttentionStore) -> DelegatedWork {
+        DelegatedWork(
+            tasks: tasks.values,
+            busy: {
+                attention.statuses[$0] == .running || attention.delegating.contains($0)
+                    || attention.activity[$0]?.background.isEmpty == false
+            },
+            waits: { attention.needsYou($0) || attention.waits[$0] != nil },
+            known: { attention.statuses[$0] != nil })
     }
 
     /// By parent id, the child of an open task that holds it still: one that waits on a person before one paused on a
@@ -94,6 +103,61 @@ final class TaskStore {
             projects[projectID] != nil
         else { return }
         setProjectTasks(projectID, result.tasks)
+    }
+}
+
+/// Which agents have a sub-agent that goes on with its task, and which only have ones that hold still. Nothing runs for
+/// the second kind, so they show no work, but they have not finished either.
+struct DelegatedWork: Equatable {
+    /// Agents with a sub-agent that goes on.
+    private(set) var working: Set<String> = []
+    /// Agents whose sub-agents all hold still and that run nothing themselves.
+    private(set) var held: Set<String> = []
+    /// Of those, the ones a sub-agent asks a person something for.
+    private(set) var asking: Set<String> = []
+    /// Of those, the limit the others wait out.
+    private(set) var stops: [String: NodeStop] = [:]
+
+    init(
+        tasks: some Sequence<AgentTask>, busy: (String) -> Bool, waits: (String) -> Bool, known: (String) -> Bool
+    ) {
+        let open = Dictionary(grouping: tasks.filter { $0.status == .open }.sorted { $0.createdAt < $1.createdAt }) {
+            $0.parentId
+        }
+
+        // A sub-agent nobody heard from counts as going on. Only a direct one that asks is named beside its parent, so
+        // one further down leaves the parent at work.
+        func isHeld(_ task: AgentTask, below passed: Set<String>) -> Bool {
+            if passed.contains(task.id) { return true }
+            if busy(task.childId) { return false }
+            let asks = waits(task.childId)
+            if asks && !passed.isEmpty { return false }
+            let own = open[task.childId] ?? []
+            guard asks || task.paused != nil || (known(task.childId) && !own.isEmpty) else { return false }
+            return own.allSatisfy { isHeld($0, below: passed.union([task.id])) }
+        }
+
+        func limit(of tasks: [AgentTask], below passed: Set<String>) -> AgentTaskPaused? {
+            for task in tasks where !passed.contains(task.id) {
+                if let paused = task.paused { return paused }
+                if let below = limit(of: open[task.childId] ?? [], below: passed.union([task.id])) { return below }
+            }
+            return nil
+        }
+
+        for (parent, children) in open {
+            guard children.allSatisfy({ isHeld($0, below: []) }) else {
+                working.insert(parent)
+                continue
+            }
+            guard !busy(parent), !waits(parent) else { continue }
+            held.insert(parent)
+            if children.contains(where: { waits($0.childId) }) {
+                asking.insert(parent)
+            } else if let paused = limit(of: children, below: []) {
+                stops[parent] = .paused(overload: paused.kind == .overload, resetsAt: paused.until, resumeAt: nil)
+            }
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 
 import { ApprovalCard, AssistantText, Composer, ToolRow, TurnHeader, UserBubble } from '../app/chat.tsx';
 import { CellToolbar } from '../app/chrome.tsx';
-import { IPhone, PhoneInbox } from '../app/iphone.tsx';
+import { IPhone, PhoneHome } from '../app/iphone.tsx';
 import { Reveal } from '../app/primitives.tsx';
 import { useNarrow } from '../film/narrow.ts';
 import { useTicks, useTimeline } from '../film/playback.ts';
@@ -20,7 +20,7 @@ export function ControlScene() {
             width={1240}
             height={800}
             crop={{ x: 834, y: 0, w: 406, h: 800 }}
-            label="A chat asks to run bun run db:migrate, with Deny and Allow in its composer. The Inbox on an iPhone 18 Pro shows the same request. The person taps Allow on the phone, and the chat goes on."
+            label="A chat asks to run bun run db:migrate, with Deny and Allow in its composer. Home on an iPhone 18 Pro shows the same request. The person taps Allow on the phone, and the chat goes on."
         >
             <Scene />
         </Stage>
@@ -71,13 +71,13 @@ function Scene() {
             )}
             <div className="absolute top-[14px] left-[853px] origin-top-left" style={{ transform: `scale(${PHONE_SCALE})` }}>
                 <IPhone>
-                    <PhoneInbox
+                    <PhoneHome
                         request={request}
                         pressed={step === 2}
                         working={[
-                            ...(waiting ? [] : [{ cli: 'claude', title: 'Empty carts after login', line: 'bun run db:migrate', time: '1m' } as const]),
-                            { cli: 'codex', title: 'Slow product search', line: 'Edit src/search.ts', time: `${6 + minutes}m` },
-                            { cli: 'codex', title: 'Shipping estimates', line: 'bun test src/shipping', time: `${2 + minutes}m` }
+                            ...(waiting ? [] : [{ cli: 'claude', project: 'web', title: 'Empty carts after login', time: '1m' } as const]),
+                            { cli: 'codex', project: 'web', title: 'Slow product search', time: `${6 + minutes}m` },
+                            { cli: 'codex', project: 'web', title: 'Shipping estimates', time: `${2 + minutes}m` }
                         ]}
                     />
                 </IPhone>

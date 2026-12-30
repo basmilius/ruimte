@@ -23,11 +23,16 @@ struct NowRequest: Hashable, Identifiable {
         let allowAlways: String?
 
         /// What the diff or the command does not show, in words. The machine sends the diff of the first file alone.
-        var missing: String? {
+        func missing(inChat opens: Bool) -> String? {
             if files > 1, diff != nil {
-                return String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+                return opens
+                    ? String(localized: "This shows 1 of \(files) files. The rest is in the chat.")
+                    : String(localized: "This shows 1 of \(files) files.")
             }
-            return truncated ? String(localized: "This is shortened. The rest is in the chat.") : nil
+            guard truncated else { return nil }
+            return opens
+                ? String(localized: "This is shortened. The rest is in the chat.")
+                : String(localized: "This is shortened.")
         }
     }
 
@@ -96,6 +101,12 @@ struct NowRequest: Hashable, Identifiable {
     var inlineQuestion: Question? {
         if case .questions(let questions) = kind, questions.count == 1 { return questions[0] }
         return nil
+    }
+
+    /// Every question of the request; none for an approval.
+    var questions: [Question] {
+        if case .questions(let questions) = kind { return questions }
+        return []
     }
 
     /// The first line of a card: what the agent wants to do, or what it asks.
@@ -167,6 +178,16 @@ struct NowRequestDraft: Equatable {
     var selected: [String] = []
     var reply = ""
     var replying = false
+    /// The answers to the questions before the one on the card, of a request with several and no chat to answer it in.
+    var given: [String: String] = [:]
+
+    /// Takes the answer along to the next question, and hands back all of them once it was the last.
+    mutating func take(_ answer: [String: String], of request: NowRequest) -> [String: String]? {
+        let all = given.merging(answer) { $1 }
+        guard request.questions.contains(where: { all[$0.id] == nil }) else { return all }
+        self = NowRequestDraft(given: all)
+        return nil
+    }
 
     mutating func toggle(_ label: String) {
         if let index = selected.firstIndex(of: label) {
@@ -206,7 +227,14 @@ final class NowAnswers {
         self.feedback = feedback
     }
 
-    static func key(machineID: String, requestID: String) -> String { "\(machineID):\(requestID)" }
+    /// With the chat, since a CLI may count its requests from the same number in every chat.
+    static func key(machineID: String, chatID: String, requestID: String) -> String {
+        "\(machineID):\(chatID):\(requestID)"
+    }
+
+    static func key(_ entry: ProjectViewEntry, _ request: NowRequest?) -> String {
+        key(machineID: entry.target.machineID, chatID: entry.requestChatID, requestID: request?.requestID ?? "")
+    }
 
     func send(_ type: WireRequest, payload: JSONValue, key: String, client: any MachineRequesting) async {
         guard !sending.contains(key) else { return }

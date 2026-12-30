@@ -50,6 +50,7 @@ export function ArtifactMenuItems({
     const { t } = useTranslation('output');
     const canvases = usePinCanvases();
     const canRemove = useCanRemove(endpointId, machineId);
+    const inProject = useProject((state) => state.current !== null);
 
     const open = onOpen !== undefined && (
         <Menu.Item onClick={onOpen}>
@@ -76,19 +77,21 @@ export function ArtifactMenuItems({
                     <Icon icon={FilePlus} size={14} /> {t('menu.copyToProject')}
                 </Menu.Item>
             )}
-            <Menu.SubmenuRoot disabled={canvases.length === 0}>
-                <Menu.SubmenuTrigger disabled={canvases.length === 0}>
-                    <Icon icon={Pin} size={14} /> <span className="grow">{t('view.pinToCanvas')}</span>
-                </Menu.SubmenuTrigger>
-                <Menu.Popup className="min-w-48">
-                    {canvases.map((view) => (
-                        <Menu.Item key={view.id} onClick={() => void pinArtifact(artifact, pinVersion, view.id)}>
-                            <span className="truncate">{view.name}</span>
-                        </Menu.Item>
-                    ))}
-                </Menu.Popup>
-            </Menu.SubmenuRoot>
-            {sidebar && (
+            {inProject && (
+                <Menu.SubmenuRoot disabled={canvases.length === 0}>
+                    <Menu.SubmenuTrigger disabled={canvases.length === 0}>
+                        <Icon icon={Pin} size={14} /> <span className="grow">{t('view.pinToCanvas')}</span>
+                    </Menu.SubmenuTrigger>
+                    <Menu.Popup className="min-w-48">
+                        {canvases.map((view) => (
+                            <Menu.Item key={view.id} onClick={() => void pinArtifact(artifact, pinVersion, view.id)}>
+                                <span className="truncate">{view.name}</span>
+                            </Menu.Item>
+                        ))}
+                    </Menu.Popup>
+                </Menu.SubmenuRoot>
+            )}
+            {inProject && sidebar && (
                 <Menu.Item onClick={() => void addArtifactToSidebar(artifact)}>
                     <Icon icon={PanelLeft} size={14} /> {t('menu.addToSidebar')}
                 </Menu.Item>

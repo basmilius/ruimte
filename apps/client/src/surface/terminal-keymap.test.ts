@@ -107,6 +107,15 @@ describe('isComposerShortcut', () => {
         expect(isAppShortcut(shortcut('>', { code: 'Period', metaKey: true, shiftKey: true }), true)).toBe(false);
     });
 
+    test('hands back the way Home on every platform, whose keys organize imports in the file editor off macOS', () => {
+        for (const apple of [true, false]) {
+            const home = eventFor(DEFAULT_KEYS.home, apple);
+            expect(isComposerShortcut(home, apple)).toBe(true);
+            expect(isAppShortcut(home, apple)).toBe(true);
+            expect(isShellShortcut(home, apple)).toBe(apple);
+        }
+    });
+
     test('keeps Alt+Up and Alt+Down, which recall earlier prompts there instead of stepping between messages', () => {
         expect(isComposerShortcut(shortcut('ArrowUp', { code: 'ArrowUp', altKey: true }), true)).toBe(false);
         expect(isComposerShortcut(shortcut('ArrowDown', { code: 'ArrowDown', altKey: true }), false)).toBe(false);
@@ -148,7 +157,8 @@ describe('what a terminal hands back', () => {
         DEFAULT_KEYS['focus-left'],
         DEFAULT_KEYS['focus-right'],
         DEFAULT_KEYS['focus-up'],
-        DEFAULT_KEYS['focus-down']
+        DEFAULT_KEYS['focus-down'],
+        DEFAULT_KEYS.home
     ];
     const kept = [
         DEFAULT_KEYS['close-cell'],

@@ -81,8 +81,9 @@ export function ViewGlyph(props: ViewGlyphProps) {
     return <ViewMarkGlyph {...props} />;
 }
 
-function ViewMarkGlyph({ id, kind, icon = null, provider: stored = null, path = null, size = 14, className }: ViewGlyphProps) {
-    const endpointId = useEndpointId();
+function ViewMarkGlyph({ id, kind, icon = null, endpointId: named, provider: stored = null, path = null, size = 14, className }: ViewGlyphProps) {
+    const workspaceEndpointId = useEndpointId();
+    const endpointId = named ?? workspaceEndpointId;
     const provider = useChats((s) => nodeProvider({ id, kind, provider: stored ?? undefined }, s.statusByKey, endpointId));
     const picked = icon?.kind === 'lucide' ? projectIconGlyphOf(icon.value) : null;
     if (picked) {

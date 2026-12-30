@@ -1,27 +1,27 @@
 'use client';
 
 import { IPHONE } from '../../app/iphone-size.ts';
-import { IPhone, PhoneInbox } from '../../app/iphone.tsx';
+import { IPhone, PhoneHome } from '../../app/iphone.tsx';
 import { AppIcon } from '../../AppIcon.tsx';
 import { Stage } from '../../film/Stage.tsx';
 
 const WIDTH = 940;
 
-/** The iPhone app: its Inbox with a waiting chat, and beside it the lock screen with the notification of that chat. */
+/** The iPhone app: its Home with a waiting chat, and beside it the lock screen with the notification of that chat. */
 export function PhoneNow() {
     return (
         <Stage
             width={WIDTH}
             height={IPHONE.h + 24}
-            label="Two iPhones. One shows the Inbox: under Needs you, the chat Saved carts asks to run bun test, with Deny, Reply, Open and Allow on its card; under Working, two other chats; the tabs and the search button at the bottom. The other shows the lock screen with a notification from Ruimte: Saved carts, Run bun test."
+            label="Two iPhones. One shows Home: under Needs you, the chat Saved carts asks to run bun test, with Deny, Reply, Open and Allow on its card; under Working, two other chats; under Recent projects, three projects; the prompt box, the tabs and the search button at the bottom. The other shows the lock screen with a notification from Ruimte: Saved carts, Run bun test."
         >
             <div className="absolute inset-0 flex justify-around pt-3">
                 <IPhone>
-                    <PhoneInbox
+                    <PhoneHome
                         request={{ title: 'Saved carts', command: 'bun test', time: '3m' }}
                         working={[
-                            { cli: 'claude', title: 'Checkout speed', line: 'Edit src/checkout.ts', time: '6m' },
-                            { cli: 'codex', title: 'Full test suite', line: 'bun run test', time: '2m' }
+                            { cli: 'claude', project: 'web', title: 'Checkout speed', time: '6m' },
+                            { cli: 'codex', project: 'api', title: 'Search index', time: '2m' }
                         ]}
                     />
                 </IPhone>

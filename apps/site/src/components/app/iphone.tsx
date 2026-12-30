@@ -1,11 +1,27 @@
 'use client';
 
 import { Spinner } from '@adecore/ui';
-import { CalendarClock, CircleCheck, Folders, Inbox, type LucideIcon, MessageSquarePlus, Search, Server } from 'lucide-react';
+import {
+    ArrowUp,
+    CalendarClock,
+    ChevronDown,
+    CircleCheck,
+    Ellipsis,
+    FolderPlus,
+    Folders,
+    Hand,
+    House,
+    type LucideIcon,
+    MessageSquarePlus,
+    Monitor,
+    Search,
+    Server
+} from 'lucide-react';
 import { type ReactNode, useId } from 'react';
 import { type Cli, CliMark } from './canvas.tsx';
 import { EDGE, IPHONE, SCREEN } from './iphone-size.ts';
 import { Reveal } from './primitives.tsx';
+import { type ProjectKey, PROJECTS } from './projects.ts';
 
 const RIM = 5;
 
@@ -127,7 +143,7 @@ export function IPhone({ light = false, children }: { readonly light?: boolean; 
 
 /* `Navigation/PhoneHome.swift`: the tabs in the bar and their Lucide icons. */
 const TABS: readonly { readonly label: string; readonly icon: LucideIcon }[] = [
-    { label: 'Inbox', icon: Inbox },
+    { label: 'Home', icon: House },
     { label: 'Projects', icon: Folders },
     { label: 'Routines', icon: CalendarClock },
     { label: 'Machines', icon: Server }
@@ -141,13 +157,26 @@ interface PhoneRequest {
 
 interface PhoneWork {
     readonly cli: Cli;
+    readonly project: ProjectKey;
     readonly title: string;
-    readonly line: string;
     readonly time: string;
 }
 
-/** The Inbox of the iPhone app (`Now/InboxPage.swift`), with a waiting chat answered on its card (`Now/NowCard.swift`). */
-export function PhoneInbox({
+const RECENT: readonly { readonly project: ProjectKey; readonly time: string }[] = [
+    { project: 'web', time: '1m' },
+    { project: 'api', time: '2h' },
+    { project: 'mobile', time: '1d' }
+];
+
+/* `HomeOwnColumn.swift`: the ways to start, under the projects. */
+const WAYS: readonly { readonly label: string; readonly icon: LucideIcon }[] = [
+    { label: 'Open folder', icon: FolderPlus },
+    { label: 'New chat', icon: MessageSquarePlus },
+    { label: 'Add machine', icon: Server }
+];
+
+/** Home of the iPhone app (`Home/HomePage.swift`) on its first column, with a waiting chat answered on its card (`Now/NowCard.swift`). */
+export function PhoneHome({
     request,
     working,
     pressed = false
@@ -158,65 +187,92 @@ export function PhoneInbox({
 }) {
     return (
         <div className="absolute inset-0 bg-surface text-text">
-            <div className="absolute top-[62px] right-4 flex gap-3">
-                <span className="grid size-11 place-items-center rounded-full border border-white/10 bg-white/6">
-                    <MessageSquarePlus size={20} strokeWidth={2} />
+            <div className="absolute inset-x-4 top-[62px] flex h-11 items-center">
+                <span className="grow text-[34px] leading-[41px] font-bold tracking-[0.01em]">Home</span>
+                {/* `HomeBars`: the three columns, with what waits in the first. */}
+                <span className="mr-4 flex items-center gap-3">
+                    {request === null ? (
+                        <span className="h-[5px] w-5 rounded-full bg-text" />
+                    ) : (
+                        <span className="flex h-[22px] items-center gap-[3px] rounded-full bg-status-needs-you px-2 text-[12px] font-semibold text-surface">
+                            <Hand size={12} strokeWidth={2.25} />1
+                        </span>
+                    )}
+                    <span className="h-[5px] w-5 rounded-full bg-text-faint/50" />
+                    <span className="h-[5px] w-5 rounded-full bg-text-faint/50" />
                 </span>
                 <span className="grid size-11 place-items-center rounded-full border border-white/10 bg-white/6 text-[17px] font-semibold">A</span>
             </div>
-            <div className="absolute inset-x-0 top-[118px]">
-                <div className="px-4 text-[34px] leading-[41px] font-bold tracking-[0.01em]">Inbox</div>
-                <PhoneSection title="Needs you" count={request ? 1 : undefined} />
+            {/* `HomeColumnEdges`: the rows fade out over the box. */}
+            <div className="absolute inset-x-0 top-[116px] h-[559px] overflow-hidden mask-[linear-gradient(black_calc(100%-28px),transparent)]">
                 <Reveal shown={request !== null} y={0}>
                     {request && (
-                        <div className="mx-4 flex flex-col gap-3 rounded-[20px] border border-white/6 bg-[#18181c] p-[18px]">
-                            <div className="flex items-center gap-3">
-                                <span className="grid w-5 shrink-0 place-items-center self-start pt-0.5 text-text">
-                                    <CliMark cli="claude" size={17} />
-                                </span>
-                                <span className="min-w-0 grow">
-                                    <span className="block truncate text-[15px] leading-5 font-semibold">{request.title}</span>
-                                    <span className="block text-[12px] leading-4 text-text-muted">acme-web</span>
-                                </span>
-                                <span className="text-[12px] text-text-muted">{request.time}</span>
-                                <span className="size-1.5 rounded-full bg-status-needs-you" />
+                        <div className="pb-2">
+                            <div className="flex h-11 items-center gap-2 px-4 text-[15px] font-medium text-status-needs-you">
+                                <Hand size={15} strokeWidth={2} /> Needs you
                             </div>
-                            <div className="rounded-[10px] bg-white/5 px-3 py-2.5 font-mono text-[13px] leading-[18px]">{request.command}</div>
-                            <div className="flex items-center gap-2 text-[15px] font-medium">
-                                <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Deny</span>
-                                <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Reply…</span>
-                                <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Open</span>
-                                <span className="grow" />
-                                <span
-                                    className={`grid h-9 place-items-center rounded-full bg-accent px-5 font-semibold text-white transition-[scale,opacity] duration-200 ${pressed ? 'scale-95 opacity-75' : ''}`}
-                                >
-                                    Allow
-                                </span>
+                            <div className="mx-4 flex flex-col gap-3 rounded-[20px] border border-status-needs-you/70 bg-[#18181c] p-[18px]">
+                                <div className="flex items-center gap-2">
+                                    <PhoneProject project="web" />
+                                    <PhoneCli cli="claude" />
+                                    <span className="min-w-0 grow truncate text-[15px] leading-5 font-semibold">{request.title}</span>
+                                    <span className="text-[12px] text-status-needs-you tabular-nums">{request.time}</span>
+                                </div>
+                                <div className="rounded-[10px] bg-white/5 px-3 py-2.5 font-mono text-[12px] leading-4">{request.command}</div>
+                                <div className="flex items-center gap-2 text-[15px] font-medium">
+                                    <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Deny</span>
+                                    <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Reply…</span>
+                                    <span className="grid h-9 place-items-center rounded-full bg-white/8 px-4">Open</span>
+                                    <span className="grow" />
+                                    <span
+                                        className={`grid h-9 place-items-center rounded-full bg-accent px-5 font-semibold text-white transition-[scale,opacity] duration-200 ${pressed ? 'scale-95 opacity-75' : ''}`}
+                                    >
+                                        Allow
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     )}
                 </Reveal>
                 {request === null && (
-                    <div className="flex h-[50px] items-center gap-3 px-5 text-[16px]">
-                        <CircleCheck size={18} strokeWidth={2} className="mx-px shrink-0 text-status-idle" /> Nothing needs you
-                    </div>
+                    <PhoneRow title="Nothing needs you">
+                        <CircleCheck size={18} strokeWidth={2} className="shrink-0 text-status-idle" />
+                    </PhoneRow>
                 )}
                 <PhoneSection title="Working" count={working.length} />
-                {working.map(({ cli, title, line, time }) => (
-                    <div key={title} className="flex pl-5">
-                        <span className="grid w-5 shrink-0 place-items-center text-text-muted">
-                            <CliMark cli={cli} size={17} />
-                        </span>
-                        <span className="ml-3 flex h-16 min-w-0 grow items-center gap-2 border-b border-white/7 pr-5">
-                            <span className="min-w-0 grow">
-                                <span className="block truncate text-[16px] leading-[21px]">{title}</span>
-                                <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-text-muted">{line}</span>
-                            </span>
-                            <span className="text-[15px] text-text-muted tabular-nums">{time}</span>
-                            <Spinner size={12} className="text-status-running" />
-                        </span>
-                    </div>
+                {working.map(({ cli, project, title, time }) => (
+                    <PhoneRow key={title} title={title} time={time} mark={<Spinner size={12} className="text-status-running" />}>
+                        <PhoneProject project={project} />
+                        <PhoneCli cli={cli} />
+                    </PhoneRow>
                 ))}
+                <PhoneSection title="Recent projects" />
+                {RECENT.map(({ project, time }) => (
+                    <PhoneRow key={project} title={PROJECTS[project].name} time={time}>
+                        <PhoneProject project={project} />
+                    </PhoneRow>
+                ))}
+                <div className="pt-3 text-text-muted">
+                    {WAYS.map(({ label, icon: Icon }) => (
+                        <PhoneRow key={label} title={label}>
+                            <Icon size={18} strokeWidth={2} className="shrink-0" />
+                        </PhoneRow>
+                    ))}
+                </div>
+            </div>
+            {/* `HomePrompt.swift`: the prompt box, with the machine that keeps this Home. */}
+            <div className="absolute inset-x-[14px] top-[687px] flex h-[96px] flex-col rounded-[26px] border border-white/10 bg-[#2c2c30] text-text-muted">
+                <div className="flex items-center justify-between pt-1.5 pr-1.5 pl-5">
+                    <span className="text-[17px] leading-[22px]">Ask or change Home</span>
+                    <span className="grid size-10 place-items-center rounded-full bg-[#1e1e22]">
+                        <ArrowUp size={18} strokeWidth={2} />
+                    </span>
+                </div>
+                <div className="flex grow items-center gap-2 pr-[19px] pl-5 text-[13px]">
+                    <Monitor size={15} strokeWidth={2} />
+                    <span className="grow">MacBook Pro</span>
+                    <Ellipsis size={18} strokeWidth={2} />
+                </div>
             </div>
             {/* The search tab has the `search` role, which iOS draws as a round button of its own beside the bar. */}
             <div className="absolute inset-x-[21px] bottom-[21px] flex justify-between">
@@ -226,7 +282,14 @@ export function PhoneInbox({
                             key={label}
                             className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-full text-[10px] font-semibold ${i === 0 ? 'bg-white/8 text-accent' : 'text-text'}`}
                         >
-                            <Icon size={20} strokeWidth={2} />
+                            <span className="relative">
+                                <Icon size={20} strokeWidth={2} />
+                                {i === 0 && request !== null && (
+                                    <span className="absolute -top-2 left-3 grid size-[18px] place-items-center rounded-full bg-[#ff4245] text-[12px] font-normal text-white">
+                                        1
+                                    </span>
+                                )}
+                            </span>
                             {label}
                         </span>
                     ))}
@@ -239,11 +302,55 @@ export function PhoneInbox({
     );
 }
 
-function PhoneSection({ title, count }: { readonly title: string; readonly count?: number | undefined }) {
+/* `HomeFold`: the title of a list, which folds it. */
+function PhoneSection({ title, count }: { readonly title: string; readonly count?: number }) {
     return (
-        <div className="flex justify-between px-5 pt-[18px] pb-2 text-[13px] leading-[18px] font-semibold text-text-muted">
+        <div className="mt-2 flex h-11 items-center gap-1.5 px-4 text-[15px] font-medium text-text-muted">
             {title}
-            <span className="tabular-nums">{count}</span>
+            {count !== undefined && <span className="font-normal tabular-nums">{count}</span>}
+            <span className="grow" />
+            <ChevronDown size={14} strokeWidth={2} className="text-text-faint" />
         </div>
+    );
+}
+
+/* `HomeRow`: the icons, the name, and at the end the time and the mark of what goes on. */
+function PhoneRow({
+    title,
+    time,
+    mark,
+    children
+}: {
+    readonly title: string;
+    readonly time?: string;
+    readonly mark?: ReactNode;
+    readonly children: ReactNode;
+}) {
+    return (
+        <div className="flex h-11 items-center gap-2 px-4">
+            {children}
+            <span className="min-w-0 grow truncate text-[15px]">{title}</span>
+            {time !== undefined && <span className="text-[13px] text-text-muted tabular-nums">{time}</span>}
+            {mark}
+        </div>
+    );
+}
+
+/* `ProjectBadge` without its tile: the letter alone, in the color of the project. */
+function PhoneProject({ project }: { readonly project: ProjectKey }) {
+    const { letter, color } = PROJECTS[project];
+
+    return (
+        <span className="grid size-[18px] shrink-0 place-items-center text-[14px] font-bold" style={{ color }}>
+            {letter}
+        </span>
+    );
+}
+
+function PhoneCli({ cli }: { readonly cli: Cli }) {
+    return (
+        <span className="grid size-[18px] shrink-0 place-items-center text-text-muted">
+            <CliMark cli={cli} size={17} />
+        </span>
     );
 }

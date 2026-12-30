@@ -32,7 +32,7 @@ struct AppHome: View {
     private var hasWorkspace: Bool { runtime.account != nil || !runtime.machines.isEmpty }
     private var onboardingStep: OnboardingStep {
         onboarding.step(
-            signedIn: runtime.account != nil, machines: runtime.machines.count,
+            signedIn: runtime.account != nil, machines: runtime.machinesLoaded ? runtime.machines.count : 0,
             notificationsEnabled: runtime.notifications.enabled)
     }
     private var machineRevision: String {
@@ -84,9 +84,7 @@ struct AppHome: View {
             projects.reconcile(runtime: runtime)
             now.reconcile(runtime: runtime)
         }
-        .onChange(of: now.entries) { recordNow() }
-        // A machine whose last project closed while this phone was away answers without changing the entries.
-        .onChange(of: now.unheard) { recordNow() }
+        .background { NowFollower(runtime: runtime, now: now) }
         .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
         .modifier(
             AppDoorWatch(runtime: runtime, now: now, router: router, padRouter: padRouter, voiceScene: voiceScene) {
@@ -95,8 +93,8 @@ struct AppHome: View {
             }
         )
         .environment(\.machineSessions, MachineSessions(runtime: runtime))
-        .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
         .onOpenURL { url in
+            SplashScreen.shared.skip()
             if url == VoiceLiveAttributes.url {
                 voiceScene.showPanel()
             } else {
@@ -108,21 +106,29 @@ struct AppHome: View {
             router = PhoneRouter()
             padRouter = PadRouter()
         }
+        // The account decides which page there is, so before it is read there is none to land on.
+        .onChange(of: runtime.initialized || runtime.problem != nil, initial: true) { _, drawn in
+            if drawn { SplashScreen.shared.appArrived() }
+        }
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }
         .onChange(of: runtime.notifications.destination) { _, destination in
             // Every window hears of it, and the first one takes it.
             guard let destination, runtime.notifications.destination == destination else { return }
+            SplashScreen.shared.skip()
             settings = false
             addingMachine = false
+            let place = HomeChatMemory().place(
+                of: destination.nodeID, on: destination.machineID,
+                subagents: runtime.session(machineID: destination.machineID)?.attention.subagents ?? [:])
             if MobileDevice.isPad {
-                padRouter.open(destination)
+                padRouter.open(destination, onHome: place)
             } else {
                 let waits = now.board.needsYou.contains {
                     $0.target.machineID == destination.machineID && $0.target.itemID == destination.nodeID
                 }
-                router.open(destination, waits: waits)
+                router.open(destination, waits: waits, onHome: place)
             }
             runtime.notifications.destination = nil
         }
@@ -141,15 +147,6 @@ struct AppHome: View {
             runtime.voice.stop(scene: sceneID)
             runtime.connections.setScene(sceneID, foreground: false)
         }
-    }
-
-    private func recordNow() {
-        guard now.loaded else { return }
-        ProjectWidgetRecorder.record(now)
-        NeedsYouWidgetRecorder.record(now)
-        ChatTargetRecorder.record(now)
-        NotificationSounds.recordNodes(
-            now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)
     }
 
     private var voicePanel: Binding<Bool> {
@@ -306,5 +303,30 @@ struct PresentationWindow: UIViewRepresentable {
             super.didMoveToWindow()
             found?(window)
         }
+    }
+}
+
+/// Passes what the machines report on to the widgets, the badge and the sounds. In a view of its own, since every event
+/// of a machine changes the entries and the root would draw the whole app again for each.
+private struct NowFollower: View {
+    let runtime: AppRuntime
+    let now: NowModel
+
+    var body: some View {
+        Color.clear
+            .onChange(of: now.entries) { record() }
+            // A machine whose last project closed while this phone was away answers without changing the entries.
+            .onChange(of: now.unheard) { record() }
+            .task(id: now.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: now.attentionKeys) }
+            .accessibilityHidden(true)
+    }
+
+    private func record() {
+        guard now.loaded else { return }
+        ProjectWidgetRecorder.record(now)
+        NeedsYouWidgetRecorder.record(now)
+        ChatTargetRecorder.record(now)
+        NotificationSounds.recordNodes(
+            now.entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) }, unheard: now.unheard)
     }
 }

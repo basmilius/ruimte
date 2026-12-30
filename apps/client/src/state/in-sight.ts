@@ -4,6 +4,7 @@ import { shownViewIdsIn } from '@/layout/split';
 import { liveCanvas, maximizedNodeOf, type CanvasNode, type CanvasState } from '@/state/canvas';
 import { activeDesignChat, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
+import { useHome } from '@/state/home';
 
 /*
  * What a person has in front of them, as one answer the marks, the counters and the notifications
@@ -176,5 +177,8 @@ export function nodesInSight(): string[][] {
  * node that was on screen when the window went away counts as unseen from that moment.
  */
 export function seenNodeIds(): Set<string> {
-    return seenNodes(windowFocused(), nodesInSight());
+    const { shown, chats } = useHome.getState();
+
+    // The chats of Home stand in no view, and Home shows each that ends or asks.
+    return seenNodes(windowFocused(), shown === null ? nodesInSight() : [...nodesInSight(), chats[shown] ?? []]);
 }

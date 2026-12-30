@@ -46,6 +46,97 @@ import UIKit
         }
     }
 
+    /// A turn the agent opened by itself, on the one line its start and the header of its work share.
+    @Test(.enabled(if: folder != nil)) func agentTurnLines() async throws {
+        let client = ScriptedMachine()
+        let now = Date.now.timeIntervalSince1970 * 1000
+        func turn(_ state: String, at start: Double, took: Double?, _ extra: [String: JSONValue]) -> JSONValue {
+            ChatWire.item(
+                "turn", "turn", turn: "turn", at: start,
+                [
+                    "state": .string(state), "origin": .string("agent"),
+                    "endedAt": took.map { .number(start + $0) } ?? .null,
+                ].merging(extra) { _, extra in extra })
+        }
+        let task: [String: JSONValue] = [
+            "taskIds": .array([.string("task")]), "label": .string("Fix the login test"),
+            "taskToolUseId": .string("use-task"),
+        ]
+        let work = { (start: Double) -> [JSONValue] in
+            [
+                ChatWire.item(
+                    "read", "tool", turn: "turn", at: start + 1_000,
+                    ["input": .object(["file_path": .string("/work/login.test.ts")])]),
+                ChatWire.item(
+                    "bash", "tool", turn: "turn", at: start + 2_000,
+                    ["name": .string("Bash"), "input": .object(["command": .string("bun test login")])]),
+            ]
+        }
+        let answer = { (start: Double) in
+            ChatWire.item(
+                "answer", "assistant", turn: "turn", at: start + 40_000,
+                ["text": .string("The login test passes again.")])
+        }
+        let settled = 1_766_998_800_000.0
+        let running: [String: JSONValue] = ["activeTurnId": .string("turn")]
+        let cases: [(title: String, items: [JSONValue], info: [String: JSONValue]?, open: Bool)] = [
+            (
+                "Settled, folded", [turn("done", at: settled, took: 42_000, task)] + work(settled) + [answer(settled)],
+                nil,
+                false
+            ),
+            (
+                "Settled, open", [turn("done", at: settled, took: 42_000, task)] + work(settled) + [answer(settled)],
+                nil,
+                true
+            ),
+            ("Running", [turn("running", at: now - 12_000, took: nil, task)] + work(now - 12_000), running, false),
+            (
+                "Waiting",
+                [turn("running", at: now - 30_000, took: nil, task)] + work(now - 30_000)
+                    + [ChatWire.item("ask", "approval", turn: "turn", at: now - 3_000)], running, false
+            ),
+            (
+                "Failed, at a wake-up",
+                [turn("error", at: settled, took: 65_000, ["wakeup": .bool(true)])]
+                    + [
+                        ChatWire.item(
+                            "bash", "tool", turn: "turn", at: settled + 2_000,
+                            [
+                                "name": .string("Bash"), "state": .string("error"),
+                                "input": .object(["command": .string("bun run deploy")]),
+                            ])
+                    ], nil, false
+            ),
+        ]
+        let presentations = cases.map { entry in
+            let presentation = ChatPresentation()
+            presentation.replace(
+                entry.items.map(\.chatItem), info: entry.info.map { ChatWire.info($0).chatInfo })
+            presentation.setConnected(true)
+            if entry.open { presentation.toggleTurn("turn") }
+            return presentation
+        }
+        for dark in [false, true] {
+            let view = VStack(alignment: .leading, spacing: 28) {
+                ForEach(Array(cases.enumerated()), id: \.offset) { index, entry in
+                    let presentation = presentations[index]
+                    let paddings = ChatRowPadding.rows(presentation.entries.map(\.rhythm))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(entry.title).font(.caption).foregroundStyle(MobileStyle.faint).padding(.bottom, 4)
+                        ForEach(Array(presentation.entries.enumerated()), id: \.element.id) { row, item in
+                            ChatEntryView(entry: item, presentation: presentation, client: client, chatID: "snapshot")
+                                .padding(.top, paddings[row].top).padding(.bottom, paddings[row].bottom)
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .padding(20)
+            try await Self.render(view, name: "agent-turn-lines-\(dark ? "dark" : "light")", dark: dark)
+        }
+    }
+
     @Test(.enabled(if: folder != nil)) func mermaidFences() async throws {
         let reply =
             "The connection goes through three steps:\n\n"

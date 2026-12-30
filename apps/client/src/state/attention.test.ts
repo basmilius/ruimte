@@ -128,6 +128,15 @@ describe('the counts', () => {
         expect(groupAttention(nodes, {}, {}, 'local', { 'Xk3p:t2': true }, {}).finished).toEqual([]);
     });
 
+    test('a marked chat has not finished while a child agent works for it', () => {
+        const task = taskOf('Write tests', { parentId: 'c1', childId: 'helper' });
+        const finished = (tasks: Parameters<typeof groupAttention>[6]): string[] =>
+            groupAttention(nodes, {}, { 'local:c1': chatStateOf('idle') }, 'local', { 'local:c1': true }, {}, tasks).finished;
+
+        expect(finished({})).toEqual(['c1']);
+        expect(finished({ local: { [task.id]: task } })).toEqual([]);
+    });
+
     describe('a chat whose last turn stopped', () => {
         const chat: StatusOf[] = [{ id: 'c1', kind: 'chat' }];
         const seenAndUnseen: Record<string, true>[] = [{}, { 'local:c1': true }];

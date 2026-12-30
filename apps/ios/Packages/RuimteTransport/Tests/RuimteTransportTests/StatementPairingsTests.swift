@@ -117,9 +117,30 @@ final class StatementPairingsTests: XCTestCase {
         let second = try open(pairings, identity, events: events)
         XCTAssertNil(second.access)
         second.events.closed(TransportFailure.refused(code: .notPaired, reason: "It does not know this device."))
-        let retry = try open(pairings, identity, events: events)
-        XCTAssertNil(retry.access)
+        XCTAssertFalse(store.contains(identity))
+        XCTAssertNotNil(try open(pairings, identity, events: events).access)
         XCTAssertEqual(failures, 2)
+    }
+
+    @MainActor func testALinkThatFailsForAnotherReasonKeepsItsPairing() throws {
+        let store = MemoryPairingStore()
+        let pairings = StatementPairings(store: store)
+        let identity = newIdentity()
+        store.insert(identity)
+        try open(pairings, identity).events.closed(URLError(.timedOut))
+        XCTAssertTrue(store.contains(identity))
+    }
+
+    @MainActor func testALateRefusalLeavesANewerPairingAlone() throws {
+        let store = MemoryPairingStore()
+        let pairings = StatementPairings(store: store)
+        let identity = newIdentity()
+        store.insert(identity)
+        let old = try open(pairings, identity)
+        pairings.forget(machineID: identity.machineID)
+        try open(pairings, identity).events.accepted()
+        old.events.closed(TransportFailure.refused(code: .notPaired, reason: "It does not know this device."))
+        XCTAssertTrue(store.contains(identity))
     }
 
     @MainActor func testARefusalAfterTheMachineAcceptedDoesNotAskForAccessAgain() throws {

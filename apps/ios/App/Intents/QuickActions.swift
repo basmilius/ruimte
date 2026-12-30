@@ -37,6 +37,15 @@ extension NotificationAppDelegate {
 }
 
 final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        SplashScreen.shared.cover(scene, options: options)
+    }
+
+    func sceneWillEnterForeground(_ scene: UIScene) {
+        SplashScreen.shared.begin()
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor item: UIApplicationShortcutItem) async -> Bool {
         QuickAction.perform(item)
     }

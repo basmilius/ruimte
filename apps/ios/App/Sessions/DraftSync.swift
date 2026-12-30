@@ -201,8 +201,12 @@ enum DraftChoice { case mine, theirs, both }
             settled(composition, over: ChatDraftBase(rev: theirs.rev, draft: mine))
         } else if let base, base.rev == theirs.rev {
             conflicts[chatID] = nil
-            if mine == base.draft { unsent.remove(chatID) } else { send(mine, of: composition, over: theirs.rev) }
-        } else if mine == nil || (base != nil && mine == base?.draft) {
+            if Self.same(mine, base.draft) {
+                unsent.remove(chatID)
+            } else {
+                send(mine, of: composition, over: theirs.rev)
+            }
+        } else if mine == nil || (base != nil && Self.same(mine, base?.draft)) {
             if open == nil { unsent.remove(chatID) } else { take(theirs, in: composition) }
         } else if theirs.draft == nil {
             // Sent over there, and what was typed here since is something else.
@@ -267,11 +271,11 @@ enum DraftChoice { case mine, theirs, both }
         }
     }
 
-    /// The names a pick was spelled with stand in the text, so they count for nothing on their own.
+    /// The names a pick was spelled with stand in the text, so they count for nothing on their own. The words of a quote
+    /// do too, and a machine from before `quotes` drops their places, so comparing those would save without end.
     private static func same(_ first: DraftContent?, _ second: DraftContent?) -> Bool {
         guard let first, let second else { return first == nil && second == nil }
-        return first.text == second.text && first.quote ?? "" == second.quote ?? ""
-            && first.quoteSource == second.quoteSource
+        return ChatDraftBody(content: first).text == ChatDraftBody(content: second).text
             && Set(first.mentions ?? []) == Set(second.mentions ?? [])
             && Set(first.skills ?? []) == Set(second.skills ?? [])
             && Set(first.chats ?? []) == Set(second.chats ?? [])

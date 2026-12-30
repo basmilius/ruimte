@@ -86,6 +86,41 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(MarkdownSegments.settled("An unfinished paragraph\n\n"), [])
     }
 
+    func testTheEmptyLinesUnderACardAreNoBlockOfTheirOwn() {
+        XCTAssertEqual(MarkdownSegments.split("\n\nFirst\n\nSecond"), ["First\n\n", "Second"])
+        XCTAssertEqual(MarkdownSegments.settled("\n\nFirst"), [])
+    }
+
+    func testTheOpenEndOfAWrittenTextReadsAsWhatItBecomes() async {
+        for (written, read) in [
+            ("against the **forty ", "against the **forty** "), ("the *content ", "the *content* "),
+            ("in `fixtures and ", "in `fixtures and` "), ("a ~~gone ", "a ~~gone~~ "), ("says [which ", "says which "),
+            ("**all of [this ", "**all of this** "), ("says [which file](https://exam", "says which file"),
+            ("and **", "and "), ("**done** and [a](b) and `c * d` ", "**done** and [a](b) and `c * d` "),
+            ("2 * 3 and snake_case and a\\*b ", "2 * 3 and snake_case and a\\*b "), ("a [x] and ", "a [x] and "),
+        ] {
+            XCTAssertEqual(MarkdownOpenEnd.closed(written), read)
+        }
+        let cache = MarkdownBlockCache()
+        func texts(_ text: String, open: Bool = true) async -> [String] {
+            await cache.parse(text, open: open).map(\.text)
+        }
+        let table = await texts("Before\n\n| Step | Be")
+        XCTAssertEqual(table, ["Before"])
+        let headed = await texts("Before\n\n| Step | Before |\n")
+        XCTAssertEqual(headed, ["Before"])
+        let divided = await texts("Before\n\n| Step | Before |\n| --- ")
+        XCTAssertEqual(divided, ["Before"])
+        let done = await texts("Before\n\n| Step | **Be", open: false)
+        XCTAssertEqual(done, ["Before", "| Step | **Be"])
+        let earlier = await texts("A **lone mark\n\nand **more")
+        XCTAssertEqual(earlier, ["A **lone mark", "and **more**"])
+        let item = await cache.parse("- One\n- **Two ", open: true)
+        XCTAssertEqual(item.last?.children.map(\.text), ["**Two** "])
+        let cell = await cache.parse("| a |\n| --- |\n| **b", open: true)
+        XCTAssertEqual(cell.last?.rows, [["a"], ["**b**"]])
+    }
+
     func testSettledSectionTitlesWaitForTheChunkUnderThem() {
         XCTAssertEqual(MarkdownSegments.settled("Intro\n\n# Plan\n\n## Setup\n\nInstall it"), ["Intro\n\n"])
         XCTAssertEqual(
