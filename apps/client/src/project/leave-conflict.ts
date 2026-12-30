@@ -1,7 +1,36 @@
 import { create } from 'zustand';
 import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 
-export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | null }>(() => ({ answer: null }));
+/* A project about to be deleted while something of it is not saved, with the line that names what. */
+interface Deleting {
+    name: string;
+    lost: string;
+}
+
+interface LeaveQuestion {
+    answer: ((leave: boolean) => void) | null;
+    /* Null when the project is left or closed; stays after the answer, so the words hold while the dialog goes. */
+    deleting: Deleting | null;
+}
+
+export const useLeaveConflict = create<LeaveQuestion>(() => ({ answer: null, deleting: null }));
+
+function ask(deleting: Deleting | null): Promise<boolean> {
+    // A second question replaces the first, which counts as staying.
+    useLeaveConflict.getState().answer?.(false);
+
+    return new Promise<boolean>((resolve) => {
+        const answer = (leave: boolean): void => {
+            if (useLeaveConflict.getState().answer === answer) {
+                useLeaveConflict.setState({ answer: null });
+            }
+
+            resolve(leave);
+        };
+
+        useLeaveConflict.setState({ answer, deleting });
+    });
+}
 
 /*
  * Follows the open conflict until it is settled or another project takes the window. The document under it may be
@@ -30,23 +59,17 @@ export async function confirmLeavingConflict(): Promise<LeaveAnswer | null> {
         return DROPS_NOTHING;
     }
     const asked = openConflict();
-    // A second question replaces the first, which counts as staying.
-    useLeaveConflict.getState().answer?.(false);
-    const leaves = await new Promise<boolean>((resolve) => {
-        const answer = (leave: boolean): void => {
-            if (useLeaveConflict.getState().answer === answer) {
-                useLeaveConflict.setState({ answer: null });
-            }
-            resolve(leave);
-        };
-        useLeaveConflict.setState({ answer });
-    });
 
-    if (!leaves) {
+    if (!(await ask(null))) {
         asked.stop();
 
         return null;
     }
 
     return asked;
+}
+
+/* Asked before a project with unsaved work is deleted. False is a person who keeps it. */
+export function confirmDeletingUnsaved(name: string, lost: string): Promise<boolean> {
+    return ask({ name, lost });
 }

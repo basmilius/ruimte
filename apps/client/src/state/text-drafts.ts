@@ -116,6 +116,16 @@ export class TextDrafts {
         return isUnsavedDraft(this.draft(endpointId, path));
     }
 
+    /* The files with text that is not on disk, kept text of an earlier page included, of one project or of the whole machine. */
+    unsavedPaths(endpointId: string, projectId?: string): string[] {
+        const drafted = Object.entries(useTextDrafts.getState().rows)
+            .filter(([key, draft]) => isOfEndpoint(key, endpointId) && isUnsavedDraft(draft))
+            .filter(([key]) => projectId === undefined || this.pending.get(key)?.projectId === projectId);
+        const keys = new Set([...drafted, ...keptDraftsOf(endpointId, projectId)].map(([key]) => key));
+
+        return [...keys].map((key) => splitKey(key).id);
+    }
+
     /* Hears what every save left on disk, which a read afterwards cannot tell from what somebody else wrote since. */
     onWritten(listener: (endpointId: string, path: string, disk: DiskText) => void): () => void {
         this.writeListeners.add(listener);

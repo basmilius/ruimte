@@ -231,6 +231,14 @@
         "description": "The project changed on disk, so your changes are not saved. Resolve the conflict to keep them.",
         "confirm": "Leave anyway"
     },
+    "unsavedWork": {
+        "title": "Remove {{name}} with unsaved changes?",
+        "confirm": "Remove anyway",
+        "lost": "Not saved, and lost if you continue: {{names}}.",
+        "project": "changes in {{name}}",
+        "more_one": "{{names}} and {{count}} more",
+        "more_other": "{{names}} and {{count}} more"
+    },
     "viewDialogs": {
         "newBrowser": {
             "title": "New browser view",

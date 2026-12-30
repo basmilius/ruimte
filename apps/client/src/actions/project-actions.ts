@@ -24,6 +24,7 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { closeAuxWindowsOf } from '@/view-windows/main-window';
+import { unsavedLine } from '@/workspace/unsaved-work';
 import { windowWorkspace } from '@/workspace/window';
 
 export interface ListedProject {
@@ -49,6 +50,8 @@ export interface ProjectMachine {
     closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ClosingAnswer | null>;
     /* False when the project stays open; `letGo` runs once nothing can keep it open any more. */
     close(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean>;
+    /* What a deletion would lose, as a line that names it; null when everything is saved. */
+    unsaved(endpointId: string, projectId: string): string | null;
     remove(endpointId: string, projectId: string, removeFiles: boolean): Promise<void>;
     rename(project: ListedProject, name: string): Promise<void>;
     setColor(project: ListedProject, color: string): Promise<void>;
@@ -94,6 +97,7 @@ const LIVE_MACHINE: ProjectMachine = {
     openFolder: openFolderOn,
     closing: closingProject,
     close: closeProjectOn,
+    unsaved: unsavedLine,
     remove: deleteProject,
     rename: (project, name) =>
         changeProject(
@@ -215,7 +219,11 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'project.delete': async ({ endpointId, projectId, removeFiles }, { confirmed }) => {
             const project = listed(endpointId, projectId);
+            if (await machine.switching()) {
+                throw new ActionRefusal('project-switching', 'A project switch is in progress. Wait for it to finish.');
+            }
             if (!confirmed) {
+                const lost = machine.unsaved(endpointId, projectId);
                 return {
                     confirmation: {
                         title: `Delete “${project.name}”?`,
@@ -223,7 +231,8 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
                             `It leaves the list of ${project.machine}${project.active ? ', and closes here first so its sessions end' : ''}.`,
                             removeFiles === true
                                 ? `Its project file in ${project.folder} is removed too; every other file in the folder stays.`
-                                : `The folder ${project.folder} and every file in it stay.`
+                                : `The folder ${project.folder} and every file in it stay.`,
+                            ...(lost === null ? [] : [lost])
                         ]
                     }
                 };

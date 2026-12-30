@@ -16,6 +16,7 @@ import { textDrafts } from '@/state/text-drafts';
 import { fireAndForget } from '@/transport-api/transport';
 import { pool } from '@/transport/index';
 import { dropMachine, leaveWorkspace, showStart } from '@/workspace/connections';
+import { dropKeptEdits } from '@/workspace/unsaved-work';
 import { windowWorkspace } from '@/workspace/window';
 import { forgetTicket } from '../transport-api/credentials';
 
@@ -30,6 +31,12 @@ export async function forgetEndpoint(id: string): Promise<void> {
     dropMachine(id);
     pool.drop(id);
     forgetEndpointState(id);
+}
+
+/* For a person who was told what is not saved on the machine, so none of it comes back when they open the machine again. */
+export async function forgetMachineOfPerson(id: string): Promise<void> {
+    await forgetEndpoint(id);
+    dropKeptEdits(id);
 }
 
 function forgetEndpointState(id: string): void {

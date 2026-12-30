@@ -4,21 +4,29 @@ import { AppWindow, Copy, CornerUpRight, ListX, Settings2, X } from 'lucide-reac
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/project/list';
+import { confirmDeletingUnsaved } from '@/project/leave-conflict';
 import { deleteProject } from '@/project/open';
 import { canOpenWindows, moveToNewWindow, openInNewWindow } from '@/project/windows';
 import { fileManagerName } from '@/state/server';
 import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
+import { unsavedLine } from '@/workspace/unsaved-work';
 
 /* A machine that is not connected may be gone for good, so its row leaves this client's list alone. */
-function removeFromRecent(row: ProjectMenuRow): void {
+async function removeFromRecent(row: ProjectMenuRow): Promise<void> {
     if (!row.connected) {
         forgetListedProjectLocally(row.endpointId, row.summary.projectId);
         return;
     }
 
-    void fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false));
+    const lost = unsavedLine(row.endpointId, row.summary.projectId);
+
+    if (lost !== null && !(await confirmDeletingUnsaved(row.summary.name, lost))) {
+        return;
+    }
+
+    await fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false));
 }
 
 /* The folder of a project on the machine it sits on, which shows it in its own file manager. */
@@ -81,7 +89,7 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
                     <Menu.Separator />
                     {/* Only the row goes; the folder and its files stay, so opening the folder again brings it back. Its
                         menu leaves with the row, and the list stays open for the next one. */}
-                    <Menu.Item closeOnClick={false} onClick={() => removeFromRecent(row)}>
+                    <Menu.Item closeOnClick={false} onClick={() => void removeFromRecent(row)}>
                         <Icon icon={ListX} size={14} /> {t('projectMenu.removeFromRecent')}
                     </Menu.Item>
                 </>
