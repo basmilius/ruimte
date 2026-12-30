@@ -6,7 +6,7 @@ import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } 
 import { useTranslation } from 'react-i18next';
 import { computerLines } from '@/chat/computer-lines';
 import { useContextNames } from '@/chat/ruimte-command-look';
-import { hitKey, indexRows, NOTHING, placeHits, placeOfHit, refusalsOf, searchChat, type ChatHit, type PlacedHit } from '@/chat/search';
+import { gatheredHit, hitKey, indexRows, NOTHING, placeHits, placeOfHit, refusalsOf, searchChat, type ChatHit, type PlacedHit } from '@/chat/search';
 import { findRanges } from '@/find/dom-text';
 import { FindBar } from '@/find/FindBar';
 import { clearFindHighlights, setFindHighlights } from '@/find/highlights';
@@ -81,6 +81,8 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     // Waiting for its row to be drawn, to be scrolled to where the match itself is.
     const pendingScroll = useRef<{ key: string; tries: number } | null>(null);
     const queryRef = useRef(find.query);
+    // The hit the bar is on, and the row it was last drawn in.
+    const held = useRef<{ hit: ChatHit; rowId: string } | null>(null);
     const optionsRef = useRef(options);
     useLayoutEffect(() => {
         optionsRef.current = options;
@@ -97,8 +99,25 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
             setCurrentKey(null);
             return;
         }
-        if (currentEntry !== null && !fresh) {
-            return;
+        if (!fresh) {
+            const before = held.current;
+            const same = before !== null && hitKey(before.hit) === currentKey;
+            const entry = currentEntry ?? (same ? gatheredHit(before.hit, ordered, rows) : undefined);
+
+            if (entry !== undefined) {
+                const key = hitKey(entry.hit);
+                const row = rows[entry.row]!;
+
+                // Another line gathers it now, which starts closed. One a person closed keeps its id, and stays closed.
+                if (same && row.kind === 'limit' && !row.expanded && row.id !== before.rowId) {
+                    setSeeking({ key, steps: 0 });
+                }
+                if (row.kind !== 'turn-fold') {
+                    held.current = { hit: entry.hit, rowId: row.id };
+                }
+                setCurrentKey(key);
+                return;
+            }
         }
         const anchor = currentEntry?.row ?? optionsRef.current.firstRowInView();
         const index = Math.max(
@@ -110,7 +129,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
         if (fresh) {
             setSeeking({ key, steps: 0 });
         }
-    }, [ordered, find.query, currentEntry]);
+    }, [ordered, rows, find.query, currentEntry, currentKey]);
 
     const step = (direction: 1 | -1): void => {
         const index = stepIndex(currentIndex === -1 ? null : currentIndex, ordered.length, direction);
