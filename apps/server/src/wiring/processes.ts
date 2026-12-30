@@ -98,6 +98,7 @@ export async function wireProcesses({ config, machineId, agents, launches, proje
             void lifecycle.emit('exited', sessionId);
         }
     };
+    sessions.onAgentHeard = (sessionId) => processes.agentHeard(sessionId);
     sessions.isAgentGone = (sessionId) => processes.isAgentGone(sessionId);
     sessions.holdsForeground = holdsForeground;
     return { sessionPorts, processes, selfUpdate, machineWork };

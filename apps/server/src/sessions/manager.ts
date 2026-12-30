@@ -235,6 +235,8 @@ export class SessionManager {
     private readonly personShell: () => string;
     // Told when the process tree of a session is about to change or just did: the end of a turn, an exit, a kill.
     onProcessChange: ((sessionId: string, phase: ProcessChangePhase) => void) | null = null;
+    // Told at every accepted hook of a session, also one that changes nothing about its agent.
+    onAgentHeard: ((sessionId: string) => void) | null = null;
     // Whether the process monitor found the agent of a session gone while its status still says it runs.
     isAgentGone: (sessionId: string) => boolean = () => false;
     // Whether a shell holds its terminal's foreground; null when that cannot be told.
@@ -552,6 +554,7 @@ export class SessionManager {
         this.waiting.set(session.id, settled.waiting);
         const updatedAt = Date.now();
         session.heardAt = updatedAt;
+        this.onAgentHeard?.(session.id);
         const request = requestOfHook(body, updatedAt);
         const requests = (session.agent?.agentSessionId === outcome.agentSessionId ? (session.agent.requests ?? []) : []).filter(
             (entry) => settled.waiting.has(entry.source) && entry.source !== request?.source

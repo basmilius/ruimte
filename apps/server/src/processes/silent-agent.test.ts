@@ -28,7 +28,7 @@ afterEach(async () => {
 });
 
 function monitorOf(memoryBytes: number = STUCK_THRESHOLDS.memoryBytes): ProcessMonitor {
-    return new ProcessMonitor({
+    const monitor = new ProcessMonitor({
         sampler: {
             sample: () => ({
                 at: now,
@@ -50,6 +50,9 @@ function monitorOf(memoryBytes: number = STUCK_THRESHOLDS.memoryBytes): ProcessM
         uid: 501,
         thresholds: { ...STUCK_THRESHOLDS, memoryBytes }
     });
+    harness.manager.onAgentHeard = (sessionId) => monitor.agentHeard(sessionId);
+
+    return monitor;
 }
 
 function hook(event: string): Promise<string> {
@@ -96,6 +99,26 @@ describe('a terminal agent that repeats the same hook', () => {
         monitor.dismiss(first!.id);
         expect(await run(monitor, 12)).toEqual([]);
         expect(await run(monitor, 23, [13])).toMatchObject([{ kind: 'silent', since: T0 + 13 * MINUTE }]);
+    });
+
+    test('loses its warning at the hook itself, in one update, and gets it back when it falls silent again', async () => {
+        const monitor = monitorOf(5);
+        await hook('UserPromptSubmit');
+        monitor.sampleNow(false);
+        const kindsOf = (alerts: readonly ProcessAlert[]) => alerts.filter((alert) => alert.nodeId === 'term-1').map((alert) => alert.kind);
+        expect(kindsOf(await run(monitor, 11))).toEqual(['memory', 'silent']);
+
+        const recorder = new Recorder();
+        monitor.subscribe('client', recorder.sink());
+        now += MINUTE;
+        setSystemTime(now);
+        await hook('PreToolUse');
+        await hook('PreToolUse');
+        expect(kindsOf(monitor.alerts())).toEqual(['memory']);
+        expect(recorder.events.map((event) => event.event)).toEqual(['processes.alerts']);
+
+        expect(kindsOf(await run(monitor, 21))).toEqual(['memory']);
+        expect(kindsOf(await run(monitor, 22))).toEqual(['memory', 'silent']);
     });
 
     test('leaves a dismissed memory warning away', async () => {

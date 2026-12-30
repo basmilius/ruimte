@@ -188,6 +188,13 @@ export class ProcessMonitor {
         }
     }
 
+    /* An agent that speaks again is not silent, and the next reading may be minutes away. No dismissal, so a later silence warns again. */
+    agentHeard(sessionId: string): void {
+        if (this.published.some((alert) => alert.kind === 'silent' && alert.nodeId === sessionId)) {
+            this.publish(this.published.filter((alert) => alert.kind !== 'silent' || alert.nodeId !== sessionId));
+        }
+    }
+
     isAgentGone(sessionId: string): boolean {
         return this.published.some((alert) => alert.kind === 'agent-gone' && alert.nodeId === sessionId);
     }
