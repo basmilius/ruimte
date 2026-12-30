@@ -3,6 +3,7 @@ import { isDrawnChatView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { revealNode, showView } from '@/project/views';
+import { openInNewWindow } from '@/project/windows';
 import { useDocument, viewOfNode } from '@/state/document';
 import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { endpointKey } from '@/state/keys';
@@ -11,6 +12,7 @@ import { showRoutineRun } from '@/state/routines-stage';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
+import { auxWindowId } from '@/state/window-target';
 import { sidebarNavigator } from '@/surface/sidebar-target';
 import { sidebarProjectKey, useSidebarProjects } from './sidebar-projects';
 
@@ -42,7 +44,8 @@ export function showInChat(endpointId: string, chatId: string, trail: SubagentTr
 }
 
 export const openSidebarTarget = sidebarNavigator({
-    open: openProject,
+    // An auxiliary window never leaves its project, so what is in another one goes to the window that has that.
+    open: async (endpointId, projectId) => (auxWindowId() === null ? openProject(endpointId, projectId) : 'done'),
     current: currentProject,
     reveal(target) {
         if (target.run) {
@@ -72,5 +75,9 @@ export const openSidebarTarget = sidebarNavigator({
                 revealNode(target.nodeId);
             }
         }
+    },
+    handOver({ endpointId, projectId, viewId, run }) {
+        // The shell hands on a view and no more: a node comes up as its canvas, and a run, which stands in no view, as its project.
+        openInNewWindow(endpointId, projectId, { viewId: run === undefined ? viewId : undefined });
     }
 });

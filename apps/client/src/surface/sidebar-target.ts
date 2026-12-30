@@ -21,6 +21,8 @@ interface SidebarNavigation {
     open(endpointId: string, projectId: string): Promise<string>;
     current(): { endpointId: string | null; projectId: string | null };
     reveal(target: SidebarTarget): void;
+    /* Another window has the project of the target. */
+    handOver(target: SidebarTarget): void;
 }
 
 export function sidebarNavigator(navigation: SidebarNavigation): (target: SidebarTarget) => Promise<void> {
@@ -28,10 +30,15 @@ export function sidebarNavigator(navigation: SidebarNavigation): (target: Sideba
     return async (target) => {
         const attempt = ++serial;
         const outcome = await navigation.open(target.endpointId, target.projectId);
-        const current = navigation.current();
-        if (attempt !== serial || outcome !== 'done' || current.endpointId !== target.endpointId || current.projectId !== target.projectId) {
+        if (attempt !== serial || outcome !== 'done') {
             return;
         }
-        navigation.reveal(target);
+
+        const current = navigation.current();
+        if (current.endpointId === target.endpointId && current.projectId === target.projectId) {
+            navigation.reveal(target);
+        } else {
+            navigation.handOver(target);
+        }
     };
 }

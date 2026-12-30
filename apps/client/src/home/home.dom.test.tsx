@@ -630,15 +630,12 @@ describe('what the rail opens on Home', () => {
         await until(() => useFiles.getState().tabs.some((tab) => JSON.stringify(tab).includes('report')));
     });
 
-    test('a row whose project another window shows brings that window to the front and reports no failure', async () => {
-        const asked: unknown[] = [];
+    test('a row whose project another window shows opens there and reports no failure', async () => {
+        const handed: unknown[][] = [];
         installDesktop({
             machine: machineBridge('none'),
-            claimWindow: async (project) => {
-                asked.push(project);
-
-                return project === null;
-            }
+            claimWindow: async (project) => project === null,
+            openWindow: (...args) => void handed.push(args.slice(0, 2))
         });
         studio.answer('artifact.list', () => ({ artifacts: [savedReport()] }) as never);
         addMachine(studio, STUDIO, 'Studio', ATLAS);
@@ -647,9 +644,9 @@ describe('what the rail opens on Home', () => {
         await clickOn(button('Output'));
         await until(() => reportRow() !== undefined);
         await clickOn(reportRow()!);
-        await until(() => asked.some((project) => project !== null));
-        await act(async () => {});
+        await until(() => handed.length > 0);
 
+        expect(handed).toEqual([[endpointKey(STUDIO, ATLAS.projectId), 'artifact:report']]);
         expect(useProject.getState().current).toBeNull();
         expect(document.body.textContent).not.toContain('could not be opened');
     });

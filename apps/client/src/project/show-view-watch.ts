@@ -1,11 +1,16 @@
 import { isOpenableView, type ProjectShowViewEvent } from '@ruimte/contracts';
 import { desktop } from '@/desktop/bridge';
+import { projectSwitch } from '@/project/open';
 import { callerName, showViewNotice } from '@/project/show-view';
 import { showViewOnceThere } from '@/project/show-view-once';
+import { showView } from '@/project/views';
 import { canStandInCell, useDocument } from '@/state/document';
+import { artifactIdOfKey, openArtifactTab, useFiles } from '@/state/files';
 import { useProject } from '@/state/project';
+import { leaveRoutines } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { backOffer, goOffer, showMoveToast } from '@/state/show-toast';
+import { orNull } from '@/transport-api/transport';
 import { watchPool } from '@/transport/pool-watch';
 import { windowWorkspace } from '@/workspace/window';
 
@@ -41,6 +46,57 @@ function onShowView(endpointId: string, payload: ProjectShowViewEvent): void {
     }
 }
 
+/* The shell names no project with a view, and one this window kept as a tab in the back is still on its way to the screen. */
+function onceSwitched(show: () => void): void {
+    if (!projectSwitch.busy) {
+        show();
+
+        return;
+    }
+
+    const stop = projectSwitch.store.subscribe(({ kind }) => {
+        if (kind === 'idle' || kind === 'failed') {
+            stop();
+        }
+
+        if (kind === 'idle') {
+            show();
+        }
+    });
+}
+
+async function showHandedArtifact(artifactId: string): Promise<void> {
+    const workspace = windowWorkspace();
+
+    if (workspace === null) {
+        return;
+    }
+
+    const found = await orNull('artifact.get', workspace.connection.transport.request('artifact.get', { artifactId }));
+
+    if (windowWorkspace() !== workspace) {
+        return;
+    }
+
+    leaveRoutines();
+
+    // Without an answer the tab still opens, and says itself what became of the artifact.
+    const files = useFiles.getState();
+    files.show(openArtifactTab(files, artifactId, found?.artifact.title ?? artifactId), useSettings.getState().filesTabLimit);
+}
+
+function showHanded(viewId: string): void {
+    const artifactId = artifactIdOfKey(viewId);
+
+    if (artifactId !== null) {
+        void showHandedArtifact(artifactId);
+    } else if (useDocument.getState().views.some((view) => view.id === viewId)) {
+        showView(viewId);
+    } else {
+        showViewOnceThere(viewId);
+    }
+}
+
 /*
  * `view_open` on any machine this client is holding a socket to. The daemon only sends it
  * to the clients that have that project open, and this side still checks it is about the project
@@ -51,7 +107,7 @@ export function startShowViewWatch(): () => void {
         subscriptions: [link.on('project.showView', (payload) => onShowView(endpointId, payload))]
     }));
     // Another window of the app, raising this one for a view of the project it has: a new chat, for one.
-    const stopShell = desktop()?.onShowView?.((viewId) => showViewOnceThere(viewId)) ?? (() => undefined);
+    const stopShell = desktop()?.onShowView?.((viewId) => onceSwitched(() => showHanded(viewId))) ?? (() => undefined);
     return () => {
         stopLinks();
         stopShell();
