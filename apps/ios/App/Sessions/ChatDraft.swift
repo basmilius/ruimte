@@ -491,6 +491,9 @@ final class ChatComposition {
             : ChatDraftBody(quote: quote, source: quoteSource, text: text, pills: pills)
     }
 
+    /// The text as it leaves, each question a blockquote.
+    var outgoingText: String { body.markdown().text }
+
     /// Holds `body` in place of what stands here, a single answered question apart from its answer.
     private func put(_ body: ChatDraftBody) {
         let single = body.single
@@ -682,7 +685,7 @@ final class ChatComposition {
     var importing: Bool { imports.contains { $0.error == nil } }
     var restoreFailed: Bool { !canSave }
     var validation: String? {
-        if let problem = MessageLimits.textProblem(body.markdown().text) { return problem }
+        if let problem = MessageLimits.textProblem(outgoingText) { return problem }
         let tokens = ChatDraftSyntax.tokens(in: text, mentions: mentions, skills: skills, outside: quotes)
         if Set(tokens.filter { $0.kind == "@" }.map(\.value)).count > 64 {
             return String(localized: "Choose up to 64 file mentions.")

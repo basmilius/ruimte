@@ -139,7 +139,8 @@ struct RichChatComposer: UIViewRepresentable {
             }
             if text == "\n", textView.markedTextRange == nil, range == textView.selectedRange,
                 !parent.questions.contains(where: { NSIntersectionRange($0, range).length > 0 }),
-                let item = ChatDraftKeys.returned(in: textView.text, selection: range)
+                let item = ChatDraftKeys.returned(
+                    in: ChatDraftSyntax.hiding(parent.questions, in: textView.text), selection: range)
             {
                 replace(item.range, with: item.text, in: textView)
                 // The keyboard reads how the item starts only from a key of its own or a reload.
@@ -200,7 +201,8 @@ struct RichChatComposer: UIViewRepresentable {
             guard view.markedTextRange == nil, source.length <= ChatDraftStyle.limit, caret <= source.length,
                 caret == 0 || replaced || !Self.isWord(source.character(at: caret - 1))
             else { return }
-            let next = ChatDraftKeys.capitals(in: source as String, at: caret)
+            let next = ChatDraftKeys.capitals(
+                in: ChatDraftSyntax.hiding(parent.questions, in: source as String), at: caret)
             guard next != view.autocapitalizationType || replaced else { return }
             replaced = false
             view.autocapitalizationType = next
@@ -254,7 +256,7 @@ struct RichChatComposer: UIViewRepresentable {
             chipLooks = looks
             let selected = view.selectedRange
             let offset = view.contentOffset
-            let attributes = ChatDraftStyle.attributed(view.text, font: font)
+            let attributes = ChatDraftStyle.attributed(view.text, font: font, questions: parent.questions)
             let wasUpdating = updating
             updating = true
             defer { updating = wasUpdating }
@@ -295,11 +297,11 @@ struct RichChatComposer: UIViewRepresentable {
 
         private func found(in text: String) -> [ChatDraftToken] {
             guard text.utf16.count <= ChatDraftStyle.limit else { return [] }
+            let quotes = parent.questions.map { ChatQuote(from: $0.location, to: NSMaxRange($0)) }
             let picked = ChatDraftSyntax.tokens(
-                in: text, mentions: parent.mentions, skills: parent.skills, references: parent.references)
-            return ChatDraftSyntax.allTokens(in: text, picked: picked).filter { token in
-                !parent.questions.contains { NSIntersectionRange($0, token.range).length > 0 }
-            }
+                in: text, mentions: parent.mentions, skills: parent.skills, references: parent.references,
+                outside: quotes)
+            return ChatDraftSyntax.allTokens(in: text, picked: picked, outside: quotes)
         }
     }
 }
@@ -653,11 +655,11 @@ private enum ChatDraftStyle {
     /// Full-document matching competes with typing on pasted logs, so a longer text stays plain.
     static let limit = 32_000
 
-    static func attributed(_ text: String, font: UIFont) -> NSAttributedString {
+    static func attributed(_ text: String, font: UIFont, questions: [NSRange]) -> NSAttributedString {
         let result = NSMutableAttributedString(
             string: text, attributes: [.font: font, .foregroundColor: MobileStyle.textColor])
         guard text.utf16.count <= limit else { return result }
-        let code = ChatDraftSyntax.codeRanges(in: text)
+        let code = ChatDraftSyntax.codeRanges(in: ChatDraftSyntax.hiding(questions, in: text))
         func apply(_ pattern: String, _ values: [NSAttributedString.Key: Any]) {
             for match in ChatDraftSyntax.matches(pattern, in: text)
             where !code.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {

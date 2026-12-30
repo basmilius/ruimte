@@ -106,7 +106,7 @@ struct ChatComposerAccessory: View {
                             Button(
                                 model.editingQueued == nil
                                     ? String(localized: "Try sending again") : String(localized: "Try saving again")
-                            ) { Task { await model.send() } }.disabled(!model.canSend)
+                            ) { Task { await model.sendAgain() } }.disabled(!model.canSend)
                             Button("Dismiss") { model.sendProblem = nil }
                         }
                     }.buttonStyle(.mobileCapsuleSmall).frame(minHeight: 44)

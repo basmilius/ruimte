@@ -83,6 +83,17 @@ import XCTest
         XCTAssertLessThan(view.contentSize.height, view.caretRect(for: end).height * 4)
     }
 
+    func testAnAnswerUnderAnOpenCodeBlockShowsItsChipsAndNoCode() async throws {
+        let question = "Run this\n```sh\nmake"
+        let words = question + "\nWith @src/main.swift"
+        let asked = NSRange(location: 0, length: (question as NSString).length)
+        let (_, view, window) = try await composer(words, mentions: ["src/main.swift"], questions: [asked])
+        defer { window.close() }
+        let answer = NSMaxRange(asked) + 1
+        XCTAssertNotNil(view.textStorage.attribute(ComposerChipRanges.key, at: answer + 5, effectiveRange: nil))
+        XCTAssertNil(view.textStorage.attribute(.backgroundColor, at: answer, effectiveRange: nil))
+    }
+
     private var chips: ChatComposerChips {
         get throws {
             ChatComposerChips(
@@ -118,13 +129,14 @@ import XCTest
         }
     }
 
-    private func composer(_ words: String? = nil, mentions: [String] = []) async throws -> (
-        ChipDraft, ComposerTextView, UIWindow
-    ) {
+    private func composer(
+        _ words: String? = nil, mentions: [String] = [], questions: [NSRange] = []
+    ) async throws -> (ChipDraft, ComposerTextView, UIWindow) {
         for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
         let draft = ChipDraft()
         draft.text = words ?? text
-        let host = UIHostingController(rootView: ChipField(draft: draft, mentions: mentions, chips: try chips))
+        let host = UIHostingController(
+            rootView: ChipField(draft: draft, mentions: mentions, questions: questions, chips: try chips))
         let window = UIWindow.showing(host, size: CGSize(width: 320, height: 500))
         await displayFrames(10)
         return (draft, try XCTUnwrap(host.view.descendant(of: ComposerTextView.self)), window)
@@ -140,12 +152,14 @@ import XCTest
 private struct ChipField: View {
     @Bindable var draft: ChipDraft
     let mentions: [String]
+    let questions: [NSRange]
     let chips: ChatComposerChips
 
     var body: some View {
         RichChatComposer(
             text: draft.text, selection: $draft.selection, mentions: mentions, skills: [],
-            references: [ChatDraftReference(id: "streaming", title: "Streaming")], focused: $draft.focused,
+            references: [ChatDraftReference(id: "streaming", title: "Streaming")], questions: questions,
+            focused: $draft.focused,
             chips: chips,
             edited: { text, _ in
                 draft.text = text

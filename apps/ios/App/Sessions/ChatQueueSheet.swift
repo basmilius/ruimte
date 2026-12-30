@@ -18,7 +18,7 @@ struct ChatQueueSheet: View {
                     PageNote(text: String(localized: "No messages waiting"))
                 }
                 ForEach(model.queue, id: \.id) { message in row(message) }
-                if model.queue.contains(where: { !onItsWay($0) }) {
+                if model.queue.contains(where: { !onItsWay($0) && !editing($0) }) {
                     PageNote(
                         text: String(localized: "Swipe left to remove a message, right to send it without waiting."))
                 }
@@ -44,6 +44,9 @@ struct ChatQueueSheet: View {
     private func onItsWay(_ message: ChatInfoQueueItem) -> Bool {
         message.steering == true && message.undelivered == nil
     }
+
+    /// Its text is in the composer, so sending or removing it here would leave the edit nothing to save.
+    private func editing(_ message: ChatInfoQueueItem) -> Bool { model.editingQueued == message.id }
 
     private func sendTitle(_ message: ChatInfoQueueItem) -> String {
         model.sendNowStops(message) ? String(localized: "Stop and send") : String(localized: "Send now")
@@ -71,7 +74,7 @@ struct ChatQueueSheet: View {
         } trailing: {
             Button(String(localized: "Edit")) { edit(message) }
                 .buttonStyle(MobileCapsuleButtonStyle(size: .small))
-                .disabled(locked || model.editingQueued == message.id)
+                .disabled(locked || editing(message))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button(role: .destructive) {
@@ -80,6 +83,7 @@ struct ChatQueueSheet: View {
                 Label(String(localized: "Remove"), lucideIcon: "trash")
             }
             .tint(MobileStyle.swipeDestructive)
+            .disabled(editing(message))
         }
         .swipeActions(edge: .leading) {
             Button {
@@ -88,24 +92,27 @@ struct ChatQueueSheet: View {
                 Label(sendTitle(message), lucideIcon: "fast-forward")
             }
             .tint(MobileStyle.swipeQuiet)
+            .disabled(editing(message))
         }
         .contextMenu {
-            Button(sendTitle(message), lucideIcon: "fast-forward") {
-                Task { await model.queueAction(message, sendNow: true) }
+            Group {
+                Button(sendTitle(message), lucideIcon: "fast-forward") {
+                    Task { await model.queueAction(message, sendNow: true) }
+                }
+                .accessibilityHint(model.sendNowStops(message) ? "Stops the current turn and sends this message." : "")
+                Button(String(localized: "Edit"), lucideIcon: "pencil") { edit(message) }
+                Button(String(localized: "Remove from queue"), lucideIcon: "x", role: .destructive) {
+                    Task { await model.queueAction(message) }
+                }
             }
-            .accessibilityHint(model.sendNowStops(message) ? "Stops the current turn and sends this message." : "")
-            Button(String(localized: "Edit"), lucideIcon: "pencil") { edit(message) }
-                .disabled(model.editingQueued == message.id)
-            Button(String(localized: "Remove from queue"), lucideIcon: "x", role: .destructive) {
-                Task { await model.queueAction(message) }
-            }
+            .disabled(editing(message))
         }
         .disabled(locked)
     }
 
     /// Whether the composer has it, otherwise how it fared on its way to the agent and what goes along with it.
     private func detail(_ message: ChatInfoQueueItem) -> String? {
-        if model.editingQueued == message.id { return String(localized: "Editing in the composer") }
+        if editing(message) { return String(localized: "Editing in the composer") }
         let state: String? =
             switch message.undelivered {
             case .unsent?: String(localized: "Not sent to the agent")
