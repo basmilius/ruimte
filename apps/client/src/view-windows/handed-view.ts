@@ -1,15 +1,16 @@
+import type { ChatUiLinkReading } from '@ruimte/contracts';
 import { desktop } from '@/desktop/bridge';
 import { openArtifact } from '@/output/open';
 import { isOpenHere, openProject, projectSwitch } from '@/project/open';
 import { revealSidebarTarget, showInChat } from '@/project/sidebar-navigation';
 import { useDocument } from '@/state/document';
 import { artifactIdOfKey } from '@/state/files';
-import { dropHandedView, holdHandedView, useHandedView, type HandedView } from '@/state/handed-view';
+import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
 import { machineTransport } from '@/transport';
-import { orNull } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { canMoveViews } from './messages';
 
 /* The artifact whose title is on its way. */
@@ -33,6 +34,12 @@ async function showArtifact(held: HandedView, artifactId: string): Promise<void>
     openArtifact(artifactId, found?.artifact.title ?? artifactId);
 }
 
+/* Loaded with the first link, since the start screen loads this module and has no use for the dialogs a link may open. */
+async function showLink(endpointId: string, link: ChatUiLinkReading): Promise<void> {
+    const { openUiLink } = await import('@/chat/ui-links');
+    openUiLink(endpointId, link);
+}
+
 /* Shows the held view as a click on its row would, once this window knows where the views of its project stand. */
 function showHeld(): void {
     const { held, settled } = useHandedView.getState();
@@ -54,12 +61,20 @@ function showHeld(): void {
     }
 
     const { project, viewId } = held;
+    const { endpointId, id: projectId } = splitKey(project);
     const artifactId = artifactIdOfKey(viewId);
 
     if (artifactId !== null) {
         void showArtifact(held, artifactId);
+    } else if (isUiLinkKey(viewId)) {
+        const link = uiLinkOfKey(viewId);
+        dropHandedView();
+
+        if (link !== null) {
+            leaveRoutines();
+            void fireAndForget('ui-links', showLink(endpointId, { ...link, projectId }));
+        }
     } else if (views.some((view) => view.id === viewId)) {
-        const { endpointId, id: projectId } = splitKey(project);
         dropHandedView();
         showInChat(endpointId, viewId, []);
         revealSidebarTarget({ endpointId, projectId, viewId });

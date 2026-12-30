@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { useSubagentView } from '@adecore/agents-react/chat';
 import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { act } from 'react';
+import { openHomeLink } from '@/home/card-port';
 import { selectArtifactVersion, useArtifactSelection } from '@/output/open';
 import { bootWindow, openProject, projectSwitch } from '@/project/open';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
@@ -209,6 +210,40 @@ describe('an agent whose project another window has', () => {
         ]);
         expect(useProject.getState().current?.projectId).toBe(FAKE_PROJECT.projectId);
         expect(useDocument.getState().activeViewId).toBe('main');
+    });
+
+    test.each([
+        ['a file at its line', { target: { type: 'File', path: '/work/beacon/src/app.ts', line: 12 } }, { path: '/work/beacon/src/app.ts' }],
+        [
+            'a diff',
+            { target: { type: 'Diff', path: '/work/beacon/src/app.ts' }, cwd: '/work/beacon', staged: true },
+            { path: '/work/beacon/src/app.ts', view: { scope: 'worktree', staged: true } }
+        ],
+        ['a commit', { target: { type: 'Commit', sha: 'abc1234' }, cwd: '/work/beacon' }, { path: '/work/beacon', view: { commit: 'abc1234' } }]
+    ] as const)('a link on Home to %s opens there, and nothing opens here', async (_name, link, tab) => {
+        isFree = false;
+        await act(async () => openHomeLink(ENDPOINT, { state: 'chip', label: 'x'.repeat(20_000), ...link }, BEACON.projectId));
+        expect(handed).toEqual([[BEACON_KEY, expect.any(String)]]);
+        expect(useFiles.getState().tabs).toEqual([]);
+
+        // The other window, which has the project as a tab in the back.
+        isFree = true;
+        const key = handed[0]![1] as string;
+        expect(key.length).toBeLessThan(1_000);
+        await act(async () => hand(key, BEACON_KEY));
+        await until(() => useFiles.getState().tabs.length > 0);
+
+        expect(useProject.getState().current?.projectId).toBe(BEACON.projectId);
+        expect(useFiles.getState().tabs).toMatchObject([tab]);
+        expect(useFiles.getState().revealLine?.line).toBe('line' in link.target ? link.target.line : undefined);
+    });
+
+    test('a link that cannot be read opens nothing', async () => {
+        await act(async () => hand('link:{"state":"chip"', ATLAS_KEY));
+        await act(async () => hand('link:{"state":"chip","target":{"type":"Folder"}}', ATLAS_KEY));
+
+        expect(useFiles.getState().tabs).toEqual([]);
+        expect(inFront()).toBe('main');
     });
 
     test('never takes an auxiliary window out of its project', async () => {

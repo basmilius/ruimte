@@ -13707,23 +13707,28 @@ public typealias PlanRemovedEvent = PlanCreatedEvent
 
 public struct TaskListResult: Codable, Sendable, Equatable {
     public let `tasks`: [AgentTask]
+    public let `agents`: [TaskListResultAgentsItem]?
 
-    public init(`tasks`: [AgentTask]) {
+    public init(`tasks`: [AgentTask], `agents`: [TaskListResultAgentsItem]? = nil) {
         self.`tasks` = `tasks`
+        self.`agents` = `agents`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `tasks` = try container.decodeLossy([AgentTask].self, forKey: .`tasks`)
+        `agents` = try container.decodeIfPresent([TaskListResultAgentsItem].self, forKey: .`agents`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`tasks`, forKey: .`tasks`)
+        try container.encodeIfPresent(`agents`, forKey: .`agents`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `tasks` = "tasks"
+        case `agents` = "agents"
     }
 }
 
@@ -14014,6 +14019,38 @@ public enum AgentTaskPausedKind: RawRepresentable, Codable, Sendable, Equatable,
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+public struct TaskListResultAgentsItem: Codable, Sendable, Equatable {
+    public let `projectId`: String
+    public let `nodeId`: String
+    public let `openedBy`: String
+
+    public init(`projectId`: String, `nodeId`: String, `openedBy`: String) {
+        self.`projectId` = `projectId`
+        self.`nodeId` = `nodeId`
+        self.`openedBy` = `openedBy`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `projectId` = try container.decode(String.self, forKey: .`projectId`)
+        `nodeId` = try container.decode(String.self, forKey: .`nodeId`)
+        `openedBy` = try container.decode(String.self, forKey: .`openedBy`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`projectId`, forKey: .`projectId`)
+        try container.encode(`nodeId`, forKey: .`nodeId`)
+        try container.encode(`openedBy`, forKey: .`openedBy`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `projectId` = "projectId"
+        case `nodeId` = "nodeId"
+        case `openedBy` = "openedBy"
     }
 }
 

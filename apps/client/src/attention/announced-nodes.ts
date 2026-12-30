@@ -3,7 +3,7 @@ import { isRecentProject, type AgentStatus, type ProjectSidebarView, type WaitAs
 import i18next from 'i18next';
 import { sidebarMachineSnapshot } from '@/project/sidebar-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { childNeedsYou, delegatesOf } from '@/state/delegation';
+import { childNeedsYou, hiddenAgentsBelow } from '@/state/delegation';
 import { useHome } from '@/state/home';
 import { endpointKey, endpointOfNode, splitKey } from '@/state/keys';
 import { nodeStop, stopCause } from '@/state/node-stop';
@@ -169,38 +169,34 @@ function homeNodes(): AnnouncedNode[] {
  * for that agent.
  */
 function hiddenAgents(nodes: readonly AnnouncedNode[]): AnnouncedNode[] {
-    const tasks = useTasks.getState().byEndpoint;
+    const tasks = useTasks.getState();
     const sessions = useSessions.getState().byKey;
     const chats = useChats.getState().statusByKey;
     const since = useWaitingSince.getState().byKey;
     const placed = new Set(nodes.map((node) => node.id));
 
     return nodes.flatMap((parent) =>
-        delegatesOf(parent.id, tasks, splitKey(parent.key).endpointId, placed)
-            .filter(({ task }) => !placed.has(task.childId))
-            .map(({ endpointId, task }): AnnouncedNode => {
-                const key = endpointKey(endpointId, task.childId);
-                const ref: StatusOf = { id: task.childId, kind: sessions[key] === undefined ? 'chat' : 'terminal' };
-                const known = sessions[key] !== undefined || chats[key] !== undefined;
-                const snapshot = sidebarMachineSnapshot(endpointId);
-                // As for a node on screen, whose row a project switch drops for a moment.
-                const waits = known
-                    ? childNeedsYou(key, sessions, chats)
-                    : [`chat:${ref.id}`, `terminal:${ref.id}`].some((row) => snapshot?.statuses[row] === 'needs-you');
+        hiddenAgentsBelow(parent.id, tasks, splitKey(parent.key).endpointId, placed).map(({ endpointId, id }): AnnouncedNode => {
+            const key = endpointKey(endpointId, id);
+            const ref: StatusOf = { id, kind: sessions[key] === undefined ? 'chat' : 'terminal' };
+            const known = sessions[key] !== undefined || chats[key] !== undefined;
+            const snapshot = sidebarMachineSnapshot(endpointId);
+            // As for a node on screen, whose row a project switch drops for a moment.
+            const waits = known ? childNeedsYou(key, sessions, chats) : [`chat:${id}`, `terminal:${id}`].some((row) => snapshot?.statuses[row] === 'needs-you');
 
-                return {
-                    ...parent,
-                    key,
-                    id: ref.id,
-                    parent,
-                    status: waits ? 'needs-you' : undefined,
-                    stop: null,
-                    ask: nodeWaitAsk(ref, sessions, chats, endpointId),
-                    asksWithStatus: known,
-                    waitingSince: waitDetailsOf(ref, sessions, chats, since, endpointId).since,
-                    turn: undefined
-                };
-            })
+            return {
+                ...parent,
+                key,
+                id,
+                parent,
+                status: waits ? 'needs-you' : undefined,
+                stop: null,
+                ask: nodeWaitAsk(ref, sessions, chats, endpointId),
+                asksWithStatus: known,
+                waitingSince: waitDetailsOf(ref, sessions, chats, since, endpointId).since,
+                turn: undefined
+            };
+        })
     );
 }
 

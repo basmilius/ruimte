@@ -1,8 +1,9 @@
 import { useChats } from '@adecore/agents-react/state';
 import { chatNameOf } from '@ruimte/contracts';
-import { showSidebarProject } from '@/project/sidebar-navigation';
+import { placeProject } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
 import { useWindowTabs } from '@/project/window-tabs';
+import { openInNewWindow } from '@/project/windows';
 import { sidebarWaitingNodes } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
@@ -23,6 +24,8 @@ interface ProjectWait extends Waiting {
     projectId: string;
     nodeId: string;
     title: string;
+    /* The view the node is in, known for a project that is not on screen. */
+    viewId?: string;
 }
 
 let visited: Waiting | null = null;
@@ -79,6 +82,7 @@ function openProjectWaits(): ProjectWait[] {
                 endpointId: project.endpointId,
                 projectId: project.id,
                 nodeId: node.id,
+                viewId: node.viewId,
                 since: Math.min(seen ?? snapshot.waitingSince[`${node.kind}:${node.id}`] ?? Infinity, cardWaits.get(nodeKey) ?? Infinity),
                 title: `${background.summary.name} / ${node.title}`
             });
@@ -113,13 +117,13 @@ export function revealNextWaiting(): boolean {
     navigating = true;
     visited = target;
 
-    void showSidebarProject(target.endpointId, target.projectId)
-        .then((shown) => {
-            if (!shown) {
-                return;
+    void placeProject(target.endpointId, target.projectId)
+        .then((place) => {
+            if (place === 'elsewhere') {
+                openInNewWindow(target.endpointId, target.projectId, { viewId: target.viewId });
             }
 
-            if (projectWaiting(currentCardWaits()).some((entry) => entry.id === target.nodeId)) {
+            if (place === 'here' && projectWaiting(currentCardWaits()).some((entry) => entry.id === target.nodeId)) {
                 revealNode(target.nodeId);
                 bringPromptToFront(target.nodeId);
             }

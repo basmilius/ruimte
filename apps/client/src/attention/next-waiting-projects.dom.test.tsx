@@ -15,6 +15,7 @@ import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { dropMachine } from '@/workspace/connections';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, pressNextNeedsYou, until, type Mounted } from '../../testing/dom';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -108,6 +109,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await page.unmount();
+    removeDesktop();
     stopTabs();
     workspace.close();
     stopWaiting();
@@ -133,6 +135,20 @@ describe("next wait across this window's project tabs", () => {
         await until(() => showing(THERE.projectId, older.id));
         expect(machine.requests('project.sidebar')).toHaveLength(reads);
         expect(machine.requests('chat.send')).toEqual([]);
+    });
+
+    test('opens the view of a wait in the other window that has its project, and goes on from there', async () => {
+        const handed: unknown[][] = [];
+        installDesktop({ claimWindow: async (key) => key !== `${ENDPOINT}:${THERE.projectId}`, openWindow: (...args) => void handed.push(args.slice(0, 2)) });
+        const onCanvas = { ...OTHER, nodes: [{ id: older.id, kind: 'chat' as const, title: 'Background review', x: 0, y: 0, w: 1, h: 1 }] };
+        await act(async () => machine.emit('project.summary', { summary: THERE, views: projectSidebarViews([onCanvas], []) }));
+        await pressNextNeedsYou();
+        await until(() => handed.length > 0 && !projectSwitch.busy);
+
+        expect(handed).toEqual([[`${ENDPOINT}:${THERE.projectId}`, OTHER.id]]);
+        expect(useProject.getState().current?.projectId).toBe(HERE.projectId);
+        await pressNextNeedsYou();
+        await until(() => showing(HERE.projectId, newer.id));
     });
 
     test('the Go menu offers a wait that only a background tab holds', async () => {

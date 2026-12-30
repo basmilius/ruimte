@@ -12,6 +12,7 @@ import { useTasks } from '@/state/tasks';
 import { provideViewHomes } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
+import { startTaskWatch } from '@/tasks/watch';
 import { enterWorkspace } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
@@ -410,6 +411,51 @@ describe('a sub-agent in no view', () => {
         replaceGlobal(document, 'hasFocus', () => false);
         await status({ status: 'running' }, HELPER);
         await waits(2, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+});
+
+describe('a sub-agent in no view that was given no task', () => {
+    const HELPER = 'helper';
+    const opened = (nodeId: string, openedBy: string) => ({ projectId: THERE.projectId, nodeId, openedBy });
+
+    async function startWithTasks(): Promise<void> {
+        stops.push(startTaskWatch(), () => useTasks.getState().forget(ENDPOINT));
+        await start();
+    }
+
+    test('announces its question under the agent that opened it, and a click opens that agent', async () => {
+        machine.answer('task.list', ({ projectId }) => ({ tasks: [], agents: projectId === THERE.projectId ? [opened(HELPER, REVIEW.id)] : [] }));
+        await startWithTasks();
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([['Review', 'Wants to run: bun test']]);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => usePromptFront.getState().request !== null);
+        expect(usePromptFront.getState().request?.nodeId).toBe('review');
+    });
+
+    test('announces the question of one opened later, also by a sub-agent that has a task', async () => {
+        machine.answer('task.list', () => ({ tasks: [], agents: [] }));
+        await startWithTasks();
+        useTasks.getState().putTask(ENDPOINT, taskOf('tests', { projectId: THERE.projectId, parentId: REVIEW.id, childId: HELPER }));
+        machine.emit('agent.opened', { agent: opened('scout', HELPER) });
+        await waits(1, 'scout');
+
+        expect(shown.map(({ title }) => title)).toEqual(['Review']);
+    });
+
+    test('stays quiet on a machine that does not name its parent, where one with a task is still announced', async () => {
+        machine.answer('task.list', ({ projectId }) => ({
+            tasks: projectId === THERE.projectId ? [taskOf('tests', { projectId, parentId: REVIEW.id, childId: 'tasked' })] : []
+        }));
+        await startWithTasks();
+        await waits(1, HELPER);
+        expect(shown).toEqual([]);
+
+        await waits(2, 'tasked');
         expect(bodies()).toEqual(['Wants to run: bun test']);
     });
 });
