@@ -14,6 +14,7 @@ import { isRuimtePrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import { endpointKey } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
 import { agentInfoOf } from '../../testing/agent-state';
+import { taskOf } from '../../testing/task';
 import { canvasPrompts, samePrompts, stackFront, standingRequestsOf, type CanvasPrompt, type CanvasPromptsInput } from './canvas-prompts';
 
 const ENDPOINT = 'local';
@@ -230,6 +231,38 @@ describe('canvasPrompts', () => {
         const { prompts, snoozed } = canvasPrompts({ ...base, snoozes: { [key('design')]: LATER, [key('docs')]: LATER } });
         expect(prompts).toEqual([]);
         expect(snoozed.map((prompt) => prompt.ownerId)).toEqual(['design', 'docs']);
+    });
+
+    test('a card of a hidden sub-agent stands under the chat that delegated to it, at any depth, and names the agent', () => {
+        const secret: SecretRequest = {
+            requestId: 's1',
+            nodeId: 'deep',
+            projectId: 'p1',
+            delivery: 'file',
+            label: 'API key',
+            reason: 'To read the roadmap',
+            replaces: false,
+            createdAt: 10,
+            expiresAt: 900_010
+        };
+        const tasks = {
+            [ENDPOINT]: {
+                first: taskOf('first', { parentId: 'docs', childId: 'child' }),
+                second: taskOf('second', { parentId: 'child', childId: 'deep', title: 'Build the roadmap' })
+            }
+        };
+        const base = input({ nodes: [node('docs', 'chat')], chats: {}, secrets: [secret], tasks });
+        const { prompts } = canvasPrompts(base);
+
+        expect(prompts.map((prompt) => [kindOf(prompt), prompt.title, prompt.ownerId])).toEqual([['secret-request', 'docs', 'docs']]);
+        expect(prompts[0]!.subject).toMatchObject({ prompt: { source: { label: 'Build the roadmap' } } });
+        expect(canvasPrompts({ ...base, snoozes: { [key('docs')]: LATER } }).prompts).toEqual([]);
+
+        const placed = canvasPrompts({ ...base, nodes: [node('docs', 'chat'), node('deep', 'chat')] });
+        expect(placed.prompts.map((prompt) => prompt.ownerId)).toEqual(['deep']);
+
+        const settled = { [ENDPOINT]: { ...tasks[ENDPOINT], first: { ...tasks[ENDPOINT]!.first!, status: 'done' as const } } };
+        expect(canvasPrompts({ ...base, tasks: settled }).prompts).toEqual([]);
     });
 
     test('a snooze counts on the machine its node runs on', () => {

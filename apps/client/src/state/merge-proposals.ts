@@ -6,4 +6,3 @@ const store = createProposalStore<MergeProposal>((proposal) => proposal.chatId);
 
 export const useMergeProposals = store.useStore;
 export const mergeProposalsOf = store.proposalsOf;
-export const useNodeMergeProposals = store.useNodeProposals;

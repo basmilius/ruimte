@@ -15,6 +15,37 @@ export function openChildTasks(tasks: TasksById | undefined, parentId: string): 
         .sort((before, next) => before.createdAt - next.createdAt);
 }
 
+/* A task still open somewhere below a chat, and the machine its child runs on. */
+export interface OpenDescendant {
+    endpointId: string;
+    task: Task;
+}
+
+/* Every open task below this chat, at any depth, each before the tasks its own child gave. */
+export function openDescendants(chatId: string, byEndpoint: Readonly<Record<string, TasksById>>, endpointId: string): OpenDescendant[] {
+    const found: OpenDescendant[] = [];
+    const seen = new Set([endpointKey(endpointId, chatId)]);
+
+    const visit = (parentId: string, machine: string): void => {
+        for (const task of openChildTasks(byEndpoint[machine], parentId)) {
+            const childMachine = endpointOfNode(task, machine);
+            const key = endpointKey(childMachine, task.childId);
+
+            if (seen.has(key)) {
+                continue;
+            }
+
+            seen.add(key);
+            found.push({ endpointId: childMachine, task });
+            visit(task.childId, childMachine);
+        }
+    };
+
+    visit(chatId, endpointId);
+
+    return found;
+}
+
 /* Why the child of this task holds still, or null while it goes on. `endpointId` is the machine that keeps the task. */
 export function taskWait(task: Task, sessions: SessionsByKey, chats: ChatStatuses, endpointId: string): ChildWait | null {
     const key = endpointKey(endpointOfNode(task, endpointId), task.childId);

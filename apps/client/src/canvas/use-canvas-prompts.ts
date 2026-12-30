@@ -10,12 +10,14 @@ import { secretRequestsOf, useSecrets } from '@/secrets/secrets';
 import { useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
+import { openDescendants } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { launchApprovalsOf, useLaunchApprovals } from '@/state/launch-approvals';
 import { mergeProposalsOf, useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { tunnelProposalsOf, useTunnelProposals } from '@/state/tunnel-proposals';
 import { useWaitingSince } from '@/state/waiting';
 import { chatScopeOf } from '@/workspace/chat-scope';
@@ -90,8 +92,17 @@ export function useCanvasPrompts(): StackPrompts {
         const descendants = new Map<string, readonly PromptSubject[]>();
         const update = (): void => {
             const nodes = Object.values(canvasStore.getState().nodes);
-            // The cards of every machine a node on this canvas runs on: a card belongs to the node that asks, wherever that runs.
-            const machines = [...new Set([endpointId, ...nodes.map((node) => endpointOfNode(node, endpointId))])];
+            const tasks = useTasks.getState().byEndpoint;
+            const delegates = nodes.flatMap((node) => {
+                const machine = endpointOfNode(node, endpointId);
+
+                return nodeChats(node).flatMap((chat) => openDescendants(chat.id, tasks, machine));
+            });
+            // The cards of every machine a node on this canvas or an agent below it runs on: a card belongs to who asks, wherever that runs.
+            const machines = [
+                ...new Set([endpointId, ...nodes.map((node) => endpointOfNode(node, endpointId)), ...delegates.map((delegate) => delegate.endpointId)])
+            ];
+
             const next = canvasPrompts({
                 nodes,
                 endpointId,
@@ -105,6 +116,7 @@ export function useCanvasPrompts(): StackPrompts {
                 mergeProposals: machines.flatMap(mergeProposalsOf),
                 launchApprovals: machines.flatMap(launchApprovalsOf),
                 ...(projectId === null ? {} : { project: { projectId, approvals: launchApprovalsOf(endpointId) } }),
+                tasks,
                 waitingSince: useWaitingSince.getState().byKey,
                 snoozes: useSnoozes.getState().byKey
             });
@@ -159,7 +171,8 @@ export function useCanvasPrompts(): StackPrompts {
             useTunnelProposals.subscribe(update),
             useMergeProposals.subscribe(update),
             useLaunchApprovals.subscribe(update),
-            useSnoozes.subscribe(update)
+            useSnoozes.subscribe(update),
+            useTasks.subscribe(update)
         ];
         return () => {
             for (const feed of feeds.values()) {

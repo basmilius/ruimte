@@ -1,10 +1,11 @@
 import type { ChatHostLayer } from '@adecore/agents-react';
 import { isApplePlatform } from '@adecore/ui';
 import i18next from 'i18next';
-import { createElement, useMemo } from 'react';
+import { createElement } from 'react';
 import { answerComputerAsPerson } from '@/action-port/person-actions';
 import { AgentTreePill } from '@/chat/agents/AgentTreePill';
 import { BackgroundCanvasToggle } from '@/chat/background/BackgroundCanvasToggle';
+import { useCardPrompts } from '@/chat/card-prompts';
 import { ChatModelView } from '@/chat/ChatModelView';
 import { useCommitLink } from '@/chat/commit-links';
 import { useComposerStatus } from '@/chat/composer-status';
@@ -18,7 +19,6 @@ import { openReference, outsideReference, useReferables } from '@/chat/referable
 import { ReferenceGlyph } from '@/chat/ReferenceGlyph';
 import { openUiLink, openUiUrl } from '@/chat/ui-links';
 import { useTimelineFind } from '@/chat/use-chat-find';
-import { useNodeComputerApprovals } from '@/computer/computer';
 import { useContextSources } from '@/context/sources';
 import { useDesignTaskRow } from '@/design/design-task-row';
 import { DictationTextarea } from '@/dictation/DictationTextarea';
@@ -26,26 +26,12 @@ import { dictationPreview, dictationRange } from '@/dictation/editor';
 import { saveToOutputActions } from '@/output/save';
 import { useOutputThreadCards } from '@/output/thread-cards';
 import { useChatPlace } from '@/project/use-chat-place';
-import {
-    answerRuimtePrompt,
-    computerPrompt,
-    isRuimtePrompt,
-    launchApprovalPrompt,
-    mergeProposalPrompt,
-    proposalPrompt,
-    secretPrompt,
-    tunnelProposalPrompt
-} from '@/prompts/ruimte-prompts';
+import { answerRuimtePrompt, isRuimtePrompt } from '@/prompts/ruimte-prompts';
 import { RuimtePromptView } from '@/prompts/RuimtePromptView';
 import { mergeProposalAnswers, proposalAnswers, tunnelProposalAnswers } from '@/proposals/answer';
-import { useNodeProposals } from '@/proposals/proposals';
 import { secretAnswers } from '@/secrets/answer';
-import { useNodeSecretRequests } from '@/secrets/secrets';
 import { useDesignHidesToolCalls } from '@/state/design-tool-calls';
-import { useNodeLaunchApprovals } from '@/state/launch-approvals';
-import { useNodeMergeProposals } from '@/state/merge-proposals';
 import { useToasts } from '@/state/toasts';
-import { useNodeTunnelProposals } from '@/state/tunnel-proposals';
 import { openFileLink, parseChatFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
 import { isComposerShortcut } from '@/surface/terminal-keymap';
 
@@ -84,26 +70,7 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
     useTimelineFind,
     dictation: { Textarea: DictationTextarea, composer: { extensions: [dictationRange, dictationPreview], Control: ComposerDictation } },
     prompts: {
-        useExtra: (endpointId, chatId) => {
-            const requests = useNodeComputerApprovals(endpointId, chatId);
-            const secrets = useNodeSecretRequests(endpointId, chatId);
-            const proposals = useNodeProposals(endpointId, chatId);
-            const tunnels = useNodeTunnelProposals(endpointId, chatId);
-            const merges = useNodeMergeProposals(endpointId, chatId);
-            const launches = useNodeLaunchApprovals(endpointId, chatId);
-            // Kept by hand: the React Compiler leaves a hook in an object literal as written.
-            return useMemo(
-                () => [
-                    ...requests.map((request) => computerPrompt(chatId, request)),
-                    ...secrets.map((request) => secretPrompt(endpointId, chatId, request)),
-                    ...proposals.map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
-                    ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),
-                    ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal)),
-                    ...launches.map((approval) => launchApprovalPrompt(endpointId, approval))
-                ],
-                [requests, secrets, proposals, tunnels, merges, launches, endpointId, chatId]
-            );
-        },
+        useExtra: useCardPrompts,
         render: (prompt, props) => (isRuimtePrompt(prompt) ? createElement(RuimtePromptView, { prompt, props }) : null),
         answer: (prompt, action) =>
             answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)

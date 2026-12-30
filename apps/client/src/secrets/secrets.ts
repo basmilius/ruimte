@@ -6,4 +6,3 @@ const store = createProposalStore<SecretRequest>((request) => request.nodeId);
 
 export const useSecrets = store.useStore;
 export const secretRequestsOf = store.proposalsOf;
-export const useNodeSecretRequests = store.useNodeProposals;
