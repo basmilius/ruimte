@@ -35,7 +35,7 @@ import { inSafeMode, installSafeMode, startsInSafeMode } from './main/safe-mode'
 import { installSecrets } from './main/secrets';
 import { createMachine } from './main/service';
 import { installSpeech } from './main/speech';
-import { startTelemetry } from './main/telemetry';
+import { sendShellReports, startTelemetry } from './main/telemetry';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
 import { installWindows } from './main/windows';
@@ -190,6 +190,7 @@ const quit = createQuit({
     ask: () => askBeforeQuit(),
     settleCaptures: () => captureHolds.settle(),
     switchedOff: () => localMachine && machineModeStore.read() === 'none',
+    sendReports: () => sendShellReports(),
     calledOff: () => windowChannels.setLeaving(false),
     later: (run, ms) => {
         const timer = setTimeout(run, ms);

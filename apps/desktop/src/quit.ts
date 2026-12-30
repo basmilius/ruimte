@@ -1,14 +1,17 @@
 import type { App, BrowserWindow, RelaunchOptions, WebContents } from 'electron';
 import type { Machine } from './main/service';
 
+/* How long the app waits for its last crash reports to go out. */
+const REPORTS_WAIT_MS = 2000;
+
 /*
- * How long the app waits for the machine with its windows gone. It bounds what the app waits for, not the
+ * How long the app waits for the machine with its windows gone, so a minute with the reports. It bounds what the app waits for, not the
  * commands to the service manager: those are synchronous, so no timer fires while one runs, and they still
  * run after this. Each has a limit of 15 seconds of its own. A stop takes at most two on launchd, three on
  * systemd and five on Windows, so 90, 105 and 135 seconds in all, and more if a restart of the service was
  * under way. A command that ignores the signal at its limit is not bounded.
  */
-const MACHINE_WAIT_MS = 60_000;
+const MACHINE_WAIT_MS = 60_000 - REPORTS_WAIT_MS;
 
 interface QuitOptions {
     app: Pick<App, 'on' | 'quit' | 'exit' | 'relaunch'>;
@@ -22,6 +25,9 @@ interface QuitOptions {
 
     /* Whether the person switched to no machine here. That is on disk already, so the machine a refused quit left running still ends with the next. */
     switchedOff(): boolean;
+
+    /* Settles once the crash reports that wait are sent, and at once where the app sends none. */
+    sendReports(): Promise<void>;
 
     /* The app stays open after all. */
     calledOff(): void;
@@ -50,27 +56,29 @@ export function createQuit(options: QuitOptions) {
         options.calledOff();
     };
 
-    /* Starts each step, also past the deadline, since a stop does its work before it first waits. */
-    const endMachine = async (): Promise<void> => {
+    /* Starts each step, also past the limit they share, since a stop does its work before it first waits. */
+    const runWithin = async (ms: number, what: string, steps: readonly (() => Promise<void>)[]): Promise<void> => {
         let cancel: () => void = () => undefined;
 
-        const deadline = new Promise<void>((resolve) => {
+        const limit = new Promise<void>((resolve) => {
             cancel = options.later(() => {
-                console.error('The machine took too long to stop, so the app ends without waiting for it');
+                console.error(`The app ends without waiting any longer for ${what}`);
                 resolve();
-            }, MACHINE_WAIT_MS);
+            }, ms);
         });
 
-        for (const step of [() => machine.settleBeforeQuit(), () => machine.controller.quit(machine.stopsOnQuit())]) {
-            const done = new Promise<void>((resolve) => resolve(step())).catch((e: unknown) => console.error('The machine did not stop as it should', e));
-            await Promise.race([done, deadline]);
+        for (const step of steps) {
+            const done = new Promise<void>((resolve) => resolve(step())).catch((e: unknown) => console.error(`The quit failed on ${what}`, e));
+            await Promise.race([done, limit]);
         }
 
         cancel();
     };
 
     const end = async (): Promise<void> => {
-        await endMachine();
+        await runWithin(MACHINE_WAIT_MS, 'the machine', [() => machine.settleBeforeQuit(), () => machine.controller.quit(machine.stopsOnQuit())]);
+        // Sentry flushes in a `will-quit` nobody held back, and there is none here. Last, so a report about the stop goes along.
+        await runWithin(REPORTS_WAIT_MS, 'the crash reports', [() => options.sendReports()]);
 
         // A task of its own: Electron may still be inside the event that held the quit back.
         options.later(() => {

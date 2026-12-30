@@ -34,6 +34,11 @@ class Timers {
 
         return due.length > 0;
     }
+
+    /* What the quit waits for at most right now. */
+    limit(): number | undefined {
+        return this.pending.find(({ ms }) => ms > 0)?.ms;
+    }
 }
 
 class FakeWindow extends EventEmitter {
@@ -137,6 +142,7 @@ interface RigOptions {
     switchedOff?: boolean;
     settle?: () => Promise<void>;
     stop?: () => Promise<void>;
+    sendReports?: () => Promise<void>;
 }
 
 /* The window code of `@adecore/shell` and the quit, wired as `entry.ts` does, with two windows open. */
@@ -162,6 +168,7 @@ function rig(options: RigOptions = {}) {
                 }
             }
         },
+        sendReports: options.sendReports ?? (() => Promise.resolve()),
         ask: async () => options.ask?.() ?? true,
         settleCaptures: () => Promise.resolve(true),
         switchedOff: () => options.switchedOff === true,
@@ -322,6 +329,56 @@ test('a restart that goes through starts the app again after the machine stopped
     await settle();
 
     expect(app.events).toEqual(['closed 1', 'closed 2', 'stopped', 'relaunch', 'ended']);
+});
+
+describe('a crash report that is still on its way', () => {
+    test('is waited for after the machine stopped, before the app ends', async () => {
+        const sent = Promise.withResolvers<void>();
+
+        const { app, settle } = rig({
+            sendReports: () => {
+                app.events.push('sending');
+
+                return sent.promise;
+            }
+        });
+
+        app.quit();
+        await settle();
+
+        expect(app.events).toEqual(['closed 1', 'closed 2', 'stopped', 'sending']);
+
+        sent.resolve();
+        await settle();
+
+        expect(app.ended).toBe(true);
+    });
+
+    test('that does not get out holds the app for two seconds, within the minute of the whole quit', async () => {
+        const hang = (): Promise<void> => new Promise(() => undefined);
+        const error = spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            const { app, timers, settle } = rig({ stop: hang, sendReports: hang });
+            app.quit();
+            await settle();
+            const machine = timers.limit();
+            timers.fire(true);
+            await settle();
+            const reports = timers.limit();
+
+            expect(app.ended).toBe(false);
+            expect(reports).toBe(2000);
+            expect((machine ?? 0) + (reports ?? 0)).toBe(60_000);
+
+            timers.fire(true);
+            await settle();
+
+            expect(app.ended).toBe(true);
+        } finally {
+            error.mockRestore();
+        }
+    });
 });
 
 describe('while the machine stops', () => {

@@ -144,3 +144,11 @@ export function reportShellProblem(problem: ShellProblem): void {
     }
     sdk.captureEvent(problemEvent(problem));
 }
+
+/*
+ * Waits until the reports that were taken are sent; at once where nothing reports. It leaves the session
+ * alone: the SDK keeps that on disk as ended when the app exits and sends it at the next start.
+ */
+export async function sendShellReports(): Promise<void> {
+    await sdk?.flush();
+}
