@@ -18,7 +18,9 @@ function terminal(cols: number, rows: number, scrollback: number): Terminal {
     return term;
 }
 
-const write = (term: Terminal, data: string) => new Promise<void>((resolve) => term.write(data, resolve));
+function write(term: Terminal, data: string) {
+    return new Promise<void>((resolve) => term.write(data, resolve));
+}
 
 function lastRow(term: Terminal): string | undefined {
     const buffer = term.buffer.active;

@@ -179,7 +179,9 @@ function moved(): void {
     waiters.splice(0).forEach((wake) => wake());
 }
 
-const untilRuns = (count: number): Promise<void> => until(() => runs.length >= count);
+function untilRuns(count: number): Promise<void> {
+    return until(() => runs.length >= count);
+}
 
 async function choose(launchId: string | null = 'install'): Promise<void> {
     await store.choose('p1', launchId);

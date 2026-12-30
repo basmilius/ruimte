@@ -12,7 +12,9 @@ afterEach(async () => {
     await machine.close();
 });
 
-const waiting = (info: ChatInfo | undefined): string[] => info?.queue?.map((message) => message.text) ?? [];
+function waiting(info: ChatInfo | undefined): string[] {
+    return info?.queue?.map((message) => message.text) ?? [];
+}
 
 /* A chat of Home whose turn ended on a question in its text while two tasks wait, on a client that reads it. */
 async function heldChat(mac: HomeClient): Promise<string> {

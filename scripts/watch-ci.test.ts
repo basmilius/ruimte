@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { failureLines, watchCi, type Ci, type Job, type Run } from './watch-ci.ts';
 
-const job = (name: string, conclusion: string | null): Job => ({ databaseId: 1, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion });
+function job(name: string, conclusion: string | null): Job {
+    return { databaseId: 1, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion };
+}
 
 function fakeCi(runs: readonly Run[], id: number | null = 7): Ci & { pauses: number } {
     const state = { pauses: 0 };
@@ -16,7 +18,9 @@ function fakeCi(runs: readonly Run[], id: number | null = 7): Ci & { pauses: num
     });
 }
 
-const run = (status: string, conclusion: string | null, jobs: readonly Job[]): Run => ({ status, conclusion, url: 'https://ci/7', jobs });
+function run(status: string, conclusion: string | null, jobs: readonly Job[]): Run {
+    return { status, conclusion, url: 'https://ci/7', jobs };
+}
 
 describe('watchCi', () => {
     test('ends at the first failed job, with its log, while the others go on', async () => {

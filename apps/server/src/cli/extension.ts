@@ -63,7 +63,6 @@ interface CreateFlags {
     git?: boolean;
 }
 
-/* Asks what the flags did not say. */
 async function askAnswers(given: CreateFlags): Promise<ScaffoldAnswers> {
     prompts.intro('New Ruimte extension');
 
