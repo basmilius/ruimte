@@ -735,6 +735,31 @@ import UIKit
         #expect(next.composition.pills.map(\.upload) == next.attachments.map(\.id))
     }
 
+    /// The machine may have it, so a second press may not send it to the chat that took the place.
+    @Test func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "home-chat", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        machine.sendFailure = MachineClientError.timeout("chat.send")
+        machine.meanwhile[.chatSend] = { [weak machine] in
+            machine?.emit(.homeChanged, HomeWire.state(chat: "new", rev: 5, cards: []))
+        }
+        await #expect {
+            try await store.send(nil, in: model, atBox: false)
+        } throws: {
+            $0.localizedDescription == ChatModel.uncertainSendMessage
+        }
+        let next = ChatModel(client: machine, chatID: "new", machineID: machineID)
+        next.connected = true
+        #expect(next.draft == "Show the release")
+        #expect(next.sendUncertain && !next.canSend)
+        #expect(!model.sendUncertain && model.composition.isEmpty)
+    }
+
     /// The page of the new chat makes a model of its own while the files are still on their way to its draft.
     @Test func aFileThatMovesToTheNewChatReachesTheScreenThatOpensMeanwhile() async throws {
         let machine = HomeMachine()

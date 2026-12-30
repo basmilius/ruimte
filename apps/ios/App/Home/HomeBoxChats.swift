@@ -92,9 +92,10 @@ final class HomeBoxChats {
     }
 
     /// What a person typed while the box went on to another chat is meant for their next question. A message that may
-    /// have arrived stays with the chat it went to. `joining` puts it above what stands in the other already.
+    /// have arrived stays with the chat it went to. `joining` takes that one along too, and puts all of it above what
+    /// stands in the other already.
     static func carry(from: ChatModel, to: ChatModel, joining: Bool = false) {
-        guard from.composition.hasContent, !from.sendUncertain, joining || !to.composition.hasContent else { return }
+        guard !from.composition.isEmpty, joining || (!from.sendUncertain && !to.composition.hasContent) else { return }
         from.composition.move(to: to.composition)
     }
 }

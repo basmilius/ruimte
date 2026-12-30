@@ -264,6 +264,65 @@ final class ChatDraftTests: XCTestCase {
         await draft.flush()
     }
 
+    @MainActor func testAMoveTakesMoreFilesAlongThanAMessageMayHold() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        for index in 0..<MessageLimits.files {
+            let id = try XCTUnwrap(to.reserve("\(index).txt"))
+            await to.finishImport(id, data: Data("There".utf8), name: "\(index).txt", mime: "text/plain")
+        }
+        let id = try XCTUnwrap(from.reserve("mine.txt"))
+        await from.finishImport(id, data: Data("Mine".utf8), name: "mine.txt", mime: "text/plain")
+        await from.move(to: to).value
+        XCTAssertTrue(from.isEmpty)
+        XCTAssertEqual(to.uploads.count, MessageLimits.files + 1)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(to.uploads.first).url), Data("Mine".utf8))
+        XCTAssertNotNil(to.validation, "A person takes one out before it is sent")
+    }
+
+    @MainActor func testAMoveThatCannotBeSavedKeepsTheMessageWhereItCameFrom() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        let id = try XCTUnwrap(from.reserve("mine.txt"))
+        await from.finishImport(id, data: Data("Mine".utf8), name: "mine.txt", mime: "text/plain")
+        from.text += "Keep this"
+        let text = from.text
+        // A file where the folder of the draft has to come.
+        try Data().write(to: to.files.directory)
+        await from.move(to: to).value
+        XCTAssertNotNil(to.storageProblem)
+        XCTAssertTrue(to.text.contains("Keep this"))
+        let restored = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        XCTAssertEqual(restored.text, text)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(restored.uploads.first).url), Data("Mine".utf8))
+    }
+
+    @MainActor func testAnImportThatEndsAfterAMoveLandsWhereItsMessageWent() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        to.text = "Below"
+        from.text = "Look at "
+        from.selection = NSRange(location: 8, length: 0)
+        let (kept, broken, removed) = (
+            from.reserve("kept.txt"), from.reserve("broken.txt"), from.reserve("removed.txt")
+        )
+        await from.move(to: to).value
+        XCTAssertTrue(from.isEmpty)
+        to.imports.removeAll { $0.id == removed }
+        for (id, name) in [(kept, "kept.txt"), (removed, "removed.txt")] {
+            await from.finishImport(try XCTUnwrap(id), data: Data("A".utf8), name: name, mime: "text/plain")
+        }
+        from.failImport(try XCTUnwrap(broken), error: DraftFailure("Broken"))
+        XCTAssertEqual(to.text, "Look at \(ChatAttachmentText.object)\n\nBelow")
+        XCTAssertEqual(to.uploads.map(\.name), ["kept.txt"])
+        XCTAssertEqual(to.imports.map(\.error), ["Broken"])
+        XCTAssertTrue(from.isEmpty)
+        await to.flush()
+    }
+
     func testFindsModelAndAccountTokensByTheirPattern() {
         let text = "Use @model:claude/claude-opus-5-5[1m], on @account:codex/codex_work. `@model:codex/gpt-5`"
         XCTAssertEqual(

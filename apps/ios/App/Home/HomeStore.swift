@@ -329,10 +329,11 @@ final class HomeStore {
             do { chat = try await self.wake() } catch { throw DraftFailure(Self.message(for: error)) }
             if let chat, chat.chatID != model.chatID { throw replaced }
         }
-        guard let chat = state?.chat, chat.chatID != model.chatID, model.composition.hasContent else { return }
+        guard let chat = state?.chat, chat.chatID != model.chatID, !model.composition.isEmpty else { return }
+        let uncertain = model.sendUncertain
         let successor = atBox ? state?.next ?? chat : chat
         await model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: successor.chatID)).value
-        throw replaced
+        throw uncertain ? DraftFailure(ChatModel.uncertainSendMessage) : replaced
     }
 
     /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.

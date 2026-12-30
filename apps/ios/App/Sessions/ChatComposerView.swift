@@ -307,28 +307,30 @@ struct ChatComposerView: View {
     private func importFiles(_ urls: [URL]) {
         let jobs = urls.compactMap { url in model.composition.reserve(url.lastPathComponent).map { ($0, url) } }
         Task {
-            for (id, url) in jobs {
-                do {
-                    let data = try await Task.detached {
-                        let access = url.startAccessingSecurityScopedResource()
-                        defer { if access { url.stopAccessingSecurityScopedResource() } }
-                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                        guard size <= MessageLimits.bytes else {
-                            throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
-                        }
-                        return try Data(contentsOf: url, options: .mappedIfSafe)
-                    }.value
-                    let type = UTType(filenameExtension: url.pathExtension)
-                    let mime = type?.preferredMIMEType ?? "application/octet-stream"
-                    // Any other file was picked as a file, and goes as it is.
-                    if type == .heic || type == .heif {
-                        await model.composition.finishPhoto(id, data: data, name: url.lastPathComponent, mime: mime)
-                    } else {
-                        await model.composition.finishImport(id, data: data, name: url.lastPathComponent, mime: mime)
-                    }
-                } catch { model.composition.failImport(id, error: error) }
-            }
+            for (id, url) in jobs { await importFile(id, at: url) }
         }
+    }
+
+    private func importFile(_ id: UUID, at url: URL) async {
+        do {
+            let data = try await Task.detached {
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= MessageLimits.bytes else {
+                    throw DraftFailure(String(localized: "Files must be at most 10 MiB."))
+                }
+                return try Data(contentsOf: url, options: .mappedIfSafe)
+            }.value
+            let type = UTType(filenameExtension: url.pathExtension)
+            let mime = type?.preferredMIMEType ?? "application/octet-stream"
+            // Any other file was picked as a file, and goes as it is.
+            if type == .heic || type == .heif {
+                await model.composition.finishPhoto(id, data: data, name: url.lastPathComponent, mime: mime)
+            } else {
+                await model.composition.finishImport(id, data: data, name: url.lastPathComponent, mime: mime)
+            }
+        } catch { model.composition.failImport(id, error: error) }
     }
 
     private func importProviders(_ providers: [NSItemProvider]) {
@@ -352,10 +354,9 @@ struct ChatComposerView: View {
                             }
                         }
                     }
-                    guard model.composition.imports.contains(where: { $0.id == id }) else { return }
+                    guard model.composition.holder(of: id) != nil else { return }
                     if typeID == UTType.fileURL.identifier, let url = URL(dataRepresentation: data, relativeTo: nil) {
-                        model.composition.imports.removeAll { $0.id == id }
-                        importFiles([url])
+                        await importFile(id, at: url)
                     } else {
                         let type = UTType(typeID)
                         let filename =

@@ -215,4 +215,21 @@ enum HomeAskingWire {
         #expect(!gone.composition.hasContent)
         next.draft = ""
     }
+
+    @Test func aFileStillBeingReadGoesAlongFromAReplacedChat() async throws {
+        defer { stop() }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("gone"), next: chat("next"), held: true)
+        let gone = try #require(box.boxed)
+        let id = try #require(gone.composition.reserve("a.txt"))
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        let next = try #require(session.openChat("next"))
+        next.info = ChatWire.info(["chatId": .string("next")]).chatInfo
+        box.turn()
+        await gone.composition.finishImport(id, data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        #expect(next.attachments.map(\.name) == ["a.txt"])
+        #expect(next.composition.imports.isEmpty && gone.composition.isEmpty)
+        next.composition.uploads = []
+    }
 }
