@@ -23,6 +23,7 @@ import {
 import type { Account, Machine } from '@ruimte/pulsar';
 import { act } from 'react';
 import { z } from 'zod';
+import { browserRunDialog } from '@/browser-runs/picture-dialog';
 import { useComputer } from '@/computer/computer';
 import { appCommands } from '@/palette/app-commands';
 import { useProposals } from '@/proposals/proposals';
@@ -59,7 +60,7 @@ import { forgetAskedMachine, forgetEndpoint } from '@/workspace/forget-endpoint'
 import { useWindow } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf, subagentItem } from '../../testing/chat-info';
-import { clickOn, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
+import { clickOn, layOutChat, mount, pressKey, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
 import { remoteEndpoint } from '../../testing/fake-link';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
@@ -1413,6 +1414,42 @@ describe('the page of this device', () => {
 
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: last, text: 'Why those?' });
         await act(async () => conversationDialog.set(false));
+    });
+
+    test('a browser page in the whole conversation opens large', async () => {
+        const { last } = answered('browser');
+        const restore = layOutChat();
+        const run = {
+            kind: 'tool',
+            id: 'run',
+            createdAt: JUST_NOW,
+            turnId: null,
+            toolUseId: 'run',
+            name: 'mcp__ruimte__browser_run',
+            input: { url: 'http://localhost:3000/login' },
+            output: 'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t0/0\tSign in',
+            state: 'done',
+            parentToolUseId: null
+        } as unknown as ChatItem;
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId), items: chatId === last ? [run] : [] }));
+
+        try {
+            addMachine(studio, STUDIO, 'Studio', ATLAS);
+            await open();
+            await until(() => studio.requests('chat.attach').some(({ chatId }) => chatId === last));
+            await act(async () => conversationDialog.set(true));
+            const thumbnail = (): HTMLElement | null => button('Show Chrome larger', document.body);
+            await until(() => thumbnail() !== null);
+            await clickOn(thumbnail());
+            await until(() => document.querySelectorAll('[role="dialog"]').length === 2);
+            expect([...document.querySelectorAll('[role="dialog"]')].at(-1)!.textContent).toContain('localhost:3000/login');
+            await act(async () => {
+                browserRunDialog.set(null);
+                conversationDialog.set(false);
+            });
+        } finally {
+            restore();
+        }
     });
 
     test('a question that runs is stopped over the box, which already takes the next one', async () => {

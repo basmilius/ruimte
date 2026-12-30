@@ -32,6 +32,8 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'browser/page-hold.ts',
     'browser/page-snapshots.ts',
     'browser/timers.ts',
+    'browser-runs/dialogs.ts',
+    'browser-runs/picture-dialog.ts',
     'browser-runs/tools.ts',
     'browser-runs/watch.ts',
     'canvas-model/accents.ts',
