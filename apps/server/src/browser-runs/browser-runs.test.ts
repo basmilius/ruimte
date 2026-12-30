@@ -133,6 +133,14 @@ describe('a run', () => {
         expect(published).toBeGreaterThan(3);
     });
 
+    test('follows the address when a page goes elsewhere by itself in the middle of a step', async () => {
+        const waiting = call({ url: LOCAL, steps: [CLICK, { do: 'wait', seconds: 20 }] });
+        await until(() => runs.status().sessions[0]?.pages[0]?.done === 1);
+        browsers.pages[0]!.events.moved('http://localhost:3000/carts?id=1');
+        expect(runs.status().sessions[0]).toMatchObject({ address: 'localhost:3000/carts', busy: true });
+        await passing(waiting);
+    });
+
     test('goes on in the page of an earlier call, with only the pages it names', async () => {
         const { session } = await run({ url: LOCAL, browsers: ['chrome', 'chrome@390x844'] });
         const answer = await run({ session, browsers: ['chrome@390x844'], steps: [CLICK] });
@@ -555,6 +563,20 @@ describe('the live picture', () => {
         await settle();
         expect(page!.filming.size).toBe(0);
         expect(page!.captures).toEqual([]);
+    });
+
+    test('a page that is watched stays for its last picture after a close step, and the answer still says it ended', async () => {
+        const { session } = await run({ url: LOCAL });
+        await runs.watch('desk', { watchId: 'w1', sessionId: session, page: 'chrome', width: 640 });
+        await settle();
+        const closing = call({ session, steps: [CLICK, { do: 'close' }] });
+        await until(() => runs.status().sessions[0]?.pages[0]?.done === 2 && !runs.status().sessions[0]!.busy);
+        expect(browsers.pages[0]!.filming.size).toBe(1);
+
+        expect(await passing(closing)).toMatchObject({ ended: true });
+        await settle();
+        expect(browsers.pages[0]!.filming.size).toBe(0);
+        expect(browsers.launched[0]!.closed).toBe(true);
     });
 
     test('a stop ends the film, and a page that is over has none', async () => {

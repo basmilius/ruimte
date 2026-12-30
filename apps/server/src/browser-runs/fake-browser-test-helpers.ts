@@ -56,6 +56,7 @@ export class FakePage implements PageDriver {
             throw new StepProblem('load-failed', 'connection refused');
         }
         this.documents += 1;
+        this.events.moved(this.url);
     }
 
     async evaluate<T>(expression: string): Promise<T> {

@@ -7,6 +7,7 @@ import { reservedPorts } from '../../ports/reserved-ports.ts';
 import { serveSocks, SOCKS_REPLY } from '../../visuals/socks-proxy.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
 import {
+    noPage,
     ScriptError,
     StepProblem,
     type BrowserEngine,
@@ -32,6 +33,9 @@ const RESIZE_TRIES = 5;
 const CAMERA_TRIES = 40;
 /* The longest page one picture takes; past this Chrome runs out of texture. */
 const FULL_MAX_HEIGHT = 16_000;
+
+/* How long the page that replaced a load may take to come. */
+const REPLACED_LIMIT_MS = 5_000;
 
 const REFUSED_LOAD = {
     ruimte: ['ruimte-port', 'Ruimte listens on that port, and an agent browser never opens it'],
@@ -101,6 +105,8 @@ class ChromePage implements PageDriver {
     private holding = false;
     /* Why the document of the navigation on its way was refused, wherever its redirects led. */
     private refused: AddressRefusal | null = null;
+    /* How many documents came. */
+    private arrivals = 0;
 
     constructor(connection: CdpConnection, network: NetworkGate, ids: { targetId: string; contextId: string; session: string }, events: PageEvents) {
         this.connection = connection;
@@ -137,6 +143,18 @@ class ChromePage implements PageDriver {
             this.events.dialog(type, message);
         });
         hear<{ url: string }>('Page.windowOpen', ({ url }) => void bestEffort('window', this.cdp('Page.navigate', { url })));
+        hear<{ frame: { parentId?: string; url: string } }>('Page.frameNavigated', ({ frame }) => {
+            if (frame.parentId === undefined) {
+                this.arrivals += 1;
+                this.events.moved(frame.url);
+            }
+        });
+        hear<{ frameId: string; url: string }>('Page.navigatedWithinDocument', ({ frameId, url }) => {
+            // A page's own frame has the id of its target.
+            if (frameId === this.targetId) {
+                this.events.moved(url);
+            }
+        });
         hear<Paused>('Fetch.requestPaused', (paused) => void this.answer(paused));
         hear('Inspector.targetCrashed', () => this.events.gone('The page crashed'));
         await Promise.all([
@@ -155,12 +173,18 @@ class ChromePage implements PageDriver {
     async navigate(url: string): Promise<void> {
         await this.hold();
         this.refused = null;
-        const { errorText } = await this.cdp<{ errorText?: string }>('Page.navigate', { url });
-        if (errorText === undefined || errorText === 'net::ERR_ABORTED') {
-            // Aborted is a load that answered with nothing to show, or one the page itself replaced.
+        const before = this.arrivals;
+        const { errorText, isDownload } = await this.cdp<{ errorText?: string; isDownload?: boolean }>('Page.navigate', { url });
+        if (errorText === undefined) {
             return;
         }
-        throw this.loadProblem(url, errorText);
+        if (errorText !== 'net::ERR_ABORTED') {
+            throw this.loadProblem(url, errorText);
+        }
+        // Aborted is an answer with nothing to show, or a load the page itself replaced, which still brings a page.
+        if (isDownload === true || !(await this.arrivesAfter(before))) {
+            throw noPage();
+        }
     }
 
     async evaluate<T>(expression: string): Promise<T> {
@@ -251,6 +275,14 @@ class ChromePage implements PageDriver {
         await bestEffort('page', this.connection.send('Target.disposeBrowserContext', { browserContextId: this.contextId }));
     }
 
+    private async arrivesAfter(arrivals: number): Promise<boolean> {
+        const until = performance.now() + REPLACED_LIMIT_MS;
+        while (this.arrivals === arrivals && performance.now() < until) {
+            await Bun.sleep(50);
+        }
+        return this.arrivals !== arrivals;
+    }
+
     private async startCamera(film: string, width: number): Promise<void> {
         for (let i = 1; ; i++) {
             try {
@@ -297,7 +329,6 @@ class ChromePage implements PageDriver {
 
     private async answer({ requestId, request, resourceType, frameId }: Paused): Promise<void> {
         const refusal = await this.network.request(request.url);
-        // A page's own frame has the id of its target.
         if (refusal !== null && resourceType === 'Document' && frameId === this.targetId) {
             this.refused = refusal;
         }

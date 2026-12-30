@@ -194,6 +194,30 @@ describe('the card of what an agent does in browsers of its own', () => {
         expect(machine.requests('browserRun.watch').at(-1)).toMatchObject({ page: 'chrome@390x844', width: 1280 });
     });
 
+    test('a new session in the same card starts without the picture of the one before', async () => {
+        await openChat([
+            call({ url: URL }, 'session\ts0\thttp://localhost:3000/login\npage\tchrome\tdone\t0/0\tWelcome'),
+            call({ url: URL, steps: SIGN_IN }, null, 'running')
+        ]);
+        await machineSays([pageAt('chrome', 1)], { sessionId: 's0' });
+        await until(() => machine.requests('browserRun.watch').length === 1);
+        const { watchId } = machine.requests('browserRun.watch')[0]!;
+        await act(async () => film?.({ watchId, sequence: 1, width: 640, height: 400 }, Uint8Array.of(1)));
+        await until(() => icons() === 0);
+
+        await machineSays([pageAt('chrome', 0)]);
+        await until(() => icons() === 1);
+    });
+
+    test('opens into the other work of the agent before any step was done', async () => {
+        const shell = { ...call({ command: 'ls reports' }, 'done'), name: 'Bash' } as ChatItem;
+        await openChat([call({ url: URL }, 'refused\tbusy: still runs', 'error'), shell, call({ url: URL, steps: SIGN_IN }, null, 'running')]);
+        await machineSays([pageAt('chrome', 0, { loading: true })]);
+        expect(text()).not.toContain('ls reports');
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('localhost:3000/login'))!);
+        expect(text()).toContain('ls reports');
+    });
+
     test('pauses, goes on and stops every browser it shows', async () => {
         await openChat([call({ url: URL, steps: SIGN_IN }, null, 'running')]);
         await machineSays([pageAt('chrome', 1)]);

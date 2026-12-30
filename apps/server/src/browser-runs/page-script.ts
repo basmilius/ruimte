@@ -34,6 +34,8 @@ export type PageQuestion =
     | { op: 'state' }
     /* `ready` also asks that the element stands still, is enabled and is what a click at its center reaches. */
     | { op: 'find'; locator: BrowserLocator; ready: boolean }
+    /* Whether a click at a point the pointer now stands on still reaches a match. */
+    | { op: 'aimed'; locator: BrowserLocator; x: number; y: number }
     /* Whether a visible element matches, however many do; with `nth`, whether there are that many. */
     | { op: 'any'; locator: BrowserLocator }
     | { op: 'value'; locator: BrowserLocator }
@@ -117,6 +119,8 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         return TAG_ROLES[el.tagName] ?? null;
     };
 
+    /* Words that are not drawn are read only to say that an element is there and hidden. */
+    let unseen = false;
     const textOf = (node) => {
         if (node.nodeType === Node.TEXT_NODE) {
             return node.data;
@@ -127,7 +131,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         if (node.tagName === 'IMG') {
             return ' ' + (node.alt ?? '') + ' ';
         }
-        if (hidden(node)) {
+        if (!unseen && hidden(node)) {
             return '';
         }
         const children = node.shadowRoot ? node.shadowRoot.childNodes : node.tagName === 'SLOT' && node.assignedNodes().length > 0 ? node.assignedNodes() : node.childNodes;
@@ -247,18 +251,26 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         const seen = found.filter(visible);
         return { found, seen };
     };
+    /* Why nothing that matches can be seen. An element that is not drawn has no words either, so it is looked for once more by those it would have. */
+    const absent = (locator) => {
+        unseen = true;
+        const el = matches(locator).find((candidate) => !visible(candidate));
+        const answer = el ? { state: 'hidden', what: describe(el) } : { state: 'none' };
+        unseen = false;
+        return { answer };
+    };
     /* The element a step means, or why there is none. */
     const pick = (locator) => {
-        const { found, seen } = shown(locator);
+        const { seen } = shown(locator);
+        if (seen.length === 0) {
+            return absent(locator);
+        }
         if (locator.nth !== undefined) {
             const el = seen[locator.nth - 1];
-            return el ? { el } : seen.length > 0 || found.length === 0 ? { answer: { state: 'none' } } : { answer: { state: 'hidden', what: describe(found[0]) } };
+            return el ? { el } : { answer: { state: 'none' } };
         }
         if (seen.length > 1) {
             return { answer: { state: 'ambiguous', count: seen.length, list: seen.slice(0, 6).map(describe) } };
-        }
-        if (seen.length === 0) {
-            return { answer: found.length === 0 ? { state: 'none' } : { state: 'hidden', what: describe(found[0]) } };
         }
         return { el: seen[0] };
     };
@@ -321,6 +333,20 @@ const PAGE_SCRIPT = String.raw`async (question) => {
     /* A page that scrolls smoothly would still be moving at the check after it. */
     const reveal = (el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 
+    const reaches = (el, hit) => holds(el, hit) || draws(el, hit) || [...(el.labels ?? [])].some((label) => holds(label, hit));
+
+    /* Two frames, in which what opens under a pointer has opened. An element that took another name meanwhile matches no more, and is then what it was aimed at. */
+    const aimed = async ({ locator, x, y }) => {
+        await frame();
+        await frame();
+        const { seen } = shown(locator);
+        const hit = deepHit(x, y);
+        if (seen.length === 0 || (hit && seen.some((el) => reaches(el, hit)))) {
+            return { state: 'ok', what: '', x, y, field: 'other' };
+        }
+        return hit ? { state: 'covered', what: describe(seen[0]), by: describe(hit) } : { state: 'outside', what: describe(seen[0]) };
+    };
+
     const ready = async (el) => {
         const what = describe(el);
         if (el.matches(':disabled') || el.closest('[aria-disabled=true]')) {
@@ -328,7 +354,7 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         }
         const hits = (point) => {
             const hit = point.inside ? deepHit(point.x, point.y) : null;
-            return hit && (holds(el, hit) || draws(el, hit) ||[...(el.labels ?? [])].some((label) => holds(label, hit))) ? { ok: true } : { ok: false, hit };
+            return hit && reaches(el, hit) ? { ok: true } : { ok: false, hit };
         };
         if (!hits(center(el)).ok) {
             reveal(el);
@@ -457,6 +483,8 @@ const PAGE_SCRIPT = String.raw`async (question) => {
             return { url: location.href, title: cut(norm(document.title), 200), ready: document.readyState, document: performance.timeOrigin, canGoBack: globalThis.navigation?.canGoBack ?? history.length > 1 };
         case 'any':
             return shown(question.locator).seen.length >= (question.locator.nth ?? 1);
+        case 'aimed':
+            return aimed(question);
         case 'look':
             return outline(question.lines);
         case 'edge':

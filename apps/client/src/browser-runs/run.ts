@@ -4,8 +4,11 @@ import type { BrowserRunPage, BrowserRunSession } from '@ruimte/contracts';
 type Call = Extract<ToolRunStep, { kind: 'call' }>;
 
 const STEP_VERBS = ['click', 'fill', 'press', 'select', 'hover', 'scroll', 'go', 'back', 'reload', 'wait', 'eval', 'look', 'shot', 'close'] as const;
-/* `open` is the address a call starts at, and `run` a call that got to no step at all. */
-export type RunVerb = (typeof STEP_VERBS)[number] | 'open' | 'run';
+/*
+ * `open` is the address a call starts at, `run` a call that got to no step at all, and `kept` a browser that stays open
+ * since a page never came to the close step.
+ */
+export type RunVerb = (typeof STEP_VERBS)[number] | 'open' | 'run' | 'kept';
 
 /* One thing the browser did, as a line of the card. */
 export interface RunLine {
@@ -85,6 +88,10 @@ interface Batch {
 
 /* Ends that nobody did wrong: a person, a limit or the chat ended the session under its page. */
 const ENDED = new Set(['stopped', 'off', 'gone', 'idle', 'ended']);
+/* What a call that only waits hears of a session that ended under it, as the code its pages would have. */
+const ENDED_UNDER: Readonly<Record<string, string>> = { stopped: 'stopped', off: 'off', 'browsers-off': 'off', idle: 'idle', gone: 'gone', crashed: 'crashed' };
+/* Ends by the person, by Stop or by the switch. */
+const STOPPED = new Set(['stopped', 'off']);
 /* Refusals the agent goes on from by itself. */
 const HELD = new Set(['busy', ...ENDED]);
 
@@ -162,13 +169,19 @@ function watchedPage({ id, state, loading, done, total, code }: BrowserRunPage):
     return { id, opened: loading !== true && state !== 'starting', done, total, state, code: code ?? null };
 }
 
+function atSteps({ state }: Pick<Progress, 'state'>): boolean {
+    return state === 'starting' || state === 'working';
+}
+
 function readBatches(calls: readonly Call[]): Batch[] {
     const typed = typedBy(calls);
     const batches: Batch[] = [];
 
     for (const call of calls) {
         const lines = (call.output ?? '').split('\n').map((line) => line.split('\t'));
-        const answer = lines.find(([word]) => word === 'session');
+        const refusal = REFUSAL.exec(call.output ?? '')?.[1] ?? null;
+        // A refusal may list the sessions there are, and none of them is the one of this call.
+        const answer = refusal === null ? lines.find(([word]) => word === 'session') : undefined;
         const session = answer?.[1] ?? textOf(call.input.session);
         const raw = Array.isArray(call.input.steps) ? call.input.steps : [];
         const url = textOf(call.input.url);
@@ -176,15 +189,34 @@ function readBatches(calls: readonly Call[]): Batch[] {
         const before = batches.findLast((batch) => batch.session !== null && batch.session === session && batch.refused === null);
 
         if (raw.length === 0 && url === null && before !== undefined) {
+            const own = batches.filter((batch) => batch.session === session && batch.refused === null);
+            const ending = ENDED_UNDER[refusal ?? ''];
+
+            // The answer is about every page of the session, and each of them is at the last call that ran on it.
+            for (const page of pages) {
+                const batch = own.findLast(({ pages: held }) => held.some(({ id }) => id === page.id));
+
+                if (batch !== undefined) {
+                    batch.pages = batch.pages.map((held) => (held.id === page.id ? page : held));
+                } else if (before.named === null) {
+                    before.pages = [...before.pages, page];
+                }
+            }
+
+            if (ending !== undefined) {
+                for (const batch of own) {
+                    batch.pages = batch.pages.map((page) => (atSteps(page) ? { ...page, state: 'failed', code: ending } : page));
+                }
+            }
+
             before.running = call.state === 'running';
-            before.pages = pages.length === 0 ? before.pages : pages;
             before.ended = shortAddress(answer?.[2] ?? '') ?? before.ended;
             continue;
         }
 
         const named = Array.isArray(call.input.browsers) ? call.input.browsers.filter((id): id is string => typeof id === 'string') : [];
         const known = named.length > 0 ? named : (before?.pages.map((page) => page.id) ?? ['chrome']);
-        const refused = pages.length > 0 ? null : (REFUSAL.exec(call.output ?? '')?.[1] ?? (call.state === 'error' ? 'other' : null));
+        const refused = pages.length > 0 ? null : (refusal ?? (call.state === 'error' ? 'other' : null));
 
         batches.push({
             id: call.id,
@@ -227,7 +259,7 @@ function linesOf(step: Step, pages: readonly Progress[], did: (page: Progress) =
     ];
 }
 
-function batchLines({ opens, steps, named, pages, refused }: Batch): RunLine[] {
+function batchLines({ opens, steps, pages, refused }: Batch): RunLine[] {
     if (refused !== null) {
         return HELD.has(refused) ? [] : [{ verb: 'run', object: null, state: 'failed', code: refused, page: null }];
     }
@@ -239,8 +271,9 @@ function batchLines({ opens, steps, named, pages, refused }: Batch): RunLine[] {
     }
 
     const did = (page: Progress, i: number): boolean => page.opened && page.done > i;
-    // A page that failed before the close step keeps the browser open. A poll answers for every page of the session, also those this call left alone.
-    const closed = own.filter((page) => named?.includes(page.id) ?? true).every((page) => did(page, steps.length - 1));
+    // A page that failed before the close step keeps the browser open, unless it was the browser that went.
+    const closed = own.every((page) => did(page, steps.length - 1));
+    const kept = steps.at(-1)?.verb === 'close' && !own.some(atSteps) && own.some((page) => brokeAt(page) && page.code !== 'crashed');
 
     return [
         ...(opens === null
@@ -258,7 +291,8 @@ function batchLines({ opens, steps, named, pages, refused }: Batch): RunLine[] {
                 (page) => did(page, i) && (step.verb !== 'close' || closed),
                 (page) => page.opened && page.done === i
             )
-        )
+        ),
+        ...(kept ? [{ verb: 'kept', object: null, state: 'done', code: null, page: null } as const] : [])
     ];
 }
 
@@ -333,7 +367,7 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
                       state,
                       done,
                       total,
-                      live: code !== 'crashed',
+                      live: runs({ state }) && code !== 'crashed',
                       loading
                   }))
               )
@@ -354,6 +388,6 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
         now: at === undefined ? null : currentLine(at),
         failed: [...lines.values()].flat().filter((line) => line.state === 'failed').length,
         open,
-        stopped: open.length === 0 && (last?.refused === 'stopped' || last?.pages.some((page) => page.code === 'stopped') === true)
+        stopped: open.length === 0 && (STOPPED.has(last?.refused ?? '') || last?.pages.some((page) => STOPPED.has(page.code ?? '')) === true)
     };
 }

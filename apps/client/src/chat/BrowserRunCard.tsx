@@ -33,10 +33,12 @@ interface PageProps {
     view: BrowserRunView;
     page: RunPage;
     watching: boolean;
+    /* A page of this run is open large. */
+    covered: boolean;
 }
 
 /* The picture of a page, which opens large on a click. */
-function PageButton({ endpointId, run, view, page, watching, className }: PageProps & { className: string }) {
+function PageButton({ endpointId, run, view, page, watching, covered, className }: PageProps & { className: string }) {
     const { t } = useTranslation('browser-runs');
 
     if (page.state === 'missing' || page.state === 'unsupported') {
@@ -65,6 +67,7 @@ function PageButton({ endpointId, run, view, page, watching, className }: PagePr
                 page={page.id}
                 width={TILE_PICTURE_PX}
                 watching={watching && page.live && !page.loading}
+                covered={covered}
                 className="size-full"
             />
         </button>
@@ -225,7 +228,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
     const others = asides.reduce((sum, aside) => sum + aside.calls, 0);
     const failed = view.failed + asides.reduce((sum, aside) => sum + aside.failed, 0);
     const single = pages.length === 1 ? pages[0]! : null;
-    const props = { endpointId, run, view, watching };
+    const props = { endpointId, run, view, watching, covered: enlarged };
 
     const pictures =
         single !== null ? null : (
@@ -235,7 +238,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
                 ))}
             </div>
         );
-    const picture = single !== null && <PageButton {...props} page={single} className="h-20 w-32 shrink-0 rounded-md" />;
+    const picture = single !== null && <PageButton key={pageKey(single)} {...props} page={single} className="h-20 w-32 shrink-0 rounded-md" />;
     const count =
         single === null || single.total === 0 || tileNote(single) !== null ? null : <span className="tabular-nums">{`${single.done}/${single.total}`}</span>;
     const absent = pages.length > 0 && pages.every((page) => page.state === 'missing');
@@ -286,7 +289,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
             {pictures}
             {!films ? <p>{t('card.older', { machine })}</p> : !streams && <p>{t('card.off', { machine })}</p>}
             {first > 0 && <p className="text-text-faint tabular-nums">{t('card.earlier', { count: first })}</p>}
-            {lines.length > 0 && <LineList steps={steps} lines={view.lines} first={first} expanded={expanded} />}
+            {(lines.length > 0 || (expanded && asides.length > 0)) && <LineList steps={steps} lines={view.lines} first={first} expanded={expanded} />}
             {open.length > 0 && <Controls endpointId={endpointId} open={open} />}
         </RunCard>
     );

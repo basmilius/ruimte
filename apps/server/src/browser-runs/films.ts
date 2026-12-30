@@ -95,6 +95,11 @@ export class BrowserRunFilms {
         }
     }
 
+    /* Somebody watches that page, at any width. */
+    watched(pageKey: string): boolean {
+        return [...this.films.keys()].some((filmKey) => (JSON.parse(filmKey) as string[])[0] === pageKey);
+    }
+
     /* The page went, and its viewers with it. */
     end(pageKey: string): void {
         for (const [filmKey, film] of [...this.films]) {

@@ -29,7 +29,13 @@ document.querySelector('button').addEventListener('click',(event)=>{window.trust
 
 const COVERED = `<!doctype html><title>Covered</title><button style="position:fixed;top:40px;left:40px">Buy</button><footer style="position:fixed;inset:0;background:#fffc">Cookies</footer>`;
 
-const LONG = 'A name that goes on for much longer than a list has room for, '.repeat(2);
+/* A menu that opens right where the pointer went, and a button that says something else under it. */
+const HOVER = `<!doctype html><title>Hover</title><style>body{margin:0}nav{position:relative;width:200px;height:40px}nav button{width:200px;height:40px}
+nav .menu{display:none;position:absolute;top:0;left:0}nav:hover .menu{display:block}</style>
+<nav><button>Products</button><button class="menu" onclick="document.title='Deleted'">Delete all</button></nav>
+<button style="margin-top:80px" onmouseenter="this.textContent='Unfollow'" onclick="document.title='Unfollowed'">Follow</button>`;
+
+const LONG ='A name that goes on for much longer than a list has room for, '.repeat(2);
 const FIELDS = `<!doctype html><title>Fields</title><h1>Nothing to focus</h1><input aria-label="Search" autofocus>
 <input aria-label="Locked" value="fixed" readonly><input aria-label="Stubborn" value="kept" oninput="this.value='kept'"><input aria-label="Name" value="Ada">
 <select aria-label="Plan"><option>Free</option><optgroup label="Gone" disabled><option>Old</option></optgroup></select>
@@ -56,7 +62,7 @@ let base: string;
 let runs: BrowserRuns;
 let mode: 'supervised' | 'full-access' = 'supervised';
 
-function pageOf(request: Request): Response {
+function pageOf(request: Request): Response | Promise<Response> {
     const { pathname, searchParams } = new URL(request.url);
     const html = (body: string): Response => new Response(body, { headers: { 'content-type': 'text/html' } });
     switch (pathname) {
@@ -74,6 +80,16 @@ function pageOf(request: Request): Response {
             return html(BOXLESS);
         case '/other':
             return html('<!doctype html><title>Other</title><h1>Other page</h1>');
+        case '/hover':
+            return html(HOVER);
+        case '/empty':
+            return new Response(null, { status: 204 });
+        case '/download':
+            return new Response('a,b', { headers: { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="a.csv"' } });
+        case '/leaving':
+            return html('<!doctype html><title>Leaving</title><script>setTimeout(()=>{location.href="/other"},700)</script>');
+        case '/slow':
+            return new Promise<Response>(() => undefined);
         case '/moving':
             return html(
                 '<!doctype html><title>Moving</title><h1 id="n">0</h1><script>let n=0;setInterval(()=>{document.getElementById("n").textContent=++n},50)</script>'
@@ -242,6 +258,41 @@ describe.skipIf(findChrome() === null || process.platform === 'win32')('browser_
         expect(await after({ do: 'press', key: 'Enter', role: 'heading' })).toMatchObject({ code: 'no-focus' });
         const inside = await after({ do: 'press', key: 'a', label: 'Inside' }, { do: 'eval', script: 'window.keys' });
         expect(inside).toMatchObject({ state: 'done', text: expect.stringMatching(/^"[^E]*Insidea"$/) });
+    }, 60_000);
+
+    test('looks again after pointing, and takes a button that names itself anew for the one it aimed at', async () => {
+        const { session } = await run({ url: `${base}/hover` });
+        const menu = await run({ session, steps: [{ do: 'click', role: 'button', name: 'Products' }] });
+        expect(menu.pages[0]).toMatchObject({ state: 'failed', code: 'covered', note: 'button "Products" is covered by button "Delete all"' });
+
+        const renamed = await run({
+            session,
+            steps: [
+                { do: 'click', role: 'button', name: 'Follow' },
+                { do: 'eval', script: 'document.title' },
+                { do: 'close' }
+            ]
+        });
+        expect(renamed.results.at(-1)!.text).toBe('"Unfollowed"');
+    }, 60_000);
+
+    test('says that an element is hidden and not that it is missing', async () => {
+        const { session } = await run({ url: `${base}/login` });
+        const codeOf = async (step: BrowserStep) => (await run({ session, steps: [step] })).pages[0]!.code;
+        expect(await codeOf({ do: 'click', text: 'Small screen' })).toBe('hidden');
+        expect(await codeOf({ do: 'click', text: 'Nowhere at all' })).toBe('not-found');
+        await run({ session, steps: [{ do: 'close' }] });
+    }, 60_000);
+
+    test('an address that gives no page fails, and one the page replaces itself does not', async () => {
+        const { session } = await run({ url: `${base}/login` });
+        for (const path of ['/empty', '/download']) {
+            const { pages, address } = await run({ session, steps: [{ do: 'go', url: `${base}${path}` }] });
+            expect(pages[0]).toMatchObject({ state: 'failed', code: 'no-page' });
+            expect(address).toBe(`${base}/login`);
+        }
+        const replaced = await run({ session, url: `${base}/leaving`, steps: [{ do: 'go', url: `${base}/slow` }, { do: 'wait', url: '/other' }, { do: 'close' }] });
+        expect(replaced).toMatchObject({ address: `${base}/other`, pages: [{ state: 'done' }] });
     }, 60_000);
 
     test('reads through an element without a box of its own, once, and past what is hidden', async () => {

@@ -260,8 +260,7 @@ export class RunPage {
                     const path = await this.host.writeShot(this.name.id, image);
                     // Read after the wait: an answer may have taken the findings meanwhile.
                     this.findings.shots.push({ page: this.name.id, path, asked: true });
-                },
-                address: (address) => this.host.address(address)
+                }
             }
         });
         return this.runner;
@@ -276,6 +275,7 @@ export class RunPage {
                 }
             },
             dialog: (kind, text) => this.result('dialog', `${kind} "${text}" was ${kind === 'alert' || kind === 'beforeunload' ? 'accepted' : 'dismissed'}`),
+            moved: (url) => this.host.address(url),
             blocked: (url, why) => {
                 const host = URL.parse(url)?.host ?? url;
                 if (!this.blocked.has(host)) {

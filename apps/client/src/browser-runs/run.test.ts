@@ -98,7 +98,9 @@ describe('a run of browser_run calls', () => {
                 .map((line) => `${line.verb} ${line.state}`);
         };
         const done = 'page\tchrome\tdone\t2/2\tA';
-        expect(verbs(done, 'page\tchrome@390x844\tfailed\t1/2\tcovered\tbutton')).toEqual(['open done', 'click done', 'click failed']);
+        expect(verbs(done, 'page\tchrome@390x844\tfailed\t1/2\tcovered\tbutton')).toEqual(['open done', 'click done', 'click failed', 'kept done']);
+        expect(verbs(done, 'page\tchrome@390x844\tfailed\t1/2\tcrashed\tgone')).toEqual(['open done', 'click done', 'click failed']);
+        expect(verbs(done, 'page\tchrome@390x844\twaiting\t1/2\tworking\tstill')).toEqual(['open done', 'click done']);
         expect(verbs(done, 'page\tchrome@390x844\tdone\t2/2\tA')).toEqual(['open done', 'click done', 'close done']);
         expect(verbs(done, 'page\tchrome@390x844\tmissing\tNo browser')).toEqual(['open done', 'click done', 'close done']);
     });
@@ -150,6 +152,38 @@ describe('a run of browser_run calls', () => {
             []
         );
         expect(run).toMatchObject({ failed: 0, stopped: true, pages: [{ state: 'idle' }] });
+    });
+
+    test.each([
+        ['stopped', { stopped: true, failed: 0 }],
+        ['browsers-off', { stopped: true, failed: 0 }],
+        ['crashed', { stopped: false, failed: 1 }]
+    ])('a call that waits and hears %s ends the steps it waited for', (code, end) => {
+        const steps = [{ do: 'click', text: 'Build' }];
+        const first = call({ url: 'http://localhost/a', steps }, 'session\ts1\thttp://localhost/a\npage\tchrome\twaiting\t1/1\tworking\tstill at that step');
+        expect(readBrowserRun([first, call({ session: 's1' }, `refused\t${code}: it is over`, 'error')], [])).toMatchObject(end);
+    });
+
+    test('a call that waits for all pages leaves a failure of another page with the call it was in', () => {
+        const session = 'session\ts1\thttp://localhost/a\n';
+        const failed = 'page\tchrome@390x844\tfailed\t1/1\tcovered\tbutton';
+        const steps = [{ do: 'click', text: 'Build' }];
+        const both = call({ url: 'http://localhost/a', browsers: ['chrome', 'chrome@390x844'], steps }, `${session}page\tchrome\tdone\t1/1\tA\n${failed}`);
+        const one = call({ session: 's1', browsers: ['chrome'], steps }, `${session}page\tchrome\twaiting\t1/1\tworking\t-`);
+        const read = readBrowserRun([both, one, call({ session: 's1' }, `${session}page\tchrome\tdone\t1/1\tA\n${failed}`)], []);
+        expect(read.failed).toBe(1);
+        expect(read.lines.get(one.id)).toMatchObject([{ verb: 'click', state: 'done' }]);
+    });
+
+    test('a refusal that lists the open sessions belongs to none of them', () => {
+        const refused = call({ url: 'http://localhost/b' }, 'refused\ttoo-many-sessions: You have 2 open\nsession\ts1\thttp://localhost/a', 'error');
+        expect(readBrowserRun([refused], [SESSION]).open).toEqual([]);
+    });
+
+    test('a page this version cannot drive is none to look at', () => {
+        const firefox = { id: 'opera', browser: 'opera', width: 1280, height: 800, state: 'unsupported', done: 0, total: 0 } as const;
+        const running = call({ url: 'http://localhost/a', browsers: ['chrome', 'opera'] }, null, 'running');
+        expect(readBrowserRun([running], [{ ...SESSION, pages: [...SESSION.pages, firefox] }]).pages.map((page) => page.live)).toEqual([true, false]);
     });
 
     test('a word that repeats what was typed is left out', () => {

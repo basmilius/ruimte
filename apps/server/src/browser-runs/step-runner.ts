@@ -26,8 +26,6 @@ export interface StepReport {
     result(kind: string, text: string): void;
     outline(lines: string[]): void;
     shot(image: Uint8Array): Promise<void>;
-    /* The address the page stands on now. */
-    address(url: string): void;
 }
 
 interface StepRunnerOptions {
@@ -98,12 +96,11 @@ export class StepRunner {
     async run(step: BrowserStep): Promise<void> {
         switch (step.do) {
             case 'click': {
-                const { x, y, field, what } = await this.ready(step);
+                const { field, what } = await this.ready(step);
                 if (field === 'file') {
                     throw new StepProblem('no-uploads', `${what} takes a file, and agent browsers upload none`);
                 }
-                await this.click(x, y, step.button ?? 'left', step.count ?? 1);
-                return;
+                return this.click(step, step.button ?? 'left', step.count ?? 1);
             }
             case 'fill':
                 return this.fill(step, step.value);
@@ -136,10 +133,7 @@ export class StepRunner {
             case 'reload':
                 return this.leave(await this.state(), 'location.reload()');
             case 'wait':
-                await this.wait(step);
-                // What it waited for is often the next page, whose address the person sees from here on.
-                await this.state();
-                return;
+                return this.wait(step);
             case 'eval':
                 return this.evaluate(step.script);
             case 'look':
@@ -162,9 +156,7 @@ export class StepRunner {
     /* Where the page stands; null while it is between two documents. */
     async state(): Promise<PageState | null> {
         try {
-            const state = await this.within(ELEMENT_LIMIT_MS, this.ask<PageState>({ op: 'state' }), 'reading the page');
-            this.report.address(state.url);
-            return state;
+            return await this.within(ELEMENT_LIMIT_MS, this.ask<PageState>({ op: 'state' }), 'reading the page');
         } catch {
             return null;
         }
@@ -178,11 +170,7 @@ export class StepRunner {
     }
 
     private async loaded(): Promise<void> {
-        await this.poll(COMPLETE_LIMIT_MS, async () => {
-            const { ready, url } = await this.ask<PageState>({ op: 'state' });
-            this.report.address(url);
-            return ready === 'complete' ? true : null;
-        });
+        await this.poll(COMPLETE_LIMIT_MS, async () => ((await this.ask<PageState>({ op: 'state' })).ready === 'complete' ? true : null));
     }
 
     private ask<T>(question: PageQuestion): Promise<T> {
@@ -245,8 +233,27 @@ export class StepRunner {
         return this.element({ op: 'find', locator, ready: true }, locator);
     }
 
-    private async click(x: number, y: number, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
-        await this.driver.input({ kind: 'move', x, y });
+    /* Points at the element and asks again what is there, since a menu that opens under the pointer would take the click. */
+    private async aim(locator: BrowserLocator): Promise<{ x: number; y: number }> {
+        let last: Exclude<Found, { state: 'ok' }> | null = null;
+        const aimed = await this.poll(ELEMENT_LIMIT_MS, async () => {
+            const { x, y } = await this.ready(locator);
+            await this.driver.input({ kind: 'move', x, y });
+            const there = await this.ask<Found>({ op: 'aimed', locator, x, y });
+            if (there.state === 'ok') {
+                return { x, y };
+            }
+            last = there;
+            return null;
+        });
+        if (aimed === null) {
+            throw foundProblem(locator, last);
+        }
+        return aimed;
+    }
+
+    private async click(locator: BrowserLocator, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
+        const { x, y } = await this.aim(locator);
         for (let i = 1; i <= count; i++) {
             await this.driver.input({ kind: 'press', x, y, button, count: i });
             await this.driver.input({ kind: 'release', x, y, button, count: i });
@@ -254,7 +261,7 @@ export class StepRunner {
     }
 
     private async fill(locator: BrowserLocator, value: string): Promise<void> {
-        const { x, y, field, what } = await this.ready(locator);
+        const { field, what } = await this.ready(locator);
         switch (field) {
             case 'file':
                 throw new StepProblem('no-uploads', `${what} takes a file, and agent browsers upload none`);
@@ -276,7 +283,7 @@ export class StepRunner {
             }
         }
         const before = await this.ask<FieldChange>({ op: 'value', locator });
-        await this.click(x, y, 'left', 1);
+        await this.click(locator, 'left', 1);
         // A label or a script may send the focus elsewhere, and the keys would change that instead.
         await this.element({ op: 'focused', locator }, locator);
         await this.driver.input({ kind: 'key', phase: 'down', key: 'a', code: 'KeyA', modifiers: CTRL });
@@ -294,10 +301,13 @@ export class StepRunner {
     /* A mask, a format or a default may change what was typed, so only an empty field and the value it had before count as not filled. */
     private async filled(locator: BrowserLocator, what: string, value: string, before: string): Promise<void> {
         const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
+        // `12-34` in a masked field that got `1234` again is what it held before and still what was typed.
+        const bare = (text: string): string => text.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+        const holds = (held: string): boolean => squeezed(held) === squeezed(value) || (bare(value) !== '' && bare(held) === bare(value));
         let problem = '';
         await this.poll(POLL_MS * 5, async () => {
             const held = await this.ask<FieldChange>({ op: 'value', locator });
-            if (held.state !== 'ok' || squeezed(held.value) === squeezed(value) || (held.value !== '' && held.value !== before)) {
+            if (held.state !== 'ok' || holds(held.value) || (held.value !== '' && held.value !== before)) {
                 problem = '';
                 return true;
             }

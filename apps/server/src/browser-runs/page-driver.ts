@@ -26,6 +26,8 @@ export interface PageEvents {
     console(level: 'error' | 'warning', text: string): void;
     /* A dialog of the page, which the driver answered at once so no step waits on it. */
     dialog(kind: string, text: string): void;
+    /* The page stands on another address, whether a step, a script or a link brought it there. */
+    moved(url: string): void;
     /* A request the page made by itself did not leave the browser. */
     blocked(url: string, why: AddressRefusal): void;
     /* The page is gone and takes no command any more. */
@@ -34,7 +36,7 @@ export interface PageEvents {
 
 /* One page of one browser. It only translates: locators, waiting and limits sit above it, once for every browser. */
 export interface PageDriver {
-    /* Resolves once the page answers from the new address, before everything on it loaded. Throws a `StepProblem` when it does not. */
+    /* Resolves once the page answers from the new address, before everything on it loaded. Throws a `StepProblem` when it does not, also for an address that gives no page. */
     navigate(url: string): Promise<void>;
     /* The value of a script in the page, a promise waited for. Throws a `ScriptError` for one that threw. */
     evaluate<T>(expression: string): Promise<T>;
@@ -87,6 +89,11 @@ export class StepProblem extends Error {
         super(message);
         this.code = code;
     }
+}
+
+/* An address that answered with a download or with nothing, which leaves the page where it was. */
+export function noPage(): StepProblem {
+    return new StepProblem('no-page', 'That address gives no page but a download or an empty answer, so the page stayed where it was');
 }
 
 /* A script of the page or the agent that threw, apart from a page that went away under it. */
