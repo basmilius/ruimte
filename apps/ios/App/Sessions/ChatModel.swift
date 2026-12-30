@@ -211,8 +211,7 @@ final class ChatModel {
                 try await client.request(type, payload: payload)
             })
         self.machineID = machineID
-        composition = ChatComposition(machineID: machineID, chatID: chatID, root: draftRoot)
-        composition.referenceName = { [weak self] id in self?.referables.first { $0.id == id }?.name }
+        composition = ChatDraftInbox.shared(machineID: machineID, chatID: chatID, root: draftRoot)
         if composition.deliveryUncertain { sendProblem = Self.uncertainSendMessage }
         presentation.ownThread = true
         presentation.machine = client
@@ -322,6 +321,8 @@ final class ChatModel {
 
     func start() {
         guard !live.isStarted else { return }
+        // Not in `init`: a model that is dropped again would take the names from the one that shares its composition.
+        composition.referenceName = { [weak self] id in self?.referables.first { $0.id == id }?.name }
         attachment = client.acquireAttachment(.chat, id: chatID)
         output.start()
         presentation.projectOutput?.start(gated: true)

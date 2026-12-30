@@ -216,4 +216,74 @@ enum HomeAskingWire {
         box.follow(chat: chat("last"), next: chat("next"), held: false)
         #expect(!box.continues, "The next message is a question again")
     }
+
+    @Test func whatStandsInAReplacedChatJoinsTheQuestionTheBoxTurnsTo() throws {
+        defer { stop() }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("gone"), next: chat("next"), held: true)
+        let gone = try #require(box.boxed)
+        gone.draft = "Show the release"
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        #expect(box.boxed === gone, "The next one was not read yet")
+        let next = try #require(session.openChat("next"))
+        next.draft = "Something else"
+        next.info = ChatWire.info(["chatId": .string("next")]).chatInfo
+        box.turn()
+        #expect(box.boxed === next)
+        #expect(next.draft == "Show the release\n\nSomething else")
+        #expect(!gone.composition.hasContent)
+        next.draft = ""
+    }
+
+    /// Another conversation may take the place of the one the message just moved to, before or after the box got there.
+    @Test(arguments: [true, false]) func aMessageGoesAlongWhenItsNextChatIsReplacedToo(boxed: Bool) async throws {
+        defer { stop() }
+        func read(_ id: String) throws -> ChatModel {
+            let model = try #require(session.openChat(id))
+            model.info = ChatWire.info(["chatId": .string(id)]).chatInfo
+            return model
+        }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("gone"), next: chat("between"), held: true)
+        let gone = try #require(box.boxed)
+        await gone.addAttachment(data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        gone.draft += "Show the release"
+        gone.sendUncertain = true
+        box.follow(chat: chat("last"), next: chat("between"), held: false)
+        if boxed {
+            _ = try read("between")
+            box.turn()
+            #expect(box.boxed?.chatID == "between")
+        } else {
+            HomeBoxChats.carry(from: gone, to: try #require(session.openChat("between")), joining: true)
+        }
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        let next = try read("next")
+        box.turn()
+        #expect(box.boxed === next)
+        #expect(next.draft.contains("Show the release") && next.sendUncertain)
+        #expect(try next.attachments.map { try Data(contentsOf: $0.url) } == [Data("a".utf8)])
+        next.sendUncertain = false
+        next.draft = ""
+        next.composition.uploads = []
+    }
+
+    @Test func aFileStillBeingReadGoesAlongFromAReplacedChat() async throws {
+        defer { stop() }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("gone"), next: chat("next"), held: true)
+        let gone = try #require(box.boxed)
+        let id = try #require(gone.composition.reserve("a.txt"))
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        let next = try #require(session.openChat("next"))
+        next.info = ChatWire.info(["chatId": .string("next")]).chatInfo
+        box.turn()
+        await gone.composition.finishImport(id, data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        #expect(next.attachments.map(\.name) == ["a.txt"])
+        #expect(next.composition.imports.isEmpty && gone.composition.isEmpty)
+        next.composition.uploads = []
+    }
 }

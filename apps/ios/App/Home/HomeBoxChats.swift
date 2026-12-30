@@ -26,6 +26,8 @@ final class HomeBoxChats {
     private(set) var boxed: ChatModel?
     /// The chat the box goes to.
     private var coming: ChatModel?
+    /// The last chat and the one for the next question, as the page names them now.
+    private var current: Set<String> = []
     /// A card of the last chat, or of an agent under it, waits on the person.
     private var held = false
     /// Whether a message goes on in the last chat.
@@ -43,17 +45,24 @@ final class HomeBoxChats {
 
     func follow(chat: HomeChat?, next: HomeChat?, held: Bool) {
         self.held = held
+        let before = coming
+        current = Set([chat, next].compactMap { $0?.chatID })
         if last?.model.chatID != chat?.chatID {
             last?.feed.stop()
             last = chat.map { HomeLastChat(model: hold($0.chatID), session: session) }
         }
         coming = (held ? chat ?? next : next ?? chat).map { hold($0.chatID) }
+        // Replaced before the box got to it, with what already went there.
+        if let before, let coming, before !== coming, before !== boxed, !current.contains(before.chatID) {
+            Self.carry(from: before, to: coming, joining: true)
+        }
         turn()
     }
 
     func turn() {
         if turns, let coming {
-            if let boxed { Self.carry(from: boxed, to: coming) }
+            // Nobody comes back to a chat that was replaced, so nothing may stay behind in it.
+            if let boxed { Self.carry(from: boxed, to: coming, joining: !current.contains(boxed.chatID)) }
             boxed = coming
         }
         let standing = [last?.model, coming, boxed].compactMap(\.self)
@@ -88,9 +97,10 @@ final class HomeBoxChats {
     }
 
     /// What a person typed while the box went on to another chat is meant for their next question. A message that may
-    /// have arrived stays with the chat it went to.
-    static func carry(from: ChatModel, to: ChatModel) {
-        guard from.composition.hasContent, !from.sendUncertain, !to.composition.hasContent else { return }
+    /// have arrived stays with the chat it went to. `joining` takes that one along too, and puts all of it above what
+    /// stands in the other already.
+    static func carry(from: ChatModel, to: ChatModel, joining: Bool = false) {
+        guard !from.composition.isEmpty, joining || (!from.sendUncertain && !to.composition.hasContent) else { return }
         from.composition.move(to: to.composition)
     }
 }
