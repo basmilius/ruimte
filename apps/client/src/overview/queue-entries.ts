@@ -11,11 +11,9 @@ export type QueueGroup = (typeof QUEUE_GROUPS)[number];
 
 export interface QueueEntry {
     key: string;
-    /* The `key` of the project it is from. */
     projectKey: string;
     group: QueueGroup;
     node: SidebarNode;
-    /* The machine of its project. */
     endpointId: string;
     /* Where it lives, which only a list over several projects has to say. */
     place: string | null;

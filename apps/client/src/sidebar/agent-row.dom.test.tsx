@@ -21,13 +21,16 @@ const NOW = Date.UTC(2026, 9, 30, 10);
 const HERE = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 const THERE = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 const MAIN = emptyCanvas();
-const chat = (id: string, name: string): ProjectView => ({ kind: 'chat', id, name, node: { provider: 'claude' } });
+
+function chat(id: string, name: string): ProjectView {
+    return { kind: 'chat', id, name, node: { provider: 'claude' } };
+}
+
 /* The same three chats and a shell in both projects, under ids of their own. */
-const agentsOf = (prefix: string): ProjectView[] => [
-    chat(`${prefix}-busy`, 'Refactor'),
-    chat(`${prefix}-idle`, 'Notes'),
-    { kind: 'terminal', id: `${prefix}-shell`, name: 'Shell', node: {} }
-];
+function agentsOf(prefix: string): ProjectView[] {
+    return [chat(`${prefix}-busy`, 'Refactor'), chat(`${prefix}-idle`, 'Notes'), { kind: 'terminal', id: `${prefix}-shell`, name: 'Shell', node: {} }];
+}
+
 const VIEWS_HERE = [MAIN, ...agentsOf('here')];
 const VIEWS_THERE = agentsOf('there');
 

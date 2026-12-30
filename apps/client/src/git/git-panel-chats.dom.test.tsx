@@ -74,7 +74,9 @@ function marks(): string[] {
     return [...document.querySelectorAll('.adecore-tree-decoration [role="img"]')].map((mark) => mark.getAttribute('aria-label') ?? '');
 }
 
-const staged = () => machine.requests('git.stage');
+function staged() {
+    return machine.requests('git.stage');
+}
 
 beforeEach(() => {
     localStorage.clear();

@@ -26,10 +26,8 @@ function reloadSettings(): void {
 }
 
 /*
- * The keys a person means for the whole app: the machines this client knows (with the keys it
- * pinned for them) and when each last had a link, the settings, the theme, the keys they rebound, the defaults a new agent starts with, the prompts they stashed, how the usage
- * page reads, which built-ins are off, which failed routines they looked at, which views they pinned, and the machine, the folds and the chats of Home (whose device id is read from the storage each time). What a window keeps for itself (the open view, the camera,
- * the panels) stays out of it.
+ * The keys a person means for the whole app. What a window keeps for itself (the open view, the camera, the panels)
+ * stays out of it. The device id of Home is read from the storage each time, so it needs no line here.
  */
 export function startSharedStorage(target?: StorageTarget | null): () => void {
     const stops = [

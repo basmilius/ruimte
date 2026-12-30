@@ -4,7 +4,6 @@ import { type TextDrafts, textDrafts, useTextDrafts } from '@/state/text-drafts'
 import type { Transport } from '@/transport-api/transport';
 import { ConflictResolution } from './conflict-resolution';
 
-/* The file an open editor stands on. */
 export interface EditorFile {
     endpointId: string;
     projectId: string;

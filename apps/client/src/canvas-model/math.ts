@@ -121,7 +121,6 @@ export function cameraCenteredOn(rect: Rect, viewport: { w: number; h: number },
     return cameraOfView({ center: centerOf(rect), zoom }, viewport);
 }
 
-/* The world point in the middle of the viewport. */
 export function centerWorld({ camera, viewport }: { camera: Camera; viewport: { w: number; h: number } }): Point {
     return toWorld(camera, { x: viewport.w / 2, y: viewport.h / 2 });
 }
