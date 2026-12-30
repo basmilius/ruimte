@@ -16,7 +16,7 @@ final class AppRuntime {
     var machines: [Machine] = [] {
         didSet { CrashRedactions.remember(machines.map(\.name)) }
     }
-    /// Whether `machines` is the account's list, which an empty one does not say by itself.
+    /// Whether the address book answered with `machines`, which a start first takes from what this phone kept.
     private(set) var machinesLoaded = false
     var problem: String?
     var signingIn = false
@@ -30,6 +30,7 @@ final class AppRuntime {
     let pairings: StatementPairings
     let lanDoors: LanDoors
     private let defaults: UserDefaults
+    private let keptMachines: MachineListCache
     private let pushAPI: PushAPI
     private let pushStore: @Sendable () throws -> SharedPushStore
     private(set) var vault: SessionVault?
@@ -47,7 +48,10 @@ final class AppRuntime {
         return voice
     }()
     private var sessions: [String: SharedMachineSession] = [:]
-    private var initialized = false
+    /// Whether the stored account is in, or there is none.
+    private(set) var initialized = false
+    /// Whether the phone has no network at all, which leaves every request waiting for one.
+    private(set) var offline = false
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
     @ObservationIgnored private var startupTask: Task<Void, Never>?
     private var startupRevision = 0
@@ -63,11 +67,13 @@ final class AppRuntime {
         self.vault = vault
         self.key = deviceKey
         self.defaults = defaults
+        self.keptMachines = MachineListCache(defaults: defaults)
         self.pushAPI = pushAPI ?? PushAPI(baseURL: client.baseURL)
         self.pushStore = pushStore
         self.connections = connections ?? MachineConnections()
         self.pairings = StatementPairings(store: UserDefaultsPairingStore(defaults: defaults))
         self.lanDoors = LanDoors(defaults: defaults)
+        self.connections.reachability = { [weak self] in self?.offline = !$0 }
     }
 
     private static func addressBook() -> AddressBookClient {
@@ -143,6 +149,7 @@ final class AppRuntime {
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
             account = restored
+            if let restored { machines = keptMachines.read(accountID: restored.id) } else { keptMachines.forget() }
             initialized = true
             notifications.startActivityObservers()
             async let availableProviders = client.providers()
@@ -303,7 +310,7 @@ final class AppRuntime {
     func forgetMachine(_ id: String) {
         invalidateMachine(id, forgetPairing: true)
         machines.removeAll { $0.id == id }
-        publishWidgetMachines()
+        keepMachines()
     }
 
     /// As the desktop's Remove from account: the account forgets the machine, and so does this phone. A machine the
@@ -334,10 +341,12 @@ final class AppRuntime {
             }
         }
         machines = next
-        publishWidgetMachines()
+        keepMachines()
     }
 
-    private func publishWidgetMachines() {
+    /// Tells everything this phone keeps by machine which ones there are.
+    private func keepMachines() {
+        if let account { keptMachines.write(machines, accountID: account.id) } else { keptMachines.forget() }
         AppUsage.keep(machineIDs: Set(machines.map(\.id)))
         UsageWidgetStore.setMachines(machines.map { UsageWidgetMachine(id: $0.id, name: $0.name) })
         NeedsYouWidgetStore.keep(machineIDs: Set(machines.map(\.id)))
@@ -373,8 +382,8 @@ final class AppRuntime {
         }
     }
 
-    /// How the account names this device's session and its access to a machine.
-    private static var deviceLabel: String { "Ruimte on \(UIDevice.current.model)" }
+    /// How the account names this device's session and its access to a machine, and a machine its Home.
+    static var deviceLabel: String { "Ruimte on \(UIDevice.current.model)" }
 
     /// The broker a machine announces, which a phone reaches only over `wss`.
     static func broker(of machine: Machine) -> URL? {
@@ -436,7 +445,7 @@ final class AppRuntime {
         account = nil
         machines = []
         machinesLoaded = false
-        publishWidgetMachines()
+        keepMachines()
         problem = nil
         do {
             try await vault?.signOut()

@@ -33,6 +33,7 @@
         "error": "Something went wrong",
         "sidebarFailed": "The sidebar could not be shown",
         "failed": {
+            "home": "Home could not be shown",
             "toolbar": "The toolbar could not be shown",
             "pages": "The browser pages could not be shown",
             "cellChrome": "The controls over the views could not be shown",

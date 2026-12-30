@@ -2,7 +2,7 @@ import { ipcSubscriber } from '@adecore/shell/bridge';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import type { EventArgs, EventChannel, InvokeArgs, InvokeChannel, InvokeResult, SendArgs, SendChannel } from '@ruimte/desktop-bridge/ipc';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, modeFromArgv } from './machine-argument';
+import { DAEMON_URL_ARGUMENT, LANGUAGES_ARGUMENT, LOCALE_ARGUMENT, modeFromArgv, SPLASH_ARGUMENT } from './machine-argument';
 
 function argument(prefix: string): string | undefined {
     return process.argv.find((arg) => arg.startsWith(prefix))?.slice(prefix.length) || undefined;
@@ -71,6 +71,7 @@ const bridge = {
     systemLocale: argument(LOCALE_ARGUMENT),
     systemLanguages: argument(LANGUAGES_ARGUMENT)?.split(','),
     daemonUrl: argument(DAEMON_URL_ARGUMENT),
+    splash: process.argv.includes(SPLASH_ARGUMENT),
     pickFolder: (initialPath) => invoke('dialog:pick-folder', initialPath),
     openExternal: (url) => invoke('shell:open-external', url),
     openSystemSettings: (url) => invoke('shell:open-system-settings', url),

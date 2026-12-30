@@ -8,6 +8,7 @@ import type { ManualClock } from '@adecore/agents/testing';
 import type { ChatItem, ChatTurnItem, ProjectContent, ServerFrame } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
+import type { Area } from '../area.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
@@ -26,6 +27,7 @@ import type { TaskWiring } from '../tasks/wiring.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import type { VisualHost } from '../visuals/agent-host.ts';
 import { VisualRenderError } from '../visuals/renderer.ts';
+import type { PublicWeb } from '../web/public-get.ts';
 import { wireDaemon } from '../wire-daemon.ts';
 import type { DaemonBundles } from '../wiring/bundles.ts';
 import type { OutboxLink } from '../wiring/outbox.ts';
@@ -47,6 +49,8 @@ export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'code
     plans: PlanStore;
     visuals: VisualStore;
     dispatcher: Dispatcher;
+    /* What a connection subscribes a client to. */
+    areas: readonly Area[];
     wiring: TaskWiring;
     endChildren: EndChildrenWiring;
     /* The tasks other machines gave. */
@@ -99,6 +103,8 @@ interface TestDaemonOptions extends TestSeamChoices {
     providers?: readonly ChatProvider[];
     /* Where the skills Ruimte ships are written; an empty disk in memory unless a test needs one that fails. */
     skillDisk?: SkillDisk;
+    /* The pages of the web a feed is read from; without it no site answers. */
+    web?: PublicWeb;
 }
 
 export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDaemon> {
@@ -118,6 +124,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(remote ? { remote: { connections: () => remote.connections, reconnect: () => remote.reconnect } } : {}),
         ...(peer ? { peerNotify: () => peer.notify } : {}),
         ...(options.skillDisk ? { skillDisk: options.skillDisk } : {}),
+        ...(options.web ? { web: options.web } : {}),
         ...(options.nameChat ? { nameChat: options.nameChat } : {})
     };
     const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
@@ -162,6 +169,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         visuals: agents.visuals,
         adapter: fakes.adapter,
         dispatcher: wired.dispatcher,
+        areas: wired.areas,
         claude: fakes.claude,
         codex: fakes.codex,
         chatEnvs: fakes.chatEnvs,

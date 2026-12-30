@@ -235,7 +235,7 @@ import UIKit
         let pages: [(String, AnyView)] = [
             ("M3", AnyView(MachineAgentPage(session: session, model: agents, agent: claude))),
             ("M4", AnyView(MachineAccountPage(session: session, model: agents, kind: "claude", accountID: "work"))),
-            ("M5", AnyView(MachineDevicesPage(session: session, devices: devices, projects: machineProjects))),
+            ("M5", AnyView(MachineDevicesPage(session: session, devices: devices, target: .any(machineProjects)))),
             (
                 "M8",
                 AnyView(

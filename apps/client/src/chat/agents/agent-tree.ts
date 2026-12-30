@@ -194,7 +194,7 @@ function nodeAgent(
     const word = task !== null ? taskStatusWord(task) : call === null ? 'done' : statusWordOf(call, null);
     const waits = (task === null ? word === 'running' : task.status === 'open') && childNeedsYou(key, sessions, chats);
     const work = word === 'running' ? nodeWork(node, sessions, chats, machine, tasks[machine]) : null;
-    const state = waits ? 'waiting' : work === 'delegating' || work === 'background' ? 'delegating' : word;
+    const state = waits ? 'waiting' : work === 'held' ? 'paused' : work === 'delegating' || work === 'background' ? 'delegating' : word;
     const item = call !== null && 'kind' in call ? call : null;
 
     return {

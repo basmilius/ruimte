@@ -1,17 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostPrompt, PromptAction, PromptSubject } from '@adecore/agents-react/prompts';
 import type { ComputerApprovalChoice, LaunchApproval, ProjectProposal, SecretRequest } from '@ruimte/contracts';
+import { provideLaunchApprovalAnswers, type LaunchApprovalAnswers } from '@/prompts/launch-answers';
 import {
     answerRuimtePrompt,
     computerPrompt,
     launchApprovalPrompt,
     PROPOSAL_CONFIRM,
     proposalPrompt,
-    provideLaunchApprovalAnswers,
     SECRET_DECLINE,
     secretPrompt,
-    waitingPrompt,
-    type LaunchApprovalAnswers
+    waitingPrompt
 } from '@/prompts/ruimte-prompts';
 import type { ProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers } from '@/secrets/answer';

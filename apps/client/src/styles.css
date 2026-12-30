@@ -448,6 +448,95 @@
         opacity: 0.35;
         animation: design-shine 3.2s steps(48) infinite;
     }
+    /* A card that comes makes its own room, so the ones under it slide down rather than jump. */
+    .home-card-in {
+        interpolate-size: allow-keywords;
+        animation: home-card-in 320ms cubic-bezier(0.2, 0, 0, 1) backwards;
+    }
+    @keyframes home-card-in {
+        from {
+            height: 0;
+            margin-bottom: calc(var(--spacing) * -4);
+            overflow: clip;
+            opacity: 0;
+            translate: 0 8px;
+        }
+        to {
+            overflow: clip;
+        }
+    }
+    /* A card whose room is there already only rises into it. */
+    .home-card-shown {
+        animation: home-card-shown 320ms cubic-bezier(0.2, 0, 0, 1) backwards;
+    }
+    @keyframes home-card-shown {
+        from {
+            opacity: 0;
+            translate: 0 8px;
+        }
+    }
+    /* What a card says comes in where its placeholder stood, and the card grows to fit it. */
+    .home-card-filled {
+        interpolate-size: allow-keywords;
+        animation: home-card-filled 320ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    @keyframes home-card-filled {
+        from {
+            height: calc(var(--spacing) * 24);
+            overflow: clip;
+            opacity: 0;
+        }
+        to {
+            overflow: clip;
+        }
+    }
+    /* A light along the top of the page while its agent works, in steps for the reason `design-shine` has them. */
+    .home-working {
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: 2;
+        height: 2px;
+        overflow: hidden;
+        pointer-events: none;
+    }
+    .home-working::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent, var(--accent), transparent);
+        animation: design-shine 1.6s steps(24) infinite;
+    }
+    /* A card written again lights up along its edge once. */
+    .home-card-changed {
+        position: absolute;
+        inset: -1px;
+        z-index: 1;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px var(--accent);
+        opacity: 0;
+        pointer-events: none;
+        animation: home-card-changed 1200ms ease-out;
+    }
+    @keyframes home-card-changed {
+        from {
+            opacity: 1;
+        }
+    }
+    /* The answer floats over the page, whose text fades out around it. */
+    .home-answer {
+        box-shadow:
+            0 0 48px 32px var(--color-surface),
+            var(--float-shadow);
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .home-card-in,
+        .home-card-shown,
+        .home-card-filled,
+        .home-working::before,
+        .home-card-changed {
+            animation: none;
+        }
+    }
     @keyframes design-shine {
         from {
             transform: translateX(-100%);

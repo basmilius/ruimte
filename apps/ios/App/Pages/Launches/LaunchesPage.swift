@@ -43,10 +43,10 @@ struct LaunchesPage: View {
         .navigationTitle("Launches")
         .navigationSubtitle(projectName ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $output) { launchID in
+        .contentDestination(item: $output) { launchID in
             LaunchOutputPage(store: store, launchID: launchID)
         }
-        .navigationDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
+        .contentDestination(item: $browsing) { LaunchBrowserPage(address: $0, store: store) }
         .toolbar {
             // A button of its own beside Needs you, as the design draws it.
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -199,6 +199,7 @@ struct LaunchesPage: View {
                 .padding(.leading, 30)
             }
         }
+        .markedBeside(launch.id, outset: MobileSpacing.margin)
         .contextMenu {
             LaunchMenuItems(store: store, view: view)
             Button(String(localized: "Show output"), lucideIcon: "square-terminal") { output = launch.id }

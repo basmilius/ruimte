@@ -214,7 +214,8 @@ describe('Voice domain tools', () => {
                     mentions: null,
                     skills: null,
                     chats: null,
-                    quoteSource: null,
+                    quotes: null,
+                    listed: null,
                     attachments: null,
                     references: null
                 },

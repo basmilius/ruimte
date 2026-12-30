@@ -85,20 +85,19 @@ enum GitPatch {
 }
 
 /// A patch as the desktop draws one: Stacked, old above new, or Split, side by side, as a person chose under
-/// Files and Git. A phone held upright has no room for two columns, so Split shows as Stacked there.
+/// Files and Git. An iPhone has no room for two columns, and neither has a narrow window on an iPad.
 struct GitPatchView: View {
     let diff: String
     /// Takes comments on its lines; nil for a patch that only shows.
     var commenting: PatchCommenting?
     @AppStorage(Settings.diffLayout) private var layout
     @Environment(\.horizontalSizeClass) private var horizontal
-    @Environment(\.verticalSizeClass) private var vertical
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private static let numberWidth: CGFloat = 34
     private static let numberSpacing: CGFloat = 8
 
-    private var splits: Bool { layout == "split" && (horizontal == .regular || vertical == .compact) }
+    private var splits: Bool { layout == "split" && horizontal == .regular }
 
     var body: some View {
         let lines = GitPatch.lines(diff)
@@ -262,15 +261,12 @@ struct FilesAndGitSettingsPage: View {
 
     var body: some View {
         PageList {
-            PageGroup(String(localized: "Diff layout")) {
-                option("stacked", String(localized: "Stacked"), String(localized: "One column, old above new"))
-                option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
+            if MobileDevice.isPad {
+                PageGroup(String(localized: "Diff layout")) {
+                    option("stacked", String(localized: "Stacked"), String(localized: "One column, old above new"))
+                    option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
+                }
             }
-            PageNote(
-                text: String(
-                    localized:
-                        "On an upright iPhone, Split shows as Stacked."
-                ))
             PageGroup(String(localized: "Diff")) {
                 Toggle(String(localized: "Show whitespace changes"), isOn: $whitespace)
                     .padding(.horizontal, PageMetrics.margin)

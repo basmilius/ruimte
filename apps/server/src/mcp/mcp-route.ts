@@ -28,7 +28,7 @@ interface McpDeps {
 
 /*
  * The tools this caller sees: the chat tools only for an AI chat, computer use while it is on, databases where the
- * project has a connection, code hosts where a repository of the project is on one.
+ * project has a connection, code hosts where a repository of the project is on one, Home for its chat and the routines of Chats.
  */
 export async function visibleTools(caller: string, host: AgentHost, tools: readonly Tool[]): Promise<Tool[]> {
     const place = host.projects.locate(caller);
@@ -40,7 +40,8 @@ export async function visibleTools(caller: string, host: AgentHost, tools: reado
         chat: kind === 'chat',
         computer: host.computer?.enabled === true,
         database: databases.length > 0,
-        host: onHost
+        host: onHost,
+        home: host.home !== undefined && host.home.roleOf(caller) !== null
     };
 
     return tools.filter((tool) => shown[tool.audience] && (tool.name !== 'computer_sequence' || host.computer?.supportsSequence?.() === true));
@@ -133,7 +134,9 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            annotations: tool.annotations
+            annotations: tool.annotations,
+            // A person watches Home while its chat works, so Claude Code does not have to look these up first.
+            ...(tool.audience === 'home' ? { _meta: { 'anthropic/alwaysLoad': true } } : {})
         }))
     }));
 

@@ -15,6 +15,7 @@ import type { PtyAdapter } from '../pty/pty.ts';
 import { MemorySkillDisk } from '../skills/skill-disk-test-helpers.ts';
 import { untilChecked } from '../until-test-helpers.ts';
 import { openAiLive } from '../voice/openai-live.ts';
+import { FakeWeb } from '../web/web-test-helpers.ts';
 import { loopbackUrls, type DaemonRuntime } from '../wiring/runtime.ts';
 import type { DaemonSeams } from '../wiring/seams.ts';
 
@@ -210,6 +211,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         power: NO_POWER,
         machine: { model: async () => null, sessionFs: nodeSessionFs },
         network: { sourceAddress: async () => null },
+        web: new FakeWeb(),
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

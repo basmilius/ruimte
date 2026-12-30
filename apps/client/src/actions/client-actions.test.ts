@@ -119,6 +119,17 @@ describe('client actions', () => {
         expect('undoToken' in result).toBe(false);
     });
 
+    test('a person clears a chat no view holds, such as the one of Home', async () => {
+        const cleared: string[] = [];
+        const registry = createClientActionRegistry(useDocument, {
+            clearChat: async (id) => {
+                cleared.push(id);
+            }
+        });
+        expect((await registry.execute('chat.clear', { chatId: 'home-chat' }, PERSON_ACTION_CALL)).status).toBe('completed');
+        expect(cleared).toEqual(['home-chat']);
+    });
+
     test('a missing chat or a daemon failure never reports a successful clear', async () => {
         const registry = createClientActionRegistry(useDocument, {
             clearChat: async () => {

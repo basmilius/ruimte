@@ -12,8 +12,9 @@ import { useKeyOf } from '@/surface/shortcut-overrides';
 /*
  * The clock in the rail, with a dot while a routine waits for approval, a run waits for a person or a run
  * failed that nobody looked at. What waits colors the dot first. Absent on a machine without routines.
+ * `bound` is false where the shortcut does nothing, as on Home.
  */
-export function RoutinesButton() {
+export function RoutinesButton({ bound = true }: { bound?: boolean }) {
     const { t } = useTranslation('routines');
     const endpointId = useEndpointId();
     const list = useRoutineList(endpointId);
@@ -34,7 +35,7 @@ export function RoutinesButton() {
         <IconButton
             icon={Clock}
             label={label.filter((part) => part !== null).join(', ')}
-            kbd={routinesKey}
+            kbd={bound ? routinesKey : undefined}
             tooltipSide="left"
             className={marked ? 'relative' : undefined}
             onClick={toggleRoutines}

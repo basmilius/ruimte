@@ -107,8 +107,8 @@ describe('toolsNote', () => {
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2850);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2975);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2925);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(3050);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {
@@ -142,6 +142,27 @@ describe('toolsNote', () => {
         }
         expect(hookContext('SessionStart', [], { computer: true })).toContain('`computer_*`');
         expect(chatPrompt({ sources: [], depth: 0, computer: true })).toContain('`computer_*`');
+    });
+
+    test('tells the Home chat and a routine of Chats how to write Home, with the blocks once, and every other chat only where to read it', () => {
+        const chat = { sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE };
+        const blocks = 'XML-like component tags';
+        const home = chatPrompt({ ...chat, home: 'chat' });
+
+        expect(chatPrompt(chat)).not.toContain('home_');
+        expect(chatPrompt(chat)).toContain('`guide` topic `home`');
+        expect(home).not.toContain('`guide` topic `home`');
+        expect(home.split(blocks)).toHaveLength(2);
+        // Without the first a question rewrites the page, and without the second an overview is answered in the chat.
+        expect(home).toContain('Answer it in your reply and leave the page as it is');
+        expect(home).toContain('also when they do not name Home. Put that on the page');
+        expect(home).toContain('is `home_layout`, also for a single one, in your first call and before you look anything up');
+        expect(home).toContain('What no source gives you look up now');
+        expect(home).toContain('Agents may reach all open projects');
+        expect(chatPrompt({ ...chat, reach: true, home: 'chat' })).not.toContain('Agents may reach all open projects');
+
+        // A routine's chat works out of sight, so it hears of no blocks but for Home.
+        expect(chatPrompt({ ...chat, visuals: false, home: 'routine' }).split(blocks)).toHaveLength(2);
     });
 
     test('tells a chat that works on a design where its files go, and every other chat nothing about designs', () => {

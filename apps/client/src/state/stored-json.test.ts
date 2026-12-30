@@ -73,8 +73,9 @@ describe('the browser storage', () => {
     test('is read and written only through stored-json', () => {
         const sources = sourcesIn(SOURCES).map((path) => relative(SOURCES, path).split(sep).join('/'));
         expect(sources).toContain('state/stored-json.ts');
+        // The splash screen is a script of its own, which `stored-json.ts` would bring all of zod into.
         const direct = sources
-            .filter((path) => path !== 'state/stored-json.ts')
+            .filter((path) => path !== 'state/stored-json.ts' && path !== 'splash/player.ts')
             .filter((path) => /localStorage\.(getItem|setItem|removeItem|clear)\(/.test(readFileSync(join(SOURCES, path), 'utf8')));
         expect(direct).toEqual([]);
     });

@@ -381,6 +381,16 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             const { message } = await ask('chat.editQueued', { chatId, messageId, ...edit });
             return { output: { chatId, chat, messageId, message } };
         },
+        'chat.moveQueued': async ({ chatId, messageId, after }, call) => {
+            const { chat } = queued(chatId, messageId, call);
+            const { moved } = await ask('chat.moveQueued', { chatId, messageId, after });
+            return { output: { chatId, chat, messageId, moved } };
+        },
+        'chat.stopQueue': async ({ chatId, stops }, call) => {
+            const chat = chatNamed(chatId, call);
+            await ask('chat.stopQueue', { chatId, stops });
+            return { output: { chatId, chat, stops } };
+        },
         'chat.sendNow': async ({ chatId, messageId }, call) => {
             const { chat, message } = queued(chatId, messageId, call);
             await ask('chat.sendNow', { chatId, messageId });

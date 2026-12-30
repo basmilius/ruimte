@@ -9,6 +9,8 @@ import SwiftUI
 struct UiHost {
     /// The project a link must lie in before it opens; `UiLinkDestination.parse` checks it against the daemon's reading.
     var projectID: String?
+    /// Whether a link to a node opens in whichever project it stands.
+    var nodesAnywhere = false
     var connected = false
     /// Whether the machine answers `ui.diff`; without it an open Diff stays the chip it is.
     var readsDiffs = false

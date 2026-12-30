@@ -16,6 +16,8 @@ enum PageMetrics {
 /// from edge to edge. The list draws the line under a row, so a group of rows stands in a `PageGroup`, whose end
 /// draws none.
 struct PageList<Content: View>: View {
+    /// For a page of code, which takes the width there is.
+    var wide = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -25,8 +27,30 @@ struct PageList<Content: View>: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
+        .modifier(PageColumn(wide: wide))
         .modifier(MobilePageSurface())
         .foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// Holds the content of a list or form on an iPad to the column of a chat, so their text lines up. The margins are
+/// inside the scroll view, so a drag beside the content scrolls too.
+struct PageColumn: ViewModifier {
+    var wide = false
+    @State private var margin: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if MobileDevice.isPad, !wide {
+            content
+                .contentMargins(.horizontal, margin > 0 ? margin : nil, for: .scrollContent)
+                .onGeometryChange(for: CGFloat.self) {
+                    max(0, ($0.size.width - MobileMetrics.chatColumn) / 2 - PageMetrics.margin)
+                } action: {
+                    margin = $0
+                }
+        } else {
+            content
+        }
     }
 }
 

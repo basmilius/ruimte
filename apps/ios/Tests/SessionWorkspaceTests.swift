@@ -102,7 +102,7 @@ final class SessionWorkspaceTests: XCTestCase {
         let router = PadRouter()
         let navigation = router.openProject(workspace)
         await fixture.open()
-        router.show(view: "canvas")
+        router.show(view: "canvas", in: navigation)
         fixture.wire.add(view: "chat")
 
         router.openProject(MobileWorkspace(session: workspace.session, projectID: "project"), view: "chat")
@@ -122,7 +122,7 @@ final class SessionWorkspaceTests: XCTestCase {
         await fixture.open()
         fixture.wire.add(view: "late")
         navigation.pendingViewID = "late"
-        fixture.wire.opening = { router.show(view: "canvas") }
+        fixture.wire.opening = { router.show(view: "canvas", in: navigation) }
 
         await router.openPending(in: navigation)
 

@@ -121,16 +121,19 @@ describe('a chat view', () => {
         expect(machine.requests('chat.send')).toHaveLength(1);
     });
 
-    test('a message typed during a turn waits in the queue, and Send now sends it ahead', async () => {
+    test('a message typed during a turn goes on the list of tasks, which a person pauses and sends from', async () => {
         machine.answer('chat.send', () => ({ queued: true }));
         tell(first, { status: 'running', running: true, activeTurnId: 'turn-1' });
         await typeInComposer(first, 'Also check the docs');
-        await clickOn(button('Queue'));
+        await clickOn(button('Add to the list'));
         await until(() => machine.requests('chat.send').length === 1);
-        expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, text: 'Also check the docs', delivery: 'queue' });
+        expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, text: 'Also check the docs', delivery: 'queue', listed: true });
         tell(first, { status: 'running', running: true, activeTurnId: 'turn-1', queue: [{ id: 'queued-1', text: 'Also check the docs', createdAt: 1 }] });
-        await until(() => button('Send now') !== null);
-        await clickOn(button('Send now'));
+        await until(() => button('Stop after this task') !== null);
+        await clickOn(button('Stop after this task'));
+        await until(() => machine.requests('chat.stopQueue').length === 1);
+        expect(machine.requests('chat.stopQueue')[0]).toEqual({ chatId: first, stops: true });
+        await clickOn(button('Send task 1 now'));
         await until(() => machine.requests('chat.sendNow').length === 1);
         expect(machine.requests('chat.sendNow')[0]).toMatchObject({ chatId: first, messageId: 'queued-1' });
     });

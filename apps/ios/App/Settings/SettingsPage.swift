@@ -61,7 +61,7 @@ struct MobileSettings: View {
                     FilesAndGitSettingsPage()
                 } label: {
                     LabeledContent {
-                        Text(diffLayout == "split" ? "Split" : "Stacked")
+                        if MobileDevice.isPad { Text(diffLayout == "split" ? "Split" : "Stacked") }
                     } label: {
                         Label(String(localized: "Files and Git"), lucideIcon: "git-compare")
                     }

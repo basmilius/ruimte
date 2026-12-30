@@ -3,7 +3,7 @@ import RuimtePulsar
 import RuimteTransport
 import RuimteWatchLink
 
-/// The Inbox as the relay keeps it for the watch: live while the app is on screen, and read on demand when the watch
+/// Home as the relay keeps it for the watch: live while the app is on screen, and read on demand when the watch
 /// wakes the app.
 @MainActor final class WatchInbox {
     /// Leaves room in the background time of a command for the machine's answers.

@@ -1,7 +1,7 @@
 import type { ChatSendExtras } from '@adecore/agents-react/chat';
 import { recentChatMessages } from '@adecore/agents-react/chat';
 import { useChats, providersOf, type ChatThreadItem } from '@adecore/agents-react/state';
-import { ActionRefusal, ActionRegistry, type ActionHandlers } from '@ruimte/actions';
+import { ActionRefusal, ActionRegistry, type ActionCall, type ActionHandlers } from '@ruimte/actions';
 import type { ProviderInfo } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { canvasActions } from '@/actions/canvas-actions';
@@ -102,9 +102,13 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...machine
     };
 
-    const chatTitled = (chatId: string): string => {
+    const chatTitled = (chatId: string, call?: ActionCall<void>): string => {
         const chat = sessionTitle(document, chatId, 'chat');
         if (!chat) {
+            // A person also works in chats no view holds, such as the one of Home.
+            if (call?.actor.kind === 'person') {
+                return chatId;
+            }
             throw new ActionRefusal('unknown-chat', `No AI Chat with id “${chatId}” exists in this project.`);
         }
         return chat;
@@ -144,7 +148,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             clearTerminal(terminalId);
             return { output: { terminalId, terminal } };
         },
-        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quoteSource, attachments, references }, call) => {
+        'chat.send': async ({ chatId, prompt, delivery, mentions, skills, chats, quotes, listed, attachments, references }, call) => {
             const chat = chatTitled(chatId);
             const text = call.actor.kind === 'person' ? prompt : prompt.trim();
             if (text.trim() === '' && (attachments ?? []).length === 0) {
@@ -156,7 +160,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
                     ...(mentions == null ? {} : { mentions }),
                     ...(skills == null ? {} : { skills }),
                     ...(chats == null ? {} : { chats }),
-                    ...(quoteSource == null ? {} : { quoteSource }),
+                    ...(quotes == null ? {} : { quotes }),
+                    ...(listed == null ? {} : { listed }),
                     ...(attachments == null ? {} : { attachments }),
                     ...(references == null ? {} : { references })
                 })
@@ -164,7 +169,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             return { output: { chatId, chat, ...submitted } };
         },
         'chat.clear': async ({ chatId, force }, call) => {
-            const chat = chatTitled(chatId);
+            const chat = chatTitled(chatId, call);
             if (asksFirst(call)) {
                 return {
                     confirmation: {

@@ -8,7 +8,7 @@ struct MarkdownBlock: Sendable, Equatable {
         case quote, list, table, rule
     }
     let kind: Kind
-    let text: String
+    var text: String
     var rows: [[String]] = []
     var children: [MarkdownBlock] = []
     var marker = ""
@@ -212,7 +212,8 @@ enum MarkdownSegments {
                     next.hasPrefix(" ") || next.hasPrefix("\t")
                     || next.range(of: #"^(?:[-+*]|\d+[.)])\s"#, options: .regularExpression) != nil
                 if !next.isEmpty && !continues {
-                    chunks.append(current.joined(separator: "\n") + "\n")
+                    // The empty lines a text opens with, as the one after a card does, are no part of their own.
+                    if !current.allSatisfy(isBlank) { chunks.append(current.joined(separator: "\n") + "\n") }
                     current = []
                 }
             }
@@ -307,7 +308,8 @@ enum MarkdownPiece: Equatable {
 
 actor MarkdownBlockCache {
     private var cached: [String: [MarkdownBlock]] = [:]
-    func parse(_ text: String) -> [MarkdownBlock] {
+    /// `open` for a text that is still written, whose last words may be half of something.
+    func parse(_ text: String, open: Bool = false) -> [MarkdownBlock] {
         var next: [String: [MarkdownBlock]] = [:]
         var blocks: [MarkdownBlock] = []
         for segment in MarkdownSegments.split(text) {
@@ -316,7 +318,111 @@ actor MarkdownBlockCache {
             blocks += parsed
         }
         cached = next
-        return blocks
+        return open ? MarkdownOpenEnd.closed(blocks) : blocks
+    }
+}
+
+/// Reads the end of a text that is still written as what it is about to be: bold words are bold and a link is its
+/// words before the marks that close them are there, and the first lines of a table wait until it is one.
+enum MarkdownOpenEnd {
+    static func closed(_ blocks: [MarkdownBlock]) -> [MarkdownBlock] {
+        guard var last = blocks.last else { return blocks }
+        switch last.kind {
+        case .code, .rule: return blocks
+        case .list, .quote: last.children = closed(last.children)
+        case .table:
+            guard let row = last.rows.indices.last, let cell = last.rows[row].indices.last else { return blocks }
+            last.rows[row][cell] = closed(last.rows[row][cell])
+        case .paragraph:
+            var lines = last.text.components(separatedBy: "\n")
+            // The line after a header is empty until its first mark comes.
+            let written = lines.lastIndex { !$0.allSatisfy(\.isWhitespace) } ?? lines.endIndex
+            if written < lines.endIndex, lines[written].drop(while: \.isWhitespace).hasPrefix("|") {
+                lines.removeSubrange((written + 1)...)
+            }
+            while lines.last?.drop(while: \.isWhitespace).hasPrefix("|") == true { lines.removeLast() }
+            if lines.isEmpty { return Array(blocks.dropLast()) }
+            last.text = closed(lines.joined(separator: "\n"))
+        case .heading: last.text = closed(last.text)
+        }
+        return blocks.dropLast() + [last]
+    }
+
+    /// Closes the marks a line of text leaves open, and leaves out the ones nothing follows yet.
+    static func closed(_ text: String) -> String {
+        var output = Array(text)
+        var open: [(mark: String, at: Int)] = []
+        var index = 0
+        while index < output.count {
+            let character = output[index]
+            var end = index + 1
+            switch character {
+            case "\\": end += 1
+            case "`":
+                while end < output.count, output[end] == character { end += 1 }
+                let mark = String(output[index..<end])
+                if let close = closing(mark, in: output, from: end) {
+                    end = close
+                } else {
+                    // Everything after it is code.
+                    open.append((mark, index))
+                    end = output.count
+                }
+            case "*", "_", "~":
+                while end < output.count, output[end] == character { end += 1 }
+                let mark = String(output[index..<end])
+                let before = index > 0 ? output[index - 1] : " "
+                if open.last?.mark == mark, !before.isWhitespace {
+                    open.removeLast()
+                } else if end == output.count || !output[end].isWhitespace, !before.isLetter, !before.isNumber,
+                    character != "~" || mark.count == 2
+                {
+                    open.append((mark, index))
+                }
+            case "[": open.append(("[", index))
+            case "]":
+                guard let start = open.lastIndex(where: { $0.mark == "[" }) else { break }
+                let label = open[start].at
+                open.removeSubrange(start...)
+                guard end < output.count, output[end] == "(" else { break }
+                if let close = output[end...].firstIndex(of: ")") {
+                    end = close + 1
+                } else {
+                    // Half an address.
+                    output.removeSubrange(index...)
+                    output.remove(at: label)
+                }
+            default: break
+            }
+            index = end
+        }
+        guard !open.isEmpty else { return String(output) }
+        var tail = 0
+        while tail < output.count, output[output.count - 1 - tail].isWhitespace { tail += 1 }
+        let space = output.suffix(tail)
+        output.removeLast(tail)
+        for (mark, at) in open.reversed() {
+            if mark == "[" || at + mark.count >= output.count {
+                output.removeSubrange(at..<min(output.count, at + mark.count))
+            } else {
+                output += mark
+            }
+        }
+        return String(output + space)
+    }
+
+    private static func closing(_ mark: String, in text: [Character], from start: Int) -> Int? {
+        var index = start
+        while index < text.count {
+            guard text[index] == "`" else {
+                index += 1
+                continue
+            }
+            let run = text[index...].prefix { $0 == "`" }.count
+            index += run
+            if run == mark.count { return index }
+        }
+        return nil
     }
 }
 

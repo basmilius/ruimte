@@ -24,16 +24,20 @@ interface ListedTool {
 }
 
 interface ToolList {
-    callers: { chat: string[]; terminal: string[] };
+    callers: { homeAlone: string[]; chat: string[]; terminal: string[] };
     tools: ListedTool[];
 }
 
 const CONTENT = canvasContent([
+    { id: 'home-1', kind: 'chat', title: 'Home', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
     { id: 'chat-1', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
     { id: 'term-1', kind: 'terminal', title: 'Shell', x: 0, y: 700, w: 560, h: 360 }
 ]);
 
-/* A chat sees everything there is: computer use is on, the project has a connection and a repository on a code host. A terminal has none of it. */
+/*
+ * The Home chat sees everything there is: computer use is on, the project has a connection and a repository on a code
+ * host. Another chat sees all of that but the tools of Home, and a terminal has none of it.
+ */
 function host(everything: boolean): AgentHost {
     return {
         projects: {
@@ -42,18 +46,20 @@ function host(everything: boolean): AgentHost {
         },
         computer: { enabled: everything, supportsSequence: () => everything },
         databases: { list: async () => (everything ? [{ id: 'db0' }] : []) },
-        hosts: { registry: { present: async () => everything } }
+        hosts: { registry: { present: async () => everything } },
+        home: { roleOf: (caller: string) => (caller === 'home-1' ? 'chat' : null) }
     } as unknown as AgentHost;
 }
 
 async function current(): Promise<ToolList> {
+    const home = await visibleTools('home-1', host(true), catalog());
     const chat = await visibleTools('chat-1', host(true), catalog());
     const terminal = await visibleTools('term-1', host(false), catalog());
     const names = (tools: readonly Tool[]): string[] => tools.map((tool) => tool.name).sort();
 
     return {
-        callers: { chat: names(chat), terminal: names(terminal) },
-        tools: [...chat]
+        callers: { homeAlone: names(home.filter((tool) => !chat.includes(tool))), chat: names(chat), terminal: names(terminal) },
+        tools: [...home]
             .sort((left, right) => left.name.localeCompare(right.name))
             .map((tool) => ({
                 name: tool.name,

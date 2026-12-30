@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatState } from '@adecore/agents-react/state';
 import type { AgentStatus, ChatInfo, Task } from '@ruimte/contracts';
-import { childWaitOf, openChildTasks } from '@/state/delegation';
+import { childWaitOf, delegatesOf, openChildTasks } from '@/state/delegation';
 import type { SessionState } from '@/state/sessions';
 import { chatInfoOf } from '../../testing/chat-info';
 import { taskOf } from '../../testing/task';
@@ -74,9 +74,37 @@ describe('the child a person should look at', () => {
         expect(childWaitOf('lead', tasks, {}, {}, 'local')).toMatchObject({ kind: 'paused', limit: 'overload', until: null });
     });
 
+    test('is the paused child of a child that holds still on it', () => {
+        const tasks = { a: task('a', 'c1'), b: task('b', 'c2', { parentId: 'c1', paused: { kind: 'usage', until: 900 } }) };
+
+        expect(childWaitOf('lead', tasks, {}, { 'local:c1': chat('c1', 'idle') }, 'local')).toMatchObject({ kind: 'paused', until: 900, task: { id: 'b' } });
+        expect(childWaitOf('lead', tasks, {}, { 'local:c1': chat('c1', 'running') }, 'local')).toBeNull();
+    });
+
     test('leaves a settled task alone, whatever its child does now', () => {
         const chats = { 'local:c1': chat('c1', 'needs-you') };
 
         expect(childWaitOf('lead', { a: task('a', 'c1', { status: 'done' }) }, {}, chats, 'local')).toBeNull();
+    });
+});
+
+describe('the agents whose cards show in a chat', () => {
+    const labels = (tasks: Record<string, Task>, placed: string[] = []) =>
+        delegatesOf('lead', { local: tasks }, 'local', new Set(placed)).map((delegate) => delegate.task.title);
+
+    test('are the hidden ones at any depth, also after their task settled, under their newest task', () => {
+        const tasks = {
+            a: task('a', 'c1', { status: 'done', createdAt: 1 }),
+            b: task('b', 'c1', { createdAt: 2 }),
+            c: task('c', 'c2', { parentId: 'c1', status: 'done' }),
+            d: task('d', 'lead', { parentId: 'c2' })
+        };
+
+        expect(labels(tasks)).toEqual(['Task b', 'Task c']);
+    });
+
+    test('leave out one with a place of its own once its task settled', () => {
+        expect(labels({ a: task('a', 'c1') }, ['c1'])).toEqual(['Task a']);
+        expect(labels({ a: task('a', 'c1', { status: 'done' }) }, ['c1'])).toEqual([]);
     });
 });

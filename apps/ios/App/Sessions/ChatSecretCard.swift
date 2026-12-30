@@ -137,7 +137,7 @@ struct ChatSecretDock: View {
     }
 }
 
-/// A secret card with its answers, above a chat's composer and in the Inbox alike.
+/// A secret card with its answers, above a chat's composer and in Home alike.
 struct SecretAnswerCard: View {
     let store: ProposalStore
     let request: SecretRequest
