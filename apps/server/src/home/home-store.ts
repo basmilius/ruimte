@@ -6,7 +6,7 @@ import { errorText } from '../error-text.ts';
 import { JsonFileStore } from '../json-file-store.ts';
 
 /* A card as an agent wrote it. `ui` is its markup, which is compiled again for the wire and never sent as it is. */
-const StoredCardSchema = z.looseObject({
+const WrittenCardSchema = z.looseObject({
     id: z.string(),
     column: z.enum(['first', 'second']),
     wide: z.boolean().optional(),
@@ -18,32 +18,42 @@ const StoredCardSchema = z.looseObject({
     projectId: z.string().optional(),
     /* The project of the visitor that wrote it, or the visitor itself where it works in Chats. */
     writtenFrom: z.string().optional(),
+    ui: z.string()
+});
+
+const StoredCardSchema = WrittenCardSchema.extend({
     /* The chat that laid the card out and has yet to fill it, until when `ui` is empty. */
     pendingBy: z.string().optional(),
-    ui: z.string()
+    /* The card this empty one stands in for, which comes back when nobody fills it. */
+    was: WrittenCardSchema.optional().catch(undefined)
 });
 export type StoredCard = z.infer<typeof StoredCardSchema>;
 
 const StoredHeadingSchema = z.looseObject({ title: z.string(), from: z.string().optional(), routine: z.boolean().optional(), at: z.number().optional() });
 export type StoredHeading = z.infer<typeof StoredHeadingSchema>;
 
-/* A page as it stood before empty cards were laid over it, and the ids of the cards that stood there from then on. */
-const LaidOverSchema = z.looseObject({
-    heading: StoredHeadingSchema.nullable(),
-    cards: z.array(StoredCardSchema),
-    laid: z.array(z.string()),
-    /* The rev of the page it belongs to. A Ruimte that does not know it keeps it and writes the page on, after which it says nothing. */
-    rev: z.number()
+/* What the layout of an agent did to a page beside its empty cards, undone when it stops before it wrote any. */
+const UnfinishedLayoutSchema = z.object({
+    by: z.string(),
+    /* The cards it left out, each with the place it had. */
+    dropped: z.array(z.object({ at: z.number(), card: WrittenCardSchema })),
+    heading: z.object({ from: StoredHeadingSchema.nullable(), to: StoredHeadingSchema.nullable() })
 });
-type LaidOver = z.infer<typeof LaidOverSchema>;
+type UnfinishedLayout = z.infer<typeof UnfinishedLayoutSchema>;
 
 const StoredPageSchema = z.looseObject({
     rev: z.number().int().nonnegative(),
     updatedAt: z.number().nullable(),
     heading: StoredHeadingSchema.nullable(),
     cards: z.array(StoredCardSchema),
-    /* What to go back to while cards are empty. One that does not read is left out, so it never costs the page itself. */
-    before: LaidOverSchema.optional().catch(undefined)
+    /*
+     * A Ruimte that does not know this carries it along while it writes the page on, so it counts only with the rev of the
+     * page. One that does not read is left out, so it never costs the page itself.
+     */
+    unfinished: z
+        .object({ rev: z.number(), layouts: z.array(UnfinishedLayoutSchema) })
+        .optional()
+        .catch(undefined)
 });
 export type StoredPage = z.infer<typeof StoredPageSchema>;
 
@@ -76,8 +86,8 @@ const HomeFileSchema = z.looseObject({
 type HomeFile = z.infer<typeof HomeFileSchema>;
 
 export interface PageContent extends Pick<StoredPage, 'heading' | 'cards'> {
-    /* Given by a layout; without it the page keeps the one it has for as long as a card is empty. */
-    before?: Pick<LaidOver, 'heading' | 'cards' | 'laid'>;
+    /* One per agent. Without it every layout is as it should stay. */
+    layouts?: readonly UnfinishedLayout[];
 }
 
 const MAX_CHOICES = 64;
@@ -97,57 +107,113 @@ export function moved(card: StoredCard, { column = card.column, wide = card.wide
     return column === card.column && wide === card.wide ? card : { ...card, column, wide };
 }
 
-/* Whether nothing was written on a card: it is the same but for its place and who wrote it. */
-function isUntouched(card: StoredCard, stood: StoredCard): boolean {
-    const { column, wide } = card;
+export function contentOf({ heading, cards, unfinished }: StoredPage): PageContent {
+    return { heading, cards, layouts: unfinished?.layouts ?? [] };
+}
 
-    return Bun.deepEquals({ ...stood, column, wide, writtenFrom: card.writtenFrom }, card);
+/* The layouts that are still to be undone once this agent wrote something. */
+export function layoutsBeside(layouts: PageContent['layouts'], agent: string): UnfinishedLayout[] {
+    return (layouts ?? []).filter(({ by }) => by !== agent);
+}
+
+/* The layouts once somebody wrote or took off this card, which none of them gives back from then on. */
+export function layoutsWithout(layouts: PageContent['layouts'], cardId: string): UnfinishedLayout[] {
+    return (layouts ?? []).map((layout) => ({ ...layout, dropped: layout.dropped.filter(({ card }) => card.id !== cardId) }));
+}
+
+/* What a card says, or said before it was laid out empty. */
+function writtenCard(card: StoredCard): StoredCard | undefined {
+    return isPending(card) ? card.was : card;
+}
+
+/* The page as an agent lays it out. A layout without an empty card of its own is finished, and nothing undoes it. */
+export function laidOut({ heading: stood, cards: standing, layouts = [] }: PageContent, agent: string, { heading, cards }: PageContent): PageContent {
+    const others = layoutsBeside(layouts, agent);
+
+    if (!cards.some(({ pendingBy }) => pendingBy === agent)) {
+        return { heading, cards, layouts: others };
+    }
+
+    const earlier = layouts.find(({ by }) => by === agent);
+    const dropped = layouts.flatMap((layout) => layout.dropped);
+
+    const written = (id: string): StoredCard | undefined => {
+        const card = standing.find((candidate) => candidate.id === id);
+
+        return (card && writtenCard(card)) ?? dropped.find((left) => left.card.id === id)?.card;
+    };
+
+    const isLeftOut = (id: string): boolean => !cards.some((card) => card.id === id);
+
+    const leftOut = standing.flatMap((card, at) => {
+        const said = writtenCard(card);
+
+        return said !== undefined && isLeftOut(card.id) ? [{ at, card: said }] : [];
+    });
+
+    const layout: UnfinishedLayout = {
+        by: agent,
+        dropped: [...(earlier?.dropped ?? []).filter(({ card }) => isLeftOut(card.id)), ...leftOut],
+        heading: { from: earlier !== undefined && Bun.deepEquals(earlier.heading.to, stood) ? earlier.heading.from : stood, to: heading }
+    };
+
+    return {
+        heading,
+        cards: cards.map((card) => (card.pendingBy === agent ? { ...card, was: written(card.id) } : card)),
+        layouts: [...others, layout]
+    };
 }
 
 /*
- * The page once nobody fills the empty cards `isLeft` holds for. Such a card goes, or says again what it said before
- * the page was laid out, in the place it has now, since an agent asked only to move cards may lay them out and leave it
- * at that. A page on which nothing was filled is again the one from before, unless the same cards stand on it, and
- * without the cards somebody took off meanwhile.
+ * The page once an agent stopped. A card it left empty goes, or says again what it said before in the place it has now,
+ * since an agent asked only to move cards may lay them out and leave it at that. When it wrote nothing at all, the cards
+ * it left out come back as well, and so does the heading unless somebody else wrote another.
  */
-export function withoutLeft(
-    { heading, cards: standing, before }: Pick<StoredPage, 'heading' | 'cards' | 'before'>,
-    isLeft: (card: StoredCard) => boolean
-): PageContent {
-    if (!standing.some(isLeft)) {
-        return { heading, cards: standing };
-    }
-
-    const stands = new Set(standing.map(({ id }) => id));
-    const stood = before?.cards.filter(({ id }) => stands.has(id) || !before.laid.includes(id)) ?? [];
+export function stopped({ heading, cards: standing, layouts = [] }: PageContent, agent: string): PageContent {
+    const layout = layouts.find(({ by }) => by === agent);
 
     const cards = standing.flatMap((card) => {
-        if (!isLeft(card)) {
+        if (card.pendingBy !== agent) {
             return [card];
         }
 
-        const old = stood.find(({ id }) => id === card.id);
-
-        return old === undefined ? [] : [moved(old, { column: card.column, wide: card.wide ?? false })];
+        return card.was === undefined ? [] : [moved(card.was, { column: card.column, wide: card.wide ?? false })];
     });
 
-    // A card that stayed as it was fills nothing either, or a card would go for one that never came.
-    const nothingFilled = standing.every((card) => isLeft(card) || stood.some((old) => old.id === card.id && isUntouched(card, old)));
-
-    if (before === undefined || !nothingFilled) {
-        return { heading, cards };
+    for (const { at, card } of layout?.dropped ?? []) {
+        if (!cards.some(({ id }) => id === card.id)) {
+            cards.splice(at, 0, card);
+        }
     }
 
-    const sameCards = cards.length === standing.length && cards.length === stood.length;
+    const before = (title: StoredHeading | null): StoredHeading | null =>
+        layout !== undefined && Bun.deepEquals(title, layout.heading.to) ? layout.heading.from : title;
 
-    return { heading: before.heading, cards: sameCards ? cards : stood };
+    return {
+        heading: before(heading),
+        cards,
+        // Another agent may have laid its page over this one, and must not bring back what was just undone.
+        layouts: layoutsBeside(layouts, agent).map((other) => ({ ...other, heading: { ...other.heading, from: before(other.heading.from) } }))
+    };
 }
 
-/* The page as a start finds it. Whoever laid cards out stopped with the machine, and lays them out again if it goes on. */
-function pageAtStart(page: StoredPage): StoredPage {
-    const before = page.before?.rev === page.rev ? page.before : undefined;
+/* Every agent that has something unfinished on the page. */
+export function agentsAt({ cards, layouts = [] }: PageContent): Set<string> {
+    return new Set([...layouts.map(({ by }) => by), ...cards.flatMap(({ pendingBy }) => pendingBy ?? [])]);
+}
 
-    return { ...page, ...withoutLeft({ ...page, before }, isPending), before: undefined };
+/* The page once every agent stopped with the machine; whoever goes on lays its cards out again. */
+function pageAtStart({ unfinished, ...page }: StoredPage, rev: number): StoredPage {
+    const content = contentOf(unfinished?.rev === page.rev ? { ...page, unfinished } : page);
+    const agents = [...agentsAt(content)];
+
+    if (agents.length === 0) {
+        return page;
+    }
+
+    const { heading, cards } = agents.reduce(stopped, content);
+
+    return { ...page, rev, heading, cards };
 }
 
 function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
@@ -181,8 +247,12 @@ export class HomeStore {
             this.setAside();
         }
 
-        const { devices, ...rest } = read ?? { revision: 0, devices: [] };
-        this.state = { ...rest, devices: devices.map((device) => ({ ...device, page: pageAtStart(device.page) })) };
+        const state = read ?? { revision: 0, devices: [] };
+        // A page that changes takes a new rev like any other write, so nobody writes over it on what they saw before.
+        const revision = state.revision + 1;
+        const devices = state.devices.map((device) => ({ ...device, page: pageAtStart(device.page, revision) }));
+
+        this.state = { ...state, revision: devices.some(({ page }) => page.rev === revision) ? revision : state.revision, devices };
     }
 
     get revision(): number {
@@ -266,13 +336,10 @@ export class HomeStore {
                 return device;
             }
 
-            const { heading, cards } = content;
-            const before = cards.some(isPending) ? (content.before ?? device.page.before) : undefined;
+            const { heading, cards, layouts = [] } = content;
+            const unfinished = layouts.length === 0 ? undefined : { rev: revision, layouts: [...layouts] };
 
-            return {
-                ...device,
-                page: { ...device.page, rev: revision, updatedAt, heading, cards, before: before && { ...before, rev: revision } }
-            };
+            return { ...device, page: { ...device.page, rev: revision, updatedAt, heading, cards, unfinished } };
         });
 
         this.commit({ ...this.state, revision, devices });

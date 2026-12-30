@@ -628,25 +628,25 @@ describe('a page that fills while its agent works', () => {
         const { chatId } = await start();
         const file = join(machine.home, 'home.json');
 
-        const rewritten = (change: (page: { rev: number; before: unknown }) => void) => async () => {
+        const rewritten = (change: (page: { rev: number; unfinished: unknown; cards: unknown[] }) => void) => async () => {
             const stored = JSON.parse(await readFile(file, 'utf8'));
             change(stored.devices[0].page);
             await writeFile(file, JSON.stringify(stored));
         };
 
         for (const change of [
-            (page: { rev: number }) => {
+            (page: { rev: number; cards: unknown[] }) => {
+                page.cards.pop();
                 page.rev += 1;
             },
-            (page: { before: unknown }) => {
-                page.before = 'Groceries';
+            (page: { unfinished: unknown }) => {
+                page.unfinished = 'Groceries';
             }
         ]) {
             await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
-            await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
-            await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+            await machine.layout(chatId, { devices: ['mac-1'], cards: heads('news') });
             await machine.restart(rewritten(change));
-            expect(titles(await machine.client().watch(MAC))).toEqual(['About news']);
+            expect(titles(await machine.client().watch(MAC))).toEqual([]);
         }
     });
 
@@ -663,6 +663,62 @@ describe('a page that fills while its agent works', () => {
 
         expect(shown()).toEqual([['builds', 'All builds pass', false]]);
         expect(mac.heard.at(-1)!.document.heading?.title).toBe('A calm morning');
+    });
+
+    test('keeps what a later layout took off and called the page when the agent of an earlier one stops', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('news', 'Headlines')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'news' }, ...heads('train')] });
+        await machine.layout(chatId, { devices: ['mac-1'], heading: 'Travel', cards: [{ id: 'train' }] });
+        machine.daemon.bundles.home.agent.settle('lexer');
+
+        expect(shown()).toEqual([]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('Travel');
+    });
+
+    test('gives back what one agent left out beside what another one finished meanwhile', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'tech' }, ...heads('parser')] });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('news')] });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        machine.daemon.bundles.home.agent.settle('lexer');
+
+        expect(shown().map(([id]) => id)).toEqual(['builds', 'tech', 'news']);
+    });
+
+    test('leaves off a card that was put on and taken off again after the layout', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: heads('parser') });
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('tech', 'Newer gadgets') });
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], remove: 'tech' });
+        machine.daemon.bundles.home.agent.settle('lexer');
+
+        expect(shown().map(([id]) => id)).toEqual(['builds']);
+    });
+
+    test('is not taken over by a device that saw it before a restart gave it back', async () => {
+        const { chatId } = await start();
+        await phone.watch(PHONE);
+        await machine.page(chatId, { devices: ['mac-1', 'phone-1'], cards: [card('builds', 'All builds pass')] });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('news') });
+        const { rev } = (await mac.watch(MAC)).document;
+
+        await machine.restart();
+        const back = machine.client();
+        expect((await back.watch(MAC)).document.rev).toBe(rev + 1);
+        expect(machine.daemon.bundles.home.store.revision).toBe(rev + 1);
+        expect(refusalOf(await back.ask('home.take', { deviceId: MAC.id, from: PHONE.id, baseRev: rev }))).toBe('rev-conflict');
     });
 
     test('keeps the new note of a card beside one its agent never filled', async () => {
@@ -688,13 +744,22 @@ describe('a page that fills while its agent works', () => {
             canvasContent([chatNode('lexer', 'Rewrite the lexer', 0), { ...chatNode('shell', 'Shell', 600), kind: 'terminal' } as ProjectNode])
         );
         await sessions.create({ sessionId: 'shell', cols: 80, rows: 24, cwd: join(machine.root, 'parser') });
-        const hook = (event: string) => sessions.applyHook('claude', sessions.get('shell')!.hookToken, { hook_event_name: event, session_id: 'claude-1' });
+        const hook = (event: string, rest: Record<string, unknown> = {}) =>
+            sessions.applyHook('claude', sessions.get('shell')!.hookToken, { hook_event_name: event, session_id: 'claude-1', ...rest });
 
         await hook('UserPromptSubmit');
         await machine.layout('shell', { devices: ['mac-1'], cards: heads('parser') });
+        await hook('SessionStart', { source: 'compact' });
+        await hook('Stop', { agent_id: 'explorer' });
         await hook('PostToolUse');
         expect(shown()).toEqual([['parser', 'About parser', true]]);
 
+        await hook('Stop');
+        expect(shown()).toEqual([]);
+
+        // A CLI that reports nothing but the end of a turn leaves its status as it was.
+        await machine.layout('shell', { devices: ['mac-1'], cards: heads('lexer') });
+        expect(shown()).toEqual([['lexer', 'About lexer', true]]);
         await hook('Stop');
         expect(shown()).toEqual([]);
         expect(sessions.get('shell')!.exited).toBe(false);

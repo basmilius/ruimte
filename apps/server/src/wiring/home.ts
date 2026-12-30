@@ -178,19 +178,8 @@ export function wireHome({
             chats.sweepSoon();
         }
     });
-    // A terminal has no turn of its own, so the status its hooks report says when one ended.
-    sessions.observe((event) => {
-        if (event.event !== 'session.status') {
-            return;
-        }
-
-        const { sessionId, agent: reported } = event.payload;
-
-        if (reported === null || reported.status === 'idle' || reported.status === 'error') {
-            // A page that could not be written must not fail the hook of the CLI.
-            void bestEffort('Taking empty cards off Home', (async () => agent.settle(sessionId))());
-        }
-    });
+    // A page that could not be written must not fail the hook of the CLI.
+    sessions.observeTurnEnd((sessionId) => void bestEffort('Taking empty cards off Home', (async () => agent.settle(sessionId))()));
     lifecycle.on('placed', () => home.chatsMoved());
     lifecycle.on('turnEnded', (chatId) => agent.settle(chatId));
     lifecycle.on('exited', (nodeId) => agent.settle(nodeId));

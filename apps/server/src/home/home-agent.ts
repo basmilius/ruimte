@@ -5,7 +5,21 @@ import { errorText } from '../error-text.ts';
 import { pickedItems, type FeedItem, type Feeds } from './feeds.ts';
 import { feedsOf, problemsOf } from './home-cards.ts';
 import type { HomeRole } from './home-chat.ts';
-import { isPending, moved, withoutLeft, type HomeStore, type PageContent, type StoredCard, type StoredDevice, type StoredHeading } from './home-store.ts';
+import {
+    agentsAt,
+    contentOf,
+    isPending,
+    laidOut,
+    layoutsBeside,
+    layoutsWithout,
+    moved,
+    stopped,
+    type HomeStore,
+    type PageContent,
+    type StoredCard,
+    type StoredDevice,
+    type StoredHeading
+} from './home-store.ts';
 import type { Home } from './home.ts';
 
 /* A card of a layout: the head of one to fill, or the id of one that stands and keeps what it says, with its new place if it moves. */
@@ -160,7 +174,7 @@ export class HomeAgent {
                           device: device.id,
                           heading: all ? (device.page.heading?.title ?? null) : null,
                           cards: device.page.cards.map((stored) => {
-                              const { projectId, writtenFrom: _writtenFrom, pendingBy, ui, ...card } = stored;
+                              const { projectId, writtenFrom: _writtenFrom, pendingBy, was: _was, ui, ...card } = stored;
 
                               return this.mayRead(caller, visitor, stored)
                                   ? {
@@ -187,8 +201,6 @@ export class HomeAgent {
             throw new ToolRefusal('bad-arguments', `cards names ${twice.id} twice`);
         }
 
-        const laid = cards.map(({ id }) => id);
-
         return await this.change(caller, devices, revision, (device, make) => {
             const next = cards.map((place) => {
                 const { id } = place;
@@ -207,10 +219,7 @@ export class HomeAgent {
                 return moved(card, place);
             });
 
-            // What is empty by now is no page to give back, whoever laid it out; the one before it is.
-            const before = { ...withoutLeft(device.page, isPending), laid };
-
-            return { heading: headingOf(device, heading, make), cards: next, before };
+            return laidOut(contentOf(device.page), caller, { heading: headingOf(device, heading, make), cards: next });
         });
     }
 
@@ -239,10 +248,14 @@ export class HomeAgent {
                 throw new ToolRefusal('rev-conflict', `Card ${id} on ${device.name} was written meanwhile; read it again with home_read`);
             }
 
-            const { pendingBy: _pendingBy, writtenFrom: _writtenFrom, ...head } = card;
+            const { pendingBy: _pendingBy, was: _was, writtenFrom: _writtenFrom, ...head } = card;
             const filled = this.signed(caller, { ...head, ...body });
 
-            return { heading: headingOf(device, heading, make), cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)) };
+            return {
+                heading: headingOf(device, heading, make),
+                cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)),
+                layouts: layoutsBeside(contentOf(device.page).layouts, caller)
+            };
         });
 
         return { ...written, warnings: [...old, ...written.warnings] };
@@ -253,32 +266,34 @@ export class HomeAgent {
         const old = card === undefined ? [] : await this.requireFeeds(caller, card);
 
         const written = await this.change(caller, devices, revision, (device) => {
-            const { heading, cards } = device.page;
+            const { heading, cards, layouts } = contentOf(device.page);
 
             if (card !== undefined) {
-                return { heading, cards: withCard(cards, card, before) };
+                return { heading, cards: withCard(cards, card, before), layouts: layoutsBeside(layoutsWithout(layouts, card.id), caller) };
             }
 
             if (!cards.some((candidate) => candidate.id === remove)) {
                 throw unknownCard(String(remove), device, '');
             }
 
-            return { heading, cards: cards.filter((candidate) => candidate.id !== remove) };
+            return { heading, cards: cards.filter((candidate) => candidate.id !== remove), layouts: layoutsWithout(layouts, String(remove)) };
         });
 
         return { ...written, warnings: [...old, ...written.warnings] };
     }
 
-    /* The turn of an agent ended, so nobody fills what it left empty (`withoutLeft`). */
+    /* An agent stopped, so nobody fills what it left empty (`stopped`). */
     settle(caller: string): void {
         const { store, home } = this.deps;
         this.toldOld.delete(caller);
 
-        const isLeft = (card: StoredCard): boolean => card.pendingBy === caller;
-        const left = store.devices.filter(({ page }) => page.cards.some(isLeft));
+        const left = store.devices
+            .map(({ id, page }): [string, PageContent] => [id, contentOf(page)])
+            .filter(([, content]) => agentsAt(content).has(caller))
+            .map(([id, content]): [string, PageContent] => [id, stopped(content, caller)]);
 
         if (left.length > 0) {
-            home.write(new Map(left.map(({ id, page }) => [id, withoutLeft(page, isLeft)])));
+            home.write(new Map(left));
         }
     }
 
