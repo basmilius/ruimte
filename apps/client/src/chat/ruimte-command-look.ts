@@ -274,40 +274,44 @@ export function sentByNotifyTool(call: ToolLookCall): CommandLookSent | null {
     return sentMessage({ id, text, project: project ?? null }, call);
 }
 
-/* The column with the task's id in the lines each of these tools answers with, by the kind of its line. */
-const TASK_COLUMNS: Readonly<Record<string, { readonly words: readonly string[]; readonly at: number; readonly column: number }>> = {
-    agent_start: { words: ['chat', 'terminal'], at: 1, column: 5 },
-    agent_team: { words: ['chat', 'terminal'], at: 1, column: 6 },
-    task_new: { words: ['task'], at: 0, column: 1 }
+/* How the line of a task starts in the answer of each of these tools, and the column with the task's id. */
+const TASK_LINES: Readonly<Record<string, { readonly start: RegExp; readonly column: number }>> = {
+    agent_start: { start: /^(chat|terminal)-/, column: 5 },
+    agent_team: { start: /^(chat|terminal)-/, column: 6 },
+    task_new: { start: /^task$/, column: 1 }
 };
 
-/* Lines that say nothing a person misses beside the row of the task: the lines drawn to it, its group and what the agent does next. */
-function isAside(words: readonly string[]): boolean {
-    return words[0] === 'reads' || words[0] === 'next' || words[1] === 'group';
-}
+/*
+ * Lines that say nothing a person misses beside the row of the task: the lines drawn to it, its group and what the agent
+ * does next. Only the first word tells a line's kind, since a later one may be the name of a file.
+ */
+const ASIDE_START = /^(reads$|next$|group-)/;
 
 /*
  * The tasks a call opened, or null for one that opened none. A call also keeps its line when its answer holds anything
  * the row of the task does not say, such as a file that did not arrive or a task that waits for earlier work.
  */
 export function tasksOpenedBy({ tool, input, output }: ToolLookCall): readonly string[] | null {
-    const place = Object.hasOwn(TASK_COLUMNS, tool) ? TASK_COLUMNS[tool]! : null;
+    const line = Object.hasOwn(TASK_LINES, tool) ? TASK_LINES[tool]! : null;
 
-    if (place === null || input.dry_run === true) {
+    if (line === null || input.dry_run === true) {
         return null;
     }
 
     const lines = (output ?? '')
         .trimEnd()
         .split('\n')
-        .map((line) => line.split('\t'));
-    const agents = lines.filter((words) => place.words.includes(words[place.at] ?? ''));
+        .map((row) => row.split('\t'));
+    const agents = lines.filter((words) => line.start.test(words[0]!));
 
-    if (lines.some((words) => !agents.includes(words) && !isAside(words)) || (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))) {
+    if (
+        lines.some((words) => !agents.includes(words) && !ASIDE_START.test(words[0]!)) ||
+        (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))
+    ) {
         return null;
     }
 
-    const ids = agents.flatMap((words) => words[place.column] || []);
+    const ids = agents.flatMap((words) => words[line.column] || []);
 
     return ids.length === 0 ? null : ids;
 }

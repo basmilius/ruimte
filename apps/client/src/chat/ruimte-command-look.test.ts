@@ -201,4 +201,10 @@ describe('the tasks a call opened', () => {
     test('leave the call its line when a file did not arrive in a worktree', () => {
         expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', 'not-copied\t.env\tpermission denied'])).toBeNull();
     });
+
+    test.each(['chat', 'terminal', 'group'])('leave the call its line when the file that did not arrive is named %s', (path) => {
+        const warning = `not-copied\t${path}\tpermission denied`;
+        expect(opened('agent_start', ['chat-a\tchat\tmain\tclaude\tedge-1\ttask-1', warning])).toBeNull();
+        expect(opened('agent_team', ['chat-a\tchat\tParser\tmain\tclaude\tedge-1\ttask-1', `${warning}\tParser`])).toBeNull();
+    });
 });
