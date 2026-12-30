@@ -5,6 +5,7 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
+import { filesToLose, setLetGo } from '@/project/window-closing';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
@@ -52,7 +53,10 @@ async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
 
     await workspace.connection.projects.closeProject(leaving);
 
+    setLetGo(true);
+
     if (!(await closeWindow().catch(() => false))) {
+        setLetGo(false);
         showStart();
     }
 }
@@ -333,18 +337,31 @@ export function startWindowDrag(key: string, grab: WindowPoint): Promise<boolean
 
 /*
  * The press let go. Over another window the project goes there and this window closes, so what is on screen reaches its
- * files first. An edit that cannot be saved keeps the project here.
+ * files first. An edit that cannot be saved, or text that is kept nowhere, keeps the project here.
  */
 export async function endTabDrag(key: string, whole: boolean): Promise<void> {
     await dragStarting;
     const drag = desktop()?.tabDrag;
 
     if (whole) {
+        const cancel = async (): Promise<boolean> => (await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true;
+
         try {
             await flushWorkspace();
         } catch (e) {
-            if ((await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true) {
+            if (await cancel()) {
                 sayNotSaved(DROPS_NOTHING, e);
+            }
+
+            return;
+        }
+
+        const files = await filesToLose();
+
+        if (files.length > 0) {
+            if (await cancel()) {
+                const reason = i18next.t('project:error.textLost', { count: files.length, file: files[0] });
+                toastFailure(i18next.t('project:error.projectNotMoved'), new Error(reason));
             }
 
             return;

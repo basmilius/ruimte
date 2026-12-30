@@ -170,7 +170,11 @@ const captureHolds = installCaptureHolds(ipc, {
     language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
-const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
+const windowClosing = installWindowClosing(ipc, {
+    language: shellLanguage,
+    window: (id) => windows.all().find((window) => window.id === id),
+    ask: async (window, question) => (await dialog.showMessageBox(window, question)).response
+});
 
 /* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
 async function settleWindows(asker?: number): Promise<boolean> {

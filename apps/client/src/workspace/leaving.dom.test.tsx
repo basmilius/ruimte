@@ -4,15 +4,16 @@ import type { CloseAnswer, DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
-import { startWindowClosing } from '@/project/window-closing';
+import { setLetGo, startWindowClosing } from '@/project/window-closing';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
 import { endTabDrag, goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
 import { liveDrawing } from '@/state/drawing';
 import { useProject } from '@/state/project';
+import { textDrafts } from '@/state/text-drafts';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
-import { workspaceIsLive } from '@/workspace/connections';
+import { showStart, workspaceIsLive } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { until } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
@@ -71,6 +72,23 @@ class FillingStorage {
     removeItem(key: string): void {
         this.values.delete(key);
     }
+}
+
+const NOTES = '/work/atlas/notes.md';
+
+/* Types in a file while the browser storage takes nothing. Answers how to undo both. */
+function typeUnkeptText(): () => void {
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+    const storage = new FillingStorage();
+    storage.full = true;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+    textDrafts.open(ENDPOINT_ID, NOTES, { text: 'before', mtime: 1 });
+    textDrafts.edit(ENDPOINT_ID, NOTES, 'mine');
+
+    return () => {
+        textDrafts.forget(ENDPOINT_ID);
+        Object.defineProperty(globalThis, 'localStorage', before);
+    };
 }
 
 function answerOpen(payload: RequestMap['project.open']['payload']): RequestMap['project.open']['result'] {
@@ -204,6 +222,37 @@ test('a window dragged by its only tab keeps a project that cannot be saved, and
     expect(useToasts.getState().toasts).toMatchObject([{ title: 'Could not save the project', description: 'Disk full' }]);
 });
 
+describe('a window dragged by its only tab with text that is kept nowhere', () => {
+    let restore: () => void;
+    let asked: string[];
+
+    beforeEach(() => {
+        restore = typeUnkeptText();
+        asked = [];
+        installDesktop({ claimWindow: async () => true, tabDrag: async (phase) => asked.push(phase) > 0 });
+    });
+
+    afterEach(() => restore());
+
+    test('goes back and says which text it would lose', async () => {
+        machine.answer('fs.write', refuse);
+        await endTabDrag(HERE, true);
+
+        expect(asked).toEqual(['cancel']);
+        expect(useToasts.getState().toasts).toMatchObject([
+            { title: 'Could not move the project', description: 'You would lose your unsaved text in notes.md.' }
+        ]);
+    });
+
+    test('goes on once the file took the text', async () => {
+        machine.answer('fs.write', () => ({ mtime: 2, size: 4 }));
+        await endTabDrag(HERE, true);
+
+        expect(asked).toEqual(['end']);
+        expect(useToasts.getState().toasts).toEqual([]);
+    });
+});
+
 test('a move waits for the retry of a drawing that a newer stroke already started', async () => {
     const asked: unknown[][] = [];
     const first = Promise.withResolvers<never>();
@@ -248,10 +297,13 @@ describe('a window that closes', () => {
     let close: () => void;
     let expire: () => void;
     let stop: () => void;
+    let questions: { files: string[]; answer: (closes: boolean) => void }[];
 
     beforeEach(() => {
         answers = [];
+        questions = [];
         installDesktop({
+            askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
             onWindowClosing: (listener) => {
                 close = listener;
 
@@ -315,5 +367,75 @@ describe('a window that closes', () => {
         await until(() => answers.length > 2);
         expect(answers.at(-1)).toBe(outcome);
         expect(workspaceIsLive()).toBe(true);
+    });
+
+    describe('with text that is kept nowhere', () => {
+        let restore: () => void;
+
+        beforeEach(() => {
+            restore = typeUnkeptText();
+        });
+
+        afterEach(() => restore());
+
+        test('saves it and goes without a question when the file takes it', async () => {
+            machine.answer('fs.write', () => ({ mtime: 2, size: 4 }));
+            close();
+            await until(() => answers.length > 1);
+
+            expect(answers).toEqual(['ready', 'close']);
+            expect(questions).toEqual([]);
+        });
+
+        test.each([
+            ['refuses the text', false, 'stay'],
+            ['does not answer', true, 'close']
+        ] as const)('asks before it saves anything else when the machine %s', async (_why, slow, outcome) => {
+            machine.answer('fs.write', slow ? () => Promise.withResolvers<never>().promise : refuse);
+            useDocument.getState().renameView(SKETCH.id, 'Renamed');
+            close();
+
+            if (slow) {
+                await until(() => machine.requests('fs.write').length === 1);
+                expire();
+            }
+
+            await until(() => questions.length === 1);
+            expect(questions[0]!.files).toEqual(['notes.md']);
+            expect(answers).toEqual(['ready', 'asking']);
+            expect(machine.requests('project.save')).toEqual([]);
+
+            questions[0]!.answer(outcome === 'close');
+            await until(() => answers.length > 2);
+            expect(answers.at(-1)).toBe(outcome);
+            expect(machine.requests('project.save')).toHaveLength(outcome === 'close' ? 1 : 0);
+            expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
+        });
+
+        test('asks on Home as well, where the text of a project it left is still in this window', async () => {
+            machine.answer('fs.write', refuse);
+            showStart();
+            close();
+            await until(() => questions.length === 1);
+            questions[0]!.answer(false);
+            await until(() => answers.length > 2);
+
+            expect(answers.at(-1)).toBe('stay');
+        });
+
+        test('does not ask in a window that let go of its project, and a Cancel from before that does not keep it', async () => {
+            machine.answer('fs.write', refuse);
+            close();
+            await until(() => questions.length === 1);
+            setLetGo(true);
+            questions[0]!.answer(false);
+            await until(() => answers.length > 2);
+            expect(answers.at(-1)).toBe('close');
+
+            close();
+            await until(() => answers.length > 3);
+            expect(answers.at(-1)).toBe('close');
+            expect(questions).toHaveLength(1);
+        });
     });
 });

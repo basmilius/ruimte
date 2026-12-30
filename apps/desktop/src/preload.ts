@@ -123,6 +123,7 @@ const bridge = {
     closeWindowIfOthers: () => invoke('window:close-if-others'),
     onWindowClosing: on('window:closing'),
     answerWindowClosing: (answer) => send('window:close-answer', answer),
+    askToLoseText: (files) => invoke('window:ask-lose-text', files),
     holdTabs: (keys) => invoke('window:hold', keys),
     tabDrag: (phase, key, grab, whole, tabWidth) => invoke('window:tab-drag', phase, key, grab, whole, tabWidth ?? null),
     onShowProject: on('window:show-project'),

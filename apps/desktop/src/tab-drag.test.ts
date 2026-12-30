@@ -4,6 +4,7 @@ import { createTabDrag, type DragWindow, type ScreenPoint } from './tab-drag';
 interface FakeWindow extends DragWindow {
     name: string;
     positions: ScreenPoint[];
+    at: ScreenPoint;
     opacity: number;
     sent: unknown[][];
     closed: boolean;
@@ -14,11 +15,16 @@ function fakeWindow(name: string): FakeWindow {
     const window: FakeWindow = {
         name,
         positions: [],
+        at: { x: 20, y: 30 },
         opacity: 1,
         sent: [],
         closed: false,
         focused: 0,
-        setPosition: (x, y) => void window.positions.push({ x, y }),
+        getPosition: () => [window.at.x, window.at.y],
+        setPosition: (x, y) => {
+            window.at = { x, y };
+            window.positions.push(window.at);
+        },
         setOpacity: (opacity) => {
             window.opacity = opacity;
         },
@@ -124,17 +130,19 @@ describe('dragging a tab out of a window', () => {
         expect(other.focused).toBe(1);
     });
 
-    test('called off in the strip of another window takes the tab back and stays open', () => {
+    test('called off in the strip of another window takes the tab back and stays open where it stood', () => {
         const other = fakeWindow('other');
         const source = fakeWindow('source');
         const { drag, reclaimed, move, ticking } = setup(other);
         drag.start(source, 'local:a', { x: 0, y: 0 }, true);
+        move({ x: 200, y: 200 });
+        expect(source.at).toEqual({ x: 200, y: 200 });
         move({ x: 300, y: 20 });
 
         expect(drag.cancel()).toBe(true);
         expect(reclaimed.at(-1)).toEqual(['local:a', 'source']);
         expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
-        expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1 });
+        expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1, at: { x: 20, y: 30 } });
         expect(ticking()).toBe(false);
     });
 

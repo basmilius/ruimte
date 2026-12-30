@@ -527,6 +527,28 @@ describe('text that did not reach the disk', () => {
         expect(draft()?.unkept).toBeUndefined();
     });
 
+    test('is lost with the page only while neither the disk nor the storage has it', async () => {
+        const { setItem } = globalThis.localStorage;
+        expect(drafts.lostWithPage()).toEqual([]);
+
+        drafts.edit(MACHINE, PATH, 'mine');
+        expect(drafts.lostWithPage()).toEqual([]);
+
+        // The storage has an older text of this file by now.
+        globalThis.localStorage.setItem = () => {
+            throw new DOMException('Full', 'QuotaExceededError');
+        };
+        drafts.edit(MACHINE, PATH, 'mine and more');
+        expect(drafts.lostWithPage()).toMatchObject([{ path: PATH, text: 'mine and more' }]);
+
+        const saving = drafts.save(MACHINE, PATH);
+        await turnOver();
+        await link.land(2);
+        await saving;
+        expect(drafts.lostWithPage()).toEqual([]);
+        globalThis.localStorage.setItem = setItem;
+    });
+
     test('is kept when its save fails, so a page that crashes later loses nothing', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);

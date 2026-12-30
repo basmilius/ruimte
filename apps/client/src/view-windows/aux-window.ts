@@ -2,6 +2,7 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
+import { setLetGo } from '@/project/window-closing';
 import { useDocument } from '@/state/document';
 import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
@@ -21,7 +22,12 @@ interface AuxWindowDeps {
     close(): void;
 }
 
-const REAL_DEPS: AuxWindowDeps = { close: () => window.close() };
+const REAL_DEPS: AuxWindowDeps = {
+    close: () => {
+        setLetGo(true);
+        window.close();
+    }
+};
 
 /* Loose views are left out: they are no views of the project, so two windows may show the same one. */
 function ownViewIds(): string[] {
