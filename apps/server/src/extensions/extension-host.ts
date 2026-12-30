@@ -165,7 +165,7 @@ export interface ExtensionHostFiles {
     append(file: string, text: string | Uint8Array): Promise<void>;
 }
 
-const NODE_FILES: ExtensionHostFiles = {
+export const NODE_FILES: ExtensionHostFiles = {
     mkdir: (folder) => mkdir(folder, { recursive: true }),
     readText: (file) => readFile(file, 'utf8'),
     write: (file, text, mode) => writeFile(file, text, mode === undefined ? {} : { mode }),

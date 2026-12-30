@@ -200,6 +200,7 @@ $RUIMTE_HOME/
   prompts/<nodeId>.json            0700, the first prompt of an agent node until its session or chat exists
   outbox/<id>.json                 0700, work the daemon still owes (src/outbox/CLAUDE.md)
   tasks/<taskId>.json              0700, a task a chat gave a node it opened
+  moved-tasks/<taskId>.json        the project a task went to with its chat, once that left Chats
   lineage/<nodeId>.json            0700, who opened a node, its depth, its mode ceiling and when it was ended
   start-claims/                    what a retried agent start with the same `request_id` answers, for a day
   peers/<machineId>.json           0700, a machine that works in a project here: its label and, per project, the ceiling of its agents

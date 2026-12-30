@@ -20,6 +20,7 @@ describe('what the machine says about moving a chat', () => {
     let store: ProjectStore;
     let daemon: TestDaemon;
     let chatId: string;
+    let chatsId: string;
 
     const wiring = (proposals: ChatMoveWiring['proposals'] = NO_PROPOSALS): ChatMoveWiring => ({
         ...daemon,
@@ -38,7 +39,9 @@ describe('what the machine says about moving a chat', () => {
         const home = join(root, 'home');
         store = new ProjectStore(home, projectLinks(), projectOverlays(home));
         daemon = await bootTestDaemon({ home, store, clock: new ManualClock() });
-        chatId = (await newScratchChat(store, {}, OUTSIDE_CHECKOUT)).viewId;
+        const made = await newScratchChat(store, {}, OUTSIDE_CHECKOUT);
+        chatId = made.viewId;
+        chatsId = made.summary.projectId;
         await daemon.chats.create({ chatId, provider: 'claude', cwd: join(store.scratchFolder, chatId) });
         await writeFile(join(store.scratchFolder, chatId, 'notes.md'), 'x');
     });
@@ -74,9 +77,25 @@ describe('what the machine says about moving a chat', () => {
         expect((await moves().info(into(project))).conflicts).toEqual(['notes.md']);
     });
 
-    test('refuses a chat that opened an agent', async () => {
-        await daemon.lineage.put({ projectId: 'p1', nodeId: 'child', openedBy: chatId, depth: 1, agent: true });
+    test('refuses a chat an agent opened', async () => {
+        await daemon.lineage.put({ projectId: 'p1', nodeId: chatId, openedBy: 'chat-0', depth: 1, agent: true });
         expect((await moves().info({ chatId })).refusal).toEqual({ reason: 'agents' });
+    });
+
+    test('refuses for a terminal agent only while its CLI works, not once the CLI left its shell', async () => {
+        await store.hiddenAgents.put({
+            projectId: chatsId,
+            openedBy: chatId,
+            node: { id: 'term-1', kind: 'terminal', title: 'Terminal', x: 0, y: 0, w: 1, h: 1 }
+        });
+        const answers: unknown[] = [];
+        for (const status of ['running', 'needs-you', 'idle', 'error', null]) {
+            const agent = status === null ? null : { status };
+            const spy = spyOn(daemon.sessions, 'get').mockReturnValue({ exited: false, agent } as never);
+            answers.push((await moves().info({ chatId })).refusal?.reason ?? null);
+            spy.mockRestore();
+        }
+        expect(answers).toEqual(['tasks', 'tasks', null, null, null]);
     });
 
     test('refuses a chat whose status is idle while work goes on', async () => {

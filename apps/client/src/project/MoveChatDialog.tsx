@@ -149,15 +149,21 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
     }, [transport, request.chatId, queryKey, recheck, t]);
 
     // The reason to refuse is the chat's state of now: ask again when it changes, so a chat that finishes its turn can move without reopening the dialog.
-    useEffect(
-        () =>
-            transport.on('chat.status', ({ chatId }) => {
-                if (chatId === request.chatId) {
-                    setRecheck((n) => n + 1);
-                }
-            }),
-        [transport, request.chatId]
-    );
+    // Any chat may be an agent of this one, or an agent of those, which only the machine knows; until it answered none is ruled out.
+    const waitsOnAgents = info === null || info.refusal?.reason === 'tasks';
+    useEffect(() => {
+        const askAgain = (chatId: string): void => {
+            if (waitsOnAgents || chatId === request.chatId) {
+                setRecheck((n) => n + 1);
+            }
+        };
+        const stops = [
+            transport.on('chat.status', ({ chatId }) => askAgain(chatId)),
+            transport.on('session.status', ({ sessionId }) => askAgain(sessionId)),
+            transport.on('task.changed', ({ task }) => askAgain(task.parentId))
+        ];
+        return () => stops.forEach((stop) => stop());
+    }, [transport, request.chatId, waitsOnAgents]);
 
     const update = (patch: Partial<MoveForm>): void => {
         if (patch.folder !== undefined) {
@@ -310,7 +316,7 @@ function MoveChatForm({ request, onDone }: { request: MoveChatRequest; onDone():
                         </div>
                     )}
                     <ChoiceCards
-                        className="mt-2"
+                        className="mt-2 wrap-anywhere"
                         label={t('moveChat.folder')}
                         orientation="vertical"
                         radio="end"

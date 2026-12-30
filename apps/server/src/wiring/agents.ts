@@ -32,6 +32,7 @@ import { restartConnectPeers } from '../peer/giver/connect-peer.ts';
 import { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import { PlanStore } from '../plans/plan-store.ts';
 import { grantedFolders } from '../projects/added-folders.ts';
+import { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { projectAccountChooser } from '../projects/project-accounts.ts';
 import { standsOffCanvas } from '../projects/project-index.ts';
 import { ProjectProposals } from '../projects/project-proposals.ts';
@@ -77,6 +78,8 @@ export interface AgentStores {
     notices: NoticeStore;
     outbox: OutboxStore;
     tasks: TaskStore;
+    /* Which of those tasks went to another project with their chat. */
+    movedTasks: MovedTaskStore;
     commandApprovals: CommandApprovals;
     modeApprovals: ModeApprovals;
     computerStore: ComputerUseStore;
@@ -93,6 +96,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
     const notices = new NoticeStore(home, () => clock.now());
     const outbox = new OutboxStore(home);
     const tasks = new TaskStore(home);
+    const movedTasks = new MovedTaskStore(home, tasks);
     const commandApprovals = new CommandApprovals(home);
     const modeApprovals = new ModeApprovals(home);
     const computerStore = new ComputerUseStore(home);
@@ -108,6 +112,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
             await restartConnectPeers(outbox, clock.now());
         }),
         tasks.load(),
+        movedTasks.load(),
         commandApprovals.load(),
         modeApprovals.load(),
         computerStore.load(),
@@ -122,6 +127,7 @@ export async function loadAgentStores(home: string, clock: Clock): Promise<Agent
         notices,
         outbox,
         tasks,
+        movedTasks,
         commandApprovals,
         modeApprovals,
         computerStore,

@@ -85,8 +85,8 @@
         "refusal": {
             "not-in-chats": "Only a chat in Chats can move to a project.",
             "working": "This chat is still working. Stop it, or wait until it is done.",
-            "agents": "A chat with agents cannot move to a project yet.",
-            "tasks": "A chat with tasks cannot move to a project yet.",
+            "agents": "This chat cannot move to a project yet. An agent started it, or one of its agents works on a canvas or in a worktree.",
+            "tasks": "Agents of this chat are still working. Stop them, or wait until they are done.",
             "owedAt": "This chat continues by itself at {{time}}. Send a message or turn that off first.",
             "owed": "This chat still has work waiting. Try again once it is done.",
             "messages": "Messages from other chats wait for its next turn. Move it after that."

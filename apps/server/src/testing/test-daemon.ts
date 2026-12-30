@@ -18,6 +18,7 @@ import type { OutboxStore, OutboxWork } from '../outbox/outbox.ts';
 import type { RemoteTasks, RemoteTasksDeps } from '../peer/giver/remote-tasks.ts';
 import type { PeerTasks } from '../peer/worker/peer-tasks.ts';
 import type { PlanStore } from '../plans/plan-store.ts';
+import type { MovedTaskStore } from '../projects/moved-tasks.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
@@ -36,6 +37,7 @@ import { testRuntime, testSeams, type TestFakes, type TestSeamChoices, type Test
 /* One run of the daemon over a home, wired by `wireDaemon` with the seams of `test-seams.ts` where a process or the outside world would be. */
 export interface TestDaemon extends Pick<TestFakes, 'adapter' | 'claude' | 'codex' | 'chatEnvs' | 'chatCommands' | 'alerts' | 'enqueued'> {
     tasks: TaskStore;
+    movedTasks: MovedTaskStore;
     notices: NoticeStore;
     lineage: AgentLineageStore;
     prompts: PendingPromptStore;
@@ -156,6 +158,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
 
     return {
         tasks: stores.tasks,
+        movedTasks: stores.movedTasks,
         notices: stores.notices,
         lineage: stores.lineage,
         prompts: stores.prompts,

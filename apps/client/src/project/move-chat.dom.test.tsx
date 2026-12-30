@@ -104,13 +104,52 @@ describe('making a project of a chat, or moving it into one', () => {
     test('says why a chat cannot move, turns the fields off and keeps the window in Chats', async () => {
         await open(() => ({ ...INFO, refusal: { reason: 'agents' } }));
         await ask('make');
-        await until(() => dialog()!.textContent!.includes('A chat with agents cannot move'));
+        await until(() => dialog()!.textContent!.includes('This chat cannot move to a project yet'));
         expect(nameField().disabled).toBe(true);
         expect(footerButtons()).toEqual(['Close']);
         await clickOn(button('Close') ?? null);
         await until(() => dialog() === null);
         expect(machine.requests('chat.move')).toHaveLength(0);
         expect(useProject.getState().current?.name).toBe('Chats');
+    });
+
+    test('asks again when an agent of the chat is done', async () => {
+        let working = true;
+        await open(() => ({ ...INFO, refusal: working ? { reason: 'tasks' } : null }));
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('Agents of this chat are still working'));
+
+        working = false;
+        await act(async () =>
+            machine.emit('task.changed', {
+                task: {
+                    id: 'task-1',
+                    projectId: 'chats',
+                    parentId: CHAT.id,
+                    childId: 'chat-agent',
+                    title: 'Count',
+                    prompt: 'count sleeves',
+                    status: 'done',
+                    result: null,
+                    createdAt: 1,
+                    settledAt: 2,
+                    wake: 'sent'
+                }
+            })
+        );
+        await until(() => footerButtons().includes('Make project'));
+        expect(nameField().disabled).toBe(false);
+    });
+
+    test('unlocks once an agent of the chat is done with a message a person sent it', async () => {
+        let working = true;
+        await open(() => ({ ...INFO, refusal: working ? { reason: 'tasks' } : null }));
+        await ask('make');
+        await until(() => dialog()!.textContent!.includes('Agents of this chat are still working'));
+
+        working = false;
+        await act(async () => machine.emit('chat.status', { chatId: 'chat-agent', info: chatInfoOf('chat-agent') }));
+        await until(() => footerButtons().includes('Make project'));
     });
 
     test('follows the chat while the dialog is open: a chat that finishes its turn makes the dialog usable again', async () => {
@@ -155,6 +194,29 @@ describe('making a project of a chat, or moving it into one', () => {
         ]);
         expect(useDocument.getState().activeViewId).toBe(CHAT.id);
         await until(() => dialog() === null);
+    });
+
+    test('moving the only chat follows it instead of starting a new one in the empty Chats', async () => {
+        await open();
+        const answered = Promise.withResolvers<void>();
+        machine.answer('chat.move', async (payload) => {
+            await answered.promise;
+            return { summary: VINYL, viewId: payload.chatId, ownFilesLeftAt: null };
+        });
+        await ask('make');
+        await until(() => button('Make project')?.disabled === false);
+        await clickOn(button('Make project') ?? null);
+        await act(async () =>
+            machine.emit('project.changed', {
+                projectId: 'project-chats',
+                document: { version: 3, rev: 2, name: 'Chats', color: '#000', views: [], shared: [] }
+            })
+        );
+        await until(() => useDocument.getState().layout === null);
+        await act(async () => answered.resolve());
+        await until(() => useProject.getState().current?.projectId === VINYL.projectId);
+        await until(() => dialog() === null);
+        expect(machine.requests('project.newChat')).toEqual([]);
     });
 
     test('a folder where the chat worked that is a project moves the chat into it, by id', async () => {

@@ -4,7 +4,7 @@ import { ProjectNodeSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 import { openerOf } from '../opener.ts';
 
-const HiddenAgentSchema = z.object({
+export const HiddenAgentSchema = z.object({
     projectId: z.string().min(1),
     openedBy: z.string().min(1),
     node: ProjectNodeSchema.extend({ kind: z.enum(['chat', 'terminal']) }),
@@ -41,6 +41,25 @@ export class HiddenAgentStore {
         return this.records.all().filter((agent) => agent.projectId === projectId);
     }
 
+    /* The agents of a project that `openerId` opened and the ones those opened in turn, nearest first. */
+    openedUnder(projectId: string, openerId: string): HiddenAgent[] {
+        const agents = this.inProject(projectId);
+        const openers = new Set([openerId]);
+
+        // A set hands out what is added while it is walked, so this goes down the whole tree and ends on a loop.
+        for (const opener of openers) {
+            for (const agent of agents) {
+                if (agent.openedBy === opener) {
+                    openers.add(agent.node.id);
+                }
+            }
+        }
+
+        openers.delete(openerId);
+
+        return [...openers].map((id) => this.records.get(id)!);
+    }
+
     /* The design folders of the project's hidden design agents, relative to the project folder. */
     designFolders(projectId: string): Array<{ id: string; folder: string }> {
         return this.inProject(projectId).flatMap((agent) => (agent.design === undefined ? [] : [{ id: agent.node.id, folder: agent.design }]));
@@ -49,6 +68,18 @@ export class HiddenAgentStore {
     async put(agent: HiddenAgent): Promise<void> {
         await this.records.write(agent);
         this.onChange?.(agent.projectId);
+    }
+
+    /*
+     * Writes agents down in the project they moved to. Memory takes all of them before the first file is
+     * written, so no project is told of a set with only some of them.
+     */
+    async rehome(agents: readonly HiddenAgent[]): Promise<void> {
+        const projectIds = new Set(agents.flatMap((agent) => [agent.projectId, this.records.get(agent.node.id)?.projectId ?? agent.projectId]));
+        await Promise.all(agents.map((agent) => this.records.write(agent)));
+        for (const projectId of projectIds) {
+            this.onChange?.(projectId);
+        }
     }
 
     /* Forgets these agents, and tells each project they were in that it places them no more. */
