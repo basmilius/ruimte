@@ -69,9 +69,24 @@ test('no closed vocabulary the iPhone app validates in a reply or event gains a 
     expect(driftFrom(baseline, closedVocabularies(schemas))).toEqual([]);
 });
 
+test('an open vocabulary is marked without its words, so a new icon leaves the schemas alone', async () => {
+    const schemas = JSON.parse(await readFile(SCHEMAS_PATH, 'utf8')) as Record<string, JsonSchema>;
+    const marks = new Set<unknown>();
+
+    for (const root of Object.values(schemas)) {
+        walkJsonSchema(root, (json) => {
+            if ('x-open-enum' in json) {
+                marks.add(json['x-open-enum']);
+            }
+        });
+    }
+
+    expect([...marks]).toEqual([true]);
+});
+
 test('a value added to a closed vocabulary names the rule, and an opened one asks the baseline to follow', () => {
     const reply = (values: string[] | null) => ({
-        'request.git.status.result': { type: 'object', properties: { state: values === null ? { type: 'string', 'x-open-enum': ['open'] } : { enum: values } } }
+        'request.git.status.result': { type: 'object', properties: { state: values === null ? { type: 'string', 'x-open-enum': true } : { enum: values } } }
     });
     const baseline = closedVocabularies(reply(['done', 'open']));
 
