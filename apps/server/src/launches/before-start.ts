@@ -7,12 +7,12 @@ import { isWithin } from '@adecore/utils/path';
 import type { LaunchStatus, Worktree } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import { errorText } from '../error-text.ts';
 import type { OutboxWork, RunBeforeStartEntry } from '../outbox/outbox.ts';
 import { endedText } from './after-settle.ts';
 import type { LaunchClock, LaunchRunner } from './runner.ts';
 import { LaunchError, type LaunchStore, type ResolvedLaunch } from './store.ts';
-import { loadStoredChat } from './stored-chat.ts';
 import { WorktreeChoicesSchema, WorktreeChoiceStore } from './worktree-choices.ts';
 
 const SETUP_LIMIT_MINUTES = 10;

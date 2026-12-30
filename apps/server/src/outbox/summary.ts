@@ -4,6 +4,7 @@ import { isCanvasView, type ChatInfo, type ChatItem, type ChatSummarizeResult, t
 import type { ProjectHost } from '../agent-calls/host.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import { ChatError } from '../chat/errors.ts';
+import { loadStoredChat } from '../chat/stored-chat.ts';
 import { errorText } from '../error-text.ts';
 import { newId } from '../projects/ids.ts';
 import { standingWord, type IndexedPlace } from '../projects/project-index.ts';
@@ -110,7 +111,8 @@ class SummaryCoordinator {
     private readonly deps: SummaryCoordinatorDeps;
     // A settled turn is upserted again (its diff, its tree); one entry per turn is enough, and the handler is idempotent after a restart.
     private readonly owed = new Set<string>();
-    private stopped = false;
+    /* Whether the daemon stops, from the moment the chats are written. */
+    stopped = false;
 
     constructor(deps: SummaryCoordinatorDeps) {
         this.deps = deps;
@@ -182,8 +184,8 @@ interface DeliverSummaryDeps {
     locate(id: string): IndexedPlace | null;
     titleFor(id: string): string | null;
     mutate: ProjectHost['mutate'];
-    /* Leaves the note and the preamble in the original; false when it was there already. */
-    deliver(chatId: string, summary: { noteId: string; note: string; from: string; preamble: string }): Promise<boolean>;
+    /* Leaves the note and the preamble in the original, once; `wait` when the daemon stops first. */
+    deliver(chatId: string, summary: { noteId: string; note: string; from: string; preamble: string }): Promise<OutboxOutcome>;
     /* A warning in a chat's thread, loading it when nobody has. */
     note(chatId: string, text: string): Promise<void>;
 }
@@ -234,7 +236,7 @@ function deliverSummaryHandler(deps: DeliverSummaryDeps) {
         const fork = await deps.source(forkId);
         const after = fork?.info.forkOf === undefined ? null : turnNumber(original.items, fork.info.forkOf.turnId);
         const texts = summaryTexts(text, { id: forkId, title: deps.titleFor(forkId) ?? forkId, kind: standingWord(forkPlace) }, after);
-        await deps.deliver(originalId, { noteId: summaryNoteId(turnId), note: texts.note, from: forkId, preamble: texts.preamble });
+        return deps.deliver(originalId, { noteId: summaryNoteId(turnId), note: texts.note, from: forkId, preamble: texts.preamble });
     };
 }
 
@@ -277,7 +279,19 @@ export function wireSummaries(wiring: {
         locate: (id) => wiring.projects.locate(id),
         titleFor: wiring.titleFor,
         mutate: (projectId, apply) => wiring.projects.mutate(projectId, apply),
-        deliver: (chatId, summary) => wiring.chats.core.deliverNote(chatId, summary),
+        deliver: async (chatId, summary) => {
+            await loadStoredChat(wiring.chats.core, chatId);
+
+            // The note goes into the chat's log at once and the preamble only into its record. Past the last
+            // write of that record the preamble would be lost, so no await may come between this and the delivery.
+            if (!coordinator.stopped) {
+                wiring.chats.core.get(chatId)?.deliverNote(summary);
+
+                return;
+            }
+
+            return 'wait';
+        },
         note
     };
     return {
