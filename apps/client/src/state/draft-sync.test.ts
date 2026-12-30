@@ -270,6 +270,34 @@ describe('a draft typed on another device', () => {
         expect(kept?.draft?.text).toBe(text);
     });
 
+    test('while a read of the list fails is asked for once more', async () => {
+        let reads = 0;
+        machine.answer('draft.list', () => {
+            reads++;
+
+            if (reads > 1) {
+                return { drafts: [kept!] };
+            }
+
+            saveElsewhere('Typed there');
+
+            return Promise.reject(new TransportError('internal', 'Not now'));
+        });
+        start();
+        await turnOver();
+        await turnOver();
+        expect(readDraft(CHAT).text).toBe('Typed there');
+        expect(reads).toBe(2);
+    });
+
+    test('and a list that keeps failing is not asked for without end', async () => {
+        machine.answer('draft.list', () => Promise.reject(new TransportError('internal', 'Not now')));
+        start();
+        await turnOver();
+        await turnOver();
+        expect(machine.requests('draft.list').length).toBeLessThanOrEqual(2);
+    });
+
     test('follows what nobody changed here, and is cleared here when it was sent there', async () => {
         start();
         await turnOver();

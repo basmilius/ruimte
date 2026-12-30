@@ -119,6 +119,8 @@ class DraftSync {
     /* Whether this link named every draft of the machine. Before that, one that was sent elsewhere still looks unsaved here. */
     private listed = false;
     private listing = false;
+    /* Something changed while the list was read, which nothing brings up again if that read fails. */
+    private missed = false;
 
     constructor(endpointId: string, transport: Transport, answers: () => boolean) {
         this.endpointId = endpointId;
@@ -218,16 +220,28 @@ class DraftSync {
     }
 
     private list(): void {
-        if (this.listing || !this.answers()) {
+        if (!this.answers()) {
+            return;
+        }
+
+        if (this.listing) {
+            this.missed = true;
             return;
         }
 
         const { generation } = this;
         this.listing = true;
+        this.missed = false;
 
         const read = this.refresh().finally(() => {
-            if (generation === this.generation) {
-                this.listing = false;
+            if (generation !== this.generation) {
+                return;
+            }
+
+            this.listing = false;
+
+            if (!this.listed && this.missed) {
+                this.list();
             }
         });
 
