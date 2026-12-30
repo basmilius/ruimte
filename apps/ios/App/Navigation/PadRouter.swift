@@ -82,9 +82,9 @@ final class PadRouter {
     var newChat = false
     /// Needs you under the amber button of the content column.
     var needsYou = false
-    /// Moves with every tap from outside the app that landed here, which folds the answer over Home, and with a place
-    /// the window came back to. What the person does themselves leaves it.
-    var landings = 0
+    /// Moves with every tap from outside the app that landed here, which folds the answer over Home. A window that
+    /// comes back to its place, and what the person does themselves, leave it.
+    private(set) var landings = 0
     /// The machine whose Home a notification asked for, until Home stands on it.
     var homeMachine: String?
 

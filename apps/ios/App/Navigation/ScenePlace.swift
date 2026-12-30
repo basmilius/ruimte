@@ -227,12 +227,10 @@ struct SceneRestoration: ViewModifier {
         case .there:
             guard untouched else { return }
             if MobileDevice.isPad {
-                padRouter.landings += 1
                 padRouter.restore(target, runtime: runtime)
                 // A window made for one view has no use for the list yet.
                 if stored == nil, target.alone { padRouter.sidebar = .detailOnly }
             } else {
-                router.landings += 1
                 router.restore(target, runtime: runtime)
             }
         case .gone: stored = ScenePlace.stored(nil)

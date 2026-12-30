@@ -180,6 +180,36 @@ import UIKit
         #expect(notifications.destination(in: scene, active: true) == nil)
     }
 
+    /// A window that comes back to its place is no tap, so it takes nothing down.
+    @Test func aWindowThatComesBackLeavesAnOpenAnswerOnHome() async throws {
+        let domain = "OutsideTapTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let design = DesignMachines.pair(DesignOutsideSample.answer, DesignPagesSample.answer)
+        defer { design.shutdown() }
+        let machineID = try #require(design.machines.first?.id)
+        let home = HomeModel(defaults: defaults)
+        home.pick(machineID, runtime: design.runtime)
+        let stage = RestoringStage(
+            runtime: design.runtime, home: home, router: PhoneRouter(), padRouter: PadRouter(),
+            opening: ScenePlace(machineID: machineID, projectID: "ruimte"))
+        let window = UIWindow.showing(UIHostingController(rootView: stage.environment(\.scenePhase, .active)))
+        defer { window.close() }
+        await displayFrames(2)
+        let answer = try #require(home.store?.kept.answer)
+        let question = #"[{"kind":"user","id":"u","createdAt":1000,"turnId":"t","text":"What is next?"}]"#
+        let items = try JSONDecoder().decode([ChatItem].self, from: Data(question.utf8))
+        answer.see(HomeExchange(items: items), working: false)
+        answer.open()
+        await displayFrames()
+
+        design.runtime.account = Account(id: "design-account", provider: .apple, login: nil)
+        for _ in 0..<200 where stage.project == nil { await displayFrames() }
+        #expect(stage.project == "ruimte")
+        await displayFrames(2)
+        #expect(answer.opens)
+    }
+
     private func movedOn(_ notifications: NotificationCoordinator) -> MovedOnAction {
         MovedOnAction(scene: scene) { [scene] in notifications.movedOn(in: scene) }
     }
@@ -207,5 +237,24 @@ private struct ComposerStage: View {
 
     var body: some View {
         ChatComposerView(model: model, sheets: sheets, focused: $focused, availableHeight: 600) { _ in }
+    }
+}
+
+private struct RestoringStage: View {
+    let runtime: AppRuntime
+    let home: HomeModel
+    let router: PhoneRouter
+    let padRouter: PadRouter
+    let opening: ScenePlace
+
+    var project: String? { (MobileDevice.isPad ? padRouter.listed : router.project)?.workspace.projectID }
+
+    var body: some View {
+        Color.clear
+            .modifier(
+                HomeKeeper(
+                    runtime: runtime, home: home, landings: MobileDevice.isPad ? padRouter.landings : router.landings)
+            )
+            .modifier(SceneRestoration(runtime: runtime, router: router, padRouter: padRouter, opening: opening))
     }
 }
