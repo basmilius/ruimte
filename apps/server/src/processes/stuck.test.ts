@@ -33,6 +33,7 @@ function agent(status: AgentState['status'], updatedAt: number, overrides: Parti
         kind: 'claude',
         status,
         updatedAt,
+        heardAt: updatedAt,
         reportsEnd: true,
         ...overrides
     };

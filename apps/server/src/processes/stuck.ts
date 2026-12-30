@@ -39,8 +39,12 @@ export type StuckThresholds = { [K in keyof typeof STUCK_THRESHOLDS]: number };
 export interface AgentState {
     kind: string;
     status: AgentStatus;
-    /* The last hook event, or the last event of a chat. */
+    /* The last hook event that changed what the agent says, or the last event of a chat. */
     updatedAt: number;
+
+    /* The last sign of life, a hook event that changed nothing included. */
+    heardAt: number;
+
     /* Whether the CLI says goodbye with SessionEnd; without it a clean exit and a crash look the same. */
     reportsEnd: boolean;
     /* A chat whose open turn already told the person its CLI went quiet; the silent warning would say it twice. */
@@ -151,7 +155,7 @@ export class StuckJudge {
     /* The awake clock at the last observation without a process the daemon started, so it was awake for no longer than since then. */
     private readonly bornAfter = new Map<string, number>();
     private lastAwakeMs: number | null = null;
-    /* A dismissed warning stays quiet until the hook status of its node moves on. */
+    /* A dismissed warning stays quiet until the hook status of its node moves on, and a silent one until its agent is heard again. */
     private readonly dismissed = new Map<string, number | null>();
     private readonly stamps = new Map<string, number | null>();
 
@@ -311,7 +315,7 @@ export class StuckJudge {
     private judgeSilent(observation: Observation, group: ObservedGroup, agent: AgentState, agentProcess: ObservedProcess | undefined, raise: Raise): void {
         const limits = this.thresholds;
         const { at } = observation;
-        if (at - agent.updatedAt < limits.silentAfterMs) {
+        if (at - agent.heardAt < limits.silentAfterMs) {
             return;
         }
         const points = covering(this.nodeSeries.get(group.nodeId) ?? [], at, limits.silentAfterMs, limits.coverageSlackMs);
@@ -333,11 +337,11 @@ export class StuckJudge {
                 pid: target?.pid ?? null,
                 startTime: target?.startTime ?? null,
                 name: target?.name ?? null,
-                since: agent.updatedAt,
+                since: agent.heardAt,
                 value: cpu
             },
             null,
-            agent.updatedAt
+            agent.heardAt
         );
     }
 
