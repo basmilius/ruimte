@@ -152,12 +152,19 @@ struct HomeAnswerReader: View {
     private struct Seen: Equatable {
         let exchange: HomeExchange?
         let working: Bool
+        /// The chat is read again as Home comes back, and what stood there stays until it was.
+        let unread: Bool
+    }
+
+    private var seen: Seen {
+        let exchange = HomeExchange(items: model.items)
+        return Seen(exchange: exchange, working: model.working, unread: exchange == nil && model.info == nil)
     }
 
     var body: some View {
         Color.clear
-            .onChange(of: Seen(exchange: HomeExchange(items: model.items), working: model.working), initial: true) {
-                _, seen in answer.see(seen.exchange, working: seen.working)
+            .onChange(of: seen, initial: true) { _, seen in
+                if !seen.unread { answer.see(seen.exchange, working: seen.working) }
             }
             .task(id: model.missesQuestion) { await model.loadQuestion() }
             .task(id: answer.view) {

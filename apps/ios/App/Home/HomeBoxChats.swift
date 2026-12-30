@@ -77,14 +77,24 @@ final class HomeBoxChats {
         for model in models.values where !model.isAttached { model.attach() }
     }
 
-    func letGo() {
+    /// Lets the last chat go while Home is away. The one in the box stays, or its composer would be made anew in the
+    /// middle of the way back.
+    func rest() {
         last?.feed.stop()
+        last = nil
+        coming = boxed
+        turn()
+    }
+
+    func letGo() {
+        rest()
         models.values.forEach(session.releaseChat)
         models = [:]
-        last = nil
         boxed = nil
         coming = nil
     }
+
+    isolated deinit { letGo() }
 
     /// Takes the chat the session holds, so the draft here is the one every other screen of it has.
     private func hold(_ id: String) -> ChatModel {

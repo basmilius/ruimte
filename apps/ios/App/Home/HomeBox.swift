@@ -23,6 +23,43 @@ import SwiftUI
     }
 }
 
+/// How much room the box has. While it rests in the tab bar the bars come and go under it, and following them would draw
+/// a composer nobody sees on every frame.
+@MainActor @Observable final class HomeBoxSpace {
+    private(set) var height: CGFloat = 0
+    @ObservationIgnored private var latest: CGFloat = 0
+
+    func measured(_ height: CGFloat, resting: Bool) {
+        latest = height
+        settle(resting: resting && self.height > 0)
+    }
+
+    func settle(resting: Bool) {
+        if !resting, height != latest { height = latest }
+    }
+}
+
+/// Keeps the box where it stood while the line in the tab bar is on its way back, or it would drop to the tabs and jump
+/// up again once the line is there.
+private struct HomeFieldRoom: ViewModifier {
+    let rests: Bool
+    /// What the bars took of the page when the line last stood there.
+    @State private var taken: CGFloat = 0
+    @Environment(\.homeFieldInTabBar) private var inTabBar
+    @Environment(\.homeFieldStands) private var stands
+
+    func body(content: Content) -> some View {
+        GeometryReader { page in
+            content.padding(.bottom, inTabBar && rests && !stands ? max(0, taken - page.safeAreaInsets.bottom) : 0)
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.safeAreaInsets.bottom
+        } action: { bottom in
+            if stands { taken = bottom }
+        }
+    }
+}
+
 /// Whether a person turns a page, which the bars over the box show.
 @MainActor @Observable final class HomeTurning {
     var now = false
@@ -34,12 +71,11 @@ struct HomeBox: View {
     let now: NowModel
     let scheduled: ScheduledModel
     @Bindable var home: HomeModel
-    let doors: HomeDoors
     let room: HomeBoxRoom
     let turning: HomeTurning
     /// The bars show when the app starts and while a person turns a page.
     @State private var showsBars = true
-    @State private var available: CGFloat = 0
+    @State private var available = HomeBoxSpace()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
@@ -49,11 +85,13 @@ struct HomeBox: View {
             if home.typing { typingShield }
             box
         }
+        .modifier(HomeFieldRoom(rests: home.store?.resting == true))
         .onGeometryChange(for: CGFloat.self) {
             $0.size.height
         } action: {
-            available = $0
+            available.measured($0, resting: home.store?.resting == true)
         }
+        .onChange(of: home.store?.resting) { _, resting in available.settle(resting: resting == true) }
         .onChange(of: home.typing) { _, typing in if !typing { room.settle() } }
         .task(id: turning.now) {
             if turning.now {
@@ -78,7 +116,7 @@ struct HomeBox: View {
 
     private var box: some View {
         HomePromptBox(
-            runtime: runtime, now: now, home: home, focused: $home.typing, availableHeight: available
+            runtime: runtime, now: now, home: home, focused: $home.typing, availableHeight: available.height
         )
         .frame(maxWidth: MobileMetrics.chatColumn)
         .padding(.horizontal, HomeRowMetrics.margin).padding(.top, MobileSpacing.medium).padding(

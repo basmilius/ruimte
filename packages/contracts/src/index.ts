@@ -9,6 +9,7 @@ import { RUIMTE_AGENT_REQUEST_SCHEMAS, RUIMTE_AGENT_EVENT_SCHEMAS } from './agen
 import { ARCHIVE_REQUEST_SCHEMAS } from './archive.ts';
 import { ARTIFACT_REQUEST_SCHEMAS, ARTIFACT_EVENT_SCHEMAS } from './artifact.ts';
 import { AUTH_REQUEST_SCHEMAS, AUTH_EVENT_SCHEMAS } from './auth.ts';
+import { BROWSER_RUN_EVENT_SCHEMAS, BROWSER_RUN_REQUEST_SCHEMAS } from './browser-run.ts';
 import { BROWSER_REQUEST_SCHEMAS, BROWSER_EVENT_SCHEMAS } from './browser.ts';
 import { BYTES_REQUEST_SCHEMAS } from './bytes.ts';
 import { CHAT_GLANCES_REQUEST_SCHEMAS } from './chat-glances.ts';
@@ -76,6 +77,7 @@ export * from './agent-usage.ts';
 export * from './archive.ts';
 export * from './auth.ts';
 export * from './browser.ts';
+export * from './browser-run.ts';
 export * from './browser-url.ts';
 export * from './page-errors.ts';
 export * from './bytes.ts';
@@ -256,6 +258,7 @@ export const REQUEST_SCHEMAS = {
     ...PORT_REQUEST_SCHEMAS,
     ...PROCESSES_REQUEST_SCHEMAS,
     ...COMPUTER_REQUEST_SCHEMAS,
+    ...BROWSER_RUN_REQUEST_SCHEMAS,
     ...SECRETS_REQUEST_SCHEMAS,
     ...VOICE_REQUEST_SCHEMAS,
     ...AGENT_INTEGRATIONS_REQUEST_SCHEMAS,
@@ -314,6 +317,7 @@ export const EVENT_SCHEMAS = {
     ...PORT_EVENT_SCHEMAS,
     ...PROCESSES_EVENT_SCHEMAS,
     ...COMPUTER_EVENT_SCHEMAS,
+    ...BROWSER_RUN_EVENT_SCHEMAS,
     ...SECRETS_EVENT_SCHEMAS,
     ...VOICE_EVENT_SCHEMAS,
     ...MACHINE_UPDATE_EVENT_SCHEMAS,

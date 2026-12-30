@@ -1,6 +1,7 @@
 import { nodeSessionFs, spawnChatProcess, suggestChatTitle } from '@adecore/agents/chat';
 import { systemClock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
+import { systemBrowserRuns } from '../browser-runs/system-seam.ts';
 import { errorText } from '../error-text.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { runGh } from '../git/github.ts';
@@ -49,6 +50,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         usage: { probe: null },
         language: { run: runCommand, findProgram: toolchainCandidates },
         visualLauncher: childLauncher(renderCommand(runtime.compiled, process.execPath, process.execArgv, runtime.sourceDir)),
+        browserRuns: systemBrowserRuns(),
         skillDisk: nodeSkillDisk,
         voiceLive: openAiLive(),
         power: { hold: blockHolder, closedLid: macClosedLidSystem },

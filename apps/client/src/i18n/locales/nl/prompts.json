@@ -50,6 +50,14 @@
         "confirming": "Bevestigen…",
         "decline": "Weigeren"
     },
+    "browserRun": {
+        "heading": "Mag een agent {{host}} openen?",
+        "body": "{{node}} in {{project}} wil met een eigen browser openbare adressen bereiken.",
+        "bodyNoProject": "{{node}} wil met een eigen browser openbare adressen bereiken.",
+        "scope": "De browser begint leeg, zonder jouw aanmeldingen. Je antwoord geldt voor elk openbaar adres tot deze browser sluit.",
+        "allow": "Toestaan",
+        "deny": "Niet toestaan"
+    },
     "mergeProposal": {
         "merge": "{{branch}} mergen in {{into}}",
         "squash": "{{branch}} squashen in {{into}}",

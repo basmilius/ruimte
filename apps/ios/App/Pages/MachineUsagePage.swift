@@ -490,7 +490,7 @@ struct MachineUsagePage: View {
             guard let age = UsageLimitSection.age(entry, now: now.timeIntervalSince1970 * 1000) else { return nil }
             return String(localized: "updated \(readAgo(age))")
         }
-        return [label(section.kind), section.entry?.plan?.capitalized, updated].compactMap { $0 }
+        return [label(section.kind), PlanName.of(section.entry?.plan), updated].compactMap { $0 }
             .joined(separator: " · ")
     }
 

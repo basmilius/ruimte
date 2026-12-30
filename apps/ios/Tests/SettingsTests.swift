@@ -85,7 +85,9 @@ final class NotificationPreferencesTests: XCTestCase {
         var preferences = NotificationPreferences()
         preferences.set(.off, machineID: "studio", projectID: "recipes")
         preferences.adopt(
-            .object(["subscribed": .bool(false), "approvals": .bool(false), "notify": .array([]), "projects": .array([])]),
+            .object([
+                "subscribed": .bool(false), "approvals": .bool(false), "notify": .array([]), "projects": .array([]),
+            ]),
             machineID: "studio", kinds: true)
         XCTAssertEqual(preferences.projects, ["studio": ["recipes": .off]])
         XCTAssertEqual(preferences.notify, [.needsYou])
@@ -129,16 +131,20 @@ final class NotificationPreferencesTests: XCTestCase {
         preferences.adopt(result, machineID: "studio", kinds: false)
         XCTAssertNil(preferences.quietHours)
         preferences.adopt(result, machineID: "studio", kinds: true)
-        XCTAssertEqual(preferences.quietHours, QuietHours(on: true, days: [1, 7], start: 23 * 60 + 15, end: 6 * 60 + 45))
+        XCTAssertEqual(
+            preferences.quietHours, QuietHours(on: true, days: [1, 7], start: 23 * 60 + 15, end: 6 * 60 + 45))
     }
 
     func testHoursThatAreNoHoursAreNotAdopted() {
         XCTAssertNil(QuietHours(wire: nil))
-        XCTAssertNil(QuietHours(wire: .object(["days": .array([]), "start": .string("22:00"), "end": .string("07:00")])))
         XCTAssertNil(
-            QuietHours(wire: .object(["days": .array([.number(1)]), "start": .string("25:00"), "end": .string("07:00")])))
+            QuietHours(wire: .object(["days": .array([]), "start": .string("22:00"), "end": .string("07:00")])))
         XCTAssertNil(
-            QuietHours(wire: .object(["days": .array([.number(9)]), "start": .string("22:00"), "end": .string("07:00")])))
+            QuietHours(
+                wire: .object(["days": .array([.number(1)]), "start": .string("25:00"), "end": .string("07:00")])))
+        XCTAssertNil(
+            QuietHours(
+                wire: .object(["days": .array([.number(9)]), "start": .string("22:00"), "end": .string("07:00")])))
     }
 
     func testPreferencesStoredBeforeQuietHoursStillLoad() throws {
@@ -298,7 +304,8 @@ private actor FakeAccountAPI: AccountAPI {
         deletion.typed = "DELETE"
         await deletion.delete()
         XCTAssertEqual(
-            deletion.problem, "Apple did not end Sign in with Apple for Ruimte, so your account is still here. Try again.")
+            deletion.problem,
+            "Apple did not end Sign in with Apple for Ruimte, so your account is still here. Try again.")
         XCTAssertFalse(deletion.deleted)
         XCTAssertEqual(signedOut, 0)
 
@@ -361,9 +368,36 @@ private actor FakeAccountAPI: AccountAPI {
         let agents = MachineAgentsModel.agents(providers: providers, accounts: accounts.accountsSnapshot)
         XCTAssertEqual(agents.map(\.kind), ["claude"])
         XCTAssertEqual(agents[0].models.map(\.slug), ["opus"])
-        XCTAssertEqual(agents[0].accounts.map(\.detail), ["Max · bas@example.com", "Not logged in"])
+        XCTAssertEqual(agents[0].accounts.map(\.detail), ["Max · bas@example.com", "Not signed in"])
         XCTAssertEqual(agents[0].accounts.map(\.name), ["Claude Code", "Work"])
         XCTAssertEqual(agents[0].accounts[1].state, "signed-out")
+    }
+
+    func testAPlanReadsAsItsProviderWritesIt() {
+        XCTAssertEqual(["max", "prolite", "Team"].map { PlanName.of($0) }, ["Max", "Pro Lite", "Team"])
+        XCTAssertNil(PlanName.of(nil))
+        XCTAssertNil(PlanName.of(""))
+    }
+
+    @MainActor func testNewChatsListsEveryAgentOnceWithTheModelsOfAllMachines() {
+        let older = [ProviderWire.provider("claude", models: [ProviderWire.model("opus")], defaultModel: "opus")]
+        let newer = [
+            ProviderWire.provider("claude", models: [ProviderWire.model("opus"), ProviderWire.model("fable")]),
+            ProviderWire.provider("codex", models: [ProviderWire.model("astra")]),
+            ProviderWire.provider("grok", models: []),
+        ]
+        let agents = NewChatsModel.merged([older.map(\.providerInfo), newer.map(\.providerInfo)])
+        XCTAssertEqual(agents.map(\.kind), ["claude", "codex"])
+        XCTAssertEqual(agents[0].models.map(\.slug), ["opus", "fable"])
+        XCTAssertEqual(agents[0].defaultModel, "opus")
+    }
+
+    @MainActor func testVoiceSuggestsTheLanguagesOfThisDeviceItSpeaks() {
+        let offered = ["en", "fr", "de", "nl"]
+        let suggested = VoicePreferences.suggestedLanguages(
+            preferred: ["nl-NL", "tlh", "en-US", "en-GB"], offered: offered)
+        XCTAssertEqual(suggested, ["nl", "en"])
+        XCTAssertEqual(VoicePreferences.otherLanguages(than: suggested, offered: offered), ["de", "fr"])
     }
 
     @MainActor func testAnAccountListThatFailedSaysSoAndLeavesTheAgents() async {

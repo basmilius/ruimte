@@ -5,13 +5,16 @@ import UIKit
 /// `hidesBottomBarWhenPushed` does. SwiftUI's tab bar ignores that flag, and `.toolbar(.hidden, for: .tabBar)` drops
 /// the bar at once as the push starts and brings it back after the pop. So whoever starts a push to a page without the
 /// bar says so beforehand, while the bar still shows; a picture of the bar then sits on the page under the push, slides
-/// away with it and comes back with it, until the real bar shows again.
+/// away with it and comes back with it, until the real bar shows again. The line over the bar is in the picture too, and
+/// `PhoneHome` says when the real one stands there.
 @MainActor enum TabBarPushes {
     /// A picture holds this long, so one that no push took never reaches a later, unrelated one.
     private static let lifetime: TimeInterval = 1
-    /// How many passes of the main queue a picture waits for the real bar after its page came back.
-    private static let returnPasses = 10
+    /// How long a picture waits for the real bar and its line after its page came back.
+    private static let returnTime: TimeInterval = 0.6
     private static var next: (picture: UIView, frame: CGRect, at: Date)?
+    /// Whether the line over the bar still has to follow the bar back.
+    private(set) static var lineComes = false
     /// The pages under a push that hold a picture of the bar, weakly, so a page that leaves takes its own along.
     private static let pictures = NSMapTable<UIViewController, UIView>.weakToStrongObjects()
     private static var installed = false
@@ -21,7 +24,15 @@ import UIKit
         next = nil
         // The bar's glass is drawn outside the bar's own view, so the picture is of the window where the bar shows.
         guard let tabs = tabBarController(), !tabs.isTabBarHidden, let window = tabs.view.window else { return }
-        let frame = tabs.tabBar.convert(tabs.tabBar.bounds, to: window)
+        var frame = tabs.tabBar.convert(tabs.tabBar.bounds, to: window)
+        if let line = tabs.bottomAccessory?.contentView, line.window === window {
+            // Its glass reaches past the view, and between tabs that folded it stands within the bar already.
+            let over = line.convert(line.bounds, to: window).insetBy(dx: 0, dy: -12)
+            if over.minY < frame.minY {
+                frame = CGRect(x: frame.minX, y: over.minY, width: frame.width, height: frame.maxY - over.minY)
+                lineComes = true
+            }
+        }
         guard let picture = window.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero)
         else { return }
         next = (picture, frame, .now)
@@ -60,25 +71,27 @@ import UIKit
     fileprivate static func returned(to page: UIViewController) {
         guard let picture = pictures.object(forKey: page) else { return }
         pictures.removeObject(forKey: page)
-        remove(picture, once: page.tabBarController, shows: returnPasses)
+        Task { [weak tabs = page.tabBarController] in
+            let start = Date.now
+            while let tabs, tabs.isTabBarHidden || lineComes, Date.now.timeIntervalSince(start) < returnTime {
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+            lineComes = false
+            picture.removeFromSuperview()
+        }
     }
 
-    private static func remove(_ picture: UIView, once tabs: UITabBarController?, shows passes: Int) {
-        guard let tabs, tabs.isTabBarHidden, passes > 0 else {
-            picture.removeFromSuperview()
-            return
-        }
-        DispatchQueue.main.async { remove(picture, once: tabs, shows: passes - 1) }
-    }
+    /// Lets the picture go once the line over the bar stands, or will not come back.
+    static func lineReturned() { lineComes = false }
 
     /// Waits until the bar shows again after a pop, and answers at once while it shows. UIKit tells nobody when it does.
     static func barReturned() async {
         guard tabBarController()?.isTabBarHidden == true else { return }
         while tabBarController()?.isTabBarHidden == true, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(30))
+            try? await Task.sleep(for: .milliseconds(8))
         }
         // It lays itself out in the passes after that.
-        try? await Task.sleep(for: .milliseconds(100))
+        try? await Task.sleep(for: .milliseconds(50))
     }
 
     private static func tabBarController() -> UITabBarController? {
@@ -120,5 +133,6 @@ extension UIViewController {
     @objc fileprivate func ruimteViewDidAppear(_ animated: Bool) {
         ruimteViewDidAppear(animated)
         TabBarPushes.returned(to: self)
+        if let tabBarController { TabSwitches.install(on: tabBarController) }
     }
 }

@@ -5,12 +5,20 @@ import RuimteTransport
 
 @MainActor @Observable
 final class ConnectionProbe {
+    struct Check: Identifiable {
+        let id = UUID()
+        let at: Date
+        let text: String
+
+        var time: String { at.formatted(date: .omitted, time: .standard) }
+    }
+
     var machine: Machine?
     var status = String(localized: "Not connected")
     var hello: ServerHelloResult?
     var route: LinkRoute?
     var elapsedMilliseconds: Int?
-    var history: [String] = []
+    var history: [Check] = []
     private var lease: MachineLease?
     private var startedAt = ContinuousClock.now
     private var helloID: String?
@@ -61,6 +69,38 @@ final class ConnectionProbe {
         startedAt = .now
         status = String(localized: "Reconnecting")
         runtime.connections.reconnect(machineID: Self.connectionKey(machine.id))
+    }
+
+    /// What a person pastes into a report, one fact to a line.
+    var results: String {
+        var lines: [String] = []
+        if let machine { lines.append("\(machine.name): \(summary)") }
+        lines += facts.map { "\($0.title): \($0.value)" }
+        lines.append("\(String(localized: "Protocol")): \(WireConstants.protocolVersion)")
+        lines += history.map { "\($0.time)  \($0.text)" }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The status, with how long the machine took once it answered.
+    var summary: String {
+        guard hello != nil, let elapsedMilliseconds else { return status }
+        return "\(status) · \(String(localized: "\(elapsedMilliseconds) ms", comment: "Duration in milliseconds"))"
+    }
+
+    /// What the test found out about the machine.
+    var facts: [(title: String, value: String)] {
+        var facts: [(title: String, value: String)] = []
+        if let route { facts.append((String(localized: "Route"), route.label)) }
+        if let hello {
+            facts.append((String(localized: "Version"), hello.version))
+            facts.append(
+                (
+                    String(localized: "Platform"),
+                    [hello.platform, hello.model].compactMap { $0 }.joined(separator: " · ")
+                ))
+            facts.append((String(localized: "Home"), hello.home))
+        }
+        return facts
     }
 
     func foregrounded() { startedAt = .now }
@@ -122,7 +162,7 @@ final class ConnectionProbe {
     }
 
     private func record(_ text: String) {
-        history.insert("\(Date.now.formatted(date: .omitted, time: .standard))  \(text)", at: 0)
+        history.insert(Check(at: .now, text: text), at: 0)
         if history.count > 20 { history.removeLast(history.count - 20) }
     }
 }

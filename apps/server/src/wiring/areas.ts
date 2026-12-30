@@ -7,6 +7,7 @@ import { agentServersArea } from '../handlers/agent-servers.ts';
 import { archiveArea } from '../handlers/archive.ts';
 import { artifactArea } from '../handlers/artifact.ts';
 import { authArea } from '../handlers/auth.ts';
+import { browserRunsArea } from '../handlers/browser-runs.ts';
 import { browserArea } from '../handlers/browser.ts';
 import { bytesArea } from '../handlers/bytes.ts';
 import { chatImageArea } from '../handlers/chat-image.ts';
@@ -164,6 +165,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         remoteArea(remoteDeps(input)),
         routineArea({ routines: routines.routines, watchers: routines.watchers, skills: (payload) => routines.skills(payload) }),
         browserArea({ browsers: devices.browsers, pages: devices.browserPages, streamingAllowed }),
+        browserRunsArea({ runs: input.browserRuns, streamingAllowed }),
         devicesLifecycle(devices),
         deviceArea({ devices: devices.devices, control: devices.deviceControl, watch: devices.deviceWatch, streamingAllowed, home: runtime.config.home }),
         projectArea(projectDeps(input)),

@@ -322,16 +322,12 @@ struct NowNewChatSheet: View {
     private func pickerRow<Choices: View>(
         _ title: String, value: String, @ViewBuilder choices: () -> Choices
     ) -> some View {
-        Menu {
-            choices()
-        } label: {
-            PageRow(title: title) {
-                EmptyView()
-            } trailing: {
-                PageValue(value: value)
-            }
+        PageRow(title: title) {
+            EmptyView()
+        } trailing: {
+            PageMenuValue(value: value)
         }
-        .buttonStyle(.plain)
+        .rowMenu(title: title, value: value) { choices() }
     }
 }
 
@@ -417,7 +413,7 @@ struct NewChatAgentPage: View {
                 comment: "How much of its weekly limit an account used")
         }
         let spent = catalog.isAtLimit(entry) ? String(localized: "At its usage limit") : nil
-        return [provider, limits?.plan?.capitalized, week, spent].compactMap { $0 }.joined(separator: " · ")
+        return [provider, PlanName.of(limits?.plan), week, spent].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(

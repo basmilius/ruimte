@@ -12,7 +12,7 @@ import {
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
-import type { ComputerApproval, LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
+import type { BrowserRunApproval, ComputerApproval, LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +25,7 @@ import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
+import { useBrowserRunApprovals } from '@/state/browser-runs';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
@@ -44,6 +45,7 @@ const EXCERPT_LINES = 4;
 const NO_SECRETS: readonly SecretRequest[] = [];
 const NO_PROPOSALS: readonly ProjectProposal[] = [];
 const NO_TUNNEL_PROPOSALS: readonly TunnelProposal[] = [];
+const NO_BROWSER_RUNS: readonly BrowserRunApproval[] = [];
 const NO_MERGE_PROPOSALS: readonly MergeProposal[] = [];
 const NO_LAUNCH_APPROVALS: readonly LaunchApproval[] = [];
 
@@ -123,6 +125,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean
     const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
     const proposals = useProposals((state) => (reviews ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
+    const browserRuns = useBrowserRunApprovals((state) => state.proposals[endpointId] ?? NO_BROWSER_RUNS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
     const launchApprovals = useLaunchApprovals((state) => state.proposals[endpointId] ?? NO_LAUNCH_APPROVALS);
     const [read, setRead] = useState<{ chat: ChatState | null; failed: boolean } | null>(null);
@@ -178,6 +181,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean
             secrets,
             proposals,
             tunnelProposals,
+            browserRuns,
             mergeProposals,
             launchApprovals,
             waitingSince: new Map(since === undefined ? [] : [[key, since]])
@@ -192,6 +196,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean
         secrets,
         proposals,
         tunnelProposals,
+        browserRuns,
         mergeProposals,
         launchApprovals,
         endpointId,

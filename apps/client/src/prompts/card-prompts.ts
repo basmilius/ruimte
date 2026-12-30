@@ -1,5 +1,15 @@
-import type { ComputerApproval, LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, Task, TunnelProposal } from '@ruimte/contracts';
+import type {
+    BrowserRunApproval,
+    ComputerApproval,
+    LaunchApproval,
+    MergeProposal,
+    ProjectProposal,
+    SecretRequest,
+    Task,
+    TunnelProposal
+} from '@ruimte/contracts';
 import {
+    browserRunPrompt,
     computerPrompt,
     launchApprovalPrompt,
     mergeProposalPrompt,
@@ -13,6 +23,7 @@ import type { Delegate } from '@/state/delegation';
 /* The cards the machine raises for its agents; each names the chat or terminal whose agent asks. */
 export interface AgentCards {
     computer: readonly ComputerApproval[];
+    browserRuns: readonly BrowserRunApproval[];
     secrets: readonly SecretRequest[];
     proposals: readonly ProjectProposal[];
     tunnelProposals: readonly TunnelProposal[];
@@ -24,6 +35,7 @@ export interface AgentCards {
 export function cardPromptsOf(endpointId: string, chatId: string, cards: AgentCards): RuimtePrompt[] {
     return [
         ...cards.computer.filter((request) => request.nodeId === chatId).map((request) => computerPrompt(chatId, request)),
+        ...cards.browserRuns.filter((request) => request.nodeId === chatId).map((request) => browserRunPrompt(endpointId, chatId, request)),
         ...cards.secrets.filter((request) => request.nodeId === chatId).map((request) => secretPrompt(endpointId, chatId, request)),
         ...cards.proposals.filter((proposal) => proposal.chatId === chatId).map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
         ...cards.tunnelProposals.filter((proposal) => proposal.chatId === chatId).map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),

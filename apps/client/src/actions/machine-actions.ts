@@ -5,6 +5,7 @@ import {
     evenPace,
     totalTokensOf,
     UsageProviderSchema,
+    type BrowserRunStatus,
     type ComputerUseStatus,
     type DeviceOperated,
     type EndpointInfo,
@@ -20,6 +21,7 @@ import {
     type VolumeAlert
 } from '@ruimte/contracts';
 import { refusing, type Requester } from '@/actions/refusal';
+import { adoptBrowserRuns } from '@/browser-runs/watch';
 import { useComputer } from '@/computer/computer';
 import { useDeviceOperated } from '@/devices/operated';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -49,6 +51,7 @@ export interface MachineReach {
     identity(endpointId: string): { name: string | null; icon: ProjectIconChoice | null };
     adoptInfo(endpointId: string, info: FromMachine<EndpointInfo>): void;
     adoptComputer(endpointId: string, status: ComputerUseStatus): void;
+    adoptBrowserRuns(endpointId: string, status: FromMachine<BrowserRunStatus>): void;
     adoptDevice(endpointId: string, operated: DeviceOperated): void;
 }
 
@@ -68,6 +71,7 @@ const LIVE_MACHINE: MachineReach = {
     },
     adoptInfo: adoptEndpointInfo,
     adoptComputer: (endpointId, status) => useComputer.getState().setStatus(endpointId, status),
+    adoptBrowserRuns,
     adoptDevice: (endpointId, operated) => useDeviceOperated.getState().receive(endpointId, operated)
 };
 
@@ -249,6 +253,10 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
         },
         'computer.control': async ({ endpointId, ...press }) => {
             machine.adoptComputer(endpointId, await askOn(endpointId, (link) => link.request('computer.control', press)));
+            return { output: { endpointId, ...press } };
+        },
+        'browserRun.control': async ({ endpointId, ...press }) => {
+            machine.adoptBrowserRuns(endpointId, await askOn(endpointId, (link) => link.request('browserRun.control', press)));
             return { output: { endpointId, ...press } };
         },
         'device.control': async ({ endpointId, ...device }) => {

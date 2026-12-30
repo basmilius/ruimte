@@ -153,14 +153,16 @@ struct GitPage: View {
     private var moreMenu: some View {
         Menu {
             if repositories.named {
-                Button(String(localized: "Pull all"), lucideIcon: "arrow-down-to-line") {
-                    Task { await repositories.actAll(client: client, kind: "pull") }
-                }
-                Button(String(localized: "Push all"), lucideIcon: "arrow-up-from-line") {
-                    Task { await repositories.pushAll(client: client) }
-                }
-                Button(String(localized: "Sync all"), lucideIcon: "refresh-cw") {
-                    Task { await repositories.actAll(client: client, kind: "sync") }
+                ControlGroup {
+                    Button(String(localized: "Pull all"), lucideIcon: "arrow-down-to-line") {
+                        Task { await repositories.actAll(client: client, kind: "pull") }
+                    }
+                    Button(String(localized: "Push all"), lucideIcon: "arrow-up-from-line") {
+                        Task { await repositories.pushAll(client: client) }
+                    }
+                    Button(String(localized: "Sync all"), lucideIcon: "refresh-cw") {
+                        Task { await repositories.actAll(client: client, kind: "sync") }
+                    }
                 }
                 Button(String(localized: "Fetch all"), lucideIcon: "cloud-download") {
                     Task { await repositories.actAll(client: client, kind: "fetch") }
@@ -168,11 +170,13 @@ struct GitPage: View {
                 Divider()
                 Button(String(localized: "Repositories"), lucideIcon: "folder-git-2") { showRepositories = true }
             } else if let only = checkouts.first {
-                Button(String(localized: "Pull"), lucideIcon: "arrow-down-to-line") { act(only, "pull") }
-                Button(GitPanel.pushLabel(only), lucideIcon: "arrow-up-from-line") {
-                    act(only, GitPanel.pushKind(only))
+                ControlGroup {
+                    Button(String(localized: "Pull"), lucideIcon: "arrow-down-to-line") { act(only, "pull") }
+                    Button(GitPanel.pushLabel(only), lucideIcon: "arrow-up-from-line") {
+                        act(only, GitPanel.pushKind(only))
+                    }
+                    Button(String(localized: "Sync"), lucideIcon: "refresh-cw") { act(only, "sync") }
                 }
-                Button(String(localized: "Sync"), lucideIcon: "refresh-cw") { act(only, "sync") }
                 Button(String(localized: "Fetch"), lucideIcon: "cloud-download") { act(only, "fetch") }
                 Divider()
                 if let actions {

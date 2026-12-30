@@ -335,6 +335,23 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         );
     });
 
+    test('keeps its buttons while the agent goes on in a browser, and reads as done unless it is held', async () => {
+        const browser = call('browser_run', { url: 'http://localhost/' }, null, 'running');
+        await openChat([LOOK(), CLICK(), browser]);
+        machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);
+        await atWork();
+        expect(text()).toContain('Mail2 steps');
+        expect(text()).not.toContain('Thinking');
+        await clickOn(buttonWithText('Pause', page.host)!);
+        await atWork({}, 'paused');
+        expect(text()).toContain('Paused');
+        await clickOn(buttonWithText('Resume', page.host)!);
+        await until(() => machine.requests('computer.control').length === 2);
+
+        await atWork({ sessions: [] });
+        expect(buttonWithText('Stop', page.host)).toBeNull();
+    });
+
     test('says the window is on the screen for agents, and brings it here', async () => {
         installDesktop({ machine: machineBridge('local') });
         restores.push(removeDesktop);

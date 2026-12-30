@@ -22,6 +22,9 @@ export function promptHeadline(subject: PromptSubject): string {
     if (data.kind === 'computer-approval') {
         return i18next.t('prompts:computer.heading', { app: data.request.app.name });
     }
+    if (data.kind === 'browser-run-approval') {
+        return i18next.t('prompts:browserRun.heading', { host: data.request.host });
+    }
     if (data.kind === 'secret-request') {
         return data.request.label;
     }

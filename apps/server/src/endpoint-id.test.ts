@@ -129,6 +129,7 @@ describe('readOrCreateEndpointIdentity', () => {
                     nameSource: 'chosen',
                     icon: null,
                     agentsDeleteAnyView: false,
+                    agentsUseBrowsers: true,
                     reachOpenProjects: false,
                     steerMessages: false,
                     streamingAllowed: true,

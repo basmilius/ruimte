@@ -4,7 +4,7 @@ import type { ChatThreadItem } from '@adecore/agents-react/state';
 import { compileFind, stepIndex } from '@adecore/editor-react/models';
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { computerLines } from '@/chat/computer-lines';
+import { cardLines } from '@/chat/card-lines';
 import { useContextNames } from '@/chat/ruimte-command-look';
 import { gatheredHit, hitKey, indexRows, NOTHING, placeHits, placeOfHit, refusalsOf, searchChat, type ChatHit, type PlacedHit } from '@/chat/search';
 import { findRanges } from '@/find/dom-text';
@@ -49,7 +49,8 @@ interface ChatFind {
  */
 function useChatFind(options: TimelineFindOptions): ChatFind {
     const { chatId, rows, structure, order } = options;
-    const { t } = useTranslation('computer');
+    const { t: computer } = useTranslation('computer');
+    const { t: browser } = useTranslation('browser-runs');
     const find = useFind(options.frame, options.enabled);
     // The thread of a workspace is a chat of the machine this window works on.
     const endpointId = useEndpointId();
@@ -63,8 +64,9 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     // Apart from the search, since it takes the rows of the whole thread and no letter typed changes it.
     const refusals = useMemo(() => refusalsOf(items), [items]);
     const search = useMemo(
-        () => (items === NO_ITEMS ? NOTHING : searchChat(items, find.query, { nameOf, hideTools, cardLines: computerLines(items, t), refusals })),
-        [items, find.query, nameOf, hideTools, t, refusals]
+        () =>
+            items === NO_ITEMS ? NOTHING : searchChat(items, find.query, { nameOf, hideTools, cardLines: cardLines(items, { computer, browser }), refusals }),
+        [items, find.query, nameOf, hideTools, computer, browser, refusals]
     );
     // Kept by hand: an effect depends on it.
     const rowIndex = useMemo(() => (find.open ? indexRows(rows) : EMPTY_ROW_INDEX), [find.open, rows]);

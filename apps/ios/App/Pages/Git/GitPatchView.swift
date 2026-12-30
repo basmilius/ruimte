@@ -267,15 +267,10 @@ struct FilesAndGitSettingsPage: View {
                     option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
                 }
             }
-            PageGroup(String(localized: "Diff")) {
-                Toggle(String(localized: "Show whitespace changes"), isOn: $whitespace)
-                    .padding(.horizontal, PageMetrics.margin)
-                    .frame(minHeight: PageMetrics.compactRow)
-            }
-            PageGroup(String(localized: "Files")) {
-                Toggle(String(localized: "Show hidden and ignored files"), isOn: $hidden)
-                    .padding(.horizontal, PageMetrics.margin)
-                    .frame(minHeight: PageMetrics.compactRow)
+            if MobileDevice.isPad { PageGap(height: 18) } else { PageGap() }
+            PageGroup {
+                SettingToggle(title: String(localized: "Show whitespace changes in diffs"), isOn: $whitespace)
+                SettingToggle(title: String(localized: "Show hidden and ignored files"), isOn: $hidden)
             }
         }
         .navigationTitle(String(localized: "Files and Git"))

@@ -4,6 +4,7 @@ import { MACHINE_SETTING_KEYS, isOwnerOnlySetting, isOwnerSeenSetting } from './
 
 const SWITCHES = [
     'agentsDeleteAnyView',
+    'agentsUseBrowsers',
     'reachOpenProjects',
     'steerMessages',
     'streamingAllowed',

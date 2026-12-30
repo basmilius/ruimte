@@ -146,6 +146,7 @@ struct ChatComposerView: View {
                 }
                 Button("Paste into message") {
                     insertText(text)
+                    Task { await model.pasted(text) }
                     pastedText = nil
                 }
                 Button("Cancel", role: .cancel) { pastedText = nil }
@@ -157,6 +158,13 @@ struct ChatComposerView: View {
         let selection = Binding<NSRange>(
             get: { model.composition.selection }, set: { model.composition.selection = $0 })
         let importAction: (([NSItemProvider]) -> Void)? = model.canAttach ? { importProviders($0) } : nil
+        let otherDelivery = model.otherDelivery
+        let keys = ChatComposerKeys(
+            acceptSuggestion: model.offeredPrompt == nil ? nil : { model.acceptSuggestion() },
+            stepPrompt: model.canRecall ? { model.stepPrompt($0) } : nil,
+            stash: ChatStash.shared.takes(model.composition) ? { ChatStash.shared.put(model.composition) } : nil,
+            sendOtherWay: model.canSend ? otherDelivery.map { delivery in { submit(delivery) } } : nil,
+            pasted: { text in Task { await model.pasted(text) } })
         let pasteAction: ((String) -> Void)? = model.canAttach ? { pastedText = $0 } : nil
         return RichChatComposer(
             text: model.draft, selection: selection,
@@ -165,7 +173,7 @@ struct ChatComposerView: View {
             placeholder: model.destination().listed
                 ? String(localized: "Add to queue…") : placeholder,
             maximumHeight: maximumHeight,
-            importItems: importAction, pasteLongText: pasteAction,
+            importItems: importAction, pasteLongText: pasteAction, keys: keys,
             chips: ChatComposerChips(
                 providers: model.providers, accounts: model.accounts,
                 referables: model.composition.picked.isEmpty ? [] : model.referables,
@@ -212,16 +220,16 @@ struct ChatComposerView: View {
         Group {
             if model.working && model.canSteer && model.editingQueued == nil {
                 Menu {
-                    Button(String(localized: "Send now"), lucideIcon: "arrow-up") { send(.steer) }
-                    Button(String(localized: "Queue after this turn"), lucideIcon: "clock") { send(.queue) }
+                    Button(String(localized: "Send now"), lucideIcon: "arrow-up") { submit(.steer) }
+                    Button(String(localized: "Queue after this turn"), lucideIcon: "clock") { submit(.queue) }
                 } label: {
                     sendIcon
                 } primaryAction: {
-                    send(nil)
+                    submit(nil)
                 }
             } else {
                 Button {
-                    send(nil)
+                    submit(nil)
                 } label: {
                     sendIcon
                 }
@@ -232,6 +240,11 @@ struct ChatComposerView: View {
         .accessibilityLabel(sendLabel)
         .accessibilityHint(model.composition.importing ? "Wait for attachments to finish importing." : "")
         .keyboardShortcut(.return, modifiers: .command)
+    }
+
+    /// Sends, unless questions in the message still wait for an answer; the next tap then sends it anyway.
+    private func submit(_ delivery: ChatDelivery?) {
+        if !model.holdForQuestions() { send(delivery) }
     }
 
     private var sendIcon: some View {

@@ -63,6 +63,10 @@ struct PageRow<Leading: View, Trailing: View>: View {
     var muted = false
     var destructive = false
     var picked = false
+    /// The start of the second line in green, for a state that is good.
+    var positive: String?
+    /// Lets the second line run on instead of cutting it off.
+    var wraps = false
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
     @ScaledMetric(relativeTo: .callout) private var compactHeight = PageMetrics.compactRow
@@ -79,9 +83,12 @@ struct PageRow<Leading: View, Trailing: View>: View {
                     )
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
-                    Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    second(subtitle).font(.footnote).foregroundStyle(MobileStyle.muted)
+                        .lineLimit(wraps ? nil : 1)
+                        .fixedSize(horizontal: false, vertical: wraps)
                 }
             }
+            .padding(.vertical, wraps ? 11 : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             trailing
@@ -97,6 +104,13 @@ struct PageRow<Leading: View, Trailing: View>: View {
             }
         }
         .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] - PageMetrics.margin }
+    }
+
+    private func second(_ subtitle: String) -> Text {
+        guard let positive, subtitle.hasPrefix(positive) else { return Text(verbatim: subtitle) }
+        let start = Text(verbatim: positive).foregroundStyle(MobileStyle.positive)
+        return Text("\(start)\(Text(verbatim: String(subtitle.dropFirst(positive.count))))")
     }
 }
 
@@ -238,12 +252,14 @@ struct PageChevron: View {
 /// A line of text above or below a group of rows, in the margin of the page.
 struct PageNote: View {
     let text: String
+    var color: Color = MobileStyle.muted
 
     var body: some View {
         Text(verbatim: text)
             .font(.footnote)
-            .foregroundStyle(MobileStyle.muted)
+            .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, PageMetrics.margin)
             .padding(.vertical, MobileSpacing.small)
             .pageListLoose()
@@ -330,8 +346,11 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     /// How far the tab bar's buttons stand from the screen's side and bottom edges.
     private static var edge: CGFloat { 21 }
     private static var bottomEdge: CGFloat { 22 }
+    /// The home indicator takes 34 points at most. More than this is the tab bar, which a page in a project keeps.
+    private static var homeAreaLimit: CGFloat { 40 }
 
     func body(content: Content) -> some View {
+        let overTabs = homeArea > Self.homeAreaLimit
         // A bar, not an inset, so the scroll view under it fades out to the screen's edge the way it does under the tab
         // bar, where a gradient of our own stopped short of the bottom with a hard edge.
         content.safeAreaBar(edge: .bottom, spacing: 0) {
@@ -342,8 +361,8 @@ struct PageBottomBar<Bar: View>: ViewModifier {
             .modifier(OptionalColorScheme(scheme: tone))
             .padding(.horizontal, Self.edge)
             // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
-            .padding(.bottom, max(0, Self.bottomEdge - homeArea))
-            .offset(y: max(0, homeArea - Self.bottomEdge))
+            .padding(.bottom, overTabs ? 10 : max(0, Self.bottomEdge - homeArea))
+            .offset(y: overTabs ? 0 : max(0, homeArea - Self.bottomEdge))
         }
         .scrollEdgeEffectHidden(!fade, for: .bottom)
         .onGeometryChange(for: CGFloat.self) {

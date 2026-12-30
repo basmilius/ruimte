@@ -31,6 +31,8 @@ export interface ServerInfo {
     /* Whether an agent on this machine may remove a view it did not make. The daemon enforces it, so
        this is only what the Machines pane stands at. */
     agentsDeleteAnyView: boolean;
+    /* Whether agents on this machine may run headless browsers of their own; undefined from a machine without the switch. */
+    agentsUseBrowsers: boolean | undefined;
     /* Whether an agent on this machine may reach its other open projects and read the other chats of its own. The daemon enforces it. */
     reachOpenProjects: boolean;
     streamingAllowed: boolean;
@@ -100,6 +102,7 @@ const UNKNOWN: ServerInfo = {
     nameSource: 'default',
     icon: null,
     agentsDeleteAnyView: false,
+    agentsUseBrowsers: undefined,
     reachOpenProjects: false,
     streamingAllowed: true,
     resumeAtReset: false,

@@ -260,18 +260,14 @@ struct ChatForkSheet: View {
         }
     }
 
-    /// A row whose value opens a menu of choices, as the design's rows with a value and a chevron.
+    /// A row whose value opens a menu of choices, as the design's rows with a value and the double arrow.
     private func pickerRow(_ title: String, value: String, @ViewBuilder picker: () -> some View) -> some View {
-        Menu {
-            picker()
-        } label: {
-            PageRow(title: title) {
-                EmptyView()
-            } trailing: {
-                PageValue(value: value)
-            }
+        PageRow(title: title) {
+            EmptyView()
+        } trailing: {
+            PageMenuValue(value: value)
         }
-        .buttonStyle(.plain)
+        .rowMenu(title: title, value: value) { picker() }
     }
 
     /// The newest pick for a CLI when that model is still offered, else what the machine calls its default.

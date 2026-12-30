@@ -1,3 +1,4 @@
+import type { BrowserRuns } from '../browser-runs/browser-runs.ts';
 import { errorText } from '../error-text.ts';
 import type { SettingPorts } from '../machine-settings.ts';
 import type { AgentsBundle } from './agents.ts';
@@ -13,13 +14,14 @@ interface SettingPortsInput {
     providers: ProvidersBundle;
     agents: AgentsBundle;
     devices: DevicesBundle;
+    browserRuns: BrowserRuns;
     power: PowerBundle;
     network: NetworkBundle;
     ports: PortsBundle;
 }
 
 /* What the machine's settings follow a change with, and describe themselves by, in the parts that run them. */
-export function wireSettingPorts({ stats, providers, agents, devices, power, network, ports }: SettingPortsInput): SettingPorts {
+export function wireSettingPorts({ stats, providers, agents, devices, browserRuns, power, network, ports }: SettingPortsInput): SettingPorts {
     return {
         describe: () => ({
             keepAwakeLidRule: power.closedLid.ruleInstalled,
@@ -33,6 +35,13 @@ export function wireSettingPorts({ stats, providers, agents, devices, power, net
             if (!allowed) {
                 devices.browsers.closeAll();
                 devices.devices.closeAll();
+                // The browsers of an agent go on; only the pictures of them end.
+                browserRuns.films.stop();
+            }
+        },
+        agentBrowsersChanged: async (on) => {
+            if (!on) {
+                await browserRuns.endAll('off');
             }
         },
         // Turning it off ends the streams already open as well as refusing the next one.

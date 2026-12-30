@@ -7,6 +7,7 @@ import { canvasPrompts, samePrompts, type CanvasPrompt } from '@/attention/canva
 import { computerApprovalsOf, useComputer } from '@/computer/computer';
 import { proposalsOf, useProposals } from '@/proposals/proposals';
 import { secretRequestsOf, useSecrets } from '@/secrets/secrets';
+import { browserRunApprovalsOf, useBrowserRunApprovals } from '@/state/browser-runs';
 import { useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -120,6 +121,7 @@ export function useCanvasPrompts(): StackPrompts {
                 chats: useChats.getState().byKey,
                 descendants,
                 computer: machines.flatMap(computerApprovalsOf),
+                browserRuns: machines.flatMap(browserRunApprovalsOf),
                 secrets: machines.flatMap(secretRequestsOf),
                 proposals: machines.flatMap(proposalsOf),
                 tunnelProposals: machines.flatMap(tunnelProposalsOf),
@@ -176,6 +178,7 @@ export function useCanvasPrompts(): StackPrompts {
             subscribeChatThreads(update),
             useSessions.subscribe(update),
             useComputer.subscribe(update),
+            useBrowserRunApprovals.subscribe(update),
             useSecrets.subscribe(update),
             useProposals.subscribe(update),
             useTunnelProposals.subscribe(update),
