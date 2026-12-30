@@ -14,7 +14,8 @@
         "tasks_other": "{{shown}} tasks wait",
         "moreTasks": "{{shown}} more",
         "goOn": "Go on",
-        "removeTasks": "Remove tasks"
+        "removeTasks": "Remove tasks",
+        "changed": "Something else holds these tasks now. Check them and press Go on again."
     },
     "own": {
         "working": "Working",

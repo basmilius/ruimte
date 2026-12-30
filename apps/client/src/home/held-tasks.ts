@@ -20,6 +20,11 @@ export function heldTasks(info: QueueInfo | undefined): readonly ChatQueuedMessa
     return (info.queue ?? []).filter((message) => message.undelivered !== undefined || (held && isTask(message)));
 }
 
+/* What holds the queue, as one value to compare. */
+export function holdOf({ queuePaused, queueStops, queueAsked }: QueueInfo): string {
+    return JSON.stringify([queuePaused === true, queueStops === true, queueAsked?.turnId ?? null]);
+}
+
 /* The paragraph a reply ends with, which holds the question it asks; null where a block of code or UI ends it. */
 export function closingQuestion(reply: string): string | null {
     const last = reply

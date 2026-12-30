@@ -230,12 +230,26 @@ enum HomeAskingWire {
         let client = ScriptedMachine()
         let run = ChatRun(provider: "claude", cwd: "/chats", running: false, turns: 1)
         let chat = HeldTasksChat(client: client, chatID: "before", run: run, account: nil)
-        try await chat.goOn(held)
+        try await chat.goOn(held, seq: 7)
         #expect(client.requests == [.chatCreate, .chatStopQueue])
-        #expect(client.sent.last?.payload == .object(["chatId": .string("before"), "stops": .bool(false)]))
+        #expect(
+            client.sent.last?.payload
+                == .object(["chatId": .string("before"), "stops": .bool(false), "seq": .number(7)]))
+        client.refusals = [.chatStopQueue: "request-not-found"]
+        await #expect(throws: HeldTasksChanged.self) { try await chat.goOn(held, seq: 7) }
         client.refusals = [.chatUnqueue: "request-not-found"]
         try await chat.remove(held)
         #expect(client.requests.suffix(3) == [.chatCreate, .chatUnqueue, .chatUnqueue], "Another device was first")
+    }
+
+    @Test func theHoldIsReadWithThePlaceItWasReadAt() async throws {
+        let info = ChatWire.info(["queue": Self.queue, "queuePaused": .bool(true)])
+        let client = ScriptedMachine([
+            .chatAttach: { _ in .object(["info": info, "items": .array([]), "seq": .number(7)]) }
+        ])
+        let run = ChatRun(provider: "claude", cwd: "/chats", running: false, turns: 1)
+        let read = try await HeldTasksChat(client: client, chatID: "before", run: run, account: nil).read()
+        #expect(read == HeldTasksRead(hold: HeldTasks.Hold(info.chatInfo), seq: 7, question: nil))
     }
 
     @Test func theQuestionIsTheParagraphTheReplyEndsWith() {

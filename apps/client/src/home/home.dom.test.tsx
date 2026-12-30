@@ -1489,7 +1489,7 @@ describe('a chat of Home that asks the person something', () => {
         studio.answer('chat.attach', ({ chatId }) => {
             const info = chats.find((known) => known.chatId === chatId) ?? chatInfoOf(chatId);
 
-            return { info, items: info.requests === undefined ? [] : [APPROVAL] };
+            return { info, seq: 7, items: info.requests === undefined ? [] : [APPROVAL] };
         });
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
@@ -1564,6 +1564,7 @@ describe('a chat of Home that asks the person something', () => {
         expect(sectionTitled('Needs you')).toBeNull();
         studio.answer('chat.attach', ({ chatId }) => ({
             info: chats.find((info) => info.chatId === chatId)!,
+            seq: 7,
             items: [
                 {
                     kind: 'assistant',
@@ -1590,7 +1591,7 @@ describe('a chat of Home that asks the person something', () => {
         });
         await clickOn(button('Go on', card));
         await until(() => sectionTitled('Needs you') === null);
-        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false }]);
+        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
         // At rest for a while it left the memory of its machine, which then refuses both.
         expect(studio.chatsMade().map(({ chatId }) => chatId)).toContain(left.chatId);
     });
@@ -1620,11 +1621,34 @@ describe('a chat of Home that asks the person something', () => {
             return {};
         });
         await openWith(holding(left.chatId), waiting('digger'));
-        await until(() => button('Go on') !== null);
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
 
         await clickOn(button('Go on'));
         await until(() => requestsOf('chat.stopQueue').length === 1);
-        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false }]);
+        expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
+    });
+
+    test('a press on what held the tasks before is refused, and the next one counts for what holds them now', async () => {
+        await openWith(holding(left.chatId));
+        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+
+        // Another device went on and paused again, and the machine did not tell of it yet.
+        studio.answer('chat.attach', ({ chatId }) => ({ info: chats.find((info) => info.chatId === chatId)!, seq: 12, items: [] }));
+        studio.answer('chat.stopQueue', ({ chatId, seq }) => {
+            if (seq !== 12) {
+                throw new TransportError('request-not-found', 'What holds the queue changed');
+            }
+
+            goOn(chatId);
+
+            return {};
+        });
+        await clickOn(button('Go on'));
+        await until(() => text().includes('Something else holds these tasks now.') && button('Go on')?.hasAttribute('disabled') === false);
+
+        await clickOn(button('Go on'));
+        await until(() => sectionTitled('Needs you') === null);
+        expect(requestsOf('chat.stopQueue')).toEqual([7, 12].map((seq) => ({ chatId: left.chatId, stops: false, seq })));
     });
 
     test('what is queued behind a turn at work needs nobody', async () => {

@@ -31173,6 +31173,16 @@
         }
       }
     },
+    "Something else holds these tasks now. Check them and tap Go on again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er houdt nu iets anders deze taken tegen. Bekijk ze en tik weer op Verdergaan."
+          }
+        }
+      }
+    },
     "Remove tasks" : {
       "localizations" : {
         "nl" : {

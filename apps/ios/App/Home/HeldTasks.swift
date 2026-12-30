@@ -13,22 +13,37 @@ struct HeldTasks: Hashable {
         let isTask: Bool
     }
 
+    /// What holds the messages, to tell one hold from another.
+    struct Hold: Hashable {
+        let paused: Bool
+        let stops: Bool
+        /// The turn whose reply ended with a question.
+        let askedIn: String?
+
+        init(_ info: ChatInfo) {
+            paused = info.queuePaused == true
+            stops = info.queueStops == true
+            askedIn = info.queueAsked?.turnId
+        }
+
+        var holds: Bool { paused || stops || askedIn != nil }
+    }
+
     let messages: [Message]
-    /// The turn whose reply ended with a question.
-    let askedIn: String?
+    let hold: Hold
 
     /// Nil while nothing is held.
     init?(_ info: ChatInfo) {
         guard info.activeTurnId == nil, info.resumeAt == nil else { return nil }
-        let held = info.queuePaused == true || info.queueStops == true || info.queueAsked != nil
+        let hold = Hold(info)
         messages = (info.queue ?? [])
-            .filter { $0.undelivered != nil || (held && $0.steering != true) }
+            .filter { $0.undelivered != nil || (hold.holds && $0.steering != true) }
             .map { message in
                 let names = (message.attachments ?? []).map(\.name).joined(separator: ", ")
                 return Message(
                     id: message.id, text: message.text.isEmpty ? names : message.text, isTask: message.steering != true)
             }
-        askedIn = info.queueAsked?.turnId
+        self.hold = hold
         if messages.isEmpty { return nil }
     }
 
@@ -39,6 +54,20 @@ struct HeldTasks: Hashable {
         let paragraphs = reply.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: /\n\s*\n/)
         guard let last = paragraphs.last, !last.hasSuffix("```") else { return nil }
         return String(last)
+    }
+}
+
+/// The hold a card shows, as its chat was read at `seq`.
+struct HeldTasksRead: Equatable {
+    let hold: HeldTasks.Hold
+    let seq: Int64?
+    let question: String?
+}
+
+/// Something else holds the tasks by now than what the person saw.
+struct HeldTasksChanged: LocalizedError {
+    var errorDescription: String? {
+        String(localized: "Something else holds these tasks now. Check them and tap Go on again.")
     }
 }
 
@@ -64,7 +93,7 @@ struct HeldTasks: Hashable {
 
     var canGoOn: Bool { client.machineAnswers(.chatStopQueue) }
 
-    func question() async throws -> String? {
+    func read() async throws -> HeldTasksRead {
         try await load()
         let attachment = client.acquireAttachment(.chat, id: chatID)
         let result: Result<JSONValue, any Error>
@@ -72,7 +101,13 @@ struct HeldTasks: Hashable {
             result = .success(try await attachment.snapshot(payload: payload(["historyLimit": .number(60)])))
         } catch { result = .failure(error) }
         await withTaskCancellationShield { await attachment.release() }
-        for item in try result.get().decoded(as: ChatAttachResult.self).items.reversed() {
+        let chat = try result.get().decoded(as: ChatAttachResult.self)
+        let hold = HeldTasks.Hold(chat.info)
+        return HeldTasksRead(hold: hold, seq: chat.seq, question: hold.askedIn == nil ? nil : question(in: chat.items))
+    }
+
+    private func question(in items: [ChatItem]) -> String? {
+        for item in items.reversed() {
             if case .assistant(let reply) = item, reply.parentToolUseId.present == nil, !reply.text.isEmpty {
                 return HeldTasks.closingQuestion(reply.text)
             }
@@ -80,10 +115,17 @@ struct HeldTasks: Hashable {
         return nil
     }
 
-    func goOn(_ held: HeldTasks) async throws {
+    /// Lets go of the hold the person saw, which the chat had at `seq`.
+    func goOn(_ held: HeldTasks, seq: Int64?) async throws {
         try await load()
         if held.messages.contains(where: \.isTask) {
-            _ = try await client.request(.chatStopQueue, payload: payload(["stops": .bool(false)]))
+            var fields: [String: JSONValue] = ["stops": .bool(false)]
+            if let seq { fields["seq"] = .number(Double(seq)) }
+            do {
+                _ = try await client.request(.chatStopQueue, payload: payload(fields))
+            } catch let error as MachineClientError where error.code == .requestNotFound {
+                throw HeldTasksChanged()
+            }
         } else if let first = held.messages.first {
             _ = try await client.request(.chatSendNow, payload: payload(["messageId": .string(first.id)]))
         }
@@ -119,15 +161,18 @@ struct HeldTasksCard: View {
     let held: HeldTasks
     let chat: HeldTasksChat
     let connected: Bool
-    @State private var question: String?
+    @State private var read: HeldTasksRead?
     @State private var sending = false
     @State private var problem: String?
 
     private static let shown = 4
 
+    /// Nil while the chat was read under another hold than the card shows; the machine tells of that one next.
+    private var current: HeldTasksRead? { read.flatMap { $0.hold == held.hold ? $0 : nil } }
+
     var body: some View {
         Group {
-            if held.askedIn != nil, let question {
+            if let question = current?.question {
                 MarkdownMessage(text: question, parsesAtOnce: true).font(.subheadline)
             }
             Text(verbatim: held.line).font(.caption).foregroundStyle(MobileStyle.muted)
@@ -143,24 +188,33 @@ struct HeldTasksCard: View {
                 Button("Remove tasks") { send(chat.remove) }.buttonStyle(.mobileCapsule)
                 Spacer(minLength: 0)
                 if chat.canGoOn {
-                    MobileSendButton(title: String(localized: "Go on"), sending: sending) { send(chat.goOn) }
+                    MobileSendButton(title: String(localized: "Go on"), sending: sending) {
+                        send { try await chat.goOn($0, seq: current?.seq) }
+                    }
+                    .disabled(current == nil)
                 }
             }
             .disabled(!connected || sending)
             MobileRequestProblem(error: problem, connected: connected, font: .caption)
         }
-        .task(id: connected ? held.askedIn : nil) {
-            guard connected, held.askedIn != nil else { return }
-            // Without the question the card still says what waits and what to do with it.
-            if let text = try? await chat.question(), !Task.isCancelled { question = text }
+        .task(id: connected ? held.hold : nil) {
+            guard connected else { return }
+            await readAgain()
         }
+    }
+
+    private func readAgain() async {
+        if let next = try? await chat.read(), !Task.isCancelled { read = next }
     }
 
     private func send(_ action: @escaping @MainActor (HeldTasks) async throws -> Void) {
         sending = true
         problem = nil
         Task {
-            do { try await action(held) } catch { problem = error.localizedDescription }
+            do { try await action(held) } catch {
+                problem = error.localizedDescription
+                if error is HeldTasksChanged { await readAgain() }
+            }
             sending = false
         }
     }

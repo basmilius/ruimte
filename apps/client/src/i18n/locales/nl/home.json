@@ -14,7 +14,8 @@
         "tasks_other": "{{shown}} taken wachten",
         "moreTasks": "nog {{shown}}",
         "goOn": "Verdergaan",
-        "removeTasks": "Taken verwijderen"
+        "removeTasks": "Taken verwijderen",
+        "changed": "Er houdt nu iets anders deze taken tegen. Bekijk ze en klik weer op Verdergaan."
     },
     "own": {
         "working": "Aan het werk",
