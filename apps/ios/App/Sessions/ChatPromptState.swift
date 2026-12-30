@@ -35,6 +35,19 @@ struct ChatPromptSource: Equatable {
     let provider: String?
 }
 
+extension ChatPromptSource {
+    /// A chat whose request shows under the conversation of an agent it started, where it could pass for that agent's.
+    @MainActor init(asking chat: ChatModel, sources: ChatAgentSources?) {
+        let names = [
+            sources?.workspace?.nodeTitles[chat.chatID], sources?.tasks?.childTask(chat.chatID)?.title,
+            chat.info?.suggestedTitle,
+        ]
+        self.init(
+            label: names.lazy.compactMap { $0 }.first { !$0.isEmpty } ?? String(localized: "Main chat"),
+            provider: chat.info?.provider)
+    }
+}
+
 /// A request that waits on a person: the chat's own, or one of a chat it opened, which is answered in that chat.
 struct ChatPromptSubject: Equatable {
     /// Nil for the chat's own request.

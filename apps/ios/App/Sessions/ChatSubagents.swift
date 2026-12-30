@@ -95,8 +95,10 @@ enum TaskRowState: String, Equatable {
 
 /// What the Stop of an agent at work does: a task stops the node working on it, `native` has the CLI stop its own
 /// sub-agent, and one the CLI cannot stop is only marked stopped, so it may keep working until the chat's process ends.
-enum SubagentStop {
-    case task, native, mark
+enum SubagentStop: Equatable {
+    /// The task of the agent with this id, so a row that moved to another one no longer offers the same stop.
+    case task(String)
+    case native, mark
 
     var title: String {
         switch self {
@@ -143,6 +145,36 @@ enum ChatSubagents {
         guard origin == "ruimte", id.hasPrefix("task-") else { return nil }
         let task = String(id.dropFirst(5))
         return task.isEmpty ? nil : task
+    }
+
+    /// A row as its task stands now: who works on it and how it ended. The row a fork copied never learns either, and
+    /// the row of the chat that gave the task may lag. It names no agent while nobody can tell who has the task.
+    @MainActor static func current(_ agent: ChatSubagentItem, in tasks: TaskStore?, forkedAt: Double?)
+        -> ChatSubagentItem
+    {
+        current(agent, task: taskID(agent).flatMap { tasks?.task($0) }, forkedAt: forkedAt)
+    }
+
+    static func current(_ agent: ChatSubagentItem, task: AgentTask?, forkedAt: Double?) -> ChatSubagentItem {
+        let childID = AgentCall(agent).agent(task: task, forkedAt: forkedAt)?.id
+        guard task != nil || childID != agent.childId else { return agent }
+        let status: ChatSubagentStatus =
+            switch task?.status {
+            case .open: .running
+            case .done: .done
+            case .failed, .cancelled: .failed
+            case .unknown, nil: agent.status
+            }
+        return ChatSubagentItem(
+            id: agent.id, createdAt: agent.createdAt, turnId: agent.turnId, kind: agent.kind,
+            toolUseId: agent.toolUseId, description: agent.description, subagentType: agent.subagentType,
+            model: agent.model, prompt: agent.prompt, background: agent.background, status: status,
+            stopped: agent.stopped, startedAt: agent.startedAt, finishedAt: task.map(\.settledAt) ?? agent.finishedAt,
+            summary: agent.summary,
+            result: task?.result?.text ?? agent.result, usage: agent.usage, lastTool: agent.lastTool,
+            outputFile: agent.outputFile, itemsTruncated: agent.itemsTruncated, native: agent.native,
+            origin: agent.origin, childId: childID,
+            parentToolUseId: agent.parentToolUseId)
     }
 
     @MainActor static func childWaiting(_ agent: ChatSubagentItem, attention: AttentionStore?) -> Bool {
@@ -224,12 +256,17 @@ enum ChatSubagents {
 
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
     /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
-    /// of the original, so there is none for a task known to be of another chat.
-    static func stop(_ call: AgentCall, task: AgentTask?, in chatID: String, turnRunning: Bool) -> SubagentStop? {
+    /// of the original, so there is none for a task of another chat nor for a copied row whose task is not known. There
+    /// is none either for a task that was handed over, since an older machine stops the agent on the row.
+    static func stop(
+        _ call: AgentCall, task: AgentTask?, in chatID: String, forkedAt: Double?, turnRunning: Bool
+    ) -> SubagentStop? {
         guard call.status == .running else { return nil }
         if call.origin == "ruimte" {
-            if let task, task.parentId != chatID || task.status != .open { return nil }
-            return call.childID == nil ? nil : .task
+            guard case .known(let childID) = call.agent(task: task, forkedAt: forkedAt),
+                task.map({ $0.parentId == chatID && $0.status == .open }) ?? true
+            else { return nil }
+            return .task(childID)
         }
         if call.native { return .native }
         return turnRunning ? nil : .mark
@@ -444,6 +481,7 @@ final class SubagentConversation {
             do {
                 let page = try await self.ask(cursor: cursor, limit: Self.pageSize, watch: nil)
                 guard !Task.isCancelled else { return }
+                guard page.context?.chatId == self.delegatedChat?.chatID else { return await self.readNewest() }
                 let older = page.items
                 self.items = older + self.items
                 self.readPending(page)
@@ -470,8 +508,10 @@ final class SubagentConversation {
             watched = true
             let incoming = page.items
             let previous = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            // A task that went to another agent goes on in that agent's chat, which may start as a copy of this one.
+            let handedOn = page.context?.chatId != delegatedChat?.chatID
             let merged = ChatSubagents.mergeNewest(
-                current: items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
+                current: handedOn ? [] : items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
             items = merged.items
             cursor = merged.cursor
             readPending(page)

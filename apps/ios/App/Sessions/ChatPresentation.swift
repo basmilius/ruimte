@@ -351,6 +351,10 @@ final class ChatPresentation {
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
+    /// When the chat of a conversation read back was forked, which has no info here.
+    var readBackForkedAt: Double?
+    /// When the chat of these rows was forked, and with that which of them it copied.
+    var forkedAt: Double? { isReadBack ? readBackForkedAt : info?.forkOf?.at }
     /// The catalog of the chat's own CLI, which names the models and efforts a selection switch moved between.
     @ObservationIgnored var chatModels: () -> [ProviderModel] = { [] }
     private(set) var bookmarks: [String: ChatBookmark] = [:]

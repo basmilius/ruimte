@@ -11,7 +11,7 @@ struct ChatSubagentRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let item = branch.item {
-                ChatSubagentOwnRow(item: item, children: branch.children, presentation: presentation)
+                ChatSubagentOwnRow(record: item, children: branch.children, presentation: presentation)
             }
             if !branch.nested.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -26,7 +26,7 @@ struct ChatSubagentRow: View {
 }
 
 private struct ChatSubagentOwnRow: View {
-    let item: ChatSubagentItem
+    let record: ChatSubagentItem
     let children: [ChatItemState]
     let presentation: ChatPresentation
     @State private var showingResult = false
@@ -34,6 +34,12 @@ private struct ChatSubagentOwnRow: View {
     private var running: Bool { item.status == .running }
     private var expanded: Bool { !opens && presentation.expandedSubagents.contains(item.id) }
     private var opens: Bool { ChatSubagents.canOpen(item) }
+
+    private var task: AgentTask? {
+        ChatSubagents.taskID(record).flatMap { presentation.agentSources?.tasks?.task($0) }
+    }
+    private var item: ChatSubagentItem { ChatSubagents.current(record, task: task, forkedAt: presentation.forkedAt) }
+    private var crumb: SubagentCrumb { SubagentCrumb(record) }
 
     /// The project a task's child may make a design in, and that child's id.
     private var designSource: (workspace: MobileWorkspace, agent: String)? {
@@ -47,7 +53,7 @@ private struct ChatSubagentOwnRow: View {
         Group {
             if let source = designSource, let folder = source.workspace.session.designAgents.folder(source.agent) {
                 ChatDesignTaskCard(
-                    item: item, agentID: source.agent, folder: folder, workspace: source.workspace,
+                    item: item, crumb: crumb, agentID: source.agent, folder: folder, workspace: source.workspace,
                     presentation: presentation)
             } else {
                 row
@@ -62,7 +68,7 @@ private struct ChatSubagentOwnRow: View {
     /// The conversation opens on a page of its own, as a row of the sub-agent list does.
     private var press: ChatLinePress {
         opens
-            ? .leads { presentation.conversationRequest = SubagentCrumb(item) }
+            ? .leads { presentation.conversationRequest = crumb }
             : .folds { presentation.toggleSubagent(item.id) }
     }
 

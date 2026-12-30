@@ -22,7 +22,8 @@ import SwiftUI
         var found: [String: ChatPromptSource] = [:]
         var seen: Set<String> = [parent.chatID]
         func visit(_ model: ChatModel) {
-            for agent in model.activitySubagents {
+            for row in model.activitySubagents {
+                let agent = ChatSubagents.current(row, in: session?.tasks, forkedAt: model.info?.forkOf?.at)
                 guard let childID = agent.childId, !childID.isEmpty, !seen.contains(childID) else { continue }
                 let waiting = attention?.needsYou(childID) == true
                 guard agent.status == .running || waiting else { continue }

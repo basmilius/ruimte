@@ -240,7 +240,7 @@ describe('the sub-agents of a chat', () => {
 
         await clickOn(confirmStop()!);
         await until(() => machine.requests('chat.stopSubagent').length === 1);
-        expect(machine.requests('chat.stopSubagent')).toEqual([{ chatId: LEAD.id, toolUseId: 'spawn-t1' }]);
+        expect(machine.requests('chat.stopSubagent')).toEqual([{ chatId: LEAD.id, toolUseId: 'spawn-t1', childId: 'writer' }]);
     });
 
     test('every running agent below another can be stopped, through the one that started it', async () => {
@@ -261,7 +261,7 @@ describe('the sub-agents of a chat', () => {
         await until(() => machine.requests('chat.stopSubagent').length === 2);
         expect(machine.requests('chat.stopSubagent')).toEqual([
             { chatId: 'writer', toolUseId: 'look' },
-            { chatId: 'writer', toolUseId: 'task-task-checker' }
+            { chatId: 'writer', toolUseId: 'task-task-checker', childId: 'checker' }
         ]);
     });
 
@@ -284,7 +284,7 @@ describe('the sub-agents of a chat', () => {
 
             await clickOn(confirmStop()!);
             await until(() => there.requests('chat.stopSubagent').length === 1);
-            expect(there.requests('chat.stopSubagent')).toEqual([{ chatId: 'writer', toolUseId: 'task-task-checker' }]);
+            expect(there.requests('chat.stopSubagent')).toEqual([{ chatId: 'writer', toolUseId: 'task-task-checker', childId: 'checker' }]);
             expect(machine.requests('chat.stopSubagent')).toEqual([]);
         } finally {
             await act(async () => {

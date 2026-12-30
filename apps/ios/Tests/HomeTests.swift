@@ -1242,7 +1242,7 @@ import UIKit
             #expect(memory.place(of: "elsewhere", on: "mac") == nil)
             #expect(memory.place(of: "last", on: "mini") == nil)
             let agents = ["before": [HomeAskingWire.agent("helper", "Read the logs")]]
-            #expect(memory.place(of: "helper", on: "mac", subagents: agents) == .needsYou)
+            #expect(memory.place(of: "helper", on: "mac", sources: .init(subagents: agents)) == .needsYou)
         }
     }
 
