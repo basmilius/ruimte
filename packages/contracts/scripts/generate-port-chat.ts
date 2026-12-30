@@ -947,7 +947,12 @@ for (let index = 0; index < 60; index += 1) {
         items.push(
             turn(turnId, state, {
                 ...(limit === undefined ? {} : { limit }),
-                ...pickLimit<Fields>([{}, failedWake, { origin: 'agent', label: 'the model was overloaded' }, { origin: 'agent', taskIds: ['one'], label: 'Build' }])
+                ...pickLimit<Fields>([
+                    {},
+                    failedWake,
+                    { origin: 'agent', label: 'the model was overloaded' },
+                    { origin: 'agent', taskIds: ['one'], label: 'Build' }
+                ])
             })
         );
 
