@@ -15,6 +15,7 @@ import {
 import i18next from 'i18next';
 import { clientRegistry, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { accentLabel } from '@/canvas-model/accents';
+import { looseChat } from '@/project/loose-chats';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
@@ -87,7 +88,8 @@ function completed(name: ActionName, output: Record<string, unknown>, undoToken:
         }
     }
     if (name === 'chat.clear') {
-        execution.clearedChatKey = endpointKey(endpointId, (output as ActionOutput<'chat.clear'>).chatId);
+        const { chatId } = output as ActionOutput<'chat.clear'>;
+        execution.clearedChatKey = endpointKey(looseChat(chatId)?.endpointId ?? endpointId, chatId);
     }
     return execution;
 }
@@ -160,7 +162,9 @@ async function runAction(name: ActionName, args: Record<string, unknown>): Promi
         return failureOf(result);
     }
     if (result.action === 'chat.send') {
-        return sent(result.output as ActionOutput<'chat.send'>, String(input.prompt), endpointId, project);
+        const output = result.output as ActionOutput<'chat.send'>;
+        const loose = looseChat(output.chatId);
+        return sent(output, String(input.prompt), loose?.endpointId ?? endpointId, loose?.project ?? project);
     }
     const output = result.output as Record<string, unknown>;
     const execution = completed(result.action, output, result.undoToken, endpointId);

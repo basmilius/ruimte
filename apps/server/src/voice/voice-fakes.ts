@@ -15,6 +15,7 @@ export function voiceCaller(overrides: Partial<VoiceCaller> = {}): VoiceCaller {
         projects: {
             machine: { id: 'machine-a', label: 'Studio' },
             open: async () => [],
+            chats: async () => null,
             switchTo: () => Promise.reject(new Error('This session moves to no other project'))
         },
         timeZone: 'Europe/Amsterdam',

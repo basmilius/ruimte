@@ -22,7 +22,7 @@ import {
 export const AGENTS_ACTIONS = {
     'agents.inspect': {
         title: 'Inspect agents',
-        description: 'Reads current agent statuses in this project from the daemon.',
+        description: 'Reads current agent statuses in this project from the daemon. Voice also gets the AI Chats outside any project, each with a projectId.',
         effect: 'read',
         domain: 'agents',
         actors: CLIENT_ACTORS,
@@ -41,7 +41,9 @@ export const AGENTS_ACTIONS = {
                     working: z.boolean().nullable(),
                     selected: z.boolean(),
                     toolHistory: z.boolean(),
-                    updatedAt: z.number().nullable()
+                    updatedAt: z.number().nullable(),
+                    // Only on an AI Chat outside any project: the Chats project that holds it.
+                    projectId: z.string().optional()
                 })
             )
         })
