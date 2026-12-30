@@ -44,6 +44,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                     { title: 'Needs you', href: '/docs/guide/attention' },
                     { title: 'Plans, forks and visuals', href: '/docs/guide/plans-and-forks' },
                     { title: 'Agents working together', href: '/docs/guide/delegation' },
+                    { title: 'Browsers for agents', href: '/docs/guide/agent-browsers' },
                     { title: 'Computer use', href: '/docs/guide/computer-use' }
                 ]
             },

@@ -31,8 +31,12 @@ export function Checks() {
                     </p>
                     <p className="mt-4 max-w-[48ch] text-[17px] leading-relaxed text-text-muted">
                         It can do the same in{' '}
+                        <Link href="/docs/guide/agent-browsers" className={TEXT_LINK}>
+                            a browser
+                        </Link>
+                        , in{' '}
                         <Link href="/docs/guide/browsers-and-devices" className={TEXT_LINK}>
-                            a browser or an Android emulator
+                            an Android emulator
                         </Link>
                         , and in{' '}
                         <Link href="/docs/guide/computer-use" className={TEXT_LINK}>

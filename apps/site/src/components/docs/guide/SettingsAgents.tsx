@@ -6,6 +6,11 @@ import { AgentsSettingsFrame } from './SettingsFrame.tsx';
 
 /* The words of `settings.agents.*` in the client. */
 const ROWS = [
+    {
+        label: 'Agents can use browsers',
+        description: 'Agents can open pages in an empty Chrome of their own, which you watch in the chat. Turning this off closes the ones that are open.',
+        on: true
+    },
     { label: 'Agents may delete any view or node', description: 'When off, an agent deletes only views and nodes it made.', on: false },
     {
         label: 'Agents may reach all open projects',
@@ -23,7 +28,7 @@ const ROWS = [
 /* The settings dialog of `@adecore/ui/settings` on the Agents section, with ADE CORE's own rows and switches. */
 export function SettingsAgents() {
     return (
-        <AgentsSettingsFrame label="The Settings dialog on Agents. The navigation lists General and Keyboard, then Workspace and AI sections. The pane has the tabs Agents, Chats, Terminal, Computer use and MCP. The Agents tab shows Short texts, with a Text model choice between Automatic and Choose, and What agents may do, with three switches.">
+        <AgentsSettingsFrame label="The Settings dialog on Agents. The navigation lists General and Keyboard, then Workspace and AI sections. The pane has the tabs Agents, Chats, Terminal, Computer use and MCP. The Agents tab shows Short texts, with a Text model choice between Automatic and Choose, and What agents may do, with four switches.">
             <SettingsSection title="Short texts">
                 <SettingsRow
                     label="Text model"
