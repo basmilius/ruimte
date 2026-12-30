@@ -970,6 +970,11 @@ export class ProjectClient {
     }
 
     private forgetDraft(projectId: string): void {
+        // A draft this client neither wrote nor opened holds what changed last in another window that let go of the project.
+        if (!this.locallyDrafted) {
+            return;
+        }
+
         dropProjectDraft(this.storage, this.endpointId(), projectId);
         this.locallyDrafted = false;
     }

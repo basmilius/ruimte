@@ -945,6 +945,25 @@ describe('ProjectClient', () => {
         expect(draft()).toBeUndefined();
     });
 
+    test('a save of another window leaves the draft of a change that landed after this one let go', async () => {
+        const storage = new Map<string, string>();
+        const main = setup({ storage, stores: createWorkspaceStores() });
+        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
+        await tick();
+        await aux.client.leave();
+        aux.stores.document.getState().renameView('main', 'Late');
+        canvasOf(main.stores).getState().addText({ x: 5, y: 5 });
+        await main.client.flush();
+        expect(main.transport.of('project.save')).toHaveLength(1);
+        main.dispose();
+        aux.dispose();
+
+        const next = setup({ storage, stores: createWorkspaceStores(), open: null });
+        await next.client.openProject('p1');
+        expect(next.stores.document.getState().views[0]?.name).toBe('Late');
+        next.dispose();
+    });
+
     test('a client that has not opened its project yet leaves the project the stores still hold alone', async () => {
         const before = setup();
         await tick();
