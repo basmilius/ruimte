@@ -47,7 +47,7 @@ describe('folders asked for together', () => {
 });
 
 describe('what was read of a tree', () => {
-    const listed: Listed = { key: KEY, byDir: new Map([[ROOT, [file(`${ROOT}/a.ts`)]]]), failed: new Map(), unread: new Set() };
+    const listed: Listed = { visit: Symbol(), byDir: new Map([[ROOT, [file(`${ROOT}/a.ts`)]]]), failed: new Map(), unread: new Set() };
 
     test('stays the same object when a folder says what it said before, or can no longer be read', () => {
         expect(withReadings(listed, [{ dir: ROOT, entries: [file(`${ROOT}/a.ts`)] }])).toBe(listed);

@@ -166,8 +166,8 @@ export function FilesPanel() {
     // Inside a worktree the tree is one checkout, whose branch the chip already names.
     const repoRows = useMemo(() => repoRowsOf(root ?? '', root === null || worktree !== null ? [] : checkouts), [root, worktree, checkouts]);
 
-    /* The listings carry the machine, project and folder they belong to, so a switch drops them
-       without an effect that would render twice to empty the tree. */
+    /* The listings carry the visit they belong to, so a switch drops them without an effect that
+       would render twice to empty the tree. */
     const listingKey = projectId === null || root === null ? null : panelKey(endpointId, projectId, root);
     const start = useMemo(() => rememberedListing(listingKey, root), [listingKey, root]);
     const [listed, setListed] = useState<Listed>(start);
@@ -183,7 +183,8 @@ export function FilesPanel() {
     const expandedRef = useRef<ReadonlySet<string>>(new Set());
     const directoriesRef = useRef<ReadonlySet<string>>(new Set());
     const resettingRef = useRef(false);
-    const listingKeyRef = useRef(listingKey);
+    /* The visit on screen, or null once the panel is gone. A read asked for by any other one is dropped. */
+    const visitRef = useRef<symbol | null>(null);
     /* Which read of a folder is on screen, so an older one that comes in later does not replace it. */
     const readCount = useRef(0);
     const shownReads = useRef(new Map<string, number>());
@@ -213,7 +214,7 @@ export function FilesPanel() {
     const createRequest = useFiles((s) => s.createRequest);
     /* The reveal that was answered, so a listing arriving later does not scroll the tree again. */
     const answeredReveal = useRef(0);
-    const { byDir: cache, failed } = listed.key === listingKey ? listed : start;
+    const { byDir: cache, failed } = listed.visit === start.visit ? listed : start;
     const reveal = useFiles((s) => s.reveal);
     const quickLook = useQuickLook(endpointId, folder);
 
@@ -285,9 +286,8 @@ export function FilesPanel() {
         return file === undefined ? null : { cwd: checkoutRoot, state: file.state };
     }, [root, checkouts, menuPath]);
 
-    const loadRef = useRef<(dirs: Iterable<string>) => void>(() => undefined);
     const load = useCallback(
-        (dirs: Iterable<string>): void => {
+        (wanted: Iterable<string>): void => {
             const read = async (dir: string): Promise<{ dir: string; asked: number; reading: FolderReading | null }> => {
                 readCount.current += 1;
                 const asked = readCount.current;
@@ -303,9 +303,15 @@ export function FilesPanel() {
                 }
             };
 
-            readTogether([...dirs].map(read), (landed) => {
-                // The tree went to another root while these folders were read, whose listings they would replace.
-                if (listingKeyRef.current !== listingKey) {
+            const request = (dirs: Iterable<string>): void => {
+                // An action that waited on the machine asks after the tree may have gone elsewhere.
+                if (visitRef.current === start.visit) {
+                    readTogether([...dirs].map(read), take);
+                }
+            };
+
+            const take = (landed: readonly Awaited<ReturnType<typeof read>>[]): void => {
+                if (visitRef.current !== start.visit) {
                     return;
                 }
 
@@ -332,30 +338,34 @@ export function FilesPanel() {
                     }
                 }
 
-                setListed((current) => withReadings(current.key === listingKey ? current : start, readings));
-                loadRef.current(again);
-            });
+                setListed((current) => withReadings(current.visit === start.visit ? current : start, readings));
+                request(again);
+            };
+
+            request(wanted);
         },
-        [listingKey, start]
+        [start]
     );
 
     useEffect(() => {
         cacheRef.current = cache;
-        listingKeyRef.current = listingKey;
-    }, [cache, listingKey]);
+    }, [cache]);
 
     useEffect(() => {
-        loadRef.current = load;
-        // Reads of the tree that left settle nothing for this one.
+        visitRef.current = start.visit;
         pendingReads.current.clear();
         changedMeanwhile.current.clear();
-    }, [load]);
+
+        return () => {
+            visitRef.current = null;
+        };
+    }, [start]);
 
     useEffect(() => {
-        if (listingKey !== null && listed.key === listingKey) {
+        if (listingKey !== null && listed.visit === start.visit) {
             lastListings.put(listingKey, listed.byDir);
         }
-    }, [listed, listingKey]);
+    }, [listed, listingKey, start]);
 
     useEffect(() => {
         // What the project remembered is where the tree starts, and what it has to fetch to get there.

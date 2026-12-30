@@ -13,15 +13,16 @@ export const lastListings = new PanelMemory<EntryCache>(REMEMBERED_ENTRIES, (byD
     let entries = 0;
 
     for (const listing of byDir.values()) {
-        entries += listing.length;
+        // One for the folder itself, or empty folders would cost nothing.
+        entries += listing.length + 1;
     }
 
     return entries;
 });
 
 export interface Listed {
-    /* The machine, project and root the listings are of, or null without a root. */
-    key: string | null;
+    /* One stay of the panel at one folder of one machine. A return to that folder is another visit. */
+    visit: symbol;
     byDir: EntryCache;
     /* Why a folder without a listing has none. One with a listing keeps it when a later read fails. */
     failed: ReadonlyMap<string, string>;
@@ -32,21 +33,21 @@ export interface Listed {
 export type FolderReading = { dir: string; entries: readonly FsEntry[] } | { dir: string; reason: string };
 
 /*
- * Where a tree starts: what it last showed, or nothing. A folder that was closed since is left out, so
+ * Where a visit starts: what the tree last showed, or nothing. A folder that was closed since is left out, so
  * it is read when it opens instead of on every visit to the panel.
  */
 export function rememberedListing(key: string | null, root: string | null): Listed {
     const kept = key === null ? undefined : lastListings.get(key);
 
     if (root === null || kept === undefined) {
-        return { key, byDir: new Map(), failed: new Map(), unread: new Set() };
+        return { visit: Symbol(), byDir: new Map(), failed: new Map(), unread: new Set() };
     }
 
     const open = new Set([root, ...useFiles.getState().expandedDirs.map((dir) => absoluteOf(root, dir))]);
 
     const byDir = new Map([...kept].filter(([dir]) => open.has(dir)));
 
-    return { key, byDir, failed: new Map(), unread: new Set(byDir.keys()) };
+    return { visit: Symbol(), byDir, failed: new Map(), unread: new Set(byDir.keys()) };
 }
 
 /* The same maps back when no folder changed, so the tree is not built again. */
@@ -74,7 +75,7 @@ export function withReadings(listed: Listed, readings: readonly FolderReading[])
     }
 
     if (changed) {
-        return { key: listed.key, byDir, failed, unread };
+        return { visit: listed.visit, byDir, failed, unread };
     }
 
     return unread.size === listed.unread.size ? listed : { ...listed, unread };

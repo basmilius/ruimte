@@ -31,11 +31,17 @@ export class PanelMemory<T> implements Forgetful {
     private readonly limit: number;
     private readonly sizeOf: (value: T) => number;
     private total = 0;
+    private shown: ReadonlyMap<string, T> = new Map();
 
     constructor(limit: number, sizeOf: (value: T) => number) {
         this.limit = limit;
         this.sizeOf = sizeOf;
         memories.add(this);
+    }
+
+    /* Every value by its key, as a new map after each change. */
+    get values(): ReadonlyMap<string, T> {
+        return this.shown;
     }
 
     get(key: string): T | undefined {
@@ -90,16 +96,18 @@ export class PanelMemory<T> implements Forgetful {
     }
 
     private notify(): void {
+        this.shown = new Map([...this.rows].map(([key, row]) => [key, row.value]));
+
         for (const listener of [...this.listeners]) {
             listener();
         }
     }
 }
 
-export function useRemembered<T>(memory: PanelMemory<T>, key: string): T | undefined {
+export function useRemembered<T>(memory: PanelMemory<T>): ReadonlyMap<string, T> {
     return useSyncExternalStore(
         (listener) => memory.subscribe(listener),
-        () => memory.get(key)
+        () => memory.values
     );
 }
 

@@ -36,10 +36,16 @@ import { useTransport } from '@/workspace/context';
 const PAGE = 30;
 const MINUTE_MS = 60_000;
 
-/* Commits over every log that is remembered, each with its first page only: a log opens at the top. */
+/* Commits over every repository that is remembered, each with its first page only: a log opens at the top. */
 const REMEMBERED_COMMITS = 3000;
 
-const lastLogs = new PanelMemory<readonly LoadedLog[]>(REMEMBERED_COMMITS, (logs) => logs.reduce((count, log) => count + log.commits.length, 0));
+interface FirstPage extends Pick<LoadedLog, 'commits' | 'cursor'> {
+    /* Set when the last read failed, and the commits are the ones from before it. */
+    failed: boolean;
+}
+
+// One for the repository itself, or a log without commits would cost nothing.
+const lastPages = new PanelMemory<FirstPage>(REMEMBERED_COMMITS, (page) => page.commits.length + 1);
 
 /* One name fits beside the subject in a narrow panel; the others fold into a count with their names in its tooltip. */
 const REFS_SHOWN = 1;
@@ -61,7 +67,7 @@ interface HeldLog {
     asked: string;
     /* Which try this answers, so a person's next one can tell it is still out. */
     attempt: number;
-    /* A repository that could not be read is here with the page it had, or not at all. */
+    /* A repository that could not be read is here with the page it had, or without commits. */
     logs: readonly LoadedLog[];
     /* Set when at least one repository could not be read. */
     failed: boolean;
@@ -90,19 +96,26 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
     const endpointId = useEndpointId();
     const projectId = useProject((s) => s.current?.projectId ?? '');
     const listed = read.map((source) => `${source.cwd}\u0000${source.repo}`).join('\u0001');
-    const logKey = panelKey(endpointId, projectId, listed);
     /* What was asked for, so an answer to an older question is not drawn as the answer to this one. */
-    const asked = `${logKey}\u0002${read.map((source) => source.revision).join()}`;
+    const asked = `${panelKey(endpointId, projectId, listed)}\u0002${read.map((source) => source.revision).join()}`;
     const [held, setHeld] = useState<HeldLog | null>(null);
     const [attempt, setAttempt] = useState(0);
-    const remembered = useRemembered(lastLogs, logKey);
+    const pages = useRemembered(lastPages);
     const [paging, setPaging] = useState(false);
     const now = Math.floor(useNow(MINUTE_MS) / 1000);
     // The same path on another machine is another log, so a switch reads it again.
     const transport = useTransport();
     const current = held !== null && held.asked === asked ? held : null;
-    const retrying = current !== null && current.attempt !== attempt;
-    const shown = current ?? (remembered === undefined ? null : { logs: remembered, failed: false });
+    // The first read of a visit is out as long as nothing is held, like a person's own try.
+    const waiting = current === null || current.attempt !== attempt;
+    const remembered = read.flatMap(({ cwd, repo }) => {
+        const page = pages.get(panelKey(endpointId, projectId, cwd));
+
+        return page === undefined ? [] : [{ cwd, repo, ...page }];
+    });
+    // A log that misses a repository would read as if it were whole.
+    const whole = read.length > 0 && remembered.length === read.length;
+    const shown = current ?? (whole ? { logs: remembered, failed: remembered.some((page) => page.failed) } : null);
     const accounts = useAuthorAccounts(read);
     const chats = useCommitChats((shown?.logs ?? []).map((log) => ({ cwd: log.cwd, hashes: log.commits.map((commit) => commit.hash) })));
 
@@ -117,10 +130,10 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                       return { cwd, repo };
                   });
         Promise.all(
-            list.map(async (source): Promise<LoadedLog | null> => {
+            list.map(async (source): Promise<FirstPage | null> => {
                 try {
                     const answer = await perform('git.log', { repository: source.cwd, limit: PAGE, cursor: null });
-                    return { cwd: source.cwd, repo: source.repo, commits: answer.commits, cursor: answer.cursor };
+                    return { commits: answer.commits, cursor: answer.cursor, failed: false };
                 } catch {
                     return null;
                 }
@@ -130,30 +143,24 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                 return;
             }
 
-            const before = lastLogs.get(logKey);
-            const failed = answers.includes(null);
+            const logs = list.map((source, i): LoadedLog => {
+                const key = panelKey(endpointId, projectId, source.cwd);
+                // A page after one that may be out of date could leave a gap, so a kept one has no further page.
+                const page = answers[i] ?? { commits: lastPages.get(key)?.commits ?? [], cursor: null, failed: true };
+                lastPages.put(key, page);
 
-            const logs = answers.flatMap((log, i): LoadedLog[] => {
-                const kept = log ?? before?.find((entry) => entry.cwd === list[i]?.cwd);
-
-                if (kept === undefined) {
-                    return [];
-                }
-
-                // A page after one that may be out of date could leave a gap, so a kept log has no further one.
-                return [log === null ? { ...kept, cursor: null } : kept];
+                return { ...source, commits: page.commits, cursor: page.cursor };
             });
 
-            if (!failed && logs.length > 0) {
-                lastLogs.put(logKey, logs);
-            }
-
-            setHeld({ asked, attempt, logs, failed });
+            setHeld({ asked, attempt, logs, failed: answers.includes(null) });
         });
         return () => {
             alive = false;
         };
-    }, [transport, asked, attempt, listed, logKey]);
+    }, [transport, asked, attempt, listed, endpointId, projectId]);
+
+    // Coming back to these repositories is a new question, which the log held from before does not answer.
+    useEffect(() => () => setHeld(null), [asked]);
 
     const loadMore = (): void => {
         // The remembered page is about to be replaced, and a page read after it could leave a gap.
@@ -177,7 +184,8 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                 }
             })
         )
-            .then((logs) => setHeld((previous) => (previous === null || previous.asked !== asked ? previous : { ...previous, logs })))
+            // Only onto the log these pages follow, not onto one that was read since.
+            .then((logs) => setHeld((previous) => (previous === current ? { ...current, logs } : previous)))
             .finally(() => setPaging(false));
     };
 
@@ -190,12 +198,7 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
 
     const failed = shown?.failed === true;
     const retry = (
-        <Button
-            size={shown?.logs.length === 0 ? 'sm' : 'xs'}
-            variant="secondary"
-            disabled={retrying || paging}
-            onClick={() => setAttempt((count) => count + 1)}
-        >
+        <Button size="xs" variant="secondary" disabled={waiting || paging} onClick={() => setAttempt((count) => count + 1)}>
             {t('common:action.retry')}
         </Button>
     );
@@ -248,7 +251,7 @@ export function CommitLog({ sources, filterKey, reading, onOpen }: CommitLogProp
                 ))}
                 {more && (
                     <div className="flex justify-center p-2">
-                        <Button size="sm" variant="secondary" disabled={paging || retrying || current === null} onClick={loadMore}>
+                        <Button size="sm" variant="secondary" disabled={paging || waiting} onClick={loadMore}>
                             {paging ? t('common:state.loading') : t('git.log.loadMore')}
                         </Button>
                     </div>
@@ -279,10 +282,12 @@ function RepoFilter({ sources, narrowed, onPick }: RepoFilterProps) {
             </Menu.Trigger>
             <Menu.Popup align="end">
                 <Menu.RadioGroup value={narrowed?.cwd ?? ''} onValueChange={(value: string) => onPick(value === '' ? null : value)}>
-                    <Menu.RadioItem value="">{t('git.log.allRepos')}</Menu.RadioItem>
+                    <Menu.RadioItem value="" closeOnClick>
+                        {t('git.log.allRepos')}
+                    </Menu.RadioItem>
                     <Menu.Separator />
                     {sources.map((source) => (
-                        <Menu.RadioItem key={source.cwd} value={source.cwd}>
+                        <Menu.RadioItem key={source.cwd} value={source.cwd} closeOnClick>
                             <span className="truncate">{source.repo}</span>
                         </Menu.RadioItem>
                     ))}

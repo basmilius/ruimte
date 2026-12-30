@@ -133,15 +133,18 @@ afterEach(async () => {
     useEndpoints.getState().remove(THERE);
     useFilesRoot.setState({ picked: {} });
     useGit.getState().setListMode('changes');
+    useGit.setState({ logRepos: {} });
 });
 
-function addOtherMachine(): void {
+function addOtherMachine(): FakeMachine {
     const there = new FakeMachine();
     answerAs(there, 'far');
     answerProjects(there);
     const known = useEndpoints.getState().endpoints.find((endpoint) => endpoint.id === HERE)!;
     useEndpoints.getState().add({ ...known, id: THERE, label: 'Other machine', daemonId: THERE });
     disconnectThere = connectFakeMachine(there, THERE);
+
+    return there;
 }
 
 describe('the files panel opened again', () => {
@@ -226,6 +229,39 @@ describe('the files panel opened again', () => {
         await clickOn(buttonWithText('Try again'));
         await until(() => treeRow('near-atlas.ts') !== null);
         expect(shows('This folder is gone.')).toBe(false);
+    });
+
+    test('asks another machine nothing about a folder that changed on the one before', async () => {
+        const there = addOtherMachine();
+        gate.shut();
+        await show('files');
+        await until(() => machine.requests('fs.list').length === 2);
+        await act(async () => machine.emit('fs.changed', { root: FOLDER, paths: [FOLDER] }));
+
+        await openOn(THERE, SECOND.projectId, 'files');
+        await act(async () => gate.open());
+        await until(() => treeRow('far-borealis.ts') !== null);
+        expect(there.requests('fs.list').filter(({ path }) => path === FOLDER)).toEqual([]);
+    });
+
+    test('checks its folder anew on every return, also when the worktree in between never answered', async () => {
+        await show('files');
+        await until(() => treeRow('near-atlas.ts') !== null);
+        machine.answer('fs.list', async ({ path }) => {
+            if (path === FOLDER) {
+                throw new TransportError('not-found', 'This folder is gone.');
+            }
+
+            return new Promise(() => undefined);
+        });
+
+        await clickOn(chip('main'));
+        await until(() => menuItem('lexer') !== null);
+        await clickOn(menuItem('lexer'));
+        await until(() => shows('Reading lexer'));
+        await clickOn(buttonWithText('Project'));
+        await until(() => shows('This folder is gone.'));
+        expect(treeRow('near-atlas.ts')).toBeNull();
     });
 
     test('an older answer that comes in last does not replace a newer one', async () => {
@@ -331,6 +367,107 @@ describe('the commit log opened again', () => {
         expect(shows('feat: before')).toBe(false);
         expect(shows('Could not read the history.')).toBe(false);
         expect(buttonWithText('Load more')).not.toBeNull();
+    });
+
+    describe('over two repositories', () => {
+        const API = `${FOLDER}/api`;
+        const WEB = `${FOLDER}/web`;
+        let round: string;
+        let failing: string | null;
+
+        const pickRepo = async (from: string, to: string): Promise<void> => {
+            // The menu of the pick before may still be closing.
+            await until(() => buttonWithText(from) !== null && menuItem(to, 'menuitemradio') === null);
+            await clickOn(buttonWithText(from));
+            await until(() => menuItem(to, 'menuitemradio') !== null);
+            await clickOn(menuItem(to, 'menuitemradio'));
+        };
+
+        beforeEach(async () => {
+            round = 'first';
+            failing = null;
+            machine.answer('git.repos', () => ({
+                repos: [
+                    { path: API, label: 'api', kind: 'nested' as const },
+                    { path: WEB, label: 'web', kind: 'nested' as const }
+                ],
+                truncated: false
+            }));
+            machine.answer('git.log', async ({ cwd }) => {
+                await gate.pass();
+
+                if (cwd === failing) {
+                    throw new TransportError('git-failed', 'The history is locked');
+                }
+
+                const subject = `${round} of ${cwd}`;
+
+                return { commits: [{ hash: subject, shortHash: 'abc1234', subject, author: 'Bas', at: 1_760_000_000, refs: [] }], cursor: null };
+            });
+            await show('git');
+            await until(() => shows(`first of ${API}`) && shows(`first of ${WEB}`));
+        });
+
+        test('keeps the latest page of each, whichever of them failed', async () => {
+            await leavePanel();
+            round = 'second';
+            failing = WEB;
+            await show('git');
+            await until(() => shows(`second of ${API}`));
+            expect(shows(`first of ${WEB}`)).toBe(true);
+
+            round = 'third';
+            failing = API;
+            await clickOn(buttonWithText('Try again'));
+            await until(() => shows(`third of ${WEB}`));
+            expect(shows(`second of ${API}`)).toBe(true);
+            expect(shows('Could not read the history.')).toBe(true);
+        });
+
+        test('still says a page could not be read when the panel opens again', async () => {
+            await leavePanel();
+            failing = WEB;
+            await show('git');
+            await until(() => shows('Could not read the history.'));
+            await leavePanel();
+            gate.shut();
+
+            await show('git');
+            expect(shows(`first of ${WEB}`)).toBe(true);
+            expect(shows('Could not read the history.')).toBe(true);
+
+            failing = null;
+            await act(async () => gate.open());
+            await until(() => !shows('Could not read the history.'));
+        });
+
+        test('a further page that comes in after a return does not replace the log read since', async () => {
+            const older = Promise.withResolvers<void>();
+            machine.answer('git.log', async ({ cwd, cursor }) => {
+                const answered = round;
+
+                if (cursor !== undefined) {
+                    await older.promise;
+                }
+
+                const subject = cursor === undefined ? `${answered} of ${cwd}` : `older of ${cwd}`;
+
+                return { commits: [{ hash: subject, shortHash: 'abc1234', subject, author: 'Bas', at: 1_760_000_000, refs: [] }], cursor: 'older' };
+            });
+            await pickRepo('All repos', 'api');
+            await until(() => buttonWithText('Load more') !== null);
+            await clickOn(buttonWithText('Load more'));
+            await pickRepo('api', 'web');
+            await until(() => shows(`first of ${WEB}`) && !shows(`first of ${API}`));
+            round = 'second';
+            await pickRepo('web', 'api');
+            await until(() => shows(`second of ${API}`));
+
+            await act(async () => older.resolve());
+            await until(() => buttonWithText('Load more') !== null);
+            expect(shows(`second of ${API}`)).toBe(true);
+            expect(shows(`first of ${API}`)).toBe(false);
+        });
     });
 
     test('never shows the commits of another worktree, project or machine', async () => {
