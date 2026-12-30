@@ -119,7 +119,7 @@ struct WorktreeTestsReading: Equatable {
         guard let pending = tests.pending else {
             tone = last?.tone ?? .none
             text = last?.text ?? String(localized: "Not tested")
-            detail = last?.detail ?? String(localized: "Nothing ran here after a chat.")
+            detail = last?.detail ?? String(localized: "No task ran here after a chat.")
             return
         }
         switch pending.state {

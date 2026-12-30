@@ -113,7 +113,7 @@ struct NotificationsSettingsPage: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(
-                    "No alerts on this iPhone during these hours. Agents keep working. Afterward you hear what still waits."
+                    "No alerts on this iPhone during these hours. Agents keep working. Afterward, you get what still waits."
                 )
                 if coordinator.preferences.quiet.on, !outdatedMachines.isEmpty {
                     Text("\(outdatedMachines.joined(separator: ", ")) needs an update to hold alerts in quiet hours.")

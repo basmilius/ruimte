@@ -54,7 +54,7 @@ describe('the series', () => {
 
 describe('the warnings', () => {
     test('say what is wrong in one sentence and offer the button that fits', () => {
-        expect(alertText(alert({ kind: 'silent', since: 0 }), 14 * 60_000)).toBe('Working, but nothing heard for a while');
+        expect(alertText(alert({ kind: 'silent', since: 0 }), 14 * 60_000)).toBe('Working, but silent for a while');
         expect(alertActions(alert({ kind: 'busy-after-turn' }))).toEqual(['show', 'terminate']);
         expect(alertActions(alert({ kind: 'agent-gone' }))).toEqual(['resume']);
     });

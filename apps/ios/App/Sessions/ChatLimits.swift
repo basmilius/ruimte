@@ -36,7 +36,7 @@ enum ChatLimits {
         }
         let resets = resetsAt.map { at in
             Date(timeIntervalSince1970: at / 1000) <= now
-                ? String(localized: "The limit has reset. Send a message to go on.")
+                ? String(localized: "The limit has reset. Send a message to continue.")
                 : String(localized: "The limit resets at \(moment(at)).")
         }
         return ChatLimitView(

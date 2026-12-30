@@ -107,7 +107,7 @@
             "group": "Group"
         },
         "kindHint": {
-            "service": "Keeps running, like a web server. With an address, it counts as running once that answers.",
+            "service": "Keeps running, like a web server. With an address, Ruimte waits until it answers.",
             "task": "Runs until done, like tests or a build.",
             "group": "Starts the checked launches together."
         },

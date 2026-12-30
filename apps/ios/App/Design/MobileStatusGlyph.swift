@@ -47,7 +47,7 @@ enum MobileTone {
         case .error: String(localized: "Error")
         case .failed: String(localized: "The last turn ended with an error")
         case .paused: String(localized: "Paused")
-        case .silent: String(localized: "Working, but nothing heard for a while")
+        case .silent: String(localized: "Working, but silent for a while")
         case .idle: String(localized: "Idle")
         case .voice: String(localized: "Voice")
         }

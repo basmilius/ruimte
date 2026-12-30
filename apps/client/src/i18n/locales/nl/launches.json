@@ -107,7 +107,7 @@
             "group": "Groep"
         },
         "kindHint": {
-            "service": "Blijft draaien, zoals een webserver. Met een adres telt hij als draaiend zodra dat antwoordt.",
+            "service": "Blijft draaien, zoals een webserver. Met een adres wacht Ruimte tot het antwoordt.",
             "task": "Draait tot hij klaar is, zoals tests of een build.",
             "group": "Start de aangevinkte launches samen."
         },

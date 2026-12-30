@@ -18,7 +18,7 @@ const READ_TIMEOUT_MS = 15_000;
 const MAX_READING_BYTES = 64 * 1024;
 const MAX_KEPT = 256;
 
-const STALE_READ = 'This card read its data again. Try once more.';
+const STALE_READ = 'This card just loaded new data. Try again.';
 
 type Values = Readonly<Record<string, unknown>> | undefined;
 type Reads = Readonly<Record<string, string>> | undefined;

@@ -189,7 +189,7 @@ final class ChatForkingTests: XCTestCase {
         XCTAssertEqual(marks.map(\.kind), [.person, .wake, .person])
         XCTAssertEqual(marks.map(\.turnID), ["t1", "t2", "t4"])
         XCTAssertEqual(marks.last?.text, "a.png")
-        XCTAssertEqual(marks[1].text, "Went on, 1 task is done")
+        XCTAssertEqual(marks[1].text, "Continued, 1 task is done")
 
         let request = presentation.scrollRequest
         presentation.reveal(entryID: "u1")

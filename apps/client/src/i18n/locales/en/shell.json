@@ -79,7 +79,7 @@
         "openAnother": "Open another project",
         "leaveUnsaved": {
             "title": "Leave without saving?",
-            "description": "Your last changes to this project could not be saved. Leaving drops them.",
+            "description": "Could not save your last changes to this project. You lose them if you leave.",
             "confirm": "Leave without saving"
         },
         "restart": "Restart machine"
@@ -352,7 +352,7 @@
         "noFolder": "Open this project on the machine that has its folder.",
         "failed": "The design could not be shown.",
         "failedAction": "The design could not do that",
-        "addFailed": "The design could not be added",
+        "addFailed": "Could not add the design",
         "listFailed": "The pages could not be read. {{reason}}",
         "pageTooLarge": "This page is {{size}}. The limit is {{limit}}.",
         "pageNotText": "{{name}} is not a text file.",
@@ -677,7 +677,7 @@
         "fork": "Fork",
         "failed": "Could not make the fork",
         "lookingAtFolder": "Looking at the folder…",
-        "sharedNote": "The files stay as they are now. The agent hears that they changed after this turn.",
+        "sharedNote": "The files stay as they are now. Ruimte tells the agent that they changed after this turn.",
         "noRepository": "Not a git repository, so the fork works in the same folder.",
         "folderUnread": "Could not read the folder, so the fork works in the same one. {{reason}}",
         "useWorktree": "Work in a git worktree",

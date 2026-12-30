@@ -37,7 +37,7 @@ interface HomeDeps {
 
 const MAX_CHOICES = 256;
 
-const STALE_CARD = { code: 'block-stale', reason: 'This card was written again. Look at the new one.' };
+const STALE_CARD = { code: 'block-stale', reason: 'This card was just updated. Look at it and try again.' };
 
 /* The pages of Home as the person's devices see them: who watches which, and what a person does on a card. */
 export class Home {
@@ -97,7 +97,7 @@ export class Home {
         }
 
         if (device.page.rev !== baseRev) {
-            throw new CodedError('rev-conflict', 'This page was written again. Look at it before you replace it.');
+            throw new CodedError('rev-conflict', 'This page was just updated. Look at it before you replace it.');
         }
 
         this.write(new Map([[deviceId, { heading: source.page.heading, cards: filledCards(source.page) }]]));

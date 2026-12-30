@@ -492,7 +492,7 @@ struct LaunchCardDetails: View {
                 Text("\(name) changed after this card appeared. Start it again to see what it runs now.")
                     .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
             } else {
-                Text("A change to a command, folder or variable asks again.")
+                Text("You approve it again after a change to a command, folder or variable.")
                     .font(.caption).foregroundStyle(MobileStyle.muted)
             }
         }

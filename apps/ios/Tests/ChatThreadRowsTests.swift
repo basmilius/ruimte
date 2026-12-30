@@ -116,7 +116,7 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(presentation.entries.first?.start?.id, "turn")
         let marks = ChatForking.marks(entries: presentation.entries)
         XCTAssertEqual(marks.map(\.id), ["fold-turn"])
-        XCTAssertEqual(marks.map(\.text), ["Went on, \"Fix X\" is done"])
+        XCTAssertEqual(marks.map(\.text), ["Continued, \"Fix X\" is done"])
         // A message between the start and the work keeps the two lines apart.
         presentation.replace(start(true), info: nil)
         XCTAssertEqual(presentation.entries.map(\.id), ["start-turn", "steer", "fold-turn", "answer"])

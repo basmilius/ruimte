@@ -39,7 +39,7 @@ struct GitWorktreesPage: View {
             } else if state.worktrees.isEmpty {
                 ContentUnavailableView(
                     String(localized: "No worktrees"), lucideIcon: "git-fork",
-                    description: Text("A chat in a worktree works on its own copy, apart from your files."))
+                    description: Text("In a worktree, a chat works on its own copy of your files."))
             } else {
                 ForEach(WorktreeEntry.grouped(state.worktrees, agents: workspace?.agents ?? []), id: \.group) { group in
                     MobileSection(group.group.label) {
