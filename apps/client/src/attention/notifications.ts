@@ -361,8 +361,27 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         asleep = sleeping;
     };
 
+    let checkDue = false;
+
+    /* A machine answers with every chat it has, one status after the other, and one look after the last says the same. */
+    const checkAfterBatch = (): void => {
+        if (checkDue) {
+            return;
+        }
+
+        checkDue = true;
+
+        queueMicrotask(() => {
+            checkDue = false;
+
+            if (!ended) {
+                check();
+            }
+        });
+    };
+
     const offSessions = useSessions.subscribe(check);
-    const offChats = subscribeChatStatuses(check);
+    const offChats = subscribeChatStatuses(checkAfterBatch);
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
     const offHome = useHome.subscribe(check);

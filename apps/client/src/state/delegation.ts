@@ -2,7 +2,7 @@ import type { ChatStatuses } from '@adecore/agents-react/state';
 import { chatActivity, sessionStatus, type Task } from '@ruimte/contracts';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import type { SessionsByKey } from '@/state/sessions';
-import type { TasksById } from '@/state/tasks';
+import { tasksGivenBy, type TasksById } from '@/state/tasks';
 import { waitDate } from '@/state/waiting-date';
 
 /* Why a child an agent delegated to holds still: it waits on a person, or its last turn stopped on a limit. */
@@ -10,8 +10,8 @@ export type ChildWait = { kind: 'needs-you'; task: Task; since: number } | { kin
 
 /* The tasks this node gave that are still open, oldest first. */
 export function openChildTasks(tasks: TasksById | undefined, parentId: string): Task[] {
-    return Object.values(tasks ?? {})
-        .filter((task) => task.parentId === parentId && task.status === 'open')
+    return tasksGivenBy(tasks, parentId)
+        .filter((task) => task.status === 'open')
         .sort((before, next) => before.createdAt - next.createdAt);
 }
 
@@ -31,8 +31,8 @@ export function delegatesOf(chatId: string, byEndpoint: Readonly<Record<string, 
 
     const visit = (parentId: string, machine: string): void => {
         // The newest task first, since an agent given several is called what it works on now.
-        const given = Object.values(byEndpoint[machine] ?? {})
-            .filter((task) => task.parentId === parentId && (task.status === 'open' || !placed.has(task.childId)))
+        const given = tasksGivenBy(byEndpoint[machine], parentId)
+            .filter((task) => task.status === 'open' || !placed.has(task.childId))
             .sort((before, next) => next.createdAt - before.createdAt);
 
         for (const task of given) {
