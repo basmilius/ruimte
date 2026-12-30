@@ -88,6 +88,46 @@ describe('a run of browser_run calls', () => {
         ]);
     });
 
+    test('says it closed the browser only once every page of the call got there', () => {
+        const steps = [{ do: 'click', text: 'Build' }, { do: 'close' }];
+        const input = { url: 'http://localhost/a', steps, browsers: ['chrome', 'chrome@390x844'] };
+        const verbs = (...rows: string[]) => {
+            const made = call(input, ['session\ts1\thttp://localhost/a', ...rows].join('\n'));
+            return readBrowserRun([made], [])
+                .lines.get(made.id)!
+                .map((line) => `${line.verb} ${line.state}`);
+        };
+        const done = 'page\tchrome\tdone\t2/2\tA';
+        expect(verbs(done, 'page\tchrome@390x844\tfailed\t1/2\tcovered\tbutton')).toEqual(['open done', 'click done', 'click failed']);
+        expect(verbs(done, 'page\tchrome@390x844\tdone\t2/2\tA')).toEqual(['open done', 'click done', 'close done']);
+        expect(verbs(done, 'page\tchrome@390x844\tmissing\tNo browser')).toEqual(['open done', 'click done', 'close done']);
+    });
+
+    test('a page that was no part of the call that closes does not hold its line back', () => {
+        const both = call(
+            { url: 'http://localhost/a', browsers: ['chrome', 'chrome@390x844'] },
+            'session\ts1\thttp://localhost/a\npage\tchrome\tdone\t0/0\tA\npage\tchrome@390x844\tdone\t0/0\tA'
+        );
+        const closing = call(
+            { session: 's1', browsers: ['chrome'], steps: [{ do: 'close' }] },
+            'session\ts1\thttp://localhost/a\npage\tchrome\twaiting\t1/1\tworking\t-'
+        );
+        const poll = call({ session: 's1' }, 'session\ts1\thttp://localhost/a\tended\npage\tchrome\tdone\t1/1\tA\npage\tchrome@390x844\tdone\t0/0\tA');
+        expect(readBrowserRun([both, closing, poll], []).lines.get(closing.id)).toMatchObject([{ verb: 'close', state: 'done' }]);
+    });
+
+    test('follows the pages that run beside one this version has not', () => {
+        const steps = [
+            { do: 'click', text: 'Build' },
+            { do: 'wait', text: 'Built' }
+        ];
+        const running = call({ url: 'http://localhost/a', browsers: ['chrome', 'firefox'], steps }, null, 'running');
+        const firefox = { id: 'firefox', browser: 'firefox', width: 1280, height: 800, state: 'unsupported', done: 0, total: 0 } as const;
+        const read = readBrowserRun([running], [{ ...SESSION, pages: [...SESSION.pages, firefox] }]);
+        expect(read.now).toMatchObject({ verb: 'wait', object: 'Built' });
+        expect(read.lines.get(running.id)!.map((line) => line.verb)).toEqual(['open', 'click']);
+    });
+
     test('the address is where the pages ended up, not where they began', () => {
         const steps = [{ do: 'click', text: 'Sign in' }];
         const first = call({ url: 'http://localhost/login', steps }, 'session\ts1\thttp://localhost/carts?id=1\npage\tchrome\tdone\t1/1\tCarts');

@@ -207,7 +207,7 @@ function readBatches(calls: readonly Call[]): Batch[] {
     return batches;
 }
 
-function runs(page: Progress): boolean {
+function runs(page: Pick<Progress, 'state'>): boolean {
     return page.state !== 'missing' && page.state !== 'unsupported';
 }
 
@@ -227,7 +227,7 @@ function linesOf(step: Step, pages: readonly Progress[], did: (page: Progress) =
     ];
 }
 
-function batchLines({ opens, steps, pages, refused }: Batch): RunLine[] {
+function batchLines({ opens, steps, named, pages, refused }: Batch): RunLine[] {
     if (refused !== null) {
         return HELD.has(refused) ? [] : [{ verb: 'run', object: null, state: 'failed', code: refused, page: null }];
     }
@@ -237,6 +237,10 @@ function batchLines({ opens, steps, pages, refused }: Batch): RunLine[] {
     if (own.length === 0) {
         return [];
     }
+
+    const did = (page: Progress, i: number): boolean => page.opened && page.done > i;
+    // A page that failed before the close step keeps the browser open. A poll answers for every page of the session, also those this call left alone.
+    const closed = own.filter((page) => named?.includes(page.id) ?? true).every((page) => did(page, steps.length - 1));
 
     return [
         ...(opens === null
@@ -251,7 +255,7 @@ function batchLines({ opens, steps, pages, refused }: Batch): RunLine[] {
             linesOf(
                 step,
                 own,
-                (page) => page.opened && page.done > i,
+                (page) => did(page, i) && (step.verb !== 'close' || closed),
                 (page) => page.opened && page.done === i
             )
         )
@@ -303,9 +307,10 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
         batch.session = session.sessionId;
 
         const own = session.pages.filter((page) => batch.named?.includes(page.id) ?? true);
+        const running = own.filter(runs);
 
         // The machine tells of a new call a moment after the chat does; until then it still counts the steps of the one before.
-        if (own.every((page) => page.total === batch.steps.length)) {
+        if (running.length > 0 && running.every((page) => page.total === batch.steps.length)) {
             batch.pages = own.map(watchedPage);
             batch.running ||= session.busy;
         }
