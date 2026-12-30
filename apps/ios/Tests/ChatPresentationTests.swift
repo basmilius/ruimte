@@ -330,7 +330,31 @@ final class ChatPresentationTests: XCTestCase {
             ]),
         ]).chatItem
         let change = try XCTUnwrap(ChatFileChanges.fromTool(XCTUnwrap(tool.toolItem)).first)
-        XCTAssertEqual(change.diff.components(separatedBy: "\n").dropFirst(), ["-// off", "-", "+// off"])
+        XCTAssertEqual(change.diff.components(separatedBy: "\n").dropFirst(), [" // off", "-"])
+    }
+
+    func testAnExpandedEditCountsWhatTheLineAboveItCounts() throws {
+        let long = (0..<401).map { "line \($0)" }.joined(separator: "\n")
+        for (before, after, lines) in [
+            ("a\nb\nc\n", "a\nx\ny\nc\n", [" a", "-b", "+x", "+y", " c"]),
+            ("a\nb", "b\na", nil), ("", "a\nb\n", ["+a", "+b"]), ("a\nb\n", "", ["-a", "-b"]), ("a\n", "b", nil),
+            (long, long + "\nmore", nil),
+        ] as [(String, String, [String]?)] {
+            let tool = ChatWire.item([
+                "id": .string("edit"), "kind": .string("tool"), "name": .string("Edit"),
+                "input": .object([
+                    "file_path": .string("a.ts"), "old_string": .string(before), "new_string": .string(after),
+                ]),
+            ]).chatTool
+            let change = try XCTUnwrap(ChatFileChanges.fromTool(tool).first)
+            if let counted = ChatFileChanges.changedLines(tool) {
+                XCTAssertEqual(change.added, counted.added, before)
+                XCTAssertEqual(change.deleted, counted.removed, before)
+            }
+            if let lines {
+                XCTAssertEqual(Array(change.diff.components(separatedBy: "\n").dropFirst()), lines)
+            }
+        }
     }
 
     func testProviderReplacementDiffsPreserveMultipleEditsToOneFile() {

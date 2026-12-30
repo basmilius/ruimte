@@ -127,16 +127,18 @@ enum ChatFileChanges {
         if !patches.isEmpty {
             return patches.map { patchCounts($0.diff) }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
         }
-        let changes = replacements(name: tool.name, input: tool.input).map {
-            (before: textLines($0.before), after: textLines($0.after))
-        }
-        guard !changes.isEmpty,
-            !changes.contains(where: { !$0.before.isEmpty && max($0.before.count, $0.after.count) > countedLines })
-        else { return nil }
-        return changes.reduce((0, 0)) { sum, change in
-            let common = commonLines(change.before, change.after)
-            return (sum.0 + change.after.count - common, sum.1 + change.before.count - common)
-        }
+        let counts = replacements(name: tool.name, input: tool.input).map { lineCounts($0.before, $0.after) }
+        guard !counts.isEmpty, !counts.contains(where: { $0 == nil }) else { return nil }
+        return counts.compactMap { $0 }.reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+    }
+
+    /// Nil for a replacement too long to count.
+    private static func lineCounts(_ before: String, _ after: String) -> (added: Int, removed: Int)? {
+        let old = textLines(before)
+        let new = textLines(after)
+        guard old.isEmpty || max(old.count, new.count) <= countedLines else { return nil }
+        let common = commonLines(old, new)
+        return (new.count - common, old.count - common)
     }
 
     private static func textLines(_ text: String) -> [String] {
@@ -177,14 +179,45 @@ enum ChatFileChanges {
     }
 
     private static func replacement(path: String, before: String, after: String) -> ChatFileChange {
-        // The end of the last line stays in sight, since it may be all that changes.
-        let old = before.isEmpty ? [] : before.components(separatedBy: "\n")
-        let new = after.isEmpty ? [] : after.components(separatedBy: "\n")
+        // The end of the last line stays in sight where only one side has it, since it may be all that changes.
+        let oneEnds = !before.isEmpty && !after.isEmpty && before.hasSuffix("\n") != after.hasSuffix("\n")
+        let old = oneEnds ? before.components(separatedBy: "\n") : textLines(before)
+        let new = oneEnds ? after.components(separatedBy: "\n") : textLines(after)
+        let counts = lineCounts(before, after)
+        let lines = counts == nil ? old.map { "-" + $0 } + new.map { "+" + $0 } : diffLines(old, new)
         // Provider edits describe a replacement fragment, not the complete file or its line numbers.
         let diff =
             String(localized: "Replacement", comment: "Header of a diff that shows a replaced fragment") + "\n"
-            + (old.map { "-" + $0 } + new.map { "+" + $0 }).joined(separator: "\n")
-        return ChatFileChange(path: path, diff: diff, added: new.count, deleted: old.count)
+            + lines.joined(separator: "\n")
+        return ChatFileChange(
+            path: path, diff: diff, added: counts?.added ?? new.count, deleted: counts?.removed ?? old.count)
+    }
+
+    /// The lines of a diff without hunks: what stays, and of each change what went before what came.
+    private static func diffLines(_ old: [String], _ new: [String]) -> [String] {
+        var removed = Set<Int>()
+        var added = Set<Int>()
+        for change in new.difference(from: old) {
+            switch change {
+            case .remove(let offset, _, _): removed.insert(offset)
+            case .insert(let offset, _, _): added.insert(offset)
+            }
+        }
+        var lines: [String] = []
+        var position = 0
+        for (offset, line) in old.enumerated() {
+            guard !removed.contains(offset) else {
+                lines.append("-" + line)
+                continue
+            }
+            while added.contains(position) {
+                lines.append("+" + new[position])
+                position += 1
+            }
+            lines.append(" " + line)
+            position += 1
+        }
+        return lines + new[position...].map { "+" + $0 }
     }
 }
 
