@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import { FINE_POINTS, type ProcessesAlerts } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
-import { COARSE_INTERVAL_MS, ProcessMonitor } from './monitor.ts';
+import { COARSE_INTERVAL_MS, LOW_VOLUME_INTERVAL_MS, ProcessMonitor } from './monitor.ts';
 import { procOf } from './process-test-helpers.ts';
 import { type ProcessSampler, type RawProcess, type RawSample } from './sampler.ts';
 import { STUCK_THRESHOLDS } from './stuck.ts';
@@ -233,5 +233,44 @@ describe('warnings', () => {
 
         monitor.dismiss('volume:1');
         expect(heard.at(-1)).toEqual({ alerts: [], volumes: [] });
+    });
+
+    test('a volume that got room again loses its warning without waiting for the next reading of the processes', async () => {
+        jest.useFakeTimers();
+
+        try {
+            let free = 1;
+            let reads = 0;
+            const settle = async (): Promise<void> => {
+                for (let i = 0; i < 10; i++) {
+                    await Promise.resolve();
+                }
+            };
+            const monitor = monitorWith(new FakeSampler(), [], {
+                folders: async () => ['/home/.ruimte'],
+                readVolume: async () => {
+                    reads += 1;
+
+                    return { device: '1', free, total: 1000 };
+                }
+            });
+            monitor.start();
+            monitor.sampleNow(true);
+            await settle();
+            expect(monitor.volumeAlerts()).toHaveLength(1);
+
+            free = 900;
+            jest.advanceTimersByTime(LOW_VOLUME_INTERVAL_MS);
+            await settle();
+            expect(monitor.volumeAlerts()).toEqual([]);
+            expect(reads).toBe(2);
+
+            jest.advanceTimersByTime(3 * LOW_VOLUME_INTERVAL_MS);
+            await settle();
+            expect(reads).toBe(2);
+            monitor.stop();
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
