@@ -617,7 +617,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     {kind?.controls === 'buttons' && <ButtonGroup ref={setFileControls} render={<span />} className="shrink-0" />}
                     {kind?.controls === 'row' && (
                         <HeaderPlate bold={bold} pills>
-                            <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />
+                            <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5 in-data-header-plate:p-0.5" />
                         </HeaderPlate>
                     )}
                     <HeaderPlate bold={bold} pills>

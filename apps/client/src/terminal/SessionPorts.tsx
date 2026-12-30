@@ -107,7 +107,7 @@ export function SessionPorts({ id }: { id: string }) {
     const { result, opening, reachable, open } = controls;
     return (
         // On the plate of a bold header the plate keeps to half of the header, and half of that would be too little.
-        <ScrollArea data-session-ports axis="x" className="-m-1 max-w-1/2 in-data-header-plate:max-w-none" viewportClassName="flex items-center gap-1 p-1">
+        <ScrollArea data-session-ports axis="x" className="-m-1 max-w-1/2 in-data-header-plate:mx-0 in-data-header-plate:max-w-none" viewportClassName="flex items-center gap-1 p-1">
             {result.status === 'ready' ? (
                 result.ports.map((port) => (
                     <Tooltip
