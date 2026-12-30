@@ -25,6 +25,7 @@ import { downloadBlob } from '@/download';
 import { renderEmptyThread, renderMessageActions, renderToolActions, renderToolResult, useExpandingCommands } from '@/extensions/chat-seams';
 import { renderCodeFence } from '@/extensions/code-fences';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
+import { useUiProjects } from '@/project/ui-projects';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { useEndpointLabel } from '@/state/endpoints';
@@ -221,6 +222,7 @@ export const CHAT_HOST: ChatHostLayer = {
                 }
             };
         },
+        useProjects: useUiProjects,
         query: async (endpointId, payload) => requireTransport(endpointId).request('ui.query', payload),
         sendChoice: async (_endpointId, payload) => {
             const result = await perform('chat.uiChoice', payload);
