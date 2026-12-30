@@ -1615,7 +1615,7 @@ describe('a chat of Home that asks the person something', () => {
 
             return {};
         });
-        await clickOn(button('Go on', card));
+        await clickOn(button('Continue', card));
         await until(() => sectionTitled('Needs you') === null);
         expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
         // At rest for a while it left the memory of its machine, which then refuses both.
@@ -1660,9 +1660,9 @@ describe('a chat of Home that asks the person something', () => {
             return {};
         });
         await openWith(holding(left.chatId, { queue }));
-        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+        await until(() => button('Continue')?.hasAttribute('disabled') === false);
 
-        await clickOn(button('Go on'));
+        await clickOn(button('Continue'));
         await until(() => sent.length === expected.length);
         expect(sent).toEqual(expected);
     });
@@ -1692,16 +1692,16 @@ describe('a chat of Home that asks the person something', () => {
             return {};
         });
         await openWith(holding(left.chatId), waiting('digger'));
-        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+        await until(() => button('Continue')?.hasAttribute('disabled') === false);
 
-        await clickOn(button('Go on'));
+        await clickOn(button('Continue'));
         await until(() => requestsOf('chat.stopQueue').length === 1);
         expect(requestsOf('chat.stopQueue')).toEqual([{ chatId: left.chatId, stops: false, seq: 7 }]);
     });
 
     test('a press on what held the tasks before is refused, and the next one counts for what holds them now', async () => {
         await openWith(holding(left.chatId));
-        await until(() => button('Go on')?.hasAttribute('disabled') === false);
+        await until(() => button('Continue')?.hasAttribute('disabled') === false);
 
         // Another device went on and paused again, and the machine did not tell of it yet.
         studio.answer('chat.attach', ({ chatId }) => ({ info: chats.find((info) => info.chatId === chatId)!, seq: 12, items: [] }));
@@ -1714,10 +1714,10 @@ describe('a chat of Home that asks the person something', () => {
 
             return {};
         });
-        await clickOn(button('Go on'));
-        await until(() => text().includes('Something else holds these tasks now.') && button('Go on')?.hasAttribute('disabled') === false);
+        await clickOn(button('Continue'));
+        await until(() => text().includes('These tasks now wait for something else.') && button('Continue')?.hasAttribute('disabled') === false);
 
-        await clickOn(button('Go on'));
+        await clickOn(button('Continue'));
         await until(() => sectionTitled('Needs you') === null);
         expect(requestsOf('chat.stopQueue')).toEqual([7, 12].map((seq) => ({ chatId: left.chatId, stops: false, seq })));
     });
@@ -1875,12 +1875,12 @@ describe('what a machine answers late, not or only once', () => {
         studio.answer('home.watch', refuse);
         await act(async () => studio.drop());
         await act(async () => studio.reopen());
-        await until(() => text().includes('The file with your Home cannot be read.'));
+        await until(() => text().includes('This machine could not read your Home.'));
         expect(text()).toContain('All green.');
 
         studio.answer('home.watch', () => home);
         await clickOn(button('Try again'));
-        await until(() => !text().includes('The file with your Home cannot be read.'));
+        await until(() => !text().includes('This machine could not read your Home.'));
     });
 
     test('the conversation waits with what it reads until the machine knows this connection', async () => {
@@ -2116,13 +2116,13 @@ describe('asking something over a connection its machine does not know yet', () 
         await reconnectWith(refuse);
         await act(async () => conversationDialog.set(true));
         const dialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"]');
-        await until(() => dialog()?.textContent?.includes('The file with your Home cannot be read.') === true);
+        await until(() => dialog()?.textContent?.includes('This machine could not read your Home.') === true);
         await expect(askHome(STUDIO, 'What is left?')).rejects.toMatchObject({ code: 'not-asked' });
         expect(studio.requests('chat.send')).toEqual([]);
 
         studio.answer('home.watch', () => home);
         await clickOn(button('Try again', dialog()!));
-        await until(() => dialog()?.textContent?.includes('The file with your Home cannot be read.') === false);
+        await until(() => dialog()?.textContent?.includes('This machine could not read your Home.') === false);
         await askHome(STUDIO, 'What is left?');
         expect(studio.requests('chat.send')).toHaveLength(1);
         await act(async () => conversationDialog.set(false));

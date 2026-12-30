@@ -793,33 +793,33 @@ final class ChatPresentation {
         if tasks > 0 {
             return tasks == 1 && !label.isEmpty
                 ? wentOn(done: label)
-                : String(localized: "Went on, \(tasks) tasks are done", comment: "The header of a turn of an agent")
+                : String(localized: "Continued, \(tasks) tasks are done", comment: "The header of a turn of an agent")
         }
         let messages = turn.messageFrom?.count ?? 0
         if messages > 0 {
             return String(
-                localized: "Went on after \(messages) messages", comment: "The header of a turn of an agent")
+                localized: "Continued after \(messages) messages", comment: "The header of a turn of an agent")
         }
         if turn.wakeup == true {
-            return String(localized: "Went on at a scheduled wake-up", comment: "The header of a turn of an agent")
+            return String(localized: "Continued at a scheduled wake-up", comment: "The header of a turn of an agent")
         }
         if label.isEmpty {
-            return String(localized: "Went on by itself", comment: "The header of a turn of an agent")
+            return String(localized: "Continued by itself", comment: "The header of a turn of an agent")
         }
         if turn.taskFailed == true {
             return String(
-                localized: "Went on, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
+                localized: "Continued, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
         }
         if turn.taskToolUseId != nil { return wentOn(done: label) }
         // The words the CLI wakes its agent with for a command it ran in the background.
         if let command = label.firstMatch(of: #/^Background command "([\s\S]+)" completed\b/#) {
             return wentOn(done: String(command.1))
         }
-        return String(localized: "Went on, \(label)", comment: "%@ is what woke the agent, in its CLI's own words")
+        return String(localized: "Continued, \(label)", comment: "%@ is what woke the agent, in its CLI's own words")
     }
 
     private static func wentOn(done label: String) -> String {
-        String(localized: "Went on, \"\(label)\" is done", comment: "%@ is the task or command an agent waited for")
+        String(localized: "Continued, \"\(label)\" is done", comment: "%@ is the task or command an agent waited for")
     }
 }
 

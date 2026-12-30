@@ -13,9 +13,9 @@
         "tasks_one": "{{shown}} task waits",
         "tasks_other": "{{shown}} tasks wait",
         "moreTasks": "{{shown}} more",
-        "goOn": "Go on",
+        "goOn": "Continue",
         "removeTasks": "Remove tasks",
-        "changed": "Something else holds these tasks now. Check them and press Go on again."
+        "changed": "These tasks now wait for something else. Check them and press Continue again."
     },
     "own": {
         "working": "Working",
@@ -28,7 +28,7 @@
         "failed": "Your agents could not be shown"
     },
     "page": {
-        "failed": "Your page could not be read. {{reason}}"
+        "failed": "Could not read your page. {{reason}}"
     },
     "table": {
         "empty": "Nothing here right now"
@@ -44,8 +44,8 @@
         "deviceNotFound": "That device has no Home here anymore.",
         "cardChanged": "This card was just updated. Look at it and try again.",
         "dataChanged": "This just changed. Look at it and try again.",
-        "projectsNotReachable": "Turn on \"Agents may reach all open projects\" under Settings, Agents, and try again.",
-        "homeUnreadable": "The file with your Home cannot be read.",
+        "projectsNotReachable": "Turn on \"Agents may reach all open projects\" under Settings › Agents and try again.",
+        "homeUnreadable": "This machine could not read your Home.",
         "noAgent": "That machine has no agent yet. Install one under Settings › Providers."
     },
     "device": {
@@ -100,7 +100,7 @@
         "changedTitle": "This page changed. Use the Home of {{device}} anyway?",
         "changedDescription": "Your page was just updated. Look at it before you replace it.",
         "confirm": "Replace page",
-        "failed": "The Home of {{device}} could not be used"
+        "failed": "Could not use the Home of {{device}}"
     },
     "forget": {
         "action": "Remove {{device}}",

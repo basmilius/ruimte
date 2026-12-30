@@ -97,7 +97,7 @@ struct HeldTasksRead: Equatable {
 /// Something else holds the tasks by now than what the person saw.
 struct HeldTasksChanged: LocalizedError {
     var errorDescription: String? {
-        String(localized: "Something else holds these tasks now. Check them and tap Go on again.")
+        String(localized: "These tasks now wait for something else. Check them and tap Continue again.")
     }
 }
 
@@ -229,7 +229,7 @@ struct HeldTasksCard: View {
                 Button("Remove tasks") { send(chat.remove) }.buttonStyle(.mobileCapsule)
                 Spacer(minLength: 0)
                 if chat.canGoOn {
-                    MobileSendButton(title: String(localized: "Go on"), sending: sending) {
+                    MobileSendButton(title: String(localized: "Continue"), sending: sending) {
                         send { try await chat.goOn($0, seq: current?.seq) }
                     }
                     .disabled(current == nil)

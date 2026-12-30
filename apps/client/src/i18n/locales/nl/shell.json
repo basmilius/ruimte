@@ -79,7 +79,7 @@
         "openAnother": "Ander project openen",
         "leaveUnsaved": {
             "title": "Weggaan zonder op te slaan?",
-            "description": "Kon je laatste wijzigingen aan dit project niet opslaan. Weggaan gooit ze weg.",
+            "description": "Kon je laatste wijzigingen aan dit project niet opslaan. Als je weggaat, raak je ze kwijt.",
             "confirm": "Weggaan zonder opslaan"
         },
         "restart": "Machine herstarten"
@@ -352,7 +352,7 @@
         "noFolder": "Open dit project op de machine waar de map staat.",
         "failed": "Het design kon niet worden getoond.",
         "failedAction": "Het design kon dat niet doen",
-        "addFailed": "Het design kon niet worden toegevoegd",
+        "addFailed": "Kon het design niet toevoegen",
         "listFailed": "De pagina's konden niet worden gelezen. {{reason}}",
         "pageTooLarge": "Deze pagina is {{size}}. De grens is {{limit}}.",
         "pageNotText": "{{name}} is geen tekstbestand.",
@@ -677,7 +677,7 @@
         "fork": "Fork",
         "failed": "Kon de fork niet maken",
         "lookingAtFolder": "De map bekijken…",
-        "sharedNote": "De bestanden blijven zoals ze nu zijn. De agent hoort dat ze na deze turn zijn veranderd.",
+        "sharedNote": "De bestanden blijven zoals ze nu zijn. Ruimte vertelt de agent dat ze na deze turn zijn veranderd.",
         "noRepository": "Geen git-repository, dus de fork werkt in dezelfde map.",
         "folderUnread": "Kon de map niet lezen, dus de fork werkt in dezelfde. {{reason}}",
         "useWorktree": "In een git-worktree werken",

@@ -68,7 +68,7 @@ function DelegationScene() {
                     )}
                     {step === 3 && (
                         <>
-                            <WentOn>Went on, 2 tasks are done</WentOn>
+                            <WentOn>Continued, 2 tasks are done</WentOn>
                             <TurnHeader seconds={9} state="done" />
                         </>
                     )}

@@ -54,7 +54,7 @@ struct RequestPage: View {
             } else {
                 MessagePage(
                     icon: "circle-check", tint: WatchStyle.done, title: exchange?.act == .allow ? "Allowed" : "Sent",
-                    text: exchange?.act == .allow ? "\(request.title) goes on." : "The agent has your answer.",
+                    text: exchange?.act == .allow ? "\(request.title) continues." : "The agent has your answer.",
                     glow: .done)
             }
         case .answeredElsewhere: gone
@@ -101,7 +101,7 @@ extension WatchExchange.Failure {
         case .phone: "Your iPhone did not answer. The agent still waits."
         case .machineOffline: "The machine is offline. The agent still waits."
         case .tooLate: "It took too long. The agent still waits."
-        case .refused: "The machine did not take it. The agent still waits."
+        case .refused: "The machine did not accept it. The agent still waits."
         case .signedOut: "Sign in on your iPhone first."
         case .oldPhone: "Update Ruimte on your iPhone first."
         }
@@ -144,7 +144,7 @@ struct UnconfirmedPage: View {
 
     var body: some View {
         MessagePage(
-            icon: "circle-alert", tint: WatchStyle.needsYou, title: "Not sure it arrived",
+            icon: "circle-alert", tint: WatchStyle.needsYou, title: "May not have arrived",
             text: "Check before you answer again."
         ) {
             if model.exchange?.state == .settling || model.phone == .connecting {
@@ -164,7 +164,7 @@ private struct DeniedPage: View {
 
     var body: some View {
         MessagePage(
-            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "The agent was told no."
+            icon: "circle-x", tint: WatchStyle.error, title: "Denied", text: "You denied this request."
         ) {
             if let chatID = request.chatID {
                 TextFieldLink(prompt: Text("Add a note")) {

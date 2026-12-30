@@ -307,7 +307,7 @@
         "openExternalMachine": "Een site op {{machine}} opent alleen in Ruimte",
         "localServersOff": {
             "title": "{{machine}} laat je apparaten zijn sites niet openen",
-            "hint": "Ga op {{machine}} naar Instellingen, Account, kies de machine en zet Je apparaten sites hier laten openen aan."
+            "hint": "Ga op {{machine}} naar Instellingen › Account, kies de machine en zet Je apparaten sites hier laten openen aan."
         }
     },
     "gaps": {
@@ -316,7 +316,7 @@
     },
     "defaultSize": {
         "saved": "{{kind}}-nodes beginnen nu op {{size}}",
-        "savedDescription": "Voor nieuwe nodes op {{machine}}. Wijzig het in Instellingen, Weergaven.",
+        "savedDescription": "Voor nieuwe nodes op {{machine}}. Wijzig het onder Instellingen › Weergaven.",
         "failed": "Kon de standaardgrootte van {{kind}}-nodes niet wijzigen",
         "resetFailed": "Kon de grootte van {{kind}}-nodes niet terugzetten"
     },

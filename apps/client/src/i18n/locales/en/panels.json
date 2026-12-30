@@ -564,7 +564,7 @@
             "stagePossible_one": "Stage {{count}} file it possibly changed",
             "stagePossible_other": "Stage {{count}} files it possibly changed",
             "toReview": "{{formatted}} to review",
-            "unknown": "You, or not known",
+            "unknown": "You, or unknown",
             "unstageAll": "Unstage everything from this chat"
         },
         "commit": {
@@ -1168,7 +1168,7 @@
             "waiting": "Waiting to run {{name}}",
             "approval": "{{name}} waits for your approval",
             "none": "Not tested",
-            "noneDetail": "Nothing ran here after a chat.",
+            "noneDetail": "No task ran here after a chat.",
             "ran": "Ran {{ago}}.",
             "exitCode": "Exit code {{code}}, {{ago}}.",
             "unchanged": "Nothing changed since.",

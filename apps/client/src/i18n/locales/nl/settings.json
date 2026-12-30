@@ -1280,7 +1280,7 @@
         "reachOpenProjects": {
             "label": "Agents mogen alle open projecten bereiken",
             "rowLabel": "Agents op {{machine}} mogen alle open projecten bereiken",
-            "description": "Agents kunnen je andere open projecten lezen en daar agents starten, en in hun eigen project elke chat doorzoeken. Ze kunnen ook recente projecten openen. Een project sluiten of maken kan alleen met jouw akkoord."
+            "description": "Agents kunnen je andere open projecten lezen, daar agents starten en recente projecten openen. Ze kunnen ook elke chat in hun eigen project doorzoeken. Een project sluiten of maken kan alleen met jouw akkoord."
         },
         "resumeAtReset": {
             "label": "Doorgaan na een verbruikslimiet",
@@ -1433,7 +1433,7 @@
             },
             "lid": {
                 "label": "Ook met de klep dicht",
-                "description": "Ook met de klep dicht. Op de batterij is Ook op de batterij nodig, en het stopt onder {{percent}}.",
+                "description": "Op de batterij is Ook op de batterij nodig, en het stopt onder {{percent}}.",
                 "search": "De Mac laten doorwerken met de klep dicht zolang hij wakker blijft.",
                 "rule": {
                     "label": "Toestemming op deze Mac",
@@ -1521,7 +1521,7 @@
         },
         "steerByDefault": {
             "label": "Meteen naar een werkende agent sturen",
-            "description": "Je bericht bereikt Claude of Codex tijdens het werk en kan het bijsturen. Als dit uit staat, wacht het tot de agent klaar is. Houd Option of Alt ingedrukt voor het omgekeerde. Berichten van andere agents volgen dit ook."
+            "description": "Je bericht bereikt Claude of Codex tijdens het werk. Als dit uit staat, wacht het tot de agent klaar is. Houd Option of Alt ingedrukt voor het omgekeerde. Dit geldt ook voor berichten van andere agents."
         },
         "showToolCalls": {
             "label": "Laten zien wat een agent leest en draait",
@@ -1722,7 +1722,7 @@
             "label": "Apart scherm voor agents",
             "description": "Apps die een agent opent, komen op een scherm dat je niet ziet en werken door als je van Space wisselt. Je volgt ze in de chat.",
             "problem": {
-                "sharedSpaces": "Zet eerst \"Beeldschermen hebben aparte Spaces\" aan in Systeeminstellingen > Bureaublad en Dock.",
+                "sharedSpaces": "Zet eerst \"Beeldschermen hebben aparte Spaces\" aan in Systeeminstellingen › Bureaublad en Dock.",
                 "unsupported": "Niet beschikbaar op deze versie van macOS."
             }
         },
@@ -1781,7 +1781,7 @@
             },
             "description": "Hoe je apparaten deze machine vinden vanaf een ander netwerk.",
             "none": "Uit, dus alleen apparaten op zijn netwerk bereiken hem.",
-            "fixed": "Dit is ingesteld bij het starten van de machine. Jouw keuze geldt zodra hij zonder start.",
+            "fixed": "Ingesteld bij het starten van deze machine. Jouw keuze geldt zodra hij zonder deze instelling start.",
             "selectLabel": "Verbindingsdienst voor {{machine}}",
             "urlLabel": "Adres van de verbindingsdienst voor {{machine}}"
         },
@@ -1797,8 +1797,8 @@
             "noAddress": "Aan, maar deze machine zit niet op een lokaal netwerk.",
             "notListening": "Werkt niet. Misschien gebruikt een andere app de poort, of is de machine gestart met dit uit.",
             "closed": "Uit. Elk apparaat verbindt via je account.",
-            "fixed": "Dit is ingesteld bij het starten van de machine. De schakelaar geldt zodra hij zonder start",
-            "fixedNote": "Dit is ingesteld bij het starten van de machine. De schakelaar geldt zodra hij zonder start.",
+            "fixed": "Ingesteld bij het starten van deze machine. De schakelaar geldt zodra hij zonder deze instelling start",
+            "fixedNote": "Ingesteld bij het starten van deze machine. De schakelaar geldt zodra hij zonder deze instelling start.",
             "toggle": "Apparaten op hetzelfde netwerk direct laten verbinden met {{machine}}"
         },
         "reach": {

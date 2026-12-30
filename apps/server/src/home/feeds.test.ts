@@ -165,7 +165,7 @@ describe('reading a feed', () => {
 
     test('ends after a few redirects', async () => {
         web.pages.set(NEWS, { status: 302, location: NEWS });
-        await expect(feeds.read(NEWS)).rejects.toThrow('from one address to the next');
+        await expect(feeds.read(NEWS)).rejects.toThrow('redirects too many times');
         expect(web.got).toHaveLength(4);
     });
 

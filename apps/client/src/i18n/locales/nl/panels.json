@@ -297,7 +297,7 @@
             "commentAdds": "Zet {{label}} in het concept in {{chat}}",
             "addToDraft": "Aan concept toevoegen",
             "noChat": "De chat bestaat niet meer",
-            "notSaved": "Kan je beoordeling van {{label}} niet opslaan"
+            "notSaved": "Kon je beoordeling van {{label}} niet opslaan"
         },
         "notFound": "{{path}} staat niet op deze machine",
         "choice": {
@@ -564,7 +564,7 @@
             "stagePossible_one": "{{count}} bestand stagen dat mogelijk van deze chat is",
             "stagePossible_other": "{{count}} bestanden stagen die mogelijk van deze chat zijn",
             "toReview": "{{formatted}} te beoordelen",
-            "unknown": "Van jou, of niet bekend",
+            "unknown": "Van jou, of onbekend",
             "unstageAll": "Alles van deze chat unstagen"
         },
         "commit": {
@@ -1168,7 +1168,7 @@
             "waiting": "{{name}} wacht op zijn beurt",
             "approval": "{{name}} wacht op je goedkeuring",
             "none": "Niet getest",
-            "noneDetail": "Hier draaide niets na een chat.",
+            "noneDetail": "Hier draaide geen task na een chat.",
             "ran": "Gedraaid: {{ago}}.",
             "exitCode": "Exitcode {{code}}, {{ago}}.",
             "unchanged": "Sindsdien is niets gewijzigd.",

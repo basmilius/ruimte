@@ -28,7 +28,7 @@ export async function keepAgentDesign(store: Pick<ProjectStore, 'mutate' | 'hidd
         }
 
         if (agent === undefined || folder === undefined) {
-            throw new ProjectError('no-design-agent', 'That agent has no design in this project any more');
+            throw new ProjectError('no-design-agent', 'That agent has no design in this project anymore');
         }
 
         const view: ProjectDesignView = {

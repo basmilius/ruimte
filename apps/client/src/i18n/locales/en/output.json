@@ -64,7 +64,7 @@
         }
     },
     "open": {
-        "projectFailed": "The project of this output could not be opened."
+        "projectFailed": "Could not open the project of this output."
     },
     "view": {
         "failed": "Could not show this",

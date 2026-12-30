@@ -142,7 +142,7 @@ function linkOf(value: unknown, base: URL): string | null {
 function parsed(text: string): unknown {
     // An entity a document declares itself can grow a small one without end, and no feed needs one.
     if (/<!ENTITY/i.test(text)) {
-        throw failure('This feed is not one Ruimte reads.');
+        throw failure('Ruimte cannot read this feed.');
     }
 
     try {
@@ -314,6 +314,6 @@ export class Feeds {
             url = new URL(response.location, url.href);
         }
 
-        throw failure('This feed sends its reader from one address to the next.');
+        throw failure('This feed redirects too many times.');
     }
 }

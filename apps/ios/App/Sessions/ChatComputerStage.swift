@@ -51,7 +51,7 @@ struct ComputerStage: View {
         .overlay {
             if window?.locked == true {
                 Label(
-                    String(localized: "The Mac is locked, so the agent can't use its apps."), lucideIcon: "lock",
+                    String(localized: "The Mac is locked, so the agent cannot use its apps."), lucideIcon: "lock",
                     iconSize: 14
                 )
                 .font(.footnote).foregroundStyle(MobileStyle.text)
@@ -62,7 +62,7 @@ struct ComputerStage: View {
         }
         .overlay(alignment: .bottomLeading) {
             if window?.shot?.picture.still == true, window?.locked != true {
-                Text("The picture stands still").font(.caption).foregroundStyle(MobileStyle.muted)
+                Text("Picture not updating").font(.caption).foregroundStyle(MobileStyle.muted)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(MobileStyle.panel, in: .rect(cornerRadius: 6))
                     .padding(8)

@@ -307,7 +307,7 @@
         "openExternalMachine": "A site on {{machine}} opens only in Ruimte",
         "localServersOff": {
             "title": "{{machine}} does not let your devices open its sites",
-            "hint": "On {{machine}}, go to Settings, Account, pick the machine and turn on Let your devices open sites here."
+            "hint": "On {{machine}}, go to Settings › Account, pick the machine and turn on Let your devices open sites here."
         }
     },
     "gaps": {
@@ -316,7 +316,7 @@
     },
     "defaultSize": {
         "saved": "{{kind}} nodes now start at {{size}}",
-        "savedDescription": "For new nodes on {{machine}}. Change it in Settings, Views.",
+        "savedDescription": "For new nodes on {{machine}}. Change it under Settings › Views.",
         "failed": "Could not change the default size of {{kind}} nodes",
         "resetFailed": "Could not reset the size of {{kind}} nodes"
     },
