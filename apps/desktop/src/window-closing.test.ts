@@ -1,0 +1,101 @@
+import { describe, expect, test } from 'bun:test';
+import { WindowClosing } from './window-closing';
+
+function rig() {
+    const told: number[] = [];
+    const shown: number[] = [];
+    const closed: number[] = [];
+    const limits = new Set<() => void>();
+
+    const closing = new WindowClosing({
+        tell: (windowId) => void told.push(windowId),
+        show: (windowId) => void shown.push(windowId),
+        later: (run) => {
+            limits.add(run);
+
+            return () => limits.delete(run);
+        }
+    });
+
+    const close = (windowId: number): boolean => closing.mayClose(windowId, () => closed.push(windowId));
+
+    return { closing, told, shown, closed, close, expire: () => limits.forEach((run) => run()) };
+}
+
+async function turns(): Promise<void> {
+    for (let i = 0; i < 5; i++) {
+        await Promise.resolve();
+    }
+}
+
+describe('a window that closes', () => {
+    test('waits for its page, and closes once that saved', async () => {
+        const { closing, told, closed, close } = rig();
+        closing.take(1, 'ready');
+
+        expect(close(1)).toBe(false);
+        expect(told).toEqual([1]);
+        await turns();
+        expect(closed).toEqual([]);
+
+        closing.take(1, 'close');
+        await turns();
+        expect(closed).toEqual([1]);
+        expect(close(1)).toBe(true);
+    });
+
+    test('stays when the person stays, however long they take, and asks again at the next close', async () => {
+        const { closing, told, shown, closed, close, expire } = rig();
+        closing.take(1, 'ready');
+        close(1);
+        closing.take(1, 'asking');
+        expire();
+        closing.take(1, 'stay');
+        await turns();
+
+        expect(shown).toEqual([1]);
+        expect(closed).toEqual([]);
+        expect(close(1)).toBe(false);
+        expect(told).toEqual([1, 1]);
+    });
+
+    test('is not held back by a page that does not listen, or one that hangs', async () => {
+        const { closing, closed, close, expire } = rig();
+        expect(close(1)).toBe(true);
+
+        closing.take(2, 'ready');
+        close(2);
+        expire();
+        await turns();
+        expect(closed).toEqual([2]);
+    });
+});
+
+describe('a quit', () => {
+    test('asks every window before one closes, and lets each close after that', async () => {
+        const { closing, told, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2]);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'close');
+
+        expect(await settled).toBe(true);
+        expect(told).toEqual([1, 2]);
+        expect([close(1), close(2)]).toEqual([true, true]);
+    });
+
+    test('that a person calls off in one window leaves the others to be asked again', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2]);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'stay');
+
+        expect(await settled).toBe(false);
+        expect(close(1)).toBe(false);
+    });
+});

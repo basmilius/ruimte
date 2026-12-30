@@ -16,6 +16,8 @@ export interface ScreenPoint {
 interface TabDragDeps<Window extends DragWindow> {
     detach(window: Window, key: string, at: ScreenPoint): Window | null;
     transfer(key: string, window: Window): boolean;
+    /* Hands the project back to the window whose page shows it. */
+    reclaim(key: string, window: Window): void;
     windowAt(point: ScreenPoint, except: Window): Window | null;
     /* Where along the tab strip of a window a point on the screen lies, in that page's coordinates; null off its strip. */
     stripX(window: Window, point: ScreenPoint): number | null;
@@ -62,7 +64,7 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
 
     const undock = (current: Drag<Window>, docked: Window): void => {
         current.docked = null;
-        deps.transfer(current.key, current.dragged);
+        deps.reclaim(current.key, current.dragged);
 
         if (!docked.isDestroyed()) {
             docked.webContents.send('window:release-project', current.key);

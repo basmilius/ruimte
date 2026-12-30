@@ -1,21 +1,19 @@
 import { create } from 'zustand';
 import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 
-/* A project about to be deleted while something of it is not saved, with the line that names what. */
+/* A project about to be deleted, with the line that names what is not saved in it. */
 interface Deleting {
-    name: string;
-    lost: string;
+    readonly name: string;
+    readonly lost: string;
 }
 
-interface LeaveQuestion {
-    answer: ((leave: boolean) => void) | null;
-    /* Null when the project is left or closed; stays after the answer, so the words hold while the dialog goes. */
-    deleting: Deleting | null;
-}
+/* What would lose the edits: an open conflict, a save that failed on the way out, or a deletion. */
+export type LeaveReason = 'conflict' | 'unsaved' | Deleting;
 
-export const useLeaveConflict = create<LeaveQuestion>(() => ({ answer: null, deleting: null }));
+export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | null; reason: LeaveReason }>(() => ({ answer: null, reason: 'conflict' }));
 
-function ask(deleting: Deleting | null): Promise<boolean> {
+/* Whether the person leaves without the edits that cannot be saved. */
+export function askToLeave(reason: LeaveReason): Promise<boolean> {
     // A second question replaces the first, which counts as staying.
     useLeaveConflict.getState().answer?.(false);
 
@@ -28,7 +26,7 @@ function ask(deleting: Deleting | null): Promise<boolean> {
             resolve(leave);
         };
 
-        useLeaveConflict.setState({ answer, deleting });
+        useLeaveConflict.setState({ answer, reason });
     });
 }
 
@@ -60,16 +58,11 @@ export async function confirmLeavingConflict(): Promise<LeaveAnswer | null> {
     }
     const asked = openConflict();
 
-    if (!(await ask(null))) {
+    if (!(await askToLeave('conflict'))) {
         asked.stop();
 
         return null;
     }
 
     return asked;
-}
-
-/* Asked before a project with unsaved work is deleted. False is a person who keeps it. */
-export function confirmDeletingUnsaved(name: string, lost: string): Promise<boolean> {
-    return ask({ name, lost });
 }

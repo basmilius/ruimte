@@ -283,6 +283,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'project/use-black-image.ts',
     'project/view-deletion.ts',
     'project/views.ts',
+    'project/window-closing.ts',
     'project/window-tabs.ts',
     'project/windows.ts',
     'prompts/launch-answers.ts',

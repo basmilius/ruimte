@@ -573,7 +573,7 @@ export class ProjectClient {
      * The last save of a project on its way out. This window's own draft holds the edits the person let go of too, and
      * would bring the conflict back at the next open. One that another window wrote is not what they were asked about.
      */
-    private async flushOrDrop(leaving: LeaveAnswer): Promise<void> {
+    async flushOrDrop(leaving: LeaveAnswer): Promise<void> {
         const { conflict, current } = this.sink.getState();
 
         if (conflict === null || current === null || !leaving.dropsConflict()) {

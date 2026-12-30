@@ -4,7 +4,7 @@ import { AppWindow, Copy, CornerUpRight, ListX, Settings2, X } from 'lucide-reac
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/project/list';
-import { confirmDeletingUnsaved } from '@/project/leave-conflict';
+import { askToLeave } from '@/project/leave-conflict';
 import { deleteProject } from '@/project/open';
 import { canOpenWindows, moveToNewWindow, openInNewWindow } from '@/project/windows';
 import { fileManagerName } from '@/state/server';
@@ -27,7 +27,7 @@ async function removeFromRecent(row: ProjectMenuRow): Promise<void> {
 
     const lost = unsavedWork(row.endpointId, row.summary.projectId);
 
-    if (lost !== null && !(await confirmDeletingUnsaved(row.summary.name, lost.line))) {
+    if (lost !== null && !(await askToLeave({ name: row.summary.name, lost: lost.line }))) {
         return;
     }
 

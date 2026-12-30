@@ -41,6 +41,7 @@ function setup(under: FakeWindow | null = null) {
     let front: (() => void) | null = null;
     const torn = fakeWindow('torn');
     const transfers: [string, string][] = [];
+    const reclaimed: [string, string][] = [];
     const strips = new Map<string, { x: number; y: number; height: number }>();
     const drag = createTabDrag<FakeWindow>({
         detach: (_window, _key, at) => {
@@ -51,6 +52,7 @@ function setup(under: FakeWindow | null = null) {
             transfers.push([key, window.name]);
             return true;
         },
+        reclaim: (key, window) => void reclaimed.push([key, window.name]),
         windowAt: () => under,
         stripX: (_window, point) => (point.y < 40 ? point.x - 100 : null),
         stripOf: (window) => strips.get(window.name) ?? null,
@@ -72,6 +74,7 @@ function setup(under: FakeWindow | null = null) {
         drag,
         torn,
         transfers,
+        reclaimed,
         strips,
         move: (point: ScreenPoint) => {
             cursor = point;
@@ -97,7 +100,7 @@ describe('dragging a tab out of a window', () => {
 
     test('over the strip of another window the tab goes in at once, and comes out again as it leaves', () => {
         const other = fakeWindow('other');
-        const { drag, torn, transfers, move } = setup(other);
+        const { drag, torn, transfers, reclaimed, move } = setup(other);
         drag.start(fakeWindow('source'), 'local:a', { x: 0, y: 0 }, false);
         move({ x: 300, y: 20 });
         expect(transfers).toEqual([['local:a', 'other']]);
@@ -106,7 +109,7 @@ describe('dragging a tab out of a window', () => {
         move({ x: 350, y: 20 });
         expect(other.sent.at(-1)).toEqual(['window:tab-drag-over', 'local:a', 250]);
         move({ x: 350, y: 200 });
-        expect(transfers.at(-1)).toEqual(['local:a', 'torn']);
+        expect(reclaimed.at(-1)).toEqual(['local:a', 'torn']);
         expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
         expect(torn.opacity).toBe(1);
     });
@@ -124,12 +127,12 @@ describe('dragging a tab out of a window', () => {
     test('called off in the strip of another window takes the tab back and stays open', () => {
         const other = fakeWindow('other');
         const source = fakeWindow('source');
-        const { drag, transfers, move, ticking } = setup(other);
+        const { drag, reclaimed, move, ticking } = setup(other);
         drag.start(source, 'local:a', { x: 0, y: 0 }, true);
         move({ x: 300, y: 20 });
 
         expect(drag.cancel()).toBe(true);
-        expect(transfers.at(-1)).toEqual(['local:a', 'source']);
+        expect(reclaimed.at(-1)).toEqual(['local:a', 'source']);
         expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
         expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1 });
         expect(ticking()).toBe(false);
@@ -154,14 +157,14 @@ describe('dragging a tab out of a window', () => {
 
     test('a window that closed with the tab in its strip gives it back to a window of its own', () => {
         const other = fakeWindow('other');
-        const { drag, torn, transfers, move } = setup(other);
+        const { drag, torn, reclaimed, move } = setup(other);
         drag.start(fakeWindow('source'), 'local:a', { x: 0, y: 0 }, false);
         move({ x: 300, y: 20 });
         other.close();
         const sent = other.sent.length;
         drag.end();
         expect(other.sent).toHaveLength(sent);
-        expect(transfers.at(-1)).toEqual(['local:a', 'torn']);
+        expect(reclaimed.at(-1)).toEqual(['local:a', 'torn']);
         expect(torn.opacity).toBe(1);
         expect(torn.closed).toBe(false);
         expect(torn.focused).toBe(1);

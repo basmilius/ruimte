@@ -109,6 +109,11 @@ export type CaptureHold = 'recording' | 'unsaved';
 /* What a person chose for the recordings a quit found. */
 export type CaptureHoldAnswer = 'save' | 'discard';
 
+/*
+ * What a page says about its window closing: it answers from now on, it asks the person, or the window may close or has to stay.
+ */
+export type CloseAnswer = 'ready' | 'asking' | 'close' | 'stay';
+
 /* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
 export interface CapturePointerSample {
     webContentsId: number;
@@ -341,6 +346,9 @@ export interface DesktopBridge {
     setWindowState?(state: string | null): void;
     /* Closes this window when another one is open, and answers whether it did; the last window stays. */
     closeWindowIfOthers?(): Promise<boolean>;
+    /* This window is about to close, or the app quits: the page saves what it holds and answers. The shell asks only a page that said it is `ready`. */
+    onWindowClosing?(listener: () => void): () => void;
+    answerWindowClosing?(answer: CloseAnswer): void;
     /* The projects this window keeps as tabs, which no other window may show. Answers the ones it
        has: a project another window keeps stays there. */
     holdTabs?(keys: string[]): Promise<string[]>;
