@@ -10783,8 +10783,7 @@
                       "working",
                       "idle",
                       "failed",
-                      "missing",
-                      "unsupported"
+                      "missing"
                     ]
                   },
                   "loading": {
@@ -10959,8 +10958,7 @@
                       "working",
                       "idle",
                       "failed",
-                      "missing",
-                      "unsupported"
+                      "missing"
                     ]
                   },
                   "loading": {
@@ -89050,8 +89048,7 @@
                       "working",
                       "idle",
                       "failed",
-                      "missing",
-                      "unsupported"
+                      "missing"
                     ]
                   },
                   "loading": {

@@ -3,7 +3,7 @@ import type { ActionOutput, BrowserStep } from '@ruimte/actions';
 import type { BrowserRunPage } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { AddressRefusal } from './address-gate.ts';
-import { StepProblem, type BrowserProcess, type PageDriver, type PageEvents } from './page-driver.ts';
+import { StepProblem, type BrowserProcess, type EngineName, type PageDriver, type PageEvents } from './page-driver.ts';
 import type { PageName } from './page-names.ts';
 import { StepRunner } from './step-runner.ts';
 
@@ -58,6 +58,12 @@ const REFUSAL_WORDS: Readonly<Record<AddressRefusal, string>> = {
     unanswered: 'the person did not answer'
 };
 
+const MISSING_WORDS: Readonly<Record<EngineName, string>> = {
+    chrome: 'This machine has no Chrome, Edge, Brave or Chromium',
+    firefox: 'This machine has no Firefox',
+    webkit: 'This machine cannot run webkit, which needs a Mac with the Ruimte app'
+};
+
 /*
  * One page of a session with what it is at. Its steps run on their own, apart from the call that
  * brought them, so a call that ran out of time leaves them going and the next one hears how it went.
@@ -96,7 +102,7 @@ export class RunPage {
     }
 
     get usable(): boolean {
-        return this.state !== 'missing' && this.state !== 'unsupported' && this.over === null;
+        return this.state !== 'missing' && this.over === null;
     }
 
     /* It did every step of the last call. */
@@ -129,10 +135,7 @@ export class RunPage {
         const at = this.loading || this.state === 'starting' ? 0 : Math.min(this.done + 1, this.total);
         const count = { id, at, total: this.total };
         if (this.state === 'missing') {
-            return { ...count, state: 'missing', code: null, note: 'This machine has no Chrome, Edge, Brave or Chromium' };
-        }
-        if (this.state === 'unsupported') {
-            return { ...count, state: 'unsupported', code: null, note: 'This version of Ruimte runs only chrome' };
+            return { ...count, state: 'missing', code: null, note: MISSING_WORDS[this.name.browser] };
         }
         if (this.problem !== null) {
             return { ...count, state: 'failed', code: this.problem.code, note: this.problem.message };
@@ -142,11 +145,6 @@ export class RunPage {
             return { ...count, state: 'waiting', code, note };
         }
         return { ...count, at: this.done, state: 'done', code: null, note: this.title };
-    }
-
-    without(state: 'missing' | 'unsupported'): void {
-        this.state = state;
-        this.host.changed();
     }
 
     /* Starts on the steps of a call. The page of a browser that still starts waits for it first. */
@@ -177,6 +175,13 @@ export class RunPage {
         this.blocked.clear();
         this.told = !this.busy;
         return taken;
+    }
+
+    /* The page or its browser went, while the session goes on. The next steps open it anew. */
+    lose(why: string): void {
+        this.driver = null;
+        this.runner = null;
+        this.fail(new StepProblem('crashed', why));
     }
 
     /* The session ended under it. */
@@ -240,7 +245,8 @@ export class RunPage {
         }
         const browser = await starting;
         if (browser === null) {
-            this.without('missing');
+            this.state = 'missing';
+            this.host.changed();
             return null;
         }
         const driver = await browser.page(this.name.size, this.events());
@@ -283,11 +289,7 @@ export class RunPage {
                     this.result('blocked', `${host}: ${REFUSAL_WORDS[why]}`);
                 }
             },
-            gone: (why) => {
-                this.driver = null;
-                this.runner = null;
-                this.fail(new StepProblem('crashed', why));
-            }
+            gone: (why) => this.lose(why)
         };
     }
 

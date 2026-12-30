@@ -11,7 +11,8 @@
         "resume": "Resume",
         "stop": "Stop",
         "failed": "Could not change the session",
-        "missing": "Install Chrome on {{machine}} to let agents use a browser.",
+        "missing": "Install {{browsers}} on {{machine}} to let agents use it.",
+        "missingWebkit": "WebKit pages need a Mac with the Ruimte app.",
         "off": "Live pages are turned off on {{machine}}.",
         "older": "Update Ruimte on {{machine}} to see the pages here.",
         "earlier_one": "{{count}} earlier step",
@@ -24,8 +25,7 @@
         "failedCount_other": "{{count}} failed",
         "page": {
             "starting": "starting",
-            "missing": "not installed",
-            "unsupported": "not in this version"
+            "missing": "not available"
         }
     },
     "steps": {

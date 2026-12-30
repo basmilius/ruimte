@@ -147,8 +147,7 @@ const ANSWERED: Readonly<Record<string, BrowserRunPage['state']>> = {
     done: 'idle',
     failed: 'failed',
     waiting: 'working',
-    missing: 'missing',
-    unsupported: 'unsupported'
+    missing: 'missing'
 };
 
 /* `page`, its id, its state, and for one that runs `3/4` with a code when something is up. */
@@ -240,7 +239,7 @@ function readBatches(calls: readonly Call[]): Batch[] {
 }
 
 function runs(page: Pick<Progress, 'state'>): boolean {
-    return page.state !== 'missing' && page.state !== 'unsupported';
+    return page.state !== 'missing';
 }
 
 function brokeAt(page: Progress): boolean {

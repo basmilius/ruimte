@@ -25,7 +25,7 @@ beforeEach(() => {
     page = new FakePage(
         size,
         { console: nothing, dialog: nothing, moved: nothing, blocked: nothing, gone: nothing },
-        new FakeBrowser({ network: { request: async () => null } } as never, site)
+        new FakeBrowser('chrome', { network: { request: async () => null } } as never, site)
     );
     runner = new StepRunner({
         driver: page,
@@ -66,7 +66,7 @@ describe('finding an element', () => {
     test('waits until it is there', async () => {
         site.answer = answer('find', (count) => (count < 5 ? { state: 'none' } : undefined));
         expect(await outcome({ do: 'click', ...BUTTON })).toMatchObject({ code: 'ok' });
-        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'press', 'release']);
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'click']);
     });
 
     test.each([
@@ -114,7 +114,7 @@ describe('steps', () => {
     test('a click presses only once nothing opened between the pointer and what it is for', async () => {
         site.answer = answer('aimed', (count) => (count < 3 ? { state: 'covered', what: 'button "Save"', by: 'menu' } : undefined));
         expect((await outcome({ do: 'click', ...BUTTON })).code).toBe('ok');
-        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'move', 'move', 'move', 'press', 'release']);
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'move', 'move', 'move', 'click']);
     });
 
     test('a click under a menu that stays open fails and presses nothing', async () => {
@@ -125,9 +125,11 @@ describe('steps', () => {
 
     test('a fill replaces what a field holds', async () => {
         expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
-        expect(page.inputs.slice(-3)).toMatchObject([
-            { kind: 'key', key: 'a', modifiers: 2 },
-            { kind: 'key', phase: 'up' },
+        expect(page.inputs.slice(-5)).toMatchObject([
+            { kind: 'key', phase: 'down', key: 'Control' },
+            { kind: 'key', phase: 'down', key: 'a', modifiers: 2 },
+            { kind: 'key', phase: 'up', key: 'a', modifiers: 2 },
+            { kind: 'key', phase: 'up', key: 'Control' },
             { kind: 'text', text: 'a@b.co' }
         ]);
     });
@@ -157,7 +159,7 @@ describe('steps', () => {
             code: 'no-focus',
             message: expect.stringContaining('textbox "Name"')
         });
-        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'press', 'release']);
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'click']);
     });
 
     test.each([

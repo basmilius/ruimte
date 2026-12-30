@@ -23,8 +23,8 @@ import { useMachineAnswers } from '@/transport/features';
 const TILE_PICTURE_PX = 640;
 
 /* What stands instead of the count under a page that runs no steps. */
-function tileNote(page: RunPage): 'missing' | 'unsupported' | 'starting' | null {
-    return page.state === 'missing' || page.state === 'unsupported' || (page.state === 'starting' && page.live) ? page.state : null;
+function tileNote(page: RunPage): 'missing' | 'starting' | null {
+    return page.state === 'missing' || (page.state === 'starting' && page.live) ? page.state : null;
 }
 
 interface PageProps {
@@ -41,7 +41,7 @@ interface PageProps {
 function PageButton({ endpointId, run, view, page, watching, covered, className }: PageProps & { className: string }) {
     const { t } = useTranslation('browser-runs');
 
-    if (page.state === 'missing' || page.state === 'unsupported') {
+    if (page.state === 'missing') {
         return <PagePicture endpointId={endpointId} run={run} sessionId={null} page={page.id} width={TILE_PICTURE_PX} watching={false} className={className} />;
     }
 
@@ -242,6 +242,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
     const count =
         single === null || single.total === 0 || tileNote(single) !== null ? null : <span className="tabular-nums">{`${single.done}/${single.total}`}</span>;
     const absent = pages.length > 0 && pages.every((page) => page.state === 'missing');
+    // WebKit comes with Ruimte itself, so a person has nothing to install for it.
+    const installable = [...new Set(pages.map((page) => page.id.split('@', 1)[0]!))].filter((browser) => browser !== 'webkit').map(pageLabel);
 
     if (!atWork) {
         const counts = [t('card.count', { count: lines.length }), ...(others === 0 ? [] : [t('card.others', { count: others })])].join(', ');
@@ -256,7 +258,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wen
                 onToggle={lines.length > 1 || steps.length > 1 ? onToggle : null}
             >
                 {pictures}
-                {absent && <p>{t('card.missing', { machine })}</p>}
+                {absent && installable.length > 0 && <p>{t('card.missing', { machine, browsers: installable.join(', ') })}</p>}
+                {absent && installable.length === 0 && <p>{t('card.missingWebkit')}</p>}
                 <LineList steps={steps} lines={view.lines} first={expanded ? 0 : lines.length - 1} expanded={expanded} />
                 {inTurn && <Controls endpointId={endpointId} open={open} />}
             </RunCard>

@@ -3,8 +3,6 @@ import { bestEffort } from '../../best-effort.ts';
 import { keyEventOf } from '../../browser/key-event.ts';
 import { browserLine, consoleLine, thrownLine, type BrowserLogEntry, type ThrownException } from '../../browser/page-console.ts';
 import { errorText as wordsOf } from '../../error-text.ts';
-import { reservedPorts } from '../../ports/reserved-ports.ts';
-import { serveSocks, SOCKS_REPLY } from '../../visuals/socks-proxy.ts';
 import type { AddressRefusal, NetworkGate } from '../address-gate.ts';
 import {
     noPage,
@@ -19,6 +17,7 @@ import {
     type PageInput,
     type PageSize
 } from '../page-driver.ts';
+import { openProxies, refusedLoad, type SessionProxies } from '../session-proxies.ts';
 import type { CdpConnection, CdpParams } from './cdp.ts';
 import { startChrome, type ChromeProcess } from './process.ts';
 
@@ -36,12 +35,6 @@ const FULL_MAX_HEIGHT = 16_000;
 
 /* How long the page that replaced a load may take to come. */
 const REPLACED_LIMIT_MS = 5_000;
-
-const REFUSED_LOAD = {
-    ruimte: ['ruimte-port', 'Ruimte listens on that port, and an agent browser never opens it'],
-    declined: ['declined', 'The person said no to public addresses for this session'],
-    unanswered: ['declined', 'The person did not let this session reach public addresses']
-} as const satisfies Record<AddressRefusal, readonly [string, string]>;
 
 interface Evaluated {
     result: { value?: unknown };
@@ -207,15 +200,12 @@ class ChromePage implements PageDriver {
             case 'move':
                 await this.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: input.x, y: input.y });
                 return;
-            case 'press':
-            case 'release':
-                await this.cdp('Input.dispatchMouseEvent', {
-                    type: input.kind === 'press' ? 'mousePressed' : 'mouseReleased',
-                    x: input.x,
-                    y: input.y,
-                    button: input.button,
-                    clickCount: input.count
-                });
+            case 'click':
+                for (let clickCount = 1; clickCount <= input.count; clickCount++) {
+                    const at = { x: input.x, y: input.y, button: input.button, clickCount };
+                    await this.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+                    await this.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+                }
                 return;
             case 'wheel':
                 await this.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: input.x, y: input.y, deltaX: 0, deltaY: input.deltaY });
@@ -347,22 +337,19 @@ class ChromePage implements PageDriver {
         if (refused === null || (this.refused === null && refused !== 'ruimte')) {
             return new StepProblem('load-failed', loadError(text));
         }
-        const [code, message] = REFUSED_LOAD[refused];
-        return new StepProblem(code, message);
+        return refusedLoad(refused);
     }
 }
 
 class ChromeBrowser implements BrowserProcess {
     private readonly process: ChromeProcess;
     private readonly network: NetworkGate;
-    private readonly proxyPort: number;
-    private readonly release: () => void;
+    private readonly proxies: SessionProxies;
 
-    constructor(process: ChromeProcess, network: NetworkGate, proxyPort: number, release: () => void) {
+    constructor(process: ChromeProcess, network: NetworkGate, proxies: SessionProxies) {
         this.process = process;
         this.network = network;
-        this.proxyPort = proxyPort;
-        this.release = release;
+        this.proxies = proxies;
     }
 
     /* Every page gets a context of its own, so two pages share no cookies and no storage. */
@@ -370,7 +357,7 @@ class ChromeBrowser implements BrowserProcess {
         const { connection } = this.process;
         const { browserContextId: contextId } = await connection.send<{ browserContextId: string }>('Target.createBrowserContext', {
             disposeOnDetach: true,
-            proxyServer: `socks5://127.0.0.1:${this.proxyPort}`,
+            proxyServer: `socks5://127.0.0.1:${this.proxies.pages}`,
             // Chrome goes to loopback past any proxy unless this takes that rule away.
             proxyBypassList: '<-loopback>'
         });
@@ -388,7 +375,7 @@ class ChromeBrowser implements BrowserProcess {
 
     async close(): Promise<void> {
         await this.process.stop();
-        this.release();
+        this.proxies.release();
     }
 }
 
@@ -405,29 +392,21 @@ export class ChromeEngine implements BrowserEngine {
         if (path === null) {
             return null;
         }
-        const nothing = (): void => undefined;
-        const pages = await serveSocks((request) => network.connect(request), nothing);
-        // Chrome looks for updates and more by itself, which no agent asked for and no person should be asked about.
-        const own = await serveSocks(async () => ({ reply: SOCKS_REPLY.notAllowed }), nothing);
-        const unreserve = [pages, own].map(({ port }) => reservedPorts.reserve(port));
-        const release = (): void => {
-            [pages, own].forEach((proxy) => proxy.close());
-            unreserve.forEach((free) => free());
-        };
+        const proxies = await openProxies(network);
         try {
             const process = await startChrome({
                 path,
                 profile,
-                proxyPort: own.port,
+                proxyPort: proxies.own,
                 signal,
                 crashed: () => {
-                    release();
+                    proxies.release();
                     crashed();
                 }
             });
-            return new ChromeBrowser(process, network, pages.port, release);
+            return new ChromeBrowser(process, network, proxies);
         } catch (e) {
-            release();
+            proxies.release();
             throw e;
         }
     }

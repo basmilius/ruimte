@@ -252,12 +252,13 @@ describe('the card of what an agent does in browsers of its own', () => {
         expect(machine.requests('browserRun.watch')).toEqual([]);
     });
 
-    test('says a browser is not there, and that another is not in this version', async () => {
+    test('says which browsers are not there, and which a person can install', async () => {
         const answer =
-            'refused no-page: No page got anywhere\nsession\ts1\thttp://localhost:3000/\tended\npage\tchrome\tmissing\tThis machine has no Chrome\npage\tfirefox\tunsupported\tOnly chrome';
-        await openChat([call({ url: URL, browsers: ['chrome', 'firefox'], steps: SIGN_IN }, answer, 'error')]);
-        expect(text()).toContain('Chromenot installed');
-        expect(text()).toContain('Firefoxnot in this version');
+            'refused no-page: No page got anywhere\nsession\ts1\thttp://localhost:3000/\tended\npage\tchrome\tmissing\tThis machine has no Chrome\npage\tfirefox\tmissing\tThis machine has no Firefox\npage\twebkit\tmissing\tNeeds a Mac';
+        await openChat([call({ url: URL, browsers: ['chrome', 'firefox', 'webkit'], steps: SIGN_IN }, answer, 'error')]);
+        expect(text()).toContain('Chromenot available');
+        expect(text()).toContain('WebKitnot available');
+        expect(text()).toContain('Install Chrome, Firefox on');
         expect(buttonNamed('Show Chrome larger', page.host)).toBeNull();
     });
 

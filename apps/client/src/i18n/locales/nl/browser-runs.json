@@ -11,7 +11,8 @@
         "resume": "Hervatten",
         "stop": "Stoppen",
         "failed": "Kon de sessie niet aanpassen",
-        "missing": "Installeer Chrome op {{machine}} om agents een browser te laten gebruiken.",
+        "missing": "Installeer {{browsers}} op {{machine}} zodat agents die kunnen gebruiken.",
+        "missingWebkit": "WebKit-pagina's hebben een Mac met de Ruimte-app nodig.",
         "off": "Live pagina's staan uit op {{machine}}.",
         "older": "Werk Ruimte op {{machine}} bij om de pagina's hier te zien.",
         "earlier_one": "{{count}} eerdere stap",
@@ -24,8 +25,7 @@
         "failedCount_other": "{{count}} mislukt",
         "page": {
             "starting": "start",
-            "missing": "niet geïnstalleerd",
-            "unsupported": "niet in deze versie"
+            "missing": "niet beschikbaar"
         }
     },
     "steps": {

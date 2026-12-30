@@ -107,7 +107,7 @@ export const PAGES_ACTIONS = {
             pages: z.array(
                 z.object({
                     id: z.string(),
-                    state: z.enum(['done', 'waiting', 'failed', 'missing', 'unsupported']),
+                    state: z.enum(['done', 'waiting', 'failed', 'missing']),
                     // How many steps are done, or for a page that is not the step it is at; 0 while its address loads.
                     at: z.number().int(),
                     total: z.number().int(),

@@ -1,6 +1,9 @@
 import type { BrowserInput, LiveStreamFrame } from '@ruimte/contracts';
 import type { AddressRefusal, NetworkGate } from './address-gate.ts';
 
+export const ENGINES = ['chrome', 'firefox', 'webkit'] as const;
+export type EngineName = (typeof ENGINES)[number];
+
 export interface PageSize {
     width: number;
     height: number;
@@ -10,7 +13,8 @@ export type MouseButton = 'left' | 'right' | 'middle';
 
 export type PageInput =
     | { kind: 'move'; x: number; y: number }
-    | { kind: 'press' | 'release'; x: number; y: number; button: MouseButton; count: number }
+    /* Pressed and released `count` times in a row, since a browser counts a double click by itself. */
+    | { kind: 'click'; x: number; y: number; button: MouseButton; count: number }
     | { kind: 'wheel'; x: number; y: number; deltaY: number }
     | Extract<BrowserInput, { kind: 'key' }>
     | { kind: 'text'; text: string };
@@ -72,7 +76,7 @@ export interface BrowserEngine {
 
 /* What the sessions stand on that a test replaces: the browsers, the name lookup and the disk. */
 export interface BrowserRunSeam {
-    chrome: BrowserEngine;
+    engines: Readonly<Record<EngineName, BrowserEngine>>;
     resolve(host: string): Promise<string[]>;
     isLocal(address: string): boolean;
     /* Where the picture was put, among those of this home. */

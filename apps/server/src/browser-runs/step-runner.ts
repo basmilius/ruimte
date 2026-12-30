@@ -18,8 +18,6 @@ const POLL_MS = 100;
 const OUTLINE_LINES = 150;
 const MAX_ANSWER = 2_000;
 
-const CTRL = 2;
-
 /* What a step leaves behind besides that it is done. */
 export interface StepReport {
     /* A line for the agent, such as what a script answered. */
@@ -108,10 +106,7 @@ export class StepRunner {
                 if (step.role !== undefined || step.label !== undefined || step.text !== undefined || step.testId !== undefined || step.css !== undefined) {
                     await this.element({ op: 'focus', locator: step }, step);
                 }
-                for (const input of keyChord(step.key)) {
-                    await this.driver.input(input);
-                }
-                return;
+                return this.press(step.key);
             }
             case 'select':
                 return this.select(step, step.option);
@@ -254,9 +249,12 @@ export class StepRunner {
 
     private async click(locator: BrowserLocator, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
         const { x, y } = await this.aim(locator);
-        for (let i = 1; i <= count; i++) {
-            await this.driver.input({ kind: 'press', x, y, button, count: i });
-            await this.driver.input({ kind: 'release', x, y, button, count: i });
+        await this.driver.input({ kind: 'click', x, y, button, count });
+    }
+
+    private async press(chord: string): Promise<void> {
+        for (const input of keyChord(chord)) {
+            await this.driver.input(input);
         }
     }
 
@@ -286,12 +284,9 @@ export class StepRunner {
         await this.click(locator, 'left', 1);
         // A label or a script may send the focus elsewhere, and the keys would change that instead.
         await this.element({ op: 'focused', locator }, locator);
-        await this.driver.input({ kind: 'key', phase: 'down', key: 'a', code: 'KeyA', modifiers: CTRL });
-        await this.driver.input({ kind: 'key', phase: 'up', key: 'a', code: 'KeyA', modifiers: CTRL });
+        await this.press('Control+a');
         if (value === '') {
-            for (const input of keyChord('Backspace')) {
-                await this.driver.input(input);
-            }
+            await this.press('Backspace');
         } else {
             await this.driver.input({ kind: 'text', text: value });
         }

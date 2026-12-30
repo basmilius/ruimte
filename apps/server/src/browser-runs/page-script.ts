@@ -331,7 +331,14 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         return { x: (left + right) / 2, y: (top + bottom) / 2, inside: right - left > 1 && bottom - top > 1 };
     };
     /* A page that scrolls smoothly would still be moving at the check after it. */
-    const reveal = (el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    const reveal = (el) => {
+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        // Firefox brings the whole line of an inline element into view, which may be taller than the page.
+        if (!center(el).inside) {
+            const box = boxOf(el);
+            scrollBy({ left: box.left + (box.width - innerWidth) / 2, top: box.top + (box.height - innerHeight) / 2, behavior: 'instant' });
+        }
+    };
 
     const reaches = (el, hit) => holds(el, hit) || draws(el, hit) || [...(el.labels ?? [])].some((label) => holds(label, hit));
 
@@ -539,6 +546,11 @@ const PAGE_SCRIPT = String.raw`async (question) => {
         }
     }
 }`;
+
+/* Types over what is selected as one edit, for a browser whose protocol has no command for that. */
+export function insertTextScript(text: string): string {
+    return `document.execCommand('insertText', false, ${JSON.stringify(text)})`;
+}
 
 /* The expression that asks the page one question. */
 export function askPage(question: PageQuestion): string {

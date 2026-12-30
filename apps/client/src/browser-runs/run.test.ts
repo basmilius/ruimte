@@ -118,13 +118,13 @@ describe('a run of browser_run calls', () => {
         expect(readBrowserRun([both, closing, poll], []).lines.get(closing.id)).toMatchObject([{ verb: 'close', state: 'done' }]);
     });
 
-    test('follows the pages that run beside one this version has not', () => {
+    test('follows the pages that run beside one this machine has not', () => {
         const steps = [
             { do: 'click', text: 'Build' },
             { do: 'wait', text: 'Built' }
         ];
         const running = call({ url: 'http://localhost/a', browsers: ['chrome', 'firefox'], steps }, null, 'running');
-        const firefox = { id: 'firefox', browser: 'firefox', width: 1280, height: 800, state: 'unsupported', done: 0, total: 0 } as const;
+        const firefox = { id: 'firefox', browser: 'firefox', width: 1280, height: 800, state: 'missing', done: 0, total: 0 } as const;
         const read = readBrowserRun([running], [{ ...SESSION, pages: [...SESSION.pages, firefox] }]);
         expect(read.now).toMatchObject({ verb: 'wait', object: 'Built' });
         expect(read.lines.get(running.id)!.map((line) => line.verb)).toEqual(['open', 'click']);
@@ -180,9 +180,9 @@ describe('a run of browser_run calls', () => {
         expect(readBrowserRun([refused], [SESSION]).open).toEqual([]);
     });
 
-    test('a page this version cannot drive is none to look at', () => {
-        const firefox = { id: 'opera', browser: 'opera', width: 1280, height: 800, state: 'unsupported', done: 0, total: 0 } as const;
-        const running = call({ url: 'http://localhost/a', browsers: ['chrome', 'opera'] }, null, 'running');
+    test('a page whose browser is not there is none to look at', () => {
+        const firefox = { id: 'firefox', browser: 'firefox', width: 1280, height: 800, state: 'missing', done: 0, total: 0 } as const;
+        const running = call({ url: 'http://localhost/a', browsers: ['chrome', 'firefox'] }, null, 'running');
         expect(readBrowserRun([running], [{ ...SESSION, pages: [...SESSION.pages, firefox] }]).pages.map((page) => page.live)).toEqual([true, false]);
     });
 

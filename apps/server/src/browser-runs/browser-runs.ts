@@ -233,7 +233,14 @@ export class BrowserRuns implements BrowserRunHost {
             names,
             gate,
             clock: this.options.clock,
-            launch: (crashed, signal) => this.options.seam.chrome.launch({ profile: join(this.folder, id), network: gate, crashed, signal }),
+            launch: (engine, crashed, signal) =>
+                this.options.seam.engines[engine].launch({
+                    // Never the folder of one before it, which a browser that crashed may still be clearing.
+                    profile: join(this.folder, `${id}-${engine}-${randomUUID().slice(0, 6)}`),
+                    network: gate,
+                    crashed,
+                    signal
+                }),
             changed: () => this.publish(),
             closes: (through) => this.leave(through),
             ended: (over, ending) => this.forget(over, ending),
