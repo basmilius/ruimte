@@ -6,4 +6,3 @@ const store = createProposalStore<TunnelProposal>((proposal) => proposal.chatId)
 
 export const useTunnelProposals = store.useStore;
 export const tunnelProposalsOf = store.proposalsOf;
-export const useNodeTunnelProposals = store.useNodeProposals;

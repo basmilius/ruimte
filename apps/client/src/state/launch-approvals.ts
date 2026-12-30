@@ -6,7 +6,6 @@ const store = createProposalStore<LaunchApproval>((approval) => approval.chatId)
 
 export const useLaunchApprovals = store.useStore;
 export const launchApprovalsOf = store.proposalsOf;
-export const useNodeLaunchApprovals = store.useNodeProposals;
 
 /* The owner of a card no chat asked for. The project's id goes in it, so a card of one project never reads as another's. */
 export function projectLaunchesOwner(projectId: string): string {

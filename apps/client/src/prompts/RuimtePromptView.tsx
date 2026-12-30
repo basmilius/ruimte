@@ -1,6 +1,6 @@
 import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
-import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner, TextMenu } from '@adecore/ui';
+import { Button, Icon, IconButton, Input, Pill, ScrollArea, Select, Spinner, TextMenu } from '@adecore/ui';
 import {
     RUIMTE_BUNDLE_IDS,
     secretLifetimesOf,
@@ -39,11 +39,25 @@ import { useWorkspaceEndpointId } from '@/workspace/window';
 import { diffTabSince } from '@/worktree-rules/worktree-rows';
 import { testsFailed } from '@/worktree-rules/worktree-tests';
 
+interface CardProps extends PromptViewProps {
+    /* Which sub-agent asks, on a card in the chat that opened it. */
+    meta: ReactNode;
+}
+
 /* A card of Ruimte's own, drawn the way a chat draws its prompts. */
-export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
+export function RuimtePromptView({ prompt, props: viewProps }: { prompt: RuimtePrompt; props: PromptViewProps }) {
     const { t } = useTranslation('prompts');
-    const { onAction, disabled, sending, error, top, onReveal } = props;
-    const { data } = prompt;
+    const { onAction, disabled, sending, error, top, onReveal } = viewProps;
+    const { data, source } = prompt;
+
+    const meta =
+        source === undefined ? null : (
+            <Pill size="sm" className="max-w-full">
+                <span className="truncate">{source.label}</span>
+            </Pill>
+        );
+
+    const props: CardProps = { ...viewProps, meta };
 
     if (data.kind === 'terminal-waiting') {
         return (
@@ -104,6 +118,7 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
         <PromptCard
             kind="approval"
             heading={t('computer.heading', { app: request.app.name })}
+            meta={meta}
             top={top}
             busy={sending}
             notice={disabled ? t('error.notConnected') : null}
@@ -122,9 +137,9 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
  * The value lives in this card's own state only, never in the stack's draft, and is cleared the
  * moment it is sent: a failed send asks for it again rather than keeping it around.
  */
-function SecretCard({ request, props }: { request: SecretRequest; props: PromptViewProps }) {
+function SecretCard({ request, props }: { request: SecretRequest; props: CardProps }) {
     const { t } = useTranslation('prompts');
-    const { onAction, disabled, sending, error, top } = props;
+    const { onAction, disabled, sending, error, top, meta } = props;
     const [values, setValues] = useState<Readonly<Record<string, string>>>({});
     const lifetimes = secretLifetimesOf(request);
     // The card's first lifetime is its default, a day; a machine from before lifetimes offers none and keeps a day.
@@ -171,6 +186,7 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
         <PromptCard
             kind="question"
             heading={request.label}
+            meta={meta}
             top={top}
             busy={sending}
             notice={disabled ? t('error.notConnected') : null}
@@ -312,7 +328,7 @@ function SecretInput({ field, labelled, first, disabled, value, onChange }: Secr
 }
 
 /* An agent in Chats thinks its chat has become a project. The card only asks; the dialog that moves a chat does the rest. */
-function ProposalCard({ proposal, props }: { proposal: ProjectProposal; props: PromptViewProps }) {
+function ProposalCard({ proposal, props }: { proposal: ProjectProposal; props: CardProps }) {
     const { t } = useTranslation('prompts');
     const inWorkspace = useWorkspaceEndpointId() !== null;
 
@@ -352,7 +368,7 @@ function originLine(proposal: TunnelProposal, t: TFunction<'prompts'>): string |
  * An agent suggests a change to a hostname of the machine's tunnel. Confirm makes the change Settings would make, and
  * Cloudflare takes seconds to answer; a card whose hostname changed since can only be declined.
  */
-function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; props: PromptViewProps }) {
+function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; props: CardProps }) {
     const { t } = useTranslation('prompts');
     const { onAction, sending } = props;
     const origin = proposal.kind === 'dev' && proposal.action !== 'off' && proposal.action !== 'remove' ? originLine(proposal, t) : null;
@@ -388,7 +404,7 @@ function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; pro
  * An agent below Full access asks to merge a worktree whose merge runs hooks of the repository. Confirm makes the machine
  * read the hooks again and start the merge; a card whose hooks changed since can only be declined.
  */
-function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props: PromptViewProps }) {
+function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props: CardProps }) {
     const { t } = useTranslation(['prompts', 'panels']);
     const { onAction, sending } = props;
     // Home has no files to show the changes in.
@@ -460,7 +476,7 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
  * Shows all a yes covers (command, folder and variables), since a change to any of them asks again. A card whose launch
  * changed can only be declined.
  */
-function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; props: PromptViewProps }) {
+function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; props: CardProps }) {
     const { t } = useTranslation('prompts');
     const { onAction, sending } = props;
     const group = startsGroup(approval.launchId, approval.held);
@@ -490,7 +506,7 @@ function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; pro
 }
 
 interface QuestionCardProps {
-    props: PromptViewProps;
+    props: CardProps;
     heading: string;
     decline: string;
     primary: { label: string; disabled: boolean; busy?: boolean; onClick(): void };
@@ -502,12 +518,13 @@ interface QuestionCardProps {
 /* A question of Ruimte's own: Decline goes to the machine, the primary is the card's own answer. */
 function QuestionCard({ props, heading, decline, primary, secondary, children }: QuestionCardProps) {
     const { t } = useTranslation('prompts');
-    const { onAction, disabled, sending, error, top } = props;
+    const { onAction, disabled, sending, error, top, meta } = props;
     const locked = sending || disabled;
     return (
         <PromptCard
             kind="question"
             heading={heading}
+            meta={meta}
             top={top}
             busy={sending}
             notice={disabled ? t('error.notConnected') : null}
