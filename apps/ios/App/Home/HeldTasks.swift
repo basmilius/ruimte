@@ -9,8 +9,8 @@ struct HeldTasks: Hashable {
     struct Message: Hashable, Identifiable {
         let id: String
         let text: String
-        /// Not one sent into the turn that ran.
-        let isTask: Bool
+        /// Sent into the turn that ran, and the agent never got it.
+        let isMissed: Bool
     }
 
     /// What holds the messages, to tell one hold from another.
@@ -41,7 +41,8 @@ struct HeldTasks: Hashable {
             .map { message in
                 let names = (message.attachments ?? []).map(\.name).joined(separator: ", ")
                 return Message(
-                    id: message.id, text: message.text.isEmpty ? names : message.text, isTask: message.steering != true)
+                    id: message.id, text: message.text.isEmpty ? names : message.text,
+                    isMissed: message.undelivered != nil)
             }
         self.hold = hold
         if messages.isEmpty { return nil }
@@ -49,9 +50,38 @@ struct HeldTasks: Hashable {
 
     var line: String { String(localized: "\(messages.count) tasks wait") }
 
-    /// The paragraph a reply ends with, which holds the question it asks; nil where a block of code or UI ends it.
-    static func closingQuestion(_ reply: String) -> String? {
-        let paragraphs = reply.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: /\n\s*\n/)
+    /// What a reply asks at its end, and the labels of the choices it offers.
+    struct ClosingQuestion: Equatable {
+        var text: String?
+        var options: [String] = []
+    }
+
+    /// The paragraph a reply ends with holds its question. Beside choices that is the one before them, unless the one
+    /// after them asks.
+    static func closingQuestion(_ reply: ChatAssistantItem) -> ClosingQuestion {
+        let units = reply.text.utf16
+        for block in (reply.ui ?? []).reversed() where reply.uiAnswers?[block.id] == nil {
+            let options = block.nodes.flatMap(choiceLabels)
+            if options.isEmpty { continue }
+            let after = lastParagraph(String(Substring(units.dropFirst(Int(block.end)))))
+            if let after, after.contains("?") { return ClosingQuestion(text: after, options: options) }
+            let before = lastParagraph(String(Substring(units.prefix(Int(block.start)))))
+            return ClosingQuestion(text: before ?? after, options: options)
+        }
+        return ClosingQuestion(text: lastParagraph(reply.text))
+    }
+
+    private static func choiceLabels(_ node: JSONValue) -> [String] {
+        let children = node["children"]?.arrayValue ?? []
+        guard node["type"]?.stringValue == "Choice" else { return children.flatMap(choiceLabels) }
+        let label = children.compactMap { $0["fallback"]?.stringValue }.joined()
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return label.isEmpty ? [] : [label]
+    }
+
+    /// Nil where a block of code ends it.
+    private static func lastParagraph(_ text: String) -> String? {
+        let paragraphs = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: /\n\s*\n/)
         guard let last = paragraphs.last, !last.hasSuffix("```") else { return nil }
         return String(last)
     }
@@ -61,7 +91,7 @@ struct HeldTasks: Hashable {
 struct HeldTasksRead: Equatable {
     let hold: HeldTasks.Hold
     let seq: Int64?
-    let question: String?
+    let question: HeldTasks.ClosingQuestion?
 }
 
 /// Something else holds the tasks by now than what the person saw.
@@ -106,10 +136,10 @@ struct HeldTasksChanged: LocalizedError {
         return HeldTasksRead(hold: hold, seq: chat.seq, question: hold.askedIn == nil ? nil : question(in: chat.items))
     }
 
-    private func question(in items: [ChatItem]) -> String? {
+    private func question(in items: [ChatItem]) -> HeldTasks.ClosingQuestion? {
         for item in items.reversed() {
             if case .assistant(let reply) = item, reply.parentToolUseId.present == nil, !reply.text.isEmpty {
-                return HeldTasks.closingQuestion(reply.text)
+                return HeldTasks.closingQuestion(reply)
             }
         }
         return nil
@@ -117,17 +147,25 @@ struct HeldTasksChanged: LocalizedError {
 
     /// Lets go of the hold the person saw, which the chat had at `seq`.
     func goOn(_ held: HeldTasks, seq: Int64?) async throws {
-        try await load()
-        if held.messages.contains(where: \.isTask) {
-            var fields: [String: JSONValue] = ["stops": .bool(false)]
-            if let seq { fields["seq"] = .number(Double(seq)) }
-            do {
-                _ = try await client.request(.chatStopQueue, payload: payload(fields))
-            } catch let error as MachineClientError where error.code == .requestNotFound {
-                throw HeldTasksChanged()
+        let missed = held.messages.filter(\.isMissed)
+        if let first = missed.first {
+            // `chat.sendNow` takes no seq, so the hold is read right before it.
+            guard try await read().hold == held.hold else { throw HeldTasksChanged() }
+            if missed.count > 1 {
+                // The queue skips a message the agent never got, so without a pause the tasks would go out ahead of the
+                // next one.
+                _ = try await client.request(.chatStopQueue, payload: payload(["stops": .bool(true)]))
             }
-        } else if let first = held.messages.first {
             _ = try await client.request(.chatSendNow, payload: payload(["messageId": .string(first.id)]))
+            return
+        }
+        try await load()
+        var fields: [String: JSONValue] = ["stops": .bool(false)]
+        if let seq { fields["seq"] = .number(Double(seq)) }
+        do {
+            _ = try await client.request(.chatStopQueue, payload: payload(fields))
+        } catch let error as MachineClientError where error.code == .requestNotFound {
+            throw HeldTasksChanged()
         }
     }
 
@@ -173,7 +211,10 @@ struct HeldTasksCard: View {
     var body: some View {
         Group {
             if let question = current?.question {
-                MarkdownMessage(text: question, parsesAtOnce: true).font(.subheadline)
+                if let text = question.text { MarkdownMessage(text: text, parsesAtOnce: true).font(.subheadline) }
+                ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
+                    Text(verbatim: "\u{2022} \(option)").font(.subheadline)
+                }
             }
             Text(verbatim: held.line).font(.caption).foregroundStyle(MobileStyle.muted)
             VStack(alignment: .leading, spacing: MobileSpacing.xSmall) {

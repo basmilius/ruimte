@@ -226,9 +226,10 @@ final class NowModel {
         board(with: routines).adding(replaced(in: standing))
     }
 
-    /// The machines whose routines were not read yet, so a run of theirs may wait unseen. One without routines has none.
+    /// The machines whose routines were not read yet or no longer, so a run of theirs may wait unseen. One without
+    /// routines has none.
     func unreadRoutines(_ scheduled: ScheduledModel) -> Set<String> {
-        Set(feeds.keys.filter { scheduled.feed($0)?.answers == nil })
+        Set(feeds.keys.filter { scheduled.feed($0).map { $0.answers == nil || $0.problem != nil } ?? true })
     }
 
     /// A request answered from this device leaves its card before the machine says it settled.
