@@ -20,13 +20,15 @@ struct PadSidebar: View {
     @State private var returns = 0
     @State private var gitLines = ProjectGitLines()
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
-        NavigationStack(path: $router.path) {
+        NavigationStack(path: $router.path.pressed(movedOn)) {
             list
                 .overlay { if router.searching { results } }
                 .searchable(
-                    text: $router.query, isPresented: $router.searching, placement: .sidebar, prompt: Text("Search")
+                    text: $router.query, isPresented: $router.searching.pressed(movedOn), placement: .sidebar,
+                    prompt: Text("Search")
                 )
                 .searchFocused($typing)
                 // Only a submit outside the searchable view hears the field of a sidebar.
@@ -62,11 +64,11 @@ struct PadSidebar: View {
                 }
                 HomeOwnColumn(
                     runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: .shared,
-                    doors: doors,
+                    doors: doors.pressed(movedOn),
                     calledAway: router.listsNeedsYou ? home.away : nil, shownID: markedID,
                     chats: projects.chats, covered: covered || router.searching,
-                    newChat: runtime.machines.isEmpty ? nil : { router.newChat = true },
-                    openFolder: { openingFolder = true })
+                    newChat: runtime.machines.isEmpty ? nil : movedOn.then { router.newChat = true },
+                    openFolder: movedOn.then { openingFolder = true })
             }
             .padding(.bottom, MobileSpacing.xLarge)
             .withoutRefresh()
@@ -100,7 +102,7 @@ struct PadSidebar: View {
         _ title: String, icon: String, id: String, picked: Bool = false, leads: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button(action: movedOn.then(action)) {
             HomeRow(title: title) {
                 LucideIcon(name: icon, size: HomeRowMetrics.icon).foregroundStyle(MobileStyle.muted)
             } trailing: {
@@ -122,7 +124,7 @@ struct PadSidebar: View {
             RecentProjectsPage(runtime: runtime, projects: projects)
         case .machines:
             MachinesPage(
-                runtime: runtime, addMachine: doors.addMachine, open: { router.detail = .machine($0) },
+                runtime: runtime, addMachine: doors.addMachine, open: movedOn.then { router.detail = .machine($0) },
                 selectedID: shownMachineID
             )
             .navigationBarTitleDisplayMode(.inline)
@@ -135,7 +137,7 @@ struct PadSidebar: View {
             }
         case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, model: scheduled, open: doors.openRoutine, addMachine: doors.addMachine,
+                runtime: runtime, model: scheduled, open: movedOn.then(doors.openRoutine), addMachine: doors.addMachine,
                 filter: filter)
         }
     }

@@ -22,9 +22,11 @@ struct HomePage: View {
     /// Another page or tab stands over Home, until a swipe back shows the first of it again.
     @State private var covered = false
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var folds: HomeFolds { .shared }
+    private var pressed: HomeDoors { doors.pressed(movedOn) }
 
     var body: some View {
         Group {
@@ -118,7 +120,7 @@ struct HomePage: View {
 
     private var box: some View {
         HomeBox(
-            runtime: runtime, now: now, scheduled: scheduled, home: home, doors: doors, room: room, turning: turning)
+            runtime: runtime, now: now, scheduled: scheduled, home: home, doors: pressed, room: room, turning: turning)
     }
 
     @ViewBuilder private func column(_ slot: HomePager.Slot) -> some View {
@@ -126,9 +128,9 @@ struct HomePage: View {
         case .own:
             HomeOwnColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: folds,
-                doors: doors,
-                calledAway: home.pager.shows(.first) ? home.away : nil, covered: covered, newChat: { newChat = true },
-                openFolder: { openingFolder = true })
+                doors: pressed,
+                calledAway: home.pager.shows(.first) ? home.away : nil, covered: covered,
+                newChat: movedOn.then { newChat = true }, openFolder: movedOn.then { openingFolder = true })
         case .first: agents(.first)
         case .second: agents(.second)
         case .both: agents(.both)
@@ -137,8 +139,9 @@ struct HomePage: View {
 
     private func agents(_ part: HomeAgentColumns.Part) -> some View {
         HomeAgentColumns(
-            part: part, runtime: runtime, now: now, home: home, folds: folds, doors: doors, openLink: { link = $0 },
-            newChat: { newChat = true }, openFolder: { openingFolder = true })
+            part: part, runtime: runtime, now: now, home: home, folds: folds, doors: pressed,
+            openLink: movedOn.then { link = $0 }, newChat: movedOn.then { newChat = true },
+            openFolder: movedOn.then { openingFolder = true })
     }
 
 }
@@ -382,7 +385,6 @@ struct HomeKeeper: ViewModifier {
     /// The machine a notification asked Home for, taken once.
     var machine: Binding<String?> = .constant(nil)
     @Environment(\.scenePhase) private var phase
-    @Environment(\.voiceScene) private var scene
 
     func body(content: Content) -> some View {
         content
@@ -401,9 +403,6 @@ struct HomeKeeper: ViewModifier {
             }
             .onChange(of: landings) { _, _ in
                 if let answer = home.store?.kept.answer, answer.opens { answer.fold() }
-            }
-            .onChange(of: home.store?.kept.answer.opens) { _, opens in
-                if opens == true, let scene { runtime.notifications.movedOn(in: scene.id) }
             }
             .onAppear(perform: reconcile)
             .onDisappear { home.stop() }

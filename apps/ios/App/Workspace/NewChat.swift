@@ -194,6 +194,7 @@ struct NewChatSheet: View {
     @State private var lease: MachineNavigationLease?
     @State private var chosenProvider: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.movedOn) private var movedOn
 
     init(session: SharedMachineSession, opened: @escaping (NewChatPlace) -> Void) {
         self.session = session
@@ -246,6 +247,7 @@ struct NewChatSheet: View {
     }
 
     private func start(_ kind: String) {
+        movedOn()
         Task {
             guard let place = await model.start(provider: kind) else { return }
             chosenProvider = nil

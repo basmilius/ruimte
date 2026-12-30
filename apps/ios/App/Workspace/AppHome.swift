@@ -51,11 +51,13 @@ struct AppHome: View {
             } else if usesSidebar {
                 PadHome(
                     runtime: runtime, projects: projects, now: now, router: padRouter,
-                    showSettings: { settings = true }, addMachine: { addingMachine = true })
+                    showSettings: movedOn.then { settings = true },
+                    addMachine: movedOn.then { addingMachine = true })
             } else if hasWorkspace {
                 PhoneHome(
                     runtime: runtime, projects: projects, now: now, router: router,
-                    showSettings: { settings = true }, addMachine: { addingMachine = true })
+                    showSettings: movedOn.then { settings = true },
+                    addMachine: movedOn.then { addingMachine = true })
             } else {
                 NavigationStack {
                     WelcomePage(runtime: runtime, window: window, begin: onboarding.begin)
@@ -65,9 +67,13 @@ struct AppHome: View {
         }
         .environment(\.openMobileWorkspace, OpenMobileWorkspaceAction(id: sceneID, action: openWorkspace))
         .environment(\.voiceScene, voiceScene)
+        .environment(\.movedOn, movedOn)
         .sheet(isPresented: voicePanel) { VoicePanel(runtime: runtime, scene: voiceScene) }
         .background { VoiceKeyWatch(runtime: runtime) }
-        .onAppear { voiceScene.startingPoint = { [runtime, now] in runtime.voiceStartingPoint(now: now) } }
+        .onAppear {
+            voiceScene.startingPoint = { [runtime, now] in runtime.voiceStartingPoint(now: now) }
+            voiceScene.movedOn = movedOn
+        }
         .onChange(of: window) { _, window in
             guard let window, runtime.voice.declaresMicrophone else { return }
             VoiceKeyCommand.install(in: window, scene: voiceScene)
@@ -114,9 +120,6 @@ struct AppHome: View {
         }
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
-        }
-        .onChange(of: stand) { before, now in
-            if before.left(for: now) { runtime.notifications.movedOn(in: sceneID) }
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification), perform: typed)
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification), perform: typed)
@@ -166,16 +169,13 @@ struct AppHome: View {
     }
     private var usesSidebar: Bool { MobileDevice.isPad && hasWorkspace }
 
-    /// What the person has on screen here, the sheets over it included.
-    private var stand: WindowStand {
-        let stand = MobileDevice.isPad ? padRouter.stand : router.stand
-        return WindowStand(
-            landings: stand.landings, shown: stand.shown + [settings, addingMachine, voiceScene.showsPanel])
+    private var movedOn: MovedOnAction {
+        MovedOnAction(scene: sceneID) { [runtime, sceneID] in runtime.notifications.movedOn(in: sceneID) }
     }
 
     private func typed(_ change: Notification) {
         guard let window, (change.object as? UIView)?.window === window else { return }
-        runtime.notifications.movedOn(in: sceneID)
+        movedOn()
     }
 
     private var notificationStep: some View {
@@ -242,9 +242,11 @@ struct ProjectLinks: View {
     let runtime: AppRuntime
     let rows: [UnifiedProjectRow]
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     var body: some View {
         ForEach(rows) { row in
             Button {
+                movedOn()
                 openWorkspace(row.workspace(runtime))
             } label: {
                 ProjectHomeRow(

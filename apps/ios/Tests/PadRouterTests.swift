@@ -372,27 +372,6 @@ final class PadRouterTests: XCTestCase {
         }
     }
 
-    @MainActor func testAWindowTellsWhatThePersonOpenedFromWhereItWasLed() {
-        let mac = LoneMachine()
-        defer { mac.connections.disconnectAll() }
-        let router = PadRouter()
-        var before = router.stand
-        XCTAssertFalse(before.left(for: router.stand))
-
-        router.landings += 1
-        let navigation = router.openProject(mac.workspace(), view: "chat")
-        XCTAssertFalse(before.left(for: router.stand), "The window came back to its place by itself")
-        before = router.stand
-        router.show(view: "chat", in: navigation)
-        XCTAssertFalse(before.left(for: router.stand), "The view it waited for arrived")
-
-        router.open(page("pool.ts"))
-        XCTAssertTrue(before.left(for: router.stand))
-        before = router.stand
-        router.openProject(mac.workspace("site"), view: "notes")
-        XCTAssertTrue(before.left(for: router.stand))
-    }
-
     @MainActor func testATapFromOutsideClosesNeedsYou() {
         let router = PadRouter()
         router.needsYou = true

@@ -12,6 +12,7 @@ struct HomePromptBox: View {
     @Binding var focused: Bool
     let availableHeight: CGFloat
     @Environment(\.homeFieldInTabBar) private var inTabBar
+    @Environment(\.movedOn) private var movedOn
 
     private struct Waiting: Hashable {
         let store: ObjectIdentifier?
@@ -61,7 +62,7 @@ struct HomePromptBox: View {
     /// Nil before the first question, when there is no conversation.
     private var openConversation: (() -> Void)? {
         guard let answer = home.store?.kept.answer, answer.exchange != nil else { return nil }
-        return { answer.open() }
+        return movedOn.then { answer.open() }
     }
 
     private var bar: some View {

@@ -202,6 +202,8 @@ struct NotificationDestination: Identifiable, Hashable {
     /// What the newest tap asked for, until a window takes it.
     private var asked: (destination: NotificationDestination, tap: OutsideTap)?
     @ObservationIgnored private var issued = 0
+    /// When the newest tap was made.
+    @ObservationIgnored private var issuedAt = Date.distantPast
     /// The last tap that is over: a window took it, or the person went on to something else.
     @ObservationIgnored private var settled = 0
     @ObservationIgnored var clock: () -> Date = { .now }
@@ -675,13 +677,14 @@ struct NotificationDestination: Identifiable, Hashable {
     /// Notes a tap the moment it is made, so what is read before `ask` cannot change its place or its account.
     func tap(in scene: String? = nil) -> OutsideTap {
         issued += 1
-        return OutsideTap(order: issued, at: clock(), session: runtime?.sessionRevision ?? 0, scene: scene)
+        issuedAt = clock()
+        return OutsideTap(order: issued, at: issuedAt, session: runtime?.sessionRevision ?? 0, scene: scene)
     }
 
     /// Leads a window to a place, at once or when the start has read the account, unless the tap is over by now.
     func ask(for destination: NotificationDestination, tap: OutsideTap) {
-        guard let runtime, !runtime.signingOut, runtime.starting || runtime.account != nil, stands(tap),
-            tap.order > asked?.tap.order ?? 0
+        guard let runtime, !runtime.signingOut, stands(tap), tap.order > asked?.tap.order ?? 0,
+            runtime.starting || (runtime.account != nil && knows(destination))
         else { return }
         asked = (destination, tap)
     }
@@ -693,10 +696,10 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     /// Whether a window can go where the tap leads. The machines this phone kept may miss one the account has, so what
-    /// they do not name waits for the start to end.
+    /// they do not name waits for the start to end, and one the account no longer has is never reached.
     private var reachable: (destination: NotificationDestination, tap: OutsideTap)? {
         guard let runtime, runtime.account != nil, let asked, stands(asked.tap),
-            !runtime.starting || knows(asked.destination)
+            knows(asked.destination)
         else { return nil }
         return asked
     }
@@ -716,9 +719,10 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     /// The person went on in a window, so a tap that still waits no longer takes them away. One that can land already
-    /// is left to its window.
-    func movedOn(in scene: String) {
-        guard reachable == nil, asked?.tap.scene ?? scene == scene else { return }
+    /// is left to its window, and so is one made after `moment`, when the person did something that is only now heard.
+    func movedOn(in scene: String, at moment: Date? = nil) {
+        guard reachable == nil, asked?.tap.scene ?? scene == scene, moment.map({ issuedAt <= $0 }) ?? true
+        else { return }
         settled = issued
         asked = nil
     }
@@ -729,16 +733,7 @@ struct NotificationDestination: Identifiable, Hashable {
     }
 
     private func knows(_ destination: NotificationDestination) -> Bool {
-        destination.machineID.isEmpty || lists(destination.machineID)
-    }
-
-    private func lists(_ machineID: String) -> Bool {
-        runtime?.machines.contains { $0.id == machineID } == true
-    }
-
-    /// Whether a link names a machine of the account, or one the start may still bring.
-    private func mayList(_ machineID: String) -> Bool {
-        !machineID.isEmpty && (runtime?.starting == true || lists(machineID))
+        destination.machineID.isEmpty || runtime?.machines.contains { $0.id == destination.machineID } == true
     }
 
     func openActivityURL(_ url: URL, in scene: String) {
@@ -755,7 +750,7 @@ struct NotificationDestination: Identifiable, Hashable {
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let machine = parts.queryItems?.first(where: { $0.name == "machine" })?.value,
             let collapse = parts.queryItems?.first(where: { $0.name == "collapse" })?.value,
-            mayList(machine),
+            !machine.isEmpty,
             collapse == Self.collapseID(machineID: machine)
         else { return }
         if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
@@ -778,7 +773,7 @@ struct NotificationDestination: Identifiable, Hashable {
         let target = value("target")
         // A view comes from the project widget, which lists every kind; the needs-you widgets name a session.
         guard !node.isEmpty, node.count <= 256, ["chat", "terminal", "view"].contains(target),
-            mayList(machine)
+            !machine.isEmpty
         else { return }
         ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target), tap: tap)
     }

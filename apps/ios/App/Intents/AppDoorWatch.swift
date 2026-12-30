@@ -47,7 +47,9 @@ struct AppDoorWatch: ViewModifier {
     }
 
     private func answer() {
+        let asked = AppDoor.shared.request?.at
         guard let place = AppDoor.shared.take() else { return }
+        runtime.notifications.movedOn(in: voiceScene.id, at: asked)
         clear()
         newChat = nil
         router.needsYou = false

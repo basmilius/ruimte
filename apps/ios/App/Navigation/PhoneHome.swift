@@ -24,9 +24,10 @@ struct PhoneHome: View {
     @State private var waiting = 0
     @State private var showsField = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
-        TabView(selection: $router.tab) {
+        TabView(selection: $router.tab.pressed(movedOn)) {
             Tab(value: PhoneTab.home) {
                 stack(.home) {
                     HomePage(
@@ -41,6 +42,7 @@ struct PhoneHome: View {
                     )
                     .modifier(
                         HomeAnswerSheet(home: home, shows: router.tab == .home && router.path(of: .home).isEmpty) {
+                            movedOn()
                             open($0, from: .home)
                         }
                     )
@@ -56,9 +58,10 @@ struct PhoneHome: View {
                     PhoneProjectsPage(
                         runtime: runtime, projects: projects, now: now, gitLines: gitLines,
                         openProject: { workspace, sheet in
+                            movedOn()
                             router.openProject(workspace).pendingSheet = sheet
                         },
-                        openView: { open($0, from: .projects) }
+                        openView: movedOn.then { open($0, from: .projects) }
                     )
                 }
             } label: {
@@ -68,7 +71,8 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.routines) {
                 stack(.routines) {
                     ScheduledPage(
-                        runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine
+                        runtime: runtime, model: scheduled, open: movedOn.then { router.show($0) },
+                        addMachine: addMachine
                     )
                 }
             } label: {
@@ -78,7 +82,7 @@ struct PhoneHome: View {
             Tab(value: PhoneTab.machines) {
                 stack(.machines) {
                     MachinesPage(
-                        runtime: runtime, addMachine: addMachine, open: router.showMachine,
+                        runtime: runtime, addMachine: addMachine, open: movedOn.then(router.showMachine),
                         counts: { [projects, now] machineID in
                             let open = projects.open.filter { $0.machine.id == machineID && !$0.summary.isChats }
                             let working = now.board.atWork.filter { $0.target.machineID == machineID }
@@ -109,7 +113,10 @@ struct PhoneHome: View {
         .task(id: homeRests) { await followRest() }
         .tabViewSearchActivation(.searchTabSelection)
         .sheet(isPresented: $router.needsYou) {
-            NeedsYouSheet(now: now, home: home, focus: router.needsYouFocus) { open($0, from: router.tab) }
+            NeedsYouSheet(now: now, home: home, focus: router.needsYouFocus) {
+                movedOn()
+                open($0, from: router.tab)
+            }
         }
         .mobileSheet(isPresented: $openingProject) {
             OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
@@ -150,7 +157,11 @@ struct PhoneHome: View {
         return NavigationStack(
             path: Binding(
                 get: { router.path(of: tab) },
-                set: { router.setPath($0, of: tab) })
+                set: { path in
+                    // The way back, and a page a link pushed. The stack also writes what stands there already.
+                    if path != router.path(of: tab) { movedOn() }
+                    router.setPath(path, of: tab)
+                })
         ) {
             page()
                 .navigationTitle(tab.title)
@@ -171,7 +182,10 @@ struct PhoneHome: View {
     private var needsYou: NeedsYouPresenter {
         NeedsYouPresenter(
             waiting: { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) },
-            present: { [router] in router.needsYou = true })
+            present: { [router, movedOn] in
+                movedOn()
+                router.needsYou = true
+            })
     }
 
     /// The node a pushed page answers itself, whose own request its amber button leaves out.
@@ -192,6 +206,7 @@ struct PhoneHome: View {
         if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
                 Button {
+                    movedOn()
                     openingProject = true
                 } label: {
                     Image(lucide: "folder-plus").accessibilityLabel("Open a project")
@@ -229,10 +244,12 @@ struct PhoneHome: View {
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
         case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
+                runtime: runtime, model: scheduled, open: movedOn.then { router.show($0) },
+                addMachine: addMachine,
                 filter: filter)
         case .scheduled(let route):
-            ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
+            ScheduledDestination(
+                runtime: runtime, model: scheduled, route: route, open: movedOn.then { router.show($0) })
         }
     }
 

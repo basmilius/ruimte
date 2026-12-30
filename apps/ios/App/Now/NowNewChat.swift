@@ -163,6 +163,7 @@ struct NowNewChatSheet: View {
     @State private var message = ""
     @State private var choosingAgent = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.movedOn) private var movedOn
 
     /// `project` is where the chat starts unless a person picks another place, such as the project an iPad has open.
     init(
@@ -285,6 +286,7 @@ struct NowNewChatSheet: View {
     }
 
     private func start() {
+        movedOn()
         guard let session else { return }
         let text = message
         Task {

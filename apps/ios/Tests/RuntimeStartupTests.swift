@@ -181,6 +181,38 @@ final class RuntimeStartupTests: XCTestCase {
         XCTAssertNil(waiting.destination(in: window, active: true), "Nor does one whose push was still being read")
     }
 
+    /// The notice about an answer that failed carries its route itself, which no push vouches for.
+    @MainActor func testANoticeOfAMachineThatWasRemovedLeadsNowhere() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        let removed = NotificationDestination(machineID: "gone", nodeID: "chat", target: "chat")
+        notifications.ask(for: removed, tap: notifications.tap())
+        XCTAssertNil(notifications.destination(in: window, active: true))
+
+        let general = NotificationDestination(machineID: "", nodeID: "", target: "machine")
+        notifications.ask(for: general, tap: notifications.tap())
+        XCTAssertNotNil(notifications.take(in: window, active: true), "One about no machine opens Home")
+
+        notifications.ask(for: chat("chat"), tap: notifications.tap())
+        fixture.runtime.machines = []
+        XCTAssertNil(notifications.take(in: window, active: true), "Its machine left while it waited for a window")
+    }
+
+    @MainActor func testWhatAPersonAskedBeforeATapLeavesThatTap() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        let notifications = fixture.runtime.notifications
+        notifications.clock = { Date(timeIntervalSince1970: 10) }
+        notifications.openActivityURL(try widgetURL("startup-machine"), in: window)
+        notifications.movedOn(in: window, at: Date(timeIntervalSince1970: 9))
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        XCTAssertNotNil(notifications.destination(in: window, active: true))
+    }
+
     @MainActor func testATapIsOverAfterAWhile() async throws {
         let fixture = try RuntimeStartupFixture()
         defer { fixture.close() }

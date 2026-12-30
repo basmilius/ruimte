@@ -131,24 +131,55 @@ extension PhoneRouter {
     }
 }
 
-/// What a window shows as far as a person chooses it. A tap from outside the app that still waits is over once it
-/// changes, but not when only a landing changed it.
-struct WindowStand: Equatable {
-    let landings: Int
-    let shown: [AnyHashable]
+/// Says that the person went on in a window, which ends a tap from outside the app that still waits there. It belongs at
+/// what a person presses, picks or types. What opens by itself, such as the view a notification led to or a chat that
+/// got made meanwhile, never calls it.
+struct MovedOnAction: Equatable, Sendable {
+    private let scene: String?
+    private let action: @MainActor () -> Void
 
-    func left(for next: Self) -> Bool { landings == next.landings && shown != next.shown }
-}
-
-extension PadRouter {
-    var stand: WindowStand {
-        WindowStand(landings: landings, shown: [place, path, detail, pages, alone, needsYou, newChat, searching])
+    init(scene: String? = nil, action: @escaping @MainActor () -> Void = {}) {
+        self.scene = scene
+        self.action = action
     }
+
+    @MainActor func callAsFunction() { action() }
+
+    @MainActor func then(_ next: @escaping () -> Void) -> () -> Void {
+        {
+            action()
+            next()
+        }
+    }
+
+    @MainActor func then<Value>(_ next: @escaping (Value) -> Void) -> (Value) -> Void {
+        {
+            action()
+            next($0)
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.scene == rhs.scene }
 }
 
-extension PhoneRouter {
-    var stand: WindowStand {
-        WindowStand(landings: landings, shown: [place, path, tab, needsYou])
+extension EnvironmentValues {
+    @Entry var movedOn = MovedOnAction()
+}
+
+extension Binding where Value: Equatable {
+    /// For a control a person changes the value with. SwiftUI also writes what stands there already, which says nothing.
+    @MainActor func pressed(_ movedOn: MovedOnAction) -> Self {
+        // SwiftUI calls both closures on the main actor.
+        nonisolated(unsafe) let base = self
+        // Read here as well, so the body that makes this observes the value.
+        _ = wrappedValue
+
+        return Self(
+            get: { base.wrappedValue },
+            set: { value, transaction in
+                if value != base.wrappedValue { movedOn() }
+                base.transaction(transaction).wrappedValue = value
+            })
     }
 }
 

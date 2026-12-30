@@ -255,6 +255,7 @@ struct DiffCommentLayer: ViewModifier {
     @State private var sending = false
     @State private var problem: String?
     @State private var opened: ProjectAgent?
+    @Environment(\.movedOn) private var movedOn
 
     private var workspace: MobileWorkspace { project.workspace }
     private var comments: [DiffComment] { DiffReviews.shared.comments(review) }
@@ -318,6 +319,7 @@ struct DiffCommentLayer: ViewModifier {
     /// Puts the comments in the draft and brings that chat into view, where the person reads and sends them.
     private func send(to target: DiffCommentTargets.Target) async {
         guard !sending else { return }
+        movedOn()
         sending = true
         defer { sending = false }
         let sent = comments

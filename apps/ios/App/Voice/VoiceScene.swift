@@ -22,9 +22,13 @@ final class VoiceScene {
     /// Where a start without a project on screen goes, set by the app's home.
     @ObservationIgnored var startingPoint: () -> Place? = { nil }
 
+    /// Set by the app's home. The sheet only opens because a person asked for it.
+    @ObservationIgnored var movedOn = MovedOnAction()
+
     init(id: String) { self.id = id }
 
     func showPanel(proposing target: Place? = nil) {
+        movedOn()
         proposal = target ?? openTarget()
         showsPanel = true
     }

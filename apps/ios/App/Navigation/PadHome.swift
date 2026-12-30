@@ -13,6 +13,7 @@ struct PadHome: View {
     @State private var scheduled = ScheduledModel()
     @State private var home = HomeModel(own: false)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         NavigationSplitView(columnVisibility: $router.sidebar, preferredCompactColumn: $router.column) {
@@ -30,7 +31,9 @@ struct PadHome: View {
         .mobileSheet(isPresented: $router.newChat) {
             NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
         }
-        .focusedSceneValue(\.padCommands, PadCommandTarget(router: router, waiting: waiting, settings: showSettings))
+        .focusedSceneValue(
+            \.padCommands, PadCommandTarget(router: router, waiting: waiting, settings: showSettings, movedOn: movedOn)
+        )
         .onChange(of: sizeClass, initial: true) { _, size in router.compact = size == .compact }
         .environment(\.openMobileWorkspace, router.openAction())
         .environment(router)
@@ -40,8 +43,8 @@ struct PadHome: View {
             \.needsYou,
             NeedsYouPresenter(
                 waiting: waiting, present: {},
-                popover: { AnyView(NeedsYouSheet(now: now, home: home, popover: true) { open($0) }) },
-                popoverShown: $router.needsYou)
+                popover: { AnyView(NeedsYouSheet(now: now, home: home, popover: true, open: movedOn.then(open))) },
+                popoverShown: $router.needsYou.pressed(movedOn))
         )
         .environment(\.showRoutines, { [router] in router.path.append(.routines($0)) })
         .modifier(
@@ -76,7 +79,7 @@ struct PadHome: View {
     private func page(of route: ScheduledRoute) -> BesidePage {
         BesidePage(id: route) {
             ScheduledDestination(
-                runtime: runtime, model: scheduled, route: route, open: { router.follow(page(of: $0)) })
+                runtime: runtime, model: scheduled, route: route, open: movedOn.then { router.follow(page(of: $0)) })
         }
     }
 
