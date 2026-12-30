@@ -2,6 +2,7 @@ import { messageOf } from '@adecore/ui';
 import { AddressBookRequestError, type Machine, type RegisterMachinePayload } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
+import { pruneForgotten, unmarkForgotten } from '@/state/forgotten-machines';
 import { endpointForAccountMachine, rowForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
 import { serverInfoOf, useServers } from '@/state/server';
 import type { Transport } from '@/transport-api/transport';
@@ -12,6 +13,7 @@ import { accountRefusalText } from '../pulsar/account-refusal';
 export async function refreshAccountMachines(): Promise<void> {
     try {
         const list = await withAccessToken((client, token) => client.listMachines(token));
+        pruneForgotten(new Set(list.machines.map((machine) => machine.id)));
         usePulsarMachines.setState({ machines: list.machines, removedMachineIds: list.removedMachineIds ?? [], error: null });
     } catch (e) {
         usePulsarMachines.setState({ error: messageOf(e) });
@@ -87,6 +89,7 @@ export function openAccountMachine(machine: Machine): Endpoint {
     if (!row) {
         throw new Error(i18next.t('machines:account.noBroker', { name: machine.name }));
     }
+    unmarkForgotten(machine.id);
     useEndpoints.getState().add(row);
     return row;
 }
