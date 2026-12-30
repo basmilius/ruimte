@@ -8,12 +8,12 @@ import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
-import { currentProjectKey, type LeaveAnswer, useProject } from '@/state/project';
+import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { toastFailure } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 
@@ -186,7 +186,7 @@ async function flushWorkspace(): Promise<void> {
         return;
     }
     const { drawings, diagrams, projects } = workspace.connection;
-    await Promise.all([drawings.flush(), diagrams.flush()]);
+    await Promise.all([drawings.flushOrRefuse(), diagrams.flushOrRefuse()]);
     await projects.flush();
 }
 
@@ -331,11 +331,25 @@ export function startWindowDrag(key: string, grab: WindowPoint): Promise<boolean
     return started;
 }
 
-/* The press let go. Over another window the project goes there, so what is on screen reaches its files first. */
+/*
+ * The press let go. Over another window the project goes there and this window closes, so what is on screen reaches its
+ * files first. An edit that cannot be saved keeps the project here.
+ */
 export async function endTabDrag(key: string, whole: boolean): Promise<void> {
     await dragStarting;
+    const drag = desktop()?.tabDrag;
+
     if (whole) {
-        await fireAndForget('flushWorkspace', flushWorkspace());
+        try {
+            await flushWorkspace();
+        } catch (e) {
+            if ((await orNull('desktop', drag?.('cancel', key, { x: 0, y: 0 }, whole))) === true) {
+                sayNotSaved(DROPS_NOTHING, e);
+            }
+
+            return;
+        }
     }
-    await fireAndForget('desktop', desktop()?.tabDrag?.('end', key, { x: 0, y: 0 }, whole));
+
+    await fireAndForget('desktop', drag?.('end', key, { x: 0, y: 0 }, whole));
 }

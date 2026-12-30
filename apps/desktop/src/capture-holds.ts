@@ -17,7 +17,7 @@ interface CaptureHoldsOptions {
 
 /*
  * The windows that hold a recording. A window with one refuses to close, and Electron reaches that only
- * after a quit stopped the machine and closed other windows, so a quit settles them here first.
+ * after a quit closed other windows, so a quit settles them here first.
  */
 export class CaptureHolds {
     private readonly holds = new Map<number, CaptureHold>();

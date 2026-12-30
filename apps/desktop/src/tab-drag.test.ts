@@ -121,6 +121,20 @@ describe('dragging a tab out of a window', () => {
         expect(other.focused).toBe(1);
     });
 
+    test('called off in the strip of another window takes the tab back and stays open', () => {
+        const other = fakeWindow('other');
+        const source = fakeWindow('source');
+        const { drag, transfers, move, ticking } = setup(other);
+        drag.start(source, 'local:a', { x: 0, y: 0 }, true);
+        move({ x: 300, y: 20 });
+
+        expect(drag.cancel()).toBe(true);
+        expect(transfers.at(-1)).toEqual(['local:a', 'source']);
+        expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
+        expect(source).toMatchObject({ closed: false, opacity: 1, focused: 1 });
+        expect(ticking()).toBe(false);
+    });
+
     test('the torn off window holds the middle of its tab under the pointer once its strip is known', () => {
         const { drag, torn, strips, move } = setup();
         drag.start(fakeWindow('source'), 'local:a', { x: 40, y: 10 }, false, 120);
