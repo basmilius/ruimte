@@ -123,6 +123,15 @@ describe('steps', () => {
         expect(page.inputs.every((input) => input.kind === 'move')).toBe(true);
     });
 
+    test('a click that ran out of time leaves the pointer to the step after it', async () => {
+        const late = Promise.withResolvers<unknown>();
+        site.answer = answer('find', (count) => (count === 0 ? undefined : late.promise));
+        expect((await outcome({ do: 'click', ...BUTTON })).code).toBe('timeout');
+        late.resolve({ state: 'ok', what: 'button "Save"', x: 10, y: 10, field: 'other' });
+        await settle();
+        expect(page.inputs).toEqual([]);
+    });
+
     test('a fill replaces what a field holds', async () => {
         expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
         expect(page.inputs.slice(-5)).toMatchObject([

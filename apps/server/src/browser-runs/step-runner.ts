@@ -179,13 +179,17 @@ export class StepRunner {
 
     /*
      * Asks until there is an answer or the time is up, which is null. A page that goes elsewhere drops the
-     * question it was on, and the next page gets it again.
+     * question it was on, and the next page gets it again. A look that outlives the time goes on behind the next step,
+     * so one that does something to the page asks `over` first.
      */
-    private async poll<T>(limitMs: number, look: () => Promise<T | null>): Promise<T | null> {
+    private async poll<T>(limitMs: number, look: (over: () => boolean) => Promise<T | null>): Promise<T | null> {
         const patience = new Patience(this.clock, limitMs, this.held);
         while (!patience.over) {
             try {
-                const answer = await patience.within(look(), () => new StepProblem('timeout', 'The page did not answer'));
+                const answer = await patience.within(
+                    look(() => patience.over),
+                    () => new StepProblem('timeout', 'The page did not answer')
+                );
                 if (answer !== null) {
                     return answer;
                 }
@@ -202,12 +206,22 @@ export class StepRunner {
         return null;
     }
 
-    /* The element once `question` finds it in the state it asks for. */
-    private async element(question: PageQuestion, locator: BrowserLocator): Promise<Extract<Found, { state: 'ok' }>> {
+    /* The element once `question` finds it in the state it asks for, and `confirm` too when it is given. */
+    private async element(
+        question: PageQuestion,
+        locator: BrowserLocator,
+        confirm?: (found: Extract<Found, { state: 'ok' }>) => Promise<Found>
+    ): Promise<Extract<Found, { state: 'ok' }>> {
         let last: Exclude<Found, { state: 'ok' }> | null = null;
         let ambiguousSince: number | null = null;
-        const found = await this.poll(ELEMENT_LIMIT_MS, async () => {
-            const answer = await this.ask<Found>(question);
+        const found = await this.poll(ELEMENT_LIMIT_MS, async (over) => {
+            let answer = await this.ask<Found>(question);
+            if (answer.state === 'ok' && confirm !== undefined) {
+                if (over()) {
+                    return null;
+                }
+                answer = await confirm(answer);
+            }
             if (answer.state === 'ok') {
                 return answer;
             }
@@ -229,22 +243,12 @@ export class StepRunner {
     }
 
     /* Points at the element and asks again what is there, since a menu that opens under the pointer would take the click. */
-    private async aim(locator: BrowserLocator): Promise<{ x: number; y: number }> {
-        let last: Exclude<Found, { state: 'ok' }> | null = null;
-        const aimed = await this.poll(ELEMENT_LIMIT_MS, async () => {
-            const { x, y } = await this.ready(locator);
-            await this.driver.input({ kind: 'move', x, y });
-            const there = await this.ask<Found>({ op: 'aimed', locator, x, y });
-            if (there.state === 'ok') {
-                return { x, y };
-            }
-            last = there;
-            return null;
+    private aim(locator: BrowserLocator): Promise<{ x: number; y: number }> {
+        return this.element({ op: 'find', locator, ready: true }, locator, async (found) => {
+            await this.driver.input({ kind: 'move', x: found.x, y: found.y });
+            const there = await this.ask<Found>({ op: 'aimed', locator, x: found.x, y: found.y });
+            return there.state === 'ok' ? found : there;
         });
-        if (aimed === null) {
-            throw foundProblem(locator, last);
-        }
-        return aimed;
     }
 
     private async click(locator: BrowserLocator, button: 'left' | 'right' | 'middle', count: number): Promise<void> {
