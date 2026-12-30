@@ -199,7 +199,7 @@ export const IPC_EVENT = {
     'menu:run': push<[id: string]>(),
     'window:controls': push<[state: WindowControlsState]>(),
     'window:closing': push(),
-    'window:show-view': push<[view: string]>(),
+    'window:show-view': push<[view: string, project: string]>(),
     'window:show-project': push<[key: string]>(),
     'window:take-project': push<[key: string, x: number | null]>(),
     'window:release-project': push<[key: string]>(),

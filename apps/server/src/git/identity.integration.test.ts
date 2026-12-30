@@ -115,8 +115,10 @@ test.skipIf(process.platform === 'win32')('a read of a git that hangs fails inst
     const bin = join(root, 'hanging-bin');
     const pidFile = join(root, 'hanging.pid');
     await mkdir(bin);
-    // Out of the group git is ended with, and holding its pipes, so only the limit itself can end the wait.
-    await writeFile(join(bin, 'git'), `#!/bin/sh\nset -m\nsleep 30 &\necho $! > '${pidFile}'\nwait\n`, { mode: 0o755 });
+    // Out of the group git is ended with, and holding its pipes, so only the limit itself can end the wait. Perl, since
+    // `set -m` gives a child no group of its own in a Linux shell without a terminal. It says its id once it left the group.
+    const leaveGroup = `setpgrp(0, 0); open(my $file, ">", $ARGV[0]); print $file $$; close($file); exec("sleep", "30")`;
+    await writeFile(join(bin, 'git'), `#!/bin/sh\nperl -e '${leaveGroup}' '${pidFile}' &\nwait\n`, { mode: 0o755 });
     const path = process.env.PATH;
     jest.useFakeTimers();
     let pid = NaN;

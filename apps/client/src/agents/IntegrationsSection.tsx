@@ -48,7 +48,7 @@ export function IntegrationsSection() {
                     key={entry.provider}
                     searchId={index === 0 ? 'agents.integrations' : undefined}
                     label={INTEGRATION_NAMES[entry.provider] ?? entry.provider}
-                    leading={<CliMark kind={entry.provider} size={20} />}
+                    leading={<CliMark kind={entry.provider} size={20} decorative />}
                     control={
                         <Switch
                             checked={entry.state === 'on'}

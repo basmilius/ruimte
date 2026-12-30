@@ -1,4 +1,4 @@
-import type { ProjectSummary } from '@ruimte/contracts';
+import type { ChatQueuedMessage, ProjectSummary } from '@ruimte/contracts';
 import { entryOf, queueEntries, type QueueEntry, type QueueGroup, type QueueProject } from '@/overview/queue-entries';
 import type { AgentStores } from '@/sidebar/agent-node';
 import { endpointKey } from '@/state/keys';
@@ -22,6 +22,8 @@ export interface HomeRow {
     finishedAt: number | null;
     /* A chat of Home, which no project shows and nothing opens. */
     ofHome?: true;
+    /* What waits in the queue of a chat of Home that asks nothing else, until a person says it may go on. */
+    held?: readonly ChatQueuedMessage[];
 }
 
 /* Read ones make room for later ones; an unread one always stands there. */

@@ -145,6 +145,22 @@ final class ChatScrollTests: XCTestCase {
         XCTAssertEqual(fixture.configurations, 2, "Content changes must resize existing cells without rebuilding them")
     }
 
+    @MainActor func testWhatStandsAboveTheEndOfAnAnswerIsNotMeasuredAgainWhenThatGrows() async throws {
+        let answer = ChatGrowingAnswer()
+        let fixture = ChatHostingFixture(answer: answer)
+        defer { fixture.close() }
+        await fixture.renderFrames()
+        let height = try fixture.firstCell().frame.height
+        XCTAssertGreaterThan(answer.requests, 0)
+        answer.requests = 0
+        for _ in 0..<12 {
+            answer.end += " It goes on with more words."
+            await displayFrames(4)
+        }
+        XCTAssertGreaterThan(try fixture.firstCell().frame.height, height + 20)
+        XCTAssertEqual(answer.requests, 0)
+    }
+
     @MainActor func testAPictureThatLoadsAboveTheReaderGrowsUpwards() async throws {
         let fixture = ChatHostingFixture(followers: 30)
         defer { fixture.close() }
@@ -524,6 +540,40 @@ private struct ChatResizingContent: View {
     }
 }
 
+@MainActor @Observable
+private final class ChatGrowingAnswer {
+    var end = "The last paragraph."
+    /// How often a paragraph above the last one was asked for its height.
+    @ObservationIgnored var requests = 0
+}
+
+private struct ChatGrowingAnswerContent: View {
+    let answer: ChatGrowingAnswer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(0..<4) { _ in
+                ChatCountedHeight(answer: answer) { Text("A paragraph that is done and takes more than one line.") }
+            }
+            Text(answer.end)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ChatCountedHeight: Layout {
+    let answer: ChatGrowingAnswer
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        MainActor.assumeIsolated { answer.requests += 1 }
+        return subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: proposal)
+    }
+}
+
 @MainActor
 private final class ChatHostingFixture: NSObject, UICollectionViewDataSource {
     let state = ChatHostingState()
@@ -532,9 +582,12 @@ private final class ChatHostingFixture: NSObject, UICollectionViewDataSource {
     let list: ChatTimelineCollection
     private(set) var configurations = 0
     private let followers: Int
+    /// Stands in the first row, in place of content with a height of its own.
+    private let answer: ChatGrowingAnswer?
 
-    init(followers: Int = 1) {
+    init(followers: Int = 1, answer: ChatGrowingAnswer? = nil) {
         self.followers = followers
+        self.answer = answer
         var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
         configuration.showsSeparators = false
         let layout = UICollectionViewCompositionalLayout.list(using: configuration)
@@ -575,7 +628,9 @@ private final class ChatHostingFixture: NSObject, UICollectionViewDataSource {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "hosted", for: indexPath) as! ChatHostingCell
         configurations += 1
         cell.host(in: parent) {
-            if indexPath.item == 0 {
+            if indexPath.item == 0, let answer {
+                ChatGrowingAnswerContent(answer: answer)
+            } else if indexPath.item == 0 {
                 ChatResizingContent(state: state)
             } else {
                 Text("Following message").frame(height: 44)

@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
 import { useWindowTabs } from '@/project/window-tabs';
-import { HOME_CHATS_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
+import { useDocument } from '@/state/document';
+import { HOME_CHATS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSettings } from '@/state/settings';
+import { useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
+import { provideViewHomes } from '@/state/view-homes';
+import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { enterWorkspace } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
@@ -16,6 +21,7 @@ import { fakeNotifications, type RaisedNotification } from '../../testing/fake-n
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
 import { recordPlayed, soundsSettled } from '../../testing/sounds';
+import { taskOf } from '../../testing/task';
 import { startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
 
@@ -26,6 +32,7 @@ const MAIN = emptyCanvas();
 const REVIEW: ProjectView = { kind: 'chat', id: 'review', name: 'Review', node: {} };
 const BUILD: ProjectView = { kind: 'terminal', id: 'build', name: 'Build', node: {} };
 const THERE_LOCK = `ruimte-window-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
+const THERE_MAIN_LOCK = `ruimte-main-window-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
 const THERE_SHOWN_LOCK = `ruimte-shown-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
 
 let machine: FakeMachine;
@@ -320,6 +327,32 @@ describe('a chat of Home', () => {
         expect(shown).toEqual([]);
     });
 
+    test('opens the Home it is of, also when Home was set to a machine it never read', async () => {
+        useHome.setState({ machine: 'needs-an-update' });
+        stops.push(() => {
+            useHome.setState({ machine: null });
+            localStorage.removeItem(HOME_MACHINE_STORAGE_KEY);
+        });
+        await start();
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        shown[0]!.onclick?.();
+
+        expect(useHome.getState().machine).toBe(ENDPOINT);
+        jest.useRealTimers();
+        await until(() => windowWorkspace() === null);
+    });
+
+    test('is no news of an auxiliary window, which never shows Home', async () => {
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        await start();
+        machine.emit('push.notification', { projectId: 'chats', viewId: CHAT, nodeId: CHAT, title: 'Home', body: 'The build is ready.' });
+        await soundsSettled();
+
+        expect(shown).toEqual([]);
+    });
+
     test('opens Home for what its agent wanted the person to know', async () => {
         await start();
         machine.emit('push.notification', { projectId: 'chats', viewId: CHAT, nodeId: CHAT, title: 'Home', body: 'The build is ready.' });
@@ -332,7 +365,115 @@ describe('a chat of Home', () => {
     });
 });
 
+describe('a sub-agent in no view', () => {
+    const HELPER = 'helper';
+
+    beforeEach(() => {
+        useTasks.getState().putTask(ENDPOINT, taskOf('tests', { projectId: THERE.projectId, parentId: REVIEW.id, childId: HELPER }));
+        stops.push(() => useTasks.getState().forget(ENDPOINT));
+    });
+
+    test('announces its question under the agent it works for, and a click opens that agent', async () => {
+        await start();
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([['Review', 'Wants to run: bun test']]);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => usePromptFront.getState().request !== null);
+        expect(useProject.getState().current?.projectId).toBe(THERE.projectId);
+        expect(usePromptFront.getState().request?.nodeId).toBe('review');
+    });
+
+    test('says nothing of its finished turn, nor while a person put it or its agent aside', async () => {
+        await start();
+        await status({ status: 'running' }, HELPER);
+        await status({ status: 'idle' }, HELPER);
+        useSnoozes.setState({ byKey: { [endpointKey(ENDPOINT, REVIEW.id)]: 60_000 } });
+        stops.push(() => useSnoozes.setState({ byKey: {} }));
+        await waits(1, HELPER);
+        await status({ status: 'running' }, HELPER);
+        useSnoozes.setState({ byKey: { [endpointKey(ENDPOINT, HELPER)]: 60_000 } });
+        await waits(2, HELPER);
+
+        expect(shown).toEqual([]);
+    });
+
+    test('says nothing while the person looks at its agent', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        replaceGlobal(document, 'hasFocus', () => true);
+        await start();
+        await waits(1, HELPER);
+        expect(shown).toEqual([]);
+
+        replaceGlobal(document, 'hasFocus', () => false);
+        await status({ status: 'running' }, HELPER);
+        await waits(2, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+});
+
 describe('several windows', () => {
+    test('an alert is raised while its chat is on screen in a window without the focus', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        await start();
+        await start();
+        machine.emit('push.notification', { projectId: THERE.projectId, viewId: REVIEW.id, nodeId: REVIEW.id, title: 'Review', body: 'Done.' });
+        await soundsSettled();
+
+        expect(bodies()).toEqual(['Done.']);
+    });
+
+    test.each(['helper', 'review'])('an auxiliary window leaves %s to the main window, which has the view it is in', async (chatId) => {
+        useTasks.getState().putTask(ENDPOINT, taskOf('tests', { projectId: THERE.projectId, parentId: REVIEW.id, childId: 'helper' }));
+        stops.push(() => useTasks.getState().forget(ENDPOINT));
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.getState().setActiveView(BUILD.id);
+        useDocument.getState().closeViewTab(REVIEW.id);
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        provideViewHomes({ elsewhere: () => true, reach: () => undefined });
+        stops.push(() => provideViewHomes(null));
+        const main = { name: THERE_MAIN_LOCK, mode: 'shared' };
+        locks.held.push(main);
+        await start();
+        await waits(1, chatId);
+        expect(shown).toEqual([]);
+
+        await terminal({ status: 'running' });
+        await terminal({ status: 'idle', updatedAt: 2 });
+        expect(bodies()).toEqual(['Finished']);
+
+        // With the main window on another project nobody else speaks for this one.
+        locks.held.splice(locks.held.indexOf(main), 1);
+        await status({ status: 'running' }, chatId);
+        await waits(2, chatId);
+        expect(bodies()).toEqual(['Finished', 'Wants to run: bun test']);
+    });
+
+    test('the main window leaves an agent to the auxiliary window that has its view', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.getState().setActiveView(BUILD.id);
+        useDocument.getState().closeViewTab(REVIEW.id);
+        provideViewHomes({ elsewhere: (viewId) => viewId === REVIEW.id, reach: () => undefined });
+        stops.push(() => provideViewHomes(null));
+        await start();
+        await waits();
+
+        expect(shown).toEqual([]);
+        expect(locks.held.map((lock) => lock.name)).toContain(THERE_MAIN_LOCK);
+    });
+
+    test('the main window speaks for a hidden chat, which can stand in no cell', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.setState({ views: [BUILD, { ...REVIEW, hidden: true } as ProjectView] });
+        await start();
+        await waits();
+
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+
     test('a project another window has is left to that window', async () => {
         locks.held.push({ name: THERE_LOCK, mode: 'shared' });
         await start();

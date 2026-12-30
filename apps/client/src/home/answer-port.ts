@@ -1,13 +1,11 @@
 import type { ChatUiLinkReading } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { createElement } from 'react';
 import { perform } from '@/action-port/perform';
 import { useToasts } from '@/state/toasts';
 import { connectedTransport } from '@/workspace/reach';
 import { openHomeLink, openHomeUrl } from './card-port';
 import { homeErrorOf } from './home-errors';
 import { whenMet } from './pages';
-import { ProjectMark } from './ProjectMark';
 import type { UiBlockPort } from './ui-block/port';
 
 interface AnswerBlock {
@@ -36,7 +34,6 @@ export function answerPort(endpointId: string, at: AnswerBlock): UiBlockPort<Cha
                 ...(reason === undefined ? {} : { description: homeErrorOf(reason) })
             }),
         openUrl: openHomeUrl,
-        projectMark: (projectId) => createElement(ProjectMark, { endpointId, projectId }),
         choose: async (choiceId, values, reads) => {
             await whenMet(endpointId);
 

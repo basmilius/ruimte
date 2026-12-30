@@ -111,6 +111,7 @@ final class AttentionStore {
     /// What each chat is called by its CLI, for one no project names.
     private(set) var titles: [String: String] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
+    private(set) var heldTasks: [String: HeldTasks] = [:]
     /// Chats whose last turn failed or stopped on a limit.
     private(set) var stops: [String: NodeStop] = [:]
     /// When this client saw a session stop, or when the machine raised its mark, in epoch milliseconds.
@@ -221,6 +222,8 @@ final class AttentionStore {
         let going = ChatActivity(info: info)
         let kept = going.isEmpty ? nil : going
         if activity[id] != kept { activity[id] = kept }
+        let held = HeldTasks(info)
+        if heldTasks[id] != held { heldTasks[id] = held }
         let run = ChatRun(
             provider: info.provider, cwd: info.cwd, running: info.running, turns: Int(info.usage.turns))
         if runs[id] != run { runs[id] = run }
@@ -325,6 +328,7 @@ final class AttentionStore {
             if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
             if let kept = Self.pruned(titles, to: ids) { titles = kept }
             if let kept = Self.pruned(activity, to: ids) { activity = kept }
+            if let kept = Self.pruned(heldTasks, to: ids) { heldTasks = kept }
             if let kept = Self.pruned(stops, to: ids) { stops = kept }
             let timed = ids.union(pushEntries.keys)
             if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }

@@ -9646,6 +9646,46 @@
         }
       }
     },
+    "%lld tasks wait" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 task waits"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks wait"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 taak wacht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld taken wachten"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld more requests wait" : {
       "localizations" : {
         "en" : {
@@ -25486,6 +25526,244 @@
         }
       }
     },
+    "Hit the usage limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbruikslimiet bereikt"
+          }
+        }
+      }
+    },
+    "Model too busy" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model te druk"
+          }
+        }
+      }
+    },
+    "Hit a limit" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limiet bereikt"
+          }
+        }
+      }
+    },
+    "%lld requests failed, the next one went through" : {
+      "comment" : "Requests of an agent to its model that a limit refused",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 request failed, the next one went through"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests failed, the next one went through"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 aanvraag mislukt, de volgende lukte"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld aanvragen mislukt, de volgende lukte"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld sub-agents failed" : {
+      "comment" : "Refused by a limit, lowercase",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 sub-agent failed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sub-agents failed"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 sub-agent mislukt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sub-agents mislukt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld tries failed" : {
+      "comment" : "Turns of a chat a limit stopped, lowercase",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 try failed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tries failed"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 poging mislukt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pogingen mislukt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld requests failed" : {
+      "comment" : "Requests of an agent to its model that a limit refused, lowercase",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 request failed"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld requests failed"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 aanvraag mislukt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld aanvragen mislukt"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A request" : {
+      "comment" : "A request of an agent to its model that failed",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een aanvraag"
+          }
+        }
+      }
+    },
+    "a request failed" : {
+      "comment" : "Follows the name of a sub-agent, lowercase",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "een aanvraag mislukt"
+          }
+        }
+      }
+    },
+    "a request failed after %@" : {
+      "comment" : "Follows the name of a sub-agent. %@ is how long, as 1m 21s",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "een aanvraag mislukt na %@"
+          }
+        }
+      }
+    },
+    "went on for \"%@\", failed after %@" : {
+      "comment" : "Follows This chat. The first %@ is a sub-agent or a task, the second how long, as 1m 21s",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ging verder voor \"%@\", mislukt na %@"
+          }
+        }
+      }
+    },
     "Model overloaded" : {
       "localizations" : {
         "nl" : {
@@ -31113,6 +31391,46 @@
         }
       }
     },
+    "Could not read the routines on %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de routines op %@ niet lezen"
+          }
+        }
+      }
+    },
+    "Go on" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verdergaan"
+          }
+        }
+      }
+    },
+    "Something else holds these tasks now. Check them and tap Go on again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Er houdt nu iets anders deze taken tegen. Bekijk ze en tik weer op Verdergaan."
+          }
+        }
+      }
+    },
+    "Remove tasks" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Taken verwijderen"
+          }
+        }
+      }
+    },
     "Could not read the agents on %@" : {
       "localizations" : {
         "nl" : {
@@ -35287,6 +35605,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verder gegaan, %@"
+          }
+        }
+      }
+    },
+    "Went on, \"%@\" failed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder gegaan, \"%@\" is mislukt"
           }
         }
       }

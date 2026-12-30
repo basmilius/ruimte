@@ -292,7 +292,14 @@ function artifactLine(name: string, { artifactId, versionId, number, missing, la
     return `- ${JSON.stringify(name)} (Output, artifact ${artifactId}, version ${number}): ${read(versionId)}`;
 }
 
-function referenceLine(reference: Reference): string {
+/* `spelled` is how the message writes a reference whose name another one in it has too. */
+function referenceLine(reference: Reference, spelled: string | undefined): string {
+    const line = lineOf(reference);
+
+    return spelled === undefined || spelled === reference.name ? line : `${line} · written as ${JSON.stringify(`#${spelled}`)} in the message`;
+}
+
+function lineOf(reference: Reference): string {
     if (reference.artifact !== undefined) {
         return artifactLine(reference.name, reference.artifact);
     }
@@ -313,7 +320,7 @@ function linkText(name: string): string {
 }
 
 /* What the agent is told in front of a message that points at views and nodes: where they are, never what they hold. */
-export function referenceNote(references: readonly Reference[]): string | null {
+export function referenceNote(references: readonly Reference[], spelled: Readonly<Record<string, string>> = {}): string | null {
     if (references.length === 0) {
         return null;
     }
@@ -323,7 +330,7 @@ export function referenceNote(references: readonly Reference[]): string | null {
 
     return [
         `The person referenced ${what}${references.some((reference) => reference.project !== undefined) ? '' : ' of this project'} in this message. Read each with the tool call beside it before you answer.`,
-        ...references.map(referenceLine),
+        ...references.map((reference) => referenceLine(reference, spelled[reference.id])),
         ...(linked === undefined
             ? []
             : [
@@ -339,7 +346,7 @@ export function referenceNote(references: readonly Reference[]): string | null {
  * the note tells of it.
  */
 export function attachedReferences(
-    attached: { readonly chats?: readonly string[]; readonly references?: readonly string[] },
+    attached: { readonly chats?: readonly string[]; readonly references?: readonly string[]; readonly names?: Readonly<Record<string, string>> },
     lookup: (id: string) => Reference | null
 ): { chats: string[]; references: string[]; names: Record<string, string>; note: string | null } {
     const chats = resolveReferences(attached.chats, lookup).filter((reference) => reference.kind === 'chat');
@@ -350,7 +357,7 @@ export function attachedReferences(
         chats: chats.map((reference) => reference.id),
         references: references.map((reference) => reference.id),
         names: Object.fromEntries([...chats, ...references].map((reference) => [reference.id, reference.name])),
-        note: referenceNote([...chats, ...told])
+        note: referenceNote([...chats, ...told], attached.names)
     };
 }
 

@@ -73,6 +73,10 @@ struct NowCard: View {
                 // A new identity per card, so nothing typed for one secret is ever offered to the next.
                 cardBody(card, session: session).id(card.id).labelStyle(MobileButtonLabelStyle())
                 moreWait
+            } else if let held = entry.heldTasks, let session = now.session(entry.target.machineID) {
+                HeldTasksCard(
+                    held: held, chat: HeldTasksChat(session: session, chatID: entry.target.itemID),
+                    connected: connected)
             } else {
                 MobileRequestHeadline(
                     text: entry.isChat

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeClaude, ManualClock, type FakeCli } from '@adecore/agents/testing';
-import type { HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
+import type { ChatInfo, HomeChat, HomeDevice, HomeState } from '@ruimte/contracts';
 import { connectionHostOf, FakeChannel } from '../connection-test-helpers.ts';
 import { connectionOpener } from '../connection.ts';
 import { OWNER } from '../handlers/test-helpers.ts';
@@ -25,7 +25,7 @@ const claudeCli: FakeCli = (io) => {
             const frame = JSON.parse(line) as { type: string; message?: { content: { text?: string }[] } };
 
             for (const block of frame.type === 'user' ? (frame.message?.content ?? []) : []) {
-                block.text = /^tool: .*$/m.exec(block.text ?? '')?.[0] ?? block.text;
+                block.text = /^(?:tool|ask): .*$/m.exec(block.text ?? '')?.[0] ?? block.text;
             }
 
             program.onLine(JSON.stringify(frame));
@@ -41,6 +41,8 @@ export interface HomeClient {
     /* Watches as a device, and answers its Home. */
     watch(device: HomeDevice): Promise<HomeState>;
     heard: HomeState[];
+    /* What the machine last told every client of a chat, attached or not. */
+    statusOf(chatId: string): ChatInfo | undefined;
     leave(): void;
 }
 
@@ -128,6 +130,10 @@ export class HomeMachine {
             get heard() {
                 return channel.frames.flatMap((frame) => ('event' in frame && frame.event === 'home.changed' ? [frame.payload as HomeState] : []));
             },
+            statusOf: (chatId) =>
+                channel.frames
+                    .flatMap((frame) => ('event' in frame && frame.event === 'chat.status' ? [(frame.payload as { info: ChatInfo }).info] : []))
+                    .findLast((info) => info.chatId === chatId),
             leave: () => channel.fireClose(),
             watch: async (device) => resultOf(await ask<HomeState>('home.watch', { device }))
         };

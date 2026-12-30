@@ -143,7 +143,7 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
         const { jumps, viewSwitches, switches, commands } = catalog;
         const asEntry = (command: Command, section: Entry['section']): Entry => ({
             ...command,
-            icon: command.agent ? <AgentIcon kind={command.agent} /> : <Icon icon={Zap} size={14} />,
+            icon: command.agent ? <AgentIcon kind={command.agent} decorative /> : <Icon icon={Zap} size={14} />,
             section
         });
         if (query === '') {

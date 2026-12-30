@@ -153,6 +153,25 @@ describe('the live sources of Home', () => {
         expect((await read(readings, 'routines', `{project: "${PARSER.projectId}"}`)).value).toMatchObject([{ project: 'Parser' }]);
     });
 
+    test('say of a routine what a Run takes: its next time or its schedule in words, and where it stands', async () => {
+        const next = Date.UTC(2026, 4, 13, 3, 0);
+        const routine = (title: string, more: object): RoutineEntry => ({ ...routineIn(PARSER.projectId, 'Parser', title), ...more }) as RoutineEntry;
+        const hosts = hostsWith({
+            routines: async () => [
+                routine('Planned', { next }),
+                routine('Waits on a person', { next, runs: [{ state: 'needs-you', at: next }] }),
+                routine('Paused', { local: { pausedAt: 1 } })
+            ],
+            isChats: () => false
+        });
+
+        expect((await read(readingsOf(homeSources(hosts, NO_CHAT_SOURCES)), 'routines')).value).toMatchObject([
+            { title: 'Planned', at: '2026-05-13T03:00:00.000Z', state: 'planned' },
+            { title: 'Waits on a person', state: 'running' },
+            { title: 'Paused', at: expect.stringContaining('08:00'), state: 'paused' }
+        ]);
+    });
+
     test('read the open changes of every repository in one search, each with its project', async () => {
         const provider = new FakeHostProvider();
         provider.changeList.push(

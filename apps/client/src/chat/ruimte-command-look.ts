@@ -274,6 +274,45 @@ export function sentByNotifyTool(call: ToolLookCall): CommandLookSent | null {
     return sentMessage({ id, text, project: project ?? null }, call);
 }
 
+/* How the line of a task starts in the answer of each of these tools, and the column with the task's id. */
+const TASK_LINES: Readonly<Record<string, { readonly start: RegExp; readonly column: number }>> = {
+    agent_start: { start: /^(chat|terminal)-/, column: 5 },
+    agent_team: { start: /^(chat|terminal)-/, column: 6 },
+    task_new: { start: /^task$/, column: 1 }
+};
+
+/*
+ * Lines that say nothing a person misses beside the row of the task: the lines drawn to it, its group and what the agent
+ * does next. Only the first word tells a line's kind, since a later one may be the name of a file.
+ */
+const ASIDE_START = /^(reads$|next$|group-)/;
+
+/*
+ * The tasks a call opened, or null for one that opened none. A call also keeps its line when its answer holds anything
+ * the row of the task does not say, such as a file that did not arrive or a task that waits for earlier work.
+ */
+export function tasksOpenedBy({ tool, input, output }: ToolLookCall): readonly string[] | null {
+    const line = Object.hasOwn(TASK_LINES, tool) ? TASK_LINES[tool]! : null;
+
+    if (line === null || input.dry_run === true) {
+        return null;
+    }
+
+    const lines = (output ?? '')
+        .trimEnd()
+        .split('\n')
+        .map((row) => row.split('\t'));
+    const agents = lines.filter((words) => line.start.test(words[0]!));
+
+    if (lines.some((words) => !agents.includes(words) && !ASIDE_START.test(words[0]!)) || (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))) {
+        return null;
+    }
+
+    const ids = agents.flatMap((words) => words[line.column] || []);
+
+    return ids.length === 0 ? null : ids;
+}
+
 /* `ruimte-context` as a tool of Ruimte's own in a chat, with the mark, the name of the part it works on and titles for ids. */
 const RUIMTE_COMMAND_LOOK: CommandLook = {
     program: 'ruimte-context',
@@ -294,6 +333,7 @@ const RUIMTE_TOOL_LOOK: ToolLook = {
     sentence: (count) => i18next.t('chat:commandLook.usedAny', { count }),
     useNames: useContextNames,
     sent: sentByNotifyTool,
+    openedTasks: tasksOpenedBy,
     runCard: { takes: takesComputerTool, Card: ComputerRunCard }
 };
 

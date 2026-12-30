@@ -89,7 +89,7 @@ extension ProjectViewEntry {
     /// What it waits on in one line, with how many more wait behind the oldest; nil while nothing says.
     var askLine: String? {
         let asks = asks
-        guard let first = asks.first else { return nil }
+        guard let first = asks.first else { return heldTasks?.line }
         guard asks.count > 1 else { return first.line }
         return String(
             localized: "\(first.line), and \(asks.count - 1) more",

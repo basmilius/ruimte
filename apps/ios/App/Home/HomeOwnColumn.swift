@@ -155,18 +155,33 @@ struct HomeOwnColumn: View {
             }
             .padding(.top, MobileSpacing.small)
         case .agent(let entry):
-            Button {
-                open(entry)
-            } label: {
-                HomeEntryRow(
-                    entry: entry, project: rows.around[entry.id]?.project, task: rows.around[entry.id]?.task, date: date
-                )
-                .homeRowPicked(entry.target.itemID == shownID)
+            Group {
+                if entry.ofHome {
+                    // It opens nowhere, so a tap shows what a long press does.
+                    Menu {
+                        menu(entry)
+                    } label: {
+                        row(entry, date: date)
+                    }
+                } else {
+                    Button {
+                        open(entry)
+                    } label: {
+                        row(entry, date: date)
+                    }
+                    .contextMenu { menu(entry) }
+                }
             }
             .buttonStyle(.plain)
-            .contextMenu { menu(entry) }
             .accessibilityIdentifier("now.\(entry.target.itemID)")
         }
+    }
+
+    private func row(_ entry: ProjectViewEntry, date: Date) -> some View {
+        HomeEntryRow(
+            entry: entry, project: rows.around[entry.id]?.project, task: rows.around[entry.id]?.task, date: date
+        )
+        .homeRowPicked(entry.target.itemID == shownID)
     }
 
     private func open(_ entry: ProjectViewEntry) {
@@ -218,6 +233,11 @@ struct HomeOwnColumn: View {
                         icon: "circle-alert", text: String(localized: "Could not read the agents on \(name)"),
                         action: String(localized: "Try again")
                     ) { Task { await now.reconnect(machine.id) } }
+                } else if let feed = scheduled.feed(machine.id), feed.problem != nil {
+                    HomeTrouble(
+                        icon: "circle-alert", text: String(localized: "Could not read the routines on \(name)"),
+                        action: String(localized: "Try again")
+                    ) { Task { await feed.refresh() } }
                 }
             }
             .padding(.horizontal, HomeRowMetrics.margin)
