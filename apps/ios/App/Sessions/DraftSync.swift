@@ -57,6 +57,8 @@ enum DraftChoice { case mine, theirs, both }
     /// Whether the machine listed its drafts on this link. Before that, what it holds is not known.
     private(set) var listed = false
     @ObservationIgnored private var listing = false
+    /// Something changed while the list was read, which nothing brings up again if that read fails.
+    @ObservationIgnored private var missed = false
     @ObservationIgnored private var linked = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private lazy var live = LiveResource(
@@ -176,11 +178,21 @@ enum DraftChoice { case mine, theirs, both }
     }
 
     private func refresh() async {
-        guard !listing, client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
+        guard client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
+        guard !listing else {
+            missed = true
+            return
+        }
         let current = generation
         let before = held
         listing = true
-        defer { if current == generation { listing = false } }
+        missed = false
+        defer {
+            if current == generation {
+                listing = false
+                if !listed && missed { Task { await refresh() } }
+            }
+        }
         guard
             let answer = try? await client.request(.draftList, payload: .object([:]))
                 .decoded(as: DraftListResult.self), current == generation

@@ -227,6 +227,17 @@ import XCTest
         XCTAssertEqual(machine.saves.map(\.text), ["Typed there and here"])
     }
 
+    func testADraftSavedWhileAReadOfTheListFailsArrives() async {
+        composition = make()
+        sync.show(composition)
+        machine.listFailures = 1
+        machine.afterList = { $0.save("chat", "Typed there") }
+        sync.start()
+        await waitForNativeState { [composition] in composition!.text == "Typed there" }
+        XCTAssertEqual(composition.text, "Typed there")
+        XCTAssertEqual(machine.requests.filter { $0 == .draftList }.count, 2)
+    }
+
     func testFilesAttachedHereStayWhenAnotherDraftArrives() async throws {
         await open()
         let id = try XCTUnwrap(composition.reserve("note.txt"))
@@ -510,6 +521,11 @@ import XCTest
         case .draftList:
             if listFailures > 0 {
                 listFailures -= 1
+                afterList?(self)
+                afterList = nil
+                // The change is told while the answer is still on its way.
+                await Task.yield()
+                await Task.yield()
                 throw MachineClientError.server(code: "internal", message: "Not now")
             }
             let list = DraftListResult(drafts: Array(drafts.values))

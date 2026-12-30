@@ -177,16 +177,14 @@ actor ChatDraftFiles {
         savedRevision = revision
         let leaving = record.leaving?.flatMap(\.uploads) ?? []
         held = Set((record.uploads + (record.editing?.before.uploads ?? []) + leaving).map(\.id) + keeping)
-        let staged = staged.withLock {
-            $0.subtract(held)
-            return $0
-        }
+        staged.withLock { $0.subtract(held) }
         for entry in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
         {
-            guard let id = UUID(uuidString: entry.lastPathComponent), !held.contains(id), !staged.contains(id) else {
-                continue
-            }
+            // Asked per file, since `copy` stages one at any moment, always before its folder is there.
+            guard let id = UUID(uuidString: entry.lastPathComponent), !held.contains(id),
+                !staged.withLock({ $0.contains(id) })
+            else { continue }
             try? FileManager.default.removeItem(at: entry)
         }
     }
@@ -843,7 +841,7 @@ final class ChatComposition {
                     ChatDraftImport(id: UUID(), name: upload.name, error: error.localizedDescription, moved: true))
             }
         }
-        other.receive(message, copies: copies)
+        let place = other.receive(message, copies: copies)
         for item in moving {
             handedOver[item.id] = other
             other.handedOver[item.id] = nil
@@ -851,7 +849,7 @@ final class ChatComposition {
         other.imports +=
             refused
             + moving.map {
-                ChatDraftImport(id: $0.id, name: $0.name, error: $0.error, place: $0.place, moved: true)
+                ChatDraftImport(id: $0.id, name: $0.name, error: $0.error, place: place($0.place), moved: true)
             }
         if uncertain { other.deliveryUncertain = true }
         return Task {
@@ -866,19 +864,26 @@ final class ChatComposition {
         }
     }
 
-    /// Puts a message above what stands here, with the files of it that have a copy.
-    private func receive(_ message: ChatDraftRecord, copies: [UUID: ChatUpload]) {
+    /// Puts a message above what stands here, with the files of it that have a copy. Answers with where a place in the
+    /// text of the message is now.
+    private func receive(_ message: ChatDraftRecord, copies: [UUID: ChatUpload]) -> (Int) -> Int {
         let body = message.body
         let left = body.pills.filter { copies[$0.upload] == nil }
         let rewrite = ChatTextRewrite(
             body.text, replacing: left.map { (NSRange(location: $0.location, length: 1), "") })
-        guard !copies.isEmpty || !rewrite.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !copies.isEmpty || !rewrite.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return { _ in 0 }
+        }
         let pills = body.pills.compactMap { pill in
             copies[pill.upload].map { ChatDraftPill(location: rewrite.place(pill.location), upload: $0.id) }
         }
         prepend(
             message, body: ChatDraftBody(text: rewrite.text, pills: pills, quotes: rewrite.place(body.quotes)),
             uploads: message.uploads.compactMap { copies[$0.id] })
+        // A question that stood apart from the text counts in `body`, and here only where it stands in the text.
+        let lead = (body.text as NSString).length - (message.text as NSString).length
+        let apart = quote.isEmpty ? 0 : lead
+        return { rewrite.place($0 + lead) - apart }
     }
 
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {

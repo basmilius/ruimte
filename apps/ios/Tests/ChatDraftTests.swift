@@ -1,3 +1,4 @@
+import RuimtePulsar
 import RuimteShared
 import UIKit
 import XCTest
@@ -315,6 +316,49 @@ final class ChatDraftTests: XCTestCase {
         XCTAssertNotNil(to.imports.first?.error)
         XCTAssertEqual(from.uploads.map(\.name), ["mine.txt"])
         XCTAssertTrue(from.text.isEmpty)
+    }
+
+    /// The save clears away files no draft holds, on another thread than the one that copies.
+    @MainActor func testACopyOutlivesTheSavesAroundIt() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let id = try XCTUnwrap(from.reserve("mine.txt"))
+        await from.finishImport(id, data: Data("Mine".utf8), name: "mine.txt", mime: "text/plain")
+        let files = ChatDraftFiles(machineID: "machine", chatID: "to", root: root)
+        let saves = Task.detached {
+            var revision = 0
+            while !Task.isCancelled {
+                try await files.save(ChatDraftRecord(), revision: revision)
+                revision += 1
+            }
+        }
+        var copies: [ChatUpload] = []
+        for _ in 0..<500 { copies.append(try files.copy(from.uploads[0])) }
+        saves.cancel()
+        _ = await saves.result
+        XCTAssertEqual(copies.filter { !FileManager.default.fileExists(atPath: $0.url.path) }.count, 0)
+    }
+
+    @MainActor func testAnImportKeepsItsPlaceWhenTheFileBeforeItCannotBeCopied() async throws {
+        let root = temporaryPath()
+        for quote in ["", "Since when?"] {
+            let from = ChatComposition(
+                machineID: "machine", chatID: "from\(quote.count)", root: root, defaults: defaults)
+            let to = ChatComposition(machineID: "machine", chatID: "to\(quote.count)", root: root, defaults: defaults)
+            if !quote.isEmpty { from.take(DraftContent(text: "", quote: quote), rev: 1) }
+            let first = try XCTUnwrap(from.reserve("first.txt"))
+            await from.finishImport(first, data: Data("A".utf8), name: "first.txt", mime: "text/plain")
+            from.text += "one two"
+            let text = from.text as NSString
+            from.selection = NSRange(location: text.range(of: "two").location, length: 0)
+            let second = try XCTUnwrap(from.reserve("second.txt"))
+            try FileManager.default.removeItem(at: from.uploads[0].url)
+            await from.move(to: to).value
+            await from.finishImport(second, data: Data("B".utf8), name: "second.txt", mime: "text/plain")
+            XCTAssertEqual(to.text.trimmingCharacters(in: .whitespaces), "one \(ChatAttachmentText.object) two")
+            XCTAssertEqual(to.quote, quote)
+            await to.flush()
+        }
     }
 
     @MainActor func testAnImportThatEndsDuringAMoveKeepsItsPlace() async throws {
