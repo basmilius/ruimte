@@ -18,7 +18,7 @@ function RowIcon({ id }: { id: string }) {
     const icon = menuIconOf(id);
     return (
         <span className="grid w-4 shrink-0 place-items-center text-text-muted">
-            {icon !== null && ('agent' in icon ? <AgentIcon kind={icon.agent} size={14} /> : <Icon icon={icon.icon} size={14} />)}
+            {icon !== null && ('agent' in icon ? <AgentIcon kind={icon.agent} size={14} decorative /> : <Icon icon={icon.icon} size={14} />)}
         </span>
     );
 }

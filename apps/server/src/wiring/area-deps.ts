@@ -121,7 +121,6 @@ export function chatDeps(input: AreaInput): ChatDeps {
         providers: providers.providers,
         beforeKill: (chatId) => stores.lifecycle.emit('closed', chatId),
         stopNode: work.endChildren.stopNode,
-        taskOf: (taskId) => stores.tasks.get(taskId),
         forks: {
             fork: (payload) => forkChat(forkDeps, payload),
             info: (payload) => readForkInfo(forkDeps, payload),

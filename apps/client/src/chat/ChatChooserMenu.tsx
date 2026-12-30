@@ -24,7 +24,7 @@ function ChatRows({
         <>
             {chats.map((chat) => (
                 <ContextMenu.Item key={chat.id} onClick={() => onPick(chat.id)}>
-                    {chat.provider !== null && <AgentIcon kind={chat.provider} />}
+                    {chat.provider !== null && <AgentIcon kind={chat.provider} decorative={providerName(chat.provider) !== null} />}
                     <span className="min-w-0 truncate">{chat.title}</span>
                     <ContextMenu.Hint>{providerName(chat.provider)}</ContextMenu.Hint>
                 </ContextMenu.Item>

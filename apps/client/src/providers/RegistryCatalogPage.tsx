@@ -36,7 +36,7 @@ function AgentRow({ agent, registry, onOpen }: { agent: RegistryAgent; registry:
     ].join(' · ');
     return (
         <SettingsRow
-            leading={<CliMark kind={agent.kind} />}
+            leading={<CliMark kind={agent.kind} decorative />}
             label={agent.name}
             description={
                 <>

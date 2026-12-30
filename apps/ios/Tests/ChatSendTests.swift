@@ -246,6 +246,47 @@ import XCTest
             quotes.map { (sent as NSString).substring(with: $0.answer!.range) }, ["Yes, now", "No"])
     }
 
+    private func pickTwoPlans() {
+        model.referenceSource = ChatReferenceSource(
+            items: {
+                [
+                    ChatReferable(id: "first", name: "Plan", kind: "drawing", group: .views),
+                    ChatReferable(id: "second", name: "Plan", kind: "drawing", group: .views),
+                ]
+            }, viewReferences: { true })
+    }
+
+    func testAMessageGoesOutWithTheNamesItsTextSpellsItsReferencesBy() async throws {
+        pickTwoPlans()
+        model.composition.references = [
+            ChatDraftReference(id: "first", title: "Plan"), ChatDraftReference(id: "second", title: "Plan 2"),
+            ChatDraftReference(id: "erased", title: "Erased"),
+        ]
+        model.draft = "Compare #Plan with #Plan 2"
+        await model.send()
+        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        XCTAssertEqual(payload["references"], .array([.string("first"), .string("second")]))
+        XCTAssertEqual(
+            payload["referenceNames"], .object(["first": .string("Plan"), "second": .string("Plan 2")]))
+    }
+
+    func testAQueuedMessageKeepsTwoReferencesOfOneNameApartWhenItIsEdited() async throws {
+        pickTwoPlans()
+        let queued = ChatInfoQueueItem(
+            id: "queued", text: "Compare #Plan with #Plan 2", createdAt: 0, references: ["first", "second"],
+            referenceNames: ["first": "Plan", "second": "Plan 2"])
+        model.info = queueInfo([queued])
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        XCTAssertEqual(model.draft, "Compare #Plan with #Plan 2")
+        XCTAssertEqual(model.composition.references.map(\.title), ["Plan", "Plan 2"])
+        await model.send()
+        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatEditQueued }?.1)
+        XCTAssertEqual(payload["references"], .array([.string("first"), .string("second")]))
+        XCTAssertEqual(
+            payload["referenceNames"], .object(["first": .string("Plan"), "second": .string("Plan 2")]))
+    }
+
     func testTypingAndImportingDuringSendRetainsNewWork() async throws {
         model.draft = "First"
         await model.addAttachment(data: Data("First".utf8), name: "first.txt", mime: "text/plain")

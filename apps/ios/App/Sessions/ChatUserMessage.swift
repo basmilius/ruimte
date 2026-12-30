@@ -18,7 +18,9 @@ struct ChatUserMessage: View {
 
     /// Each reference under the name it has now, which is how the text spells one that was not renamed since.
     private var tokens: [ChatDraftReference] {
-        referenced.compactMap { id in lookup.item(id).map { ChatDraftReference(id: id, title: $0.name) } }
+        ChatDraftSyntax.respelled(
+            referenced.compactMap { id in lookup.item(id).map { ChatDraftReference(id: id, title: $0.name) } },
+            sent: item.referenceNames ?? [:])
     }
 
     /// A text of the message as it reads now: each reference the machine kept the sent name of, under the name it has

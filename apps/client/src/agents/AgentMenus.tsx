@@ -68,7 +68,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
         own = (
             <AccountMenuItem
                 kind={provider.kind}
-                mark={<AgentIcon kind={provider.kind} />}
+                mark={<AgentIcon kind={provider.kind} decorative />}
                 name={provider.name}
                 aria-describedby={describedBy}
                 onClick={() => onPick(target, provider)}
@@ -81,7 +81,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
             <AccountMenuItem
                 kind={provider.kind}
                 account={entry.id}
-                mark={<AgentIcon kind={provider.kind} />}
+                mark={<AgentIcon kind={provider.kind} decorative />}
                 name={entry.isDefault ? provider.name : t('menu.onAccount', { provider: provider.name, account: choice.nameOf(entry) })}
                 aria-describedby={describedBy}
                 onClick={() => onPick(target, provider, entry.id)}
@@ -92,7 +92,7 @@ function ProviderChain({ target, provider, rest, heading, describedBy, onPick, d
         own = (
             <Menu.Group>
                 <Menu.GroupLabel className="flex items-center gap-2">
-                    <AgentIcon kind={provider.kind} />
+                    <AgentIcon kind={provider.kind} decorative />
                     {provider.name}
                 </Menu.GroupLabel>
                 {choice.offered.map((entry) => (

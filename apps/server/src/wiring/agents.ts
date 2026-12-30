@@ -456,6 +456,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             holdForWorktree: (session) => later.launches().beforeStart.opening(session),
             firstPrompt: (chatId) => prompts.take(chatId),
             taskRows: (chatId) => tasks.ofParent(chatId),
+            taskOf: (taskId) => tasks.get(taskId),
             dropWakes: (chatId) => tasks.dropWake(chatId),
             endChildren: (chatId) => later.work().endChildren.stopNode(chatId, 'a person cleared this chat'),
             endedAt: (chatId) => lineage.endedAt(chatId),

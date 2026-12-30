@@ -100,7 +100,7 @@ export function IntegrationChoices({ summary, choice: { reports, busy, error, ch
                 return (
                     <section key={entry.provider} className="rounded-lg border border-border bg-surface bg-clip-padding p-3.5">
                         <h3 className="flex items-center gap-2 text-sm font-semibold text-text">
-                            <CliMark kind={entry.provider} size={16} />
+                            <CliMark kind={entry.provider} size={16} decorative />
                             {INTEGRATION_NAMES[entry.provider] ?? entry.provider}
                         </h3>
                         {migrated && (

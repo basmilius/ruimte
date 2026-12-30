@@ -53,7 +53,7 @@ function HoverActions({ language, view }: { language: EditorLanguage; view: Hove
                                     language.app.selectionChat.askAboutProblem(problem, agent.kind);
                                 }}
                             >
-                                <AgentIcon kind={agent.kind} size={12} /> {chat('selection.ask', { provider: agent.name })}
+                                <AgentIcon kind={agent.kind} size={12} decorative /> {chat('selection.ask', { provider: agent.name })}
                             </Button>
                         ))
                     )}
@@ -86,7 +86,7 @@ export function MenuActions({ language }: { language: EditorLanguage }) {
             {agents.length === 1 &&
                 agents.map((agent) => (
                     <ContextMenu.Item key={agent.kind} onClick={() => language.app.selectionChat.askAbout(agent.kind)}>
-                        <AgentIcon kind={agent.kind} /> {chat('selection.ask', { provider: agent.name })}
+                        <AgentIcon kind={agent.kind} decorative /> {chat('selection.ask', { provider: agent.name })}
                     </ContextMenu.Item>
                 ))}
             {agents.length > 1 && (
@@ -97,7 +97,7 @@ export function MenuActions({ language }: { language: EditorLanguage }) {
                     <ContextMenu.Popup>
                         {agents.map((agent) => (
                             <ContextMenu.Item key={agent.kind} onClick={() => language.app.selectionChat.askAbout(agent.kind)}>
-                                <AgentIcon kind={agent.kind} /> {agent.name}
+                                <AgentIcon kind={agent.kind} decorative /> {agent.name}
                             </ContextMenu.Item>
                         ))}
                     </ContextMenu.Popup>

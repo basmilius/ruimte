@@ -28,6 +28,7 @@ function quietFacts(overrides: Partial<ChatFacts> = {}): ChatFacts {
         designFolder: () => null,
         turnEnded: () => undefined,
         taskRows: () => [],
+        taskOf: () => undefined,
         dropWakes: () => Promise.resolve(),
         endChildren: () => Promise.resolve(),
         modeCeiling: OPEN_BOUNDS.modeCeiling,
