@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { accentStrengthOf, NODE_ACCENT_NAMES, nodeColorOf, nodeColorPatch, notePaperOf } from './node-accents.ts';
+import { ProjectNodeSchema, StandaloneNodeSchema } from './project.ts';
 
 describe('notePaperOf', () => {
     test('reads the four old papers as the accent of their name, and gray as the neutral paper', () => {
@@ -55,6 +56,27 @@ describe('nodeColorPatch', () => {
     test('writes no strength on a note or a group', () => {
         expect('accentStrength' in nodeColorPatch({ kind: 'note' }, 'teal', 'bold')).toBe(false);
         expect('accentStrength' in nodeColorPatch({ kind: 'group' }, 'teal', 'bold')).toBe(false);
+    });
+});
+
+describe('the stored strength', () => {
+    // A release from before the field keeps it as an unknown key, which it writes last.
+    test('stands last on a node and on a view of one, so an older release writes the same bytes', () => {
+        const node = {
+            id: 'a',
+            kind: 'design',
+            title: 'a',
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            accentStrength: 'bold',
+            accent: 'blue',
+            artifact: { id: 'b' },
+            chats: [{}]
+        };
+        expect(Object.keys(ProjectNodeSchema.parse(node)).at(-1)).toBe('accentStrength');
+        expect(Object.keys(StandaloneNodeSchema.parse({ accentStrength: 'bold', accent: 'blue', artifact: { id: 'b' } })).at(-1)).toBe('accentStrength');
     });
 });
 

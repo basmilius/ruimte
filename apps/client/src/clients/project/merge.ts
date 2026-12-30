@@ -30,13 +30,14 @@ function refuse(reason: string): { ok: false; reason: string } {
     return { ok: false, reason };
 }
 
-// Merge coupled values together so coordinates, title source and folded-group state cannot form hybrids.
+// Merge coupled values together so coordinates, title source, folded-group state and a color with its strength cannot form hybrids.
 type FieldGroups = Readonly<Record<string, readonly string[]>>;
 
 const NODE_FIELDS: FieldGroups = {
     frame: ['x', 'y', 'w', 'h'],
     folding: ['collapsed', 'expandedHeight'],
-    title: ['title', 'titleSource']
+    title: ['title', 'titleSource'],
+    color: ['color', 'accent', 'accentStrength']
 };
 
 // A group's members change on every drop into it, so two writers putting things in one group is no conflict.

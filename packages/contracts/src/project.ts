@@ -115,8 +115,6 @@ export const ProjectNodeSchema = keepingUnknown(
         w: z.number().positive(),
         h: z.number().positive(),
         accent: z.string().optional(),
-        // `bold` wears the accent itself; absent, or a name this version does not know, is the quiet tint (`accentStrengthOf`).
-        accentStrength: z.string().optional(),
         // Terminal and chat: where the shell or the agent starts. Relative to the project folder on disk.
         cwd: z.string().optional(),
         // Terminal only: typed into the shell as its first line.
@@ -166,7 +164,9 @@ export const ProjectNodeSchema = keepingUnknown(
         routine: z.string().min(1).max(64).optional(),
         /* Design only: the chats started after the node's own, oldest first, read through `nodeChats`. Raw here, since the
            schema of a chat picks its node from this one. */
-        chats: z.array(RawEntrySchema).optional()
+        chats: z.array(RawEntrySchema).optional(),
+        // `bold` wears the accent itself; absent, or a name this version does not know, is the quiet tint (`accentStrengthOf`).
+        accentStrength: z.string().optional()
     })
 );
 export type ProjectNode = z.infer<typeof ProjectNodeSchema>;
@@ -823,8 +823,8 @@ const STANDALONE_FIELDS = {
     providerFixed: true,
     runtimeMode: true,
     accent: true,
-    accentStrength: true,
-    artifact: true
+    artifact: true,
+    accentStrength: true
 } as const;
 const STANDALONE_KEYS = Object.keys(STANDALONE_FIELDS) as (keyof typeof STANDALONE_FIELDS)[];
 

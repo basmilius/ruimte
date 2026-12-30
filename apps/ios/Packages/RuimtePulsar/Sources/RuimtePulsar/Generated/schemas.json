@@ -72231,9 +72231,6 @@
                           "accent": {
                             "type": "string"
                           },
-                          "accentStrength": {
-                            "type": "string"
-                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -72398,6 +72395,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -73255,9 +73255,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -73275,6 +73272,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -73809,9 +73809,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -73829,6 +73826,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -77350,9 +77350,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -77370,6 +77367,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -77894,9 +77894,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -77914,6 +77911,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -80135,9 +80135,6 @@
                           "accent": {
                             "type": "string"
                           },
-                          "accentStrength": {
-                            "type": "string"
-                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -80302,6 +80299,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -81158,9 +81158,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -81178,6 +81175,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -81711,9 +81711,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -81731,6 +81728,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -85245,9 +85245,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -85265,6 +85262,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -85788,9 +85788,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -85808,6 +85805,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -120510,9 +120510,6 @@
                           "accent": {
                             "type": "string"
                           },
-                          "accentStrength": {
-                            "type": "string"
-                          },
                           "cwd": {
                             "type": "string"
                           },
@@ -120677,6 +120674,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -121534,9 +121534,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -121554,6 +121551,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -122088,9 +122088,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -122108,6 +122105,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -125629,9 +125629,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -125649,6 +125646,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -126173,9 +126173,6 @@
                         "accent": {
                           "type": "string"
                         },
-                        "accentStrength": {
-                          "type": "string"
-                        },
                         "artifact": {
                           "type": "object",
                           "properties": {
@@ -126193,6 +126190,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}

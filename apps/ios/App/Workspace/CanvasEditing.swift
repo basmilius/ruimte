@@ -444,6 +444,7 @@ enum CanvasEditing {
             "id", "kind", "title", "titleSource", "x", "y", "w", "h", "accent", "cwd", "command", "resume",
             "provider", "account", "providerFixed", "runtimeMode", "url", "browserOwner", "device", "collapsed",
             "memberIds", "expandedHeight", "worktree", "body", "color", "viewId", "path", "raw", "machine",
+            "accentStrength",
         ]
         let carried = (node.objectValue ?? [:]).filter { !known.contains($0.key) }
         var view: JSONValue = .object([
@@ -464,6 +465,7 @@ enum CanvasEditing {
             var metadata = carried
             for key in [
                 "cwd", "command", "resume", "provider", "account", "providerFixed", "runtimeMode", "accent",
+                "accentStrength",
             ] {
                 metadata[key] = node[key]
             }

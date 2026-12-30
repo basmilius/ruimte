@@ -139,7 +139,10 @@ function HeaderPlate({ bold, pills = false, children }: { bold: boolean; pills?:
             data-header-plate={bold ? '' : undefined}
             className={
                 bold
-                    ? clsx('inline-flex shrink-0 items-center rounded-md bg-surface text-text-muted empty:hidden', pills ? 'gap-1' : 'h-5 gap-1.5 px-1')
+                    ? clsx(
+                          'inline-flex shrink-0 items-center rounded-md bg-surface text-text-muted empty:hidden',
+                          pills ? 'gap-1 has-data-session-ports:max-w-1/2' : 'h-5 gap-1.5 px-1'
+                      )
                     : 'contents'
             }
         >
@@ -502,6 +505,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
             >
                 <header
                     data-node-header
+                    data-bold={bold ? '' : undefined}
                     className={clsx(
                         'group/header flex h-[39px] shrink-0 items-center gap-2 pr-1 text-text-muted',
                         // The collapse button carries 6px of optical padding, so 4px puts its glyph in the column of a node's kind icon.
@@ -611,8 +615,14 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         </Tooltip>
                     )}
                     {kind?.controls === 'buttons' && <ButtonGroup ref={setFileControls} render={<span />} className="shrink-0" />}
-                    {kind?.controls === 'row' && <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />}
-                    {kind?.toolbar && <kind.toolbar {...headerProps} />}
+                    {kind?.controls === 'row' && (
+                        <HeaderPlate bold={bold} pills>
+                            <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />
+                        </HeaderPlate>
+                    )}
+                    <HeaderPlate bold={bold} pills>
+                        {kind?.toolbar && <kind.toolbar {...headerProps} />}
+                    </HeaderPlate>
                     <NodeHeaderSlot nodeId={id} />
                     {isNote && <SlotRow place="noteToolbar" context={() => ({ node: nodeInfoOf(id) })} />}
                     <ButtonGroup className="shrink-0">

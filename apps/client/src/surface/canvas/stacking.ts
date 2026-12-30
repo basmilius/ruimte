@@ -1,5 +1,5 @@
 import { accentStrengthOf, groupMemberIds, type CanvasNodeKind, type GroupFrame } from '@ruimte/contracts';
-import { BOLD_FRAME_PX, BOLD_RING_GAP_PX } from '@/canvas-model/bold-frame';
+import { BOLD_FRAME_PX, BOLD_RING_GAPS_PX } from '@/canvas-model/bold-frame';
 import { intersects, type Rect } from '@/canvas-model/math';
 import type { PageHole } from '@/canvas-model/page-clip';
 
@@ -102,7 +102,9 @@ export function nodesOverBrowsers(
     order: string[],
     hidden: ReadonlySet<string>,
     /* Nodes drawing a ring right now: the selection and whatever a line is being aimed at. */
-    ringed: ReadonlySet<string>
+    ringed: ReadonlySet<string>,
+    /* How far the canvas is zoomed out (`boldFrameStep`), since the ring of a bold node moves out with it. */
+    frameStep = 0
 ): Record<string, PageHole[]> {
     const browsers = order.filter((id) => nodes[id]?.kind === 'browser' && !hidden.has(id));
 
@@ -119,20 +121,20 @@ export function nodesOverBrowsers(
             .filter((other) => other !== id && !hidden.has(other) && (stacking[other] ?? 0) > level)
             .flatMap((other) => {
                 const candidate = nodes[other];
-                if (candidate === undefined || !intersects(node, candidate)) {
+                if (candidate === undefined) {
                     return [];
                 }
                 const frame = accentStrengthOf(candidate) === 'bold' ? BOLD_FRAME_PX : 0;
-                const grown = frame + (ringed.has(other) ? RING_PX + (frame === 0 ? 0 : BOLD_RING_GAP_PX) : 0);
-                return [
-                    {
-                        x: candidate.x - grown,
-                        y: candidate.y - grown,
-                        w: candidate.w + grown * 2,
-                        h: candidate.h + grown * 2,
-                        radius: NODE_RADIUS_PX + grown
-                    }
-                ];
+                const grown = frame + (ringed.has(other) ? RING_PX + (frame === 0 ? 0 : BOLD_RING_GAPS_PX[frameStep]!) : 0);
+                const hole = {
+                    x: candidate.x - grown,
+                    y: candidate.y - grown,
+                    w: candidate.w + grown * 2,
+                    h: candidate.h + grown * 2,
+                    radius: NODE_RADIUS_PX + grown
+                };
+                // With its frame and its ring, which reach over a page the node itself only stands beside.
+                return intersects(node, hole) ? [hole] : [];
             });
         if (covering.length > 0) {
             over[id] = covering;
