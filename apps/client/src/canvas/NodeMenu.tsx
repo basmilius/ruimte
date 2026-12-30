@@ -5,6 +5,7 @@ import { DisabledReason, Icon, Kbd, ContextMenu, messageOf, ScrollArea } from '@
 import {
     accentStrengthOf,
     canOpenAsView,
+    designNodeChats,
     isNodeAccent,
     nodeColorOf,
     NODE_ACCENT_STRENGTHS,
@@ -215,7 +216,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
         });
     };
     const clearChat = (): void => {
-        void askBeforeClearingChat(transport, chatId, node.title, () => {
+        void askBeforeClearingChat(transport, chatId, designNodeChats(node).find((chat) => chat.id === chatId)?.name ?? node.title, () => {
             // The dialog already said that a running turn stops, so the composer's busy-turn question is skipped.
             perform('chat.clear', { chatId, force: true }).catch((error: unknown) =>
                 useToasts.getState().show({

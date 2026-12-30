@@ -1,9 +1,9 @@
 import { ChatHostProvider, type ChatHost, type ChatHostLayer } from '@adecore/agents-react';
 import { useContext, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useCardPrompts } from '@/chat/card-prompts';
 import { CHAT_HOST } from '@/chat/host';
 import { WORKSPACE_CHAT_HOST } from '@/chat/workspace-host';
+import { useCardPrompts } from '@/prompts/use-card-prompts';
 import { useEndpoints } from '@/state/endpoints';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';

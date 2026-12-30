@@ -25,6 +25,7 @@ import { checkClientRevision } from '@/actions/revision';
 import { chatTitle, sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
 import { terminalPrepareActions } from '@/actions/terminal-prepare-actions';
 import { viewActions, type ViewImages } from '@/actions/view-actions';
+import { noteChatCleared } from '@/design/chat-glances';
 import { designFoldersOnDisk } from '@/design/design-read';
 import { endpointOfChatId } from '@/project/loose-chats';
 import { liveViewDeletion, type ViewDeletionMachine } from '@/project/view-deletion';
@@ -184,6 +185,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             }
             // Anyone but a person already said yes to stopping a turn in the way; a person's composer asks on chat-busy.
             await refusing(clearChat(chatId, call.actor.kind === 'person' ? force === true : true));
+            noteChatCleared(endpointOfChatId(chatId), chatId);
             return { output: { chatId, chat } };
         },
         'chat.read': async ({ chatId, limit }, call) => {

@@ -95,6 +95,6 @@ describe('A design with several chats in another open project', () => {
 
         await act(async () => waiting('review')!.click());
         await until(() => useProject.getState().current?.projectId === THERE.projectId);
-        await until(() => page.host.querySelector('[aria-label="Chat: Codex 2"]') !== null);
+        await until(() => [...page.host.querySelectorAll('h2')].some((title) => title.textContent === 'Codex 2'));
     });
 });

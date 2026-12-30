@@ -4,7 +4,7 @@ import { act } from 'react';
 import { canvasOfNode } from '@/state/canvas';
 import { useDesignChat } from '@/state/design-chat';
 import { TransportError } from '@/transport-api/transport';
-import { openContextMenu } from '../../testing/canvas-page';
+import { menuItem, openContextMenu } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
 import { FOLDER, page } from '../../testing/design-folder';
 import { clickOn, layOutChat, mount, until, type Mounted } from '../../testing/dom';
@@ -45,7 +45,7 @@ async function start(entries: FsEntry[] = PAGES, nodes: ProjectNode[] = [BOARD])
 
 beforeEach(() => {
     localStorage.clear();
-    useDesignChat.setState({ picked: {}, pages: {} });
+    useDesignChat.setState({ picked: {}, pages: {}, listing: {} });
     restoreLayout = layOutChat();
     machine = new FakeMachine();
     machine.answer('fs.list', ({ path }) => ({ path, entries: path === FOLDER ? listing : [], truncated: false }));
@@ -111,11 +111,28 @@ describe('a design node', () => {
         expect(cards()[2]!.querySelector('button[aria-expanded="false"]')).toBeNull();
     });
 
-    test('works on its design in its newest chat, with every chat of the design at the top of the composer', async () => {
+    test('works on its design in its newest chat, with every chat of the design one press away', async () => {
         await start();
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === 'board-2'));
         const frame = mounted.host.querySelector<HTMLElement>('[data-node-id="board"]')!;
-        expect(frame.querySelector('[aria-label="Chat: Dense"]')).not.toBeNull();
+        expect(frame.querySelector('h2')?.textContent).toBe('Dense');
+
+        await clickOn(frame.querySelector('[aria-label="All chats"]'));
+        expect([...frame.querySelectorAll<HTMLElement>('[data-chat-row]')].map((row) => row.dataset.chatRow)).toEqual(['board-2', 'board']);
+    });
+
+    test('names the chat its menu clears, which is the one it shows', async () => {
+        await start();
+        await until(() => cards().length === 3);
+        await openContextMenu(mounted.host.querySelector('[data-node-id="board"]')!);
+        await clickOn(menuItem('Clear…'));
+        const dialog = (): HTMLElement | null => document.querySelector('.dialog-popup');
+        await until(() => dialog() !== null);
+        expect(dialog()!.textContent).toContain('Dense');
+
+        await clickOn([...dialog()!.querySelectorAll('button')].at(-1)!);
+        await until(() => machine.requests('chat.clear').length === 1);
+        expect(machine.requests('chat.clear')[0]!.chatId).toBe('board-2');
     });
 
     test('keeps the open page where it stands, and open, while the chat writes others', async () => {

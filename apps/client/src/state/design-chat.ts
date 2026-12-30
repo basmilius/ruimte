@@ -7,6 +7,10 @@ interface DesignChatState {
     picked: Record<string, string>;
     pick(viewId: string, chatId: string): void;
 
+    /* The designs whose chat column shows the list of their chats in place of one, by id. One window's, never saved. */
+    listing: Record<string, true>;
+    showList(viewId: string, shown: boolean): void;
+
     /* The page in front per design, null while none is, so the actions of a design act on the page it shows. */
     pages: Record<string, string | null>;
     showPage(viewId: string, file: string | null): void;
@@ -35,9 +39,18 @@ interface DesignChatState {
  */
 export type PageFollow = 'every' | 'until-picked';
 
+function without(listing: DesignChatState['listing'], viewId: string): DesignChatState['listing'] {
+    const { [viewId]: _gone, ...rest } = listing;
+
+    return rest;
+}
+
 export const useDesignChat = create<DesignChatState>((set, get) => ({
     picked: {},
-    pick: (viewId, chatId) => set((state) => ({ picked: { ...state.picked, [viewId]: chatId } })),
+    // A picked chat is one to read, so it takes the place of the list wherever it was picked.
+    pick: (viewId, chatId) => set((state) => ({ picked: { ...state.picked, [viewId]: chatId }, listing: without(state.listing, viewId) })),
+    listing: {},
+    showList: (viewId, shown) => set((state) => ({ listing: shown ? { ...state.listing, [viewId]: true } : without(state.listing, viewId) })),
     pages: {},
     showPage: (viewId, file) => set((state) => (state.pages[viewId] === file ? state : { pages: { ...state.pages, [viewId]: file } })),
     pickedPages: {},
@@ -69,6 +82,11 @@ export function designPageKey(designId: string, file: string): string {
 /* The key that makes every saved version of a design one artifact of Output. */
 export function designVersionKey(viewId: string): string {
     return `design-${viewId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 64);
+}
+
+/* Whether a design shows the list of its chats, so none of them is on screen. */
+export function listsDesignChats(designId: string): boolean {
+    return useDesignChat.getState().listing[designId] === true;
 }
 
 /* The chat a design shows: the one a person picked while it is still there, else the newest, so a chat just started or forked comes into view. */

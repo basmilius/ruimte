@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ComputerApproval, SecretRequest } from '@ruimte/contracts';
 import { act } from 'react';
-import { useCardPrompts } from '@/chat/card-prompts';
 import { useComputer } from '@/computer/computer';
+import { useCardPrompts } from '@/prompts/use-card-prompts';
 import { useSecrets } from '@/secrets/secrets';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useTasks } from '@/state/tasks';

@@ -11,8 +11,8 @@ import type { Rect } from '@/canvas-model/math';
 import { useDesignPages } from '@/design/design-files';
 import { arrangePages, pageName } from '@/design/design-page';
 import { DesignActions } from '@/design/DesignActions';
+import { DesignChats } from '@/design/DesignChats';
 import { DesignStage } from '@/design/DesignStage';
-import { ChatBody } from '@/nodes/ChatBody';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { activeDesignChat, useDesignChat } from '@/state/design-chat';
@@ -51,8 +51,8 @@ function useNodeDesign(id: string): DesignPlace | null {
 }
 
 /*
- * A design on a canvas: the chat that works on it, with the chats of the design picked at the top of its
- * composer and the design's own actions in the node's header. Its pages stand beside it (`DesignBeside`).
+ * A design on a canvas: the chat that works on it, or the list of the design's chats, with the design's own
+ * actions in the node's header. Its pages stand beside it (`DesignBeside`).
  */
 export function DesignNodeBody({ id, focused }: { id: string; focused: boolean }) {
     const { t } = useTranslation('shell');
@@ -69,8 +69,7 @@ export function DesignNodeBody({ id, focused }: { id: string; focused: boolean }
             <NodeHeaderControls>
                 <DesignActions design={design} compact />
             </NodeHeaderControls>
-            {/* Keyed on the chat, so every chat gets a thread of its own; their picker stands at the top of the composer. */}
-            <ChatBody key={chatId} id={chatId} focused={focused} onCanvas />
+            <DesignChats designId={id} chatId={chatId} focused={focused} onCanvas />
         </>
     );
 }
