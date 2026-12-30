@@ -170,7 +170,7 @@ function rig(options: RigOptions = {}) {
         },
         sendReports: options.sendReports ?? (() => Promise.resolve()),
         ask: async () => options.ask?.() ?? true,
-        settleCaptures: () => Promise.resolve(true),
+        settleWindows: () => Promise.resolve(true),
         switchedOff: () => options.switchedOff === true,
         calledOff: () => void app.events.push('called off'),
         later: timers.later

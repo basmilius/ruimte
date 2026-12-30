@@ -78,6 +78,11 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             }
         },
         transfer: (key, window) => windows.transfer(key, window),
+        reclaim: (key, window) => {
+            // A transfer only has the window keep the project, and its page shows it already, so it never claims it itself.
+            windows.transfer(key, window);
+            windows.claim(window, key);
+        },
         stripOf: (window) => tabStrips.get(window.id) ?? null,
         stripX: (window, point) => {
             const strip = tabStrips.get(window.id);

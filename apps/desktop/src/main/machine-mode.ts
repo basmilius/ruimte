@@ -7,8 +7,10 @@ interface MachineModeOptions {
     mode: MachineMode;
     machine: Pick<Machine, 'stopPreview' | 'stopOnQuit' | 'removeOwnService'>;
     store: MachineModeFile;
-    /* A window that holds a recording would stop the restart halfway; false when the person keeps it, and then nothing changes. */
-    settleCaptures(): Promise<boolean>;
+    /* A window that holds a recording or edits it cannot save would stop the restart halfway; false when the person stays, and then nothing changes. */
+    settleWindows(): Promise<boolean>;
+    /* The app stays open after `settleWindows` said yes, so its windows are asked again when they close. */
+    calledOff(): void;
     /* Quits and starts the app again, without the question the page already asked. */
     relaunch(): void;
     /* Runs after the current call, so the reply reaches the page before the windows go. */
@@ -23,7 +25,8 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
     let switching = false;
 
     ipc.handle('machine:stop-preview', () => machine.stopPreview());
-    ipc.handle('machine:settle-captures', () => options.settleCaptures());
+    ipc.handle('machine:settle-windows', () => options.settleWindows());
+    ipc.on('machine:called-off', () => options.calledOff());
     ipc.handle('machine:choose', async (_event, next: unknown) => {
         if (next !== 'local' && next !== 'none') {
             throw new Error('Unknown machine mode');
@@ -34,8 +37,8 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
         const stopMachine = options.mode === 'local' && next === 'none';
         switching = true;
         try {
-            if (!(await options.settleCaptures())) {
-                throw new Error('A recording keeps the app open');
+            if (!(await options.settleWindows())) {
+                throw new Error('A window keeps the app open');
             }
 
             // A write that fails rejects here, before anything stopped.
@@ -51,6 +54,7 @@ export function installMachineMode(ipc: DesktopIpc, options: MachineModeOptions)
             }
         } catch (e) {
             switching = false;
+            options.calledOff();
             throw e;
         }
         machine.stopOnQuit(stopMachine);
