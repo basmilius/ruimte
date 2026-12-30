@@ -218,6 +218,7 @@ class DraftSync {
         }
 
         const generation = this.generation;
+        const before = new Map(this.held);
         const { drafts } = await this.transport.request('draft.list', {});
 
         if (generation !== this.generation) {
@@ -226,9 +227,9 @@ class DraftSync {
 
         const listed = new Map(drafts.map((draft) => [draft.chatId, draft]));
 
-        // A save told while the list was on its way is the newer of the two.
+        // A save told while the list was on its way is the newer of the two, also of a chat the list does not name yet.
         for (const [chatId, draft] of this.held) {
-            if (draft.rev > (listed.get(chatId)?.rev ?? Infinity)) {
+            if (draft.rev > (listed.get(chatId)?.rev ?? before.get(chatId)?.rev ?? -1)) {
                 listed.set(chatId, draft);
             }
         }

@@ -212,6 +212,32 @@ describe('a draft typed on another device', () => {
         expect(kept?.draft?.text).toBe('With a link to the invoice');
     });
 
+    test('that is new while the list is read is kept', async () => {
+        machine.answer('draft.list', () => {
+            const drafts = kept === null ? [] : [kept];
+
+            saveElsewhere('Typed there');
+
+            return { drafts };
+        });
+        start();
+        await turnOver();
+        typeHere('Typed there and here');
+        await pause();
+        expect(machine.requests('draft.set')).toMatchObject([{ baseRev: 1, draft: { text: 'Typed there and here' } }]);
+    });
+
+    test('is forgotten once a later list no longer names it', async () => {
+        saveElsewhere('Typed there');
+        start();
+        await turnOver();
+        machine.drop();
+        kept = null;
+        machine.reopen();
+        await turnOver();
+        expect(machine.requests('draft.set')).toMatchObject([{ baseRev: null, draft: { text: 'Typed there' } }]);
+    });
+
     test('follows what nobody changed here, and is cleared here when it was sent there', async () => {
         start();
         await turnOver();
