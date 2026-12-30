@@ -115,7 +115,7 @@ function windowShell(shown: string, refuse = false): TabsShell & Pick<TearOutDep
             kept = [...keys];
             return keys;
         },
-        tabDrag: async (phase: 'start' | 'end', key: string) => {
+        tabDrag: async (phase: 'start' | 'end' | 'cancel', key: string) => {
             const has = key === shown || kept.includes(key);
             heard.push(`${phase} ${key} ${has && !refuse ? 'detached' : 'refused'}`);
             kept = kept.filter((one) => one !== key);

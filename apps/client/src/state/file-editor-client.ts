@@ -658,7 +658,8 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
     private save(file: OpenFile<TState, TDocument, TContent>): Promise<void> {
         if (file.saving) {
             // One write at a time per file; the edits made meanwhile ride the next one.
-            return file.saving.then(() => (file.store.getState().dirty ? this.save(file) : undefined));
+            // Another caller may have started that one already, and it is still to be answered.
+            return file.saving.then(() => (file.store.getState().dirty ? this.save(file) : (file.saving ?? undefined)));
         }
         const state = file.store.getState();
         // A link that is down keeps the edit dirty for `resume` to write, rather than a request that can only fail.
