@@ -1810,22 +1810,6 @@
         }
       }
     },
-    "Copy all output" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy all output"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle uitvoer kopiëren"
-          }
-        }
-      }
-    },
     "Copy as @mention" : {
       "localizations" : {
         "en" : {
@@ -3295,22 +3279,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Branch hernoemen…"
-          }
-        }
-      }
-    },
-    "Rename…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rename…"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hernoemen…"
           }
         }
       }
@@ -22069,7 +22037,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opnieuw laden"
+            "value" : "Herladen"
           }
         }
       }
@@ -22090,16 +22058,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gesprek opnieuw laden"
-          }
-        }
-      }
-    },
-    "Reload screen" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scherm opnieuw laden"
           }
         }
       }
@@ -26265,16 +26223,6 @@
         }
       }
     },
-    "Theme" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thema"
-          }
-        }
-      }
-    },
     "There is no update to install on this machine." : {
       "localizations" : {
         "nl" : {
@@ -28998,16 +28946,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opslaan in Foto's"
-          }
-        }
-      }
-    },
-    "Save to project…" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opslaan in project…"
           }
         }
       }

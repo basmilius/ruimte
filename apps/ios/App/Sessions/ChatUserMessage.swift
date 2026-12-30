@@ -522,27 +522,42 @@ struct ChatMessageMenu: ViewModifier {
     var quotes: ChatPresentation?
     func body(content: Content) -> some View {
         content.contextMenu {
+            let bookmarked = bookmarks?.bookmarks[itemID] != nil
+            let refusal = presentation?.forkRefusal(turnID: turnID)
+            ControlGroup {
+                if !text.isEmpty {
+                    Button(String(localized: "Copy"), lucideIcon: "copy") {
+                        UIPasteboard.general.string = ChatThought.stripMarkdown(text)
+                    }
+                }
+                if let bookmarks, !itemID.isEmpty, !bookmarked {
+                    ChatBookmarkButtons(presentation: bookmarks, itemID: itemID)
+                }
+                if let presentation, forks, refusal == nil {
+                    Button(
+                        String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork"
+                    ) { presentation.forkRequest = ChatForkRequest(turnID: turnID) }
+                }
+            }
             if let quotes, !text.isEmpty {
                 Button(String(localized: "Reply per point"), lucideIcon: "text-quote") {
                     quotes.pointsRequest = ChatQuoteRequest(itemID: itemID, text: text)
                 }
             }
             if !text.isEmpty {
-                Button(String(localized: "Copy message"), lucideIcon: "copy") {
-                    UIPasteboard.general.string = ChatThought.stripMarkdown(text)
-                }
                 Button(String(localized: "Copy as Markdown"), lucideIcon: "file-code") {
                     UIPasteboard.general.string = text
                 }
             }
-            if let bookmarks, !itemID.isEmpty {
-                ChatBookmarkButtons(presentation: bookmarks, itemID: itemID)
-            }
-            if let presentation, presentation.forkable, !turnID.isEmpty {
+            if let bookmarks, bookmarked { ChatBookmarkButtons(presentation: bookmarks, itemID: itemID) }
+            // The row above has no room to say why not.
+            if let presentation, forks, refusal != nil {
                 Section { ChatForkButton(presentation: presentation, turnID: turnID) }
             }
         }
     }
+
+    private var forks: Bool { presentation?.forkable == true && !turnID.isEmpty }
 }
 
 /// "Fork from here" in a row's menu, with the reason beneath it while the turn cannot be forked.

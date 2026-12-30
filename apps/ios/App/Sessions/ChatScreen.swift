@@ -466,19 +466,23 @@ struct ChatScreen: View {
             ?? String(localized: "Fork", comment: "A forked conversation")
     }
 
-    /// The chat's menu in the design's order: what opens over the chat, then fork, snooze and reload, then clearing it.
+    /// The chat's menu: a row for the chat itself, what opens over it, snoozing and how replies show, then clearing it.
     @ViewBuilder private var chatMenu: some View {
-        if forkOf != nil {
-            Section(forkLine ?? "") { forkBackItems }
-        }
-        Section {
+        ControlGroup {
             if workspace.map({ ChatForking.origin(in: $0.storedViews, chatID: model.chatID) != nil }) == true {
                 Button(String(localized: "Rename"), lucideIcon: "square-pen") {
                     renameText = title
                     renaming = true
                 }
-                .disabled(!isPrepared)
             }
+            forkItem
+            Button(String(localized: "Reload"), lucideIcon: "rotate-cw", action: reload)
+        }
+        .disabled(!isPrepared)
+        if forkOf != nil {
+            Section(forkLine ?? "") { forkBackItems }
+        }
+        Section {
             if let plans = machineSession?.plans, let plan = plans.plans(for: model.chatID).first {
                 Button {
                     showingPlans = true
@@ -515,12 +519,7 @@ struct ChatScreen: View {
             }
         }
         Section {
-            Group {
-                forkItem
-                snoozeItems
-                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw", action: reload)
-            }
-            .disabled(!isPrepared)
+            Group { snoozeItems }.disabled(!isPrepared)
             Picker(selection: $streamingMode) {
                 ForEach(ChatStreamingMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
             } label: {
@@ -574,17 +573,15 @@ struct ChatScreen: View {
         Task { await workspace.rename(model.chatID, to: renameText) }
     }
 
-    /// "Fork conversation" after the last turn that ended.
+    /// Forks after the last turn that ended. The row has no room to say why it cannot; "Fork from here" on a message does.
     @ViewBuilder private var forkItem: some View {
         if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID {
             let refusal = model.presentation.forkRefusal(turnID: turnID)
-            Button {
+            Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
                 model.presentation.forkRequest = ChatForkRequest(turnID: turnID)
-            } label: {
-                Label(String(localized: "Fork conversation"), lucideIcon: "git-fork")
-                if let refusal { Text(refusal) }
             }
             .disabled(refusal != nil)
+            .accessibilityHint(refusal ?? "")
         }
     }
 

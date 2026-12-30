@@ -53,11 +53,13 @@ struct ChatComposerPills: View {
     private var addMenu: some View {
         Menu {
             if model.canAttach {
-                Button(String(localized: "Photos"), lucideIcon: "image") { open { sheets.photos = true } }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button(String(localized: "Camera"), lucideIcon: "camera") { open { sheets.camera = true } }
+                ControlGroup {
+                    Button(String(localized: "Photos"), lucideIcon: "image") { open { sheets.photos = true } }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button(String(localized: "Camera"), lucideIcon: "camera") { open { sheets.camera = true } }
+                    }
+                    Button(String(localized: "File"), lucideIcon: "paperclip") { open { sheets.files = true } }
                 }
-                Button(String(localized: "File"), lucideIcon: "paperclip") { open { sheets.files = true } }
             }
             Section {
                 Button(String(localized: "Mention file"), lucideIcon: "at-sign") {

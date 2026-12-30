@@ -66,7 +66,7 @@ struct PhoneProjectList: View {
             delegating: attention.delegating.union(delegated.working), childAsks: delegated.asking,
             background: attention.activity.compactMapValues { $0.background.isEmpty ? nil : $0.background },
             drafts: state.drafts, warnings: workspace.session.alerts.nodes,
-            silentSince: workspace.session.alerts.silentSince, 
+            silentSince: workspace.session.alerts.silentSince,
             stops: attention.stops.merging(delegated.stops) { own, _ in own },
             shared: Set(workspace.header?.shared ?? []),
             snoozes: workspace.session.snoozes.standing, waits: attention.waits, finishedAt: attention.finishedAt,
@@ -334,7 +334,7 @@ private struct ProjectRowMenu: View {
         let actions = ProjectListLogic.actions(
             for: item, isView: isView, status: status,
             canFork: AgentDirectory.shared.canFork(ProjectListLogic.provider(of: item), on: workspace.client))
-        Section {
+        ControlGroup {
             if actions.contains(.rename) {
                 Button(String(localized: "Rename"), lucideIcon: "square-pen") { act(.rename, item) }
             }
@@ -343,17 +343,19 @@ private struct ProjectRowMenu: View {
                     act(.icon, item)
                 }
             }
+            if actions.contains(.fork) {
+                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
+                    act(.fork, item)
+                }
+            }
+        }
+        Section {
             if actions.contains(.snooze) {
                 let snoozes = workspace.session.snoozes
                 SnoozeMenu(until: snoozes.until(item.id)) {
                     snoozes.snooze(item.id, until: $0)
                 } wake: {
                     snoozes.clear(item.id)
-                }
-            }
-            if actions.contains(.fork) {
-                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
-                    act(.fork, item)
                 }
             }
             if actions.contains(.stopTurn) {
