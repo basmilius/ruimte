@@ -23,6 +23,13 @@ interface Asking {
     settle(closes: boolean): void;
 }
 
+/* What one `settle` lets close. */
+interface Approval {
+    /* The window whose page asked and still has to act on the answer; null when the shell closes the windows itself. */
+    readonly asker: number | null;
+    ended: boolean;
+}
+
 /*
  * Has the page of a window save before the window closes. Electron waits for nothing in a page that
  * unloads, so the close is held back until the page answered, and a quit asks every window before it closes one.
@@ -34,6 +41,8 @@ export class WindowClosing {
     private readonly asking = new Map<number, Asking>();
     /* The windows that may close without being asked again. */
     private readonly free = new Set<number>();
+    /* The last one asked for. A quit takes over from a page that asked, whose window then closes without ending it. */
+    private approval: Approval | null = null;
 
     constructor(options: WindowClosingOptions) {
         this.options = options;
@@ -62,11 +71,17 @@ export class WindowClosing {
         this.ready.delete(windowId);
         this.free.delete(windowId);
         this.asking.get(windowId)?.settle(true);
+
+        if (this.approval?.asker === windowId) {
+            this.approval.ended = true;
+            this.calledOff();
+        }
     }
 
     /* The app or a window stays open after all, so the next close asks again. */
     calledOff(windowId?: number): void {
         if (windowId === undefined) {
+            this.approval = null;
             this.free.clear();
         } else {
             this.free.delete(windowId);
@@ -90,14 +105,31 @@ export class WindowClosing {
         return false;
     }
 
-    /* Whether a quit may close all these windows. One at a time, so a person who stays gets no question of the next. */
-    async settle(windowIds: readonly number[]): Promise<boolean> {
+    /*
+     * Whether a quit may close all these windows. One at a time, so a person who stays gets no question of the next.
+     * With an `asker`, the window whose page wants to know, the answer holds only while that page is there.
+     */
+    async settle(windowIds: readonly number[], asker: number | null = null): Promise<boolean> {
+        // The page can go while a recording is settled, before this runs.
+        if (asker !== null && !this.ready.has(asker)) {
+            return false;
+        }
+
+        const approval: Approval = { asker, ended: false };
+        this.approval = approval;
+
         for (const windowId of windowIds) {
             if (this.free.has(windowId) || !this.ready.has(windowId)) {
                 continue;
             }
 
-            if (!(await this.ask(windowId))) {
+            const closes = await this.ask(windowId);
+
+            if (approval.ended) {
+                return false;
+            }
+
+            if (!closes) {
                 this.calledOff();
 
                 return false;

@@ -173,8 +173,14 @@ const captureHolds = installCaptureHolds(ipc, {
 const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
 
 /* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
-async function settleWindows(): Promise<boolean> {
-    return (await captureHolds.settle()) && (await windowClosing.settle(windows.all().map((window) => window.id)));
+async function settleWindows(asker?: number): Promise<boolean> {
+    return (
+        (await captureHolds.settle()) &&
+        (await windowClosing.settle(
+            windows.all().map((window) => window.id),
+            asker
+        ))
+    );
 }
 
 const interfaceLanguage = installLanguage(ipc);

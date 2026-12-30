@@ -99,3 +99,75 @@ describe('a quit', () => {
         expect(close(1)).toBe(false);
     });
 });
+
+describe('a restart a page asked for', () => {
+    test('ends with that page, so the other window is asked again', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2], 1);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'close');
+        expect(await settled).toBe(true);
+
+        closing.drop(1);
+
+        expect(close(2)).toBe(false);
+    });
+
+    test('outlives another window that closes', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2], 1);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'close');
+        await settled;
+
+        closing.drop(2);
+
+        expect(close(1)).toBe(true);
+    });
+
+    test('approves nothing when its page goes while another window still answers', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2], 1);
+        closing.take(1, 'close');
+        await turns();
+
+        closing.drop(1);
+        closing.take(2, 'close');
+
+        expect(await settled).toBe(false);
+        expect(close(2)).toBe(false);
+    });
+
+    test('approves nothing when its page went before the windows were asked', async () => {
+        const { closing, told, close } = rig();
+        closing.take(2, 'ready');
+
+        expect(await closing.settle([2], 1)).toBe(false);
+        expect(told).toEqual([]);
+        expect(close(2)).toBe(false);
+    });
+
+    test('hands the approval to a quit, which closes that window without asking the next one again', async () => {
+        const { closing, close } = rig();
+        closing.take(1, 'ready');
+        closing.take(2, 'ready');
+        const settled = closing.settle([1, 2], 1);
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'close');
+        await settled;
+
+        expect(await closing.settle([1, 2])).toBe(true);
+        closing.drop(1);
+
+        expect(close(2)).toBe(true);
+    });
+});
