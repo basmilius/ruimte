@@ -1,7 +1,7 @@
 import { copyText, Icon, Menu } from '@adecore/ui';
 import { isRecentProject } from '@ruimte/contracts';
 import { AppWindow, Copy, CornerUpRight, ListX, Settings2, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { forgetListedProjectLocally, type ProjectMenuRow } from '@/clients/project/list';
 import { confirmDeletingUnsaved } from '@/project/leave-conflict';
@@ -12,6 +12,11 @@ import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
 import { unsavedLine } from '@/workspace/unsaved-work';
+
+/* A menu is read once, when it opens. */
+function neverChanges(): () => void {
+    return () => undefined;
+}
 
 /* A machine that is not connected may be gone for good, so its row leaves this client's list alone. */
 async function removeFromRecent(row: ProjectMenuRow): Promise<void> {
@@ -65,6 +70,21 @@ export function ProjectFolderActions({
 }
 
 /*
+ * Only the row goes; the folder and its files stay, so opening the folder again brings it back. Its menu leaves with
+ * the row, and the list stays open for the next one, unless a question comes first, which the menus would lie over.
+ */
+function RemoveFromRecent({ row }: { row: ProjectMenuRow }) {
+    const { t } = useTranslation('shell');
+    const asks = useSyncExternalStore(neverChanges, () => row.connected && unsavedLine(row.endpointId, row.summary.projectId) !== null);
+
+    return (
+        <Menu.Item closeOnClick={asks} onClick={() => void removeFromRecent(row)}>
+            <Icon icon={ListX} size={14} /> {t('projectMenu.removeFromRecent')}
+        </Menu.Item>
+    );
+}
+
+/*
  * What a row offers for its window and its folder; a recent project offers only these. The Chats
  * project names no folder a person reads, so it offers its window alone.
  */
@@ -87,11 +107,7 @@ export function ProjectPlaceActions({ row, platform, current }: { row: ProjectMe
             {!current && isRecentProject(summary) && summary.scratch !== true && (
                 <>
                     <Menu.Separator />
-                    {/* Only the row goes; the folder and its files stay, so opening the folder again brings it back. Its
-                        menu leaves with the row, and the list stays open for the next one. */}
-                    <Menu.Item closeOnClick={false} onClick={() => void removeFromRecent(row)}>
-                        <Icon icon={ListX} size={14} /> {t('projectMenu.removeFromRecent')}
-                    </Menu.Item>
+                    <RemoveFromRecent row={row} />
                 </>
             )}
         </>

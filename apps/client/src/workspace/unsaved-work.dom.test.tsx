@@ -52,6 +52,8 @@ test('Remove from Recent names what is not saved, and deletes only after a yes',
         await openContextMenu(document.querySelector('#row')!);
         await clickOn(menuItemNamed('Remove from Recent'));
         await until(() => dialogTitled('Remove Borealis with unsaved changes?') !== null);
+        // The menu would lie over the question.
+        await until(() => menuItemNamed('Remove from Recent') === null);
     };
 
     await remove();
