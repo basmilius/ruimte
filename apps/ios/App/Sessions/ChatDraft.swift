@@ -480,14 +480,16 @@ final class ChatComposition {
         let text: String
         let pills: [ChatDraftPill]
         let uploads: [ChatUploadDescriptor]
+        let quotes: [ChatQuote]
     }
 
-    /// The draft as it would leave now, read once per version of it.
+    /// The files of the draft as it would leave now, read once per version of it.
     var wire: ChatAttachmentText.Wire {
-        let key = AnalysisKey(text: text, pills: pills, uploads: uploads.map(\.descriptor))
+        let key = AnalysisKey(text: text, pills: pills, uploads: uploads.map(\.descriptor), quotes: quotes)
         if let analyzed, analyzed.key == key { return analyzed.wire }
         let wire = ChatAttachmentText.wire(
-            text, slots: ChatAttachmentText.slots(text, pills: pills), uploads: key.uploads)
+            ChatDraftBody(text: text, quotes: quotes).quoted, slots: ChatAttachmentText.slots(text, pills: pills),
+            uploads: key.uploads)
         analyzed = (key, wire)
         return wire
     }

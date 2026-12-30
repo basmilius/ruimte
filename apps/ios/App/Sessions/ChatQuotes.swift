@@ -306,6 +306,19 @@ struct ChatDraftBody: Equatable, Sendable {
                 })
     }
 
+    /// The text with every question as a blockquote, so an open code fence in one says nothing about the lines under it.
+    var quoted: String {
+        let source = text as NSString
+        return ChatTextRewrite(
+            text,
+            replacing: quotes.map { ($0.question, Self.blockquote(source.substring(with: $0.question)) + "\n") }
+        ).text
+    }
+
+    private static func blockquote(_ words: String) -> String {
+        words.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
+    }
+
     /// The draft as the Markdown everyone reads: each question a blockquote, a blank line, its answer, and a rule before
     /// other text that follows, or it would read as part of the answer. A question without an answer is left out, unless
     /// the draft holds nothing else. The quotes are places in that Markdown. A draft that quotes nothing leaves as it is.
@@ -338,8 +351,7 @@ struct ChatDraftBody: Equatable, Sendable {
             if !keepsAll && source.substring(with: answer.range).isBlank { continue }
             if !out.isEmpty { out += "\n\n" }
             let from = (out as NSString).length
-            out += source.substring(with: quote.question).components(separatedBy: "\n")
-                .map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
+            out += Self.blockquote(source.substring(with: quote.question))
             let to = (out as NSString).length
             placed.append(
                 ChatQuote(
