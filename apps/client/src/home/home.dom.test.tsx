@@ -46,7 +46,7 @@ import { useMergeProposals } from '@/state/merge-proposals';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { endpointForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
-import { leaveRoutines } from '@/state/routines-stage';
+import { leaveRoutines, showRoutine } from '@/state/routines-stage';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
@@ -67,6 +67,7 @@ import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { machineBridge } from '../../testing/machine-bridge';
 import { canvasOf, chatView, projectSummary } from '../../testing/project-fixtures';
+import { routineEntry, routineRun } from '../../testing/routine-fixtures';
 import { taskOf } from '../../testing/task';
 import { HOME_CLOSED_STORAGE_KEY, reloadAnswerStandings } from './answer-standing';
 import { forgetQuestions, questionOf } from './asking';
@@ -730,6 +731,35 @@ describe('what the rail opens on Home', () => {
     });
 });
 
+describe('the run of a routine on a machine from before Home', () => {
+    test('hears from the machine why a block in it cannot be read', async () => {
+        const source = '$git = @Query("git.status", {})\n<Summary>{$git.branch}</Summary>';
+        const words = `\`\`\`ruimte-ui\n${source}\n\`\`\``;
+        const block = compileUiBlock(source, { id: 'state', final: true, querySchemas: { 'git.status': z.object({}) } });
+        const said = { kind: 'assistant', id: 'said', turnId: 'turn', createdAt: 1, text: words, streaming: false };
+        const run = routineRun('fri', 23, { state: 'done', chatId: 'chat-run' });
+        studio.answer('routine.list', () => ({ routines: [routineEntry('morning', 'Morning summary', { runs: [run] })], revs: {}, timeZone: 'UTC' }));
+        studio.answer('chat.attach', ({ chatId }) => ({
+            info: chatInfoOf(chatId),
+            items: [{ ...said, ui: [{ ...block, revision: '1', start: 0, end: words.length }] } as unknown as ChatItem]
+        }));
+        studio.answer('ui.query', () => ({ state: 'refused' as const, readAt: 1, code: 'refused-query', reason: 'Open this project first.' }));
+        const restore = layOutChat();
+        try {
+            addMachine(studio, STUDIO, 'Studio', ATLAS);
+            studio.answersOnly(['routine.list', 'ui.query']);
+            await open();
+            await act(async () => showRoutine({ projectId: ATLAS.projectId, routineId: 'morning' }, 'fri'));
+
+            await until(() => document.body.textContent!.includes('Open this project first.'));
+            expect(studio.requests('ui.query')[0]).toMatchObject({ chatId: 'chat-run' });
+        } finally {
+            restore();
+            await act(async () => leaveRoutines());
+        }
+    });
+});
+
 describe('the projects of the first column', () => {
     test('leave the closed ones out until a person asks for all of them', async () => {
         const closed = { ...projectSummary('project-cedar', 'Cedar', '/work/cedar'), closedAt: JUST_NOW };
@@ -1346,6 +1376,62 @@ describe('the page of this device', () => {
         await clickOn(button('Send'));
         await until(() => studio.requests('chat.send').length === 1);
         expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: 'after-typed', text: 'And my reviews' });
+    });
+
+    test('the box of the last chat lets go of its follow-up while the next chat is not read yet', async () => {
+        const { next } = answered('unread');
+        const read = Promise.withResolvers<void>();
+        const attach = { info: chatInfoOf(next), items: [] };
+        const answer = {
+            info: chats[0]!,
+            items: [
+                { kind: 'user', id: 'asked-unread', createdAt: JUST_NOW - 1, text: 'What is out?' } as unknown as ChatItem,
+                { kind: 'assistant', id: 'said', createdAt: JUST_NOW, text: 'Two releases.', streaming: false } as unknown as ChatItem
+            ]
+        };
+        chats = [chats[0]!];
+        studio.answer('chat.attach', async ({ chatId }) => {
+            if (chatId === next) {
+                await read.promise;
+
+                return attach;
+            }
+
+            return answer;
+        });
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => text().includes('What is out?'));
+        await clickOn([...page.host.querySelectorAll('button')].find((found) => found.textContent?.includes('What is out?'))!);
+        await until(() => panel() !== null && text().includes('Ask a follow-up'));
+        await clickOn(button('Close', panel()!));
+
+        await until(() => panel() === null);
+        expect(text()).not.toContain('Ask a follow-up');
+        await act(async () => read.resolve());
+        await until(() => useChats.getState().byKey[endpointKey(STUDIO, next)]?.info !== undefined);
+        expect(text()).toContain('Ask something or change Home');
+    });
+
+    test('Continue goes on in the chat that was stopped, also while there is no next one', async () => {
+        const { last } = answered('stopped');
+        home = { ...home, next: null };
+        studio.answer('home.prepare', () => Promise.reject(new TransportError('chat-busy', 'Not now')));
+        studio.answer('home.start', () => home.chat!);
+        studio.answer('chat.attach', () => ({
+            info: chats[0]!,
+            items: [
+                { kind: 'turn', id: 'turn-1', turnId: 'turn-1', createdAt: 1, endedAt: 3, state: 'aborted' } as unknown as ChatItem,
+                { kind: 'user', id: 'asked-stopped', turnId: 'turn-1', createdAt: 2, text: 'What is out?' } as unknown as ChatItem
+            ]
+        }));
+        addMachine(studio, STUDIO, 'Studio', ATLAS);
+        await open();
+        await until(() => button('Continue', page.host) !== null);
+        await clickOn(button('Continue', page.host));
+        await until(() => studio.requests('chat.send').length === 1);
+
+        expect(studio.requests('chat.send')[0]).toMatchObject({ chatId: last, text: 'Continue.' });
     });
 
     test('a long answer finds its question in the pages before the one the chat opens with', async () => {
@@ -2242,6 +2328,61 @@ describe('two machines that each keep a Home', () => {
         await until(() => editor().state.doc.toString() === `In Dutch, please.\n\n${question}`);
     });
 
+    test('an answer put away on each stays away on both after a restart', async () => {
+        const asked = (machine: FakeMachine, name: string): void => {
+            const own = { ...home, chat: { projectId: 'chats', chatId: `put-${name}` } };
+            machine.answer('home.watch', () => own);
+            machine.answer('chat.attach', () => ({
+                info: chatInfoOf(`put-${name}`),
+                items: [
+                    { kind: 'user', id: `asked-${name}`, createdAt: JUST_NOW - 1, text: `What broke in the ${name}?` } as unknown as ChatItem,
+                    { kind: 'assistant', id: `told-${name}`, createdAt: JUST_NOW, text: 'Nothing broke.', streaming: false } as unknown as ChatItem
+                ]
+            }));
+        };
+        await openBoth();
+        asked(studio, 'studio');
+        asked(attic, 'attic');
+
+        for (const [id, name] of [
+            [ATTIC, 'attic'],
+            [STUDIO, 'studio']
+        ] as const) {
+            await act(async () => useHome.getState().pickMachine(id));
+            await until(() => text().includes(`What broke in the ${name}?`));
+            await clickOn(button('Close', page.host));
+            await until(() => !text().includes(`What broke in the ${name}?`));
+        }
+
+        reloadAnswerStandings();
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => useChats.getState().byKey[endpointKey(ATTIC, 'put-attic')]?.items['told-attic'] !== undefined);
+        await until(() => button('Attic, options for Home') !== null);
+        expect(text()).not.toContain('What broke in the attic?');
+    });
+
+    test('Output that is open can be closed on a machine without it, and on one that is away', async () => {
+        const shown = (): boolean => button('Output')?.dataset.active === 'true';
+        studio.answer('artifact.list', () => ({ artifacts: [] }));
+        await openBoth();
+        attic.answersOnly(['home.watch']);
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await until(shown);
+
+        await act(async () => useHome.getState().pickMachine(ATTIC));
+        await until(() => button('Attic, options for Home') !== null);
+        await clickOn(button('Output'));
+        await until(() => button('Output') === null);
+
+        await act(async () => useHome.getState().pickMachine(STUDIO));
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await act(async () => studio.lose());
+        await clickOn(button('Output'));
+        await until(() => !shown());
+    });
+
     test('a choice made on one is still open on the other, also under the same card', async () => {
         home = { ...home, document: pageOf([cardOf('same', 'Same card', '<Choices><Choice>Go on</Choice><Choice>Stop here</Choice></Choices>')]) };
         studio.answer('home.choose', () => ({ queued: false }));
@@ -2481,6 +2622,13 @@ describe('the pager', () => {
             expect(columns()).toBe('1');
             expect(option()).toBe(before);
             expect(option()!.getAttribute('aria-checked')).toBe('true');
+
+            // The keyboard stays where it was, whichever way the column moves.
+            await act(async () => option()!.focus());
+            await resize(1400);
+            expect(document.activeElement).toBe(before);
+            await resize(400);
+            expect(document.activeElement).toBe(before);
 
             const shown = (): Array<string | null> => [...page.host.querySelectorAll('nav [aria-current]')].map((bar) => bar.getAttribute('aria-label'));
             const scroller = page.host.querySelector<HTMLElement>('[data-columns] > div')!;

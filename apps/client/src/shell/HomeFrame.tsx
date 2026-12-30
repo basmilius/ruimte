@@ -87,7 +87,9 @@ function HomeRail() {
             />
             <HomeMachineScope>
                 <WorkspaceRailSeparator />
-                <HomeOutputButton />
+            </HomeMachineScope>
+            <HomeOutputButton />
+            <HomeMachineScope>
                 <RoutinesButton bound={false} />
             </HomeMachineScope>
             <WorkspaceRailSpacer />
