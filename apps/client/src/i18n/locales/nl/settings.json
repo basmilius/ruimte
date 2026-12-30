@@ -124,6 +124,13 @@
             "description": "De balk onder een canvas of tekening.",
             "always": "Altijd",
             "edge": "Bij de onderrand"
+        },
+        "trackpad": {
+            "title": "Trackpad"
+        },
+        "haptics": {
+            "label": "Haptische feedback",
+            "description": "Voel een tik als nodes uitlijnen, een lijn een node raakt, of de zoom op 100% of aan het einde is."
         }
     },
     "editor": {

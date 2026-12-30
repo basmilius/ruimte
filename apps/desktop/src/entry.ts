@@ -36,6 +36,7 @@ import { installSecrets } from './main/secrets';
 import { createMachine } from './main/service';
 import { installSpeech } from './main/speech';
 import { startTelemetry } from './main/telemetry';
+import { installTrackpad } from './main/trackpad';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
 import { installWindows } from './main/windows';
@@ -434,6 +435,8 @@ if (localMachine && process.platform === 'darwin') {
     installComputerUseReveal(ipc, repoRoot);
     installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
 }
+
+installTrackpad(ipc, { modulePath: join(app.isPackaged ? process.resourcesPath : here, 'native', 'trackpad.node'), windows: () => windows.all() });
 
 const windowChannels = installWindows(ipc, { windows, theme });
 

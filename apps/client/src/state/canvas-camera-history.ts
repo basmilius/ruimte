@@ -28,7 +28,10 @@ export function cameraHistoryStep(state: CanvasState, direction: -1 | 1): Return
     return viewId === null ? null : step(historyOf(viewId), direction, camera, (id) => nodes[id] !== undefined);
 }
 
-export function withCameraHistory(base: Omit<CanvasState, 'stepCamera'>, set: CanvasSet, get: CanvasGet): CanvasState {
+/* What the history adds to the store rather than wraps. */
+export type CameraHistoryActions = 'stepCamera' | 'noteGlide';
+
+export function withCameraHistory(base: Omit<CanvasState, CameraHistoryActions>, set: CanvasSet, get: CanvasGet): CanvasState {
     /* Records the camera a jump left and where it landed; `target` names the node it landed on, if any. */
     const jumping =
         <TArgs extends unknown[]>(action: (...args: TArgs) => void, target: (state: CanvasState, args: TArgs) => string | null) =>
@@ -72,6 +75,13 @@ export function withCameraHistory(base: Omit<CanvasState, 'stepCamera'>, set: Ca
             const { viewId, camera } = get();
             if (!panning && viewId !== null) {
                 setHistory(viewId, settle(historyOf(viewId), camera));
+            }
+        },
+        noteGlide: (to, nodeId) => {
+            const { camera, viewId } = get();
+
+            if (viewId !== null) {
+                setHistory(viewId, noteJump(historyOf(viewId), camera, to, nodeId));
             }
         },
         stepCamera: (direction) => {

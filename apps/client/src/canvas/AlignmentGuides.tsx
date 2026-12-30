@@ -4,8 +4,9 @@ import clsx from 'clsx';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { lineBounds } from '@/canvas-model/line-geometry';
 import { toWorld, type Rect } from '@/canvas-model/math';
-import { alignmentGuides, gapGuides, stationaryGaps, type AlignmentGuide, type GapGuide, type StationaryGaps } from '@/canvas/alignment-guides';
+import { alignmentGuides, alignmentsOf, gapGuides, stationaryGaps, type AlignmentGuide, type GapGuide, type StationaryGaps } from '@/canvas/alignment-guides';
 import { carriedByGroups, useCanvas, useCanvasCamera, useCanvasStore, type CanvasNode, type CanvasState, type TextElement } from '@/state/canvas';
+import { haptic } from '@/state/haptics';
 
 const TICK = 4;
 
@@ -144,6 +145,8 @@ function ActiveAlignmentGuides<TGesture>({
     const selection = useCanvas((s) => s.selection);
     const hidden = useCanvas((s) => s.hidden);
     const cacheRef = useRef<StationaryCache | null>(null);
+    // Null until the gesture was measured once, since what already lined up when it began is nothing to feel.
+    const alignedRef = useRef<ReadonlySet<string> | null>(null);
     const [guides, setGuides] = useState<AlignmentGuide[]>([]);
     const [gaps, setGaps] = useState<GapGuide[]>([]);
 
@@ -155,6 +158,7 @@ function ActiveAlignmentGuides<TGesture>({
 
         if (!native && !lineMove && draft === null) {
             cacheRef.current = null;
+            alignedRef.current = null;
             setGuides((before) => (before.length === 0 ? before : []));
             setGaps((before) => (before.length === 0 ? before : []));
 
@@ -302,6 +306,14 @@ function ActiveAlignmentGuides<TGesture>({
 
         const nextGuides = alignmentGuides(moving, cache.rects);
         const nextGaps = gapGuides(moving, cache.rects, cache.gaps);
+        const alignedBefore = alignedRef.current;
+        const aligned = alignmentsOf(nextGuides, nextGaps);
+        alignedRef.current = aligned;
+
+        if (alignedBefore !== null && [...aligned].some((key) => !alignedBefore.has(key))) {
+            haptic('alignment');
+        }
+
         setGuides((before) => (sameGuides(before, nextGuides) ? before : nextGuides));
         setGaps((before) => (sameGaps(before, nextGaps) ? before : nextGaps));
     }, [canvasStore, draft, gestureRef, guidedBy, hidden, lines, nodes, rootRef, selection, texts]);

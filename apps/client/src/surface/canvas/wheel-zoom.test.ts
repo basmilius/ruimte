@@ -1,6 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 import { createManualFrames } from '../../../testing/manual-frames';
-import { createZoomGlide, NOTCH_FACTOR, wheelZoomOf } from './wheel-zoom';
+import { createZoomGlide, NOTCH_FACTOR, passesDetent, wheelZoomOf } from './wheel-zoom';
+
+describe('passesDetent', () => {
+    test('is felt on passing 100% either way and on arriving at an end, once', () => {
+        expect(passesDetent(0.98, 1.02)).toBe(true);
+        expect(passesDetent(1.02, 1)).toBe(true);
+        expect(passesDetent(3.9, 4)).toBe(true);
+        expect(passesDetent(0.11, 0.1)).toBe(true);
+    });
+
+    test('is not felt between them, on leaving 100% or on pushing past an end', () => {
+        expect(passesDetent(0.5, 0.6)).toBe(false);
+        expect(passesDetent(1, 1.02)).toBe(false);
+        expect(passesDetent(4, 4)).toBe(false);
+    });
+});
 
 describe('wheelZoomOf', () => {
     test('a notch of a mouse wheel is one step in or out, under display scaling and counted in lines too', () => {

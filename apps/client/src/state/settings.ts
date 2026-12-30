@@ -328,6 +328,8 @@ export interface Settings {
     /* Whether two fingers sideways on a trackpad go back and forward in a browser page. On, because
        it is what every browser on macOS does; off, the pages do not even report their wheel. */
     browserSwipe: boolean;
+    /* A tick in the trackpad when something lines up or reaches a limit. The desktop app on macOS only. */
+    trackpadHaptics: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
     /* What a recording of Ruimte uses. Copying when done holds for a screenshot too. */
@@ -448,6 +450,7 @@ const DEFAULT_SETTINGS: Settings = {
     breakReminderOn: false,
     breakReminderMinutes: DEFAULT_BREAK_STRETCH,
     browserSwipe: true,
+    trackpadHaptics: true,
     canvasMinimap: false,
     captureFps: 60,
     captureScale: 'screen',
@@ -583,6 +586,7 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         breakReminderOn: stored.breakReminderOn === true,
         breakReminderMinutes: breakStretchFrom(stored.breakReminderMinutes),
         browserSwipe: stored.browserSwipe !== false,
+        trackpadHaptics: stored.trackpadHaptics !== false,
         canvasMinimap: stored.canvasMinimap === true,
         captureFps: CAPTURE_FPS_CHOICES.find((fps) => fps === stored.captureFps) ?? DEFAULT_SETTINGS.captureFps,
         captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,

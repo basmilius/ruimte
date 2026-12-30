@@ -12,6 +12,7 @@ import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
+import type { TrackpadBridge } from './trackpad.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
 import type { OpenAiLivePreferences } from './voice.ts';
 
@@ -409,6 +410,8 @@ export interface DesktopBridge {
        machine this app runs. Absent off macOS and without a machine of its own. */
     previewFile?(path: string): Promise<boolean>;
     closeFilePreview?(): void;
+    /* Absent off macOS. */
+    trackpad?: TrackpadBridge;
     /* Without the update methods the client shows no update button and About says where updates come from. */
     updateState?(): Promise<UpdateState>;
     onUpdateState?(listener: (state: UpdateState) => void): () => void;

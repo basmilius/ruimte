@@ -16,6 +16,7 @@ import { useSwipeOverlay } from '@/clients/browser/swipe-overlay';
 import { canSwipeBetweenPages, desktop, type DesktopBridge } from '@/desktop/bridge';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointById, LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
+import { haptic } from '@/state/haptics';
 import { dropEndpoint, endpointKey, isOfEndpoint, splitKey } from '@/state/keys';
 import { useSettings } from '@/state/settings';
 import { fireAndForget } from '@/transport-api/transport';
@@ -756,6 +757,11 @@ class BrowserRegistry {
         this.swipes.set(key, state);
         const overlay = useSwipeOverlay.getState();
         if (outcome.kind === 'progress') {
+            // Letting go now goes to the other page.
+            if (outcome.progress === 1 && overlay.byKey[key]?.progress !== 1) {
+                haptic('level');
+            }
+
             overlay.show(key, outcome.side, outcome.progress);
             return;
         }

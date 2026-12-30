@@ -2,10 +2,12 @@ import { isModHeld, isApplePlatform } from '@adecore/ui';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { StoreApi } from 'zustand';
 import type { CameraSlice } from '@/canvas-model/camera-slice';
-import type { Point } from '@/canvas-model/math';
+import type { Camera, Point } from '@/canvas-model/math';
+import { haptic } from '@/state/haptics';
+import { createCameraGlide } from '@/surface/canvas/camera-glide';
 import { createFrameBatch, createPanBatch, windowFrames, type FrameClock } from '@/surface/canvas/pan-batch';
 import { createWheelPanSession, PAN_IDLE_MS } from '@/surface/canvas/wheel-pan-session';
-import { createZoomGlide, wheelZoomOf } from '@/surface/canvas/wheel-zoom';
+import { createZoomGlide, passesDetent, wheelZoomOf } from '@/surface/canvas/wheel-zoom';
 
 const ZOOM_SETTLE_MS = 160;
 
@@ -37,8 +39,10 @@ interface WheelCameraOptions<TEvent extends WheelInput> {
 export interface WheelCamera<TEvent extends WheelInput> {
     /* Moves the camera for one wheel event at a point of the surface; false when the event was not the camera's. */
     wheel(e: TEvent, at: () => Point): boolean;
-    /* Applies a pan that waits for its frame, so what comes next starts from the camera it leaves. */
+    /* Applies a pan that waits for its frame and ends a glide, so what comes next starts from the camera it leaves. */
     flush(): void;
+    /* Moves the camera to a place of its own over a few frames, until a wheel event or `flush`. */
+    glideTo(camera: Camera): void;
     dispose(): void;
 }
 
@@ -89,14 +93,23 @@ export function createWheelCamera<TEvent extends WheelInput>(
     const pinch = createFrameBatch<PinchStep>(
         (pending, next) => ({ factor: pending.factor * next.factor, point: next.point }),
         ({ factor, point }) => {
+            const before = store.getState().camera.zoom;
             store.getState().zoomAt(factor, point);
+
+            if (passesDetent(before, store.getState().camera.zoom)) {
+                haptic('level');
+            }
+
             stopSettle();
             timer = setTimeout(() => store.getState().settleZoom(point), ZOOM_SETTLE_MS);
         },
         frames
     );
 
+    const travel = createCameraGlide({ read: () => store.getState().camera, write: (next) => store.getState().setCamera(next) }, frames);
+
     const flush = (): void => {
+        travel.stop();
         pan.flush();
         pinch.flush();
     };
@@ -110,6 +123,8 @@ export function createWheelCamera<TEvent extends WheelInput>(
             if ((zooming || !owns) && current.defer?.(e, zooming) === true) {
                 return false;
             }
+
+            travel.stop();
 
             const locks = current.locks?.();
 
@@ -154,6 +169,12 @@ export function createWheelCamera<TEvent extends WheelInput>(
             return true;
         },
         flush,
+        glideTo(target) {
+            flush();
+            glide.stop();
+            stopSettle();
+            travel.to(target);
+        },
         dispose() {
             flush();
             glide.stop();
@@ -169,9 +190,13 @@ export function createWheelCamera<TEvent extends WheelInput>(
  * browser's pinch zoom, so this is a native one, in the capture phase because a scrollable body inside (a
  * terminal's scrollback, a thread) would otherwise scroll and pan at once.
  */
-export function useWheelCamera(rootRef: RefObject<HTMLElement | null>, store: StoreApi<CameraSlice>, options: WheelCameraOptions<WheelEvent> = {}): () => void {
+export function useWheelCamera(
+    rootRef: RefObject<HTMLElement | null>,
+    store: StoreApi<CameraSlice>,
+    options: WheelCameraOptions<WheelEvent> = {}
+): Pick<WheelCamera<WheelEvent>, 'flush' | 'glideTo'> {
     const latest = useRef(options);
-    const flushRef = useRef<(() => void) | null>(null);
+    const cameraRef = useRef<WheelCamera<WheelEvent> | null>(null);
 
     useLayoutEffect(() => {
         latest.current = options;
@@ -183,7 +208,7 @@ export function useWheelCamera(rootRef: RefObject<HTMLElement | null>, store: St
             return;
         }
         const camera = createWheelCamera<WheelEvent>(store, () => latest.current);
-        flushRef.current = camera.flush;
+        cameraRef.current = camera;
 
         const onWheel = (e: WheelEvent): void => {
             const at = (): Point => {
@@ -209,12 +234,16 @@ export function useWheelCamera(rootRef: RefObject<HTMLElement | null>, store: St
         document.addEventListener('gesturechange', swallowGesture);
         return () => {
             camera.dispose();
-            flushRef.current = null;
+            cameraRef.current = null;
             root.removeEventListener('wheel', onWheel, { capture: true });
             document.removeEventListener('wheel', swallowPinch);
             document.removeEventListener('gesturestart', swallowGesture);
             document.removeEventListener('gesturechange', swallowGesture);
         };
     }, [rootRef, store]);
-    return () => flushRef.current?.();
+
+    return {
+        flush: () => cameraRef.current?.flush(),
+        glideTo: (target) => cameraRef.current?.glideTo(target)
+    };
 }

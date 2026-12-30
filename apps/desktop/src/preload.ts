@@ -47,6 +47,13 @@ const localMacBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
+const macBridge = {
+    trackpad: {
+        haptic: (pattern) => send('trackpad:haptic', pattern),
+        onSmartZoom: on('trackpad:smart-zoom')
+    }
+} satisfies Pick<DesktopBridge, 'trackpad'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -195,6 +202,7 @@ const bridge = {
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
     ...(machineMode === 'local' && process.platform === 'darwin' ? localMacBridge : {}),
+    ...(process.platform === 'darwin' ? macBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

@@ -28,6 +28,7 @@ import type { SystemIdleState } from './power.ts';
 import type { PrintDocumentRequest, PrintDocumentResult, RenderDocumentRequest, RenderDocumentResult } from './render.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
+import type { HapticPattern } from './trackpad.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
 import type { OpenAiLivePreferences } from './voice.ts';
 
@@ -177,7 +178,8 @@ export const IPC_SEND = {
     'window:tab-strip': send<[rect: { x: number; y: number; width: number; height: number } | null]>(),
     'agents:activity': send<[activity: AgentActivity]>(),
     'update:install': send<[confirmed: boolean]>(),
-    'microphone:claim': send()
+    'microphone:claim': send(),
+    'trackpad:haptic': send<[pattern: HapticPattern]>()
 };
 
 /* The main process tells a page (`webContents.send`, `ipcRenderer.on`). */
@@ -207,7 +209,8 @@ export const IPC_EVENT = {
     'update:state': push<[state: UpdateState]>(),
     'speech:state': push<[state: SpeechState]>(),
     'speech:event': push<[event: SpeechEvent]>(),
-    'microphone:claimed': push()
+    'microphone:claimed': push(),
+    'trackpad:smart-zoom': push<[at: WindowPoint]>()
 };
 
 export type InvokeChannel = keyof typeof IPC_INVOKE;

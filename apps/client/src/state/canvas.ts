@@ -13,10 +13,10 @@ import { createStore, useStore, type StoreApi } from 'zustand';
 import { createCameraSlice, onlyCameraMoved, type CameraSlice } from '@/canvas-model/camera-slice';
 import type { DerivedFrame } from '@/canvas-model/derived-frame';
 import { lineBounds } from '@/canvas-model/line-geometry';
-import { isMeasured, unionOf, type Point, type Rect } from '@/canvas-model/math';
+import { isMeasured, unionOf, type Camera, type Point, type Rect } from '@/canvas-model/math';
 import type { NodeDirection } from '@/canvas-model/node-navigation';
 import type { ArrangeRefusal } from '@/state/arrange-group';
-import { withCameraHistory } from '@/state/canvas-camera-history';
+import { withCameraHistory, type CameraHistoryActions } from '@/state/canvas-camera-history';
 import { createCanvasContentSlice } from '@/state/canvas-content-slice';
 import { createCanvasEdgesSlice } from '@/state/canvas-edges-slice';
 import { createCanvasGestureSlice } from '@/state/canvas-gesture-slice';
@@ -131,6 +131,8 @@ export interface CanvasState extends CameraSlice {
     zoomToNode(id?: string): void;
     /* One step back (-1) or forward (1) through the places this view's camera was; false where there is none. */
     stepCamera(direction: -1 | 1): boolean;
+    /* The camera is about to glide `to` another place, to a node or not, so going back leads to where it is now. */
+    noteGlide(to: Camera, nodeId: string | null): void;
     selectNeighbor(direction: NodeDirection): void;
     beginGapMove(ids: string[], fixed?: string[]): boolean;
     moveGapNodes(offsets: Record<string, Point>): void;
@@ -273,7 +275,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
             }
         });
 
-        const base: Omit<CanvasState, 'stepCamera'> = {
+        const base: Omit<CanvasState, CameraHistoryActions> = {
             ...slice,
 
             viewId: null,
