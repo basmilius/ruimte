@@ -88,8 +88,7 @@ struct ChatAgentSheet: View {
                     open(
                         SubagentCrumb(
                             toolUseID: toolUseID, description: agent.title,
-                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy, row: agent.call?.item,
-                            stops: agent.call != nil))
+                            chatID: agent.openedBy == model.chatID ? nil : agent.openedBy, row: agent.call?.item))
                 }
             },
             fold: { fold(line.id, open: !line.open, byItself: agent.trouble != nil) }
@@ -164,11 +163,14 @@ struct ChatAgentSheet: View {
             turnRunning: turnRunning(agent.openedBy))
     }
 
-    /// The row as its chat has it now, since the one the question stood for may have moved on.
-    private func latest(_ call: AgentCall, in chatID: String) -> AgentCall {
-        chatID == model.chatID
-            ? model.subagentRow(toolUseID: call.toolUseID).map(AgentCall.init) ?? call
-            : attention?.subagents[chatID]?.last { $0.toolUseId == call.toolUseID }.map(AgentCall.init) ?? call
+    /// The row as its chat has it now, since the one the question stood for may have moved on. A chat may leave a row
+    /// out, and then only the task still says who has it.
+    private func latest(_ call: AgentCall, in chatID: String) -> AgentCall? {
+        let row =
+            chatID == model.chatID
+            ? model.subagentRow(toolUseID: call.toolUseID).map(AgentCall.init)
+            : attention?.subagents[chatID]?.last { $0.toolUseId == call.toolUseID }.map(AgentCall.init)
+        return row ?? (task(of: call) == nil ? nil : call)
     }
 
     private func forkedAt(_ chatID: String) -> Double? {
@@ -184,11 +186,7 @@ struct ChatAgentSheet: View {
     private func stop(_ agent: TreeAgent, call: AgentCall, kind: SubagentStop) {
         let send = {
             // The task may have settled or gone to another agent while the question stood.
-            guard offered(latest(call, in: agent.openedBy), of: agent) == kind,
-                task(of: call).map({ $0.childId == agent.id }) != false
-            else {
-                return
-            }
+            guard let row = latest(call, in: agent.openedBy), offered(row, of: agent) == kind else { return }
             do {
                 try await model.stopSubagent(call.toolUseID, in: agent.openedBy)
             } catch {
@@ -196,8 +194,8 @@ struct ChatAgentSheet: View {
             }
         }
         Task {
-            if kind == .task {
-                ending = await model.stopTaskQuestion(agent.id, title: agent.title, run: send)
+            if case .task(let childID) = kind {
+                ending = await model.stopTaskQuestion(childID, title: agent.title, run: send)
             } else {
                 await send()
             }

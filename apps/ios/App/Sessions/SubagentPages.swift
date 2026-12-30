@@ -131,11 +131,55 @@ struct SubagentInfoBar: View {
     }
 }
 
-/// Holds the chat that started an agent for as long as something of that agent shows. The machine only finds an agent
-/// in a chat it has loaded, and that chat says how the agent stands and what it asks.
+/// Shows something of an agent from the chat whose row follows it. The row a fork copied keeps the first agent of a
+/// task that was handed over, so what is open moves to the chat that gave the task as soon as that is known.
 struct SubagentOpener<Content: View>: View {
     let model: ChatModel
     let crumb: SubagentCrumb
+    let session: SharedMachineSession?
+    @ViewBuilder let content: (ChatModel) -> Content
+
+    var body: some View {
+        if let chatID = crumb.chatID, chatID != model.chatID {
+            HeldChat(chatID: chatID, beside: model, title: crumb.description, session: session) { followed(from: $0) }
+        } else {
+            followed(from: model)
+        }
+    }
+
+    @ViewBuilder private func followed(from opener: ChatModel) -> some View {
+        if let giver = giver(from: opener), giver != opener.chatID {
+            if giver == model.chatID {
+                content(model)
+            } else {
+                HeldChat(chatID: giver, beside: model, title: crumb.description, session: session, content: content)
+                    .id(giver)
+            }
+        } else {
+            content(opener)
+        }
+    }
+
+    /// The chat that gave the task, once the row of `opener` names another agent than the one that has it.
+    private func giver(from opener: ChatModel) -> String? {
+        let tasks = session?.tasks ?? model.presentation.agentSources?.tasks
+        guard let row = opener.subagentRow(toolUseID: crumb.toolUseID) ?? crumb.row else {
+            return ChatSubagents.taskID(id: crumb.toolUseID, origin: "ruimte").flatMap { tasks?.task($0)?.parentId }
+        }
+        let task = ChatSubagents.taskID(row).flatMap { tasks?.task($0) }
+        guard case .handedOver(_, let giver) = AgentCall(row).agent(task: task, forkedAt: opener.info?.forkOf?.at)
+        else { return nil }
+        return giver
+    }
+}
+
+/// Holds a chat for as long as something of an agent it started shows. The machine only finds an agent in a chat it has
+/// loaded, and that chat says how the agent stands and what it asks.
+private struct HeldChat<Content: View>: View {
+    let chatID: String
+    /// The chat this was opened from, on the same machine.
+    let beside: ChatModel
+    let title: String
     let session: SharedMachineSession?
     @ViewBuilder let content: (ChatModel) -> Content
     @State private var opener: ChatModel?
@@ -143,27 +187,23 @@ struct SubagentOpener<Content: View>: View {
     @State private var answered = false
 
     var body: some View {
-        if let chatID = crumb.chatID, chatID != model.chatID {
-            Group {
-                if let opener, answered || hasAnswer {
-                    content(opener)
-                } else {
-                    MobileLoadingRow(String(localized: "Loading conversation…"))
-                        .navigationTitle(crumb.description).navigationBarTitleDisplayMode(.inline)
-                }
+        Group {
+            if let opener, answered || hasAnswer {
+                content(opener)
+            } else {
+                MobileLoadingRow(String(localized: "Loading conversation…"))
+                    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             }
-            .onAppear {
-                let chat = opener ?? ChatModel(client: model.client, chatID: chatID, machineID: model.machineID)
-                opener = session?.retainChat(chat) ?? chat
-                if session == nil { chat.start() }
-            }
-            .onChange(of: hasAnswer, initial: true) { _, has in answered = answered || has }
-            .onDisappear {
-                guard let opener else { return }
-                if let session { session.releaseChat(opener) } else { opener.stop() }
-            }
-        } else {
-            content(model)
+        }
+        .onAppear {
+            let chat = opener ?? ChatModel(client: beside.client, chatID: chatID, machineID: beside.machineID)
+            opener = session?.retainChat(chat) ?? chat
+            if session == nil { chat.start() }
+        }
+        .onChange(of: hasAnswer, initial: true) { _, has in answered = answered || has }
+        .onDisappear {
+            guard let opener else { return }
+            if let session { session.releaseChat(opener) } else { opener.stop() }
         }
     }
 
@@ -324,6 +364,10 @@ struct SubagentConversationPage: View {
             }
             conversation.start()
         }
+        // The row of the chat that gave the task moves to the next agent by itself.
+        .onChange(of: model.subagentRow(toolUseID: crumb.toolUseID)?.childId) { old, _ in
+            if old != nil { conversation.refresh() }
+        }
         .onChange(of: root.agentSources?.attention?.forkedAt[chatID], initial: true) { _, forkedAt in
             presentation.readBackForkedAt = forkedAt
         }
@@ -450,7 +494,9 @@ struct SubagentSheet: View {
             SubagentOpener(model: model, crumb: crumb, session: session) { opener in
                 SubagentConversationPage(model: opener, crumb: crumb, session: session, root: model.presentation)
                     .modifier(
-                        SubagentStopButton(model: opener, crumb: crumb, tasks: model.presentation.agentSources?.tasks))
+                        SubagentStopButton(
+                            model: opener, crumb: crumb, openedIn: crumb.chatID ?? model.chatID,
+                            tasks: model.presentation.agentSources?.tasks))
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CloseButton(action: close) }
@@ -467,6 +513,8 @@ private struct SubagentStopButton: ViewModifier {
     /// The chat that started the agent.
     let model: ChatModel
     let crumb: SubagentCrumb
+    /// The chat it was opened from. A fork that led to the chat of its original may not stop the agent there.
+    let openedIn: String
     let tasks: TaskStore?
     @State private var ending: EndingAgents?
     @State private var failure: String?
@@ -478,10 +526,10 @@ private struct SubagentStopButton: ViewModifier {
                     ToolbarItem(placement: .primaryAction) {
                         Button(String(localized: "Stop"), lucideIcon: "square", role: .destructive) {
                             Task {
-                                if stop == .task, let childID = task?.childId ?? record.childId {
+                                if case .task(let childID) = stop {
                                     ending = await model.stopTaskQuestion(
                                         childID, title: ChatSubagents.title(record)
-                                    ) { await send(stop, childID: childID) }
+                                    ) { await send(stop) }
                                 } else {
                                     await send(stop)
                                 }
@@ -497,7 +545,7 @@ private struct SubagentStopButton: ViewModifier {
     private var record: ChatSubagentItem? { model.subagentRow(toolUseID: crumb.toolUseID) }
     private var task: AgentTask? { record.flatMap(ChatSubagents.taskID).flatMap { tasks?.task($0) } }
     private var stop: SubagentStop? {
-        guard crumb.stops else { return nil }
+        guard model.chatID == openedIn else { return nil }
         return record.flatMap {
             ChatSubagents.stop(
                 AgentCall($0), task: task, in: model.chatID, forkedAt: model.info?.forkOf?.at,
@@ -505,9 +553,9 @@ private struct SubagentStopButton: ViewModifier {
         }
     }
 
-    private func send(_ kind: SubagentStop, childID: String? = nil) async {
+    private func send(_ kind: SubagentStop) async {
         // The task may have settled or gone to another agent while the question stood.
-        guard stop == kind, task.map({ $0.childId == childID }) != false else { return }
+        guard stop == kind else { return }
         do {
             try await model.stopSubagent(crumb.toolUseID, in: model.chatID)
         } catch {

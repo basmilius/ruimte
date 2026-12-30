@@ -12,29 +12,18 @@ struct SubagentCrumb: Hashable, Identifiable {
     var chatID: String?
     /// The row it was opened from, for a chat that does not hold that row in the messages it loaded.
     var row: ChatSubagentItem?
-    /// False when a fork leads to an agent of its original, which is not the fork's to stop.
-    var stops = true
     /// Two chats can hold a call of the same id.
     var id: String { "\(chatID ?? "")/\(toolUseID)" }
 
-    /// The row a fork copied keeps the first agent of a task that was handed on. Only the row of the chat that gave the
-    /// task follows it, so the conversation is read there.
-    init(_ agent: ChatSubagentItem, task: AgentTask? = nil) {
-        let giver = task.flatMap { $0.childId == agent.childId ? nil : $0.parentId }
-        self.init(
-            toolUseID: agent.toolUseId, description: ChatSubagents.title(agent), chatID: giver, row: agent,
-            stops: giver == nil)
+    init(_ agent: ChatSubagentItem) {
+        self.init(toolUseID: agent.toolUseId, description: ChatSubagents.title(agent), row: agent)
     }
 
-    init(
-        toolUseID: String, description: String, chatID: String? = nil, row: ChatSubagentItem? = nil,
-        stops: Bool = true
-    ) {
+    init(toolUseID: String, description: String, chatID: String? = nil, row: ChatSubagentItem? = nil) {
         self.toolUseID = toolUseID
         self.description = description
         self.chatID = chatID
         self.row = row
-        self.stops = stops
     }
 
     /// The row moves on while the agent works, and it stays the same conversation.
@@ -106,8 +95,10 @@ enum TaskRowState: String, Equatable {
 
 /// What the Stop of an agent at work does: a task stops the node working on it, `native` has the CLI stop its own
 /// sub-agent, and one the CLI cannot stop is only marked stopped, so it may keep working until the chat's process ends.
-enum SubagentStop {
-    case task, native, mark
+enum SubagentStop: Equatable {
+    /// The task of the agent with this id, so a row that moved to another one no longer offers the same stop.
+    case task(String)
+    case native, mark
 
     var title: String {
         switch self {
@@ -165,7 +156,7 @@ enum ChatSubagents {
     }
 
     static func current(_ agent: ChatSubagentItem, task: AgentTask?, forkedAt: Double?) -> ChatSubagentItem {
-        let childID = AgentCall(agent).agent(task: task, forkedAt: forkedAt)
+        let childID = AgentCall(agent).agent(task: task, forkedAt: forkedAt)?.id
         guard task != nil || childID != agent.childId else { return agent }
         let status: ChatSubagentStatus =
             switch task?.status {
@@ -265,20 +256,17 @@ enum ChatSubagents {
 
     /// While the chat's turn runs that turn may still wait on a subagent of the CLI's own, so stopping the turn is the
     /// only offer then. A fork copies the rows of the tasks its original gave, and a stop from there would end the agent
-    /// of the original, so there is none for a task known to be of another chat. While the task is not known,
-    /// `forkedAt` tells the copied rows from the fork's own. There is none either while the row and the task name
-    /// different agents, since an older machine stops the one on the row.
+    /// of the original, so there is none for a task of another chat nor for a copied row whose task is not known. There
+    /// is none either for a task that was handed over, since an older machine stops the agent on the row.
     static func stop(
         _ call: AgentCall, task: AgentTask?, in chatID: String, forkedAt: Double?, turnRunning: Bool
     ) -> SubagentStop? {
         guard call.status == .running else { return nil }
         if call.origin == "ruimte" {
-            if let task {
-                guard task.parentId == chatID, task.status == .open, task.childId == call.childID else { return nil }
-            } else if call.copied(forkedAt: forkedAt) {
-                return nil
-            }
-            return call.childID == nil ? nil : .task
+            guard case .known(let childID) = call.agent(task: task, forkedAt: forkedAt),
+                task.map({ $0.parentId == chatID && $0.status == .open }) ?? true
+            else { return nil }
+            return .task(childID)
         }
         if call.native { return .native }
         return turnRunning ? nil : .mark

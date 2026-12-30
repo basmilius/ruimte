@@ -188,7 +188,7 @@ import XCTest
         XCTAssertEqual(shape(fork.agents), "after")
         XCTAssertNil(fork.agents[0].call)
         XCTAssertNotNil(fork.agents[0].toolUseID)
-        XCTAssertEqual(fork.agents[0].openedBy, "lead", "Only the original's row follows the task to its new agent")
+        XCTAssertEqual(fork.agents[0].openedBy, "fork")
         let kept = AgentTree(
             chatID: "fork", items: [row("child")], sources: sources([task("lead", "child", 10, id: "task-child")]))
         XCTAssertEqual(kept.agents[0].openedBy, "fork")
@@ -206,6 +206,25 @@ import XCTest
         XCTAssertEqual(shape(nested.agents), "child(task-moved)")
         let own = AgentTree(chatID: "fork", items: [row("old", ["startedAt": .number(60)])], sources: known)
         XCTAssertEqual(shape(own.agents), "old(deep)")
+    }
+
+    func testACopiedRowBelowAnotherAgentKeepsItsPlaceOnceItsTaskIsKnown() {
+        let nested = { (tasks: [AgentTask], items: [ChatSubagentItem]) in
+            var known = self.sources(
+                [self.task("lead", "child", 10)] + tasks,
+                subagents: ["child": [self.summary("task-moved", child: "old")]])
+            known.forkedAt = ["child": 50]
+            return AgentTree(chatID: "lead", items: items, sources: known)
+        }
+        XCTAssertEqual(shape(nested([], [row("child")]).agents), "child(task-moved)")
+        for child in ["old", "new"] {
+            let tree = nested([task("origin", child, 5, id: "moved")], [row("child")])
+            XCTAssertEqual(shape(tree.agents), "child(\(child))")
+            XCTAssertNil(tree.agents.first?.agents.first?.call, "Only the original may stop it")
+        }
+        let given = nested([task("lead", "new", 5, id: "moved")], [row("child"), row("old", id: "task-moved")])
+        XCTAssertEqual(shape(given.agents), "child new", "It stands under the chat that gave the task")
+        XCTAssertNotNil(given.agents.last?.toolUseID)
     }
 
     func testASettledAgentThatRunsAgainOnAnUnknownTaskReadsAsRunning() {

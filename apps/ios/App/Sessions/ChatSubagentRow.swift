@@ -39,7 +39,7 @@ private struct ChatSubagentOwnRow: View {
         ChatSubagents.taskID(record).flatMap { presentation.agentSources?.tasks?.task($0) }
     }
     private var item: ChatSubagentItem { ChatSubagents.current(record, task: task, forkedAt: presentation.forkedAt) }
-    private var crumb: SubagentCrumb { SubagentCrumb(record, task: task) }
+    private var crumb: SubagentCrumb { SubagentCrumb(record) }
 
     /// The project a task's child may make a design in, and that child's id.
     private var designSource: (workspace: MobileWorkspace, agent: String)? {

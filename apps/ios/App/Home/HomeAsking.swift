@@ -22,7 +22,7 @@ struct HomeAsker: Equatable {
         while next < found.count {
             let parent = found[next].chatID
             for agent in sources.subagents[parent] ?? [] {
-                guard let id = sources.agent(of: AgentCall(agent), in: parent), seen.insert(id).inserted else {
+                guard let id = sources.agent(of: AgentCall(agent), in: parent)?.id, seen.insert(id).inserted else {
                     continue
                 }
                 found.append(HomeAsker(chatID: id, subagent: agent.title))

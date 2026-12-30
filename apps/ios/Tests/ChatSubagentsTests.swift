@@ -130,14 +130,27 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(stop(native, nil, "lead", true), .native)
 
         let given = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "open")
-        XCTAssertEqual(stop(task, given, "lead", true), .task)
-        XCTAssertEqual(stop(task, nil, "lead", true), .task, "A closed project tells of no task")
+        XCTAssertEqual(stop(task, given, "lead", true), .task("node"))
+        XCTAssertEqual(stop(task, nil, "lead", true), .task("node"), "A closed project tells of no task")
         XCTAssertNil(stop(agent("t", extra: ["origin": .string("ruimte")]), given, "lead", false))
         XCTAssertNil(stop(task, given, "fork", true))
         let moved = TaskWire.task("1", parent: "lead", child: "after", created: 10)
         XCTAssertNil(stop(task, moved, "lead", true), "An older machine stops the agent its row still names")
         let settled = TaskWire.task("1", parent: "lead", child: "node", created: 10, status: "done", settled: 20)
         XCTAssertNil(stop(task, settled, "lead", true))
+    }
+
+    /// The question to stop a task stands open while its row may move to another agent, and a closed project has no
+    /// task that says so.
+    @MainActor func testAStopIsForTheAgentItsRowNamedWhenItWasOffered() {
+        let stop = { (child: String) in
+            ChatSubagents.stop(
+                AgentCall(self.agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string(child)])),
+                task: nil, in: "lead", forkedAt: nil, turnRunning: true)
+        }
+        XCTAssertNotNil(stop("before"))
+        XCTAssertEqual(stop("before"), stop("before"))
+        XCTAssertNotEqual(stop("before"), stop("after"))
     }
 
     /// The task list loads after the thread, and a closed project tells of no task.
@@ -149,22 +162,21 @@ final class ChatSubagentsTests: XCTestCase {
                 turnRunning: true)
         }
         XCTAssertNil(stop(10, nil))
-        XCTAssertEqual(stop(60, nil), .task)
-        XCTAssertEqual(stop(60, TaskWire.task("1", parent: "fork", child: "node", created: 60)), .task)
+        XCTAssertEqual(stop(60, nil), .task("node"))
+        XCTAssertEqual(stop(60, TaskWire.task("1", parent: "fork", child: "node", created: 60)), .task("node"))
     }
 
     @MainActor func testARowOfATaskThatWasHandedOnLeadsToTheAgentThatHasItNow() {
         let row = agent("task-1", extra: ["origin": .string("ruimte"), "childId": .string("before")])
         let kept = TaskWire.task("1", parent: "lead", child: "before")
-        XCTAssertNil(SubagentCrumb(row, task: kept).chatID)
-        XCTAssertTrue(SubagentCrumb(row, task: kept).stops)
+        XCTAssertEqual(AgentCall(row).agent(task: kept, forkedAt: 5), .known("before"))
+        XCTAssertEqual(AgentCall(row).agent(task: nil, forkedAt: nil), .known("before"))
+        XCTAssertEqual(AgentCall(row).agent(task: nil, forkedAt: 5), .unknown)
         XCTAssertEqual(ChatSubagents.current(row, task: nil, forkedAt: nil).childId, "before")
         XCTAssertNil(ChatSubagents.current(row, task: nil, forkedAt: 5).childId, "The original may have handed it on")
 
         let moved = TaskWire.task("1", parent: "lead", child: "after")
-        let crumb = SubagentCrumb(row, task: moved)
-        XCTAssertEqual(crumb.chatID, "lead")
-        XCTAssertFalse(crumb.stops, "A fork may not stop the agent of its original")
+        XCTAssertEqual(AgentCall(row).agent(task: moved, forkedAt: 5), .handedOver(to: "after", giver: "lead"))
         XCTAssertEqual(ChatSubagents.current(row, task: moved, forkedAt: 5).childId, "after")
     }
 
@@ -453,6 +465,76 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(asked.first, "attach helper")
         XCTAssertTrue(asked.contains("read helper"), "\(asked)")
         XCTAssertFalse(asked.contains { $0.hasSuffix("lead") }, "\(asked)")
+    }
+
+    /// A fork's copy of a row never follows its task, so once the task is known the page moves to the chat that gave it.
+    @MainActor func testAnOpenPageOfACopiedRowMovesToTheAgentThatHasTheTask() async throws {
+        try NativePresentationProbe.enableAccessibility()
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        let row = { (child: String) in
+            self.agentValue(
+                "task-1", started: 10,
+                extra: [
+                    "toolUseId": .string("task-1"), "origin": .string("ruimte"), "childId": .string(child),
+                ])
+        }
+        var read: [String] = []
+        let machine = ScriptedMachine([
+            .chatAttach: { payload in
+                let chat = payload["chatId"]?.stringValue ?? ""
+                var info: [String: JSONValue] = ["chatId": .string(chat), "activeTurnId": .null]
+                if chat == "fork" {
+                    info["forkOf"] = .object(["chatId": .string("parent"), "turnId": .string("t"), "at": .number(15)])
+                }
+                return .object([
+                    "info": ChatWire.info(info), "items": .array([row(chat == "fork" ? "before" : "after")]),
+                ])
+            },
+            .chatSubagent: { payload in
+                let chat = payload["chatId"]?.stringValue ?? ""
+                if payload["watch"] != .bool(false) { read.append(chat) }
+                let child = chat == "fork" ? "before" : "after"
+                let request = ChatWire.item([
+                    "id": .string("ask-\(child)"), "kind": .string("approval"), "requestId": .string("ask-\(child)"),
+                    "toolName": .string("Bash"), "description": .string("Command of \(child)"),
+                    "input": .object(["command": .string("run-\(child)")]),
+                ])
+                return .object([
+                    "items": .array([]), "history": .object(["cursor": .null, "hasMore": .bool(false)]),
+                    "live": .bool(true), "source": .string("claude-transcript"), "pending": .array([request]),
+                    "context": .object([
+                        "provider": .string("claude"), "cwd": .string("/tree"), "chatId": .string(child),
+                    ]),
+                ])
+            },
+        ])
+        let fork = session.retainChat(ChatModel(client: machine, chatID: "fork", machineID: "machine"))
+        defer { session.releaseChat(fork) }
+        fork.furnish(session: session, workspace: nil)
+        await displayFrames(10)
+        let crumb = SubagentCrumb(row("before").chatItem.subagentItem!)
+        let host = UIHostingController(
+            rootView: NavigationStack {
+                SubagentOpener(model: fork, crumb: crumb, session: session) { opener in
+                    SubagentConversationPage(model: opener, crumb: crumb, session: session, root: fork.presentation)
+                }
+            })
+        let window = UIWindow.showing(host)
+        defer { window.close() }
+        _ = NativePresentationProbe.labels(in: host.view)
+        await displayFrames(20)
+        XCTAssertEqual(Set(read), ["fork"])
+        let waiting = NativePresentationProbe.labels(in: host.view)
+        XCTAssertFalse(waiting.contains { $0.contains("run-") }, "\(waiting)")
+
+        session.tasks.put(TaskWire.task("1", parent: "parent", child: "after", created: 10))
+        await displayFrames(30)
+        XCTAssertEqual(read.last, "parent")
+        let moved = NativePresentationProbe.labels(in: host.view)
+        XCTAssertTrue(moved.contains { $0.contains("run-after") }, "\(moved)")
+        XCTAssertFalse(moved.contains { $0.contains("run-before") }, "\(moved)")
     }
 
     @MainActor func testAConversationIsReadAgainOnceTheChatThatFailedToLoadIsThere() async throws {
