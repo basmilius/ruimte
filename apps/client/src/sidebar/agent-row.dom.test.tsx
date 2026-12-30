@@ -139,7 +139,7 @@ describe('the row of an agent', () => {
         }
 
         expect(marks('there-busy')).toContain('Process warning');
-        expect(description('there-busy')).toBe('Working, but silent for 1 min. See Processes to step in.');
+        expect(description('there-busy')).toBe('Working, but nothing heard for a while. See Processes to step in.');
         expect(description('here-busy')).toBe(description('there-busy'));
         expect(row('there-idle')!.hasAttribute('aria-describedby')).toBe(false);
         expect(row('there-busy')!.querySelector('[aria-label="Running"]')).not.toBeNull();

@@ -47,7 +47,8 @@ export function alertText(alert: ProcessAlert, now: number): string {
     const name = alert.name ?? i18next.t('processes:alert.unnamedProcess');
     switch (alert.kind) {
         case 'silent':
-            return i18next.t('processes:alert.silent', { elapsed: formatDuration(now - alert.since) });
+            // No duration: a terminal agent's `since` stays behind on a hook that changes nothing but the time.
+            return i18next.t('processes:alert.silent');
         case 'busy-after-turn':
             return i18next.t('processes:alert.busyAfterTurn', { name, percent: formatPercent(alert.value) });
         case 'memory':

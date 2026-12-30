@@ -3,7 +3,7 @@
     "alert": {
         "unnamedProcess": "Een proces",
         "unnamedAgent": "De agent",
-        "silent": "Werkt, maar is al {{elapsed}} stil",
+        "silent": "Aan het werk, maar al een tijd stil",
         "busyAfterTurn": "{{name}} gebruikt nog {{percent}} van een core na de turn",
         "memory": "{{name}} gebruikt {{size}}",
         "agentGone": "{{agent}} is gestopt maar staat nog als actief",
