@@ -56,11 +56,18 @@ enum DraftChoice { case mine, theirs, both }
     }
     /// Whether the machine listed its drafts on this link. Before that, what it holds is not known.
     private(set) var listed = false
+    @ObservationIgnored private var listing = false
+    /// Something changed while the list was read, which nothing brings up again if that read fails.
+    @ObservationIgnored private var missed = false
+    @ObservationIgnored private var linked = false
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private lazy var live = LiveResource(
         client: client,
         events: [.apply(.draftChanged, as: StoredDraft.self) { [weak self] in self?.receive($0) }],
-        connection: { [weak self] _ in self?.linkChanged() },
+        connection: { [weak self] in
+            self?.linkChanged()
+            self?.linked = $0
+        },
         read: { [weak self] in await self?.refresh() })
 
     private var unsentKey: String { "ruimte.ios.unsentDrafts.\(machineID)" }
@@ -154,7 +161,9 @@ enum DraftChoice { case mine, theirs, both }
 
     private func linkChanged() {
         generation += 1
+        linked = false
         listed = false
+        listing = false
         sending = [:]
     }
 
@@ -170,14 +179,29 @@ enum DraftChoice { case mine, theirs, both }
 
     private func refresh() async {
         guard client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
+        guard !listing else {
+            missed = true
+            return
+        }
         let current = generation
+        let before = held
+        listing = true
+        missed = false
+        defer {
+            if current == generation {
+                listing = false
+                if !listed && missed { Task { await refresh() } }
+            }
+        }
         guard
             let answer = try? await client.request(.draftList, payload: .object([:]))
                 .decoded(as: DraftListResult.self), current == generation
         else { return }
         var drafts = Dictionary(answer.drafts.map { ($0.chatId, $0) }) { $0.rev > $1.rev ? $0 : $1 }
-        // A save told while the list was on its way is the newer of the two.
-        for (chatID, draft) in held where draft.rev > drafts[chatID]?.rev ?? .max { drafts[chatID] = draft }
+        // A save told while the list was on its way is the newer of the two, also of a chat the list does not name yet.
+        for (chatID, draft) in held where draft.rev > drafts[chatID]?.rev ?? before[chatID]?.rev ?? -1 {
+            drafts[chatID] = draft
+        }
         held = drafts
         listed = true
         for chatID in unsent.union(shown.keys) { settle(chatID) }
@@ -185,7 +209,12 @@ enum DraftChoice { case mine, theirs, both }
 
     /// Brings the copy here and the one on the machine together, unless a person is typing or a save is on its way.
     private func settle(_ chatID: String) {
-        guard listed, pauses[chatID] == nil, sending[chatID] == nil else { return }
+        guard listed else {
+            // The read at the start of this link failed, or is still on its way.
+            if linked { Task { await refresh() } }
+            return
+        }
+        guard pauses[chatID] == nil, sending[chatID] == nil else { return }
         let open = opened(chatID)
         // A chat nobody has open follows once it is opened. Only what was typed in it here leaves without that.
         guard open != nil || unsent.contains(chatID) else { return }

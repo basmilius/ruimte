@@ -186,6 +186,58 @@ import XCTest
         XCTAssertEqual(machine.saves.count, 1)
     }
 
+    /// A screen starts with a model of its own before it takes the one the session still holds.
+    func testAChatStillFollowsAfterAnotherModelOfItCameAndWent() async {
+        sync.start()
+        await waitForNativeState { [sync] in sync!.listed }
+        let held = ChatModel(client: machine, chatID: "chat", machineID: machineID, draftRoot: root)
+        composition = held.composition
+        sync.show(held.composition)
+        do {
+            let brief = ChatModel(client: machine, chatID: "chat", machineID: machineID, draftRoot: root)
+            sync.show(brief.composition)
+        }
+        machine.save("chat", "Typed there")
+        XCTAssertEqual(held.draft, "Typed there")
+    }
+
+    func testANewDraftThatIsSavedWhileTheListIsReadArrives() async {
+        composition = make()
+        sync.show(composition)
+        machine.afterList = { $0.save("chat", "Typed there") }
+        sync.start()
+        await waitForNativeState { [sync] in sync!.listed }
+        XCTAssertEqual(composition.text, "Typed there")
+        XCTAssertEqual(sync.holding, ["chat"])
+        XCTAssertTrue(machine.saves.isEmpty)
+    }
+
+    func testDraftsStillTravelAfterTheListFailedOnce() async {
+        composition = make()
+        sync.show(composition)
+        machine.listFailures = 1
+        sync.start()
+        await waitForNativeState { [machine] in machine!.listFailures == 0 }
+        XCTAssertFalse(sync.listed)
+        machine.save("chat", "Typed there")
+        await waitForNativeState { [composition] in composition!.text == "Typed there" }
+        XCTAssertEqual(composition.text, "Typed there")
+        composition.text = "Typed there and here"
+        await pause()
+        XCTAssertEqual(machine.saves.map(\.text), ["Typed there and here"])
+    }
+
+    func testADraftSavedWhileAReadOfTheListFailsArrives() async {
+        composition = make()
+        sync.show(composition)
+        machine.listFailures = 1
+        machine.afterList = { $0.save("chat", "Typed there") }
+        sync.start()
+        await waitForNativeState { [composition] in composition!.text == "Typed there" }
+        XCTAssertEqual(composition.text, "Typed there")
+        XCTAssertEqual(machine.requests.filter { $0 == .draftList }.count, 2)
+    }
+
     func testFilesAttachedHereStayWhenAnotherDraftArrives() async throws {
         await open()
         let id = try XCTUnwrap(composition.reserve("note.txt"))
@@ -436,6 +488,10 @@ import XCTest
     /// A machine from before `quotes`, whose schema leaves the field out.
     @ObservationIgnored var dropsQuotes = false
     @ObservationIgnored var beforeSave: ((DraftMachine) -> Void)?
+    /// How many reads of the list fail from now on.
+    var listFailures = 0
+    /// Runs once the list was read and before its answer arrives.
+    @ObservationIgnored var afterList: ((DraftMachine) -> Void)?
     private(set) var drafts: [String: StoredDraft] = [:]
     private(set) var saves: [Save] = []
     private(set) var requests: [WireRequest] = []
@@ -462,7 +518,20 @@ import XCTest
         requests.append(type)
         guard events.connected else { throw MachineClientError.disconnected }
         switch type {
-        case .draftList: return try JSONValue(encoding: DraftListResult(drafts: Array(drafts.values)))
+        case .draftList:
+            if listFailures > 0 {
+                listFailures -= 1
+                afterList?(self)
+                afterList = nil
+                // The change is told while the answer is still on its way.
+                await Task.yield()
+                await Task.yield()
+                throw MachineClientError.server(code: "internal", message: "Not now")
+            }
+            let list = DraftListResult(drafts: Array(drafts.values))
+            afterList?(self)
+            afterList = nil
+            return try JSONValue(encoding: list)
         case .draftSet:
             beforeSave?(self)
             beforeSave = nil

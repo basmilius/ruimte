@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { runtimeModeLabel, useChatPreferences } from '@adecore/agents-react/chat';
-import { useProviderAccountsStore } from '@adecore/agents-react/state';
 import type { EventMap, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { windowWorkspace } from '@/workspace/window';
@@ -10,9 +9,6 @@ import { FakeMachine } from '../../testing/fake-machine';
 import { fakeProvider } from '../../testing/fake-provider';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 import { emptyCanvas } from '../../testing/project-fixtures';
-
-// The endpoint `openFakeWorkspace` puts the machine behind.
-const FAKE_MACHINE = 'fake-machine';
 
 const MAIN = emptyCanvas();
 
@@ -166,8 +162,6 @@ beforeEach(() => {
 afterEach(async () => {
     await page?.unmount();
     workspace?.close();
-    // The next test's window has not heard from the machine yet either.
-    useProviderAccountsStore.getState().forget(FAKE_MACHINE);
 });
 
 describe('the agent submenu', () => {

@@ -1,4 +1,4 @@
-import { dayOf, useUsageStore } from '@adecore/agents-react/state';
+import { dayOf } from '@adecore/agents-react/state';
 import { localTimeZone } from '@adecore/ui/format';
 import { ActionRefusal, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
 import {
@@ -39,8 +39,6 @@ export interface MachineReach {
     alerts(): readonly ProcessAlert[];
     /* The volumes of the machine that are nearly full. */
     volumes(): readonly VolumeAlert[];
-    /* The plan windows this window already holds for the machine, or null before any read. */
-    limits(): UsageLimitsSnapshot | null;
     /* Node titles by id, for a group or a warning that names a node. */
     titles(): ReadonlyMap<string, string>;
     now(): Date;
@@ -59,7 +57,6 @@ const LIVE_MACHINE: MachineReach = {
     sample: () => useProcesses.getState().byEndpoint[currentEndpointId()]?.sample ?? null,
     alerts: () => useProcessWarnings.getState().byEndpoint[currentEndpointId()] ?? [],
     volumes: () => useProcessWarnings.getState().volumesByEndpoint[currentEndpointId()] ?? [],
-    limits: () => useUsageStore.getState().byScope[currentEndpointId()]?.limits ?? null,
     titles: () => new Map(projectNodes().map((node) => [node.id, node.title])),
     now: () => new Date(),
     timeZone: () => localTimeZone() ?? 'UTC',
@@ -272,8 +269,9 @@ export function machineActions(overrides: Partial<MachineReach> = {}): ActionHan
             }
             return { output: usageOf(await ask((transport) => transport.request('usage.summary', payload))) };
         },
+        // Always asked: the usage store follows changes only while something on screen shows the limits.
         'usage.limits': async () => ({
-            output: limitsOf(machine.limits() ?? (await ask((transport) => transport.request('usage.limits', {}))), machine.now().getTime())
+            output: limitsOf(await ask((transport) => transport.request('usage.limits', {})), machine.now().getTime())
         })
     };
 }

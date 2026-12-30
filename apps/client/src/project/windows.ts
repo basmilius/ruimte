@@ -6,8 +6,9 @@ import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge'
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
+import { useDocument } from '@/state/document';
 import { endpointKey, splitKey } from '@/state/keys';
-import { currentProjectKey, useProject } from '@/state/project';
+import { currentProjectKey, type LeaveAnswer, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { toastFailure } from '@/state/toasts';
 import { auxWindowId } from '@/state/window-target';
@@ -34,11 +35,11 @@ export function openInNewWindow(endpointId: string, projectId: string, { viewId,
 }
 
 // The last window stays open on the start screen when its last project closes.
-async function closeShownProject(): Promise<void> {
+async function closeShownProject(leaving?: LeaveAnswer): Promise<void> {
     const closeWindow = desktop()?.closeWindowIfOthers;
 
     if (!closeWindow) {
-        await closeProject();
+        await closeProject(leaving);
 
         return;
     }
@@ -49,7 +50,7 @@ async function closeShownProject(): Promise<void> {
         return;
     }
 
-    await workspace.connection.projects.closeProject();
+    await workspace.connection.projects.closeProject(leaving);
 
     if (!(await closeWindow().catch(() => false))) {
         showStart();
@@ -64,6 +65,7 @@ async function closeShownProject(): Promise<void> {
 export async function closeProjectOn(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean> {
     const key = endpointKey(endpointId, summary.projectId);
     const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
+    let leaving: LeaveAnswer | undefined;
 
     if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
@@ -72,8 +74,14 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
         if ((await openProject(nextEndpointId, nextProjectId)) !== 'done' || isOpenHere(endpointId, summary.projectId)) {
             return false;
         }
-    } else if (isOpenHere(endpointId, summary.projectId) && !(await confirmLeavingConflict())) {
-        return false;
+    } else if (isOpenHere(endpointId, summary.projectId)) {
+        const answer = await confirmLeavingConflict();
+
+        if (answer === null) {
+            return false;
+        }
+
+        leaving = answer;
     }
 
     await letGo();
@@ -81,7 +89,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
     if (isOpenHere(endpointId, summary.projectId)) {
         // The switcher gives each project the whole window.
         const tabs = useSettings.getState().projectNavigation === 'tabs';
-        await (!tabs || isOnlyTab(key) ? closeShownProject() : closeProject());
+        await (!tabs || isOnlyTab(key) ? closeShownProject(leaving) : closeProject(leaving));
 
         return true;
     }
@@ -110,12 +118,66 @@ export function wantsNewWindow(
 export interface MoveDeps {
     shell: Pick<DesktopBridge, 'moveToNewWindow'> | null;
     hasProject(): boolean;
-    confirm(): Promise<boolean>;
-    flush(): Promise<void>;
-    leave(): Promise<void>;
+    confirm(): Promise<LeaveAnswer | null>;
+    /* Saves what is on screen, and throws when that did not work. */
+    save(leaving: LeaveAnswer): Promise<void>;
+    leave(leaving: LeaveAnswer): Promise<void>;
     toStart(): void;
     shownKey(): string | null;
-    showTab(key: string): Promise<void>;
+    showTab(key: string, leaving: LeaveAnswer): Promise<void>;
+}
+
+async function saveWorkspace(leaving: LeaveAnswer): Promise<void> {
+    const workspace = windowWorkspace();
+    if (!workspace) {
+        return;
+    }
+    const { drawings, diagrams, projects } = workspace.connection;
+    // A view still waiting on its undo goes for good, as on every way out, and before the save so a refusal is heard here.
+    useDocument.getState().purgeTrash();
+    await Promise.all([drawings.flushOrRefuse(), diagrams.flushOrRefuse()]);
+    // The edits of a conflict the person chose to leave behind cannot be written, and the new window reads the file as it is.
+    if (useProject.getState().conflict === null || !leaving.dropsConflict()) {
+        await projects.flush();
+    }
+}
+
+/* Says why the project is still here, unless a conflict nobody was asked about yet says so in its own dialog. */
+function sayNotSaved(leaving: LeaveAnswer, e: unknown): void {
+    const { conflict, error } = useProject.getState();
+    if (conflict === null || leaving.dropsConflict()) {
+        toastFailure(i18next.t('project:error.projectNotSaved'), error === null ? e : new Error(error));
+    }
+}
+
+/*
+ * What is on screen reaches its files before another window reads them, and this one stays live until the shell took the
+ * project. Null when the project has to stay: the person kept its conflict, or it could not be saved.
+ */
+async function savedForMove(deps: Omit<MoveDeps, 'shell'>): Promise<LeaveAnswer | null> {
+    const key = deps.shownKey();
+    const leaving = await deps.confirm();
+    if (leaving === null) {
+        return null;
+    }
+    try {
+        await deps.save(leaving);
+    } catch (e) {
+        sayNotSaved(leaving, e);
+        return null;
+    }
+    // A project picked meanwhile is not the one to move.
+    return deps.shownKey() === key ? leaving : null;
+}
+
+/* After the shell took the project: on to the tab beside it, or to the start screen. */
+async function goOn(next: string | null, leaving: LeaveAnswer, deps: Omit<MoveDeps, 'shell'>): Promise<void> {
+    if (next !== null) {
+        await fireAndForget('deps.showTab', deps.showTab(next, leaving));
+        return;
+    }
+    await fireAndForget('deps.leave', deps.leave(leaving));
+    deps.toStart();
 }
 
 async function flushWorkspace(): Promise<void> {
@@ -132,13 +194,13 @@ const REAL_MOVE: MoveDeps = {
     shell: null,
     hasProject: () => windowWorkspace() !== null,
     confirm: confirmLeavingConflict,
-    flush: flushWorkspace,
+    save: saveWorkspace,
     leave: leaveWorkspace,
     toStart: showStart,
     shownKey: currentProjectKey,
-    showTab: async (key) => {
+    showTab: async (key, leaving) => {
         const { endpointId, id } = splitKey(key);
-        await openProject(endpointId, id);
+        await openProject(endpointId, id, leaving);
     }
 };
 
@@ -154,19 +216,16 @@ export async function goHome(): Promise<boolean> {
         return false;
     }
 
-    const leavesConflict = useProject.getState().conflict !== null;
+    const leaving = await confirmLeavingConflict();
 
-    if (!(await confirmLeavingConflict()) || windowWorkspace() !== workspace) {
+    if (leaving === null || windowWorkspace() !== workspace) {
         return false;
     }
 
     try {
-        await leaveWorkspace({ dropsConflict: leavesConflict });
+        await leaveWorkspace(leaving);
     } catch (e) {
-        // A conflict that came up meanwhile has its own dialog on screen.
-        if (leavesConflict || useProject.getState().conflict === null) {
-            toastFailure(i18next.t('project:error.projectNotSaved'), e);
-        }
+        sayNotSaved(leaving, e);
 
         return false;
     }
@@ -184,16 +243,18 @@ export async function goHome(): Promise<boolean> {
  * The project on screen, into a window of its own, whose corner goes to `at` when given. What is on
  * screen reaches its files first, so the new window reads what this one showed; the shell hands the
  * project over in one step, and only then does this window let go of it: for the tab beside it when
- * the window has tabs, or else for the start screen.
+ * the window has tabs, or else for the start screen. An edit that cannot be saved keeps the project here.
  */
 export async function moveToNewWindow({ at, ...overrides }: Partial<MoveDeps> & { at?: WindowPoint } = {}): Promise<boolean> {
     const deps: MoveDeps = { ...REAL_MOVE, shell: desktop(), ...overrides };
     const move = deps.shell?.moveToNewWindow;
-    if (!move || !deps.hasProject() || !(await deps.confirm())) {
+    if (!move || !deps.hasProject()) {
         return false;
     }
-    // A conflict the person chose to leave behind cannot be written, and the new window reads the file as it is.
-    await fireAndForget('deps.flush', deps.flush());
+    const leaving = await savedForMove(deps);
+    if (leaving === null) {
+        return false;
+    }
     const key = deps.shownKey();
     const next = key === null ? null : tabAfterClosing(key);
     if (!(await (at === undefined ? move() : move(at)))) {
@@ -202,12 +263,7 @@ export async function moveToNewWindow({ at, ...overrides }: Partial<MoveDeps> & 
     if (key !== null) {
         dropWindowTab(key);
     }
-    if (next !== null) {
-        await fireAndForget('deps.showTab', deps.showTab(next));
-        return true;
-    }
-    await fireAndForget('deps.leave', deps.leave());
-    deps.toStart();
+    await goOn(next, leaving, deps);
     return true;
 }
 
@@ -237,7 +293,8 @@ let dragStarting: Promise<unknown> = Promise.resolve();
 /*
  * A pressed tab left the window: the shell opens it in a window of its own that follows the pointer.
  * What is on screen reaches its files first, so that window reads what this one showed, and this
- * window goes on to the tab beside it, or to the start screen. Another tab leaves the window as it is.
+ * window goes on to the tab beside it, or to the start screen. Another tab leaves the window as it is,
+ * and so does an edit that cannot be saved.
  */
 export function tearOutTab(key: string, grab: WindowPoint, tabWidth: number, overrides: Partial<TearOutDeps> = {}): Promise<boolean> {
     const started = startTearOut(key, grab, tabWidth, { ...REAL_MOVE, shell: desktop(), ...overrides });
@@ -254,21 +311,16 @@ async function startTearOut(key: string, grab: WindowPoint, tabWidth: number, de
     }
     const shown = deps.shownKey() === key;
     const next = shown ? tabAfterClosing(key) : null;
-    // The tab leaves the strip at once, before anything waits, and comes back only if the shell says no.
+    // The tab leaves the strip at once, before anything waits, and comes back only if it cannot go.
     const before = useWindowTabs.getState().tabs;
     detachWindowTab(key);
-    if (shown) {
-        await fireAndForget('deps.flush', deps.flush());
-    }
-    if (!(await drag('start', key, grab, false, tabWidth).catch(() => false))) {
+    const leaving = shown ? await savedForMove(deps) : null;
+    if ((shown && leaving === null) || !(await drag('start', key, grab, false, tabWidth).catch(() => false))) {
         restoreWindowTabs(before);
         return false;
     }
-    if (next !== null) {
-        await fireAndForget('deps.showTab', deps.showTab(next));
-    } else if (shown) {
-        await fireAndForget('deps.leave', deps.leave());
-        deps.toStart();
+    if (leaving !== null) {
+        await goOn(next, leaving, deps);
     }
     return true;
 }

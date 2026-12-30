@@ -8,6 +8,7 @@ import { perform } from '@/action-port/perform';
 import { ElapsedTime } from '@/attention/WaitLabel';
 import { WorkingMark } from '@/attention/WorkingMark';
 import { copyTextOrRefuse } from '@/clipboard';
+import { useUiProjects } from '@/project/ui-projects';
 import { partsOf, type Exchange } from './answer';
 import { answerPort } from './answer-port';
 import { putAnswer } from './answer-standing';
@@ -46,6 +47,7 @@ function AnswerBody({
     closed: string | null;
 }) {
     const { t } = useTranslation('agent-chat');
+    const project = useUiProjects(endpointId);
 
     return partsOf(answer).map((part, index) => {
         if (part.kind === 'words') {
@@ -59,9 +61,16 @@ function AnswerBody({
         const port = answerPort(endpointId, { chatId, itemId: answer.id, blockId: block.id, revision: block.revision ?? '' });
 
         return (
-            <div key={name} className="overflow-hidden rounded-xl border border-border bg-surface pt-3 has-[table]:pt-0">
+            <div key={name} className="overflow-hidden rounded-xl border border-border bg-surface pt-2">
                 <ErrorBoundary label={block.id} compact resetKeys={[block.revision]}>
-                    <UiBlockView block={block} name={name} port={port} message={{ scopeId: endpointId, chatId, itemId: answer.id }} closed={shut} />
+                    <UiBlockView
+                        block={block}
+                        name={name}
+                        port={port}
+                        project={project}
+                        message={{ scopeId: endpointId, chatId, itemId: answer.id }}
+                        closed={shut}
+                    />
                 </ErrorBoundary>
             </div>
         );

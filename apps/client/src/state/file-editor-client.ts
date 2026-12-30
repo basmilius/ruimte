@@ -89,6 +89,8 @@ interface OpenFile<TState, TDocument, TContent> {
     store: StoreApi<TState>;
     saveTimer: ReturnType<typeof setTimeout> | null;
     saving: Promise<void> | null;
+    /* The last save that was answered did not land. */
+    refused: boolean;
     /* Rises with every request for the document, so a reply that arrives late never lands after a newer one. */
     generation: number;
     /* A request for the document is on its way, whose reply already says where the file stands. */
@@ -211,6 +213,22 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             if (state.dirty && !file.kept.write({ base: file.base, content: state.exportContent() }, this.storage)) {
                 throw new Error(i18next.t(this.channel.errors.save));
             }
+        }
+    }
+
+    /* The last flush of a project another window takes over now. A machine that did not take a file keeps the project here; one that is away gets the kept work later. */
+    async flushOrRefuse(): Promise<void> {
+        await this.flushOrKeep();
+
+        const refused = this.held().some((file) => {
+            const { conflict, dirty } = file.store.getState();
+
+            // An edit made while a save was out waits for its own, which says nothing about the one that was refused.
+            return dirty && (file.refused || conflict !== null || file.saveTimer === null);
+        });
+
+        if (refused && this.transport.status === 'open') {
+            throw new Error(i18next.t(this.channel.errors.save));
         }
     }
 
@@ -501,6 +519,7 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
             store: this.editors.of(viewId),
             saveTimer: null,
             saving: null,
+            refused: false,
             generation: 1,
             opening: true,
             loaded: false,
@@ -657,11 +676,13 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
                 }
                 file.kept.remove(this.storage);
                 file.retriedRev = null;
+                file.refused = false;
                 file.base = file.base === null ? null : { ...withContent(file.base, content), rev };
                 file.store.getState().setRev(rev);
                 file.store.getState().setError(null);
             })
             .catch((e: unknown) => {
+                file.refused = true;
                 file.store.getState().setDirty(true);
                 if (e instanceof TransportError && e.code === 'rev-conflict') {
                     // Our own write never reaches the watcher, so the newer document has to be asked for.

@@ -495,6 +495,38 @@ describe('text that did not reach the disk', () => {
         expect(draft()?.text).toBe('first');
     });
 
+    test('says it is not kept while the storage has no room, until a later try fits or the file is saved', async () => {
+        const { setItem } = globalThis.localStorage;
+        const failSave = async (text: string): Promise<void> => {
+            drafts.edit(MACHINE, PATH, text);
+            jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);
+            await turnOver();
+            await link.refuse('not-connected');
+        };
+        const fill = (): void => {
+            globalThis.localStorage.setItem = () => {
+                throw new DOMException('Full', 'QuotaExceededError');
+            };
+        };
+
+        fill();
+        await failSave('mine');
+        expect(draft()).toMatchObject({ text: 'mine', unkept: true });
+
+        globalThis.localStorage.setItem = setItem;
+        await failSave('mine too');
+        expect(draft()?.unkept).toBe(false);
+
+        fill();
+        await failSave('mine three');
+        expect(draft()?.unkept).toBe(true);
+        drafts.retry(MACHINE);
+        await turnOver();
+        await link.land(2);
+        expect(draft()).toMatchObject({ disk: 'mine three' });
+        expect(draft()?.unkept).toBeUndefined();
+    });
+
     test('is kept when its save fails, so a page that crashes later loses nothing', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         jest.advanceTimersByTime(AUTOSAVE_DELAY_MS);

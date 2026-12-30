@@ -1,3 +1,4 @@
+import type { UiProject } from '@adecore/agents-react';
 import { failedSendOutcome } from '@adecore/agents-react/chat';
 import { Markdown, UI_RENDERERS, UiBlockFrame, type UiRenderContext, type UiRendererProps } from '@adecore/agents-react/chat/ui';
 import {
@@ -103,7 +104,7 @@ function hasFailed({ state }: Picked): boolean {
 const LITERAL = new Set(['Tag', 'Choice', 'Item', 'Switch', 'Button', 'Leaf']);
 /* Parents that stack what they hold, where words and chips beside each other are one paragraph. */
 const STACKS = new Set(['$block', 'Tab', 'Pane', 'Section']);
-const INLINE = new Set(['$text', 'Tag', 'Keys', 'File', 'Commit', 'Node', 'Ref', 'Diff']);
+const INLINE = new Set(['$text', 'Tag', 'Keys', 'File', 'Commit', 'Node', 'Project', 'Ref', 'Diff']);
 
 /* The texts the agent wrote out. The value of an expression is data, and data is not Markdown. */
 function writtenTexts(nodes: readonly UiNode[]): Set<string> {
@@ -126,10 +127,9 @@ interface NodesProps {
     parent: string;
     written: ReadonlySet<string>;
     context: UiRenderContext;
-    projectMark: UiBlockPort['projectMark'];
 }
 
-function NodeBody({ node, parent, written, context, projectMark }: Omit<NodesProps, 'nodes'> & { node: UiViewNode }): ReactNode {
+function NodeBody({ node, parent, written, context }: Omit<NodesProps, 'nodes'> & { node: UiViewNode }): ReactNode {
     if (node.type === '$text') {
         const text = String(node.props.text ?? '');
 
@@ -141,7 +141,7 @@ function NodeBody({ node, parent, written, context, projectMark }: Omit<NodesPro
     }
 
     if (node.type === 'Table') {
-        return <HomeTable node={node as UiViewNode<UiProps<'Table'>>} context={context} projectMark={projectMark} />;
+        return <HomeTable node={node as UiViewNode<UiProps<'Table'>>} context={context} />;
     }
 
     const Renderer = UI_RENDERERS[node.type] as ((props: UiRendererProps<Record<string, unknown>>) => ReactNode) | null;
@@ -153,16 +153,16 @@ function NodeBody({ node, parent, written, context, projectMark }: Omit<NodesPro
 
     return (
         <Renderer node={node} context={context}>
-            <Nodes nodes={node.children} parent={node.type} written={written} context={context} projectMark={projectMark} />
+            <Nodes nodes={node.children} parent={node.type} written={written} context={context} />
         </Renderer>
     );
 }
 
-function Nodes({ nodes, parent, written, context, projectMark }: NodesProps): ReactNode {
+function Nodes({ nodes, parent, written, context }: NodesProps): ReactNode {
     const draw = (node: UiViewNode): ReactNode => {
         const body = (
             <ErrorBoundary label={node.type} compact resetKeys={[node]}>
-                <NodeBody node={node} parent={parent} written={written} context={context} projectMark={projectMark} />
+                <NodeBody node={node} parent={parent} written={written} context={context} />
             </ErrorBoundary>
         );
         const live = context.liveNode?.(node.id);
@@ -217,6 +217,8 @@ interface UiBlockViewProps<Link extends UiBlockLink> {
     block: UiBlock;
     name: string;
     port: UiBlockPort<Link>;
+    /* The project a row, a Project or a Run names, by id; null for one the host does not know. */
+    project: (id: string) => UiProject | null;
     /* The chat message that holds the block, whose attachments it may show. */
     message?: { scopeId: string; chatId: string; itemId: string };
     /* Why the host can be asked nothing now, which closes the choices too; null while it can. */
@@ -228,7 +230,7 @@ interface UiBlockViewProps<Link extends UiBlockLink> {
  * a card that has one. `name` is the block's for as long as it is on the page, whatever its revision; a view of
  * another name is another view, so it goes in the `key` too.
  */
-export function UiBlockView<Link extends UiBlockLink>({ block, name, port, message, closed = null }: UiBlockViewProps<Link>) {
+export function UiBlockView<Link extends UiBlockLink>({ block, name, port, project, message, closed = null }: UiBlockViewProps<Link>) {
     // The state changes in place and only its snapshot says so; compiled, the first evaluation would stay.
     'use no memo';
     const { t } = useTranslation('agent-chat');
@@ -308,6 +310,7 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, messa
         link: links.link,
         openLink: links.open,
         openUrl: (url) => port.openUrl(url),
+        project,
         liveNode: (nodeId) => queries.nodeState(ids.get(nodeId) ?? nodeId),
         ...(queries.ready && closed === null ? { onChoose: choose } : { choiceReason: closed ?? queries.status?.reason ?? t('blocks.choice.reading') })
     };
@@ -317,12 +320,12 @@ export function UiBlockView<Link extends UiBlockLink>({ block, name, port, messa
             <UiBlockFrame
                 nodes={evaluation.nodes}
                 phase="final"
-                draw={(nodes, parent) => <Nodes nodes={nodes} parent={parent} written={written} context={context} projectMark={port.projectMark} />}
+                draw={(nodes, parent) => <Nodes nodes={nodes} parent={parent} written={written} context={context} />}
                 context={context}
                 // A page of live cards that all say when they were read says nothing; one that could not read does.
                 live={queries.status?.state === 'fresh' ? null : queries.status}
                 shownAsText={readable ? null : t('blocks.unreadable')}
-                className="rounded-none! border-0! bg-transparent! shadow-none! not-has-[>[id]]:px-3.5 not-has-[>[id]]:pb-3"
+                bare
             >
                 {readable ? undefined : <Markdown text={block.fallback} fileLinks={false} />}
             </UiBlockFrame>

@@ -47,7 +47,6 @@ final class IntelligentUIPresentationTests: XCTestCase {
             let wanted = try XCTUnwrap(fixture["layout"], name)
             XCTAssertEqual(layout.summary?.id, wanted["summary"]?.stringValue, name)
             XCTAssertEqual(layout.main?.id, wanted["main"]?.stringValue, name)
-            XCTAssertEqual(layout.kind, wanted["kind"]?.stringValue, name)
             XCTAssertEqual(layout.named, wanted["named"]?.boolValue, name)
             XCTAssertEqual(layout.loose, wanted["loose"]?.boolValue, name)
             let parts = wanted["parts"]?.arrayValue ?? []
@@ -55,7 +54,10 @@ final class IntelligentUIPresentationTests: XCTestCase {
                 layout.parts.map { $0.nodes.map(\.id) },
                 parts.map { ($0["nodes"]?.arrayValue ?? []).compactMap(\.stringValue) }, name)
             XCTAssertEqual(layout.parts.map { "\($0.kind)" }, parts.map { $0["kind"]?.stringValue ?? "" }, name)
-            XCTAssertEqual(layout.parts.map(\.flush), parts.map { $0["flush"]?.boolValue == true }, name)
+            // The rows of a Timeline reach the edges on the desktop only.
+            let compared = layout.parts.indices.filter { layout.parts[$0].nodes.first?.type != "Timeline" }
+            XCTAssertEqual(
+                compared.map { layout.parts[$0].flush }, compared.map { parts[$0]["flush"]?.boolValue == true }, name)
         }
     }
 
@@ -340,6 +342,9 @@ final class IntelligentUIPresentationTests: XCTestCase {
         let weather = try node(
             #"{"id":"w","type":"Weather","props":{"condition":"rain","temperature":12},"fallback":"Rain, 12°"}"#)
         XCTAssertEqual(UiFallbackProblem.of(weather, catalogVersion: 1), .unknown("Weather"))
+        let project = try node(
+            #"{"id":"p","type":"Project","props":{"id":"weather","name":"Weather"},"fallback":"Weather"}"#)
+        XCTAssertEqual(UiFallbackProblem.of(project, catalogVersion: 1), .unknown("Project"))
         XCTAssertTrue(UiCatalog.undrawn.isSubset(of: UiCatalogData.components))
     }
 

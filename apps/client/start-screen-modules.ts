@@ -277,6 +277,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'project/sidebar-navigation.ts',
     'project/sidebar-projects.ts',
     'project/sidebar-watch.ts',
+    'project/ui-projects.tsx',
     'project/use-black-image.ts',
     'project/view-deletion.ts',
     'project/views.ts',

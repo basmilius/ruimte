@@ -234,6 +234,7 @@
             "notConnected": "De machine is niet verbonden.",
             "saveFailed": "De machine heeft het bestand niet opgeslagen.",
             "notText": "Het bestand is geen tekst meer.",
+            "notKept": "De opslag is vol. Je niet-opgeslagen tekst gaat verloren als dit venster sluit.",
             "review": "Wijzigingen beoordelen",
             "agentWrote": "{{name}} heeft naar {{file}} geschreven terwijl je niet-opgeslagen wijzigingen had."
         },

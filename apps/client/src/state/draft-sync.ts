@@ -116,6 +116,11 @@ class DraftSync {
     private readonly sending = new Set<string>();
     private readonly off: (() => void)[];
     private generation = 0;
+    /* Whether this link named every draft of the machine. Before that, one that was sent elsewhere still looks unsaved here. */
+    private listed = false;
+    private listing = false;
+    /* Something changed while the list was read, which nothing brings up again if that read fails. */
+    private missed = false;
 
     constructor(endpointId: string, transport: Transport, answers: () => boolean) {
         this.endpointId = endpointId;
@@ -125,9 +130,11 @@ class DraftSync {
             transport.on('draft.changed', (draft) => this.receive(draft)),
             readOnEveryOpen(
                 transport,
-                () => void fireAndForget('draft.list', this.refresh()),
+                () => this.list(),
                 () => {
                     this.generation++;
+                    this.listed = false;
+                    this.listing = false;
                     this.sending.clear();
                 }
             )
@@ -212,12 +219,38 @@ class DraftSync {
         }
     }
 
-    private async refresh(): Promise<void> {
+    private list(): void {
         if (!this.answers()) {
             return;
         }
 
+        if (this.listing) {
+            this.missed = true;
+            return;
+        }
+
+        const { generation } = this;
+        this.listing = true;
+        this.missed = false;
+
+        const read = this.refresh().finally(() => {
+            if (generation !== this.generation) {
+                return;
+            }
+
+            this.listing = false;
+
+            if (!this.listed && this.missed) {
+                this.list();
+            }
+        });
+
+        void fireAndForget('draft.list', read);
+    }
+
+    private async refresh(): Promise<void> {
         const generation = this.generation;
+        const before = new Map(this.held);
         const { drafts } = await this.transport.request('draft.list', {});
 
         if (generation !== this.generation) {
@@ -226,13 +259,14 @@ class DraftSync {
 
         const listed = new Map(drafts.map((draft) => [draft.chatId, draft]));
 
-        // A save told while the list was on its way is the newer of the two.
+        // A save told while the list was on its way is the newer of the two, also of a chat the list does not name yet.
         for (const [chatId, draft] of this.held) {
-            if (draft.rev > (listed.get(chatId)?.rev ?? Infinity)) {
+            if (draft.rev > (listed.get(chatId)?.rev ?? before.get(chatId)?.rev ?? -1)) {
                 listed.set(chatId, draft);
             }
         }
 
+        this.listed = true;
         this.held.clear();
         listed.forEach((draft, chatId) => this.held.set(chatId, draft));
         this.forgetGone();
@@ -262,7 +296,17 @@ class DraftSync {
 
     /* Brings the copy here and the one on the machine together, unless a person is typing or a save is on its way. */
     private settle(chatId: string): void {
-        if (this.transport.status !== 'open' || !this.answers() || this.pauses.has(chatId) || this.sending.has(chatId)) {
+        if (this.transport.status !== 'open') {
+            return;
+        }
+
+        if (!this.listed) {
+            // The read at the start of this link failed, or is still on its way.
+            this.list();
+            return;
+        }
+
+        if (this.pauses.has(chatId) || this.sending.has(chatId)) {
             return;
         }
 

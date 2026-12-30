@@ -160,12 +160,11 @@ const { uiTableCell } = await import(resolve(agentsReact, 'src/chat/ui/intellige
 
 // Where the parts of a block stand in its card, by node id.
 const layoutOf = (nodes: readonly UiViewNode[]) => {
-    const { summary, main, kind, named, loose, parts } = uiBlockLayout(nodes);
+    const { summary, main, named, loose, parts } = uiBlockLayout(nodes);
 
     return {
         summary: summary?.id ?? null,
         main: main?.id ?? null,
-        kind,
         named,
         loose,
         parts: parts.map((part: { nodes: UiViewNode[]; kind: string; flush: boolean }) => ({
