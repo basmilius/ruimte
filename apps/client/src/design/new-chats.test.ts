@@ -29,7 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
     stop();
-    useDesignChat.setState({ picked: {} });
+    useDesignChat.setState({ picked: {}, listing: {} });
 });
 
 describe('a chat that joins a design', () => {
@@ -53,6 +53,14 @@ describe('a chat that joins a design', () => {
         useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
 
         expect(shownIn('second', 'third')).toBe(chatId);
+    });
+
+    test('leaves the list of chats a person has open', () => {
+        useDesignChat.getState().showList('desktop', true);
+
+        useDocument.setState({ views: [OTHER, designWith('second', 'third')] });
+
+        expect(useDesignChat.getState().listing).toEqual({ desktop: true });
     });
 
     test('changes nothing for a design that opens with its project', () => {

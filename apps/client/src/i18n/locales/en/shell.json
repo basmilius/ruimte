@@ -387,8 +387,8 @@
             "send": "Send"
         },
         "chats": {
-            "label": "Chat",
-            "list": "Chats",
+            "title": "Chats",
+            "all": "All chats",
             "new": "New chat",
             "elsewhere": {
                 "needs-you": "Another chat needs you",

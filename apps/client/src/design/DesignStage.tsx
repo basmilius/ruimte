@@ -199,6 +199,9 @@ export function DesignStage({ designId, chatId, folder, watched, pinned, follow 
     };
 
     const tell = async (prompt: string, attachments?: ChatAttachmentUpload[]): Promise<boolean> => {
+        // The list of chats gives way to the one that takes the message.
+        useDesignChat.getState().showList(designId, false);
+
         try {
             await perform('chat.send', { chatId, prompt, ...(attachments === undefined ? {} : { attachments }) });
             return true;

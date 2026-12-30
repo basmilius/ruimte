@@ -1,16 +1,17 @@
-import type { ComposerHeaderSlotProps } from '@adecore/agents-react';
 import type { ChatState } from '@adecore/agents-react/chat';
 import { ChatList, type ChatListEntry } from '@adecore/agents-react/chat/ui';
 import { AgentIcon } from '@adecore/agents-react/providers';
 import { useChats } from '@adecore/agents-react/state';
-import { Icon, Popover, Spinner, Tooltip } from '@adecore/ui';
+import { Icon, IconButton, PanelHeader, ScrollArea } from '@adecore/ui';
 import type { DesignPlace, ViewChat } from '@ruimte/contracts';
-import { ChevronDown, CircleCheck, MessageSquare, Plus } from 'lucide-react';
-import { useRef, useState } from 'react';
+import clsx from 'clsx';
+import { ArrowLeft, MessageSquare, Plus } from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatAgentMenu } from '@/agents/AgentMenus';
 import { addDesignChat } from '@/agents/nodes';
 import { useChatStarts } from '@/design/chat-start-times';
+import { ChatBody } from '@/nodes/ChatBody';
 import { nodeWork } from '@/state/agent-work';
 import { isUnseen, useAttention } from '@/state/attention';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -19,9 +20,9 @@ import { useDesignOfChat } from '@/state/design-places';
 import { nodeStop } from '@/state/node-stop';
 import { nodeStatus, type StatusOf } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
-import { StatusDot } from '@/surface/StatusDot';
+import { useTransportStatus } from '@/transport/status';
 
-// The first one is what the mark beside the picker shows, so what asks for a person goes ahead of what only informs.
+// The first one is what the dot on the way to the list shows, so what asks for a person goes ahead of what only informs.
 const CHAT_NEWS = ['needs-you', 'error', 'working', 'finished'] as const;
 type ChatNews = (typeof CHAT_NEWS)[number];
 
@@ -33,7 +34,7 @@ const LISTED_STATE: Record<ChatNews | 'paused', ChatState> = {
     finished: 'finished'
 };
 
-/* What each chat of a design has to tell a person, on the machine whose composer this is. A chat at rest is left out, as is one with only a command left running. */
+/* What each chat of a design has to tell a person, on the machine of the project. A chat at rest is left out, as is one with only a command left running. */
 function useChatNews(chats: readonly ViewChat[]): ReadonlyMap<string, ChatNews | 'paused'> {
     const endpointId = useEndpointId();
     const activity = useChats((state) => state.activityByKey);
@@ -63,40 +64,32 @@ function useChatNews(chats: readonly ViewChat[]): ReadonlyMap<string, ChatNews |
     return news;
 }
 
-// The marks of the sidebar, drawn here since theirs reach the chats, which reach this header.
-function ChatNewsMark({ news }: { news: ChatNews }) {
-    const { t } = useTranslation(['canvas', 'common']);
+const NEWS_DOT: Record<ChatNews, string> = {
+    'needs-you': 'bg-status-needs-you',
+    error: 'bg-status-error',
+    working: 'bg-status-running',
+    finished: 'bg-status-idle'
+};
 
-    if (news === 'working') {
-        return <Spinner size={12} label={t('canvas:status.running')} className="shrink-0 text-status-running" />;
-    }
-
-    if (news === 'finished') {
-        return (
-            <span role="img" aria-label={t('common:unseen')} className="inline-flex shrink-0 text-status-idle">
-                <Icon icon={CircleCheck} size={12} />
-            </span>
-        );
-    }
-
-    return <StatusDot status={news} plain />;
-}
-
-interface DesignChatListProps {
-    /* The oldest first, as a design keeps them. */
-    chats: readonly ViewChat[];
-    news: ReadonlyMap<string, ChatNews | 'paused'>;
-    currentId: string;
-    onOpen(chatId: string): void;
-}
-
-function DesignChatList({ chats, news, currentId, onOpen }: DesignChatListProps) {
+function DesignChatList({ design, currentId, focused }: { design: DesignPlace; currentId: string; focused: boolean }) {
     const { t } = useTranslation('common');
+    const pick = useDesignChat((state) => state.pick);
     const [openedAt] = useState(() => Date.now());
-    const starts = useChatStarts(chats, openedAt);
+    const list = useRef<HTMLElement>(null);
+    const news = useChatNews(design.chats);
+    const starts = useChatStarts(design.chats, openedAt);
+
+    // The button that opened the list went with the chat, and a keyboard would start again at the top of the window.
+    const takeFocus = useEffectEvent(() => {
+        if (focused && document.activeElement === document.body) {
+            list.current?.querySelector<HTMLElement>('[aria-current]')?.focus();
+        }
+    });
+
+    useEffect(() => takeFocus(), []);
 
     // The newest first, which the list keeps for two chats of the same moment.
-    const entries = chats.toReversed().map((chat): ChatListEntry => {
+    const entries = design.chats.toReversed().map((chat): ChatListEntry => {
         const latest = news.get(chat.id);
 
         return {
@@ -109,80 +102,91 @@ function DesignChatList({ chats, news, currentId, onOpen }: DesignChatListProps)
         };
     });
 
-    return <ChatList chats={entries} currentId={currentId} onOpen={(chat) => onOpen(chat.id)} />;
+    return (
+        <ScrollArea className="min-h-0 grow" viewportClassName="p-2">
+            <ChatList ref={list} chats={entries} currentId={currentId} onOpen={(chat) => pick(design.id, chat.id)} />
+        </ScrollArea>
+    );
+}
+
+interface DesignChatsProps {
+    designId: string;
+    chatId: string;
+    focused: boolean;
+    onCanvas?: boolean;
 }
 
 /*
- * The chats of a design at the top of its composer, picked from a list by day, so an
- * earlier conversation stays one pick away, and a new one on any CLI. A new chat a person starts comes
- * into view; `new-chats.ts` says when one an agent starts does. Each says what it does, and a mark
- * beside the picker what matters most of the ones behind it. The composer of any other chat draws nothing.
- * A composer nobody may write in only switches between the chats, since a new one would start work.
+ * The chat of a design under a bar with its name, or the list of every chat of the design in its place. The way to
+ * the list carries a dot for what matters most of the other chats. A design a hidden agent works on has one chat and
+ * no place in the project, so its chat stands without the bar.
  */
-export function DesignComposerHeader({ chatId, disabled, focused }: ComposerHeaderSlotProps) {
+export function DesignChats({ designId, chatId, focused, onCanvas = false }: DesignChatsProps) {
     const design = useDesignOfChat(chatId);
+    const listed = useDesignChat((state) => state.listing[designId] === true) && design !== null;
 
-    return design === null ? null : <DesignChats design={design} active={chatId} disabled={disabled} focused={focused} />;
+    return (
+        <div className="flex h-full min-h-0 flex-col bg-surface">
+            {design !== null && <DesignChatsHeader design={design} active={chatId} listed={listed} focused={focused} />}
+            {listed ? (
+                <DesignChatList design={design} currentId={chatId} focused={focused} />
+            ) : (
+                <div className="min-h-0 grow">
+                    {/* Keyed on the chat, so every chat gets a thread of its own. */}
+                    <ChatBody key={chatId} id={chatId} focused={focused} onCanvas={onCanvas} />
+                </div>
+            )}
+        </div>
+    );
 }
 
-function DesignChats({ design, active, disabled, focused }: { design: DesignPlace; active: string; disabled: boolean; focused: boolean }) {
+function DesignChatsHeader({ design, active, listed, focused }: { design: DesignPlace; active: string; listed: boolean; focused: boolean }) {
     const { t } = useTranslation('shell');
     const pick = useDesignChat((state) => state.pick);
-    const [open, setOpen] = useState(false);
-    const popup = useRef<HTMLDivElement>(null);
-    const chats = design.chats;
+    const showList = useDesignChat((state) => state.showList);
+    // A new chat would start work, which a machine out of reach cannot.
+    const connected = useTransportStatus() === 'open';
+    const { chats } = design;
     const shown = chats.find((chat) => chat.id === active) ?? chats.at(-1)!;
     const tabIndex = focused ? undefined : -1;
     const news = useChatNews(chats);
     const elsewhere = CHAT_NEWS.find((kind) => chats.some((chat) => chat.id !== shown.id && news.get(chat.id) === kind));
+    const all = t('design.chats.all');
 
     return (
-        <div data-composer-action className="flex shrink-0 items-center justify-between gap-1 border-b border-border px-1.5 py-1 text-xs">
-            <div className="flex min-w-0 items-center gap-1">
-                <Popover.Root open={open} onOpenChange={setOpen}>
-                    <Popover.Trigger tabIndex={tabIndex} aria-label={`${t('design.chats.label')}: ${shown.name}`} className="project-switcher-trigger h-7">
-                        <Icon icon={MessageSquare} size={14} className="shrink-0 text-text-muted" />
-                        <span className="truncate text-sm font-medium text-text">{shown.name}</span>
-                        <Icon icon={ChevronDown} size={14} className="shrink-0 text-text-muted" />
-                    </Popover.Trigger>
-                    <Popover.Popup
-                        ref={popup}
-                        className="w-80"
-                        aria-label={t('design.chats.list')}
-                        initialFocus={() => popup.current?.querySelector<HTMLElement>('[aria-current]') ?? true}
-                    >
-                        <DesignChatList
-                            chats={chats}
-                            news={news}
-                            currentId={shown.id}
-                            onOpen={(chatId) => {
-                                setOpen(false);
-                                pick(design.id, chatId);
-                            }}
+        <PanelHeader className={clsx('h-10! gap-1! pr-1.5!', listed ? 'pl-3!' : 'pl-1.5!')}>
+            {!listed && (
+                <span className="relative flex shrink-0">
+                    <IconButton
+                        size="sm"
+                        icon={ArrowLeft}
+                        label={elsewhere === undefined ? all : `${all}. ${t(`design.chats.elsewhere.${elsewhere}`)}`}
+                        tabIndex={tabIndex}
+                        onClick={() => showList(design.id, true)}
+                    />
+                    {elsewhere !== undefined && (
+                        <span
+                            aria-hidden="true"
+                            className={clsx('pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full ring-2 ring-surface', NEWS_DOT[elsewhere])}
                         />
-                    </Popover.Popup>
-                </Popover.Root>
-                {elsewhere !== undefined && (
-                    <Tooltip label={t(`design.chats.elsewhere.${elsewhere}`)}>
-                        <span role="img" aria-label={t(`design.chats.elsewhere.${elsewhere}`)} className="inline-flex shrink-0 p-1">
-                            <ChatNewsMark news={elsewhere} />
-                        </span>
-                    </Tooltip>
-                )}
-            </div>
-            {!disabled && (
+                    )}
+                </span>
+            )}
+            <h2 className="min-w-0 grow truncate text-sm font-medium text-text">{listed ? t('design.chats.title') : shown.name}</h2>
+            {connected && (
                 <ChatAgentMenu
                     label={t('design.chats.new')}
                     icon={Plus}
                     tabIndex={tabIndex}
                     onPick={(provider, account) => {
                         const chatId = addDesignChat(design, provider, chats.length, account === undefined ? {} : { account });
+
                         if (chatId !== null) {
                             pick(design.id, chatId);
                         }
                     }}
                 />
             )}
-        </div>
+        </PanelHeader>
     );
 }

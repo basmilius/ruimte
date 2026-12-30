@@ -2,8 +2,8 @@ import { ColumnResizeHandle, EmptyState, ErrorBoundary, useColumnResize, useMeas
 import { SwatchBook } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DesignChats } from '@/design/DesignChats';
 import { DesignStage } from '@/design/DesignStage';
-import { ChatBody } from '@/nodes/ChatBody';
 import type { PageFollow } from '@/state/design-chat';
 
 const CHAT_WIDTH = 400;
@@ -46,8 +46,7 @@ export function DesignSurface({ designId, chatId, folder, watched, focused, foll
                 className="group/chat relative flex shrink-0 flex-col border-r border-border bg-surface bg-clip-padding"
                 style={{ width: shownWidth }}
             >
-                {/* Keyed on the chat, so every chat gets a thread of its own; their picker stands at the top of the composer. */}
-                <ChatBody key={chatId} id={chatId} focused={focused} />
+                <DesignChats designId={designId} chatId={chatId} focused={focused} />
                 {/* The line over the border lights up under the pointer and while dragging, like a divider of the window's split. */}
                 <ColumnResizeHandle
                     from="left"

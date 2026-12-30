@@ -387,8 +387,8 @@
             "send": "Versturen"
         },
         "chats": {
-            "label": "Chat",
-            "list": "Chats",
+            "title": "Chats",
+            "all": "Alle chats",
             "new": "Nieuwe chat",
             "elsewhere": {
                 "needs-you": "Een andere chat heeft je nodig",

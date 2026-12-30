@@ -45,7 +45,7 @@ async function start(entries: FsEntry[] = PAGES, nodes: ProjectNode[] = [BOARD])
 
 beforeEach(() => {
     localStorage.clear();
-    useDesignChat.setState({ picked: {}, pages: {} });
+    useDesignChat.setState({ picked: {}, pages: {}, listing: {} });
     restoreLayout = layOutChat();
     machine = new FakeMachine();
     machine.answer('fs.list', ({ path }) => ({ path, entries: path === FOLDER ? listing : [], truncated: false }));
@@ -111,11 +111,14 @@ describe('a design node', () => {
         expect(cards()[2]!.querySelector('button[aria-expanded="false"]')).toBeNull();
     });
 
-    test('works on its design in its newest chat, with every chat of the design at the top of the composer', async () => {
+    test('works on its design in its newest chat, with every chat of the design one press away', async () => {
         await start();
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === 'board-2'));
         const frame = mounted.host.querySelector<HTMLElement>('[data-node-id="board"]')!;
-        expect(frame.querySelector('[aria-label="Chat: Dense"]')).not.toBeNull();
+        expect(frame.querySelector('h2')?.textContent).toBe('Dense');
+
+        await clickOn(frame.querySelector('[aria-label="All chats"]'));
+        expect([...frame.querySelectorAll<HTMLElement>('[data-chat-row]')].map((row) => row.dataset.chatRow)).toEqual(['board-2', 'board']);
     });
 
     test('keeps the open page where it stands, and open, while the chat writes others', async () => {
