@@ -47,9 +47,12 @@ export interface SwitchDeps {
     leave(leaving?: LeaveAnswer): Promise<void>;
     enter(endpointId: string, request: OpenRequest): Promise<void>;
     toStart(): void;
-    /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it. */
+    /* Asks the shell for this window to show a project (`claimWindow`); false while another window has it, or this one deletes it. */
     claim(project: Whereabouts | null): Promise<boolean>;
 }
+
+/* The projects this window is deleting, which it does not open again: what is typed there would go with them unsaved. */
+const deletions = new Set<string>();
 
 const REAL_DEPS: SwitchDeps = {
     ensure: ensureMachine,
@@ -62,7 +65,7 @@ const REAL_DEPS: SwitchDeps = {
     leave: leaveWorkspace,
     enter: enterWorkspace,
     toStart: showStart,
-    claim: (project) => claimWindow(project)
+    claim: async (project) => !(project !== null && deletions.has(endpointKey(project.endpointId, project.projectId))) && claimWindow(project)
 };
 
 function requestOf(plan: SwitchPlan): OpenRequest {
@@ -301,9 +304,26 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
 
 /*
  * Deletes a project from its machine. Agreeing to the deletion says nothing about edits that were never saved, so
- * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them.
+ * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them, or
+ * picked it just before and it is still opening.
  */
 export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
+    const key = endpointKey(endpointId, projectId);
+    const { state } = projectSwitch;
+    const opening = projectSwitch.busy && state.kind !== 'idle' && state.target.endpointId === endpointId && state.target.summary?.projectId === projectId;
+    if (opening || deletions.has(key)) {
+        return false;
+    }
+    deletions.add(key);
+    try {
+        return await deleteUnopened(endpointId, projectId, removeFiles, aux);
+    } finally {
+        deletions.delete(key);
+    }
+}
+
+/* The deletion itself, during which this window does not open the project. */
+async function deleteUnopened(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
     const machine = machineFor(endpointId);
     if (!machine) {
         throw new Error(i18next.t('project:error.machineGone'));
@@ -313,25 +333,10 @@ export async function deleteProject(endpointId: string, projectId: string, remov
     if ((await aux?.save()) === false || !(await projectTextMayGo(endpointId, projectId, dropped))) {
         return false;
     }
-    const auxLeft = async (): Promise<boolean> => (await aux?.leave()) !== false;
     const departure = isOpenHere(endpointId, projectId) && workspaceIsLive() ? departing() : null;
-    if (departure === null) {
-        if (!(await auxLeft())) {
-            return false;
-        }
-    } else {
-        const { leaveAsked, saidLeft } = await import('@/project/leave');
-        const outcome = await leaveAsked(departure, {}, async (leaving) => {
-            await departure.workspace.connection.projects.saveForLeaving(leaving);
-            if (!(await auxLeft())) {
-                return false;
-            }
-            await closeProject(leaving);
-            return true;
-        });
-        if (!saidLeft(outcome)) {
-            return false;
-        }
+    const left = departure === null ? aux?.leave() : (await import('@/project/leave')).closeAsked(departure, {}, aux, closeProject);
+    if ((await left) === false) {
+        return false;
     }
     // Text typed or kept while the project closed is no part of what the person answered about.
     if (!(await projectTextMayGo(endpointId, projectId, dropped))) {

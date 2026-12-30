@@ -3,12 +3,15 @@ import type { ActionInput } from '@ruimte/actions';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { perform } from '@/action-port/perform';
+import { addArtifactToSidebar } from '@/output/artifact-drag';
 import { useLeaveConflict } from '@/project/leave-conflict';
-import { openProject, projectSwitch } from '@/project/open';
+import { deleteProject, openProject, projectSwitch } from '@/project/open';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
 import { goHome, moveToNewWindow } from '@/project/windows';
+import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
+import { useProjectList } from '@/state/project-list';
 import { textDrafts } from '@/state/text-drafts';
 import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
 import { setAuxWindowId } from '@/state/window-target';
@@ -120,6 +123,62 @@ test('takes no edits while the machine is told, and a move the shell refuses ope
     await perform('view.create', newCanvas('Kept'));
     expect(useDocument.getState().views).toHaveLength(2);
     expect(await takesKey('w')).toBe(true);
+});
+
+test('an edit that reaches the document past the actions is not made while the project is let go of', async () => {
+    installShell(false);
+    holdRelease();
+    useDocument.getState().trashView(useDocument.getState().addDrawingView('Sketch'));
+    const moving = moveToNewWindow();
+    await until(() => machine.requests('project.release').length === 1);
+    // What the person deleted before the move goes with its last save.
+    expect(useDocument.getState().trashed).toEqual([]);
+
+    await addArtifactToSidebar({ artifactId: 'artifact-1', title: 'Report' });
+    defaultCanvases.of(VIEW.id).getState().addNode('note', { x: 0, y: 0 });
+    defaultCanvases.of(VIEW.id).getState().addText({ x: 0, y: 0 });
+    expect(useDocument.getState().views.map((view) => view.id)).toEqual([VIEW.id]);
+    expect(defaultCanvases.of(VIEW.id).getState().nodes).toEqual({});
+    expect(defaultCanvases.of(VIEW.id).getState().texts).toEqual({});
+
+    await act(async () => released.resolve({}));
+    expect(await moving).toBe(false);
+    await until(() => workspaceIsLive());
+    await addArtifactToSidebar({ artifactId: 'artifact-1', title: 'Report' });
+    expect(useDocument.getState().views).toHaveLength(2);
+});
+
+test.each(['the auxiliary windows leave', 'the machine deletes it'])('a project that is being deleted does not open here while %s', async (moment) => {
+    const waits = Promise.withResolvers<void>();
+    const wait = (at: string): Promise<void> => (at === moment ? waits.promise : Promise.resolve());
+    machine.answer('project.delete', () => wait('the machine deletes it').then(() => ({})) as never);
+    const deleting = deleteProject(ENDPOINT_ID, NEXT.projectId, false, {
+        save: async () => true,
+        leave: () => wait('the auxiliary windows leave').then(() => true)
+    });
+    await act(async () => undefined);
+
+    await openProject(ENDPOINT_ID, NEXT.projectId);
+    expect(shownProject()).toBe(FAKE_PROJECT.projectId);
+    expect(workspaceIsLive()).toBe(true);
+
+    waits.resolve();
+    expect(await deleting).toBe(true);
+    expect(await openProject(ENDPOINT_ID, NEXT.projectId)).toBe('done');
+    expect(shownProject()).toBe(NEXT.projectId);
+});
+
+test('a project that is opening already is not deleted', async () => {
+    useProjectList.getState().setProjects(ENDPOINT_ID, [FAKE_PROJECT, NEXT]);
+    holdRelease();
+    machine.answer('project.delete', () => ({}));
+    const opening = openProject(ENDPOINT_ID, NEXT.projectId);
+    await until(() => machine.requests('project.release').length === 1);
+
+    expect(await deleteProject(ENDPOINT_ID, NEXT.projectId, false)).toBe(false);
+    released.resolve({});
+    expect(await opening).toBe('done');
+    expect(machine.requests('project.delete')).toEqual([]);
 });
 
 test('a move or Home does nothing while the window is on its way to another project', async () => {

@@ -17,6 +17,7 @@ import type { StoreApi } from 'zustand';
 import type { LooseStrip } from '@/layout/legacy-files-cell';
 import { openableViewIds } from '@/layout/split';
 import type { CanvasPatch } from '@/state/canvas-model';
+import { pastFreeze } from '@/state/editors';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { forgetProjectPanels } from '@/state/panel-memory';
 import { stripOf } from '@/state/panel-state';
@@ -565,7 +566,7 @@ export class ProjectClient {
         this.takeBackUnverified();
 
         if (this.opened) {
-            this.documents.getState().purgeTrash();
+            pastFreeze(() => this.documents.getState().purgeTrash());
         }
 
         await this.beforeLeave();
@@ -747,7 +748,7 @@ export class ProjectClient {
     private finishDeletions(projectId: string, left: readonly string[], views: readonly ProjectView[]): void {
         for (const viewId of left.filter((id) => views.some((view) => view.id === id))) {
             this.purging.add(viewId);
-            this.documents.getState().deleteView(viewId);
+            pastFreeze(() => this.documents.getState().deleteView(viewId));
         }
         this.rememberDeletions(projectId);
     }
@@ -1113,7 +1114,7 @@ export class ProjectClient {
 
     /* A change that did not land goes off the screen, and the project is clean again when nothing else was edited meanwhile. */
     private takeBack(change: WholeChange): void {
-        if (!change.undo()) {
+        if (!pastFreeze(() => change.undo())) {
             /* What it touched moved meanwhile, so it cannot be picked out from the edits made since. Reading the
                file over the screen would drop those too, so nothing is written until a person chose between them. */
             if (this.base !== null) {

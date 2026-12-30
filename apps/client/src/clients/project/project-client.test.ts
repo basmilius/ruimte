@@ -21,6 +21,7 @@ import { setViewShared } from '../../project/views';
 import { focusedCanvas, type CanvasState } from '../../state/canvas';
 import { withClientClosedProject } from '../../state/closed-projects';
 import { useDocument } from '../../state/document';
+import { setEditsFrozen } from '../../state/editors';
 import { openCompareTab, useFiles } from '../../state/files';
 import { useUi } from '../../state/ui';
 import { defaultWorkspaceStores } from '../../state/workspace';
@@ -1601,7 +1602,9 @@ describe('a change saved whole', () => {
             first.transport.setStatus('closed');
             canvasOf(first.stores).getState().renameNode('n2', 'Edited offline');
             if (way === 'close') {
-                await first.client.closeProject();
+                // An exit freezes the project before it saves, which holds back no more than what a person does.
+                setEditsFrozen(true);
+                await first.client.closeProject().finally(() => setEditsFrozen(false));
             } else {
                 listeners.get('pagehide')!();
                 await tick();

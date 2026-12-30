@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { setWorkspaceEndpointId } from '@/state/current-endpoint';
+import { setEditsFrozen } from '@/state/editors';
 import type { Workspace } from '@/workspace/connections';
 
 /*
@@ -75,4 +76,5 @@ export function windowWorkspace(): Workspace | null {
 
 useWindow.subscribe((state) => {
     setWorkspaceEndpointId(workspaceOf(state.content)?.connection?.endpointId ?? null);
+    setEditsFrozen(state.frozen);
 });

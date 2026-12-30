@@ -5,13 +5,13 @@ import { useSettings } from '@/state/settings';
 import { textDrafts } from '@/state/text-drafts';
 import { useToasts } from '@/state/toasts';
 import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
-import type { Departure, Workspace } from '@/workspace/connections';
+import { holdWindowNext, workspaceIsLive, type Departure, type Workspace } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import { settleAll, turnOver } from '../../testing/settle';
 import { showProject } from '../../testing/show-project';
 import type { AuxWindowsOf } from './leave';
 import { useLeaveConflict } from './leave-conflict';
-import { projectSwitch } from './open';
+import { projectSwitch, switchRun, type SwitchDeps } from './open';
 import { NO_TABS, startWindowTabs, useWindowTabs, type TabsShell } from './window-tabs';
 import { closeProjectOn, endTabDrag, goHome, moveToNewWindow, startWindowDrag, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
 
@@ -515,17 +515,37 @@ describe('going Home', () => {
         expect(useToasts.getState().toasts).toMatchObject([{ kind: 'error', description: 'No room for the drawing' }]);
     });
 
-    test('leaves the window alone when another project opened while the last edits were saved', async () => {
+    test('a project picked while the last edits are saved waits for that, and then opens', async () => {
         const saved = Promise.withResolvers<void>();
-        showLeaving(() => saved.promise);
+        const steps: string[] = [];
+        showLeaving(async () => {
+            await saved.promise;
+            steps.push('left');
+        });
         const going = goHome();
         await turnOver();
-        showProject('b');
+        const deps: SwitchDeps = {
+            ensure: async (endpointId) => endpointId,
+            current: () => null,
+            live: workspaceIsLive,
+            hold: holdWindowNext,
+            leave: async () => undefined,
+            claim: async () => steps.push(`claim from ${useWindow.getState().content.kind}`) > 0,
+            enter: async (_endpointId, request) => showProject('projectId' in request ? request.projectId : null),
+            toStart: () => undefined
+        };
+        const picked = projectSwitch.start({ endpointId: 'local', summary: null, folder: null }, () =>
+            switchRun({ kind: 'project', endpointId: 'local', projectId: 'b' }, deps)
+        );
+        await turnOver();
+        expect(steps).toEqual([]);
         saved.resolve();
 
-        expect(await going).toBe(false);
+        expect(await going).toBe(true);
+        expect(await picked).toBe('done');
+        expect(steps).toEqual(['left', 'claim from start']);
         expect(useProject.getState().current?.projectId).toBe('b');
-        expect(useProject.getState().switching).toBe(false);
+        expect(useToasts.getState().toasts).toEqual([]);
     });
 });
 

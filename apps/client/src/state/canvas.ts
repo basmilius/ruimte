@@ -9,7 +9,7 @@ import type {
     NodeTitleSource
 } from '@ruimte/contracts';
 import { DEFAULT_TITLES, NODE_SIZE, isAgentKind } from '@ruimte/contracts';
-import { createStore, useStore, type StoreApi } from 'zustand';
+import { useStore, type StoreApi } from 'zustand';
 import { createCameraSlice, onlyCameraMoved, type CameraSlice } from '@/canvas-model/camera-slice';
 import type { DerivedFrame } from '@/canvas-model/derived-frame';
 import { lineBounds } from '@/canvas-model/line-geometry';
@@ -43,7 +43,7 @@ import { createCanvasSelectionSlice } from '@/state/canvas-selection-slice';
 import { createCanvasTextsSlice } from '@/state/canvas-texts-slice';
 import { textRect } from '@/state/edge-lines';
 import { editorBindings } from '@/state/editor-bindings';
-import { createEditorRegistry } from '@/state/editors';
+import { createEditorRegistry, createEditorStore } from '@/state/editors';
 import type { EditorHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
@@ -254,8 +254,15 @@ export interface CanvasState extends CameraSlice {
 
 export { DEFAULT_TITLES, NODE_SIZE, isAgentKind };
 
+/* What the project file keeps of a canvas. */
+const CONTENT = ['nodes', 'order', 'texts', 'lines', 'edges', 'layouts'] as const satisfies readonly (keyof CanvasState)[];
+
+function isCanvasEdit(next: CanvasState, state: CanvasState): boolean {
+    return CONTENT.some((key) => next[key] !== state[key]);
+}
+
 export function createCanvasStore(): StoreApi<CanvasState> {
-    return createStore<CanvasState>((set, get) => {
+    return createEditorStore<CanvasState>(isCanvasEdit, (set, get) => {
         const slice = createCameraSlice<CanvasState>(set, get, {
             // The cards beside a node too, or fitting leaves the open page of a design half off screen.
             boundsOfAll: (state) =>

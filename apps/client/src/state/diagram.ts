@@ -1,9 +1,9 @@
 import { layoutOf, type DiagramLayout } from '@adecore/diagram';
 import { EMPTY_DIAGRAM, type DiagramContent, type DiagramDocument, type DiagramNode, type ProjectViewLocal } from '@ruimte/contracts';
-import { createStore, type StoreApi } from 'zustand';
+import type { StoreApi } from 'zustand';
 import { createCameraSlice, type CameraSlice } from '@/canvas-model/camera-slice';
 import { editorBindings } from '@/state/editor-bindings';
-import { createEditorRegistry, finishLoad, savedFileSetters, type SavedFileSetters } from '@/state/editors';
+import { createEditorRegistry, createEditorStore, countsEdit, finishLoad, savedFileSetters, type SavedFileSetters } from '@/state/editors';
 
 export interface DiagramState extends CameraSlice, SavedFileSetters<DiagramDocument> {
     viewId: string | null;
@@ -77,7 +77,7 @@ function withNode(content: DiagramContent, id: string, rewrite: (node: DiagramNo
  * moves, renames and colors what an agent or the file put there.
  */
 export function createDiagramStore(frame: (callback: () => void) => void = (callback) => void requestAnimationFrame(callback)): StoreApi<DiagramState> {
-    return createStore<DiagramState>((set, get) => {
+    return createEditorStore<DiagramState>(countsEdit, (set, get) => {
         // The content the layout was computed from. A drag lays out once a frame at most, since a
         // layout takes long enough to drop the frames of a pointer that moves every few milliseconds.
         let laidOut = EMPTY_CONTENT;
@@ -202,7 +202,13 @@ export function createDiagramStore(frame: (callback: () => void) => void = (call
                 if (!next) {
                     return;
                 }
-                set({ content: next, layout: layoutFor(next), past: [...state.past, state.content], future: state.future.slice(1), edits: state.edits + 1 });
+                set({
+                    content: next,
+                    layout: layoutFor(next),
+                    past: [...state.past, state.content],
+                    future: state.future.slice(1),
+                    edits: state.edits + 1
+                });
             },
 
             /* A diagram has no selection, so the palette's "zoom to selection" fits the whole of it. */

@@ -90,12 +90,34 @@ export function saidLeft(outcome: LeaveOutcome): boolean {
     return false;
 }
 
+/* Closes the project on screen: saved here and in its auxiliary windows, which go first. Answers whether it closed, and says why it could not be saved. */
+export async function closeAsked(
+    departure: Departure,
+    questions: Partial<Questions>,
+    aux: AuxWindowsOf | undefined,
+    close: (leaving: LeaveAnswer) => Promise<void>
+): Promise<boolean> {
+    return saidLeft(
+        await leaveAsked(departure, questions, async (leaving) => {
+            await departure.workspace.connection.projects.saveForLeaving(leaving);
+
+            if ((await aux?.leave()) === false) {
+                return false;
+            }
+
+            await close(leaving);
+
+            return true;
+        })
+    );
+}
+
 /* The screen of a window that left its project: Home, or nothing for an auxiliary window, which never leaves its project and closes. */
-export function showLeft(close: () => void = () => window.close()): void {
+export function showLeft(): void {
     if (auxWindowId() === null) {
         showStart();
     } else {
-        close();
+        window.close();
     }
 }
 

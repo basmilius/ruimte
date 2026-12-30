@@ -1,7 +1,69 @@
 import type { ProjectViewLocal } from '@ruimte/contracts';
-import type { StoreApi } from 'zustand';
+import { createStore, type StoreApi } from 'zustand';
 import type { CameraFields, CameraSlice } from '@/canvas-model/camera-slice';
 import { cameraOfView } from '@/canvas-model/math';
+
+let frozen = false;
+
+/* Set by the window (`workspace/window.ts`) while the project on screen is let go of, or is only still drawn. */
+export function setEditsFrozen(on: boolean): void {
+    frozen = on;
+}
+
+/* Runs a change that is no edit of a person: the project client takes back or cleans up what a save on the way out may not hold. */
+export function pastFreeze<T>(change: () => T): T {
+    const before = frozen;
+    frozen = false;
+
+    try {
+        return change();
+    } finally {
+        frozen = before;
+    }
+}
+
+interface Taking {
+    loading: boolean;
+    merging?: boolean;
+    reloading?: boolean;
+}
+
+/* Whether a change is one a store with a count of its edits counts. */
+export function countsEdit(next: { edits: number }, state: { edits: number }): boolean {
+    return next.edits > state.edits;
+}
+
+type Change<T> = Partial<T> | ((state: T) => Partial<T>);
+
+/*
+ * The store of an editor of the open project, whose every change goes through one `set`. While the project is frozen that
+ * drops an edit, which would be on screen and in no save, whoever makes it. A load and a change of another writer still come
+ * in, and so does what is no edit, such as the camera.
+ */
+export function createEditorStore<T extends Taking>(
+    isEdit: (next: T, state: T) => boolean,
+    create: (set: (change: Change<T>) => void, get: () => T) => T
+): StoreApi<T> {
+    return createStore<T>((write, get) => {
+        const set = (change: Change<T>): void => {
+            if (!frozen) {
+                write(change);
+
+                return;
+            }
+
+            const state = get();
+            const changed = typeof change === 'function' ? change(state) : change;
+            const next = { ...state, ...changed };
+
+            if (next.loading || next.merging === true || next.reloading === true || !isEdit(next, state)) {
+                write(changed);
+            }
+        };
+
+        return create(set, get);
+    });
+}
 
 /* What an editor of a file of its own (a project, a drawing, a diagram) knows about its save. */
 interface SavedFileFields<Document> {

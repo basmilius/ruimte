@@ -78,25 +78,11 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
             return false;
         }
     } else if (departure !== null) {
-        const { leaveAsked, saidLeft } = await loadLeave();
+        const { closeAsked } = await loadLeave();
 
-        return saidLeft(
-            await leaveAsked(departure, { text: 'window' }, async (leaving) => {
-                await departure.workspace.connection.projects.saveForLeaving(leaving);
-
-                if (!(await aux.leave())) {
-                    return false;
-                }
-
-                // The switcher gives each project the whole window.
-                if (useSettings.getState().projectNavigation !== 'tabs' || isOnlyTab(key)) {
-                    await closeShownProject(departure, leaving);
-                } else {
-                    await closeProject(leaving);
-                }
-
-                return true;
-            })
+        return closeAsked(departure, { text: 'window' }, aux, (leaving) =>
+            // The switcher gives each project the whole window.
+            useSettings.getState().projectNavigation !== 'tabs' || isOnlyTab(key) ? closeShownProject(departure, leaving) : closeProject(leaving)
         );
     }
 

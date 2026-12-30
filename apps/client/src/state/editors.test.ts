@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import type { DrawingElement, ProjectView } from '@ruimte/contracts';
 import { createStore, type StoreApi } from 'zustand';
-import { createEditorRegistry } from './editors';
+import { createWorkspaceStores } from '../../testing/workspace-stores';
+import { createEditorRegistry, setEditsFrozen } from './editors';
 
 interface Counter {
     value: number;
@@ -101,5 +103,40 @@ describe('the focus', () => {
         editors.focus('chat-1');
         expect(editors.focused()).toBe('chat-1');
         expect(editors.peek('chat-1')).toBeNull();
+    });
+});
+
+describe('a frozen project', () => {
+    test('takes no edit of a person in any of its editors, and still what another writer changed', () => {
+        const { canvases, diagrams, document, drawings } = createWorkspaceStores();
+        const view = { kind: 'canvas', id: 'main', name: 'Main', nodes: [], edges: [], texts: [], lines: [] } as unknown as ProjectView;
+        document.getState().load({ version: 3, rev: 1, name: 'Atlas', color: '#000', views: [view] }, null);
+        const canvas = canvases.of('main').getState;
+        const drawing = drawings.of('sketch').getState;
+        const diagram = diagrams.of('flow').getState;
+        const { content } = diagram();
+        setEditsFrozen(true);
+
+        try {
+            canvas().addNode('note', { x: 0, y: 0 });
+            canvas().panBy(10, 0);
+            document.getState().renameView('main', 'Lost');
+            document.getState().trashView('main');
+            drawing().addElement({ kind: 'rect', id: 'r1', x: 0, y: 0, w: 1, h: 1, stroke: 'ink', strokeWidth: 2, seed: 1 } as DrawingElement);
+            diagram().replaceContent({ ...content });
+            expect(canvas().nodes).toEqual({});
+            expect(canvas().camera.x).toBe(10);
+            expect(document.getState().views).toMatchObject([{ id: 'main', name: 'Main' }]);
+            expect(drawing().elements).toEqual([]);
+            expect(diagram().content).toBe(content);
+
+            document.getState().applyMerge([{ ...view, name: 'Theirs' } as ProjectView], {}, [], {});
+            expect(document.getState().views).toMatchObject([{ id: 'main', name: 'Theirs' }]);
+        } finally {
+            setEditsFrozen(false);
+        }
+
+        canvas().addNode('note', { x: 0, y: 0 });
+        expect(Object.keys(canvas().nodes)).toHaveLength(1);
     });
 });
