@@ -538,8 +538,13 @@ add('a to-do list of its own in every turn', [
 ]);
 
 /* A run of calls under the thought that led to it, and what a person opened in it. */
-const run = (): Fields[] => [turn('t1'), user('u1'), thinking('th1'), tool('r1'), tool('g1', 'Grep', { pattern: 'x' }), reply('a1')];
-const single = (): Fields[] => [turn('t1'), user('u1'), tool('r1'), reply('m1', 't1', 'Next.'), tool('r2'), tool('r3'), reply('a1')];
+function run(): Fields[] {
+    return [turn('t1'), user('u1'), thinking('th1'), tool('r1'), tool('g1', 'Grep', { pattern: 'x' }), reply('a1')];
+}
+
+function single(): Fields[] {
+    return [turn('t1'), user('u1'), tool('r1'), reply('m1', 't1', 'Next.'), tool('r2'), tool('r3'), reply('a1')];
+}
 
 add('a thought titles the calls it led to', run(), { expandedTurns: ['t1'] });
 add('a group a person opened lists its calls', run(), { expandedTurns: ['t1'], expandedGroups: ['group-r1'] });
@@ -575,7 +580,9 @@ add('a failed task counts as a task and an error', [
     reply('a1')
 ]);
 
-const ask = (id: string, input: unknown, state = 'done'): Fields => tool(id, 'AskUserQuestion', input, state);
+function ask(id: string, input: unknown, state = 'done'): Fields {
+    return tool(id, 'AskUserQuestion', input, state);
+}
 
 add('the call of a question draws no line of its own', [
     turn('t1'),
@@ -744,16 +751,22 @@ function failedAgent(id: string, description: string, extra: Fields = {}): Field
     return agent(`row-${id}`, 't1', { toolUseId: id, description, background: true, status: 'failed', ...extra });
 }
 
-const reviews = (first: Fields = {}, second: Fields = {}): Fields[] => [
-    turn('t1'),
-    user('u1', 't1', 'review it'),
-    failedAgent('a1', 'Review the parser', first),
-    failedAgent('a2', 'Check CI', second),
-    reply('r1', 't1', 'The reviews are running.')
-];
+function reviews(first: Fields = {}, second: Fields = {}): Fields[] {
+    return [
+        turn('t1'),
+        user('u1', 't1', 'review it'),
+        failedAgent('a1', 'Review the parser', first),
+        failedAgent('a2', 'Check CI', second),
+        reply('r1', 't1', 'The reviews are running.')
+    ];
+}
+
 const failedWake: Fields = { origin: 'agent', label: 'Review the parser', taskToolUseId: 'a1', taskFailed: true };
 const later = Number.MAX_SAFE_INTEGER;
-const reviewsRun = (): Fields[] => [...reviews(), refusedAgent('a1'), ...refusedTurn('t2', failedWake), refusedAgent('a2')];
+
+function reviewsRun(): Fields[] {
+    return [...reviews(), refusedAgent('a1'), ...refusedTurn('t2', failedWake), refusedAgent('a2')];
+}
 
 add('a run of refused requests is one line over the turns it goes on in', reviewsRun());
 add('and opens by its id', reviewsRun(), { expandedGroups: ['limit-note-a1'] });
@@ -766,7 +779,9 @@ add('refused requests without a mark are gathered by the turn that names the lim
 ]);
 add('refused requests stay notes while nothing names the limit', [...reviews(), failed('n1', null)]);
 
-const stoppedByPlan = (): Fields => turn('t1', 'error', { limit: USAGE });
+function stoppedByPlan(): Fields {
+    return turn('t1', 'error', { limit: USAGE });
+}
 
 add('an error that asks to sign in keeps its line', [
     stoppedByPlan(),
@@ -806,14 +821,19 @@ for (const marked of [true, false]) {
     }
 }
 
-const twice = (between: Fields[], state: 'running' | 'error'): Fields[] => [
-    turn('t1', state, state === 'error' ? { limit: USAGE } : {}),
-    failed('n1', 't1', { limit: USAGE }),
-    ...between,
-    failed('n2', 't1', { limit: USAGE }),
-    ...(state === 'error' ? [failed('n3', 't1', { text: LIMIT_TEXT, limit: USAGE })] : [])
-];
-const again = (): Fields[] => [reply('r2', 't1', LIMIT_TEXT)];
+function twice(between: Fields[], state: 'running' | 'error'): Fields[] {
+    return [
+        turn('t1', state, state === 'error' ? { limit: USAGE } : {}),
+        failed('n1', 't1', { limit: USAGE }),
+        ...between,
+        failed('n2', 't1', { limit: USAGE }),
+        ...(state === 'error' ? [failed('n3', 't1', { text: LIMIT_TEXT, limit: USAGE })] : [])
+    ];
+}
+
+function again(): Fields[] {
+    return [reply('r2', 't1', LIMIT_TEXT)];
+}
 
 add('two refusals of a running turn', twice([], 'running'), { activeTurnId: 't1' });
 add('stay two on the same open line when the turn ends', twice([], 'error'), { expandedGroups: ['limit-n1'] });
@@ -873,11 +893,13 @@ add('a turn the limit stopped after work keeps its header', [
 ]);
 add('a turn a limit stopped keeps the message of the person', [refusedTurn('t1')[0]!, user('u1', 't1', 'go on'), ...refusedTurn('t1').slice(1)]);
 
-const attempt = (id: string, retried: boolean): Fields[] => [
-    turn(id, 'error', { limit: OVERLOAD, ...(retried ? { origin: 'agent', label: 'Overloaded model' } : {}) }),
-    ...(retried ? [note(`${id}-again`, id, { text: 'Tried again after the model was overloaded' })] : []),
-    failed(`${id}-error`, id, { text: 'Overloaded', limit: OVERLOAD })
-];
+function attempt(id: string, retried: boolean): Fields[] {
+    return [
+        turn(id, 'error', { limit: OVERLOAD, ...(retried ? { origin: 'agent', label: 'Overloaded model' } : {}) }),
+        ...(retried ? [note(`${id}-again`, id, { text: 'Tried again after the model was overloaded' })] : []),
+        failed(`${id}-error`, id, { text: 'Overloaded', limit: OVERLOAD })
+    ];
+}
 
 add('tries over an overloaded model are one line', [...attempt('t1', false), ...attempt('t2', true), ...attempt('t3', true)]);
 add('where the chat went on stays in the thread', [...refusedTurn('t1'), note('continued-t1', 't1', { text: 'Continued on another account' })]);
@@ -976,7 +998,9 @@ function branchOf(branch: Branch): string {
     return `${branch.item.id}[${branch.children.map((child) => child.id).join(',')}][${branch.nested.map(branchOf).join(',')}]`;
 }
 
-const idsOf = (items: unknown): string => (items as { id: string }[]).map((entry) => entry.id).join(',');
+function idsOf(items: unknown): string {
+    return (items as { id: string }[]).map((entry) => entry.id).join(',');
+}
 
 interface LimitFailure {
     id: string;
@@ -1204,7 +1228,9 @@ const thoughts = [
     '  \n '
 ].map((text) => ({ text, ...splitThought(text) }));
 
-const lineOf = (count: number): string => Array.from({ length: count }, (_, index) => `line ${index}`).join('\n');
+function lineOf(count: number): string {
+    return Array.from({ length: count }, (_, index) => `line ${index}`).join('\n');
+}
 
 const changedLineCalls: { name: string; input: unknown; changes?: Fields[] }[] = [
     { name: 'Edit', input: { file_path: 'a.ts', old_string: 'a\nb\nc', new_string: 'a\nx\nc\nd' } },

@@ -137,7 +137,6 @@ class FakeApp extends EventEmitter {
 
 interface RigOptions {
     ask?: () => boolean;
-    /* The switch that keeps the machine running. */
     keepRunning?: boolean;
     switchedOff?: boolean;
     settle?: () => Promise<void>;

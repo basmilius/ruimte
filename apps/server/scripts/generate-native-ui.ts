@@ -159,7 +159,7 @@ const { uiBlockLayout } = await import(resolve(agentsReact, 'src/chat/ui/intelli
 const { uiTableCell } = await import(resolve(agentsReact, 'src/chat/ui/intelligent-ui/table-data.ts'));
 
 // Where the parts of a block stand in its card, by node id.
-const layoutOf = (nodes: readonly UiViewNode[]) => {
+function layoutOf(nodes: readonly UiViewNode[]) {
     const { summary, main, named, loose, parts } = uiBlockLayout(nodes);
 
     return {
@@ -173,13 +173,13 @@ const layoutOf = (nodes: readonly UiViewNode[]) => {
             flush: part.flush
         }))
     };
-};
+}
 
-const marksOf = (node: UiViewNode) => {
+function marksOf(node: UiViewNode) {
     const column = uiTableColumns(node).find((entry: { check?: boolean }) => entry.check === true);
 
     return column === undefined ? {} : { marks: (node.props.rows as Record<string, unknown>[]).map((row) => uiTableCell(row[column.key], column)) };
-};
+}
 
 const presentation = fixtures
     .filter((fixture) => {

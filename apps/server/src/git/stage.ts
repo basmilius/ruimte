@@ -17,7 +17,6 @@ async function oldPaths(top: string, paths: readonly string[]): Promise<string[]
     return paths.flatMap((path) => renames.get(path) ?? []);
 }
 
-/* The staged deletions among these paths. */
 async function stagedDeletions(top: string, paths: readonly string[]): Promise<string[]> {
     const output = await git(['diff', '--cached', '--name-only', '--diff-filter=D', '-z'], top);
     const deleted = new Set((output ?? '').split('\0'));

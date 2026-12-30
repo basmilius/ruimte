@@ -453,7 +453,9 @@ function sidebarCases(): unknown {
     };
 }
 
-const patchOf = (hunks: string): string => `diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n${hunks}`;
+function patchOf(hunks: string): string {
+    return `diff --git a/cart.ts b/cart.ts\n--- a/cart.ts\n+++ b/cart.ts\n${hunks}`;
+}
 
 const commentPatches = {
     small: patchOf('@@ -4,3 +4,4 @@\n keep\n-old\n+fresh\n+more\n tail\n'),
