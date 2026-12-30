@@ -1,3 +1,4 @@
+import { unpackDraft } from '@adecore/agents-react/chat';
 import { Button, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
 import type { StoredDraft } from '@ruimte/contracts';
@@ -58,7 +59,7 @@ function TwoDrafts({ endpointId, theirs, focused }: { endpointId: string; theirs
                     <Origin draft={theirs} />
                 </span>
             </div>
-            <p className="line-clamp-3 break-words whitespace-pre-wrap text-text select-text">{draft?.text.trim() || draft?.quote}</p>
+            <p className="line-clamp-3 break-words whitespace-pre-wrap text-text select-text">{draft === null ? null : unpackDraft(draft).text.trim()}</p>
             <div className="flex flex-wrap gap-1">
                 <Button size="xs" variant="primary" tabIndex={tabIndex} onClick={() => chooseDraft(endpointId, chatId, 'both')}>
                     {t('drafts.keepBoth')}

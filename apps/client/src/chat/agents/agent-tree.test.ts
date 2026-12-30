@@ -191,6 +191,12 @@ describe('how an agent stands', () => {
         expect(agents[0]!.agents[0]!.state).toBe('running');
     });
 
+    test('one whose agents all wait out a limit is paused as well', () => {
+        const tasks = [task('lead', 'child', 10), task('child', 'deep', 20, { paused: { kind: 'usage', until: 500 } })];
+
+        expect(agentTree('lead', [row('child')], stores(tasks, [chatInfoOf('child')]), 'here')[0]!.state).toBe('paused');
+    });
+
     test('a paused one says when its limit lifts', () => {
         const paused = task('lead', 'child', 10, { paused: { kind: 'usage', until: 500 } });
 

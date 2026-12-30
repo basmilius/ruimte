@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The last step of the first run: an example of a notification and of the Live Activity, then what they bring, before
-/// the system asks. Either answer ends the step, and the app opens on the Inbox.
+/// the system asks. Either answer ends the step, and the app opens on Home.
 struct NotificationStepPage: View {
     @Bindable var coordinator: NotificationCoordinator
     let onboarding: Onboarding

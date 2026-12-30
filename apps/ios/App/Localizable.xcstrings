@@ -407,6 +407,16 @@
         }
       }
     },
+    "This is shortened." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is ingekort."
+          }
+        }
+      }
+    },
     "This is shortened. The rest is in the chat." : {
       "localizations" : {
         "nl" : {
@@ -433,6 +443,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit verzoek is al beantwoord."
+          }
+        }
+      }
+    },
+    "This shows 1 of %lld files." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit toont 1 van %lld bestanden."
           }
         }
       }
@@ -1544,23 +1564,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De laatste commit aanpassen in plaats van een nieuwe te maken"
-          }
-        }
-      }
-    },
-    "Chats and views" : {
-      "comment" : "Group of the iPad's palette that lists chats and other views",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats and views"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats en weergaven"
           }
         }
       }
@@ -3546,23 +3549,6 @@
         }
       }
     },
-    "Shortcut %@" : {
-      "comment" : "Accessibility label of a command's keyboard shortcut in the iPad's palette; %@ is the keys",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shortcut %@"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sneltoets %@"
-          }
-        }
-      }
-    },
     "Show device" : {
       "localizations" : {
         "en" : {
@@ -4313,7 +4299,6 @@
       }
     },
     "Design" : {
-      "extractionState" : "manual",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -5667,16 +5652,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standaard"
-          }
-        }
-      }
-    },
-    "Design" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Design"
           }
         }
       }
@@ -9481,6 +9456,76 @@
         }
       }
     },
+    "%lld messages not sent to the agent" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 message not sent to the agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld messages not sent to the agent"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bericht niet verstuurd naar de agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld berichten niet verstuurd naar de agent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Not sent to the agent" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet verstuurd naar de agent"
+          }
+        }
+      }
+    },
+    "The agent may not have this message" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mogelijk heeft de agent dit bericht niet"
+          }
+        }
+      }
+    },
+    "Waiting for the agent to pick this up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht tot de agent dit oppakt"
+          }
+        }
+      }
+    },
     "%lld messages in queue" : {
       "localizations" : {
         "en" : {
@@ -11049,16 +11094,6 @@
         }
       }
     },
-    "Could not close the project" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kon het project niet sluiten"
-          }
-        }
-      }
-    },
     "Could not compact" : {
       "localizations" : {
         "nl" : {
@@ -11818,16 +11853,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Variabele toevoegen"
-          }
-        }
-      }
-    },
-    "Add view" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weergave toevoegen"
           }
         }
       }
@@ -14190,16 +14215,6 @@
         }
       }
     },
-    "Connections" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verbindingen"
-          }
-        }
-      }
-    },
     "Constrain proportions and angles" : {
       "localizations" : {
         "nl" : {
@@ -14756,6 +14771,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kon het project niet openen"
+          }
+        }
+      }
+    },
+    "Could not load your machines" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon je machines niet laden"
           }
         }
       }
@@ -17864,16 +17889,6 @@
         }
       }
     },
-    "Open it as a view to see its screen." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open het als weergave om het scherm te zien."
-          }
-        }
-      }
-    },
     "Its process ended." : {
       "localizations" : {
         "nl" : {
@@ -18498,16 +18513,6 @@
         }
       }
     },
-    "Machine settings" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Machine-instellingen"
-          }
-        }
-      }
-    },
     "Machine tasks" : {
       "localizations" : {
         "nl" : {
@@ -18792,16 +18797,10 @@
     },
     "Merge %@ into %@" : {
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Merge %1$@ into %2$@"
-          }
-        },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ mergen in %@"
+            "value" : "%1$@ mergen in %2$@"
           }
         }
       }
@@ -19556,16 +19555,6 @@
         }
       }
     },
-    "No open projects" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geen open projecten"
-          }
-        }
-      }
-    },
     "No plan" : {
       "localizations" : {
         "nl" : {
@@ -19996,16 +19985,6 @@
         }
       }
     },
-    "Nothing needs you" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niets wacht op jou"
-          }
-        }
-      }
-    },
     "Nothing saved yet" : {
       "localizations" : {
         "nl" : {
@@ -20186,16 +20165,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "nu"
-          }
-        }
-      }
-    },
-    "Now" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nu"
           }
         }
       }
@@ -21469,22 +21438,142 @@
         }
       }
     },
+    "Volume up" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume omhoog"
+          }
+        }
+      }
+    },
+    "Volume down" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume omlaag"
+          }
+        }
+      }
+    },
+    "Power" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aan/uit"
+          }
+        }
+      }
+    },
+    "Play or pause" : {
+      "comment" : "A button of a phone or tablet",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afspelen of pauzeren"
+          }
+        }
+      }
+    },
+    "Simulate memory warning" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geheugenwaarschuwing nabootsen"
+          }
+        }
+      }
+    },
+    "Show keyboard" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbord tonen"
+          }
+        }
+      }
+    },
+    "Fold" : {
+      "comment" : "Fold or unfold a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vouwen"
+          }
+        }
+      }
+    },
+    "Folded shut" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dicht"
+          }
+        }
+      }
+    },
+    "Tent" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tent"
+          }
+        }
+      }
+    },
+    "Tabletop" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tafel"
+          }
+        }
+      }
+    },
+    "Book" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boek"
+          }
+        }
+      }
+    },
+    "Fully open" : {
+      "comment" : "A pose of a foldable phone",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helemaal open"
+          }
+        }
+      }
+    },
     "Read-only preview" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Voorbeeld, alleen lezen"
-          }
-        }
-      }
-    },
-    "Read-only preview. Open it as a view in a project to use it." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alleen-lezen voorbeeld. Open het als weergave in een project om het te gebruiken."
           }
         }
       }
@@ -21607,16 +21696,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opnieuw verbinden met de machine"
-          }
-        }
-      }
-    },
-    "Reconnecting to your machine" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opnieuw verbinden met je machine"
           }
         }
       }
@@ -23257,16 +23336,6 @@
         }
       }
     },
-    "Show chat" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chat tonen"
-          }
-        }
-      }
-    },
     "Show hidden and ignored files" : {
       "localizations" : {
         "nl" : {
@@ -24385,16 +24454,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Streaming staat uit"
-          }
-        }
-      }
-    },
-    "Streaming off" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Streaming uit"
           }
         }
       }
@@ -26610,16 +26669,6 @@
         }
       }
     },
-    "Try saving again" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opnieuw opslaan"
-          }
-        }
-      }
-    },
     "Editing a queued message" : {
       "localizations" : {
         "nl" : {
@@ -27902,6 +27951,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Je tekening is hier opgeslagen en synchroniseert zodra je weer verbonden bent. %@"
+          }
+        }
+      }
+    },
+    "Earlier question" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerdere vraag"
           }
         }
       }
@@ -29926,16 +29985,6 @@
         }
       }
     },
-    "Merge %@ into %@" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ mergen in %2$@"
-          }
-        }
-      }
-    },
     "Squash %@ into %@" : {
       "localizations" : {
         "nl" : {
@@ -30733,12 +30782,550 @@
         }
       }
     },
-    "Inbox" : {
+    "%@ has Home open now." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inbox"
+            "value" : "%@ heeft Home nu open."
+          }
+        }
+      }
+    },
+    "The Home of %@ is empty." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De Home van %@ is leeg."
+          }
+        }
+      }
+    },
+    "%@ has no Home here anymore." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ heeft hier geen Home meer."
+          }
+        }
+      }
+    },
+    "Recent projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recente projecten"
+          }
+        }
+      }
+    },
+    "Choose a machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kies een machine"
+          }
+        }
+      }
+    },
+    "It keeps your Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daar staat je Home."
+          }
+        }
+      }
+    },
+    "%@ needs an update" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ heeft een update nodig"
+          }
+        }
+      }
+    },
+    "Update Ruimte there to use the rest of Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werk Ruimte daar bij om de rest van Home te gebruiken."
+          }
+        }
+      }
+    },
+    "Your Home is empty" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home is leeg"
+          }
+        }
+      }
+    },
+    "Ask for what you want to see here." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag wat je hier wilt zien."
+          }
+        }
+      }
+    },
+    "Use the Home of %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home van %@ gebruiken"
+          }
+        }
+      }
+    },
+    "Show all projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle projecten tonen"
+          }
+        }
+      }
+    },
+    "Show fewer projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minder projecten tonen"
+          }
+        }
+      }
+    },
+    "Closed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesloten"
+          }
+        }
+      }
+    },
+    "Nothing here right now" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier staat nu niets"
+          }
+        }
+      }
+    },
+    "Other agents" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Andere agents"
+          }
+        }
+      }
+    },
+    "Close the keyboard" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbord sluiten"
+          }
+        }
+      }
+    },
+    "Try asking" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag bijvoorbeeld"
+          }
+        }
+      }
+    },
+    "Show my open pull requests" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toon mijn open pull requests"
+          }
+        }
+      }
+    },
+    "What did my agents finish today?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wat hebben mijn agents vandaag afgerond?"
+          }
+        }
+      }
+    },
+    "Give me a morning report every weekday" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geef me elke werkdag een ochtendrapport"
+          }
+        }
+      }
+    },
+    "This machine is gone" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze machine is er niet meer"
+          }
+        }
+      }
+    },
+    "Remove %@?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwijderen?"
+          }
+        }
+      }
+    },
+    "This deletes its page. If you open Home there again, it starts empty." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit verwijdert de pagina ervan. Open je Home daar opnieuw, dan begint die leeg."
+          }
+        }
+      }
+    },
+    "%@, empty" : {
+      "comment" : "%@ is a device whose Home has nothing on it",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, leeg"
+          }
+        }
+      }
+    },
+    "This just changed. Look at it and try again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit is net veranderd. Bekijk het en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "This project is not open on the machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit project is niet open op de machine."
+          }
+        }
+      }
+    },
+    "Turn on \"Agents may reach all open projects\" in the settings of this machine and try again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zet \"Agents mogen alle open projecten bereiken\" aan in de instellingen van deze machine en probeer het opnieuw."
+          }
+        }
+      }
+    },
+    "This machine could not read your Home." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze machine kon je Home niet lezen."
+          }
+        }
+      }
+    },
+    "Your Home has a new conversation. Send your message again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home heeft een nieuw gesprek. Verstuur je bericht opnieuw."
+          }
+        }
+      }
+    },
+    "This card names no project." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze kaart noemt geen project."
+          }
+        }
+      }
+    },
+    "Your Home is on another machine now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je Home staat nu op een andere machine."
+          }
+        }
+      }
+    },
+    "Could not read the agents on %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de agents op %@ niet lezen"
+          }
+        }
+      }
+    },
+    "Whole conversation" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hele gesprek"
+          }
+        }
+      }
+    },
+    "Use the Home of" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home gebruiken van"
+          }
+        }
+      }
+    },
+    "Remove a device" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparaat verwijderen"
+          }
+        }
+      }
+    },
+    "Home actions" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acties voor Home"
+          }
+        }
+      }
+    },
+    "Ask or change Home" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vraag iets of pas Home aan"
+          }
+        }
+      }
+    },
+    "home.answer.title" : {
+      "comment" : "The title over an answer, not the verb",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Answer"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antwoord"
+          }
+        }
+      }
+    },
+    "Keep on Home" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op Home bewaren"
+          }
+        }
+      }
+    },
+    "Ask a follow-up" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stel een vervolgvraag"
+          }
+        }
+      }
+    },
+    "Home is updated" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home is bijgewerkt"
+          }
+        }
+      }
+    },
+    "Opens the answer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent het antwoord"
+          }
+        }
+      }
+    },
+    "Keep this answer on Home as a card." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaar dit antwoord als kaart op Home."
+          }
+        }
+      }
+    },
+    "Your agents" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je agents"
+          }
+        }
+      }
+    },
+    "Your agents, %lld need you" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Your agents, %lld needs you"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Your agents, %lld need you"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Je agents, %lld wacht op jou"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Je agents, %lld wachten op jou"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "First column" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerste kolom"
+          }
+        }
+      }
+    },
+    "Second column" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tweede kolom"
+          }
+        }
+      }
+    },
+    "Replace this Home?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze Home vervangen?"
+          }
+        }
+      }
+    },
+    "You get a copy of %@ and lose what is here now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je krijgt een kopie van %@ en raakt kwijt wat hier nu staat."
+          }
+        }
+      }
+    },
+    "It just changed. You get a copy of %@ and lose what is here now." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze Home is net gewijzigd. Je krijgt een kopie van %@ en raakt kwijt wat hier nu staat."
           }
         }
       }

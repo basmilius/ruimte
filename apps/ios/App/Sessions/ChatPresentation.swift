@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 import RuimteIntelligentUI
 import RuimtePulsar
 import RuimteShared
@@ -11,6 +12,7 @@ final class ChatItemState: Identifiable {
     private(set) var item: ChatItem
     @ObservationIgnored private var trees: (key: TreeKey, trees: UiReplyTrees)?
     @ObservationIgnored private var readSent: ChatAgentSent??
+    @ObservationIgnored private var keptPacer: ChatPacer?
 
     // The tree never reads prose; keeping the whole reply would pin text from an earlier update.
     private struct TreeKey: Equatable {
@@ -30,10 +32,38 @@ final class ChatItemState: Identifiable {
         self.item = item
     }
 
-    func update(_ item: ChatItem) {
+    /// `missed` for a change a reattach brings, which happened while nobody could see it.
+    func update(_ item: ChatItem, now: Double = 0, missed: Bool = false) {
         self.item = item
         readSent = nil
         if item.assistantItem?.ui?.isEmpty != false { trees = nil }
+        guard let keptPacer, let reply = item.assistantItem else { return }
+        keptPacer.receive(prose(of: reply), live: reply.streaming, now: now, missed: missed, isCut: replyTrees != nil)
+    }
+
+    /// Marks a reply that came in just now, so the row that shows it writes it.
+    func begin(now: Double) {
+        guard let reply = item.assistantItem else { return }
+        keptPacer = ChatPacer(text: prose(of: reply), live: reply.streaming, began: now)
+    }
+
+    /// How much of a reply is written on screen, without the source of its blocks.
+    var pacer: ChatPacer {
+        if let keptPacer { return keptPacer }
+        let reply = item.assistantItem
+        let pacer = ChatPacer(text: reply.map(prose) ?? "", live: reply?.streaming == true)
+        keptPacer = pacer
+        return pacer
+    }
+
+    /// The row of the reply comes on screen, or goes off it.
+    func rowShows(_ shows: Bool) {
+        if shows { keptPacer?.enter() } else { keptPacer?.leave() }
+    }
+
+    private func prose(of reply: ChatAssistantItem) -> String {
+        guard let replyTrees else { return reply.text }
+        return replyTrees.parts(of: reply).map { if case .text(let text) = $0 { text } else { "" } }.joined()
     }
 
     /// The message this call sent another node, read once per update since every rebuild of the rows asks for it.
@@ -102,6 +132,9 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var turnID: String?
     /// Whether what another node or Ruimte said opened the turn, as a person's message does.
     var opens = false
+    /// The turn the agent opened by itself, on a `turnFold` or `activity` that took in the `turnStart` right above it,
+    /// so the turn opens on one line.
+    var start: ChatItemState?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.kind == rhs.kind
@@ -111,7 +144,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
-            && lhs.opens == rhs.opens
+            && lhs.opens == rhs.opens && lhs.start === rhs.start
     }
 }
 
@@ -167,25 +200,6 @@ struct ChatQuoteJump: Equatable {
     let sourceID: String
     /// New for every tap, so tapping the same quote again looks again.
     let nonce = UUID()
-}
-
-/// A message that opens with the blockquote it was sent with, apart from what the person wrote under it.
-enum ChatQuote {
-    /// The message as it goes out: the quote as a blockquote, a blank line, then what was typed. Mirrors the shared
-    /// composer's `withQuote`.
-    static func with(_ quote: String, text: String) -> String {
-        guard !quote.isEmpty else { return text }
-        let block = quote.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n")
-        return text.isEmpty ? block : block + "\n\n" + text
-    }
-
-    static func split(_ text: String) -> (quote: String, rest: String)? {
-        let lines = text.components(separatedBy: "\n")
-        let end = lines.firstIndex { $0 != ">" && !$0.hasPrefix("> ") } ?? lines.count
-        guard end > 0, end == lines.count || lines[end].isEmpty else { return nil }
-        let quote = lines[..<end].map { String($0.dropFirst(2)) }.joined(separator: "\n")
-        return (quote, lines.dropFirst(end + 1).joined(separator: "\n"))
-    }
 }
 
 extension ChatTimelineEntry {
@@ -283,6 +297,8 @@ final class ChatPresentation {
     /// Where the thread's paths resolve. A sub-agent's thread has no info of its own and borrows its chat's folder.
     private(set) var cwd = ""
     private(set) var connected = false
+    /// Whether the machine answers what the blocks of this chat ask on the link that is up.
+    var blocksReady = true
     @ObservationIgnored private var live = false
     private(set) var startedAt: Double?
     private(set) var isAnimating = false
@@ -302,8 +318,12 @@ final class ChatPresentation {
     private(set) var requestedItemID: String?
     /// A subagent row asked to open its conversation; the screen that shows this timeline pushes it.
     var conversationRequest: SubagentCrumb?
-    /// Whether this is a chat's own thread, which can fork; a sub-agent's thread in its place cannot.
-    @ObservationIgnored var forkable = false
+    /// Whether this is a chat's own thread, and not a sub-agent's in its place.
+    @ObservationIgnored var ownThread = false
+    /// Set on the conversation behind Home.
+    var home: ChatHome?
+    /// A fork of the conversation behind Home would stand where nobody can open it.
+    var forkable: Bool { ownThread && home == nil }
     /// The machine whose `provider.list` says whether this chat's CLI forks.
     @ObservationIgnored weak var machine: (any MachineRequesting)?
     /// A row asked to fork after this turn; the screen shows the fork sheet.
@@ -323,6 +343,11 @@ final class ChatPresentation {
     /// The last turn that ended, which is where a fork from the conversation menu goes on after; kept for the same
     /// reason.
     private(set) var lastSettledTurnID: String?
+    /// What the message index lists, kept apart from the rows so the screen does not read every streamed word.
+    private(set) var marks: [ChatMessageMark] = []
+    /// Counts the messages that came in at the end, not those of a page or a new read.
+    @ObservationIgnored private(set) var messagesAdded = 0
+    @ObservationIgnored var clock: () -> Double = CACurrentMediaTime
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
@@ -355,11 +380,16 @@ final class ChatPresentation {
     /// The timeline entries on screen, answered by the timeline while it is there.
     @ObservationIgnored var visibleEntryIDs: () -> [String] = { [] }
     private(set) var scrollRequest = 0
+    /// Counts what takes the thread to its end wherever the reader is: the arrow, and a message they send here now.
+    private(set) var latestRequest = 0
+    /// Whether the thread stays at the entry it was asked for while the turn goes on below.
+    private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
+    /// The quoted replies a jump found gone, which every message that quotes one says.
     private(set) var goneQuotes: Set<String> = []
     /// The calls that wait on a person's answer to an approval of them, by tool use id.
     private(set) var awaitingApproval: Set<String> = []
@@ -435,11 +465,15 @@ final class ChatPresentation {
 
     func upsert(_ item: ChatItem, textOnly: Bool = false) {
         if let existing = records[item.id] {
-            existing.update(item)
+            existing.update(item, now: clock(), missed: batching)
             if textOnly { return }
         } else {
-            records[item.id] = ChatItemState(item)
+            let record = ChatItemState(item)
+            // What a reattach brings began while this chat was away.
+            if !batching { record.begin(now: clock()) }
+            records[item.id] = record
             order.append(item.id)
+            if item.userItem != nil { messagesAdded += 1 }
         }
         refreshActivity()
         rebuild()
@@ -492,9 +526,19 @@ final class ChatPresentation {
         return ChatForking.refusal(info: info, turn: records[turnID]?.item, cliCanFork: cliCanFork ?? true)
     }
 
+    /// Takes the thread to its end, and keeps it there.
+    func goToLatest() { latestRequest += 1 }
+
+    /// The machine took a message this person sent here. One that waits in the queue has no row yet, and takes the
+    /// reader nowhere once it goes out.
+    func sent(_ answer: JSONValue) {
+        if answer["queued"]?.boolValue != true { goToLatest() }
+    }
+
     /// Scrolls the timeline to an entry, as the message index asks; a jump that searched for it lights it up.
-    func reveal(entryID: String, flashing: Bool = false) {
+    func reveal(entryID: String, flashing: Bool = false, staying: Bool = false) {
         requestedItemID = entryID
+        revealStays = staying
         scrollRequest += 1
         if flashing { flash = ChatRowFlash(entryID: entryID) }
     }
@@ -512,13 +556,13 @@ final class ChatPresentation {
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
     func requestQuote(messageID: String, sourceID: String) {
-        goneQuotes.remove(messageID)
+        goneQuotes.remove(sourceID)
         quoteRequest = ChatQuoteJump(messageID: messageID, sourceID: sourceID)
     }
 
-    /// Settles a quote's jump; one whose reply is gone says so on its message.
+    /// Settles a quote's jump.
     func finishQuote(_ jump: ChatQuoteJump, gone: Bool) {
-        if gone { goneQuotes.insert(jump.messageID) }
+        if gone { goneQuotes.insert(jump.sourceID) }
         if quoteRequest == jump { quoteRequest = nil }
     }
 
@@ -616,6 +660,8 @@ final class ChatPresentation {
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
         let latestRun = rows.last { $0.kind == .computer }?.id
         if latestRun != latestComputerRun { latestComputerRun = latestRun }
+        let marks = ChatForking.marks(entries: rows)
+        if marks != self.marks { self.marks = marks }
         guard rows != entries else { return }
         entries = rows
         revision += 1

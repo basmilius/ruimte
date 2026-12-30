@@ -1,6 +1,6 @@
 import type { ChatState, ChatStatuses } from '@adecore/agents-react/state';
 import { chatActivity } from '@ruimte/contracts';
-import { openChildTasks } from '@/state/delegation';
+import { openChildTasks, taskHeld } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import type { SessionState, SessionsByKey, StatusOf } from '@/state/sessions';
 import type { TasksById } from '@/state/tasks';
@@ -23,25 +23,30 @@ export function chatWorking(chat: Pick<ChatState, 'info'> | undefined): boolean 
  * What goes on for a chat between turns: subagents or a workflow of its CLI, or a child agent whose task is
  * still open, and below that a command or monitor left running. Waiting on a person outranks it.
  */
-function chatWaitsOnWork(chat: Pick<ChatState, 'info'> | undefined, openChildren: number): AgentWork | null {
+function chatWaitsOnWork(chat: Pick<ChatState, 'info'> | undefined, children: { open: number; held: number }): AgentWork | null {
     if (chat?.info.status !== 'idle') {
         return null;
     }
 
     const activity = chatActivity(chat.info);
 
-    if (activity === 'delegating' || openChildren > 0) {
+    if (activity === 'delegating' || children.open > children.held) {
         return 'delegating';
     }
 
-    return activity === 'background' ? 'background' : null;
+    if (activity === 'background') {
+        return 'background';
+    }
+
+    return children.held > 0 ? 'held' : null;
 }
 
 /*
  * A turn of the node's own agent, agents it left working (drawn in gray), or only commands and monitors
- * it left running, which a node marks with their own icon since no agent works on them.
+ * it left running, which a node marks with their own icon since no agent works on them. `held` is a node
+ * whose child agents all wait on a person or on a limit: it has not finished, and nothing runs for it either.
  */
-export type AgentWork = 'turn' | 'delegating' | 'background';
+export type AgentWork = 'turn' | 'delegating' | 'background' | 'held';
 
 /*
  * What the agent in this node is working on, if anything. Only a terminal and a chat can say,
@@ -61,7 +66,11 @@ export function nodeWork(node: StatusOf, sessions: SessionsByKey, chats: ChatSta
     if (chatWorking(chat)) {
         return 'turn';
     }
-    return chatWaitsOnWork(chat, openChildTasks(tasks, node.id).length);
+
+    const open = openChildTasks(tasks, node.id);
+    const held = open.filter((task) => taskHeld(task, tasks, sessions, chats, machine));
+
+    return chatWaitsOnWork(chat, { open: open.length, held: held.length });
 }
 
 export function nodeWorking(node: StatusOf, sessions: SessionsByKey, chats: ChatStatuses, endpointId: string): boolean {

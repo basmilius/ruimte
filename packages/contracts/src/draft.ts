@@ -1,3 +1,4 @@
+import { ChatQuoteSchema } from '@adecore/agent-contracts';
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 
@@ -15,6 +16,9 @@ const ids = z.array(z.string().max(4096)).max(256);
 /* A composer's draft without its files. What a field means is the composer's; the machine only keeps it. */
 export const DraftContentSchema = z.object({
     text: z.string(),
+    // The quotes in the text. A device that does not know them still has their words.
+    quotes: z.array(ChatQuoteSchema).optional(),
+    // How a draft held its one quote before `quotes`. A machine may still keep one; nothing writes it.
     quote: z.string().optional(),
     quoteSource: z.string().optional(),
     mentions: ids.optional(),

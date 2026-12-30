@@ -54,14 +54,13 @@ struct GitWorktreePage: View {
         .navigationSubtitle(entry.map { $0.agents.isEmpty ? $0.group.label : $0.worktree.branch } ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(GitWorktreeBar(entry: entry, client: client, state: state) { resolving = true })
-        .navigationDestination(item: $diff) { target in
+        .contentDestination(item: $diff) { target in
             GitDiffPage(
                 client: client, target: target,
                 project: workspace.map { FilesProject(workspace: $0, openView: openView) }
             )
-            .toolbar { NeedsYouToolbarItem() }
         }
-        .navigationDestination(item: $chat) { agent in
+        .contentDestination(item: $chat) { agent in
             if let workspace {
                 ChatScreen(
                     client: client, chatID: agent.id, title: agent.title, isPrepared: true, workspace: workspace)

@@ -100,6 +100,29 @@ final class ChatThoughtTests: XCTestCase {
         XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "compacted", "answer"])
     }
 
+    @MainActor func testATurnTheAgentOpenedOnATaskOpensOnTheLineOfItsWorkAndKeepsItsMark() {
+        let presentation = ChatPresentation()
+        func start(_ steered: Bool) -> [ChatItem] {
+            [
+                item("turn", "turn").setting("state", .string("done")).setting("origin", .string("agent"))
+                    .setting("taskIds", .array([.string("task")])).setting("label", .string("Fix X")),
+                steered ? item("steer", "user").setting("text", .string("Also check Y.")) : nil,
+                item("read", "tool"),
+                item("answer", "assistant").setting("text", .string("Done.")),
+            ].compactMap { $0?.setting("turnId", .string("turn")).chatItem }
+        }
+        presentation.replace(start(false), info: nil)
+        XCTAssertEqual(presentation.entries.map(\.id), ["fold-turn", "answer"])
+        XCTAssertEqual(presentation.entries.first?.start?.id, "turn")
+        let marks = ChatForking.marks(entries: presentation.entries)
+        XCTAssertEqual(marks.map(\.id), ["fold-turn"])
+        XCTAssertEqual(marks.map(\.text), ["Went on, \"Fix X\" is done"])
+        // A message between the start and the work keeps the two lines apart.
+        presentation.replace(start(true), info: nil)
+        XCTAssertEqual(presentation.entries.map(\.id), ["start-turn", "steer", "fold-turn", "answer"])
+        XCTAssertNil(presentation.entries[2].start)
+    }
+
     @MainActor func testWorkLinesSitTightAndProseKeepsABlockGap() {
         let presentation = ChatPresentation()
         presentation.replace(

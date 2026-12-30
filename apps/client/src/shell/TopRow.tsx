@@ -1,8 +1,9 @@
-import { ErrorBoundary, lazyNamed, LazyBoundary, Separator, WorkspaceTopRow, useWindowControlsInset } from '@adecore/ui';
+import { ErrorBoundary, lazyNamed, LazyBoundary, WorkspaceTopRow, useWindowControlsInset } from '@adecore/ui';
 import { useTranslation } from 'react-i18next';
 import { hasLogoMenu } from '@/desktop/bridge';
 import { ProjectMenu } from '@/project/ProjectMenu';
 import { StationMenu } from '@/shell/menu/StationMenu';
+import { TitleBarLead } from '@/shell/TitleBarLead';
 import { useSidebarWidth } from '@/sidebar/sidebar-width';
 import { SidebarToggle } from '@/sidebar/SidebarToggle';
 import { useDiagram } from '@/state/diagram';
@@ -36,16 +37,11 @@ export function TopRow() {
     const sidebarWidth = useSidebarWidth();
     const brand = IS_STATION || hasLogoMenu() ? <StationMenu /> : <Brand className="pointer-events-none shrink-0" />;
 
-    // As wide as the sidebar under it, room for the window's controls included, so the separator stands in line with the edge of the work.
     const lead = (
-        <div className="title-bar-lead flex shrink-0 items-center gap-1.5" style={{ paddingLeft, minWidth: sidebarOpen ? sidebarWidth : 0 }}>
+        <TitleBarLead paddingLeft={paddingLeft} sidebarWidth={sidebarOpen ? sidebarWidth : 0}>
             {brand}
             <SidebarToggle />
-            {/* What the sidebar is wider than the two before it. Too little of it leaves no room for a separator. */}
-            <div className="@container -ml-1.5 flex grow justify-end">
-                <Separator orientation="vertical" className="hidden @min-[8px]:block" />
-            </div>
-        </div>
+        </TitleBarLead>
     );
 
     return (

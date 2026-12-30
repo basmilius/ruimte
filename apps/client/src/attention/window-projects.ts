@@ -1,4 +1,5 @@
 import { useWindowTabs } from '@/project/window-tabs';
+import { useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import type { ProjectPlace } from './announced-nodes';
@@ -11,16 +12,22 @@ function shownLock(key: string): string {
     return `ruimte-shown-project-${key}`;
 }
 
+/* Held by every window that shows the Home of this machine. */
+function homeLock(endpointId: string): string {
+    return `ruimte-shown-home-${endpointId}`;
+}
+
 function lockManager(): LockManager | null {
     return typeof navigator === 'undefined' ? null : ((navigator.locks as LockManager | undefined) ?? null);
 }
 
-/* One for each project this window keeps as a tab, and one of its own for the project on screen. */
+/* One for each project this window keeps as a tab, and one of its own for the project or the Home on screen. */
 function windowLocks(): Set<string> {
     const shown = currentProjectKey();
+    const home = useHome.getState().shown;
     const tabs = useWindowTabs.getState().tabs.keys.map(tabLock);
 
-    return new Set(shown === null ? tabs : [...tabs, shownLock(shown)]);
+    return new Set([...tabs, ...(shown === null ? [] : [shownLock(shown)]), ...(home === null ? [] : [homeLock(home)])]);
 }
 
 function hold(name: string): () => void {
@@ -55,12 +62,21 @@ export function holdWindowProjects(): () => void {
     follow(windowLocks());
     const offProject = useProject.subscribe(() => follow(windowLocks()));
     const offTabs = useWindowTabs.subscribe(() => follow(windowLocks()));
+    const offHome = useHome.subscribe(() => follow(windowLocks()));
 
     return () => {
         offProject();
         offTabs();
+        offHome();
         follow(new Set());
     };
+}
+
+/* Whether another window shows the Home of this machine, and with it whether a person is looking at a chat of it. */
+export async function isHomeLeftToAnotherWindow(endpointId: string): Promise<boolean> {
+    const { held = [] } = (await lockManager()?.query()) ?? {};
+
+    return held.some(({ name }) => name === homeLock(endpointId));
 }
 
 /* Whether another window speaks for a project that is not on screen here: the one that shows it, else any that has it as a tab. */

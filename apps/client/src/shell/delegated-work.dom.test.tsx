@@ -116,4 +116,18 @@ describe('a chat between turns that still has work going on', () => {
         await putTask({ ...TASK, paused: { kind: 'usage' } });
         await until(() => leadRow()!.textContent!.includes('paused'));
     });
+
+    test('shows no spinner while every child agent is paused, and one again once another works', async () => {
+        const spinner = () => leadRow()!.querySelector('.spinner');
+
+        await setChat(LEAD.id);
+        await putTask(TASK);
+        await until(() => spinner() !== null);
+
+        await putTask({ ...TASK, paused: { kind: 'usage' } });
+        await until(() => spinner() === null && leadRow()!.textContent!.includes('paused'));
+
+        await putTask({ ...TASK, id: 'task-review', childId: 'reviewer', createdAt: 2 });
+        await until(() => spinner() !== null);
+    });
 });

@@ -14,17 +14,10 @@ import {
     type TunnelProposal
 } from '@ruimte/contracts';
 import i18next from 'i18next';
-import {
-    computerPrompt,
-    launchApprovalPrompt,
-    mergeProposalPrompt,
-    proposalPrompt,
-    ruimtePayloadOf,
-    secretPrompt,
-    tunnelProposalPrompt,
-    waitingPrompt
-} from '@/prompts/ruimte-prompts';
+import { cardPromptsOf, delegatedCardPromptsOf, type AgentCards } from '@/prompts/card-prompts';
+import { computerPrompt, launchApprovalPrompt, ruimtePayloadOf, waitingPrompt } from '@/prompts/ruimte-prompts';
 import type { CanvasNode } from '@/state/canvas';
+import type { Delegate } from '@/state/delegation';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { projectLaunchesOwner } from '@/state/launch-approvals';
 import { nodeStatus, type SessionsByKey } from '@/state/sessions';
@@ -66,6 +59,8 @@ export interface CanvasPromptsInput {
     launchApprovals?: readonly LaunchApproval[];
     /* The project on this canvas, on `endpointId`, whose own cards (a person's start, the project opening) stand in the stack with no node. */
     project?: { projectId: string; approvals: readonly LaunchApproval[] };
+    /* The agents below each chat, by the chat's key, whose cards stand under that chat. */
+    delegates?: ReadonlyMap<string, readonly Delegate[]>;
     /* When each waiting terminal was first seen waiting, by session key, as the previous call returned it. */
     waitingSince: ReadonlyMap<string, number>;
     /* The snoozes that stand; a prompt whose owner is snoozed goes to `snoozed`, out of the stack. */
@@ -98,10 +93,12 @@ export function canvasPrompts({
     mergeProposals = [],
     launchApprovals = [],
     project,
+    delegates,
     waitingSince,
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
     const prompts: CanvasPrompt[] = [];
+    const cards: AgentCards = { computer, secrets, proposals, tunnelProposals, mergeProposals, launchApprovals };
     const since = new Map(waitingSince);
     const snoozedOwners = new Set<string>();
     const add = (node: AskingNode, subject: PromptSubject, provider: AgentKind | null, surface: CanvasPrompt['surface']) =>
@@ -122,6 +119,8 @@ export function canvasPrompts({
               ]
             : [{ ...node, ownerId: node.id }]
     );
+    const askedIds = new Set(asked.map((node) => node.id));
+
     for (const node of asked) {
         if (node.kind !== 'chat' && node.kind !== 'terminal') {
             continue;
@@ -132,21 +131,12 @@ export function canvasPrompts({
             snoozedOwners.add(node.ownerId);
         }
         const provider = (node.kind === 'chat' ? chats[key]?.info.provider : sessions[key]?.agent?.kind) ?? node.provider ?? null;
-        for (const request of computer) {
-            if (request.nodeId === node.id) {
-                add(node, { kind: 'host', nodeId: node.id, prompt: computerPrompt(node.id, request) }, provider, node.kind);
-            }
-        }
         if (node.kind === 'chat') {
-            const cards = [
-                ...secrets.filter((request) => request.nodeId === node.id).map((request) => secretPrompt(machine, node.id, request)),
-                ...proposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => proposalPrompt(machine, node.id, proposal)),
-                ...tunnelProposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => tunnelProposalPrompt(machine, node.id, proposal)),
-                ...mergeProposals.filter((proposal) => proposal.chatId === node.id).map((proposal) => mergeProposalPrompt(machine, node.id, proposal)),
-                ...launchApprovals.filter((approval) => approval.chatId === node.id).map((approval) => launchApprovalPrompt(machine, approval))
-            ];
+            // An agent with a node of its own on this canvas asks there.
+            const below = (delegates?.get(key) ?? []).filter(({ task }) => !askedIds.has(task.childId));
+            const raised = [...cardPromptsOf(machine, node.id, cards), ...delegatedCardPromptsOf(machine, below, () => cards)];
 
-            for (const prompt of cards) {
+            for (const prompt of raised) {
                 add(node, { kind: 'host', nodeId: node.id, prompt }, provider, 'chat');
             }
 
@@ -167,6 +157,11 @@ export function canvasPrompts({
                 }
             }
             continue;
+        }
+        for (const request of computer) {
+            if (request.nodeId === node.id) {
+                add(node, { kind: 'host', nodeId: node.id, prompt: computerPrompt(node.id, request) }, provider, 'terminal');
+            }
         }
         const session = sessions[key];
         const waiting = nodeStatus(node, sessions, chats, endpointId) === 'needs-you';

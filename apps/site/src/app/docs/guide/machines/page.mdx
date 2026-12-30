@@ -1,10 +1,12 @@
-import { StartScreen } from '@/components/docs/guide/StartScreen.tsx';
+import { HomeWindow } from '@/components/docs/guide/HomeWindow.tsx';
 
 export const metadata = { title: 'Your account and machines' };
 
 # Your account and machines
 
-<p className="lead">Sign in to a Ruimte account, and each computer you sign in on becomes a machine you can open from the desktop app, the web and your iPhone.</p>
+<p className="lead">
+    Sign in to a Ruimte account, and each computer you sign in on becomes a machine you can open from the desktop app, the web and your iPhone.
+</p>
 
 ## Machines
 
@@ -21,21 +23,23 @@ A machine belongs to one account at a time, and only you can open it. To move a 
 
 ## Open another machine
 
-1. On the start screen, click a machine under **Machines**.
-2. Pick a project on it.
+1. On [Home](/docs/guide/home), click a machine under **Machines**, in the first column. With only one machine there is no such list, so click **Open folder**.
+2. Pick the folder of a project on it.
 
-<StartScreen />
+A project you opened before is on [Home](/docs/guide/home) under **Projects**, whichever machine it is on. A closed one is under **Show all projects**.
+
+<HomeWindow />
 
 The project opens like a local one. Its terminals, chats, files, git and launches run on that machine. To browse another machine's folders, choose **Browse another machine** in the command palette.
 
 Settings, Account shows how you reach each machine:
 
-| Route | When |
-| --- | --- |
-| On this machine | The machine runs on the computer in front of you. |
-| Local network | Both are on the same network or tailnet. |
+| Route                | When                                                |
+| -------------------- | --------------------------------------------------- |
+| On this machine      | The machine runs on the computer in front of you.   |
+| Local network        | Both are on the same network or tailnet.            |
 | Through your account | Anywhere else, through Ruimte's connection service. |
-| Via relay | A network blocks the direct way. Slower. |
+| Via relay            | A network blocks the direct way. Slower.            |
 
 **Reachable from other devices**, on a machine's page, checks whether your other devices can reach it and says what to fix, such as a firewall or a VPN. The same page can close the local network route or use another connection service. With the connection service off, only devices on the machine's own network reach it.
 
@@ -49,10 +53,10 @@ A sleeping or offline machine shows as **not answering**. Ruimte keeps trying. N
 
 The desktop app updates itself. After an update, its machine runs the old version until it restarts. Ruimte asks you to choose:
 
-| Choice | Effect |
-| --- | --- |
+| Choice      | Effect                                                               |
+| ----------- | -------------------------------------------------------------------- |
 | Restart now | Restarts the machine and ends the terminals and agents running on it |
-| When idle | Restarts once no terminal or agent on it is busy |
+| When idle   | Restarts once no terminal or agent on it is busy                     |
 
 Until the machine restarts, an orange mark sits at the foot of the rail. Click it to get the same choice again, with what runs on the machine now.
 

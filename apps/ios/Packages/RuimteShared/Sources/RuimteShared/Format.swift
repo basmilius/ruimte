@@ -180,8 +180,9 @@ public enum Format {
     // MARK: Dates and times
 
     /// `08:05`, or `08:05 AM` in a region that counts to twelve.
-    public static func clock(_ date: Date, in locale: FormatLocale = .current) -> String {
-        dateTime(date, Date.FormatStyle().hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits), in: locale)
+    /// Without `padded` the hour has no leading zero, for a time in running text: `8:05 AM`.
+    public static func clock(_ date: Date, in locale: FormatLocale = .current, padded: Bool = true) -> String {
+        dateTime(date, Date.FormatStyle().hour(hour(padded)).minute(.twoDigits), in: locale)
     }
 
     /// `08:05:09`, for a time that was written to the second.
@@ -214,10 +215,13 @@ public enum Format {
     }
 
     /// `19 Sep, 08:05`: a moment that is not today, to the minute.
-    public static func dayClock(_ date: Date, in locale: FormatLocale = .current) -> String {
+    public static func dayClock(_ date: Date, in locale: FormatLocale = .current, padded: Bool = true) -> String {
         dateTime(
-            date, Date.FormatStyle().day().month(.abbreviated).hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits),
-            in: locale)
+            date, Date.FormatStyle().day().month(.abbreviated).hour(hour(padded)).minute(.twoDigits), in: locale)
+    }
+
+    private static func hour(_ padded: Bool) -> Date.FormatStyle.Symbol.Hour {
+        padded ? .twoDigits(amPM: .abbreviated) : .defaultDigits(amPM: .abbreviated)
     }
 
     /// `19 Sep 2025, 08:05`: a moment of another year.
@@ -236,8 +240,11 @@ public enum Format {
     }
 
     /// The time alone for something today, its day as well once it was not.
-    public static func moment(_ date: Date, now: Date = .now, in locale: FormatLocale = .current) -> String {
-        isSameDay(date, now, in: locale) ? clock(date, in: locale) : dayClock(date, in: locale)
+    public static func moment(
+        _ date: Date, now: Date = .now, in locale: FormatLocale = .current, padded: Bool = true
+    ) -> String {
+        isSameDay(date, now, in: locale)
+            ? clock(date, in: locale, padded: padded) : dayClock(date, in: locale, padded: padded)
     }
 
     /// A moment ahead: the time alone today, the weekday with it within a week, the date beyond.

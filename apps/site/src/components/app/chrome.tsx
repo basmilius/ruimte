@@ -30,6 +30,7 @@ import { EASE } from '../film/playback.ts';
 import { Wordmark } from '../Wordmark.tsx';
 import { type AgentStatus, type Cli, CliMark, StatusDot } from './canvas.tsx';
 import { Button, IconButton, ProjectGlyph, Separator, TrafficLights } from './primitives.tsx';
+import { PROJECTS } from './projects.ts';
 
 export interface SidebarRow {
     readonly id: string;
@@ -166,8 +167,8 @@ export function TopRow({ view, trailing }: { readonly view?: { readonly icon: Si
                 <Separator />
             </span>
             <span className="flex shrink-0 items-center gap-2 pl-1.5">
-                <ProjectGlyph letter="A" color="#f54900" />
-                <span className="text-[14px] font-medium text-text">acme-web</span>
+                <ProjectGlyph {...PROJECTS.web} />
+                <span className="text-[14px] font-medium text-text">{PROJECTS.web.name}</span>
                 <ChevronDown size={14} strokeWidth={1.75} />
             </span>
             {view && (

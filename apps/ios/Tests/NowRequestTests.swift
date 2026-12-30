@@ -36,7 +36,8 @@ import XCTest
         XCTAssertEqual(edit.headline, "Edit src/pool.ts")
         XCTAssertEqual(edit.approval?.diff, "-old\n+new")
         XCTAssertEqual(edit.approval?.truncated, true)
-        XCTAssertEqual(edit.approval?.missing, "This is shortened. The rest is in the chat.")
+        XCTAssertEqual(edit.approval?.missing(inChat: true), "This is shortened. The rest is in the chat.")
+        XCTAssertEqual(edit.approval?.missing(inChat: false), "This is shortened.", "A chat of Home opens nowhere")
         XCTAssertNil(edit.approval?.allowAlways)
 
         let several = try XCTUnwrap(NowRequest(approval(["path": .string("a.ts"), "files": .number(3)])))
@@ -44,7 +45,7 @@ import XCTest
         let severalWithDiff = try XCTUnwrap(
             NowRequest(approval(["path": .string("a.ts"), "files": .number(3), "diff": .string("+new")])))
         XCTAssertEqual(
-            severalWithDiff.approval?.missing, "This shows 1 of 3 files. The rest is in the chat.")
+            severalWithDiff.approval?.missing(inChat: true), "This shows 1 of 3 files. The rest is in the chat.")
 
         let command = try XCTUnwrap(
             NowRequest(
@@ -53,7 +54,7 @@ import XCTest
         XCTAssertEqual(command.headline, "Run a command")
         XCTAssertEqual(command.summary, "Run a command")
         XCTAssertEqual(command.wants, "Run a command")
-        XCTAssertNil(command.approval?.missing)
+        XCTAssertNil(command.approval?.missing(inChat: true))
 
         let described = try XCTUnwrap(
             NowRequest(

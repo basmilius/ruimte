@@ -23,14 +23,6 @@ final class NavigationRowTests: XCTestCase {
             XCTAssertTrue(project.waitForExistence(timeout: 5))
         }
 
-        let recent = app.buttons["projects.recent"]
-        if recent.exists {
-            recent.tap()
-            let navigation = app.navigationBars["Recent"]
-            XCTAssertTrue(navigation.waitForExistence(timeout: 5))
-            navigation.buttons.firstMatch.tap()
-        }
-
         project.tap()
         let configuredChat = ProcessInfo.processInfo.environment["RUIMTE_TEST_CHAT_ID"]
         let view =

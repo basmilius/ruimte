@@ -184,7 +184,7 @@ final class ChatForkingTests: XCTestCase {
                         ])
                     ])),
             ].map(\.chatItem), info: chat(info))
-        let marks = ChatForking.marks(entries: presentation.entries)
+        let marks = presentation.marks
         XCTAssertEqual(marks.map(\.id), ["u1", "start-t2", "u4"])
         XCTAssertEqual(marks.map(\.kind), [.person, .wake, .person])
         XCTAssertEqual(marks.map(\.turnID), ["t1", "t2", "t4"])
@@ -196,6 +196,38 @@ final class ChatForkingTests: XCTestCase {
         XCTAssertEqual(presentation.requestedItemID, "u1")
         XCTAssertEqual(presentation.scrollRequest, request + 1)
         XCTAssertNil(presentation.forkRefusal(turnID: "t1"))
+    }
+
+    @MainActor func testOnlyAMessageOrAWakeTurnChangesTheMessageIndex() {
+        let presentation = ChatPresentation()
+        func reply(_ text: String) -> ChatItem {
+            ChatWire.item("a1", "assistant", at: 2, ["text": .string(text), "streaming": .bool(true)]).chatItem
+        }
+        presentation.replace([user("u1", turn: "t1", text: "Hello").chatItem, reply("The")], info: chat(info))
+        func changesMarks(_ change: () -> Void) -> Bool {
+            nonisolated(unsafe) var changed = false
+            withObservationTracking {
+                _ = presentation.marks
+            } onChange: {
+                changed = true
+            }
+            change()
+            return changed
+        }
+        XCTAssertFalse(changesMarks { presentation.upsert(reply("The list"), textOnly: true) })
+        XCTAssertFalse(changesMarks { presentation.upsert(reply("The list settles")) })
+        XCTAssertTrue(
+            changesMarks { presentation.upsert(user("u2", turn: "t2", text: "And then?").chatItem) })
+        XCTAssertTrue(
+            changesMarks {
+                presentation.upsert(
+                    turn("t3", state: "done").setting("origin", .string("agent")).setting(
+                        "taskIds", .array([.string("task")])
+                    ).chatItem)
+            })
+        XCTAssertTrue(
+            changesMarks { presentation.prepend([user("u0", turn: "t0", text: "Before").chatItem]) })
+        XCTAssertEqual(presentation.marks.map(\.id), ["u0", "u1", "u2", "start-t3"])
     }
 
     @MainActor func testChatModelMarksTurnsWithTheForksItFinds() async {

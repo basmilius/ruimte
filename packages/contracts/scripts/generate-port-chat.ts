@@ -766,7 +766,13 @@ function describeRow(row: TimelineRow): string {
             break;
     }
 
-    words.push(...(thought === undefined ? [] : [`thought=${thought.id}`]), ...(row.opens === true ? ['opens'] : []));
+    const start = row.start as { label: string } | undefined;
+
+    words.push(
+        ...(start === undefined ? [] : [`start="${start.label}"`]),
+        ...(thought === undefined ? [] : [`thought=${thought.id}`]),
+        ...(row.opens === true ? ['opens'] : [])
+    );
 
     return words.filter((word) => word !== '').join(' ');
 }

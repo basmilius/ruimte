@@ -6,6 +6,7 @@ import SwiftUI
 /// elsewhere. Open goes to the chat; the sheet closes by itself once the last request is answered.
 struct NeedsYouSheet: View {
     let now: NowModel
+    let home: HomeModel
     /// The node a notification landed on, whose card comes first and outlined.
     var focus: String?
     /// Under the amber button on an iPad, as tall as its cards and without a way to close: a tap beside it does. What
@@ -17,7 +18,7 @@ struct NeedsYouSheet: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { _ in
-            let board = now.board
+            let board = now.board(of: home.standing)
             if popover {
                 ScrollView {
                     VStack(alignment: .leading, spacing: MobileSpacing.medium) {
@@ -75,10 +76,8 @@ struct NeedsYouSheet: View {
 
     private func card(_ entry: ProjectViewEntry) -> some View {
         NowCard(
-            now: now, entry: entry, answerField: true, highlighted: entry.target.itemID == focus, followUp: followUp
-        ) {
-            go(entry.target)
-        }
+            now: now, entry: entry, answerField: true, highlighted: entry.target.itemID == focus, followUp: followUp,
+            open: entry.ofHome ? nil : { go(entry.target) })
     }
 
     @ViewBuilder private func working(_ board: NowBoard) -> some View {

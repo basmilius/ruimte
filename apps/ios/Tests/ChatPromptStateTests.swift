@@ -247,6 +247,27 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(state.active, again)
     }
 
+    /// Home reads the last question from the thread, which a long answer pushes out of the page a chat opens with.
+    @MainActor func testTheQuestionOfALongAnswerIsReadFromThePageBefore() async {
+        let machine = HistoryMachine()
+        let model = ChatModel(client: machine, chatID: "chat")
+        model.connected = true
+        model.attached(
+            .object([
+                "info": ChatWire.info(["status": .string("idle")]),
+                "items": .array([ChatWire.item("said", "assistant", at: 2, ["text": .string("Yes")])]),
+                "history": .object(["start": .number(1), "cursor": .string("older")]),
+            ]), since: nil)
+        XCTAssertTrue(model.missesQuestion)
+        machine.page = .object([
+            "items": .array([ChatWire.item("asked", "user", at: 1, ["text": .string("Is it out?")])]),
+            "history": .object(["start": .number(0), "cursor": .null]),
+        ])
+        await model.loadQuestion()
+        XCTAssertFalse(model.missesQuestion)
+        XCTAssertEqual(HomeExchange(items: model.items)?.question, "Is it out?")
+    }
+
     /// Whatever shows the thread as waiting on a person reaches the composer as a request it can answer, through
     /// every way the thread changes.
     @MainActor func testEveryItemThatHoldsTheTurnBecomesARequestOfTheComposer() async {
@@ -357,6 +378,26 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(prompts.activeSubject?.chatID, "child")
         XCTAssertEqual(prompts.activeSubject?.item.requestId, "r1")
         XCTAssertEqual(prompts.activeSubject?.source?.label, "Ask the person")
+    }
+
+    /// A person who comes right back to Home, or turns the phone, meets a chat that was read before.
+    @MainActor func testAChatThatWasReadBeforeAsksWhatAnAgentUnderItWaitsOn() async {
+        let machine = ChatsMachine()
+        machine.snapshots["child"] = .object([
+            "info": childInfo("needs-you", requests: ["r1"]), "items": .array([childQuestion("r1", at: 20)]),
+        ])
+        let (_, model, before) = await liveParent(
+            machine, parentItems: [taskRow()], child: machine.snapshots["child"] ?? .null)
+        before.close()
+        let prompts = ChatPromptState()
+        let host = UIHostingController(
+            rootView: Color.clear.modifier(
+                ChatPromptFeedTracking(
+                    feed: ChatPromptFeed(session: nil), prompts: prompts, model: model, attention: nil, visible: true)))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 400))
+        defer { window.close() }
+        await displayFrames(20)
+        XCTAssertEqual(prompts.activeSubject?.chatID, "child")
     }
 
     private func childQuestion(_ requestID: String, at time: Double) -> JSONValue {

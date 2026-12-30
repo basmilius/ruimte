@@ -147,6 +147,7 @@
     "chat.list",
     "chat.move",
     "chat.moveInfo",
+    "chat.moveQueued",
     "chat.proposalDecline",
     "chat.proposals",
     "chat.removeBookmark",
@@ -159,6 +160,7 @@
     "chat.send",
     "chat.sendNow",
     "chat.setPreferences",
+    "chat.stopQueue",
     "chat.stopSubagent",
     "chat.stopTask",
     "chat.subagent",
@@ -334,6 +336,15 @@
     "git.worktreePortSave",
     "git.worktreeSetRemove",
     "git.worktreeSets",
+    "home.choose",
+    "home.forget",
+    "home.link",
+    "home.prepare",
+    "home.query",
+    "home.start",
+    "home.take",
+    "home.unwatch",
+    "home.watch",
     "host.branches",
     "host.change",
     "host.changes",
@@ -574,6 +585,7 @@
     "git.progress",
     "git.status",
     "git.worktrees",
+    "home.changed",
     "language.custom.changed",
     "language.diagnostics",
     "language.edit",
@@ -4441,6 +4453,124 @@
             "agent",
             "requests",
             0
+          ]
+        }
+      ]
+    },
+    {
+      "schema": "event.home.changed",
+      "input": {
+        "deviceId": "mac-1",
+        "chat": null,
+        "document": {
+          "rev": 1,
+          "updatedAt": 1000,
+          "heading": null,
+          "cards": [
+            {
+              "id": "next",
+              "column": "third",
+              "title": "All builds pass",
+              "block": {
+                "catalogVersion": 1,
+                "complete": true,
+                "defaults": {},
+                "diagnostics": [],
+                "end": 0,
+                "fallback": "",
+                "id": "builds",
+                "nodes": [],
+                "queries": {},
+                "start": 0
+              },
+              "revision": "r1"
+            },
+            {
+              "id": "builds",
+              "column": "first",
+              "title": "All builds pass",
+              "block": {
+                "catalogVersion": 1,
+                "complete": true,
+                "defaults": {},
+                "diagnostics": [],
+                "end": 0,
+                "fallback": "",
+                "id": "builds",
+                "nodes": [],
+                "queries": {},
+                "start": 0
+              },
+              "revision": "r1"
+            }
+          ]
+        },
+        "devices": [
+          {
+            "id": "mac-1",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": 1000
+          },
+          {
+            "id": "next",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": "later"
+          }
+        ]
+      },
+      "output": {
+        "deviceId": "mac-1",
+        "chat": null,
+        "document": {
+          "rev": 1,
+          "updatedAt": 1000,
+          "heading": null,
+          "cards": [
+            {
+              "id": "builds",
+              "column": "first",
+              "title": "All builds pass",
+              "block": {
+                "id": "builds",
+                "catalogVersion": 1,
+                "start": 0,
+                "end": 0,
+                "complete": true,
+                "defaults": {},
+                "queries": {},
+                "nodes": [],
+                "diagnostics": [],
+                "fallback": ""
+              },
+              "revision": "r1"
+            }
+          ]
+        },
+        "devices": [
+          {
+            "id": "mac-1",
+            "name": "Work Mac",
+            "kind": "desktop",
+            "updatedAt": 1000
+          }
+        ]
+      },
+      "degraded": [
+        {
+          "kind": "dropped-element",
+          "path": [
+            "document",
+            "cards",
+            0
+          ]
+        },
+        {
+          "kind": "dropped-element",
+          "path": [
+            "devices",
+            1
           ]
         }
       ]

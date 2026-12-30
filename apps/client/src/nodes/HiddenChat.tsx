@@ -27,12 +27,15 @@ export function HiddenChat({
     chatId,
     revision,
     composer = true,
+    onSend,
     onContentHeight
 }: {
     chatId: string;
     /* Changes with whatever may have started the chat, which is then asked for again. */
     revision: string;
     composer?: boolean;
+    /* Sends in place of the action of the open project, for a chat drawn outside one. */
+    onSend?: (text: string, extras: ChatSendExtras) => Promise<void>;
     /* The thread's rows and padding once laid out, for a card that sizes itself to them. */
     onContentHeight?: (height: number) => void;
 }) {
@@ -70,7 +73,7 @@ export function HiddenChat({
     // A send that timed out or lost its link may have arrived, so it is no refusal and the composer does not offer it again.
     const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
-            await perform('chat.send', { chatId, prompt: text, ...extras });
+            await (onSend ? onSend(text, extras) : perform('chat.send', { chatId, prompt: text, ...extras }));
             return 'sent';
         } catch (e) {
             setFailure(messageOf(e, t('chat.sendFailed')));

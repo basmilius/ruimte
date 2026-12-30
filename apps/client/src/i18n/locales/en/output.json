@@ -63,6 +63,9 @@
             }
         }
     },
+    "open": {
+        "projectFailed": "The project of this output could not be opened."
+    },
     "view": {
         "failed": "Could not show this",
         "openInRoutine": "Open in routine",

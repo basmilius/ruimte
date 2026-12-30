@@ -247,8 +247,6 @@ struct DesignPageFrame: View {
 private struct DesignPagePlaceholder: View {
     let working: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var visible = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -279,33 +277,55 @@ private struct DesignPagePlaceholder: View {
                 .frame(height: size.height * 0.16)
             }
             .padding(.horizontal, size.width * 0.05).padding(.vertical, size.height * 0.04)
-            .overlay { if working { shine(width: size.width) } }
+            .overlay { if working { DesignShine(still: reduceMotion).allowsHitTesting(false) } }
             .clipped()
         }
-        .onAppear { visible = true }
-        .onDisappear { visible = false }
         .accessibilityHidden(true)
     }
 
     private func block(width: CGFloat, height: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 3).fill(MobileStyle.active).frame(width: width, height: height)
     }
+}
 
-    /// The light the desktop's `design-shine` sweeps across once every 3.2 seconds, eased at both ends.
-    private func shine(width: CGFloat) -> some View {
-        TimelineView(.animation(paused: reduceMotion || !visible || scenePhase != .active)) { context in
-            let cycle = 3.2
-            let time = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle) / cycle
-            let eased = time * time * (3 - 2 * time)
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.35), .init(color: MobileStyle.hover, location: 0.5),
-                    .init(color: .clear, location: 0.65),
-                ], startPoint: .leading, endPoint: .trailing
-            )
-            .opacity(reduceMotion ? 0 : 0.35)
-            .offset(x: (eased * 2 - 1) * width)
+/// The light the desktop's `design-shine` sweeps across once every 3.2 seconds, eased at both ends.
+private struct DesignShine: UIViewRepresentable {
+    let still: Bool
+
+    func makeUIView(context: Context) -> DesignShineView { DesignShineView() }
+
+    func updateUIView(_ view: DesignShineView, context: Context) { view.still = still }
+}
+
+private final class DesignShineView: LoopingLayersView {
+    private let light = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        light.startPoint = CGPoint(x: 0, y: 0.5)
+        light.endPoint = CGPoint(x: 1, y: 0.5)
+        light.locations = [0.35, 0.5, 0.65]
+        light.opacity = 0.35
+        layer.addSublayer(light)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: DesignShineView, _) in
+            view.setNeedsLayout()
         }
-        .allowsHitTesting(false)
+    }
+
+    override func place() {
+        // A layer keeps the color it was given, so it is resolved again when the appearance changes.
+        let color = UIColor(MobileStyle.hover).resolvedColor(with: traitCollection)
+        light.colors = [color.withAlphaComponent(0).cgColor, color.cgColor, color.withAlphaComponent(0).cgColor]
+        light.frame = bounds
+        light.isHidden = still
+    }
+
+    override func loop() {
+        let sweep = CABasicAnimation(keyPath: "transform.translation.x")
+        sweep.fromValue = -bounds.width
+        sweep.toValue = bounds.width
+        sweep.timingFunction = CAMediaTimingFunction(controlPoints: 1 / 3, 0, 2 / 3, 1)
+        sweep.loops(every: 3.2, frames: 60)
+        light.add(sweep, forKey: "shine")
     }
 }

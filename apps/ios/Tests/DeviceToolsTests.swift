@@ -143,6 +143,53 @@ import Testing
         #expect(machine.sent.first { $0.type == .deviceAction }?.payload["action"] == .string("erase"))
     }
 
+    @Test func writtenTextBecomesKeysAndPastesWhatNoKeyWrites() {
+        #expect(
+            DeviceKeys.typed("aA?\n\u{8}")
+                == [
+                    .keys([
+                        DeviceKeyStroke(usage: 0x04), DeviceKeyStroke(usage: 0x04, shift: true),
+                        DeviceKeyStroke(usage: 0x38, shift: true), DeviceKeyStroke(usage: 0x28),
+                        DeviceKeyStroke(usage: 0x2A),
+                    ])
+                ])
+        #expect(
+            DeviceKeys.typed("0é👍🏽.") == [
+                .keys([DeviceKeyStroke(usage: 0x27)]), .text("é👍🏽"), .keys([DeviceKeyStroke(usage: 0x37)]),
+            ])
+    }
+
+    @Test func typedTextAfterAPasteWaitsForIt() async {
+        let machine = ScriptedMachine.streaming(Self.device(tools: ["keyboard", "clipboard"]))
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        await model.refresh()
+        machine.features = [.deviceClipboard]
+        machine.hold(.deviceClipboard)
+
+        model.type("é")
+        model.type("n")
+        await machine.waitForRequest(.deviceClipboard)
+        #expect(machine.sent.first { $0.type == .deviceClipboard }?.payload["paste"] == .bool(true))
+        #expect(!machine.requests.contains(.deviceInput))
+
+        machine.release(.deviceClipboard)
+        await machine.waitForRequest(.deviceInput, count: 2)
+    }
+
+    @Test func restartStopsADeviceAndStartsIt() async {
+        let machine = ScriptedMachine.streaming(Self.device(tools: []))
+        let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)
+        await model.refresh()
+        #expect(model.canRestart)
+        machine.answers[.deviceShutdown] = { _ in Self.device(tools: []).setting("state", .string("shutdown")) }
+        machine.answers[.deviceBoot] = { _ in Self.device(tools: []) }
+
+        await model.restart()
+
+        #expect(
+            machine.requests.filter { [.deviceShutdown, .deviceBoot].contains($0) } == [.deviceShutdown, .deviceBoot])
+    }
+
     @Test func keysGoOutOnlyToADeviceThatAnnouncesTheKeyboard() async {
         let machine = ScriptedMachine.streaming(Self.device(tools: ["keyboard"]))
         let model = DeviceViewModel(client: machine, reference: Self.reference.deviceReference)

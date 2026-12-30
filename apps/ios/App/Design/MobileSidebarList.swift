@@ -101,38 +101,3 @@ private struct MobileSidebarButtonSurface<Label: View>: View {
             .onHover { hovered = $0 }
     }
 }
-
-struct SidebarBounds: PreferenceKey {
-    static let defaultValue: Anchor<CGRect>? = nil
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = nextValue() ?? value
-    }
-}
-
-struct SidebarDivider: View {
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        // Cover the native split divider before drawing one web-colored physical pixel.
-        MobileStyle.surface.frame(width: 2)
-            .overlay(alignment: .leading) {
-                MobileStyle.border.frame(width: 1 / displayScale).offset(x: 1)
-            }
-    }
-}
-
-/// The hairline on an inspector's edge against the content. An alpha of the text over whatever the pane shows, so it
-/// reads the same over a surface, a panel or a chat.
-struct InspectorEdge: ViewModifier {
-    @Environment(\.displayScale) private var displayScale
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .leading) {
-            MobileStyle.text.opacity(0.12).frame(width: 1 / displayScale)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}

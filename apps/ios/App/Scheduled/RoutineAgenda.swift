@@ -126,6 +126,7 @@ struct RoutineAgendaList: View {
             }
         }
         .buttonStyle(.plain)
+        .markedBeside(ScheduledRoute.routine(item.target))
         .accessibilityIdentifier("routines.held.\(item.entry.id)")
     }
 
@@ -138,7 +139,7 @@ struct RoutineAgendaList: View {
                     Text("List").tag(false)
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 150)
+                .frame(maxWidth: 150)
                 Spacer(minLength: 0)
                 if byWeek {
                     Button {
@@ -149,6 +150,7 @@ struct RoutineAgendaList: View {
                     .accessibilityLabel(Text("Previous week"))
                     Text("Week \(Calendar.current.component(.weekOfYear, from: weekStart))")
                         .font(.subheadline.weight(.semibold))
+                        .fixedSize()
                         .onTapGesture { week = 0 }
                     Button {
                         week += 1
@@ -207,16 +209,15 @@ struct RoutineAgendaList: View {
         let place = shown == nil ? agendaRun.item.place(namesMachine: namesMachines) : nil
         let state = agendaRun.run.map { $0.words(now: date) } ?? agendaRun.item.entry.routine.runs
         let subtitle = [place, state].compactMap { $0 }.joined(separator: " · ")
+        let route =
+            agendaRun.run?.chatId.map { chatID in
+                ScheduledRoute.run(
+                    RoutineRunTarget(
+                        machineID: agendaRun.item.machineID, chatID: chatID, title: agendaRun.item.entry.title,
+                        due: agendaRun.at))
+            } ?? .routine(agendaRun.item.target)
         return Button {
-            if let chatID = agendaRun.run?.chatId {
-                open(
-                    .run(
-                        RoutineRunTarget(
-                            machineID: agendaRun.item.machineID, chatID: chatID, title: agendaRun.item.entry.title,
-                            due: agendaRun.at)))
-            } else {
-                open(.routine(agendaRun.item.target))
-            }
+            open(route)
         } label: {
             PageRow(title: agendaRun.item.entry.title, subtitle: subtitle) {
                 if let tone = glyph.tone {
@@ -229,6 +230,7 @@ struct RoutineAgendaList: View {
             }
         }
         .buttonStyle(.plain)
+        .markedBeside(route)
         .accessibilityIdentifier("routines.run.\(agendaRun.id)")
     }
 }

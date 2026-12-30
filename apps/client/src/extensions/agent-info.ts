@@ -74,13 +74,14 @@ export function agentInfoOf(node: AgentTarget, group: Group, { sessions, chats, 
     const needsYou = nodeWaitAsk(node, sessions, chats, endpointId) !== null;
     // A chat this client has not heard from yet rests, as its node shows it, rather than reading as ended.
     const status = extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId) ?? 'idle', needsYou);
+    const work = nodeWork(node, sessions, chats, endpointId);
 
     return {
         // A chat opened on the default stores no CLI; its thread says which one it runs on, and nothing does before it is heard.
         provider: cli?.kind ?? nodeProvider(node, chats, endpointId) ?? null,
         account: node.account ?? null,
         status,
-        activity: status === 'needsYou' ? null : (nodeWork(node, sessions, chats, endpointId) ?? null),
+        activity: status === 'needsYou' || work === 'held' ? null : work,
         snoozed: status === 'needsYou' && snoozeOf(snoozes, machine, node.id) !== null,
         cwd: node.cwd ?? group?.worktree?.path ?? null,
         branch: group?.worktree?.branch ?? null,

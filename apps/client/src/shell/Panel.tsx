@@ -1,11 +1,11 @@
-import { clampColumnSize, CloseButton, ErrorBoundary, SlidingColumn, PanelHeader, Separator, LazyBoundary } from '@adecore/ui';
+import { clampColumnSize, CloseButton, SlidingColumn, Separator } from '@adecore/ui';
 import clsx from 'clsx';
-import { createElement, useState } from 'react';
+import { createElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SlotRow } from '@/extensions/SlotSurfaces';
+import { PanelFrame } from '@/shell/PanelFrame';
 import { closesFromRail, panelLabel, usePanelEntries } from '@/shell/panels';
 import { useShownPanel, useUi } from '@/state/ui';
-import { PanelHeaderProvider } from '@/surface/PanelHeaderSlot';
 import { useKeyOf } from '@/surface/shortcut-overrides';
 import { useInstantWidth } from '@/surface/useInstantWidth';
 import { MIN_CANVAS_WIDTH, useWindowWidth } from '@/surface/useWindowWidth';
@@ -18,9 +18,6 @@ export function Panel() {
     const panel = useShownPanel();
     const togglePanelKey = useKeyOf('panel-toggle');
     const open = panel.open;
-    const [leadingHeaderSlot, setLeadingHeaderSlot] = useState<HTMLElement | null>(null);
-    const [titleSignal, setTitleSignal] = useState<HTMLElement | null>(null);
-    const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
     const stored = useUi((s) => s.panelWidth);
     const planOpen = useUi((s) => s.planOpen);
     const entry = usePanelEntries().find((candidate) => candidate.kind === panel.kind);
@@ -46,31 +43,29 @@ export function Panel() {
             instant={instant}
             onWidthChange={(next) => useUi.getState().setPanelWidth(next)}
         >
-            {/* The column's own line stands there already beside an open plan. */}
-            <PanelHeader variant="title-bar" className={clsx('app-drag', planOpen && 'after:hidden')}>
-                <div ref={setLeadingHeaderSlot} className="contents" />
-                <div ref={setTitleSignal} className="panel-title-signal hidden" />
-                <span className="panel-title shrink-0 text-xs font-medium text-text">{label}</span>
-                {/* The panel's own controls, between its name and the close button. */}
-                <SlotRow place="panelHeader" context={{ panel: panel.kind }} />
-                <div ref={setHeaderSlot} className="peer flex grow shrink-0 items-center gap-2" />
-                {/* A panel with a toggle in the rail closes there; one without keeps a close button of its own. */}
-                {entry !== undefined && !closesFromRail(entry.kind) && (
-                    <>
-                        <Separator className="peer-empty:hidden" />
-                        <CloseButton
-                            label={t('panel.close', { name: label })}
-                            kbd={togglePanelKey}
-                            onClick={() => useUi.getState().setPanel({ open: false })}
-                        />
-                    </>
-                )}
-            </PanelHeader>
-            <PanelHeaderProvider hosts={{ leading: leadingHeaderSlot, titleSignal, trailing: headerSlot }}>
-                <ErrorBoundary label={t('panel.failed')} resetKeys={[panel.kind]} className="min-h-0 grow">
-                    <LazyBoundary fallback={<div className="min-h-0 grow" />}>{Body !== null && createElement(Body)}</LazyBoundary>
-                </ErrorBoundary>
-            </PanelHeaderProvider>
+            <PanelFrame
+                title={label}
+                // The column's own line stands there already beside an open plan.
+                headerClassName={clsx(planOpen && 'after:hidden')}
+                controls={<SlotRow place="panelHeader" context={{ panel: panel.kind }} />}
+                end={
+                    // A panel with a toggle in the rail closes there; one without keeps a close button of its own.
+                    entry !== undefined &&
+                    !closesFromRail(entry.kind) && (
+                        <>
+                            <Separator className="peer-empty:hidden" />
+                            <CloseButton
+                                label={t('panel.close', { name: label })}
+                                kbd={togglePanelKey}
+                                onClick={() => useUi.getState().setPanel({ open: false })}
+                            />
+                        </>
+                    )
+                }
+                resetKeys={[panel.kind]}
+            >
+                {Body !== null && createElement(Body)}
+            </PanelFrame>
         </SlidingColumn>
     );
 }
