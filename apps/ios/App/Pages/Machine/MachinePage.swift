@@ -98,7 +98,7 @@ struct MachinePage: View {
             switch destination {
             case .projects: MachineProjectsPage(session: session, list: projects)
             case .files: MachineFilesPage(client: session.rpc, path: "~").environment(\.filesTrail, filesTrail)
-            case .devices: MachineDevicesPage(session: session, devices: devices, projects: projects)
+            case .devices: MachineDevicesPage(session: session, devices: devices, target: .any(projects))
             case .processes: ProcessesPage(client: session.rpc, machineName: name)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
             case .storage: MachineStoragePage(session: session, machineName: name, projects: projects.listed)

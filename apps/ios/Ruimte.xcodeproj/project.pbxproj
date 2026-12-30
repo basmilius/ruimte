@@ -72,6 +72,7 @@
 		163336C54358D26ACE3FBF53 /* ChatAttachmentButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC93B189294B4D798A653EDC /* ChatAttachmentButton.swift */; };
 		1640FFBC9B76731F3D09A877 /* ProjectAgents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53D8E128A74FBD2B0DDCCF88 /* ProjectAgents.swift */; };
 		16A17CD1DBBDF0E14CDC8DA6 /* PadSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CA7417B036FB31D8D8E4BD8 /* PadSidebar.swift */; };
+		16B37DAB79F759ED20804AA6 /* DeviceTouches.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24ACAE5DF09EC7B98FF618BA /* DeviceTouches.swift */; };
 		16F45C409ACA81E6F67E76BB /* AppUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED33003C0C23858B150959D /* AppUsage.swift */; };
 		16FD76D097600D1A2939FE58 /* DeviceToolsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AED99AF32CD5E756460BB5 /* DeviceToolsSheet.swift */; };
 		16FF8F9A39B024B898EEB686 /* OutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AA9E132B6808A8B68B1EFF /* OutputTests.swift */; };
@@ -954,6 +955,7 @@
 		2397286316071E20E0ED2DC4 /* ChatSubagentRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatSubagentRow.swift; sourceTree = "<group>"; };
 		239F0E1B7C5B1C206BD8CD02 /* GitMergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitMergeTests.swift; sourceTree = "<group>"; };
 		243B9BF84545E50A59368AD9 /* CanvasNodeFaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasNodeFaceTests.swift; sourceTree = "<group>"; };
+		24ACAE5DF09EC7B98FF618BA /* DeviceTouches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTouches.swift; sourceTree = "<group>"; };
 		24B10FF8C30A08182F3DFE6B /* AgentTreeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentTreeTests.swift; sourceTree = "<group>"; };
 		24DD77D09560CA9FC325C462 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		2502593C8906D0923F115A6B /* ruimte-log-knock.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-log-knock.wav"; sourceTree = "<group>"; };
@@ -1704,6 +1706,7 @@
 				AB9FE9579BEA2554FF5CD852 /* DesignScripts.swift */,
 				7A2ED80E79C98BD6F9D140B4 /* DeviceTools.swift */,
 				80AED99AF32CD5E756460BB5 /* DeviceToolsSheet.swift */,
+				24ACAE5DF09EC7B98FF618BA /* DeviceTouches.swift */,
 				182666BB542DAB125B18E1DB /* DeviceViewPage.swift */,
 				0E2052CB2AF1484C884269D6 /* DiagramAgent.swift */,
 				1872DE55827E2897B8AFB130 /* DocumentSceneLoader.swift */,
@@ -3484,6 +3487,7 @@
 				4E0DAF34126168F83F9DA9A4 /* DesignScripts.swift in Sources */,
 				346C76C7C0A6590725E3537E /* DeviceTools.swift in Sources */,
 				16FD76D097600D1A2939FE58 /* DeviceToolsSheet.swift in Sources */,
+				16B37DAB79F759ED20804AA6 /* DeviceTouches.swift in Sources */,
 				DA3D0A0C5F342584A6BFC396 /* DeviceViewPage.swift in Sources */,
 				8C3AC926728C23BD6B007903 /* DiagramAgent.swift in Sources */,
 				6E5EFD4877FFA0FAEF1AA4B5 /* DiffCommentViews.swift in Sources */,

@@ -217,6 +217,14 @@ struct WorkspacePage: View {
                     projectName: workspace.title)
             }
         )
+        .modifier(
+            ProjectTool(isPresented: $navigation.showingDevices) {
+                ProjectDevicesPage(workspace: workspace) { id in
+                    leaveList { navigation.showingDevices = false }
+                    openView(id)
+                }
+            }
+        )
         .alert(String(localized: "Close this project?"), isPresented: $closingProject) {
             Button(String(localized: "Close project"), role: .destructive) { Task { await closeProject() } }
             Button(String(localized: "Cancel"), role: .cancel) {}
@@ -322,7 +330,7 @@ struct WorkspacePage: View {
         }
     }
 
-    /// Files, Git, Launches and Output under the title, as the pills the desktop's panels are on a phone.
+    /// Files, Git, Launches, Devices and Output under the title, as the pills the desktop's panels are on a phone.
     private var pills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MobileSpacing.small) {
@@ -336,6 +344,10 @@ struct WorkspacePage: View {
                     navigation.showingLaunches = true
                 }
                 .accessibilityIdentifier("project.launches")
+                MobilePill(title: String(localized: "Devices"), icon: "tablet-smartphone") {
+                    navigation.showingDevices = true
+                }
+                .accessibilityIdentifier("project.devices")
                 if let showRoutines {
                     MobilePill(title: String(localized: "Routines"), icon: "calendar-clock") {
                         showRoutines(
