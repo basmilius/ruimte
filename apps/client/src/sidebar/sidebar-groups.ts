@@ -93,7 +93,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
                     );
 
                     // What this window last heard of a machine that is away is from before.
-                    return ready ? own : { ...own, childWait: null, alert: false, silentSince: null };
+                    return ready ? own : { ...own, childWait: null, alerts: [], silentSince: null };
                 };
                 const runsOf = (): SidebarNode[] => {
                     const list = routines[endpoint.id];

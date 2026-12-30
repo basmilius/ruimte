@@ -35,6 +35,7 @@ import { useUnsavedStoredPath } from '@/surface/panels/use-unsaved';
 import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { RenameInput } from '@/surface/RenameInput';
 import {
+    alertsAmong,
     heaviestWork,
     snoozeTargetOf,
     viewNameOf,
@@ -400,7 +401,7 @@ function markedOf({ view, status, expanded }: SidebarViewRow): ComponentProps<ty
         status,
         work: heaviestWork(view.nodes),
         draft: false,
-        alert: view.nodes.some((node) => node.alert),
+        alerts: alertsAmong(view.nodes),
         childWait: view.nodes.find((node) => node.childWait)?.childWait
     };
     // An open row lists its nodes or sub-agents under it, each with its own; a folded one speaks for them.

@@ -60,6 +60,16 @@ export function alertText(alert: ProcessAlert, now: number): string {
     }
 }
 
+/* What helps a person find the process: its pid, and how long it has been busy where the sentence does not say so. */
+export function alertDetail(alert: ProcessAlert, now: number): string | null {
+    const parts = [
+        alert.kind === 'busy-after-turn' ? i18next.t('processes:alert.lasting', { elapsed: formatDuration(now - alert.since) }) : null,
+        alert.pid === null ? null : i18next.t('processes:alert.pid', { pid: alert.pid })
+    ].filter((part) => part !== null);
+
+    return parts.length === 0 ? null : parts.join(' · ');
+}
+
 export function volumeText({ free, total, folder }: VolumeAlert): string {
     return i18next.t('processes:volume.low', { free: formatBytes(free), total: formatBytes(total), folder });
 }

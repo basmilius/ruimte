@@ -9,8 +9,11 @@
         "agentGone": "{{agent}} exited but shows as running",
         "orphan": "{{name}} is still running after its terminal closed",
         "probeHung": "{{name}}, started by Ruimte, has run for {{elapsed}}",
-        "more_one": "{{text}}, and {{count}} more",
-        "more_other": "{{text}}, and {{count}} more"
+        "lasting": "For {{elapsed}}",
+        "pid": "PID {{pid}}",
+        "more_one": "And {{count}} more",
+        "more_other": "And {{count}} more",
+        "whereToAct": "See Processes to step in."
     },
     "volume": {
         "low": "Only {{free}} of {{total}} free on the disk with {{folder}}",

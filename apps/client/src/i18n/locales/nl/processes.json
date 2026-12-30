@@ -9,8 +9,11 @@
         "agentGone": "{{agent}} is gestopt maar staat nog als actief",
         "orphan": "{{name}} draait nog nadat de terminal sloot",
         "probeHung": "{{name}}, gestart door Ruimte, draait al {{elapsed}}",
-        "more_one": "{{text}}, en nog {{count}}",
-        "more_other": "{{text}}, en nog {{count}}"
+        "lasting": "Al {{elapsed}}",
+        "pid": "PID {{pid}}",
+        "more_one": "En nog {{count}}",
+        "more_other": "En nog {{count}}",
+        "whereToAct": "Ga naar Processen om in te grijpen."
     },
     "volume": {
         "low": "Nog maar {{free}} van {{total}} vrij op de schijf met {{folder}}",

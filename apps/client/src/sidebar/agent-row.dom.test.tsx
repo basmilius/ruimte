@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useDrafts } from '@adecore/agents-react/chat';
 import { projectSidebarViews, type ChatInfo, type ProjectView, type RoutineEntry } from '@ruimte/contracts';
 import { act } from 'react';
+import { useDocument } from '@/state/document';
 import { useProcessWarnings } from '@/state/processes';
 import { useProjectList } from '@/state/project-list';
 import { useRoutinesStage } from '@/state/routines-stage';
@@ -11,7 +12,7 @@ import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas, projectSummary } from '../../testing/project-fixtures';
+import { canvasOf, emptyCanvas, projectSummary, terminalNode } from '../../testing/project-fixtures';
 import { routineEntry, routineRun } from '../../testing/routine-fixtures';
 import { taskOf } from '../../testing/task';
 
@@ -132,11 +133,29 @@ describe('the row of an agent', () => {
             expect(marks(`there-${name}`)).toEqual(marks(`here-${name}`));
         }
 
-        expect(row('there-busy')!.querySelector('[aria-label="Working, but nothing heard for a while"]')).not.toBeNull();
+        expect(row('there-busy')!.querySelector('[aria-label="Working, but silent for 1 min"]')).not.toBeNull();
         expect(row('there-busy')!.querySelector('[aria-label="Running"]')).not.toBeNull();
         expect(marks('there-idle').length).toBeGreaterThan(1);
         // A shell at its prompt has no agent at work.
         expect(marks('there-shell').some((mark) => mark.includes('rounded-full'))).toBe(false);
+    });
+
+    test('a folded canvas says which agent a warning is about and what is wrong', async () => {
+        const warning = { pid: 4312, startTime: 1, since: NOW - 12 * 60_000 };
+        await act(async () => {
+            useDocument.setState((state) => ({ views: [...state.views, canvasOf('canvas-tests', [terminalNode('Tests')])] }));
+            useProcessWarnings.getState().setAlerts(
+                ENDPOINT,
+                [
+                    { ...warning, id: 'busy', kind: 'busy-after-turn', nodeId: 'Tests', name: 'vitest', value: 98 },
+                    { ...warning, id: 'elsewhere', kind: 'orphan', nodeId: 'here-shell', name: 'node', value: null }
+                ],
+                []
+            );
+        });
+
+        expect(marks('canvas-tests')).toContain('Tests: vitest still uses 98% of a core after its turn');
+        expect(marks('here-shell')).toContain('node is still running after its terminal closed');
     });
 
     test('a routine run that waits on a person stands under Needs you and opens in Routines', async () => {
