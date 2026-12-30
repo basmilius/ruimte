@@ -42,6 +42,7 @@ import { resizedText } from '@/canvas/text-resize';
 import { TextElementView } from '@/canvas/TextElementView';
 import { TextToolbar } from '@/canvas/TextToolbar';
 import { NODES_AT_ONCE } from '@/canvas/turns';
+import { usePinchBack } from '@/canvas/use-pinch-back';
 import { useSmartZoom } from '@/canvas/use-smart-zoom';
 import { CanvasLayers, CanvasNodeLayers } from '@/extensions/ContributedSlots';
 import { SelectionBar } from '@/extensions/SlotSurfaces';
@@ -408,7 +409,9 @@ export function Canvas() {
         };
     }, [canvasStore]);
 
+    const pinchBack = usePinchBack(rootRef, canvasStore);
     const { flush: flushWheel, glideTo } = useWheelCamera(rootRef, canvasStore, {
+        take: pinchBack,
         // The maximized node stays where it is, so a camera moving behind it would only be lost.
         locks: () => {
             const s = canvasStore.getState();

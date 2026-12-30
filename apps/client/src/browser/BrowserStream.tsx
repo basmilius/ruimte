@@ -203,6 +203,7 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
                 className="h-full w-full touch-none outline-none"
                 aria-label={t('stream.pageLabel')}
                 tabIndex={0}
+                data-own-pinch=""
                 onContextMenu={(event) => event.preventDefault()}
                 onPointerDown={(event) => {
                     event.currentTarget.focus();

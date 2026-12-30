@@ -125,7 +125,7 @@ export function ModelAttachmentView({ url, label }: UiModelViewProps) {
 
     return (
         <div ref={frameRef} className="relative size-full">
-            <div ref={hostRef} className={clsx('absolute inset-0', !ready && 'invisible')} />
+            <div ref={hostRef} data-own-pinch="" className={clsx('absolute inset-0', !ready && 'invisible')} />
             {ready && (
                 <div className="absolute top-2 right-2">
                     <IconButton icon={RotateCcw} size="sm" label={t('panels:file.model.resetCamera')} onClick={() => viewerRef.current?.resetCamera()} />

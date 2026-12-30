@@ -451,6 +451,7 @@ export function DeviceStream({ device }: { device: DeviceInfo }) {
                 )}
                 aria-label={t('device.stream.screen', { name: device.name })}
                 tabIndex={0}
+                data-own-pinch=""
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={onKeyDown}
                 onKeyUp={onKeyUp}

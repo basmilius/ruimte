@@ -32,6 +32,8 @@ interface WheelCameraOptions<TEvent extends WheelInput> {
     locks?: () => { pan: boolean; zoom: boolean };
     /* True when the wheel belongs to something on the surface rather than to the camera. */
     defer?: (e: TEvent, zooming: boolean) => boolean;
+    /* True when something other than the camera acted on the event, which then goes no further. */
+    take?: (e: TEvent) => boolean;
     ownsWheel?: () => boolean;
     onPan?: (active: boolean) => void;
 }
@@ -117,6 +119,11 @@ export function createWheelCamera<TEvent extends WheelInput>(
     return {
         wheel(e, at) {
             const current = options();
+
+            if (current.take?.(e) === true) {
+                return true;
+            }
+
             const zooming = wheelZooms(e);
             const owns = session.owns(current.ownsWheel?.() === true, e.timeStamp);
 

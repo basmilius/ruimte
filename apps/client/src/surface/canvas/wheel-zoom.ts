@@ -31,14 +31,19 @@ function pixelsOf(deltaY: number, deltaMode: number): number {
     return deltaMode === 1 ? deltaY * LINE_PIXELS : deltaMode === 2 ? deltaY * PAGE_PIXELS : deltaY;
 }
 
+export function pinchFactorOf(event: { deltaY: number; deltaMode: number }): number {
+    const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, pixelsOf(event.deltaY, event.deltaMode)));
+
+    return Math.exp(-delta * 0.01);
+}
+
 export function wheelZoomOf(event: { deltaY: number; deltaMode: number }): WheelZoom {
     const pixels = pixelsOf(event.deltaY, event.deltaMode);
     if (event.deltaMode !== 0 || Math.abs(pixels) >= NOTCH_MIN_PIXELS) {
         const notches = Math.max(1, Math.round(Math.abs(pixels) / PIXELS_PER_NOTCH));
         return { kind: 'notch', factor: NOTCH_FACTOR ** (pixels < 0 ? notches : -notches) };
     }
-    const delta = Math.max(-PINCH_MAX_DELTA, Math.min(PINCH_MAX_DELTA, pixels));
-    return { kind: 'pinch', factor: Math.exp(-delta * 0.01) };
+    return { kind: 'pinch', factor: pinchFactorOf(event) };
 }
 
 /* Whether a zoom passes 100% or arrives at one of its ends, which a person feels in the trackpad. */

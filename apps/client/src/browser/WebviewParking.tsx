@@ -500,6 +500,7 @@ function DesktopWebviewParking() {
                                 ref={(host) => {
                                     adopt(key, host);
                                 }}
+                                data-page-node={splitKey(key).id}
                                 className="browser-host absolute top-0 left-0 origin-top-left overflow-hidden bg-bg"
                                 style={{ visibility: 'hidden' }}
                             />
