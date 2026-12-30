@@ -44,6 +44,7 @@ import { repoParts } from '@/files/git-tree';
 import { GitTreeMarks } from '@/files/GitTreeMarks';
 import { NewEntryRow } from '@/files/NewEntryRow';
 import { isQuickLookKey, useQuickLook } from '@/files/quick-look';
+import { useRowForceClick } from '@/files/use-row-force-click';
 import { basenameOf, dirnameOf } from '@/paths/file-path';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
@@ -217,6 +218,7 @@ export function FilesPanel() {
     const { byDir: cache, failed } = listed.visit === start.visit ? listed : start;
     const reveal = useFiles((s) => s.reveal);
     const quickLook = useQuickLook(endpointId, folder);
+    const treeRef = useRef<HTMLDivElement>(null);
 
     const { model } = useFileTree({
         paths: [],
@@ -621,6 +623,21 @@ export function FilesPanel() {
         }
     };
 
+    /* A force click shows its file in Quick Look, also over one that is open. The row becomes the selection, since its click is held back. */
+    const showForceClicked = (treePath: string): void => {
+        if (quickLook === null || !root) {
+            return;
+        }
+
+        if (!activeModel.getSelectedPaths().includes(treePath)) {
+            selectOnly(activeModel, treePath);
+        }
+
+        quickLook.show(absoluteOf(root, treePath));
+    };
+
+    useRowForceClick(treeRef, quickLook === null ? null : showForceClicked);
+
     const onDragStart = (_path: string, paths: readonly string[], event: DragEvent): void => {
         if (event.dataTransfer === null || root === null) {
             return;
@@ -1010,6 +1027,7 @@ export function FilesPanel() {
                 <div className="relative flex min-h-0 grow flex-col overflow-hidden">
                     <ContextMenu.Root>
                         <ContextMenu.Trigger
+                            ref={treeRef}
                             render={<div />}
                             /* The padding is on the frame, not the scroller, so the first row never slides under the filter. */
                             className="min-h-0 grow overflow-hidden pt-2"

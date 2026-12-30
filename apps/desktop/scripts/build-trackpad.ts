@@ -18,7 +18,7 @@ const build = spawnSync(
     'clang',
     [
         ...['-dynamiclib', '-undefined', 'dynamic_lookup', '-fobjc-arc', '-O2', '-Wall', '-Werror'],
-        ...['-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=26.0', '-framework', 'AppKit'],
+        ...['-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=26.0', '-framework', 'AppKit', '-framework', 'Quartz'],
         ...[join(root, 'native', 'trackpad.m'), '-o', outfile]
     ],
     { stdio: ['ignore', 'inherit', 'inherit'] }

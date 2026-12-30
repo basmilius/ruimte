@@ -38,6 +38,24 @@ export class QuickLook {
         this.shell = shell;
     }
 
+    /* Opens Quick Look on a file, or moves an open one on to it. */
+    show(path: string): void {
+        this.showing = path;
+        const forget = (): void => {
+            if (this.showing === path) {
+                this.showing = null;
+            }
+        };
+        this.shell
+            .previewFile(path)
+            .then((shown) => {
+                if (!shown) {
+                    forget();
+                }
+            })
+            .catch(forget);
+    }
+
     toggle(path: string): void {
         if (this.showing === null) {
             this.show(path);
@@ -65,23 +83,6 @@ export class QuickLook {
 
     released(): void {
         this.showing = null;
-    }
-
-    private show(path: string): void {
-        this.showing = path;
-        const forget = (): void => {
-            if (this.showing === path) {
-                this.showing = null;
-            }
-        };
-        this.shell
-            .previewFile(path)
-            .then((shown) => {
-                if (!shown) {
-                    forget();
-                }
-            })
-            .catch(forget);
     }
 }
 

@@ -1,6 +1,7 @@
 // What the trackpad of a Mac does that Electron has no API for: haptic feedback, and the double-tap with two
-// fingers (smart zoom), which Chromium keeps from the page.
+// fingers (smart zoom) and the force click, which Chromium keeps from the page.
 #import <AppKit/AppKit.h>
+#import <Quartz/Quartz.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -35,9 +36,10 @@ typedef struct {
     double windowNumber;
     double x;
     double y;
-} SmartZoom;
+} Spot;
 
 static id smartZoomMonitor = nil;
+static id forceClickMonitor = nil;
 
 static napi_value booleanOf(napi_env env, bool value) {
     napi_value result = NULL;
@@ -66,56 +68,111 @@ static napi_value perform(napi_env env, napi_callback_info info) {
     return booleanOf(env, true);
 }
 
-static void callSmartZoom(napi_env env, napi_value callback, void *context, void *data) {
-    SmartZoom *zoom = data;
+static void callReport(napi_env env, napi_value callback, void *context, void *data) {
+    Spot *spot = data;
 
     if (env != NULL && callback != NULL) {
         napi_value argv[3];
         napi_value undefined;
-        napi_create_double(env, zoom->windowNumber, &argv[0]);
-        napi_create_double(env, zoom->x, &argv[1]);
-        napi_create_double(env, zoom->y, &argv[2]);
+        napi_create_double(env, spot->windowNumber, &argv[0]);
+        napi_create_double(env, spot->x, &argv[1]);
+        napi_create_double(env, spot->y, &argv[2]);
         napi_get_undefined(env, &undefined);
         napi_call_function(env, undefined, callback, 3, argv, NULL);
     }
 
-    free(zoom);
+    free(spot);
 }
 
-// `watchSmartZoom(report)`: `report(windowNumber, x, y)` hears each double-tap over a window of the app, in points
-// from the top left of its content. The app has one watcher for as long as it runs; a second is refused.
-static napi_value watchSmartZoom(napi_env env, napi_callback_info info) {
+// The function a watcher was called with, as `report(windowNumber, x, y)` in points from the top left of the
+// window's content, or NULL.
+static napi_threadsafe_function reportOf(napi_env env, napi_callback_info info) {
     size_t argc = 1;
     napi_value argv[1];
 
-    if (smartZoomMonitor != nil || napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != NAPI_OK || argc < 1) {
-        return booleanOf(env, false);
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != NAPI_OK || argc < 1) {
+        return NULL;
     }
 
     napi_value name;
     napi_threadsafe_function report = NULL;
     napi_create_string_utf8(env, "trackpad", SIZE_MAX, &name);
 
-    if (napi_create_threadsafe_function(env, argv[0], NULL, name, 0, 1, NULL, NULL, NULL, callSmartZoom, &report) != NAPI_OK) {
-        return booleanOf(env, false);
+    if (napi_create_threadsafe_function(env, argv[0], NULL, name, 0, 1, NULL, NULL, NULL, callReport, &report) != NAPI_OK) {
+        return NULL;
     }
 
     napi_unref_threadsafe_function(env, report);
 
-    smartZoomMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSmartMagnify handler:^NSEvent *(NSEvent *event) {
-        NSWindow *window = event.window;
+    return report;
+}
 
-        if (window != nil) {
-            SmartZoom *zoom = malloc(sizeof(SmartZoom));
-            NSPoint at = event.locationInWindow;
-            zoom->windowNumber = window.windowNumber;
-            zoom->x = at.x;
-            zoom->y = NSHeight(window.contentView.frame) - at.y;
-            napi_call_threadsafe_function(report, zoom, NAPI_TSFN_NONBLOCKING);
+static void reportEvent(napi_threadsafe_function report, NSEvent *event) {
+    NSWindow *window = event.window;
+
+    if (window == nil) {
+        return;
+    }
+
+    Spot *spot = malloc(sizeof(Spot));
+    NSPoint at = event.locationInWindow;
+    spot->windowNumber = window.windowNumber;
+    spot->x = at.x;
+    spot->y = NSHeight(window.contentView.frame) - at.y;
+    napi_call_threadsafe_function(report, spot, NAPI_TSFN_NONBLOCKING);
+}
+
+// `watchSmartZoom(report)` hears each double-tap over a window of the app. The app has one watcher for as long as
+// it runs; a second is refused.
+static napi_value watchSmartZoom(napi_env env, napi_callback_info info) {
+    napi_threadsafe_function report = smartZoomMonitor == nil ? reportOf(env, info) : NULL;
+
+    if (report == NULL) {
+        return booleanOf(env, false);
+    }
+
+    smartZoomMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSmartMagnify handler:^NSEvent *(NSEvent *event) {
+        reportEvent(report, event);
+
+        return event;
+    }];
+
+    return booleanOf(env, true);
+}
+
+// `watchForceClick(report)` hears a press the moment it turns into a force click, once per press however often the
+// finger eases and pushes on. macOS plays the haptic of the second stage itself. One watcher, as above.
+static napi_value watchForceClick(napi_env env, napi_callback_info info) {
+    napi_threadsafe_function report = forceClickMonitor == nil ? reportOf(env, info) : NULL;
+
+    if (report == NULL) {
+        return booleanOf(env, false);
+    }
+
+    __block bool reported = false;
+
+    forceClickMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskPressure | NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) {
+        if (event.type == NSEventTypeLeftMouseDown || event.stage == 0) {
+            reported = false;
+        } else if (event.stage >= 2 && !reported) {
+            reported = true;
+            reportEvent(report, event);
         }
 
         return event;
     }];
+
+    return booleanOf(env, true);
+}
+
+// `reloadPreview()` has an open Quick Look ask for its file again. Electron's `previewFile` only brings the panel to
+// the front, so one that is open keeps the file it had.
+static napi_value reloadPreview(napi_env env, napi_callback_info info) {
+    if (![QLPreviewPanel sharedPreviewPanelExists]) {
+        return booleanOf(env, false);
+    }
+
+    [[QLPreviewPanel sharedPreviewPanel] reloadData];
 
     return booleanOf(env, true);
 }
@@ -130,6 +187,10 @@ __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_e
     napi_set_named_property(env, exports, "perform", function);
     napi_create_function(env, "watchSmartZoom", SIZE_MAX, watchSmartZoom, NULL, &function);
     napi_set_named_property(env, exports, "watchSmartZoom", function);
+    napi_create_function(env, "watchForceClick", SIZE_MAX, watchForceClick, NULL, &function);
+    napi_set_named_property(env, exports, "watchForceClick", function);
+    napi_create_function(env, "reloadPreview", SIZE_MAX, reloadPreview, NULL, &function);
+    napi_set_named_property(env, exports, "reloadPreview", function);
 
     return exports;
 }

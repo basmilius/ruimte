@@ -210,7 +210,8 @@ export const IPC_EVENT = {
     'speech:state': push<[state: SpeechState]>(),
     'speech:event': push<[event: SpeechEvent]>(),
     'microphone:claimed': push(),
-    'trackpad:smart-zoom': push<[at: WindowPoint]>()
+    'trackpad:smart-zoom': push<[at: WindowPoint]>(),
+    'trackpad:force-click': push<[at: WindowPoint]>()
 };
 
 export type InvokeChannel = keyof typeof IPC_INVOKE;

@@ -1,10 +1,15 @@
 import { existsSync } from 'node:fs';
 import type { HapticPattern } from '@ruimte/desktop-bridge';
 
+/* A place in a window, in points from the top left of its content. */
+type SpotReport = (windowNumber: number, x: number, y: number) => void;
+
 /* What `native/trackpad.m` exports. */
-interface TrackpadModule {
+export interface TrackpadModule {
     perform(pattern: number): boolean;
-    watchSmartZoom(report: (windowNumber: number, x: number, y: number) => void): boolean;
+    watchSmartZoom(report: SpotReport): boolean;
+    watchForceClick(report: SpotReport): boolean;
+    reloadPreview(): boolean;
 }
 
 /* The values of `NSHapticFeedbackPattern`. */

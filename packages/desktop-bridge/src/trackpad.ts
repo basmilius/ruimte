@@ -7,4 +7,7 @@ export interface TrackpadBridge {
     haptic(pattern: HapticPattern): void;
     /* A double-tap with two fingers over this window, in the page's coordinates. */
     onSmartZoom(listener: (at: { x: number; y: number }) => void): () => void;
+    /* The press that is down over this window became a force click, in the page's coordinates. Once per press, and
+       its click still follows. macOS plays the haptic. */
+    onForceClick?(listener: (at: { x: number; y: number }) => void): () => void;
 }
