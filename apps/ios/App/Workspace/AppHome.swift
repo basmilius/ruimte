@@ -119,9 +119,10 @@ struct AppHome: View {
             SplashScreen.shared.skip()
             settings = false
             addingMachine = false
+            let session = runtime.session(machineID: destination.machineID)
             let place = HomeChatMemory().place(
                 of: destination.nodeID, on: destination.machineID,
-                subagents: runtime.session(machineID: destination.machineID)?.attention.subagents ?? [:])
+                sources: .init(tasks: session?.tasks, attention: session?.attention))
             if MobileDevice.isPad {
                 padRouter.open(destination, onHome: place)
             } else {

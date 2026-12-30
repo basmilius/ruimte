@@ -159,7 +159,22 @@ struct ChatAgentSheet: View {
 
     private func offered(_ call: AgentCall, of agent: TreeAgent) -> SubagentStop? {
         ChatSubagents.stop(
-            call, task: task(of: call), in: agent.openedBy, turnRunning: turnRunning(agent.openedBy))
+            call, task: task(of: call), in: agent.openedBy, forkedAt: forkedAt(agent.openedBy),
+            turnRunning: turnRunning(agent.openedBy))
+    }
+
+    /// The row as its chat has it now, since the one the question stood for may have moved on. A chat may leave a row
+    /// out, and then only the task still says who has it.
+    private func latest(_ call: AgentCall, in chatID: String) -> AgentCall? {
+        let row =
+            chatID == model.chatID
+            ? model.subagentRow(toolUseID: call.toolUseID).map(AgentCall.init)
+            : attention?.subagents[chatID]?.last { $0.toolUseId == call.toolUseID }.map(AgentCall.init)
+        return row ?? (task(of: call) == nil ? nil : call)
+    }
+
+    private func forkedAt(_ chatID: String) -> Double? {
+        chatID == model.chatID ? model.info?.forkOf?.at : attention?.forkedAt[chatID]
     }
 
     private func turnRunning(_ chatID: String) -> Bool {
@@ -171,18 +186,16 @@ struct ChatAgentSheet: View {
     private func stop(_ agent: TreeAgent, call: AgentCall, kind: SubagentStop) {
         let send = {
             // The task may have settled or gone to another agent while the question stood.
-            guard offered(call, of: agent) == kind, task(of: call).map({ $0.childId == agent.id }) != false else {
-                return
-            }
+            guard let row = latest(call, in: agent.openedBy), offered(row, of: agent) == kind else { return }
             do {
-                try await model.stopSubagent(call.toolUseID, in: agent.openedBy)
+                try await model.stopSubagent(call.toolUseID, in: agent.openedBy, kind: kind)
             } catch {
                 failure = error.localizedDescription
             }
         }
         Task {
-            if kind == .task {
-                ending = await model.stopTaskQuestion(agent.id, title: agent.title, run: send)
+            if case .task(let childID) = kind {
+                ending = await model.stopTaskQuestion(childID, title: agent.title, run: send)
             } else {
                 await send()
             }

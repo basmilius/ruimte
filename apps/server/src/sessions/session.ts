@@ -107,6 +107,8 @@ export class Session {
     agent: AgentInfo | null;
     // The permission mode the CLI's hooks last reported, which outranks the launch: a person can switch it in the TUI.
     reportedMode: RuntimeMode | null = null;
+    // When the last accepted hook came in, also one that changed nothing in `agent` and so reached no client and no disk.
+    heardAt: number | null = null;
     // A command from a project file the shell started without, until a person on this machine says yes to it.
     heldCommand: string | null = null;
     // On Windows: a line typed in Git Bash ended in the shell of the person, so this session no longer reads POSIX.

@@ -187,6 +187,18 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertNil(state.active)
     }
 
+    @MainActor func testARequestUnderAnotherConversationNamesTheChatThatAsks() {
+        let machine = ScriptedMachine()
+        let chat = ChatModel(client: machine, chatID: "chat", machineID: "machine")
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: nil).label, "Main chat")
+        chat.info = ChatWire.info(["suggestedTitle": .string("Release notes")]).chatInfo
+        XCTAssertEqual(
+            ChatPromptSource(asking: chat, sources: nil), ChatPromptSource(label: "Release notes", provider: "claude"))
+        let tasks = TaskStore(client: machine)
+        tasks.put(TaskWire.task("1", child: "chat"))
+        XCTAssertEqual(ChatPromptSource(asking: chat, sources: ChatAgentSources(tasks: tasks)).label, "Task 1")
+    }
+
     @MainActor func testANoteOfAWaitingChildBringsItsRequestToTheFront() {
         let state = ChatPromptState()
         let own = request("own")
@@ -380,6 +392,54 @@ final class ChatPromptStateTests: XCTestCase {
         XCTAssertEqual(prompts.activeSubject?.source?.label, "Ask the person")
     }
 
+    /// The row a fork copied keeps the first agent, so the composer goes by the task.
+    @MainActor func testATaskHandedOnBringsTheRequestOfItsNewAgentToAFork() async {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        defer { runtime.connections.disconnectAll() }
+        let session = SharedMachineSession.test(runtime: runtime)
+        let machine = ChatsMachine()
+        for (chat, request) in [("child", "r1"), ("after", "r2")] {
+            machine.snapshots[chat] = .object([
+                "info": childInfo("needs-you", requests: [request], chat: chat),
+                "items": .array([childQuestion(request, at: 20)]),
+            ])
+        }
+        machine.snapshots["fork"] = .object([
+            "info": ChatWire.info([
+                "chatId": .string("fork"), "activeTurnId": .null,
+                "forkOf": .object(["chatId": .string("parent"), "turnId": .string("t"), "at": .number(15)]),
+            ]),
+            "items": .array([taskRow()]),
+        ])
+        let model = ChatModel(client: machine, chatID: "fork", machineID: "machine")
+        let prompts = ChatPromptState()
+        let feed = ChatPromptFeed(session: session)
+        for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
+        let host = UIHostingController(
+            rootView: Color.clear.modifier(
+                ChatPromptFeedTracking(feed: feed, prompts: prompts, model: model, attention: nil, visible: true)))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 400))
+        defer { window.close() }
+        defer { feed.stop() }
+        model.start()
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects, [], "Nobody knows yet whether the task moved since the fork")
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "child"))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.activeSubject?.chatID, "child")
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "after"))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects.map(\.chatID), ["after"])
+        XCTAssertEqual(prompts.active?.requestId, "r2")
+        XCTAssertNil(feed.model(for: "child"))
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "after", status: "done", settled: 30))
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects, [], "The copied row runs on, the task does not")
+    }
+
     /// A person who comes right back to Home, or turns the phone, meets a chat that was read before.
     @MainActor func testAChatThatWasReadBeforeAsksWhatAnAgentUnderItWaitsOn() async {
         let machine = ChatsMachine()
@@ -407,9 +467,9 @@ final class ChatPromptStateTests: XCTestCase {
         ])
     }
 
-    private func childInfo(_ status: String, requests: [String] = []) -> JSONValue {
+    private func childInfo(_ status: String, requests: [String] = [], chat: String = "child") -> JSONValue {
         ChatWire.info([
-            "chatId": .string("child"), "status": .string(status),
+            "chatId": .string(chat), "status": .string(status),
             "activeTurnId": status == "idle" ? .null : .string("turn-child"),
             "requests": .array(
                 requests.map {
