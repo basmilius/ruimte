@@ -596,7 +596,6 @@ final class ChatPresentation {
         quoteRequest = ChatQuoteJump(messageID: messageID, sourceID: sourceID)
     }
 
-    /// Settles a quote's jump.
     func finishQuote(_ jump: ChatQuoteJump, gone: Bool) {
         if gone { goneQuotes.insert(jump.sourceID) }
         if quoteRequest == jump { quoteRequest = nil }
@@ -1029,7 +1028,6 @@ enum ChatToolPresentation {
     /// command's.
     static func inBackground(_ tool: ChatToolItem) -> Bool { tool.input["run_in_background"] == .bool(true) }
 
-    // The suffixes of a picture a `Read` looked at.
     private static let imageSuffixes: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg"]
 
     /// The path of the picture a call read; nil for any other call.

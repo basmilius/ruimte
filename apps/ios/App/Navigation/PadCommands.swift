@@ -96,7 +96,6 @@ struct PadCommands: Commands {
     }
 }
 
-/// The keys of the iPad's own commands.
 enum PadKey: CaseIterable {
     case search, newChat, settings, sidebar, previousView, nextView, needsYou, home
     // The desktop has no key for these.

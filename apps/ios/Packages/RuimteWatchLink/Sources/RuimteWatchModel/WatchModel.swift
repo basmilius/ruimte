@@ -20,7 +20,6 @@ public final class WatchModel {
 
     public private(set) var phone: Phone = .connecting
     public private(set) var exchange: WatchExchange?
-    /// Whether a read is under way.
     public var reading: Bool { !reads.isEmpty }
     /// Whether the state on screen is still being checked, so an empty one says nothing yet.
     public var checking: Bool { phone == .connecting || reading }

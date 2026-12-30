@@ -1,9 +1,8 @@
 import AppKit
 import ComputerUseCore
 
-/// The menu bar item while an agent works (1a of the session design): a template arrow and the time, or a pulsing
-/// amber dot and what the agent waits for. Its menu holds a head with the title, the step and the time, then pause,
-/// take over and stop. With several agents the arrow counts them, and the menu has a row for each with the same three
+/// The menu bar item while an agent works: a template arrow and the time, or a pulsing amber dot and what the agent
+/// waits for. With several agents the arrow counts them, and the menu has a row for each with the controls of one
 /// behind it.
 @MainActor
 public final class StatusMenu: NSObject, NSMenuDelegate {

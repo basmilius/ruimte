@@ -3,13 +3,10 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: Home, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
-/// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
-/// back with the pop, a swipe back included; a project keeps the bar under its list of views. Every pushed page has the
-/// amber button into Needs you while something waits elsewhere. The iPad has a split view instead, in `PadHome`.
-///
-/// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
-/// opens with. The router keeps a path for each tab's stack.
+/// The iPhone's tabs, each with a stack of its own. A page pushed on a stack covers the tab bar, so the bar leaves with
+/// the push and comes back with the pop, a swipe back included; a project keeps the bar under its list of views. The
+/// tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search opens
+/// with.
 struct PhoneHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects

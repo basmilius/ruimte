@@ -21,9 +21,7 @@ struct ScheduledDestination: View {
     }
 }
 
-/// One routine: what it is and when it runs, its prompt, the card that asks for a yes under all of that while it waits,
-/// its runs newest first, and Run now with Pause or Resume at the bottom. Making and changing a routine happen on the
-/// machine; removing one is in the menu.
+/// One routine. Making and changing a routine happen on the machine; removing one is in the menu.
 struct RoutineDetailPage: View {
     let runtime: AppRuntime
     let model: ScheduledModel
