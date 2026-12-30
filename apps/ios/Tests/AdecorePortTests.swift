@@ -235,6 +235,7 @@ extension AdecorePortTests {
             ]
         case .forks: words = ["forks", entry.id]
         case .selectionSwitch: words = ["selection-switch", entry.id]
+        case .limit: words = ["limit", entry.id] + limitWords(entry)
         case .visual, .output, .computer: words = ["\(entry.kind)", entry.id]
         }
         if let start = entry.start?.item.turnItem {
@@ -243,6 +244,21 @@ extension AdecorePortTests {
         if let thought = entry.thought { words.append("thought=\(thought.id)") }
         if entry.opens { words.append("opens") }
         return words.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private func limitWords(_ entry: ChatTimelineEntry) -> [String] {
+        guard let run = entry.limit else { return [] }
+        let failures = run.failures.map { failure in
+            [
+                failure.itemIDs.joined(separator: "+"), failure.toolUseID, failure.turn?.id, failure.agent?.name,
+                "\"\(failure.text)\"",
+            ].map { $0 ?? "-" }.joined(separator: "/")
+        }
+        return [
+            run.limit ?? "", entry.expanded ? "expanded" : "folded",
+            "toggle=\(run.toggleIDs.joined(separator: "+"))",
+            "agents=\(run.agentsRefused.map(String.init) ?? "-")", run.recovered ? "recovered" : "",
+        ] + failures
     }
 
     @MainActor private func branchShape(_ branch: ChatSubagentBranch) -> String {
@@ -273,11 +289,14 @@ extension AdecorePortTests {
         for entry in all {
             let name = entry.text("name")
             let records = try XCTUnwrap(entry["items"]?.arrayValue).map { ChatItemState($0.chatItem) }
-            let actual = ChatTimelineRows(
+            let rows = ChatTimelineRows(
                 activeTurnID: entry["activeTurnId"]?.stringValue, expandedTurns: Set(lines(entry["expandedTurns"])),
                 expandedGroups: Set(lines(entry["expandedGroups"])), openCalls: Set(lines(entry["openCalls"])),
                 hidesToolCalls: entry["hideTools"]?.boolValue == true, forkedTurns: Set(lines(entry["forkedTurns"]))
-            ).rows(records).map(describe)
+            ).rows(records)
+            let actual = rows.map(describe)
+            let gathered = (entry["limitRows"]?.objectValue ?? [:]).compactMapValues(\.stringValue)
+            XCTAssertEqual(ChatLimitRefusals.rowIDs(rows), gathered, name)
             let expected = lines(entry["rows"])
             if actual != expected {
                 mismatches.append(
