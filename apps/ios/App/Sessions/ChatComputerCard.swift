@@ -198,7 +198,7 @@ struct ChatComputerCard: View {
         VStack(alignment: .leading, spacing: 0) {
             if steps.folds || closes && expanded {
                 ChatExpansionButton(expanding: steps.folds) {
-                    presentation.toggleComputer(entry, open: steps.folds)
+                    presentation.toggleRun(entry, open: steps.folds)
                 } label: {
                     HStack(spacing: 8) {
                         Image(lucide: steps.folds ? "chevron-right" : "chevron-down", size: 14)
@@ -224,12 +224,12 @@ struct ChatComputerCard: View {
     }
 
     /// The rows between two steps, by the step they follow.
-    private var asides: [String: ComputerAsideRows] {
+    private var asides: [String: ChatRunAsideRows] {
         Dictionary(
             entry.asides.map { aside in
                 (
                     aside.after,
-                    ComputerAsideRows(
+                    ChatRunAsideRows(
                         rows: aside.rows, presentation: presentation, client: client, chatID: chatID,
                         workspace: workspace)
                 )
@@ -247,7 +247,7 @@ struct ChatComputerCard: View {
             others.isEmpty ? nil : String(localized: "\(others.count) other tool calls"),
         ].compactMap { $0 }
         return ChatLineCard(
-            open: expanded, press: .folds { presentation.toggleComputer(entry, open: !expanded) }, filled: true
+            open: expanded, press: .folds { presentation.toggleRun(entry, open: !expanded) }, filled: true
         ) {
             ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
         } words: {
@@ -269,7 +269,7 @@ struct ChatComputerCard: View {
     /// The steps told whole, with what lies between them.
     let whole: ArraySlice<ChatItemState>
     /// What the card went on over and does not show.
-    let foldedAsides: ArraySlice<ChatComputerAside>
+    let foldedAsides: ArraySlice<ChatRunAside>
 
     var folds: Bool { lines.lowerBound > 0 || !foldedAsides.isEmpty }
 
@@ -353,51 +353,6 @@ struct ComputerCardState {
     }
 }
 
-/// What an agent did and said between two steps, drawn as the thread draws it.
-private struct ComputerAsideRows: View {
-    let rows: [ChatTimelineEntry]
-    let presentation: ChatPresentation
-    let client: any MachineRequesting
-    let chatID: String
-    let workspace: MobileWorkspace?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows) { row in
-                ChatEntryView(
-                    entry: row, presentation: presentation, client: client, chatID: chatID, workspace: workspace
-                )
-                .modifier(ComputerAsideReveal(row: row, presentation: presentation))
-                .padding(.vertical, row.isWorkLine ? 0 : 6)
-            }
-        }
-        .font(.body).foregroundStyle(MobileStyle.text)
-    }
-}
-
-/// Scrolls to a row inside an open card when a jump went to it.
-private struct ComputerAsideReveal: ViewModifier {
-    let row: ChatTimelineEntry
-    let presentation: ChatPresentation
-    @State private var top: CGFloat?
-    @Environment(\.chatRevealInside) private var reveal
-
-    func body(content: Content) -> some View {
-        let jump = presentation.revealedInside.flatMap { jump in
-            jump.entryID == row.id || row.items.contains { $0.id == jump.entryID } ? jump : nil
-        }
-        content
-            .onGeometryChange(for: CGFloat.self) {
-                $0.frame(in: .named("chat.row")).minY
-            } action: {
-                top = $0
-            }
-            .task(id: top == nil ? nil : jump?.nonce) {
-                if let top, let jump, jump.fresh { reveal(top: top) }
-            }
-    }
-}
-
 /// The actions of a run that stand in sight, with a line where the agent went to another app, and the thoughts and other
 /// work between those told whole.
 private struct ComputerActionList: View {
@@ -405,7 +360,7 @@ private struct ComputerActionList: View {
     let steps: ComputerCardSteps
     let openAfter: String?
     let store: ComputerStore?
-    let asides: [String: ComputerAsideRows]
+    let asides: [String: ChatRunAsideRows]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -414,7 +369,7 @@ private struct ComputerActionList: View {
             ForEach(steps.whole) { record in
                 if case .thinking(let thought) = record.item {
                     let line = ChatThought.line(thought.text)
-                    if !line.isEmpty { self.line("brain", line) }
+                    if !line.isEmpty { ChatRunLine(icon: "brain", words: line) }
                 } else if let index = actions.firstIndex(where: { $0.id == record.id }) {
                     row(index)
                     asides[record.id]
@@ -435,29 +390,15 @@ private struct ComputerActionList: View {
             .frame(minHeight: 26)
         }
         switch action.state {
-        case .running, .done: line(ComputerWords.icon(action.verb), ComputerWords.line(action))
+        case .running, .done: ChatRunLine(icon: ComputerWords.icon(action.verb), words: ComputerWords.line(action))
         case .held:
-            line(
-                ComputerWords.icon(action.verb), ComputerWords.line(action),
+            ChatRunLine(
+                icon: ComputerWords.icon(action.verb), words: ComputerWords.line(action),
                 reason: ComputerWords.reason(action.code))
         case .failed:
-            line("x", ComputerWords.line(action), reason: ComputerWords.reason(action.code), failed: true)
+            ChatRunLine(
+                icon: "x", words: ComputerWords.line(action), reason: ComputerWords.reason(action.code), failed: true)
         }
-    }
-
-    private func line(_ icon: String, _ words: String, reason: String? = nil, failed: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(lucide: icon, size: 14).frame(width: ChatLineMetrics.gutter).centeredOnFirstLine(of: .footnote)
-                .foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.muted)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: words).foregroundStyle(failed ? MobileStyle.text : MobileStyle.muted).lineLimit(2)
-                if let reason {
-                    Text(verbatim: reason).foregroundStyle(failed ? MobileStyle.statusError : MobileStyle.faint)
-                }
-            }
-        }
-        .frame(minHeight: 26)
-        .accessibilityElement(children: .combine)
     }
 }
 

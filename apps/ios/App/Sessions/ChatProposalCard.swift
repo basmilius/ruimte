@@ -22,6 +22,7 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
     case merge(MergeProposal, MergeStrategy)
     case launch(LaunchApproval)
     case computer(ComputerApproval)
+    case browser(BrowserRunApproval)
 
     init?(tunnel proposal: TunnelProposal) {
         guard let change = TunnelChange(rawValue: proposal.action) else { return nil }
@@ -40,6 +41,7 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case .merge(let proposal, _): "merge:\(proposal.proposalId)"
         case .launch(let approval): "launch:\(approval.requestId)"
         case .computer(let approval): "computer:\(approval.requestId)"
+        case .browser(let approval): "browser:\(approval.requestId)"
         }
     }
 
@@ -50,6 +52,7 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case .merge(let proposal, _): proposal.createdAt
         case .launch(let approval): approval.createdAt
         case .computer(let approval): approval.createdAt
+        case .browser(let approval): approval.createdAt
         }
     }
 
@@ -61,6 +64,7 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case .merge(let proposal, _): proposal.chatId
         case .launch(let approval): approval.chatId
         case .computer(let approval): approval.nodeId
+        case .browser(let approval): approval.nodeId
         }
     }
 
@@ -83,6 +87,8 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case .computer(let approval):
             let app = approval.app.name
             return String(localized: "Let an agent use \(app)?")
+        case .browser(let approval):
+            return String(localized: "Let an agent open \(approval.host)?")
         }
     }
 
@@ -106,6 +112,7 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case .merge: "git-merge"
         case .launch: "rocket"
         case .computer: "mouse-pointer-2"
+        case .browser: "globe"
         }
     }
 
@@ -116,6 +123,8 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
         case (.launch, .decline): String(localized: "Not now")
         case (.computer, .confirm): String(localized: "Allow this time")
         case (.computer, .decline): String(localized: "Deny")
+        case (.browser, .confirm): String(localized: "Allow")
+        case (.browser, .decline): String(localized: "Don't allow")
         case (_, .always): String(localized: "Always allow")
         case (_, .confirm): sending ? String(localized: "Confirming…") : String(localized: "Confirm")
         case (_, .decline): sending ? String(localized: "Declining…") : String(localized: "Decline")
@@ -133,6 +142,11 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
             )
         case (.project, .confirm), (_, .always):
             nil
+        case (.browser(let approval), _):
+            (
+                .browserRunAnswer,
+                .object(["requestId": .string(approval.requestId), "allow": .bool(answer == .confirm)])
+            )
         case (.tunnel(let proposal, _), .decline):
             (.tunnelProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
         case (.tunnel(let proposal, _), .confirm):
@@ -174,6 +188,8 @@ enum ChatProposal: Equatable, Identifiable, ChatAnswerCard {
                 declines: true, confirms: !approval.changed && answers(.launchApprove), note: nil)
         case .computer:
             return ChatProposalActions(declines: true, confirms: true, always: true, note: nil)
+        case .browser:
+            return ChatProposalActions(declines: true, confirms: true, note: nil)
         }
     }
 }
@@ -459,6 +475,14 @@ private struct ChatProposalCard: View {
 
     @ViewBuilder private var details: some View {
         switch card {
+        case .browser(let approval):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(Self.asks(approval)).font(.footnote).foregroundStyle(MobileStyle.text)
+                Text(
+                    "The browser starts empty, without your sign-ins. Your answer holds for every public address until this browser closes."
+                )
+                .font(.caption).foregroundStyle(MobileStyle.muted)
+            }
         case .computer(let approval):
             let app = approval.app.name
             VStack(alignment: .leading, spacing: 6) {
@@ -558,6 +582,14 @@ private struct ChatProposalCard: View {
             return String(localized: "\(node) wants to see and operate \(app) on this machine.")
         }
         return String(localized: "\(node) in \(project) wants to see and operate \(app) on this machine.")
+    }
+
+    private static func asks(_ approval: BrowserRunApproval) -> String {
+        let node = approval.nodeTitle ?? String(localized: "An agent")
+        guard let project = approval.projectName else {
+            return String(localized: "\(node) wants to reach public addresses with a browser of its own.")
+        }
+        return String(localized: "\(node) in \(project) wants to reach public addresses with a browser of its own.")
     }
 
     private static func originLine(_ proposal: TunnelProposal, change: TunnelChange) -> String? {
