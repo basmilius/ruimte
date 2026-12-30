@@ -53,7 +53,7 @@ struct MachineDevicesPage: View {
         }
         .navigationTitle("Devices")
         .navigationSubtitle(session.endpoint.label ?? session.machine.name)
-        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .automatic : .inline)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

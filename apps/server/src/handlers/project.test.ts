@@ -39,7 +39,7 @@ afterEach(async () => {
 
 function twoClients(inline: InlineChatHost = NO_INLINE_CHATS) {
     const dispatcher = new Dispatcher();
-    const area = projectArea({ store, scratch: OUTSIDE_CHECKOUT, inline, reachOpenProjects: () => false });
+    const area = projectArea({ store, scratch: OUTSIDE_CHECKOUT, inline, isHomeChat: () => false, reachOpenProjects: () => false });
     area.handlers?.(dispatcher);
     const open = connectionOpener(connectionHostOf(dispatcher, [{ name: 'projects', sources: area.sources }]));
     const socket = new FakeChannel();
@@ -227,7 +227,9 @@ describe('a client that goes while a project opens', () => {
 describe('a client that goes while it asks to watch the list', () => {
     test('is not left watching it', async () => {
         const dispatcher = new Dispatcher();
-        projectArea({ store, scratch: OUTSIDE_CHECKOUT, inline: NO_INLINE_CHATS, reachOpenProjects: () => false }).handlers?.(dispatcher);
+        projectArea({ store, scratch: OUTSIDE_CHECKOUT, inline: NO_INLINE_CHATS, isHomeChat: () => false, reachOpenProjects: () => false }).handlers?.(
+            dispatcher
+        );
         const watchList = spyOn(store, 'watchList');
         const gone = { id: 'gone', closed: true };
 

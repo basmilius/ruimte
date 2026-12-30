@@ -9,7 +9,6 @@ import { externalCallerOf, handleExternalMcpRequest } from '../mcp/external-rout
 import { deniedRuimtePorts } from '../ports/reserved-ports.ts';
 import { approvalTools } from '../tools/approval-tools.ts';
 import { chatStopTool } from '../tools/chat-stop-tool.ts';
-import { realMetadataPorts } from '../tunnels/client-metadata-real.ts';
 import { fetchClientMetadata } from '../tunnels/client-metadata.ts';
 import { FileTokenStore } from '../tunnels/cloudflare-token-store.ts';
 import { CloudflaredInstaller } from '../tunnels/cloudflared-installer.ts';
@@ -22,6 +21,7 @@ import { externalHandler, ExternalListener } from '../tunnels/external-listener.
 import { TunnelProposals } from '../tunnels/tunnel-proposals.ts';
 import { TunnelService } from '../tunnels/tunnel-service.ts';
 import { tunnelsFolder, tunnelStore } from '../tunnels/tunnel-store.ts';
+import { realPublicWeb } from '../web/pinned-get.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import { approvalPorts } from './approvals.ts';
 import type { ArtifactsBundle } from './artifacts.ts';
@@ -114,7 +114,7 @@ export async function wireTunnels(input: TunnelsInput): Promise<TunnelsBundle> {
                     })
                 ]
             }),
-        fetchMetadata: (clientId) => fetchClientMetadata(clientId, realMetadataPorts()),
+        fetchMetadata: (clientId) => fetchClientMetadata(clientId, realPublicWeb()),
         port: () => listener.port
     });
 

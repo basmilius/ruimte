@@ -360,9 +360,10 @@ export class ProjectClient {
     /*
      * Lets go of the project for another one. What is on screen is written first, and the daemon is told
      * the project is released rather than closed, since switching away does not put it under Recent.
-     * The stores keep what they hold, for the next client to load over.
+     * The stores keep what they hold, for the next client to load over. `dropsConflict` is for a person who let go
+     * of the edits of an open conflict, which cannot be written and would otherwise keep the project from being released.
      */
-    async leave(): Promise<void> {
+    async leave({ dropsConflict = false }: { dropsConflict?: boolean } = {}): Promise<void> {
         this.takeHeldChange();
         this.takeBackUnverified();
         const current = this.opened ? this.sink.getState().current : null;
@@ -370,7 +371,18 @@ export class ProjectClient {
             this.documents.getState().purgeTrash();
         }
         await this.beforeLeave();
-        await this.flush();
+
+        if (dropsConflict && this.sink.getState().conflict !== null) {
+            this.stopSaveTimer();
+        } else {
+            await this.flush();
+        }
+
+        // Another project took the window meanwhile. The stores are about that one now, and its opening released this one.
+        if (current !== null && !this.opened) {
+            return;
+        }
+
         this.flushLocal();
         this.opened = false;
         this.remote.release();
@@ -557,6 +569,7 @@ export class ProjectClient {
 
     /* Lets go of the machine. No more events, and no timer that would write to a daemon the client left. */
     dispose(): void {
+        this.opened = false;
         this.cancelHeld?.();
         this.cancelHeld = null;
         this.heldChange = null;

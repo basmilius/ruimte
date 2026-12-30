@@ -73,14 +73,7 @@ export function VoiceWaveform({ phase, compact = false }: { phase: VoicePhase; c
     const activity = (speaking: boolean): string => t(`activity.${listening ? (speaking ? 'speaking' : 'listening') : 'idle'}`);
 
     return (
-        <section
-            className={
-                compact
-                    ? 'w-full'
-                    : 'relative z-10 shrink-0 px-4 pt-4 pb-5 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-8 after:bg-gradient-to-b after:from-surface after:to-transparent'
-            }
-            aria-label={t('waveform')}
-        >
+        <section className={compact ? 'w-full' : 'shrink-0 px-4 pt-4 pb-5'} aria-label={t('waveform')}>
             {!compact && (
                 <div className="flex items-center justify-between text-xs font-medium tabular-nums">
                     <span className={inputSpeaking ? 'text-text' : 'text-text-muted'}>

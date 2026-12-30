@@ -5,11 +5,14 @@ public enum UiLinkDestination: Equatable, Sendable {
     case file(path: String, line: Int?)
     case diff(cwd: String, path: String, staged: Bool, conflicted: Bool)
     case commit(cwd: String, sha: String)
-    case node(viewID: String, nodeID: String)
+    case node(projectID: String, viewID: String, nodeID: String)
 
-    public static func parse(_ reading: JSONValue, projectID: String?) -> Self? {
-        guard reading["state"] == .string("chip"), let projectID,
-            reading["projectId"] == .string(projectID), let target = reading["target"]
+    /// `nodesAnywhere` takes a Node of any project the machine names, as a card on Home stands in none. Everything else
+    /// has to lie in `projectID`.
+    public static func parse(_ reading: JSONValue, projectID: String?, nodesAnywhere: Bool = false) -> Self? {
+        guard reading["state"] == .string("chip"), let target = reading["target"],
+            let place = reading["projectId"]?.stringValue, !place.isEmpty,
+            place == projectID || (nodesAnywhere && target["type"] == .string("Node"))
         else { return nil }
         switch target["type"]?.stringValue {
         case "File":
@@ -24,17 +27,20 @@ public enum UiLinkDestination: Equatable, Sendable {
             guard let cwd = reading["cwd"]?.stringValue, !cwd.isEmpty,
                 let path = reading["relativePath"]?.stringValue, !path.isEmpty
             else { return nil }
-            return .diff(cwd: cwd, path: path, staged: reading["staged"]?.boolValue == true, conflicted: reading["conflicted"]?.boolValue == true)
+            return .diff(
+                cwd: cwd, path: path, staged: reading["staged"]?.boolValue == true,
+                conflicted: reading["conflicted"]?.boolValue == true)
         case "Commit":
             guard let cwd = reading["cwd"]?.stringValue, !cwd.isEmpty,
-                let sha = target["sha"]?.stringValue, sha.range(of: "^[a-fA-F0-9]{7,64}$", options: .regularExpression) != nil
+                let sha = target["sha"]?.stringValue,
+                sha.range(of: "^[a-fA-F0-9]{7,64}$", options: .regularExpression) != nil
             else { return nil }
             return .commit(cwd: cwd, sha: sha)
         case "Node":
-            guard let viewID = reading["viewId"]?.stringValue, !viewID.isEmpty,
-                let nodeID = target["id"]?.stringValue, !nodeID.isEmpty
-            else { return nil }
-            return .node(viewID: viewID, nodeID: nodeID)
+            guard let nodeID = target["id"]?.stringValue, !nodeID.isEmpty else { return nil }
+            // A view that stands in no other view comes without one.
+            let viewID = reading["viewId"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } ?? nodeID
+            return .node(projectID: place, viewID: viewID, nodeID: nodeID)
         default: return nil
         }
     }

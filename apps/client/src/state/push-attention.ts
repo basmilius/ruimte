@@ -1,4 +1,5 @@
 import type { PushAttentionEntry } from '@ruimte/contracts';
+import { useSyncExternalStore } from 'react';
 import { createListeners } from '@/listeners';
 import { endpointKey, splitKey } from '@/state/keys';
 import { readOnEveryOpen, type Transport, fireAndForget } from '@/transport-api/transport';
@@ -80,6 +81,11 @@ export class PushAttentionSync {
         return this.turns;
     }
 
+    /* When the last turn of each node ended, read or not, as far as the machine kept it. */
+    finished(): [nodeId: string, at: number][] {
+        return [...this.entries.values()].flatMap(({ nodeId, finishedAt }) => (finishedAt === undefined ? [] : [[nodeId, finishedAt]]));
+    }
+
     /* Whether the entry of this node still waits to be acknowledged when it comes into view. */
     awaitsRead(nodeId: string): boolean {
         const entry = this.entries.get(nodeId);
@@ -146,6 +152,7 @@ export function watchPushAttention(endpointId: string, transport: Transport): ()
         sync.dispose();
         if (machines.get(endpointId) === sync) {
             machines.delete(endpointId);
+            finishedAt = null;
         }
     };
 }
@@ -160,6 +167,28 @@ export function seePushNotifications(visibleOn: ReadonlyMap<string, ReadonlySet<
 /* What every watched machine holds unread, keyed with `endpointKey`, for the nodes of every project on it. */
 export function unreadOnMachines(): string[] {
     return [...machines].flatMap(([endpointId, sync]) => sync.unread().map((nodeId) => endpointKey(endpointId, nodeId)));
+}
+
+/* When the last turn of a node ended, keyed with `endpointKey`. */
+export type FinishedAt = Readonly<Record<string, number>>;
+
+let finishedAt: FinishedAt | null = null;
+
+listeners.subscribe(() => {
+    finishedAt = null;
+});
+
+/* The same object until something changed, or React would read it as new on every render. */
+function finishedOnMachines(): FinishedAt {
+    finishedAt ??= Object.fromEntries(
+        [...machines].flatMap(([endpointId, sync]) => sync.finished().map(([nodeId, at]) => [endpointKey(endpointId, nodeId), at]))
+    );
+
+    return finishedAt;
+}
+
+export function useFinishedAt(): FinishedAt {
+    return useSyncExternalStore(subscribePushAttention, finishedOnMachines);
 }
 
 export function keepsTurns(endpointId: string): boolean {

@@ -18,6 +18,7 @@ import {
     REACT_DEV_SOURCES
 } from './react-compiler.ts';
 import { shikiModules, shikiOnce } from './shiki-once.ts';
+import { splashPage } from './splash-page.ts';
 import { startChunkGuard } from './start-chunk.ts';
 import { visualHostPage } from './visual-host.ts';
 
@@ -184,7 +185,7 @@ export default defineConfig(({ command, mode }) => ({
         }),
         compilerRuntime(),
         tailwindcss(),
-        ...(mode === 'bench' ? [] : [bytesWorker(), pdfjsAssets(), visualHostPage()]),
+        ...(mode === 'bench' ? [] : [bytesWorker(), pdfjsAssets(), visualHostPage(), splashPage()]),
         shikiOnce(shiki, true),
         ...(mode === 'bench' ? [] : [startChunkGuard()]),
         scriptFilesGuard(),

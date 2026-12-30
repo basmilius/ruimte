@@ -1,4 +1,5 @@
 import Foundation
+import RuimtePulsar
 import XCTest
 
 @testable import Ruimte
@@ -206,6 +207,25 @@ import XCTest
         composition.edit("``", replacing: nil)
         XCTAssertEqual(composition.uploads.count, 1)
         XCTAssertNil(composition.removal)
+    }
+
+    /// Each question goes out as a blockquote, which ends the code block it opens.
+    func testAPillUnderAQuestionWithAnOpenFenceNamesItsFile() async throws {
+        let composition = ChatComposition(machineID: "machine", chatID: "chat", root: temporaryPath())
+        composition.take(
+            DraftContent(
+                text: "```\nlet x\nSee\nTwo\nNo",
+                quotes: [
+                    DraftContentQuotesItem(
+                        from: 0, to: 9, answer: .init(from: 10, to: 13), source: .init(itemId: "a")),
+                    DraftContentQuotesItem(
+                        from: 14, to: 17, answer: .init(from: 18, to: 20), source: .init(itemId: "b")),
+                ]), rev: 1)
+        composition.selection = NSRange(location: 13, length: 0)
+        let id = try XCTUnwrap(composition.reserve("a.txt"))
+        await composition.finishImport(id, data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        XCTAssertEqual(composition.quotes.count, 2)
+        XCTAssertEqual(composition.pillLooks.map(\.named), [true])
     }
 
     func testRemovingAFileFromTheStripTakesItsPillsAndAnUndoPutsThemBack() async throws {

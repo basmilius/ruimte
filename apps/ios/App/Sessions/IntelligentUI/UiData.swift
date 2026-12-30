@@ -1,6 +1,7 @@
 import Foundation
 import RuimtePulsar
 import RuimteShared
+import RuimteTransport
 import SwiftUI
 
 /// Numbers as a block shows them. A tone, never the renderer, says whether a change is good.
@@ -371,6 +372,16 @@ struct UiTableSort: Equatable {
         return Self(key: String(match.1), descending: match.2.lowercased() == "desc")
     }
 
+    /// The order a person picked, kept as its direction and its key; nil once the table draws no such column.
+    static func picked(_ stored: String?, columns: [UiTableColumn]) -> Self? {
+        guard let stored, let split = stored.firstIndex(of: "\n") else { return nil }
+        let key = String(stored[stored.index(after: split)...])
+        guard columns.contains(where: { $0.key == key }) else { return nil }
+        return Self(key: key, descending: stored[..<split] == "desc")
+    }
+
+    var pick: String { "\(descending ? "desc" : "asc")\n\(key)" }
+
     private enum Value {
         case number(Double)
         case text(String)
@@ -653,6 +664,16 @@ struct UiLiveStatus: Equatable {
 /// Why a reading failed or a link stayed plain, in the person's language where this version knows the daemon's code,
 /// and as the daemon wrote it for any other code.
 enum UiReason {
+    /// Why a choice did not go through. Words of a machine this version has no text for stay out, since they are
+    /// written for an agent.
+    static func choice(_ error: (any Error)?) -> String {
+        if case .server(let code, _) = error as? MachineClientError {
+            if code == "stale-read" { return String(localized: "This just changed. Look at it and try again.") }
+            if let known = text(code: code, reason: nil) { return known }
+        }
+        return String(localized: "Could not send. Try again.")
+    }
+
     static func text(_ reading: JSONValue?) -> String? {
         text(code: reading?["code"]?.stringValue, reason: reading?["reason"]?.stringValue)
     }
@@ -663,20 +684,31 @@ enum UiReason {
         case "block-stale": String(localized: "This block changed since it was drawn.")
         case "busy": String(localized: "Too many live blocks read at once.")
         case "diffs-unsupported": String(localized: "The machine does not show diffs in blocks.")
+        case "home-unreadable": String(localized: "This machine could not read your Home.")
         case "link-unchecked": String(localized: "This link has to be checked again.")
         case "link-unsupported": String(localized: "This is not a link the machine can open.")
         case "links-unsupported": String(localized: "The machine does not open links from blocks.")
         case "no-unique-match": String(localized: "The source found no single match for that name.")
         case "outside-project": String(localized: "This is outside the project the agent wrote this in.")
+        case "project-not-open": String(localized: "This project is not open on the machine.")
+        case "project-required": String(localized: "This card names no project.")
+        case "projects-not-reachable":
+            String(
+                localized:
+                    "Turn on \"Agents may reach all open projects\" in the settings of this machine and try again.")
         case "query-undeclared": String(localized: "This block does not read that source.")
         case "refresh-limit": String(localized: "This source reads at most once every ten seconds.")
         case "result-too-large": String(localized: "What the source returned is too large.")
+        case "scratch-unavailable":
+            String(
+                localized:
+                    "This machine cannot keep chats outside a project, because Ruimte's folder is in a git repository.")
         case "snapshot-too-large": String(localized: "The first readings were too large to keep.")
         case "source-unregistered": String(localized: "The machine does not know this source.")
         case "stale-read": String(localized: "Read the source again before you choose.")
         case "target-unavailable": String(localized: "What this points to is no longer available.")
         case "timed-out": String(localized: "The source took too long to answer.")
-        case "unreadable": String(localized: "Could not read the source.")
+        case "unreadable", "read-failed": String(localized: "Could not read the source.")
         default: reason
         }
     }

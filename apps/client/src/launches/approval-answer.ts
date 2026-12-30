@@ -1,5 +1,5 @@
 import { followStart, startAfterApprovalFailed } from '@/launches/actions';
-import type { LaunchApprovalAnswers } from '@/prompts/ruimte-prompts';
+import type { LaunchApprovalAnswers } from '@/prompts/launch-answers';
 import { machineTransport } from '@/transport';
 
 /*

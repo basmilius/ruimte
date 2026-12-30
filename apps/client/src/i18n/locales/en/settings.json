@@ -73,7 +73,7 @@
         },
         "projectGlow": {
             "label": "Glow in project color",
-            "description": "Lights up the corner around the project's name in its color.",
+            "description": "Lights up the corner around the project's name in its color. Home uses the accent color.",
             "off": "Off",
             "subtle": "Subtle",
             "normal": "Normal"

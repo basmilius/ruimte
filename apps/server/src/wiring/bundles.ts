@@ -14,6 +14,7 @@ import type { DatabasesBundle } from './databases.ts';
 import type { DevicesBundle } from './devices.ts';
 import type { ExtensionsBundle } from './extensions.ts';
 import type { GitBundle } from './git.ts';
+import type { HomeBundle } from './home.ts';
 import type { LanguageBundle } from './language.ts';
 import type { LaunchesBundle } from './launches.ts';
 import type { MachineBundle } from './machine.ts';
@@ -52,6 +53,7 @@ export interface DaemonBundles {
     git: GitBundle;
     devices: DevicesBundle;
     usage: UsageBundle;
+    home: HomeBundle;
     processes: ProcessesBundle;
     maintenance: Maintenance;
     chatMover: ChatMover;

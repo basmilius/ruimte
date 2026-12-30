@@ -20,6 +20,8 @@ struct ChatComposerPills: View {
     @Bindable var model: ChatModel
     let sheets: ChatComposerSheets
     @Binding var focused: Bool
+    /// Moves the conversation to a model of another agent. Nil where the chat keeps its own.
+    var switchAgent: ((ProviderInfo, ProviderModel) -> Void)?
 
     private var effort: ProviderSelectOption? { model.selectedModel?.selectOption("effort") }
 
@@ -74,21 +76,27 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Add context")
     }
 
+    /// A message the agent did not get waits for the person, so it takes the place of the count.
     private var queuePill: some View {
-        Button {
+        let undelivered = model.undelivered
+        return Button {
             focused = false
             sheets.queue = true
         } label: {
             HStack(spacing: 6) {
-                Text("\(model.queue.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                Text("\(undelivered > 0 ? undelivered : model.queue.count)").font(.caption.weight(.semibold))
+                    .monospacedDigit()
                     .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
                     .background(MobileStyle.text.opacity(0.14), in: Capsule())
-                Text("In queue")
+                Text(undelivered > 0 ? String(localized: "Not sent") : String(localized: "In queue"))
             }
             .modifier(ChatComposerPill())
         }
         .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
-        .accessibilityLabel("\(model.queue.count) messages in queue")
+        .accessibilityLabel(
+            undelivered > 0
+                ? String(localized: "\(undelivered) messages not sent to the agent")
+                : String(localized: "\(model.queue.count) messages in queue"))
     }
 
     private var modelMenu: some View {
@@ -106,6 +114,17 @@ struct ChatComposerPills: View {
                     Text("Legacy models")
                     if let current = legacy.first(where: { $0.slug == slug }) {
                         Text(current.name)
+                    }
+                }
+            }
+            if let switchAgent, !others.isEmpty {
+                Section("Other agents") {
+                    ForEach(others, id: \.kind) { agent in
+                        Menu(agent.name) {
+                            ForEach(agent.models.filter { !$0.legacy }, id: \.slug) { option in
+                                Button(option.name) { switchAgent(agent, option) }
+                            }
+                        }
                     }
                 }
             }
@@ -133,6 +152,12 @@ struct ChatComposerPills: View {
         .accessibilityLabel("Model, \(name)")
         .accessibilityValue(model.accountChoice?.name(provider: usageProviderName(model.provider)) ?? "")
         .accessibilityAction(named: "Run settings") { open { sheets.settings = true } }
+    }
+
+    private var others: [ProviderInfo] {
+        AgentCatalog.installedChats(model.providers).filter {
+            $0.kind != model.provider && ChatTagSuggestions.signedIn(model.accounts, kind: $0.kind)
+        }
     }
 
     private func modelRows(_ models: [ProviderModel]) -> some View {

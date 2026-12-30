@@ -11,6 +11,7 @@ import { databaseFeature } from './database.ts';
 import { deviceFeature } from './device.ts';
 import { toolkitsOf, type ComposedHost } from './feature.ts';
 import { flagFeature } from './flag.ts';
+import { homeFeature } from './home.ts';
 import { hostFeature } from './host.ts';
 import { languageFeature } from './language.ts';
 import { launchFeature } from './launch.ts';
@@ -68,6 +69,7 @@ export const AGENT_FEATURES = [
     visualFeature,
     artifactFeature,
     uiFeature,
+    homeFeature,
     secretFeature,
     voiceFeature
 ] as const;

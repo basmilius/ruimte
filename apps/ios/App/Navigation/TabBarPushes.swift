@@ -71,6 +71,16 @@ import UIKit
         DispatchQueue.main.async { remove(picture, once: tabs, shows: passes - 1) }
     }
 
+    /// Waits until the bar shows again after a pop, and answers at once while it shows. UIKit tells nobody when it does.
+    static func barReturned() async {
+        guard tabBarController()?.isTabBarHidden == true else { return }
+        while tabBarController()?.isTabBarHidden == true, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        // It lays itself out in the passes after that.
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
     private static func tabBarController() -> UITabBarController? {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
         guard let root = windows.first(where: \.isKeyWindow)?.rootViewController else { return nil }

@@ -22,6 +22,7 @@ import type { SkillDisk } from '../skills/skill-disk.ts';
 import type { ProjectSource } from '../telemetry/reporter.ts';
 import type { RenderLauncher } from '../visuals/renderer.ts';
 import type { OpenAiLive } from '../voice/openai-live.ts';
+import type { PublicWeb } from '../web/public-get.ts';
 
 /*
  * What the wiring tells that something happened, for a caller that waits on it or writes it down.
@@ -126,6 +127,8 @@ export interface DaemonSeams {
         /* Which address of this machine the system sends from, which decides the routes a direct connection offers. */
         sourceAddress: SourceAddressLookup;
     };
+    /* The public web, as a card on Home reads a feed from it. */
+    web: PublicWeb;
     /* The links to other machines, which a test replaces by one it controls. */
     remote: {
         connections(real: RemoteConnections): Pick<RemoteConnections, 'link'>;

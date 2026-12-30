@@ -11,6 +11,7 @@ import {
 } from '@adecore/agents-react/prompts';
 import { type ChatState, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
+import { formatNumber } from '@adecore/ui/format';
 import type {
     ChatAttachResult,
     ComputerApproval,
@@ -32,7 +33,6 @@ import { WaitAge } from '@/attention/WaitLabel';
 import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
-import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
@@ -43,6 +43,7 @@ import { machineTransport } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
 import { chatScopeOf } from '@/workspace/chat-scope';
 import { chatClientFor } from '@/workspace/connections';
+import { useWorkspaceEndpointId } from '@/workspace/window';
 import type { SidebarNode } from '../surface/sidebar-rows';
 
 const NO_APPROVALS: readonly ComputerApproval[] = [];
@@ -66,7 +67,7 @@ function pick(waiting: readonly CanvasPrompt[], activeId: string | null, activeI
     return stackFront(waiting, activeId, activeIndex);
 }
 
-/* The workspace's actions only reach the machine it runs on, so a chat on another machine is answered on that machine's own link. */
+/* The workspace's actions only reach the machine it runs on, so a chat on another machine, or one answered on Home, goes over that machine's own link. */
 function clientsOn(endpointId: string): ChatPromptClients {
     const transport = machineTransport(endpointId);
     return {
@@ -135,21 +136,21 @@ function QueueExcerpt({ text }: { text: string }) {
  * from the store; any other is read from its machine, again whenever that machine says it changed.
  * A terminal's hooks carry the request to read here; its TUI still takes the answer.
  */
-function useWaitingPrompts(endpointId: string, node: SidebarNode): WaitingPrompts {
+function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean, readsItself: boolean): WaitingPrompts {
     const key = endpointKey(endpointId, node.id);
     const session = useSessions((state) => (node.kind === 'terminal' ? state.byKey[key] : undefined));
     const since = useWaitingSince((state) => state.byKey.get(key));
-    const local = useEndpointId() === endpointId;
+    const workspace = useWorkspaceEndpointId();
+    // Review opens a dialog of the workspace, so only the machine it works on is reviewed here. Outside a workspace one that opens nowhere can still be declined.
+    const reviews = workspace === endpointId || (workspace === null && !opens);
     // A design's row stands for its own chat, under the node's id.
     const isChat = node.kind === 'chat' || node.kind === 'design';
-    const [held] = useState(() => isChat && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
+    const [held] = useState(() => isChat && !readsItself && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
     const inspects = isChat && !held;
     const heldChat = useHeldChat(held ? key : null);
-    // The machine's cards are only answered through the workspace's own actions.
-    const computer = useComputer((state) => (local ? (state.approvals[endpointId] ?? NO_APPROVALS) : NO_APPROVALS));
+    const computer = useComputer((state) => state.approvals[endpointId] ?? NO_APPROVALS);
     const secrets = useSecrets((state) => state.proposals[endpointId] ?? NO_SECRETS);
-    // Review opens the dialog of this window, so only the machine it works on is reviewed here.
-    const proposals = useProposals((state) => (local ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
+    const proposals = useProposals((state) => (reviews ? (state.proposals[endpointId] ?? NO_PROPOSALS) : NO_PROPOSALS));
     const tunnelProposals = useTunnelProposals((state) => state.proposals[endpointId] ?? NO_TUNNEL_PROPOSALS);
     const mergeProposals = useMergeProposals((state) => state.proposals[endpointId] ?? NO_MERGE_PROPOSALS);
     const launchApprovals = useLaunchApprovals((state) => state.proposals[endpointId] ?? NO_LAUNCH_APPROVALS);
@@ -241,8 +242,10 @@ export function WaitingPrompt({
     onFocusEmpty,
     onSent,
     summary = false,
+    heading = true,
     completed = false,
-    preferredKind
+    preferredKind,
+    readsItself = false
 }: {
     endpointId: string;
     node: SidebarNode;
@@ -251,12 +254,16 @@ export function WaitingPrompt({
     onFocusEmpty?(): void;
     onSent?(): void;
     summary?: boolean;
+    /* Off where the caller already says whose prompt it is. */
+    heading?: boolean;
     completed?: boolean;
     preferredKind?: WaitDetails['kind'];
+    /* Where a chat that is held now may be let go of while this stands, as the prompt box of Home does with a replaced one. */
+    readsItself?: boolean;
 }) {
     const { t } = useTranslation(['shell', 'canvas']);
-    const local = useEndpointId() === endpointId;
-    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node);
+    const local = useWorkspaceEndpointId() === endpointId;
+    const { prompts, failed, lastText, reread } = useWaitingPrompts(endpointId, node, onOpen !== undefined, readsItself);
     const disabled = useEndpointConnection(endpointId).status !== 'open';
     const chatHost = useChatHost();
     const providers = useProviders((row) => row.providers);
@@ -320,7 +327,9 @@ export function WaitingPrompt({
     const stepper = waiting.length > 1 && (
         <ButtonGroup render={<span />} className="shrink-0">
             <IconButton icon={ChevronLeft} size="sm" label={t('canvas:promptStack.previous')} disabled={index === 0} onClick={() => step(-1)} />
-            <span className="px-1 tabular-nums">{t('canvas:promptStack.position', { index: index + 1, count: waiting.length })}</span>
+            <span className="px-1 tabular-nums">
+                {t('canvas:promptStack.position', { index: formatNumber(index + 1), count: formatNumber(waiting.length) })}
+            </span>
             <IconButton icon={ChevronRight} size="sm" label={t('canvas:promptStack.next')} disabled={index === waiting.length - 1} onClick={() => step(1)} />
         </ButtonGroup>
     );
@@ -365,7 +374,9 @@ export function WaitingPrompt({
                     sending={session.sending}
                     error={session.errorOf(active.id)}
                     top={
-                        summary ? undefined : (
+                        summary || (!heading && !stepper) ? undefined : !heading ? (
+                            <div className="flex justify-end px-1 pt-1 text-xs text-text-muted">{stepper}</div>
+                        ) : (
                             <div className="flex h-[39px] min-w-0 shrink-0 items-center gap-2 border-b border-dashed border-border pl-2.5 pr-1 text-xs text-text-muted">
                                 {onOpen ? (
                                     <button type="button" className="min-w-0 truncate font-medium text-text hover:underline" onClick={onOpen}>
@@ -392,10 +403,7 @@ export function WaitingPrompt({
  */
 export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointId: string; node: SidebarNode; onOpen(): void; children: ReactNode }) {
     const asking = useAskingNode(endpointId, node);
-    const local = useEndpointId() === asking.endpointId;
-    const asksForApp = useComputer(
-        (state) => local && (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id)
-    );
+    const asksForApp = useComputer((state) => (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id));
     const [open, setOpen] = useState(false);
     const close = () => setOpen(false);
     return (

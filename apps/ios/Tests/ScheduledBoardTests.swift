@@ -137,7 +137,7 @@ import Testing
         #expect(entry.waitingRun == nil)
     }
 
-    @Test func aRunStandsInTheInboxWhileItGoesOnAndItsFailureUntilSomebodyLooks() throws {
+    @Test func aRunStandsOnHomeWhileItGoesOnAndItsFailureUntilSomebodyLooks() throws {
         let suite = "routine-failures-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -161,6 +161,8 @@ import Testing
         #expect(first.working.map(\.target.itemID) == ["chat-r"])
         #expect(first.paused.map(\.target.itemID) == ["chat-l"])
         #expect(first.failed.isEmpty)
+        // The machine finds no node of a project behind the chat of a run, and refuses to snooze it.
+        #expect((first.needsYou + first.working + first.paused).filter(\.canSnooze).isEmpty)
 
         // A command's run has no chat, so its row leads to the routine.
         let again = entry("failed", next: nil, runs: [run("f2", state: "failed"), run("f1", state: "failed")])

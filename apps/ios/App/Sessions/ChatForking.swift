@@ -172,7 +172,8 @@ enum ChatForking {
                 // A message of only attachments still has a place; its names stand in for the text.
                 let text =
                     message.text.isEmpty
-                    ? (message.attachments ?? []).map(\.name).joined(separator: ", ") : message.text
+                    ? (message.attachments ?? []).map(\.name).joined(separator: ", ")
+                    : ChatQuote.line(message.text, ChatQuote.read(message.quotes))
                 return ChatMessageMark(
                     id: entry.id, kind: .person, text: text, createdAt: message.createdAt, turnID: message.turnId)
             }

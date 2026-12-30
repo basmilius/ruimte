@@ -6,11 +6,7 @@ import SwiftUI
 struct UiDiffView: View {
     let node: UiNode
     let context: UiRenderContext
-    @State private var contentHeight: CGFloat = 0
     @State private var reason: String?
-
-    /// The tallest the patch stands in its card, past which it scrolls.
-    private static let tallest: CGFloat = 320
 
     var body: some View {
         switch UiOpenDiff.of(wanted: context.openDiffs.contains(node.id), reading: context.model.diffs[node.id]) {
@@ -48,13 +44,7 @@ struct UiDiffView: View {
             if patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("No changes").foregroundStyle(MobileStyle.muted).uiPartPadding()
             } else {
-                ScrollView(.vertical) {
-                    ChatDiffView(diff: patch)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0 }
-                }
-                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-                .frame(height: min(Self.tallest, max(36, contentHeight)))
-                .clipped()
+                ChatDiffView(diff: patch)
             }
             if partial {
                 UiHairline()

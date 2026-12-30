@@ -103,7 +103,7 @@ export function sessionDeps({ agents, providers, stores, projects }: AreaInput):
 }
 
 export function chatDeps(input: AreaInput): ChatDeps {
-    const { agents, providers, stores, projects, work, git, agentHost, chatMover } = input;
+    const { agents, providers, stores, projects, work, git, home, agentHost, chatMover } = input;
     const { chats, chatManager } = agents;
     const store = projects.store;
     const forkDeps = chatForkDeps({
@@ -139,7 +139,7 @@ export function chatDeps(input: AreaInput): ChatDeps {
         },
         moves: chatMover,
         machineOf: (nodeId) => store.machineOfNode(nodeId),
-        storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents }),
+        storedHidden: () => storedHiddenChats({ chats, hiddenAgents: store.hiddenAgents, homeChats: () => home.chats.ids }),
         starting: (chatId) => stores.lineage.peerOf(chatId) !== null && stores.outbox.owes('start-agent', chatId)
     };
 }
@@ -239,7 +239,7 @@ export function artifactImporter({ machine, artifacts, projects, remote }: AreaI
     });
 }
 
-export function projectDeps({ machine, agents, projects, git }: AreaInput): ProjectDeps {
+export function projectDeps({ machine, agents, projects, git, home }: AreaInput): ProjectDeps {
     const { chats } = agents;
 
     return {
@@ -254,6 +254,7 @@ export function projectDeps({ machine, agents, projects, git }: AreaInput): Proj
             },
             worktreePaths: (folder) => git.checkouts.paths(folder)
         },
+        isHomeChat: (chatId) => home.chats.has(chatId),
         reachOpenProjects: () => machine.identity.reachOpenProjects
     };
 }

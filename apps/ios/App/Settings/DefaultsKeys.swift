@@ -1,3 +1,4 @@
+import RuimtePulsar
 import SwiftUI
 
 /// A `UserDefaults` entry with the value it reads as before a person sets it, so every screen that shows or changes
@@ -60,6 +61,35 @@ enum Settings {
     static let chatStreaming = DefaultsKey(name: "ruimte.chat.streaming", fallback: ChatStreamingMode.words)
     /// A map of the whole canvas in its corner, off until a person turns it on, as on the desktop.
     static let canvasMinimap = DefaultsKey(name: "ruimte.ios.canvasMinimap", fallback: false)
+}
+
+/// The machines the address book last named for an account, so a start has them before it answers. That answer replaces
+/// them, and they let nobody in: a machine still checks the key of this phone itself. They go with the account.
+@MainActor struct MachineListCache {
+    private static let key = "ruimte.ios.machines"
+    let defaults: UserDefaults
+
+    private struct Kept: Codable {
+        let accountID: String
+        let machines: [Machine]
+    }
+
+    func read(accountID: String) -> [Machine] {
+        guard let data = defaults.data(forKey: Self.key), let kept = try? JSONDecoder().decode(Kept.self, from: data),
+            kept.accountID == accountID
+        else {
+            forget()
+            return []
+        }
+        return kept.machines
+    }
+
+    func write(_ machines: [Machine], accountID: String) {
+        guard let data = try? JSONEncoder().encode(Kept(accountID: accountID, machines: machines)) else { return }
+        defaults.set(data, forKey: Self.key)
+    }
+
+    func forget() { defaults.removeObject(forKey: Self.key) }
 }
 
 /// A machine's last project list, kept so the home screen draws before the machine answers.

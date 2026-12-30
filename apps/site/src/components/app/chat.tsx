@@ -13,6 +13,7 @@ import {
     Eye,
     FileText,
     Hand,
+    Laptop,
     MessageCircleQuestionMark,
     Pencil,
     Plus,
@@ -268,6 +269,7 @@ export function Composer({
     working = false,
     cli = 'claude',
     model = 'Opus 5.6',
+    home,
     prompt,
     menu
 }: {
@@ -278,6 +280,9 @@ export function Composer({
     readonly working?: boolean;
     readonly cli?: Cli;
     readonly model?: string;
+
+    /** The machine that keeps Home, for the prompt box of Home. That box offers no views, since it is in no project. */
+    readonly home?: string;
 
     /** The list `composer/ComposerMenu.tsx` opens inside the card, above the draft, such as the slash commands. */
     readonly menu?: ReactNode;
@@ -297,7 +302,13 @@ export function Composer({
                     <Typed shown text={draft} speed={typing ? 45 : 0} caret={typing} />
                 ) : (
                     <span className="text-text-faint">
-                        Ask anything, or <Kbd>/</Kbd> commands <Kbd>@</Kbd> files <Kbd>#</Kbd> views <Kbd>$</Kbd> skills
+                        {home === undefined ? 'Ask anything' : 'Ask something or change Home'}, or <Kbd>/</Kbd> commands <Kbd>@</Kbd> files{' '}
+                        {home === undefined && (
+                            <>
+                                <Kbd>#</Kbd> views{' '}
+                            </>
+                        )}
+                        <Kbd>$</Kbd> skills
                     </span>
                 )}
             </div>
@@ -321,6 +332,13 @@ export function Composer({
                     </span>
                     <ChevronDown size={12} strokeWidth={1.75} />
                 </span>
+                {home !== undefined && (
+                    <span className="flex h-7 items-center gap-1.5 px-2 text-[13px] whitespace-nowrap text-text-muted">
+                        <Laptop size={14} strokeWidth={1.75} />
+                        <span className="hidden @min-[448px]:inline">{home}</span>
+                        <ChevronDown size={12} strokeWidth={1.75} />
+                    </span>
+                )}
                 <span className="grow" />
                 <span className={`grid size-9 shrink-0 place-items-center rounded-full text-white ${working ? 'bg-status-error' : 'bg-accent'}`}>
                     {working ? <Square size={16} strokeWidth={1.75} /> : <ArrowUp size={16} strokeWidth={1.75} />}

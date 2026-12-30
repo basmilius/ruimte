@@ -82,7 +82,13 @@ public struct PairingIdentity: Hashable, Sendable {
             guard !ended, generations[identity.machineID, default: 0] == generation else { return }
             events.opened()
         }
-        authenticatedEvents.closed = { error in
+        authenticatedEvents.closed = { [self, store] error in
+            // A machine that left its account and came back forgot every device, so the next attempt brings a statement.
+            if !ended, generations[identity.machineID, default: 0] == generation,
+                case .refused(code: .notPaired, _)? = error as? TransportFailure
+            {
+                store.remove(machineID: identity.machineID)
+            }
             ended = true
             events.closed(error)
         }

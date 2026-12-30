@@ -11,15 +11,32 @@ struct ChatContentContext {
     let cwd: String
     var workspace: MobileWorkspace? = nil
     var connected = false
+    /// Whether the blocks may ask the machine something while it is connected.
+    var blocksReady = true
     var scopeID: String? = nil
     /// What a person pointed at with `#` in the thread, oldest first.
     var referenced: [ChatThreadReference] = []
     /// The project's Output, which a chip may name.
     var output: ProjectOutput? = nil
+    var home: ChatHome? = nil
     var commits: ChatCommitLinks? = nil
 
     /// The project folder, whose other repositories the machine searches for a commit too.
     @MainActor var folder: String? { workspace?.summary?.folder }
+}
+
+/// What the conversation behind Home takes from Home, since its chat stands in no project the app opens. Each is asked
+/// when it is needed, so a page that stays up follows the Home of now.
+@MainActor struct ChatHome {
+    /// The project the chat stands in, by which the machine reads its links.
+    let projectID: () -> String?
+    /// Opens a node in whichever project it stands.
+    let openNode: (_ projectID: String, _ viewID: String, _ nodeID: String) -> Void
+    /// Has the machine know this device and load the chat. Until then it does not know whose Home a message is about.
+    let prepare: () async throws -> Void
+    let send: (ChatModel, ChatDelivery?) async -> Void
+    /// Why the last of those did not work.
+    let trouble: () -> String?
 }
 
 /// A `#` of a person in a thread, with the time of its message.
@@ -184,7 +201,8 @@ struct ChatLinkRouting: ViewModifier {
                             let place = ChatReferables.destination(id, views: workspace.storedViews)
                         else { return .discarded }
                         designChat = id == place.nodeID ? nil : id
-                        uiTarget = .node(viewID: place.viewID, nodeID: place.nodeID)
+                        uiTarget = .node(
+                            projectID: workspace.projectID, viewID: place.viewID, nodeID: place.nodeID)
                         return .handled
                     }
                     if let hash = ChatCommitLinks.hash(from: url) {
@@ -261,10 +279,16 @@ struct ChatLinkRouting: ViewModifier {
     }
 
     private var host: UiHost {
-        var host = UiHost(projectID: context.workspace?.projectID, connected: context.connected)
+        var host = UiHost(
+            projectID: context.workspace?.projectID ?? context.home?.projectID(), nodesAnywhere: context.home != nil,
+            connected: context.connected && context.blocksReady)
         host.readsDiffs = context.client.machineAnswers(.uiDiff)
-        if context.workspace != nil {
+        if context.workspace != nil || context.home != nil {
             host.open = { destination in
+                if let home = context.home, case .node(let projectID, let viewID, let nodeID) = destination {
+                    home.openNode(projectID, viewID, nodeID)
+                    return
+                }
                 if case .diff(let cwd, _, _, true) = destination {
                     conflictSession = GitConflictSession(cwd: cwd)
                 } else {
@@ -290,7 +314,7 @@ struct ChatLinkRouting: ViewModifier {
             }
         case .commit(let cwd, let sha):
             GitDiffPage(client: context.client, target: GitDiffTarget(cwd: cwd, path: nil, staged: false, commit: sha))
-        case .node(let viewID, let nodeID):
+        case .node(_, let viewID, let nodeID):
             if let workspace = context.workspace,
                 let view = workspace.items.first(where: { $0.id == viewID }),
                 let item = view.id == nodeID ? view : view.nodes.first(where: { $0.id == nodeID })
@@ -307,7 +331,6 @@ struct ChatLinkRouting: ViewModifier {
 
 struct ChatInlineText: View {
     let text: String
-    var streaming = false
     @Environment(\.chatContent) private var context
     @Environment(\.chatMentions) private var mentions
     @Environment(\.chatSkills) private var skills
@@ -321,7 +344,7 @@ struct ChatInlineText: View {
     var body: some View {
         let parsed = MarkdownInline.parse(text, references: references)
         let hashes = context?.commits == nil ? [] : ChatCommitLinks.hashes(in: parsed)
-        ChatFadingText(text: attributed(parsed, hashes: hashes), streaming: streaming)
+        ChatFadingText(text: attributed(parsed, hashes: hashes))
             .task(
                 id: CommitQuestion(
                     hashes: hashes, connected: context?.connected == true, cwd: context?.cwd, folder: context?.folder)

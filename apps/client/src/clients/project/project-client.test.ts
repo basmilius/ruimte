@@ -817,6 +817,35 @@ describe('ProjectClient', () => {
         dispose();
     });
 
+    test('leaving a conflict behind saves nothing, and still releases the project on the machine', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        transport.rev = 12;
+        emitChanged(transport, { ...document(12), name: 'renamed' });
+        expect(state.conflict?.rev).toBe(12);
+        await tick(10);
+        const saves = transport.of('project.save').length;
+
+        await expect(client.leave()).rejects.toThrow();
+        expect(transport.of('project.release')).toEqual([]);
+        await client.leave({ dropsConflict: true });
+        expect(transport.of('project.save')).toHaveLength(saves);
+        expect(transport.of('project.release').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
+        dispose();
+    });
+
+    test('a client another project took the window from while it was leaving touches neither', async () => {
+        const { transport, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addText({ x: 0, y: 0 });
+        const leaving = client.leave();
+        dispose();
+        await leaving;
+        expect(transport.of('project.save')).toEqual([]);
+        expect(transport.of('project.release')).toEqual([]);
+    });
+
     test('a client that left saves nothing more, even when the stores change under it', async () => {
         const { transport, client, dispose } = setup();
         await tick();

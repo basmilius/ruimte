@@ -165,8 +165,6 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertEqual(file.artwork(in: place)?.viewID, "readme")
         XCTAssertNil(file.artwork(in: nil))
         XCTAssertNil(item(view("bare")).artwork(in: place))
-        let row = SidebarShownView(project: UnifiedProjectRow.ID(machineID: "mac", projectID: "app"), item: chat)
-        XCTAssertEqual(row.artwork, chat.artwork(in: place))
     }
 
     func testPickingOrClearingASymbolTakesTheImageAwayInTheSameChange() {

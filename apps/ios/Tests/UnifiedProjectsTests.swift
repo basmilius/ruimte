@@ -28,6 +28,7 @@ final class UnifiedProjectsTests: XCTestCase {
         XCTAssertEqual(fixture.model.open.map(\.machine.id), ["first"])
         XCTAssertEqual(fixture.model.open.map(\.id.projectID), [sharedID])
         XCTAssertEqual(fixture.model.recent.map { $0.summary.closedAt.present }, [50, 5, 0])
+        XCTAssertEqual(fixture.model.lastUsed.map(\.summary.lastUsedAt), [100, 50, 30, 1])
         XCTAssertTrue((fixture.model.open + fixture.model.recent).allSatisfy { !$0.connected })
     }
 

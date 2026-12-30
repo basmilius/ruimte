@@ -11,6 +11,7 @@ import {
     ChatCheckpointDiffSchema,
     ChatExternalResultSchema,
     ChatQueuedMessageSchema,
+    ChatQuoteSchema,
     ChatSearchResultSchema,
     ChatSubagentStatusSchema,
     ProjectSearchKindSchema,
@@ -170,11 +171,31 @@ export const SESSIONS_ACTIONS = {
             mentions: z.array(z.string().min(1)).max(64).optional().describe('Paths picked with @'),
             skills: z.array(z.string().min(1)).max(16).optional().describe('Skills picked with $'),
             chats: z.array(z.string().min(1)).max(16).optional().describe('Chats of this project picked with #'),
+            quotes: z.array(ChatQuoteSchema).optional().describe('Where the message quotes a reply, and which part of it answers that'),
             attachments: ChatAttachmentUploadsSchema.optional().describe('Files the message holds'),
             references: z.array(z.string().min(1)).max(16).optional().describe('Views and nodes of this project picked with #')
         }),
         // Null once the message went out before it could be written anew.
         output: chatNamed.extend({ messageId: z.string(), message: ChatQueuedMessageSchema.nullable() })
+    },
+    'chat.moveQueued': {
+        title: 'Move a queued message',
+        description: 'Puts a message that waits in the queue of an AI Chat behind another one, or first.',
+        effect: 'external',
+        domain: 'sessions',
+        actors: PERSON,
+        input: queuedMessage.extend({ after: z.string().min(1).nullable().describe('The queued message it goes behind; null puts it first') }),
+        // False once the message went out before it could be moved.
+        output: chatNamed.extend({ messageId: z.string(), moved: z.boolean() })
+    },
+    'chat.stopQueue': {
+        title: 'Pause the queue of an AI Chat',
+        description: 'Keeps the queue of an AI Chat from going on after the task that runs, or lets it go on again.',
+        effect: 'external',
+        domain: 'sessions',
+        actors: PERSON,
+        input: z.object({ chatId: chatTarget, stops: z.boolean().describe('Whether the queue stops after the running task') }),
+        output: chatNamed.extend({ stops: z.boolean() })
     },
     'chat.sendNow': {
         title: 'Send a queued message now',

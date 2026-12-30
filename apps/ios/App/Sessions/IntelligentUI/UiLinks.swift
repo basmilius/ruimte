@@ -126,10 +126,15 @@ struct UiLinkFace {
 @MainActor enum UiLinkOpening {
     static func open(_ node: UiNode, context: UiRenderContext) async -> String? {
         do {
-            let reading = try await context.model.link(nodeID: node.id)
-            if let destination = UiLinkDestination.parse(reading, projectID: context.host.projectID) {
+            let reading = try await context.model.follow(nodeID: node.id)
+            if let destination = UiLinkDestination.parse(
+                reading, projectID: context.host.projectID, nodesAnywhere: context.host.nodesAnywhere)
+            {
                 context.host.open?(destination)
                 return nil
+            }
+            if reading["code"] == .string("stale-read") {
+                return String(localized: "This just changed. Look at it and try again.")
             }
             return UiReason.text(reading) ?? String(localized: "Outside the project, shown as text")
         } catch is CancellationError {
@@ -214,6 +219,8 @@ struct UiInlineRun: View {
                 value += link(node)
             }
         }
+        // The line break before the next part of a card would draw as an empty line.
+        while value.characters.last?.isNewline == true { value.characters.removeLast() }
         return value
     }
 

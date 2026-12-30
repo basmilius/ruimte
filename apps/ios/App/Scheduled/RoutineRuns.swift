@@ -4,7 +4,7 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// Where a routine's run opens from a row of the Inbox.
+/// Where a routine's run opens from a row of Home.
 struct RoutineRunPlace: Hashable {
     let routine: RoutineTarget
     let runID: String

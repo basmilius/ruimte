@@ -5,6 +5,8 @@ import type { SidebarGroup } from '@/surface/sidebar-rows';
 /* A machine, or a project on one, whose rows are missing from a list over every project. */
 export interface IncompleteSource {
     label: string;
+    /* Only for a whole machine, since two of them may have the same name. */
+    endpointId?: string;
     state: SidebarGroup['state'];
 }
 
@@ -19,8 +21,8 @@ export function IncompleteSources({ sources, className }: { sources: readonly In
     return (
         <div className={clsx('text-xs text-text-muted', className)} role="status">
             <p>{t('sidebar.incomplete')}</p>
-            {sources.map(({ label, state }) => (
-                <p key={label}>
+            {sources.map(({ label, endpointId, state }) => (
+                <p key={endpointId ?? label}>
                     {label}: {t(`sidebar.source.${state}`)}
                 </p>
             ))}
