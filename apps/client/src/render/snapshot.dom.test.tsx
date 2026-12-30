@@ -298,7 +298,7 @@ describe('a snapshot', () => {
     test('leaves room on the page for the block around a diagram, so a tall one is not cut off', async () => {
         const html = await snapshot(containerOf('<div data-diagram-state="ready"><img alt="Diagram"></div>'), { format: 'pdf', theme: 'light' }, depsOf());
         const picture = html.indexOf('max-height: var(--render-page-content-height, none);');
-        const diagram = html.search(/\[data-diagram-state\] img \{\s*max-height: calc\(var\(--render-page-content-height\) - 3rem\);/);
+        const diagram = html.search(/:where\(\[data-diagram-state\]\) img \{\s*max-height: calc\(var\(--render-page-content-height\) - 3rem\);/);
 
         expect(picture).toBeGreaterThan(-1);
         // After the rule for every picture, which it narrows.
