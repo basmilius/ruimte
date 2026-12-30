@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { AgentIntegrationsSummary, ComputerUseStatus } from '@ruimte/contracts';
 import { act } from 'react';
+import { AgentIntegrationsDialog } from '@/agents/AgentIntegrationsDialog';
 import { useComputer } from '@/computer/computer';
 import { agentIntegrationsDialog, startAgentIntegrationsPrompt } from '@/controllers/agent-integrations';
 import { onboardingDialog } from '@/onboarding/dialog';
@@ -31,6 +32,10 @@ function heading(): string | null {
     return document.querySelector('section h3')?.textContent ?? null;
 }
 
+function taskRow(title: string): Element | null {
+    return [...document.querySelectorAll('nav button')].find((row) => row.textContent?.includes(title)) ?? null;
+}
+
 async function machineAsks(...providers: Integration[]): Promise<void> {
     await act(async () => useServers.getState().setAgentIntegrations(LOCAL_ENDPOINT_ID, { providers, fixed: false }));
 }
@@ -51,7 +56,12 @@ beforeEach(async () => {
     release = connectFakeMachine(machine);
     useSettings.setState({ onboardingSeen: false, onboardingIntroSeen: true });
     page = mount();
-    await page.render(<OnboardingDialog />);
+    await page.render(
+        <>
+            <OnboardingDialog />
+            <AgentIntegrationsDialog />
+        </>
+    );
     await act(async () => {
         useServers.getState().setAgentIntegrations(LOCAL_ENDPOINT_ID, ASKS);
         onboardingDialog.set('hub');
@@ -126,7 +136,7 @@ test('a CLI installed after the others were answered for gets a question of its 
     await until(() => everything().includes('Allowed'));
     await clickOn(buttonWithText('Finish'));
     await until(() => everything().includes("You're all set"));
-    await clickOn([...document.querySelectorAll('nav button')].find((row) => row.textContent?.includes('Connect providers')) ?? null);
+    await clickOn(taskRow('Connect providers'));
     await until(() => heading() === 'Connect providers');
 
     await machineAsks(CLAUDE_ALLOWED, CODEX_ASKS);
@@ -134,6 +144,61 @@ test('a CLI installed after the others were answered for gets a question of its 
 
     await act(async () => closeOnboarding());
     expect(agentIntegrationsDialog.isOpen()).toBe(true);
+});
+
+/* Skips the question about Claude Code, after which the machine finds Codex too. */
+async function skipClaude(): Promise<void> {
+    await computerUseUnavailable();
+    machine.answer('endpoint.setAgentIntegration', ({ provider, on }) => ({
+        summary: {
+            providers: [CLAUDE_ASKS, CODEX_ASKS].map((entry): Integration =>
+                entry.provider === provider ? { provider, state: on ? 'on' : 'off', reviewed: true } : entry
+            ),
+            fixed: false
+        },
+        report: []
+    }));
+    await clickOn(buttonWithText('Next: CLI settings'));
+    await until(() => heading() === 'CLI settings');
+    await clickOn(buttonWithText('Skip for now'));
+    await until(() => everything().includes("You're all set"));
+}
+
+function questions(): number {
+    return [...document.querySelectorAll('button')].filter((button) => button.textContent === 'Allow').length;
+}
+
+test('the list asks about a CLI found late without the one that was skipped, and goes on once that is answered', async () => {
+    await skipClaude();
+    await machineAsks(CLAUDE_ASKS, CODEX_ASKS);
+    await until(() => heading() === 'CLI settings');
+
+    expect(questions()).toBe(1);
+    await clickOn(buttonWithText('Allow'));
+    await until(() => everything().includes('Allowed'));
+    expect(machine.requests('endpoint.setAgentIntegration')).toEqual([{ provider: 'codex', on: true }]);
+    expect(buttonWithText('Skip for now')).toBeNull();
+
+    // Going back to the task is asking for the one that was skipped.
+    await clickOn(buttonWithText('Finish'));
+    await clickOn(taskRow('CLI settings'));
+    await until(() => questions() === 1);
+    expect(everything()).toContain('Claude Code');
+});
+
+test('the dialog asks about a CLI found late without the one that was skipped, with the focus on its answer', async () => {
+    await skipClaude();
+    await clickOn(taskRow('Connect providers'));
+    await until(() => heading() === 'Connect providers');
+    await machineAsks(CLAUDE_ASKS, CODEX_ASKS);
+    await act(async () => closeOnboarding());
+    await until(() => agentIntegrationsDialog.isOpen() && document.activeElement?.textContent === 'Allow');
+
+    expect(questions()).toBe(1);
+    await clickOn(document.activeElement);
+    await until(() => buttonWithText('Done') !== null);
+    expect(machine.requests('endpoint.setAgentIntegration')).toEqual([{ provider: 'codex', on: true }]);
+    expect(buttonWithText('Not now')).toBeNull();
 });
 
 test('computer use that turns out unavailable does not bring back a task the person skipped', async () => {

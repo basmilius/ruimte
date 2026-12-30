@@ -1,10 +1,10 @@
 import { Button } from '@adecore/ui';
 import type { AgentIntegrationsSummary, FromMachine } from '@ruimte/contracts';
 import { SlidersHorizontal } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IntegrationChoices } from '@/agents/AgentIntegrationsDialog';
-import { askingProviders, putOffAgentIntegrations, useIntegrationChoice } from '@/controllers/agent-integrations';
+import { integrationsPutOff, pendingReview, putOffAgentIntegrations, useIntegrationChoice, withoutSkipped } from '@/controllers/agent-integrations';
 import { TaskNote, TaskPane } from '@/onboarding/TaskPane';
 
 interface IntegrationsTaskProps {
@@ -14,10 +14,15 @@ interface IntegrationsTaskProps {
     onAnswer(): void;
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 export function IntegrationsTask({ summary, next, onAnswer }: IntegrationsTaskProps) {
     const { t } = useTranslation(['onboarding', 'settings']);
     const choice = useIntegrationChoice();
-    const pending = askingProviders(summary).length > 0;
+    // Taken before this task puts off what it shows. A person who comes back with nothing new to answer wants the skipped ones.
+    const [skipped] = useState(() => (pendingReview(withoutSkipped(summary, integrationsPutOff())) ? integrationsPutOff() : NONE));
+    const shown = withoutSkipped(summary, skipped);
+    const pending = pendingReview(shown);
 
     // Asked here, so the dialog does not ask the same right after the list.
     useEffect(() => putOffAgentIntegrations(summary), [summary]);
@@ -51,7 +56,7 @@ export function IntegrationsTask({ summary, next, onAnswer }: IntegrationsTaskPr
             }
         >
             <TaskNote>{t('settings:agents.integrations.dialog.description')}</TaskNote>
-            <IntegrationChoices summary={summary} choice={{ ...choice, change }} />
+            <IntegrationChoices summary={shown} choice={{ ...choice, change }} />
         </TaskPane>
     );
 }

@@ -82,6 +82,18 @@ export const agentIntegrationsDialog = createFlagState();
 /* The CLIs whose question the person saw and may have left for later, which holds until the next start. */
 let putOff: ReadonlySet<string> = new Set();
 
+export function integrationsPutOff(): ReadonlySet<string> {
+    return putOff;
+}
+
+/*
+ * What there is to show and ask while the questions of `skipped` wait: the summary without them. Whatever asks
+ * takes its questions, its focus and whether it is finished from here, so none of them brings a skipped CLI back.
+ */
+export function withoutSkipped<Summary extends FromMachine<AgentIntegrationsSummary> | null>(summary: Summary, skipped: ReadonlySet<string>): Summary {
+    return summary === null ? summary : { ...summary, providers: summary.providers.filter((entry) => !awaitsChoice(entry) || !skipped.has(entry.provider)) };
+}
+
 export function putOffAgentIntegrations(summary: FromMachine<AgentIntegrationsSummary> | null): void {
     putOff = new Set([...putOff, ...askingProviders(summary)]);
 }
@@ -97,7 +109,7 @@ export function startAgentIntegrationsPrompt(welcome: { up(): boolean; subscribe
         if (!hasLocalMachine()) {
             return;
         }
-        const pending = askingProviders(localSummary()).some((provider) => !putOff.has(provider));
+        const pending = pendingReview(withoutSkipped(localSummary(), putOff));
         if (pending && !agentIntegrationsDialog.isOpen() && !welcome.up()) {
             agentIntegrationsDialog.set(true);
         }

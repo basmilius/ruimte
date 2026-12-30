@@ -1,18 +1,20 @@
 import { CliMark } from '@adecore/agents-react/providers';
 import { Button, Dialog, FormError, ScrollArea, Skeleton } from '@adecore/ui';
 import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentIntegrationsSummary, FromMachine } from '@ruimte/contracts';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     agentIntegrationsDialog,
     awaitsChoice,
     INTEGRATION_NAMES,
+    integrationsPutOff,
     isMigrated,
     pendingReview,
     providersToKeep,
     setAgentIntegration,
     useAgentIntegrations,
-    useIntegrationChoice
+    useIntegrationChoice,
+    withoutSkipped
 } from '@/controllers/agent-integrations';
 import { fireAndForget } from '@/transport-api/transport';
 
@@ -147,18 +149,29 @@ export function IntegrationChoices({ summary, choice: { reports, busy, error, ch
 export function AgentIntegrationsDialog() {
     const { t } = useTranslation(['settings', 'common']);
     const open = agentIntegrationsDialog.useOpen();
-    const summary = useAgentIntegrations();
+    const [wasOpen, setWasOpen] = useState(false);
+    // Taken as it opens, since closing puts off its own questions, which stay on screen while it animates away.
+    const [skipped, setSkipped] = useState(integrationsPutOff);
+    const summary = withoutSkipped(useAgentIntegrations(), skipped);
     const choice = useIntegrationChoice();
     const { reports, busy } = choice;
     const answered = Object.keys(reports).length > 0;
     const pending = pendingReview(summary);
 
-    // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer.
+    if (open !== wasOpen) {
+        setWasOpen(open);
+
+        if (open) {
+            setSkipped(integrationsPutOff());
+        }
+    }
+
+    // Answered in another window: nothing is left to ask here, unless this window shows the report of its own answer or waits for it.
     useEffect(() => {
-        if (open && !pending && !answered) {
+        if (open && !pending && !answered && busy === null) {
             agentIntegrationsDialog.set(false);
         }
-    }, [open, pending, answered]);
+    }, [open, pending, answered, busy]);
 
     // Leaving a migrated row without a choice keeps what it has, which counts as having seen it.
     const close = (): void => {
