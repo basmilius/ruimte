@@ -52,8 +52,10 @@ beforeEach(() => {
     leaving = new AbortController();
 });
 
-afterEach(() => {
+afterEach(async () => {
     leaving.abort();
+    // The watch takes its listener off the page before the page goes.
+    await settled();
     restore();
     jest.useRealTimers();
 });
