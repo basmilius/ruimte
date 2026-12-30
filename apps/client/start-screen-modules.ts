@@ -408,6 +408,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/other-windows.ts',
     'state/palette-presets.ts',
     'state/palette.ts',
+    'state/panel-memory.ts',
     'state/panel-state.ts',
     'state/panel-traits.ts',
     'state/processes.ts',
