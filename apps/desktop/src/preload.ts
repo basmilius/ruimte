@@ -50,7 +50,8 @@ const localMacBridge = {
 const macBridge = {
     trackpad: {
         haptic: (pattern) => send('trackpad:haptic', pattern),
-        onSmartZoom: on('trackpad:smart-zoom')
+        onSmartZoom: on('trackpad:smart-zoom'),
+        onForceClick: on('trackpad:force-click')
     }
 } satisfies Pick<DesktopBridge, 'trackpad'>;
 

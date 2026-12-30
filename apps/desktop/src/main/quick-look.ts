@@ -14,7 +14,10 @@ function diskFiles(ruimteHome: string): QuickLookFiles {
     };
 }
 
-export function installQuickLook(ipc: DesktopIpc, options: { ruimteHome: string; keyOf: (window: Electron.BrowserWindow) => string | null }): void {
+export function installQuickLook(
+    ipc: DesktopIpc,
+    options: { ruimteHome: string; keyOf: (window: Electron.BrowserWindow) => string | null; reload: () => void }
+): void {
     const files = diskFiles(options.ruimteHome);
     // Stepping through files asks again before a check is done, so only the last ask of a window opens anything.
     const asks = new WeakMap<Electron.BrowserWindow, number>();
@@ -31,6 +34,8 @@ export function installQuickLook(ipc: DesktopIpc, options: { ruimteHome: string;
             return false;
         }
         window.previewFile(path, basename(path));
+        // An open panel stays on the file it had until it is told to look again.
+        options.reload();
         return true;
     });
 

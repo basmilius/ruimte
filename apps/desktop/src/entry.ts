@@ -44,6 +44,7 @@ import { quitQuestion } from './quit-question';
 import { runSmoke } from './smoke';
 import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
+import { loadTrackpad } from './trackpad';
 import { OPENING_WIDTH } from './view-drag';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
@@ -430,13 +431,14 @@ installPageAccess(ipc, {
     windowOf: (contents) => windows.fromContents(contents)
 });
 const login = installLogin(ipc);
+const trackpad = loadTrackpad(join(app.isPackaged ? process.resourcesPath : here, 'native', 'trackpad.node'));
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
     installComputerUseReveal(ipc, repoRoot);
-    installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
+    installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window), reload: () => trackpad?.reloadPreview() });
 }
 
-installTrackpad(ipc, { modulePath: join(app.isPackaged ? process.resourcesPath : here, 'native', 'trackpad.node'), windows: () => windows.all() });
+installTrackpad(ipc, { trackpad, windows: () => windows.all() });
 
 const windowChannels = installWindows(ipc, { windows, theme });
 
