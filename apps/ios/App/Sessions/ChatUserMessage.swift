@@ -68,7 +68,8 @@ struct ChatUserMessage: View {
     }
 
     private func choiceReveal(_ origin: ChatUserItemUiChoice) -> (() -> Void)? {
-        guard UiChoiceJump(origin) != nil else { return nil }
+        // Only the chat's own screen looks up a block, or the reply of a quote.
+        guard !presentation.isReadBack, UiChoiceJump(origin) != nil else { return nil }
         return { presentation.uiChoiceRequest = UiChoiceJump(origin) }
     }
 
@@ -135,7 +136,7 @@ struct ChatUserMessage: View {
             .foregroundStyle(MobileStyle.muted)
             .padding(.leading, 10)
             .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 2) }
-        if let source {
+        if let source, !presentation.isReadBack {
             Button {
                 presentation.requestQuote(messageID: item.id, sourceID: source)
             } label: {

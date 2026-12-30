@@ -362,6 +362,9 @@ final class ChatPresentation {
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// Whether this is a sub-agent's conversation rather than the chat's own thread.
     @ObservationIgnored var isReadBack = false
+    /// The CLI of a conversation read back, which has no info here.
+    var readBackProvider: String?
+    var provider: String? { info?.provider ?? readBackProvider }
     /// When the chat of a conversation read back was forked, which has no info here.
     var readBackForkedAt: Double?
     /// When the chat of these rows was forked, and with that which of them it copied.
@@ -418,6 +421,8 @@ final class ChatPresentation {
     private(set) var awaitingApproval: Set<String> = []
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
+    /// The requests from before the loaded messages that still wait, which have no row here.
+    @ObservationIgnored private var requestsBefore: [ChatItem] = []
     @ObservationIgnored private var activeID: String?
     /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
     @ObservationIgnored private var batching = false
@@ -467,7 +472,14 @@ final class ChatPresentation {
             older.append(record.id)
         }
         order = older + order
+        refreshActivity()
         rebuild()
+    }
+
+    func setRequestsBefore(_ requests: [ChatItem]) {
+        guard requests != requestsBefore else { return }
+        requestsBefore = requests
+        refreshActivity()
     }
 
     func setInfo(_ info: ChatInfo?) {
@@ -521,15 +533,13 @@ final class ChatPresentation {
         {
             startedAt = turn.createdAt
         }
-        let holding = Set(records.values.filter(\.item.holdsTurn).map(\.id))
+        let waiting = (records.values.map(\.item) + requestsBefore).filter(\.holdsTurn)
+        let holding = Set(waiting.map(\.id))
         if holding != holdingTurn { holdingTurn = holding }
-        let since = holding.compactMap { records[$0]?.item.createdAt }.min()
+        let since = waiting.map(\.createdAt).min()
         if since != waitingSince { waitingSince = since }
         let awaiting = Set(
-            records.values.compactMap { record -> String? in
-                guard case .approval(let approval) = record.item, approval.decision == .pending else { return nil }
-                return approval.toolUseId
-            })
+            waiting.compactMap { if case .approval(let approval) = $0 { approval.toolUseId } else { nil } })
         if awaiting != awaitingApproval { awaitingApproval = awaiting }
         isAnimating = connected && holding.isEmpty && nextID != nil
     }

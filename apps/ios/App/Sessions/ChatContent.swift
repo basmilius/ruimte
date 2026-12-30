@@ -75,6 +75,25 @@ struct ChatUiModels {
     let chatID: String
     let cache: UiBlockModelCache
     let imageSave: ImageSaveCoordinator
+
+    /// `sent` hears the machine's answer to a choice, which goes out as a message.
+    @MainActor init(
+        scopeID: String, chatID: String, client: any MachineRequesting,
+        sent: @escaping @MainActor (JSONValue) -> Void = { _ in }
+    ) {
+        self.scopeID = scopeID
+        self.chatID = chatID
+        cache = UiBlockModelCache { itemID, block in
+            UiBlockModel(chatID: chatID, itemID: itemID, block: block) { type, payload in
+                let answer = try await client.request(type, payload: payload)
+                if type == .chatUiChoice { sent(answer) }
+                return answer
+            }
+        }
+        imageSave = ImageSaveCoordinator(chatID: chatID) { type, payload in
+            try await client.request(type, payload: payload)
+        }
+    }
 }
 
 struct ChatImageSaveRouting: ViewModifier {
