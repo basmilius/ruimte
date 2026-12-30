@@ -311,10 +311,10 @@ import XCTest
         model.draft = "Second"
         await model.composition.flush()
 
-        let reopened = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
-        XCTAssertEqual(reopened.draft, first + "\n\nSecond")
-        XCTAssertTrue(reopened.sendUncertain)
-        let file = try XCTUnwrap(reopened.attachments.first)
+        let reopened = ChatComposition(machineID: "machine", chatID: "chat", root: root)
+        XCTAssertEqual(reopened.text, first + "\n\nSecond")
+        XCTAssertTrue(reopened.deliveryUncertain)
+        let file = try XCTUnwrap(reopened.uploads.first)
         XCTAssertEqual(try Data(contentsOf: file.url), Data("First".utf8))
         client.finishSend()
         await sending.value

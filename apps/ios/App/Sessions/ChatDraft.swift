@@ -236,6 +236,17 @@ struct DraftFailure: LocalizedError, Sendable {
         open[key(machineID: machineID, chatID: chatID)]?.composition
     }
 
+    /// The one composition of a chat, which every model of it shares. Two would each write their own version of the draft
+    /// over the other, and drop its files.
+    static func shared(machineID: String, chatID: String, root: URL?) -> ChatComposition {
+        if let open = opened(machineID: machineID, chatID: chatID),
+            open.files.directory == ChatDraftFiles(machineID: machineID, chatID: chatID, root: root).directory
+        {
+            return open
+        }
+        return ChatComposition(machineID: machineID, chatID: chatID, root: root)
+    }
+
     static func isOpen(_ composition: ChatComposition, machineID: String, chatID: String) -> Bool {
         open[key(machineID: machineID, chatID: chatID)]?.composition === composition
     }
@@ -774,10 +785,11 @@ final class ChatComposition {
     }
 
     /// Moves the message here above what `other` holds. A file that cannot be copied stays here, and `other` says why.
-    func move(to other: ChatComposition) {
+    /// The task ends once both are saved.
+    @discardableResult func move(to other: ChatComposition) -> Task<Void, Never> {
         let (message, held) = takeOut()
         if held.isEmpty { other.prepend(message, body: message.body, uploads: []) }
-        Task {
+        return Task {
             if !held.isEmpty { uploads = await other.receive(message, files: held) + uploads }
             // Saved there before it is let go here, so an app that ends meanwhile loses nothing.
             await other.flush()

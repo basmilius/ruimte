@@ -20,6 +20,7 @@ struct ChatComposerView: View {
     @AccessibilityFocusState private var editorAccessible: Bool
 
     private struct LandingMoment: Equatable {
+        let composition: ObjectIdentifier
         let held: Bool
         let files: Int
     }
@@ -58,8 +59,11 @@ struct ChatComposerView: View {
         }
         .onDisappear { Task { await model.composition.flush() } }
         // Again once the draft may have room, or holds no message of its own anymore.
-        .task(id: LandingMoment(held: model.composition.isHeld || model.sending, files: model.attachments.count)) {
-            // Another model of this chat, made and dropped on the way here, may have taken its place.
+        .task(
+            id: LandingMoment(
+                composition: ObjectIdentifier(model.composition), held: model.composition.isHeld || model.sending,
+                files: model.attachments.count)
+        ) {
             ChatDraftInbox.register(model.composition, machineID: model.machineID, chatID: model.chatID)
             DraftSync.of(model.machineID)?.show(model.composition)
             guard !model.sending else { return }

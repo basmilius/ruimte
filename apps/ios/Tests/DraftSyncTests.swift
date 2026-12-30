@@ -186,6 +186,32 @@ import XCTest
         XCTAssertEqual(machine.saves.count, 1)
     }
 
+    /// A screen starts with a model of its own before it takes the one the session still holds.
+    func testAChatStillFollowsAfterAnotherModelOfItCameAndWent() async {
+        sync.start()
+        await waitForNativeState { [sync] in sync!.listed }
+        let held = ChatModel(client: machine, chatID: "chat", machineID: machineID, draftRoot: root)
+        composition = held.composition
+        sync.show(held.composition)
+        do {
+            let brief = ChatModel(client: machine, chatID: "chat", machineID: machineID, draftRoot: root)
+            sync.show(brief.composition)
+        }
+        machine.save("chat", "Typed there")
+        XCTAssertEqual(held.draft, "Typed there")
+    }
+
+    func testANewDraftThatIsSavedWhileTheListIsReadArrives() async {
+        composition = make()
+        sync.show(composition)
+        machine.afterList = { $0.save("chat", "Typed there") }
+        sync.start()
+        await waitForNativeState { [sync] in sync!.listed }
+        XCTAssertEqual(composition.text, "Typed there")
+        XCTAssertEqual(sync.holding, ["chat"])
+        XCTAssertTrue(machine.saves.isEmpty)
+    }
+
     func testFilesAttachedHereStayWhenAnotherDraftArrives() async throws {
         await open()
         let id = try XCTUnwrap(composition.reserve("note.txt"))
@@ -436,6 +462,8 @@ import XCTest
     /// A machine from before `quotes`, whose schema leaves the field out.
     @ObservationIgnored var dropsQuotes = false
     @ObservationIgnored var beforeSave: ((DraftMachine) -> Void)?
+    /// Runs once the list was read and before its answer arrives.
+    @ObservationIgnored var afterList: ((DraftMachine) -> Void)?
     private(set) var drafts: [String: StoredDraft] = [:]
     private(set) var saves: [Save] = []
     private(set) var requests: [WireRequest] = []
@@ -462,7 +490,11 @@ import XCTest
         requests.append(type)
         guard events.connected else { throw MachineClientError.disconnected }
         switch type {
-        case .draftList: return try JSONValue(encoding: DraftListResult(drafts: Array(drafts.values)))
+        case .draftList:
+            let list = DraftListResult(drafts: Array(drafts.values))
+            afterList?(self)
+            afterList = nil
+            return try JSONValue(encoding: list)
         case .draftSet:
             beforeSave?(self)
             beforeSave = nil

@@ -319,8 +319,9 @@ final class HomeStore {
         await ask()
     }
 
-    /// Goes on in the chat of the last question. Throws when another chat took its place. The message then goes to the
-    /// composer that takes over from the one it was typed in: the one in the box, or that of the new chat.
+    /// Goes on in the chat of the last question. Throws when another chat took its place. The message then goes,
+    /// files and all, to the composer that takes over from the one it was typed in: the one the box turns to, or that of
+    /// the new chat.
     func send(_ delivery: ChatDelivery?, in model: ChatModel, atBox: Bool = true) async throws {
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
@@ -329,11 +330,8 @@ final class HomeStore {
             if let chat, chat.chatID != model.chatID { throw replaced }
         }
         guard let chat = state?.chat, chat.chatID != model.chatID, model.composition.hasContent else { return }
-        if atBox {
-            handOver(model)
-        } else {
-            model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: chat.chatID))
-        }
+        let successor = atBox ? state?.next ?? chat : chat
+        await model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: successor.chatID)).value
         throw replaced
     }
 

@@ -171,13 +171,16 @@ enum DraftChoice { case mine, theirs, both }
     private func refresh() async {
         guard client.machineAnswers(.draftList), client.machineAnswers(.draftSet) else { return }
         let current = generation
+        let before = held
         guard
             let answer = try? await client.request(.draftList, payload: .object([:]))
                 .decoded(as: DraftListResult.self), current == generation
         else { return }
         var drafts = Dictionary(answer.drafts.map { ($0.chatId, $0) }) { $0.rev > $1.rev ? $0 : $1 }
-        // A save told while the list was on its way is the newer of the two.
-        for (chatID, draft) in held where draft.rev > drafts[chatID]?.rev ?? .max { drafts[chatID] = draft }
+        // A save told while the list was on its way is the newer of the two, also of a chat the list does not name yet.
+        for (chatID, draft) in held where draft.rev > drafts[chatID]?.rev ?? before[chatID]?.rev ?? -1 {
+            drafts[chatID] = draft
+        }
         held = drafts
         listed = true
         for chatID in unsent.union(shown.keys) { settle(chatID) }

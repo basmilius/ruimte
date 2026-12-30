@@ -196,4 +196,23 @@ enum HomeAskingWire {
         box.follow(chat: chat("last"), next: chat("next"), held: false)
         #expect(!box.continues, "The next message is a question again")
     }
+
+    @Test func whatStandsInAReplacedChatJoinsTheQuestionTheBoxTurnsTo() throws {
+        defer { stop() }
+        let box = HomeBoxChats(session: session)
+        defer { box.letGo() }
+        box.follow(chat: chat("gone"), next: chat("next"), held: true)
+        let gone = try #require(box.boxed)
+        gone.draft = "Show the release"
+        box.follow(chat: chat("last"), next: chat("next"), held: false)
+        #expect(box.boxed === gone, "The next one was not read yet")
+        let next = try #require(session.openChat("next"))
+        next.draft = "Something else"
+        next.info = ChatWire.info(["chatId": .string("next")]).chatInfo
+        box.turn()
+        #expect(box.boxed === next)
+        #expect(next.draft == "Show the release\n\nSomething else")
+        #expect(!gone.composition.hasContent)
+        next.draft = ""
+    }
 }
