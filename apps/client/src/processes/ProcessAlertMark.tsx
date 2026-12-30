@@ -1,19 +1,15 @@
 import { Icon, Tooltip, useNow } from '@adecore/ui';
-import type { ProcessAlert } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { alertDetail, alertText } from '@/processes/format';
+import { alertDetail, alertsDescription, alertText, listedAlerts } from '@/processes/format';
 import { useUi } from '@/state/ui';
+import type { SidebarAlert } from '@/surface/sidebar-rows';
 
 const MINUTE_MS = 60_000;
-/* A test run can leave a worker per core behind, and the panel lists them all. */
-const LISTED = 4;
-
-type NamedAlert = ProcessAlert & { agent?: string };
 
 interface MarkProps {
-    alerts: readonly NamedAlert[];
+    alerts: readonly SidebarAlert[];
     className?: string;
 }
 
@@ -25,51 +21,62 @@ export function ProcessAlertMark({ alerts, className }: MarkProps) {
     return alerts.length === 0 ? null : <AlertMark alerts={alerts} className={className} opens />;
 }
 
-/* The same mark in a row that has a press of its own, so it only tells. */
-export function ProcessAlertIcon({ alerts }: Pick<MarkProps, 'alerts'>) {
-    return alerts.length === 0 ? null : <AlertMark alerts={alerts} />;
+/*
+ * The same mark in a row that has a press of its own, so it only tells. The keyboard never gets to it,
+ * so the row takes the element under `descriptionId` as its description.
+ */
+export function ProcessAlertIcon({ alerts, descriptionId }: Pick<MarkProps, 'alerts'> & { descriptionId: string }) {
+    return alerts.length === 0 ? null : <AlertMark alerts={alerts} descriptionId={descriptionId} />;
 }
 
 /* Only a node with a warning keeps a clock, which moves the elapsed time in its label once a minute. */
-function AlertMark({ alerts, className, opens = false }: MarkProps & { opens?: boolean }) {
+function AlertMark({ alerts, className, opens = false, descriptionId }: MarkProps & { opens?: boolean; descriptionId?: string }) {
+    const { t } = useTranslation('processes');
     const now = useNow(MINUTE_MS);
     const look = clsx('inline-flex shrink-0 items-center text-status-needs-you', className);
-    const name = alerts.map((alert) => (alert.agent === undefined ? alertText(alert, now) : `${alert.agent}: ${alertText(alert, now)}`)).join('. ');
+    const description = alertsDescription(alerts, now);
     const icon = <Icon icon={TriangleAlert} size={12} />;
 
     return (
-        <Tooltip label={<AlertList alerts={alerts} now={now} />}>
-            {opens ? (
-                <span
-                    role="button"
-                    tabIndex={-1}
-                    aria-label={name}
-                    className={look}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        useUi.getState().setPanel({ open: true, kind: 'processes' });
-                    }}
-                >
-                    {icon}
-                </span>
-            ) : (
-                <span role="img" aria-label={name} className={look}>
-                    {icon}
+        <>
+            <Tooltip label={<AlertList alerts={alerts} now={now} />}>
+                {opens ? (
+                    <span
+                        role="button"
+                        tabIndex={-1}
+                        aria-label={description}
+                        className={look}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            useUi.getState().setPanel({ open: true, kind: 'processes' });
+                        }}
+                    >
+                        {icon}
+                    </span>
+                ) : (
+                    <span role="img" aria-label={t('alert.count', { count: alerts.length })} className={look}>
+                        {icon}
+                    </span>
+                )}
+            </Tooltip>
+            {descriptionId !== undefined && (
+                <span id={descriptionId} hidden>
+                    {description}
                 </span>
             )}
-        </Tooltip>
+        </>
     );
 }
 
-function AlertList({ alerts, now }: { alerts: readonly NamedAlert[]; now: number }) {
+function AlertList({ alerts, now }: { alerts: readonly SidebarAlert[]; now: number }) {
     const { t } = useTranslation('processes');
-    const hidden = alerts.length - LISTED;
+    const { listed, hidden } = listedAlerts(alerts);
 
     return (
         <span className="flex flex-col gap-1.5">
-            {alerts.slice(0, LISTED).map((alert) => {
-                const detail = alertDetail(alert, now);
+            {listed.map((alert) => {
+                const detail = alertDetail(alert);
 
                 return (
                     <span key={alert.id} className="flex flex-col">

@@ -82,8 +82,21 @@ type Marked = Pick<SidebarNode, 'status' | 'work' | 'draft' | 'alerts' | 'childW
 /*
  * What an agent's row says at its right edge, the same in every list: the sidebar, "Needs you", another
  * project and the attention queue. `timed` also dates what is no wait, for a list a person reads to the end.
+ * The row points `aria-describedby` at `alertsId` while its node has warnings (`describedByAlerts`).
  */
-export function AgentMarks({ node, endpointId, timed = false, children }: { node: Marked; endpointId: string; timed?: boolean; children?: ReactNode }) {
+export function AgentMarks({
+    node,
+    endpointId,
+    alertsId,
+    timed = false,
+    children
+}: {
+    node: Marked;
+    endpointId: string;
+    alertsId: string;
+    timed?: boolean;
+    children?: ReactNode;
+}) {
     const needsYou = node.status === 'needs-you';
     const since = timed && !needsYou ? standsSince(node) : null;
     return (
@@ -92,7 +105,7 @@ export function AgentMarks({ node, endpointId, timed = false, children }: { node
             {node.task && showsTaskMark(node.task, node.work, node.finished === true) && <TaskMark task={node.task} />}
             {since !== null && <ElapsedTime since={since} />}
             <EndMark status={node.status} stop={node.stop} finished={node.finished === true && !node.childWait} />
-            {node.alerts && <ProcessAlertIcon alerts={node.alerts} />}
+            {node.alerts && <ProcessAlertIcon alerts={node.alerts} descriptionId={alertsId} />}
             {children}
             {node.snoozedUntil && <SnoozedMark until={node.snoozedUntil} />}
             {node.childWait && !needsYou && <ChildWaitLabel wait={node.childWait} />}

@@ -2,7 +2,7 @@ import { statusLookOf, useSubagentView } from '@adecore/agents-react/chat';
 import { Tooltip, Icon, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import clsx from 'clsx';
 import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, Users } from 'lucide-react';
-import { createContext, useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction, renameViewAction } from '@/action-port/person-actions';
 import { WaitingCount } from '@/attention/WaitingCount';
@@ -36,6 +36,7 @@ import { ignorePortalContextMenu } from '@/surface/portal-context-menu';
 import { RenameInput } from '@/surface/RenameInput';
 import {
     alertsAmong,
+    describedByAlerts,
     heaviestWork,
     snoozeTargetOf,
     viewNameOf,
@@ -111,6 +112,7 @@ function SnoozableRow({ endpointId, nodeId, children }: { endpointId: string; no
 
 export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarNodeRow; snoozable: boolean }) {
     const { node } = row;
+    const alertsId = useId();
     const currentEndpointId = useEndpointId();
     const endpointId = row.target?.endpointId ?? currentEndpointId;
     const title = useBrowserDisplayTitle(node.id, node.title, node.titleSource);
@@ -153,6 +155,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
             <ContextMenu.Trigger
                 render={<ListRow variant="inset" selected={selected} render={<button />} />}
                 data-sidebar-row={row.rowId}
+                aria-describedby={describedByAlerts(node, alertsId)}
                 tabIndex={tabbable ? 0 : -1}
                 className={clsx(ROW, inset, selected ? 'text-text' : ROW_IDLE)}
                 onClick={() => (row.target ? void openSidebarTarget(row.target) : revealNode(node.id))}
@@ -173,7 +176,7 @@ export function NodeRow({ row, tabbable, snoozable }: RowProps & { row: SidebarN
                 </span>
                 <AgentTitle node={node} title={node.kind === 'browser' ? title : node.title} place={viewNameOf(row)} />
                 <span className={SNOOZE_MARKS}>
-                    <AgentMarks node={node} endpointId={endpointId}>
+                    <AgentMarks node={node} endpointId={endpointId} alertsId={alertsId}>
                         <SlotRow place="sidebarRow" context={{ node: nodeInfoOf(node.id) }} />
                     </AgentMarks>
                 </span>
@@ -411,6 +414,8 @@ function markedOf({ view, status, expanded }: SidebarViewRow): ComponentProps<ty
 export function ViewRow({ row, tabbable, onToggle, onDrag }: Omit<ViewRowProps, 'onDelete'>) {
     const { t } = useTranslation(['shell', 'common']);
     const { view } = row;
+    const marked = markedOf(row);
+    const alertsId = useId();
     const endpointId = useEndpointId();
     const title = useBrowserDisplayTitle(view.id, view.name, view.titleSource);
     const unsaved = useUnsavedStoredPath(view.kind === 'file' ? view.path : null, row.target);
@@ -463,6 +468,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: Omit<ViewRowProps, 
                 // Names its view for a selection dragged off a canvas (`surface/node-drag.ts`); a row of another project names none.
                 data-view-id={ofThisProject ? view.id : undefined}
                 aria-expanded={row.expandable ? row.expanded : undefined}
+                aria-describedby={describedByAlerts(marked, alertsId)}
                 tabIndex={tabbable ? 0 : -1}
                 // Standing in a cell beside the focused one, the name is at full strength without the background,
                 // so it reads as open without claiming to be the row the keyboard is on.
@@ -522,7 +528,7 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: Omit<ViewRowProps, 
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-text-muted" />
                     </Tooltip>
                 )}
-                <AgentMarks node={markedOf(row)} endpointId={row.target?.endpointId ?? endpointId} />
+                <AgentMarks node={marked} endpointId={row.target?.endpointId ?? endpointId} alertsId={alertsId} />
                 {/* Last, after the dots that are the news. Only a shared row is marked, since a view is
                     private until someone says otherwise; never in the accent. */}
                 {view.shared && (
@@ -784,13 +790,28 @@ interface PlainRowProps extends RowProps {
     snoozable: boolean;
     tooltip?: string;
     expanded?: boolean;
+    describedBy?: string;
     onOpen(): void;
     onKeyDown?(event: KeyboardEvent<HTMLElement>): void;
     children: ReactNode;
 }
 
 /* A row that only opens: nothing of another project is renamed, dragged or edited from here. */
-function PlainRow({ rowId, className, inert, endpointId, asked, snoozable, tooltip, expanded, tabbable, onOpen, onKeyDown, children }: PlainRowProps) {
+function PlainRow({
+    rowId,
+    className,
+    inert,
+    endpointId,
+    asked,
+    snoozable,
+    tooltip,
+    expanded,
+    describedBy,
+    tabbable,
+    onOpen,
+    onKeyDown,
+    children
+}: PlainRowProps) {
     const { t } = useTranslation('common');
     const needsYou = asked !== null && needsYouOf(asked);
     const button = (
@@ -802,6 +823,7 @@ function PlainRow({ rowId, className, inert, endpointId, asked, snoozable, toolt
                 tabIndex={tabbable ? 0 : -1}
                 aria-disabled={inert || undefined}
                 aria-expanded={expanded}
+                aria-describedby={describedBy}
                 onClick={inert ? undefined : onOpen}
                 onKeyDown={onKeyDown}
                 className={clsx(
@@ -856,6 +878,7 @@ export function AgentRow({
     onOpen
 }: RowProps & { row: SidebarNodeRow; endpointId: string; inert?: boolean; snoozable: boolean; onOpen(): void }) {
     const { node } = row;
+    const alertsId = useId();
     const nestedInset = useInset(true);
     const flatInset = useInset(false);
 
@@ -868,6 +891,7 @@ export function AgentRow({
             asked={node}
             // Only an agent is put aside; a command or a launch that runs has none.
             snoozable={snoozable && node.run?.answers !== false}
+            describedBy={describedByAlerts(node, alertsId)}
             tabbable={tabbable}
             onOpen={onOpen}
         >
@@ -876,7 +900,7 @@ export function AgentRow({
             </span>
             <AgentTitle node={node} place={viewNameOf(row)} />
             <span className={SNOOZE_MARKS}>
-                <AgentMarks node={node} endpointId={endpointId} />
+                <AgentMarks node={node} endpointId={endpointId} alertsId={alertsId} />
             </span>
         </PlainRow>
     );
@@ -918,6 +942,8 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
     const lineInset = useLineInset();
     const flatInset = useInset(false);
     const { view, expandable, expanded } = row;
+    const marked = markedOf(row);
+    const alertsId = useId();
     const { endpointId } = group;
     const { projectId } = group.summary;
 
@@ -955,6 +981,7 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
             snoozable={false}
             tooltip={view.name}
             expanded={expandable ? expanded : undefined}
+            describedBy={describedByAlerts(marked, alertsId)}
             tabbable={tabbable}
             onOpen={() => void openSidebarTarget({ endpointId, projectId, viewId: view.id })}
             onKeyDown={(event) => {
@@ -994,7 +1021,7 @@ function BackgroundViewRow({ row, group, tabbable }: RowProps & { row: SidebarVi
             </span>
             <span className="min-w-0 truncate">{view.name}</span>
             <span className="grow" />
-            <AgentMarks node={markedOf(row)} endpointId={endpointId} />
+            <AgentMarks node={marked} endpointId={endpointId} alertsId={alertsId} />
             {view.shared && <Icon icon={Users} size={12} className="shrink-0 text-text-faint" />}
         </PlainRow>
     );

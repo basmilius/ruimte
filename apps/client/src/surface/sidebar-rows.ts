@@ -256,6 +256,11 @@ export function alertsAmong(nodes: readonly SidebarNode[]): SidebarAlert[] {
     return nodes.flatMap((node) => (node.alerts ?? []).map((alert) => ({ ...alert, agent: node.title || undefined })));
 }
 
+/* The `aria-describedby` of a row, whose mark writes out its warnings under `alertsId`. */
+export function describedByAlerts({ alerts }: Pick<SidebarNode, 'alerts'>, alertsId: string): string | undefined {
+    return alerts !== undefined && alerts.length > 0 ? alertsId : undefined;
+}
+
 /* One state for a design's chats: what waits on a person first, then a problem, then work, and only then a turn that ended unseen. */
 export function withChats(own: SidebarNode, chats: SidebarNode[]): SidebarNode {
     const waiting = chats.filter((chat) => chat.status === 'needs-you');

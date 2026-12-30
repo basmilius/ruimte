@@ -59,11 +59,9 @@ describe('the warnings', () => {
         expect(alertActions(alert({ kind: 'agent-gone' }))).toEqual(['resume']);
     });
 
-    test('add the pid, and how long only where the sentence does not say it', () => {
-        const now = 12 * 60_000;
-        expect(alertDetail(alert({ kind: 'busy-after-turn' }), now)).toBe('For 12 min · PID 201');
-        expect(alertDetail(alert({ kind: 'silent' }), now)).toBe('PID 201');
-        expect(alertDetail(alert({ kind: 'agent-gone', pid: null }), now)).toBeNull();
+    test('add only the pid, since the start of a busy stretch moves with the measurements of the machine', () => {
+        expect(alertDetail(alert({ kind: 'busy-after-turn' }))).toBe('PID 201');
+        expect(alertDetail(alert({ kind: 'agent-gone', pid: null }))).toBeNull();
     });
 
     test('sit under their node, else under the row of their process, else above the list', () => {

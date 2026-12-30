@@ -9,8 +9,9 @@
         "agentGone": "{{agent}} exited but shows as running",
         "orphan": "{{name}} is still running after its terminal closed",
         "probeHung": "{{name}}, started by Ruimte, has run for {{elapsed}}",
-        "lasting": "For {{elapsed}}",
         "pid": "PID {{pid}}",
+        "count_one": "Process warning",
+        "count_other": "{{count}} process warnings",
         "more_one": "And {{count}} more",
         "more_other": "And {{count}} more",
         "whereToAct": "See Processes to step in."
