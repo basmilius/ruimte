@@ -4,7 +4,7 @@ import { EMPTY_FIND_QUERY, type FindQuery } from '@adecore/editor-react/models';
 import type { ChatItem, ChatToolItem } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { cardLines } from './card-lines';
-import { hitRow, indexRows, placeOfHit, searchChat } from './search';
+import { hitRow, indexRows, placeHits, placeOfHit, refusalsOf, searchChat } from './search';
 
 function tool(id: string, input: unknown, output: string, extra: Partial<ChatToolItem> = {}): ChatToolItem {
     return {
@@ -291,5 +291,95 @@ describe('where a hit is shown', () => {
 
         const open = deriveTimelineRows(calls, { ...options, expandedGroups: new Set(['card-m1']) });
         expect(placeOfHit(open, indexRows(open), calls[1])).toEqual({ kind: 'row', index: 0 });
+    });
+
+    /* What is marked for each hit in the thread with these turns open. */
+    function marks(items: readonly ChatItem[], asked: FindQuery, expandedTurns: readonly string[] = []): string[] {
+        const rows = deriveTimelineRows([...items], {
+            expandedGroups: new Set(),
+            expandedTurns: new Set(expandedTurns),
+            expandedSubagents: new Set(),
+            activeTurnId: null
+        });
+        const byId = Object.fromEntries(items.map((item) => [item.id, item]));
+
+        return placeHits(searchChat(items, asked).hits, asked, byId, rows, indexRows(rows), refusalsOf(items)).map(
+            ({ mark }) => `${mark.itemId}:${mark.field}:${mark.occurrence}`
+        );
+    }
+
+    test('a request a limit refused is found in the text its line shows, once per text and never in what the line leaves out', () => {
+        const limit = { kind: 'usage' as const };
+        const refused = (id: string, text: string, extra: Partial<Extract<ChatItem, { kind: 'note' }>> = {}): ChatItem => ({
+            id,
+            kind: 'note',
+            createdAt: 14_000,
+            turnId: null,
+            level: 'error',
+            text,
+            limit,
+            ...extra
+        });
+        const agents = [refused('n1', 'The request failed: rate limit'), refused('n2', 'The request failed: rate limit'), refused('n3', 'Out of limit')];
+        expect(marks(agents, query('limit'))).toEqual(['limit-n1:output:0', 'limit-n1:output:1']);
+
+        // A turn the limit stopped says it three times, and the line shows only the error it ended with.
+        const reset = "You've hit your limit, resets at noon";
+        const stopped: ChatItem[] = [
+            { id: 't2', kind: 'turn', createdAt: 14_000, turnId: 't2', state: 'error', endedAt: 15_000, costUsd: 0, limit },
+            { id: 'a2', kind: 'assistant', createdAt: 14_100, turnId: 't2', text: reset, streaming: false },
+            refused('n4', 'The request failed: rate limit', { turnId: 't2' }),
+            refused('n5', reset, { turnId: 't2' })
+        ];
+        expect(marks(stopped, query('request failed'))).toEqual([]);
+        expect(marks(stopped, query('noon'))).toEqual(['limit-n4:output:0']);
+    });
+
+    test('a request a limit refused in a folded turn unfolds that turn first', () => {
+        const refused = (id: string): ChatItem => ({
+            id,
+            kind: 'note',
+            createdAt: 2000,
+            turnId: 't1',
+            level: 'error',
+            text: 'The request failed: rate limit',
+            limit: { kind: 'usage' }
+        });
+        const items: ChatItem[] = [...thread.slice(0, 2), refused('n1'), refused('n2'), thread.at(-1)!];
+        const first = items.find((item) => item.id === searchChat(items, query('rate limit')).hits[0]?.itemId);
+        // One text of one line, so it counts once, also before the turn opens.
+        expect(marks(items, query('rate limit'))).toHaveLength(1);
+        expect(marks(items, query('rate limit'), ['t1'])).toEqual(['limit-n1:output:0']);
+        const options = { expandedGroups: new Set<string>(), expandedTurns: new Set<string>(), expandedSubagents: new Set<string>(), activeTurnId: null };
+
+        const folded = deriveTimelineRows(items, options);
+        expect(placeOfHit(folded, indexRows(folded), first)).toEqual({ kind: 'turn', turnId: 't1' });
+
+        const unfolded = deriveTimelineRows(items, { ...options, expandedTurns: new Set(['t1']) });
+        expect(placeOfHit(unfolded, indexRows(unfolded), first)).toEqual({ kind: 'group', id: 'limit-n1' });
+    });
+
+    test('a hit in a request a limit refused opens the line it is gathered on, then lands there', () => {
+        const limit = { kind: 'usage' as const };
+        const refused = (id: string): ChatItem => ({
+            id,
+            kind: 'note',
+            createdAt: 14_000,
+            turnId: null,
+            level: 'error',
+            text: 'The request failed: rate limit',
+            limit
+        });
+        const items = [...thread, refused('n1'), refused('n2')];
+        const options = { expandedGroups: new Set<string>(), expandedTurns: new Set<string>(), expandedSubagents: new Set<string>(), activeTurnId: null };
+
+        const closed = deriveTimelineRows(items, options);
+        const line = closed.findIndex((row) => row.kind === 'limit');
+        const place = placeOfHit(closed, indexRows(closed), items.at(-1));
+        expect(hitRow(indexRows(closed), items.at(-1))).toBe(line);
+        expect(place).toEqual({ kind: 'group', id: closed[line]!.id });
+
+        const open = deriveTimelineRows(items, { ...options, expandedGroups: new Set([(place as { id: string }).id]) });
+        expect(placeOfHit(open, indexRows(open), items.at(-1))).toEqual({ kind: 'row', index: line });
     });
 });

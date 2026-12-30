@@ -7,6 +7,7 @@ import {
     type ChatUiLinkReading,
     type ProjectSummary,
     type RoutineEntry,
+    type RoutineRunState,
     type SessionInfo,
     type UsageLimitsSnapshot,
     type UsageSummaryPayload,
@@ -80,6 +81,9 @@ function chatState(info: ChatInfo): AgentState {
 function terminalState(status: string): AgentState {
     return status === 'needs-you' ? 'waiting' : status === 'running' ? 'working' : status === 'error' ? 'failed' : 'idle';
 }
+
+/* A run that is not over, also while it waits on a person. */
+const GOING: ReadonlySet<RoutineRunState> = new Set(['starting', 'running', 'needs-you']);
 
 /* The day a moment falls on in a zone, as `YYYY-MM-DD`. */
 function dayIn(timeZone: string, at: number): string {
@@ -216,6 +220,8 @@ function overviewSources(hosts: HomeSourceHosts): Record<Exclude<HomeSourceName,
                         id: routine.id,
                         title: routine.title,
                         schedule: scheduleText(routine.schedule),
+                        at: stamp(next) ?? scheduleText(routine.schedule),
+                        state: runs[0] !== undefined && GOING.has(runs[0].state) ? 'running' : local.pausedAt === undefined ? 'planned' : 'paused',
                         paused: local.pausedAt !== undefined,
                         approved,
                         next: words(next),

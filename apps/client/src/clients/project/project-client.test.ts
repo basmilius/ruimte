@@ -241,6 +241,7 @@ function setup(
         window?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
         nextFrame?: (run: () => void) => () => void;
         aux?: string;
+        beforeLeave?: () => Promise<void>;
     } = {}
 ) {
     const stores = options.stores ?? defaultWorkspaceStores;
@@ -267,7 +268,8 @@ function setup(
         storage: memoryStorage(storage),
         window: options.window ?? null,
         nextFrame: options.nextFrame ?? null,
-        aux: options.aux ?? null
+        aux: options.aux ?? null,
+        beforeLeave: options.beforeLeave
     });
     if (open !== null) {
         // On the first tick, so a test can still set up what the daemon answers.
@@ -829,10 +831,111 @@ describe('ProjectClient', () => {
 
         await expect(client.leave()).rejects.toThrow();
         expect(transport.of('project.release')).toEqual([]);
-        await client.leave({ dropsConflict: true });
+        await client.leave({ dropsConflict: () => true });
         expect(transport.of('project.save')).toHaveLength(saves);
         expect(transport.of('project.release').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
         dispose();
+    });
+
+    test('closing with a conflict left behind saves nothing, and still closes the project on the machine', async () => {
+        const { transport, state, client, dispose } = setup();
+        await tick();
+        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+        transport.rev = 12;
+        emitChanged(transport, { ...document(12), name: 'renamed' });
+        await tick(10);
+        const saves = transport.of('project.save').length;
+
+        await expect(client.closeProject()).rejects.toThrow();
+        expect(transport.of('project.close')).toEqual([]);
+        await client.closeProject({ dropsConflict: () => true });
+        expect(transport.of('project.save')).toHaveLength(saves);
+        expect(transport.of('project.close').map((call) => call.payload)).toEqual([{ projectId: 'p1' }]);
+        expect(state.current).toBeNull();
+        dispose();
+    });
+
+    test.each(['leave', 'closeProject'] as const)(
+        'the answer about one conflict does not let go of the edits of the next, which came up while the drawings were saved (%s)',
+        async (exit) => {
+            let stands = true;
+            const beforeLeave = async (): Promise<void> => void (stands = false);
+            const { transport, state, client, dispose } = setup({ beforeLeave });
+            await tick();
+            focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+            emitChanged(transport, { ...document(12), name: 'renamed' });
+            expect(state.conflict?.rev).toBe(12);
+
+            await expect(client[exit]({ dropsConflict: () => stands })).rejects.toThrow();
+            expect(transport.of('project.release')).toEqual([]);
+            expect(transport.of('project.close')).toEqual([]);
+            dispose();
+        }
+    );
+
+    test('edits left behind with a conflict do not come back, also with a draft of them and a rename that lands during the release', async () => {
+        const storage = new Map<string, string>();
+        const first = setup({ storage, stores: createWorkspaceStores() });
+        await tick();
+        canvasOf(first.stores).getState().addNode('chat', { x: 0, y: 0 });
+        first.transport.setStatus('closed');
+        await first.client.closeProject();
+        first.dispose();
+
+        const second = setup({ storage, stores: createWorkspaceStores(), open: null });
+        await second.client.openProject('p1');
+        emitChanged(second.transport, { ...document(12), name: 'renamed' });
+        expect(second.state.conflict?.rev).toBe(12);
+        const leaving = second.client.leave({ dropsConflict: () => true });
+        await Promise.resolve();
+        await second.client.rename('Dropped');
+        await leaving;
+        await tick(20);
+        expect(second.transport.of('project.release')).toHaveLength(1);
+        expect(second.state.conflict).toBeNull();
+        expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
+        second.dispose();
+    });
+
+    test('leaving a conflict behind keeps the draft another window wrote', async () => {
+        const storage = new Map<string, string>();
+        const main = setup({ storage, stores: createWorkspaceStores() });
+        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
+        await tick();
+        canvasOf(main.stores).getState().addNode('chat', { x: 0, y: 0 });
+        main.transport.setStatus('closed');
+        await main.client.flush();
+        aux.stores.document.getState().addDrawingView('Offline sketch');
+        aux.transport.setStatus('closed');
+        await aux.client.leave();
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        expect(draft).toContain('Offline sketch');
+
+        emitChanged(main.transport, { ...document(12), name: 'renamed' });
+        expect(main.state.conflict?.rev).toBe(12);
+        await main.client.leave({ dropsConflict: () => true });
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        main.dispose();
+        aux.dispose();
+    });
+
+    test('a change that reaches a project after it was left does not replace the draft of an offline auxiliary window', async () => {
+        const storage = new Map<string, string>();
+        const main = setup({ storage, stores: createWorkspaceStores() });
+        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
+        await tick();
+        await main.client.leave();
+        aux.stores.document.getState().renameView('main', 'Offline');
+        aux.transport.setStatus('closed');
+        await aux.client.leave();
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        expect(draft).toContain('Offline');
+
+        main.stores.document.getState().renameView('main', 'Late');
+        await tick(20);
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        main.dispose();
+        aux.dispose();
     });
 
     test('a client another project took the window from while it was leaving touches neither', async () => {

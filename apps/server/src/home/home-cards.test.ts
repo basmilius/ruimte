@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ChatSendResult, ChatUiLinkReading, ChatUiQueryReading, HomeCard, HomeChat } from '@ruimte/contracts';
 import { z } from 'zod';
+import { HOME_BLOCKS_NOTE } from '../context/context-note.ts';
 import { HOME_ROWS, HOME_SOURCE_ARGS } from '../context/ui-source-args.ts';
 import { turnsOf } from '../testing/test-daemon.ts';
 import { homeCardOf } from './home-cards.ts';
@@ -52,11 +53,33 @@ async function choose({ id, revision, block }: HomeCard, rest: Record<string, un
     return await mac.ask('home.choose', { deviceId: MAC.id, cardId: id, revision, choiceId: choice.id, ...rest });
 }
 
+/* The whole blocks the note of Home shows an agent, without the tags it only names. */
+function shownBlocks(): string[] {
+    return [...HOME_BLOCKS_NOTE.matchAll(/`(<[^`]+>)`/g)].map(([, markup]) => markup!).filter((markup) => markup.includes('</') || markup.endsWith('/>'));
+}
+
 async function working(chatId: string): Promise<void> {
     await machine.daemon.chats.create({ chatId, provider: 'claude', cwd: machine.root });
     await machine.daemon.chats.send(chatId, 'slow');
     await machine.daemon.until(() => machine.daemon.chats.get(chatId)?.info.agentSessionId !== null);
 }
+
+describe('the blocks an agent of Home hears of', () => {
+    test('are taken as the note writes them, and each draws something', async () => {
+        const sources = '$runs = @Query("routines", {})\n$news = @Query("feed", { url: "https://example.com/feed.xml" })\n';
+        const shown = shownBlocks();
+
+        for (const [index, ui] of shown.entries()) {
+            const stored = { id: `shown-${index}`, column: 'first' as const, title: 'Shown', ui: sources + ui };
+            const { block } = homeCardOf(stored as Parameters<typeof homeCardOf>[0]);
+
+            expect({ ui, diagnostics: block.diagnostics }).toEqual({ ui, diagnostics: [] });
+            expect(block.nodes).not.toBeEmpty();
+        }
+
+        expect(shown.length).toBeGreaterThan(5);
+    });
+});
 
 describe('what a card reads', () => {
     test('is the agents of every open project with the project they are in, read again after ten seconds', async () => {

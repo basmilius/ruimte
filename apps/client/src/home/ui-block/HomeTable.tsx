@@ -4,7 +4,7 @@ import { Button, Icon, ScrollArea, Skeleton, Tooltip } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Check, CircleDashed, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { askedOrder, cellOf, homeColumns, isNumeric, linkOf, placesOf, toneOf, widestColumn, type TableOrder, type TableRow } from './table-cells';
 
@@ -61,11 +61,11 @@ interface CellProps {
     column: UiTableColumn;
     /* The column that takes the room the others leave. */
     wide: boolean;
-    projectMark?(projectId: string): ReactNode;
+    project?: UiRenderContext['project'];
     openUrl?(url: string): void;
 }
 
-function Cell({ row, column, wide, projectMark, openUrl }: CellProps) {
+function Cell({ row, column, wide, project, openUrl }: CellProps) {
     const { text } = cellOf(row, column);
     const mark = column.check === true ? markOf(row[column.key]) : null;
 
@@ -95,7 +95,7 @@ function Cell({ row, column, wide, projectMark, openUrl }: CellProps) {
     if (column.key === 'project' && typeof row.projectId === 'string') {
         return (
             <span className="flex items-center gap-1.5">
-                {projectMark?.(row.projectId)}
+                {project?.(row.projectId)?.mark}
                 {text}
             </span>
         );
@@ -137,14 +137,13 @@ function cellLook(column: UiTableColumn, wide: boolean): string {
 interface HomeTableProps {
     node: UiViewNode<UiProps<'Table'>>;
     context: UiRenderContext;
-    projectMark?(projectId: string): ReactNode;
 }
 
 /*
  * A table on a card of Home: one line per row, in line with the title of the card. A row that names a web page opens
  * it. It stands in for the table of a chat, whose rows are drawn for a block with a border of its own.
  */
-export function HomeTable({ node, context, projectMark }: HomeTableProps) {
+export function HomeTable({ node, context }: HomeTableProps) {
     const { t } = useTranslation(['home', 'agent-chat']);
     const [all, setAll] = useState(false);
     const [picked, setPicked] = useState<TableOrder | null>(null);
@@ -155,12 +154,12 @@ export function HomeTable({ node, context, projectMark }: HomeTableProps) {
 
     if (rows.length === 0) {
         return reading ? (
-            <div aria-busy className="flex flex-col gap-2.5 px-0.5 py-1">
+            <div aria-busy className="flex flex-col gap-2.5 py-1">
                 <Skeleton className="w-4/5" />
                 <Skeleton className="w-3/5" />
             </div>
         ) : (
-            <p className="px-0.5 text-text-muted">{t('table.empty')}</p>
+            <p className="text-text-muted">{t('table.empty')}</p>
         );
     }
 
@@ -176,7 +175,7 @@ export function HomeTable({ node, context, projectMark }: HomeTableProps) {
     };
 
     return (
-        <div className="flex flex-col items-start gap-2 px-0.5">
+        <div className="flex flex-col items-start gap-2">
             <ScrollArea axis="x" className="-my-1 w-full">
                 <table
                     aria-label={t('agent-chat:blocks.table.label', { columns: columns.map(({ title }) => title).join(', ') })}
@@ -230,7 +229,7 @@ export function HomeTable({ node, context, projectMark }: HomeTableProps) {
                                                 column.key === wide || isNumeric(column) || column.key === 'project' ? 'text-text' : 'text-text-muted'
                                             )}
                                         >
-                                            <Cell row={row} column={column} wide={column.key === wide} projectMark={projectMark} openUrl={context.openUrl} />
+                                            <Cell row={row} column={column} wide={column.key === wide} project={context.project} openUrl={context.openUrl} />
                                             {at === 0 && said !== '' && <div className="text-2xs text-text-muted">{said}</div>}
                                         </td>
                                     ))}

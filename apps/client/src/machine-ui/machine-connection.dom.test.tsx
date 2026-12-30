@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import type { SwitchRun, SwitchTarget } from '@/project/project-switch';
+import { windowWorkspace } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -59,6 +60,24 @@ describe('a machine that does not answer', () => {
         await act(async () => machine.reopen());
         await until(() => screen() === null);
         expect(document.body.querySelector('main')!.hasAttribute('inert')).toBe(false);
+    });
+
+    test('lets the person leave a project whose last edits can be saved nowhere, once they agree to drop them', async () => {
+        await act(async () => machine.lose());
+        await until(() => screen() !== null);
+        const { projects } = windowWorkspace()!.connection;
+        const leaving = spyOn(projects, 'leave').mockRejectedValue(new Error('Could not save the project'));
+
+        try {
+            await clickOn(buttonWithText('Open another project'));
+            await until(() => document.body.textContent?.includes('Leave without saving?') === true);
+            expect(windowWorkspace()).not.toBeNull();
+
+            await clickOn(buttonWithText('Leave without saving'));
+            await until(() => windowWorkspace() === null);
+        } finally {
+            leaving.mockRestore();
+        }
     });
 
     test('leaves the workspace alone while a link that just dropped is on its first try back', async () => {

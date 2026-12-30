@@ -61,7 +61,7 @@ describe('SecretStore', () => {
         }
         // No temporary file is left beside it.
         expect(await readdir(join(home, 'secrets'))).toEqual([basename(path)]);
-        expect(path).not.toContain('p1');
+        expect(basename(path)).not.toContain('p1');
         expect(await secrets.has('p1', { launchId: 'api', variable: 'API_KEY' })).toBe(true);
         expect(await secrets.resolveEnv('p1', 'api', { API_KEY: LAUNCH_SECRET_REFERENCE })).toEqual({ API_KEY: 'second' });
     });

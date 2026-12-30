@@ -11861,6 +11861,15 @@
                     "type": "string"
                   }
                 },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
                 "requestId": {
                   "type": "string"
                 },
@@ -13233,6 +13242,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -13887,6 +13899,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -14149,6 +14165,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -15053,6 +15091,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -15707,6 +15748,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -15969,6 +16014,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -16867,6 +16934,9 @@
                         "stopped": {
                           "type": "boolean"
                         },
+                        "outcomeUnknown": {
+                          "type": "boolean"
+                        },
                         "parentToolUseId": {
                           "type": [
                             "string",
@@ -17521,6 +17591,10 @@
                         "taskToolUseId": {
                           "type": "string"
                         },
+                        "taskFailed": {
+                          "type": "boolean",
+                          "const": true
+                        },
                         "wakeup": {
                           "type": "boolean"
                         },
@@ -17783,6 +17857,28 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "limit": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "usage",
+                                "overload"
+                              ],
+                              "x-open-values": true
+                            },
+                            "resetsAt": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -18570,6 +18666,15 @@
                           "references": {
                             "type": "array",
                             "items": {
+                              "type": "string"
+                            }
+                          },
+                          "referenceNames": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
                               "type": "string"
                             }
                           },
@@ -19489,6 +19594,15 @@
                           "references": {
                             "type": "array",
                             "items": {
+                              "type": "string"
+                            }
+                          },
+                          "referenceNames": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
                               "type": "string"
                             }
                           },
@@ -20864,6 +20978,9 @@
                           "stopped": {
                             "type": "boolean"
                           },
+                          "outcomeUnknown": {
+                            "type": "boolean"
+                          },
                           "parentToolUseId": {
                             "type": [
                               "string",
@@ -21518,6 +21635,10 @@
                           "taskToolUseId": {
                             "type": "string"
                           },
+                          "taskFailed": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "wakeup": {
                             "type": "boolean"
                           },
@@ -21780,6 +21901,28 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "limit": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "usage",
+                                  "overload"
+                                ],
+                                "x-open-values": true
+                              },
+                              "resetsAt": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ]
+                          },
+                          "parentToolUseId": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -22219,6 +22362,9 @@
               ]
             },
             "stopped": {
+              "type": "boolean"
+            },
+            "outcomeUnknown": {
               "type": "boolean"
             },
             "parentToolUseId": {
@@ -23218,6 +23364,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -23872,6 +24021,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -24134,6 +24287,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -24783,6 +24958,15 @@
             "references": {
               "type": "array",
               "items": {
+                "type": "string"
+              }
+            },
+            "referenceNames": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
                 "type": "string"
               }
             },
@@ -25714,6 +25898,15 @@
                     "references": {
                       "type": "array",
                       "items": {
+                        "type": "string"
+                      }
+                    },
+                    "referenceNames": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
                         "type": "string"
                       }
                     },
@@ -26781,6 +26974,15 @@
                 "type": "string"
               }
             },
+            "referenceNames": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
             "requestId": {
               "type": "string"
             },
@@ -27558,6 +27760,15 @@
           "minLength": 1
         }
       },
+      "referenceNames": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
       "messageId": {
         "type": "string",
         "minLength": 1
@@ -27775,6 +27986,15 @@
               "references": {
                 "type": "array",
                 "items": {
+                  "type": "string"
+                }
+              },
+              "referenceNames": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
                   "type": "string"
                 }
               },
@@ -28269,6 +28489,15 @@
                 "references": {
                   "type": "array",
                   "items": {
+                    "type": "string"
+                  }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
                     "type": "string"
                   }
                 },
@@ -29903,6 +30132,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -30557,6 +30789,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -30819,6 +31055,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -31415,6 +31673,15 @@
                   "references": {
                     "type": "array",
                     "items": {
+                      "type": "string"
+                    }
+                  },
+                  "referenceNames": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": {
                       "type": "string"
                     }
                   },
@@ -33118,6 +33385,15 @@
           "minLength": 1
         }
       },
+      "referenceNames": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
       "requestId": {
         "type": "string",
         "minLength": 1,
@@ -34125,6 +34401,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -34779,6 +35058,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -35041,6 +35324,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -35940,6 +36245,15 @@
           "references": {
             "type": "array",
             "items": {
+              "type": "string"
+            }
+          },
+          "referenceNames": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
               "type": "string"
             }
           },
@@ -50621,6 +50935,9 @@
                 "stopped": {
                   "type": "boolean"
                 },
+                "outcomeUnknown": {
+                  "type": "boolean"
+                },
                 "parentToolUseId": {
                   "type": [
                     "string",
@@ -51275,6 +51592,10 @@
                 "taskToolUseId": {
                   "type": "string"
                 },
+                "taskFailed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "wakeup": {
                   "type": "boolean"
                 },
@@ -51537,6 +51858,28 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "limit": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "usage",
+                        "overload"
+                      ],
+                      "x-open-values": true
+                    },
+                    "resetsAt": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "parentToolUseId": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -89630,6 +89973,9 @@
                       "stopped": {
                         "type": "boolean"
                       },
+                      "outcomeUnknown": {
+                        "type": "boolean"
+                      },
                       "parentToolUseId": {
                         "type": [
                           "string",
@@ -90284,6 +90630,10 @@
                       "taskToolUseId": {
                         "type": "string"
                       },
+                      "taskFailed": {
+                        "type": "boolean",
+                        "const": true
+                      },
                       "wakeup": {
                         "type": "boolean"
                       },
@@ -90546,6 +90896,28 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "limit": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "usage",
+                              "overload"
+                            ],
+                            "x-open-values": true
+                          },
+                          "resetsAt": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ]
+                      },
+                      "parentToolUseId": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -91333,6 +91705,15 @@
                         "references": {
                           "type": "array",
                           "items": {
+                            "type": "string"
+                          }
+                        },
+                        "referenceNames": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
                             "type": "string"
                           }
                         },
@@ -92252,6 +92633,15 @@
                         "references": {
                           "type": "array",
                           "items": {
+                            "type": "string"
+                          }
+                        },
+                        "referenceNames": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
                             "type": "string"
                           }
                         },
@@ -93627,6 +94017,9 @@
                         "stopped": {
                           "type": "boolean"
                         },
+                        "outcomeUnknown": {
+                          "type": "boolean"
+                        },
                         "parentToolUseId": {
                           "type": [
                             "string",
@@ -94281,6 +94674,10 @@
                         "taskToolUseId": {
                           "type": "string"
                         },
+                        "taskFailed": {
+                          "type": "boolean",
+                          "const": true
+                        },
                         "wakeup": {
                           "type": "boolean"
                         },
@@ -94543,6 +94940,28 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "limit": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "usage",
+                                "overload"
+                              ],
+                              "x-open-values": true
+                            },
+                            "resetsAt": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ]
+                        },
+                        "parentToolUseId": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -95109,6 +95528,15 @@
                 "references": {
                   "type": "array",
                   "items": {
+                    "type": "string"
+                  }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
                     "type": "string"
                   }
                 },

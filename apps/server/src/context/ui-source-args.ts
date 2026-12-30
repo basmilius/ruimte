@@ -81,6 +81,9 @@ export const HOME_ROWS = {
         id: z.string(),
         title: z.string(),
         schedule: z.string(),
+        // What a Run takes: the next time, or the schedule in words where none is planned, and where it stands.
+        at: z.string(),
+        state: z.enum(['planned', 'running', 'paused']),
         paused: z.boolean(),
         approved: z.boolean(),
         // In words for a person, and as a time an Event takes.

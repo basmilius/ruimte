@@ -119,6 +119,7 @@ afterEach(async () => {
     await page.unmount();
     stopTasks();
     workspace.close();
+    useTasks.setState({ byEndpoint: {} });
 });
 
 describe('the sub-agents of a chat', () => {

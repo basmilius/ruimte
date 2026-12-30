@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-
 /* What an input of a block stands at, by name. */
 export type UiInputs = Record<string, unknown>;
 
@@ -36,8 +34,6 @@ export interface UiBlockPort<Link extends UiBlockLink = UiBlockLink> {
     /* A link a person pressed could not be opened. */
     linkFailed(reason: unknown): void;
     openUrl(url: string): void;
-    /* The mark of a project a row is about, or nothing where the host knows none. */
-    projectMark?(projectId: string): ReactNode;
     /* `requestId` is the same on a retry of one press, which the host then answers with what the first one did. */
     choose(choiceId: string, inputs: UiInputs, reads: UiReads, requestId: string): Promise<'sent' | 'queued'>;
 }

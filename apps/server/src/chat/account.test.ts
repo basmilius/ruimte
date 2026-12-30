@@ -306,7 +306,7 @@ describe('going on under another account after a limit', () => {
         daemon.codex.started.at(-1)!.runLater();
         await daemon.until(() => turnsOf(daemon, 'chat-codex').length === 2 && daemon.chats.get('chat-codex')?.info.activeTurnId === null);
         await daemon.worker.settled();
-        expect(turnsOf(daemon, 'chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'Usage limit reset' });
+        expect(turnsOf(daemon, 'chat-codex')[1]).toMatchObject({ origin: 'agent', label: 'the usage limit reset' });
         expect(owedResumes()).toEqual([]);
         expect(daemon.chats.get('chat-codex')!.info.resumeAt).toBeUndefined();
     });

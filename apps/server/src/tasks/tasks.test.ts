@@ -589,7 +589,7 @@ describe('resume at reset', () => {
         await untilWoken(daemon);
         const [limited, resumed] = turnsOf(daemon, child.childId);
         expect(limited).toMatchObject({ state: 'error', limit: { kind: 'usage' } });
-        expect(resumed).toMatchObject({ state: 'done', origin: 'agent', label: 'Usage limit reset' });
+        expect(resumed).toMatchObject({ state: 'done', origin: 'agent', label: 'the usage limit reset' });
         expect(daemon.tasks.get(child.taskId)).toMatchObject({ status: 'done', result: { text: expect.stringContaining('usage limit, which has reset now') } });
         expect(daemon.tasks.get(child.taskId)?.paused).toBeUndefined();
         expect(daemon.chats.get(child.childId)?.info.resumeAt).toBeUndefined();
@@ -610,7 +610,7 @@ describe('resume at reset', () => {
         expect(owedResumes(second)).toHaveLength(1);
         clock.advance(RESET_AT - clock.now());
         await untilWoken(second);
-        expect(turnsOf(second, child.childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'Usage limit reset']);
+        expect(turnsOf(second, child.childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'the usage limit reset']);
         expect(second.tasks.get(child.taskId)?.status).toBe('done');
 
         // Run again, as after a restart between the turn it opened and the removal of its file: nothing new.
@@ -645,7 +645,7 @@ describe('resume at reset', () => {
         await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
         await daemon.worker.settled();
         expect(daemon.tasks.get(taskId)?.status).toBe('done');
-        expect(turnsOf(daemon, childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'Usage limit reset']);
+        expect(turnsOf(daemon, childId).map((turn) => turn.label ?? turn.state)).toEqual(['error', 'the usage limit reset']);
     });
 
     test('a resume time left without its entry is taken off when the machine has the switch off by then', async () => {
@@ -676,7 +676,7 @@ describe('resume at reset', () => {
         await daemon.worker.settled();
         expect(turnsOf(daemon, 'chat-lead').map((turn) => [turn.state, turn.label ?? null, turn.taskIds ?? null])).toEqual([
             ['error', null, null],
-            ['done', 'Usage limit reset', null],
+            ['done', 'the usage limit reset', null],
             ['done', 'Lexer', [child.taskId]]
         ]);
         expect(daemon.tasks.get(child.taskId)?.wake).toBe('sent');
