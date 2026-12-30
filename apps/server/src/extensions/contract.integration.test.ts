@@ -9,7 +9,7 @@ import { markDrawnChat } from '../projects/drawn-chat.ts';
 import { NO_MACHINE } from '../testing/extensions.ts';
 import { agentHostFixture, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
 import { extensionChatStarter } from './extension-chat.ts';
-import { ExtensionHost } from './extension-host.ts';
+import { ExtensionHost, NODE_FILES } from './extension-host.ts';
 import { runMachineAction } from './machine-actions.ts';
 import { packExtension } from './pack.ts';
 import { extensionFailureOf } from './refusal.ts';
@@ -46,9 +46,20 @@ serverContract(async (permissions) => {
     writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ ...manifest, permissions }));
 
     const store = new ExtensionStore(join(root, `home-${worlds}`));
+    const appends: Promise<void>[] = [];
     const host = new ExtensionHost({
         ...NO_MACHINE,
         store,
+        files: {
+            ...NODE_FILES,
+            append: (file, text) => {
+                const append = NODE_FILES.append(file, text);
+
+                appends.push(append);
+
+                return append;
+            }
+        },
         asks: () => ({ 'chats.send': async () => undefined }),
         startChat: extensionChatStarter({
             host: machine.host(),
@@ -110,9 +121,13 @@ serverContract(async (permissions) => {
             return host.runAgentTool(`${ID}/${id}`, input, { caller });
         },
         emitted: async () => emitted,
-        logs: async () =>
-            readFileSync(store.logFile(ID), 'utf8')
+        logs: async () => {
+            // The host answers a call without waiting for what it logged.
+            await Promise.all(appends);
+
+            return readFileSync(store.logFile(ID), 'utf8')
                 .split('\n')
-                .filter((line) => line !== '')
+                .filter((line) => line !== '');
+        }
     };
 });
