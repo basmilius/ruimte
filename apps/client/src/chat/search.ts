@@ -430,7 +430,7 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
 
         // A closed run shows only the first sentence of its thought, so it opens for a match in that too.
         if ((row.kind === 'work-group' || row.kind === 'work-card') && !row.expanded) {
-            return { kind: 'group', id: row.kind === 'work-group' ? row.toggleId : row.id };
+            return { kind: 'group', id: row.toggleId };
         }
 
         if (row.kind === 'todos' && !row.expanded) {

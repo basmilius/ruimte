@@ -47,6 +47,19 @@ function switchesTo(actions: readonly ComputerAction[], at: number): ComputerApp
 
 type Aside = Extract<ToolRunStep, { kind: 'aside' }>;
 
+/* Per step the place of the first action after it, or `end` for one with none after it. */
+function nextActions(steps: readonly ToolRunStep[], places: ReadonlyMap<string, number>, end: number): number[] {
+    const next: number[] = [];
+    let place = end;
+
+    for (let i = steps.length - 1; i >= 0; i--) {
+        next[i] = place;
+        place = places.get(steps[i]!.id) ?? place;
+    }
+
+    return next;
+}
+
 /* The actions from `first` on, with what the agent said before each, and everything between them once the card is open. */
 interface ActionListProps {
     steps: readonly ToolRunStep[];
@@ -60,12 +73,7 @@ function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     const { t } = useTranslation('computer');
     const places = new Map(actions.map((action, i) => [action.id, i]));
 
-    /* The place of the first action after a step, past the last for one with none after it. */
-    const nextAfter = (index: number): number => {
-        const next = steps.slice(index + 1).find((step) => places.has(step.id));
-
-        return next === undefined ? actions.length : places.get(next.id)!;
-    };
+    const nextAfter = nextActions(steps, places, actions.length);
 
     return (
         <ul className="flex min-w-0 flex-col">
@@ -81,7 +89,7 @@ function ActionList({ steps, actions, first, expanded }: ActionListProps) {
                         );
                     }
 
-                    return nextAfter(index) < first || step.said === null ? null : (
+                    return nextAfter[index]! < first || step.said === null ? null : (
                         <li key={step.id} className="line-clamp-2 wrap-anywhere text-text">
                             {step.said}
                         </li>
@@ -415,6 +423,8 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     // The one it is at now is in the line of the card. That line says what holds it up instead, so the list has it then.
     const past = last?.state === 'running' && !held ? actions.slice(0, -1) : actions;
     const first = expanded ? 0 : Math.max(0, past.length - TAIL);
+    // What the agent said and did besides stands only in an open card, also while the card waits.
+    const gathered = steps.some((step) => step.kind === 'aside');
 
     const { mark, now }: { mark: ReactNode; now: ReactNode } =
         approval !== null
@@ -438,7 +448,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
             detail={now}
             side={steps[0] !== undefined && <Elapsed since={steps[0].createdAt} />}
             open={expanded}
-            onToggle={(waits ? expanded : past.length > TAIL || steps.some((step) => step.kind === 'aside')) ? onToggle : null}
+            onToggle={gathered || (waits ? expanded : past.length > TAIL) ? onToggle : null}
         >
             {place !== null && approval === null && <HeldApp endpointId={endpointId} app={appName} holder={place.holder} />}
             {lists && (

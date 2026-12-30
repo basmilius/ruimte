@@ -232,7 +232,14 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         await atWork();
         expect(text()).toContain('Now the subject.');
         expect(text()).not.toContain('ls reports');
-        await clickOn(page.host.querySelector('[role="group"][aria-label="Computer Use"] button[aria-expanded="false"]'));
+        const toggle = (open: boolean) => page.host.querySelector(`[role="group"][aria-label="Computer Use"] button[aria-expanded="${open}"]`);
+        await clickOn(toggle(false));
+        expect(text()).toContain('ls reports');
+        await clickOn(toggle(true));
+
+        await atWork({ waitingFor: [{ nodeId: chatId, bundleId: MAIL.bundleId, holder: null }] });
+        expect(text()).not.toContain('ls reports');
+        await clickOn(toggle(false));
         expect(text()).toContain('ls reports');
     });
 
