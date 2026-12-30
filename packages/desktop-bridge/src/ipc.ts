@@ -19,6 +19,7 @@ import type {
 } from './bridge.ts';
 import type { BrowserRouteBinding, BrowserRouteBlocked, BrowserSignIn, BrowserSignInAnswer } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
+import type { DockMenu } from './dock.ts';
 import type { InstalledClientExtension } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineStopPreview } from './machine.ts';
@@ -171,6 +172,7 @@ export const IPC_SEND = {
     'app:quit': send(),
     'app:language': send<[language: string]>(),
     'menu:set': send<[spec: MenuSpec]>(),
+    'dock:menu': send<[menu: DockMenu]>(),
     'window:theme': send<[theme: ThemeState]>(),
     'window:open': send<[key: string | null, view: string | null, at: WindowPoint | null]>(),
     'window:state': send<[state: string | null]>(),
@@ -195,6 +197,7 @@ export const IPC_EVENT = {
     'guest:focus': push<[webContentsId: number]>(),
     'menu:settings': push<[section: string | null]>(),
     'menu:run': push<[id: string]>(),
+    'dock:open-project': push<[key: string]>(),
     'window:controls': push<[state: WindowControlsState]>(),
     'window:show-view': push<[view: string]>(),
     'window:show-project': push<[key: string]>(),

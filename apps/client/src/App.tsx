@@ -11,6 +11,7 @@ import { DormantScreen, ProjectSwitchScreen } from '@/project/ProjectSwitchScree
 import { windowDialogs } from '@/registry/dialogs';
 import { allSettingsSections } from '@/settings/sections';
 import { useAppShortcuts } from '@/shell/app-shortcuts';
+import { useDockMenu } from '@/shell/dock-menu';
 import { useNativeMenu } from '@/shell/menu/native-menu';
 import { AppArrived } from '@/splash/AppArrived';
 import { activeViewOf, useDocument } from '@/state/document';
@@ -98,6 +99,7 @@ export function App() {
     const name = useProject((s) => s.current?.name ?? null);
     useAppShortcuts();
     useNativeMenu();
+    useDockMenu();
     const dialogs = windowDialogs.useAll();
 
     // The Electron window has no title of its own, so this names it as well.
