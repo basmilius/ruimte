@@ -12,7 +12,7 @@
         "stop": "Stoppen",
         "failed": "Kon de sessie niet aanpassen",
         "missing": "Installeer {{browsers}} op {{machine}} zodat agents die kunnen gebruiken.",
-        "missingWebkit": "WebKit-pagina's hebben een Mac met de Ruimte-app nodig.",
+        "missingWebkit": "WebKit-pagina's hebben een Mac nodig.",
         "off": "Live pagina's staan uit op {{machine}}.",
         "older": "Werk Ruimte op {{machine}} bij om de pagina's hier te zien.",
         "earlier_one": "{{count}} eerdere stap",

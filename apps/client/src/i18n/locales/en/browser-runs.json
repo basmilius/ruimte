@@ -12,7 +12,7 @@
         "stop": "Stop",
         "failed": "Could not change the session",
         "missing": "Install {{browsers}} on {{machine}} to let agents use it.",
-        "missingWebkit": "WebKit pages need a Mac with the Ruimte app.",
+        "missingWebkit": "WebKit pages need a Mac.",
         "off": "Live pages are turned off on {{machine}}.",
         "older": "Update Ruimte on {{machine}} to see the pages here.",
         "earlier_one": "{{count}} earlier step",

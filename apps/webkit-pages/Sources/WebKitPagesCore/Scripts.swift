@@ -25,6 +25,8 @@ public enum Scripts {
     /// of a select and the pickers of a field as windows of macOS, which nobody could close here.
     public static let observer = """
     (() => {
+        // Turned off already, by a private method a later macOS may no longer have.
+        delete window.RTCPeerConnection;
         const post = webkit.messageHandlers.ruimte.postMessage.bind(webkit.messageHandlers.ruimte);
         const said = (value) => {
             if (value instanceof Error) {

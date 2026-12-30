@@ -61,7 +61,7 @@ const REFUSAL_WORDS: Readonly<Record<AddressRefusal, string>> = {
 const MISSING_WORDS: Readonly<Record<EngineName, string>> = {
     chrome: 'This machine has no Chrome, Edge, Brave or Chromium',
     firefox: 'This machine has no Firefox',
-    webkit: 'This machine cannot run webkit, which needs a Mac with the Ruimte app'
+    webkit: 'This machine cannot run webkit, which needs a Mac'
 };
 
 /*
