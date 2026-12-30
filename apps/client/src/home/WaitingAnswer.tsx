@@ -8,6 +8,7 @@ import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { machineIn } from '@/workspace/connections';
+import { HeldTasks } from './HeldTasks';
 import type { HomeRow } from './own-rows';
 import { openRow, targetOf } from './row-target';
 
@@ -34,17 +35,21 @@ export function WaitingAnswer({ row, onFocusEmpty }: { row: HomeRow; onFocusEmpt
     return (
         <ChatHostProvider host={WORKSPACE_CHAT_HOST}>
             <ConnectionProvider connection={machine}>
-                <WaitingPrompt
-                    // A replaced chat keeps its card while another agent under it is the one that asks.
-                    key={endpointKey(asking.endpointId, asking.node.id)}
-                    endpointId={asking.endpointId}
-                    node={asking.node}
-                    onOpen={onOpen}
-                    onFocusEmpty={onFocusEmpty}
-                    heading={false}
-                    readsItself
-                    preferredKind={node.status === 'needs-you' ? node.wait?.kind : undefined}
-                />
+                {row.held !== undefined ? (
+                    <HeldTasks endpointId={asking.endpointId} chatId={asking.node.id} tasks={row.held} />
+                ) : (
+                    <WaitingPrompt
+                        // A replaced chat keeps its card while another agent under it is the one that asks.
+                        key={endpointKey(asking.endpointId, asking.node.id)}
+                        endpointId={asking.endpointId}
+                        node={asking.node}
+                        onOpen={onOpen}
+                        onFocusEmpty={onFocusEmpty}
+                        heading={false}
+                        readsItself
+                        preferredKind={node.status === 'needs-you' ? node.wait?.kind : undefined}
+                    />
+                )}
             </ConnectionProvider>
         </ChatHostProvider>
     );

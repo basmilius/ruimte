@@ -9,7 +9,12 @@
     },
     "needsYou": {
         "subagent": "Asked by its sub-agent {{title}}",
-        "replaced": "Earlier question"
+        "replaced": "Earlier question",
+        "tasks_one": "{{shown}} task waits",
+        "tasks_other": "{{shown}} tasks wait",
+        "moreTasks": "{{shown}} more",
+        "goOn": "Go on",
+        "removeTasks": "Remove tasks"
     },
     "own": {
         "working": "Working",
