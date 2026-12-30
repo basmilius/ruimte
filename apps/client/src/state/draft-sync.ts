@@ -118,6 +118,7 @@ class DraftSync {
     private generation = 0;
     /* Whether this link named every draft of the machine. Before that, one that was sent elsewhere still looks unsaved here. */
     private listed = false;
+    private listing = false;
 
     constructor(endpointId: string, transport: Transport, answers: () => boolean) {
         this.endpointId = endpointId;
@@ -127,10 +128,11 @@ class DraftSync {
             transport.on('draft.changed', (draft) => this.receive(draft)),
             readOnEveryOpen(
                 transport,
-                () => void fireAndForget('draft.list', this.refresh()),
+                () => this.list(),
                 () => {
                     this.generation++;
                     this.listed = false;
+                    this.listing = false;
                     this.sending.clear();
                 }
             )
@@ -215,11 +217,24 @@ class DraftSync {
         }
     }
 
-    private async refresh(): Promise<void> {
-        if (!this.answers()) {
+    private list(): void {
+        if (this.listing || !this.answers()) {
             return;
         }
 
+        const { generation } = this;
+        this.listing = true;
+
+        const read = this.refresh().finally(() => {
+            if (generation === this.generation) {
+                this.listing = false;
+            }
+        });
+
+        void fireAndForget('draft.list', read);
+    }
+
+    private async refresh(): Promise<void> {
         const generation = this.generation;
         const before = new Map(this.held);
         const { drafts } = await this.transport.request('draft.list', {});
@@ -267,7 +282,17 @@ class DraftSync {
 
     /* Brings the copy here and the one on the machine together, unless a person is typing or a save is on its way. */
     private settle(chatId: string): void {
-        if (this.transport.status !== 'open' || !this.listed || this.pauses.has(chatId) || this.sending.has(chatId)) {
+        if (this.transport.status !== 'open') {
+            return;
+        }
+
+        if (!this.listed) {
+            // The read at the start of this link failed, or is still on its way.
+            this.list();
+            return;
+        }
+
+        if (this.pauses.has(chatId) || this.sending.has(chatId)) {
             return;
         }
 

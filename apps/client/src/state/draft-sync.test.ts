@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { EMPTY_DRAFT, isEmptyDraft, readDraft, writeDraft, type ChatDraft } from '@adecore/agents-react/chat';
 import type { DraftContent, StoredDraft } from '@ruimte/contracts';
+import { TransportError } from '@/transport-api/transport';
 import { FakeMachine } from '../../testing/fake-machine';
 import { memoryStorage } from '../../testing/memory-storage';
 import { turnOver } from '../../testing/settle';
@@ -252,6 +253,21 @@ describe('a draft typed on another device', () => {
         expect(saves()).toEqual(['One']);
         expect(kept?.draft).toBeNull();
         expect(isEmptyDraft(readDraft(CHAT))).toBe(true);
+    });
+
+    test.each([
+        ['another device saves', () => saveElsewhere('Typed there'), 'Typed there'],
+        ['a person types here', () => typeHere('Typed here'), 'Typed here']
+    ] as const)('still arrives after the list failed once, and one from here still leaves, as soon as %s', async (_when, act, text) => {
+        machine.answer('draft.list', () => Promise.reject(new TransportError('internal', 'Not now')));
+        start();
+        await turnOver();
+        machine.answer('draft.list', () => ({ drafts: kept === null ? [] : [kept] }));
+        act();
+        await pause();
+        await turnOver();
+        expect(readDraft(CHAT).text).toBe(text);
+        expect(kept?.draft?.text).toBe(text);
     });
 
     test('follows what nobody changed here, and is cleared here when it was sent there', async () => {
