@@ -9,7 +9,7 @@ import {
     PROMPT_SURFACE,
     PromptView
 } from '@adecore/agents-react/prompts';
-import { type ChatState, useProviders } from '@adecore/agents-react/state';
+import { type ChatState, useChats, useProviders } from '@adecore/agents-react/state';
 import { Button, ButtonGroup, ErrorBoundary, IconButton, PreviewCard } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { BrowserRunApproval, ComputerApproval, LaunchApproval, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
@@ -104,6 +104,13 @@ function QueueExcerpt({ text }: { text: string }) {
     );
 }
 
+/* Mounted says too little: a chat the machine had yet to make when it was asked for has a status here and no thread. */
+function hasThread(endpointId: string, chatId: string): boolean {
+    const row = useChats.getState().byKey[endpointKey(endpointId, chatId)];
+
+    return (chatClientFor(endpointId)?.isMounted(chatId) ?? false) && row !== undefined && row.historyPending !== true;
+}
+
 /*
  * What one chat or terminal asks, as the prompt stack would show it. A chat this window holds is read
  * from the store; any other is read from its machine, again whenever that machine says it changed.
@@ -118,7 +125,7 @@ function useWaitingPrompts(endpointId: string, node: SidebarNode, opens: boolean
     const reviews = workspace === endpointId || (workspace === null && !opens);
     // A design's row stands for its own chat, under the node's id.
     const isChat = node.kind === 'chat' || node.kind === 'design';
-    const [held] = useState(() => isChat && !readsItself && (chatClientFor(endpointId)?.isMounted(node.id) ?? false));
+    const [held] = useState(() => isChat && !readsItself && hasThread(endpointId, node.id));
     const inspects = isChat && !held;
     const heldChat = useHeldChat(held ? key : null);
     const computer = useComputer((state) => state.approvals[endpointId] ?? NO_APPROVALS);
