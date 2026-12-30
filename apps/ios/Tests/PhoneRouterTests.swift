@@ -46,6 +46,7 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.tab, .home)
         XCTAssertEqual(router.path, [])
         XCTAssertEqual(router.homeAsked, 0, "The prompt box stands under every column")
+        XCTAssertEqual(router.homeMachine, "mac")
 
         router.tab = .projects
         router.open(chat, waits: false, onHome: .needsYou)

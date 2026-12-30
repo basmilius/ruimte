@@ -91,15 +91,6 @@ final class HomeBoxChats {
     /// have arrived stays with the chat it went to.
     static func carry(from: ChatModel, to: ChatModel) {
         guard from.composition.hasContent, !from.sendUncertain, !to.composition.hasContent else { return }
-        to.draft = from.draft
-        from.draft = ""
-        let uploads = from.attachments
-        Task {
-            for upload in uploads {
-                guard let data = try? Data(contentsOf: upload.url) else { continue }
-                await to.addAttachment(data: data, name: upload.name, mime: upload.mime)
-                from.composition.remove(upload)
-            }
-        }
+        from.composition.move(to: to.composition)
     }
 }

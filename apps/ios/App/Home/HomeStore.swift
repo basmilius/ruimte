@@ -20,7 +20,11 @@ final class HomeKept {
     var draft = ""
     /// The first question is on its way, whichever store sent it.
     var asking = false
-    let answer = HomeAnswer()
+    let answer: HomeAnswer
+
+    init(machineID: String, defaults: UserDefaults = .standard) {
+        answer = HomeAnswer(machineID: machineID, defaults: defaults)
+    }
 
     /// Puts back what did not go out, above what was typed since.
     func restore(_ message: String) {
@@ -56,7 +60,7 @@ final class HomeStore {
     /// Why there is no chat for the next question.
     private(set) var unprepared: String?
     /// The chat this link was asked for, which is loaded there and takes a message.
-    @ObservationIgnored private var prepared: HomeChat?
+    private(set) var prepared: HomeChat?
     /// What came with the last changes and is not on screen yet.
     @ObservationIgnored private var arrivals = HomeArrivals()
     var taking: HomeTake?
@@ -99,10 +103,10 @@ final class HomeStore {
     @ObservationIgnored private let memory: HomeChatMemory
 
     init(
-        client: any MachineRequesting, machineID: String, device: HomeDevice, kept: HomeKept = HomeKept(),
+        client: any MachineRequesting, machineID: String, device: HomeDevice, kept: HomeKept? = nil,
         choices: HomeChoices = .shared, memory: HomeChatMemory = HomeChatMemory()
     ) {
-        self.kept = kept
+        self.kept = kept ?? HomeKept(machineID: machineID)
         self.client = client
         self.machineID = machineID
         self.device = device
@@ -312,8 +316,9 @@ final class HomeStore {
         await ask()
     }
 
-    /// Goes on in the chat of the last question. Throws when another chat took its place, whose composer gets the text.
-    func send(_ delivery: ChatDelivery?, in model: ChatModel) async throws {
+    /// Goes on in the chat of the last question. Throws when another chat took its place. The message then goes to the
+    /// composer that takes over from the one it was typed in: the one in the box, or that of the new chat.
+    func send(_ delivery: ChatDelivery?, in model: ChatModel, atBox: Bool = true) async throws {
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
             let chat: HomeChat?
@@ -321,7 +326,11 @@ final class HomeStore {
             if let chat, chat.chatID != model.chatID { throw replaced }
         }
         guard let chat = state?.chat, chat.chatID != model.chatID, model.composition.hasContent else { return }
-        handOver(model)
+        if atBox {
+            handOver(model)
+        } else {
+            model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: chat.chatID))
+        }
         throw replaced
     }
 
@@ -451,12 +460,13 @@ final class HomeChoices {
     ) {
         let version = Version(card)
         self.version = version
-        model = UiBlockModel(chatID: "", itemID: card.id, block: card.block) { request, payload in
+        model = UiBlockModel(chatID: "", itemID: card.id, block: card.block, reopens: true) { request, payload in
             // The place of a row in a live list says nothing about which row it is, so the press holds what it showed.
             let press: [String: JSONValue] = [
                 "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
                 "values": payload["values"] ?? .object([:]),
                 "shown": payload["choiceId"]?.stringValue.flatMap { version.model?.shown(choice: $0) } ?? .null,
+                "says": payload["choiceId"]?.stringValue.flatMap { version.model?.says(choice: $0) } ?? .null,
             ]
             let id = version.requestID(for: .object(press))
             guard
@@ -529,6 +539,7 @@ final class HomeModel {
         let id = Self.machine(among: runtime.machines.map(\.id), picked: defaults.string(forKey: Self.machineKey))
         let next = id.flatMap { runtime.session(machineID: $0) }
         if next !== session {
+            store?.kept.answer.leave()
             stop()
             machineID = id
             session = next
@@ -550,7 +561,7 @@ final class HomeModel {
     }
 
     private func left(on machineID: String) -> HomeKept {
-        let left = kept[machineID] ?? HomeKept()
+        let left = kept[machineID] ?? HomeKept(machineID: machineID, defaults: defaults)
         kept[machineID] = left
         return left
     }

@@ -30,16 +30,16 @@ struct PadHome: View {
         .mobileSheet(isPresented: $router.newChat) {
             NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
         }
-        .focusedSceneValue(\.padCommands, PadCommandTarget(router: router, now: now, settings: showSettings))
+        .focusedSceneValue(\.padCommands, PadCommandTarget(router: router, waiting: waiting, settings: showSettings))
         .onChange(of: sizeClass, initial: true) { _, size in router.compact = size == .compact }
         .environment(\.openMobileWorkspace, router.openAction())
         .environment(router)
         .environment(\.sidebarRouter, router)
-        .modifier(HomeKeeper(runtime: runtime, home: home))
+        .modifier(HomeKeeper(runtime: runtime, home: home, machine: $router.homeMachine))
         .environment(
             \.needsYou,
             NeedsYouPresenter(
-                waiting: { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) }, present: {},
+                waiting: waiting, present: {},
                 popover: { AnyView(NeedsYouSheet(now: now, home: home, popover: true) { open($0) }) },
                 popoverShown: $router.needsYou)
         )
@@ -48,6 +48,11 @@ struct PadHome: View {
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.selectedViewID), $0.workspace.session) }
             })
+    }
+
+    /// What waits on the person, the replaced chats of Home included.
+    private var waiting: @MainActor @Sendable () -> [String] {
+        { [now, home] in now.board(of: home.standing).needsYou.map(\.target.itemID) }
     }
 
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }

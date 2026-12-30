@@ -14,10 +14,24 @@ final class ChatModel {
     let machineID: String
     let presentation = ChatPresentation()
     /// Nil until the machine answered the attach.
-    var info: ChatInfo? { didSet { refreshQueue() } }
+    var info: ChatInfo? {
+        didSet {
+            refreshQueue()
+            refreshTurn()
+        }
+    }
     /// The messages that wait, without one the thread shows already. The agent takes a steered message before the
     /// machine says it left the queue.
     private(set) var queue: [ChatInfoQueueItem] = []
+    /// What the running turn started with. A turn names its model; its mode and account are those from when this chat
+    /// first saw it.
+    private struct Turn {
+        let id: String
+        let mode: String
+        let account: String?
+        var selection: ChatTurnItemSelection?
+    }
+    @ObservationIgnored private var turn: Turn?
     var items: [ChatItem] = []
     private(set) var messageCount = 0
     private(set) var pending: [ChatItem] = []
@@ -557,11 +571,24 @@ final class ChatModel {
         positions = Dictionary(
             items.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { _, newest in newest })
         refreshQueue()
+        refreshTurn()
     }
 
     private func refreshQueue() {
         let next = (info?.queue ?? []).filter { positions["user-" + $0.id] == nil }
         if next != queue { queue = next }
+    }
+
+    private func refreshTurn() {
+        guard let info, let id = info.activeTurnId else {
+            turn = nil
+            return
+        }
+        if turn?.id != id { turn = Turn(id: id, mode: info.runtimeMode, account: info.account) }
+        guard turn?.selection == nil, let index = positions[id], items.indices.contains(index),
+            case .turn(let item) = items[index], item.id == id
+        else { return }
+        turn?.selection = item.selection
     }
 
     private static func concernsSubagent(_ item: ChatItem) -> Bool {
@@ -623,8 +650,19 @@ final class ChatModel {
     /// The messages for the running turn the agent did not get, which only the person sends again.
     var undelivered: Int { queue.count { $0.undelivered != nil } }
 
+    /// Whether the running turn takes no message in: the person stopped it, or picked another model, mode or account
+    /// since, which needs a new process first.
+    private var turnIsClosed: Bool {
+        guard let info, let turn else { return false }
+        if info.queuePaused == true || turn.mode != info.runtimeMode || turn.account != info.account { return true }
+        guard let ran = turn.selection else { return false }
+        return ran.model != info.selection.model || ran.options != info.selection.options
+    }
+
     /// Whether Send now on a queued message ends the turn in its way rather than join it.
-    func sendNowStops(_ message: ChatInfoQueueItem) -> Bool { working && !(ordersQueue && joinsTurn(message.text)) }
+    func sendNowStops(_ message: ChatInfoQueueItem) -> Bool {
+        working && !(ordersQueue && joinsTurn(message.text) && !turnIsClosed)
+    }
 
     /// The `@`, `$`, `/` or `#` word the caret is in, unless it is already a chip or `#` has nothing to offer.
     var draftQuery: ChatDraftQuery? {

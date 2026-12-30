@@ -382,13 +382,14 @@ private struct HomeChatComposer<Bar: View>: View {
         .onChange(of: standing) { _, _ in follow() }
         .onChange(of: chats.turns) { _, turns in if turns { chats.turn() } }
         .onChange(of: store.unprepared) { _, unprepared in if unprepared == nil { chats.attach() } }
+        // A chat read before the machine loaded it was refused, and nothing else reads it again.
+        .onChange(of: store.prepared) { _, prepared in if prepared != nil { chats.attach() } }
         .onAppear {
             visible = true
             follow()
         }
         .onDisappear {
             visible = false
-            store.kept.answer.leave()
             chats.letGo()
         }
         .mobileSheet(isPresented: $sheets.settings) {

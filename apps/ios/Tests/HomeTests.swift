@@ -340,7 +340,7 @@ import UIKit
 
     private func answer() throws -> HomeAnswer {
         let defaults = try #require(UserDefaults(suiteName: "HomeAnswerTests.\(UUID().uuidString)"))
-        return HomeAnswer(defaults: defaults)
+        return HomeAnswer(machineID: "mac", defaults: defaults)
     }
 
     @Test func anExchangeIsTheLastQuestionWithTheWordsOfItsOwnAgent() throws {
@@ -417,12 +417,16 @@ import UIKit
 
     @Test func aClosedAnswerStaysAwayAfterARestart() throws {
         let defaults = try #require(UserDefaults(suiteName: "HomeAnswerTests.\(UUID().uuidString)"))
-        let answer = HomeAnswer(defaults: defaults)
+        let answer = HomeAnswer(machineID: "mac", defaults: defaults)
         answer.see(try exchange(asked, says("Yes.")), working: false)
         answer.close()
-        let next = HomeAnswer(defaults: defaults)
+        let other = HomeAnswer(machineID: "mini", defaults: defaults)
+        other.see(try exchange(again, says("Since noon.")), working: false)
+        #expect(other.view == .folded)
+        other.close()
+        let next = HomeAnswer(machineID: "mac", defaults: defaults)
         next.see(try exchange(asked, says("Yes.")), working: false)
-        #expect(next.view == .none)
+        #expect(next.view == .none, "Closing one on another machine leaves this one closed")
     }
 }
 
@@ -681,6 +685,22 @@ import UIKit
         #expect(model.draft.isEmpty)
     }
 
+    /// The box is behind the answer page, so what was typed on the page may not turn up there.
+    @Test func aMessageFromTheAnswerPageGoesToTheChatThatTookThePlace() async throws {
+        let machine = HomeMachine()
+        machine.state = HomeWire.state(chat: "gone", rev: 4, cards: [])
+        let store = await store(machine)
+        defer { store.stop() }
+        let model = ChatModel(client: machine, chatID: "gone", machineID: machineID)
+        model.connected = true
+        model.draft = "Show the release"
+        machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
+        await #expect(throws: DraftFailure.self) { try await store.send(nil, in: model, atBox: false) }
+        #expect(store.draft.isEmpty)
+        #expect(ChatDraftInbox.draft(machineID: machineID, chatID: "home-chat").text == "Show the release")
+        #expect(model.draft.isEmpty)
+    }
+
     /// Blocks in the conversation read only on a link the machine knows the device on.
     @Test func aNewLinkIsNotReadyBeforeTheMachineKnowsTheDevice() async {
         let machine = HomeMachine()
@@ -820,7 +840,9 @@ import UIKit
         let machine = HomeMachine()
         let store = await store(machine)
         defer { store.stop() }
+        #expect(store.prepared == nil)
         await store.keepNext()
+        #expect(store.prepared != nil, "The box reads the chat again on it")
         #expect(machine.payloads(.homePrepare) == [.object([:])])
         machine.emit(.homeChanged, HomeWire.state(next: "home-next", rev: 4, cards: []))
         await store.keepNext()
@@ -889,6 +911,39 @@ import UIKit
         let written = chat("Something else")
         HomeBoxChats.carry(from: empty, to: written)
         #expect(written.draft == "Something else")
+    }
+
+    @Test func whatMovesToTheNextChatKeepsItsFilesItsNamesAndItsQuotes() async throws {
+        let machine = HomeMachine()
+        let from = ChatModel(client: machine, chatID: UUID().uuidString, machineID: machineID).composition
+        let to = ChatModel(client: machine, chatID: UUID().uuidString, machineID: machineID).composition
+        let reference = ChatDraftReference(id: "notes", title: "Notes")
+        from.take(
+            DraftContent(
+                text: "Is it out?\nYes\nSince when?\nNoon",
+                quotes: [
+                    DraftContentQuotesItem(
+                        from: 0, to: 10, answer: .init(from: 11, to: 14), source: .init(itemId: "a")),
+                    DraftContentQuotesItem(
+                        from: 15, to: 26, answer: .init(from: 27, to: 31), source: .init(itemId: "b")),
+                ]), rev: 1)
+        from.skills = ["review"]
+        from.references = [reference]
+        from.selection = NSRange(location: 14, length: 0)
+        let id = try #require(from.reserve("a.txt"))
+        await from.finishImport(id, data: Data("a".utf8), name: "a.txt", mime: "text/plain")
+        let (text, pills, quotes) = (from.text, from.pills.map(\.location), from.quotes)
+
+        from.move(to: to)
+        for _ in 0..<200 where to.uploads.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(from.text.isEmpty && from.uploads.isEmpty)
+        #expect(to.text == text)
+        #expect(to.pills.map(\.location) == pills)
+        #expect(to.pills.map(\.upload) == to.uploads.map(\.id))
+        #expect(try to.uploads.map { try Data(contentsOf: $0.url) } == [Data("a".utf8)])
+        #expect(quotes.count == 2 && to.quotes == quotes)
+        #expect(to.skills == ["review"])
+        #expect(to.references == [reference])
     }
 
     @Test func theFirstQuestionMakesTheChatAndComesBackWhenItCannot() async {
@@ -1182,6 +1237,30 @@ import UIKit
             home.pick("mac", runtime: mac.runtime)
             #expect(home.store?.draft == "Show the release")
         }
+    }
+
+    @Test func aNotificationPutsHomeOnTheMachineItCameFrom() async throws {
+        let mac = LoneMachine()
+        defer { mac.connections.disconnectAll() }
+        mac.runtime.machines = [machine("mac"), machine("mini")]
+        let domain = "HomeMemoryTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let home = HomeModel(defaults: defaults)
+        defer { home.stop() }
+        home.pick("mac", runtime: mac.runtime)
+        let router = PhoneRouter()
+        let window = UIWindow.showing(
+            UIHostingController(
+                rootView: Color.clear.modifier(
+                    HomeKeeper(runtime: mac.runtime, home: home, machine: Bindable(router).homeMachine))))
+        defer { window.close() }
+        await displayFrames(2)
+        router.open(
+            NotificationDestination(machineID: "mini", nodeID: "chat", target: "chat"), waits: false, onHome: .box)
+        await displayFrames(2)
+        #expect(home.machineID == "mini")
+        #expect(router.homeMachine == nil)
     }
 
     @Test func aMachineWithANewLinkGivesHomeItsNewSession() async throws {

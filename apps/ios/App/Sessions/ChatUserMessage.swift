@@ -113,9 +113,6 @@ struct ChatUserMessage: View {
 
     @ViewBuilder private var text: some View {
         let pieces = pieces
-        let gone = pieces.firstIndex { piece in
-            if case .question(_, let source?) = piece { presentation.goneQuotes.contains(source) } else { false }
-        }
         VStack(alignment: .leading, spacing: 8) {
             ForEach(pieces.indices, id: \.self) { index in
                 switch pieces[index] {
@@ -123,7 +120,7 @@ struct ChatUserMessage: View {
                 case .answer(let text): message(text)
                 case .question(let words, let source):
                     question(words, source: source).padding(.top, index > 0 ? 8 : 0)
-                    if index == gone {
+                    if let source, presentation.goneQuotes.contains(source) {
                         Text("Quoted reply no longer in this chat.").font(.caption).foregroundStyle(MobileStyle.faint)
                     }
                 }

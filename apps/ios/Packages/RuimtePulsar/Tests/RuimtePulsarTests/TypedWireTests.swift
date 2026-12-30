@@ -53,6 +53,34 @@ struct TypedWireTests {
         #expect(result.sessions.first?.agent.present?.requests?.map(\.id) == [try #require(request["id"]?.stringValue)])
     }
 
+    /// A machine before `quotes` names one source, for the blockquote its message opens with.
+    @Test(
+        arguments: [
+            ("> One\n> two\n\nWhy? 👍", [0, 11], [13, 20]), ("> 👍 One", [0, 8], nil), ("No question", nil, nil),
+        ] as [(String, [Int64]?, [Int64]?)])
+    func aQuoteFromAMachineBeforeQuotesKeepsItsSource(text: String, question: [Int64]?, answer: [Int64]?) throws {
+        let output = try #require(try fixtures("request.chat.attach.result").first)
+        let message = JSONValue.object([
+            "id": .string("m"), "text": .string(text), "createdAt": .number(1000),
+            "quoteSource": .object(["itemId": .string("a1")]),
+        ])
+        let item = message.setting("kind", .string("user")).setting("turnId", .null)
+        let attach = output.setting("items", .array([item])).setting(
+            "info", try #require(output["info"]).setting("queue", .array([message])))
+
+        let result = try WireSchema.validate("request.chat.attach.result", attach).decoded(as: ChatAttachResult.self)
+
+        guard case .user(let sent)? = result.items.first else {
+            Issue.record("The message reads as unknown")
+            return
+        }
+        let quote = sent.quotes?.first
+        #expect(quote.map { [$0.from, $0.to] } == question)
+        #expect(quote?.answer.map { [$0.from, $0.to] } == answer)
+        #expect(quote?.source?.itemId == question.map { _ in "a1" })
+        #expect(result.info.queue?.first?.quotes?.first?.source?.itemId == question.map { _ in "a1" })
+    }
+
     @Test func aQuoteOfANewerSourceKeepsItsPlaceAndItsMessage() throws {
         let output = try #require(try fixtures("request.chat.attach.result").first)
         let quotes = JSONValue.array([

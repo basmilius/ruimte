@@ -6,7 +6,7 @@ import UIKit
 /// What the menu bar works on: the iPad window in front.
 @MainActor struct PadCommandTarget {
     let router: PadRouter
-    let now: NowModel
+    let waiting: () -> [String]
     let settings: () -> Void
 
     /// The chat in the content whose turn runs.
@@ -68,9 +68,7 @@ struct PadCommands: Commands {
         CommandMenu("Go") {
             button("Search", .search) { $0.search() }
             button("Home", .home) { $0.router.detail = .now }
-            button("Needs you", .needsYou) { target in
-                target.router.showNeedsYou(waiting: target.now.board.needsYou.map(\.target.itemID))
-            }
+            button("Needs you", .needsYou) { $0.router.showNeedsYou(waiting: $0.waiting()) }
             Divider()
             button("Previous view", .previousView, enabled: router?.canStep == true) { $0.router.step(-1) }
             button("Next view", .nextView, enabled: router?.canStep == true) { $0.router.step(1) }
