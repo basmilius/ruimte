@@ -255,7 +255,7 @@ Rules of the relay (`WatchDesk`):
 
 An answer without an outcome is never sent again: the watch reads first and asks what became of it. An answer given out of reach is not queued. Double Tap opens and sends, and never allows.
 
-To measure, run a Debug build on both devices, give an answer, and open the stopwatch on the watch's page without requests, or the Timings row at the end of the list. On the iPhone they stand under Watch timings in Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome, for the watch and the iPhone. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
+To measure, run a Debug build on both devices, give an answer, and open Watch timings in the iPhone's Settings. Each command shows when it started, when the link was up, when the machine answered and its outcome. It holds no content of a request. `RUIMTE_WATCH_SAMPLE` opens a Debug build on a sample state (`WatchSample`).
 
 ### Voice on the watch
 

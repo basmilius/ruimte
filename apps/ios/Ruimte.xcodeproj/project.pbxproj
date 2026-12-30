@@ -674,7 +674,6 @@
 		D9460BB072EB611D824F5659 /* UsageDaysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1A1F9BC57AF3E744CFA006 /* UsageDaysTests.swift */; };
 		D94B9A219172036093CE9911 /* FileFallbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087DA6353C210DE8AA1937BC /* FileFallbackView.swift */; };
 		D95BE760408BA83CE68BF797 /* AccountSettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCBBAD2C00600A5196B2916 /* AccountSettingsPage.swift */; };
-		D95D7830C4958DEE9FE86198 /* WatchTimingList.swift in Sources */ = {isa = PBXBuildFile; fileRef = B37F5FD4B7764257833585CA /* WatchTimingList.swift */; };
 		D9AA00B2A23AD9BC19DFD91C /* ChatPickerList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADA8E931DC32CC73751691A /* ChatPickerList.swift */; };
 		DA3D0A0C5F342584A6BFC396 /* DeviceViewPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182666BB542DAB125B18E1DB /* DeviceViewPage.swift */; };
 		DA4ADEF8E1447696E00C43E7 /* AgentDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E8FD76F34A66ED806FAE38 /* AgentDirectory.swift */; };
@@ -1393,7 +1392,6 @@
 		B2F30BB991D296F49C2F71F8 /* NotificationAnswerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationAnswerTests.swift; sourceTree = "<group>"; };
 		B31F7792684FAE6C3AE74B61 /* Watch.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Watch.xcconfig; sourceTree = "<group>"; };
 		B3720BB24DE0D835BE681880 /* ChatVisualContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatVisualContract.swift; sourceTree = "<group>"; };
-		B37F5FD4B7764257833585CA /* WatchTimingList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchTimingList.swift; sourceTree = "<group>"; };
 		B42E6E39BE6F0D0B23288A91 /* LaunchDeviceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchDeviceTests.swift; sourceTree = "<group>"; };
 		B54E0CEF22E8C588624D00B0 /* ProjectLaunches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectLaunches.swift; sourceTree = "<group>"; };
 		B552D197FAB780A005F5985B /* TaskPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskPresentationTests.swift; sourceTree = "<group>"; };
@@ -1894,7 +1892,6 @@
 				89FEB699A66CBE91A948AE26 /* WatchSample.swift */,
 				E2DA6A6416AF57F48C30CF3C /* WatchSpinner.swift */,
 				1371F2D265B26B7AB7057C3D /* WatchStyle.swift */,
-				B37F5FD4B7764257833585CA /* WatchTimingList.swift */,
 			);
 			path = Watch;
 			sourceTree = "<group>";
@@ -3183,7 +3180,6 @@
 				B8FB1AE3C6277A01FFE609CB /* WatchSample.swift in Sources */,
 				2E66C08928D572E93FC9CCDF /* WatchSpinner.swift in Sources */,
 				19C41AC0F4D6CFB0C615A4FD /* WatchStyle.swift in Sources */,
-				D95D7830C4958DEE9FE86198 /* WatchTimingList.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

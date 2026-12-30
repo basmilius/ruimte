@@ -16,7 +16,6 @@ struct RuimteWatchApp: App {
         let phone = PhoneLink()
         _phone = State(initialValue: phone)
         #if DEBUG
-            let log: WatchTimingLog? = WatchTimingLog()
             if let sample = WatchSample.requested {
                 let navigation = WatchNavigation()
                 _model = State(initialValue: sample.model())
@@ -25,10 +24,8 @@ struct RuimteWatchApp: App {
                 phone.skip()
                 return
             }
-        #else
-            let log: WatchTimingLog? = nil
         #endif
-        let model = WatchModel(channel: phone, store: SnapshotFile(), log: log)
+        let model = WatchModel(channel: phone, store: SnapshotFile())
         _model = State(initialValue: model)
         phone.connect(model)
         Self.notifications.model = model
@@ -51,9 +48,6 @@ enum WatchRoute: Hashable {
     case confirm(String)
     case reply(WatchAgent)
     case compose(WatchTarget, String)
-    #if DEBUG
-        case timings
-    #endif
 }
 
 /// Where words go: the question of a request, or a chat.

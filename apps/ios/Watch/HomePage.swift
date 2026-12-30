@@ -35,9 +35,6 @@ struct HomePage: View {
                 case .confirm(let id): ConfirmPage(id: id)
                 case .reply(let agent): ReplyPage(agent: agent)
                 case .compose(let target, let text): ComposePage(target: target, text: text)
-                #if DEBUG
-                    case .timings: WatchTimingList()
-                #endif
                 }
             }
         }
@@ -172,7 +169,6 @@ private struct NothingPage: View {
         .modifier(StaleBar())
         .containerBackground(.black, for: .tabView)
         .navigationTitle(Text(verbatim: model.stale ? model.oldest(now: now) : ""))
-        .timingsButton()
     }
 }
 
@@ -216,7 +212,6 @@ private struct AgentsPage: View {
         }
         .containerBackground(.black, for: .tabView)
         .navigationTitle(model.stale ? Text(verbatim: model.oldest(now: now)) : Text(title))
-        .timingsButton()
     }
 
     private func row(_ agent: WatchAgent) -> some View {
@@ -296,9 +291,6 @@ private struct WaitingList: View {
                     }
                     .buttonStyle(.plain)
                 }
-                #if DEBUG
-                    NavigationLink(value: WatchRoute.timings) { Text(verbatim: "Timings") }.buttonStyle(.watch())
-                #endif
             }
             .padding(.horizontal, 3)
         }
@@ -360,21 +352,5 @@ extension WatchApproval {
         }
         if command != nil { return String(localized: "Run a command") }
         return tool
-    }
-}
-
-extension View {
-    /// The way to the timing log, which only a debug build has.
-    @ViewBuilder func timingsButton() -> some View {
-        #if DEBUG
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink(value: WatchRoute.timings) { Image(systemName: "stopwatch") }
-                        .accessibilityLabel(Text(verbatim: "Timings"))
-                }
-            }
-        #else
-            self
-        #endif
     }
 }
