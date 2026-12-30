@@ -155,6 +155,19 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
     });
 
+    test('never names a menu item by a title typed in an earlier card', async () => {
+        await openChat([
+            call('computer_act', { action: 'type', app: 'Mail', element: 9, text: 'Garden budget' }, 'done\ttype\tMail'),
+            { id: 'next', kind: 'user', createdAt: calls + 1, turnId: null, text: 'Go on', attachments: [] } as unknown as ChatItem,
+            call('computer_menu', { app: 'Mail' }, 'done\tmenu\tMail\nmenu\t  [7] Garden budget\nmenu\t  [8] Zoom'),
+            call('computer_menu', { app: 'Mail', item: ['8'] }, 'done\tmenu\tMail\ndetail\tmenu\tWindow > Zoom'),
+            call('computer_menu', { app: 'Mail', item: ['7'] }, null, 'running')
+        ]);
+        await atWork();
+        expect(text()).toContain('Window > Zoom');
+        expect(text()).not.toContain('Garden budget');
+    });
+
     test('thinks between two calls, and marks the app it moved to', async () => {
         await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE)]);
         await atWork();

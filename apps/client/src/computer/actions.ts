@@ -71,6 +71,13 @@ function shownKeys(keys: unknown): string | null {
     return combos.length === 0 || combos.some((combo) => [...combo].length === 1) ? null : combos.join(', ');
 }
 
+/* The text a call types, in lowercase. */
+export function typedIn(input: Call['input']): string[] {
+    const filled = Array.isArray(input.steps) ? input.steps.map((step: { value?: unknown } | null) => step?.value) : [];
+
+    return [input.text, input.value, ...filled].flatMap((text) => (typeof text === 'string' && text.trim() !== '' ? [text.trim().toLowerCase()] : []));
+}
+
 function linesOf(call: Call): string[][] {
     return (call.output ?? '').split('\n').map((line) => line.split('\t'));
 }
@@ -96,9 +103,11 @@ class RunReader {
     private readonly names = new Map<string, string>();
     private readonly labels = new Map<string, Map<string, string>>();
     private readonly menuItems = new Map<string, string>();
-    private readonly typed: string[] = [];
+    private readonly typed: string[];
 
-    constructor(calls: readonly Call[]) {
+    constructor(calls: readonly Call[], typed: readonly string[]) {
+        this.typed = [...typed];
+
         // Over the whole run first, so an app does not change its name between a call and its answer.
         for (const call of calls) {
             const lines = linesOf(call);
@@ -113,14 +122,7 @@ class RunReader {
     }
 
     read(call: Call): ComputerAction {
-        const filled = Array.isArray(call.input.steps) ? call.input.steps.map((step: { value?: unknown } | null) => step?.value) : [];
-
-        for (const text of [call.input.text, call.input.value, ...filled]) {
-            if (typeof text === 'string' && text.trim() !== '') {
-                this.typed.push(text.trim().toLowerCase());
-            }
-        }
-
+        this.typed.push(...typedIn(call.input));
         const lines = linesOf(call);
         const verb = verbOf(call);
         const app = verb === 'apps' ? null : this.appOf(call, lines);
@@ -238,10 +240,13 @@ function outcomeOf(call: Call, lines: readonly string[][]): Pick<ComputerAction,
     return { state: call.state === 'error' || lines.some(([word]) => word === 'stopped') ? 'failed' : 'done', code };
 }
 
-/* What the agent did, in the words a person would use; its thoughts are not among them. */
-export function computerActions(steps: readonly ToolRunStep[]): ComputerAction[] {
+/*
+ * What the agent did, in the words a person would use; its thoughts are not among them. `typed` is what it typed before
+ * this run, since a title typed in one run may be chosen from a menu in a later one.
+ */
+export function computerActions(steps: readonly ToolRunStep[], typed: readonly string[] = []): ComputerAction[] {
     const calls = steps.filter((step) => step.kind === 'call');
-    const reader = new RunReader(calls);
+    const reader = new RunReader(calls, typed);
 
     return calls.map((call) => reader.read(call));
 }

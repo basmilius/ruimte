@@ -132,6 +132,18 @@ describe('searchChat', () => {
         expect(computerLines(calls, i18next.getFixedT('en', 'computer')).get('click')).not.toContain('New Message');
     });
 
+    test('a call in a card is not found by a title the agent typed in an earlier card', () => {
+        const calls = [
+            tool('type', { action: 'type', app: 'Mail', element: 1, text: 'Garden budget' }, 'done\ttype\tMail', { name: 'mcp__ruimte__computer_act' }),
+            { id: 'next', kind: 'user', createdAt: 2, turnId: 't1', text: 'Go on' } as ChatItem,
+            tool('list', { app: 'Mail' }, 'done\tmenu\tMail\nmenu\t  [7] Garden budget', { name: 'mcp__ruimte__computer_menu' }),
+            tool('pick', { app: 'Mail', item: ['7'] }, 'done\tmenu\tMail\ndetail\tmenu\tWindow > Garden budget', { name: 'mcp__ruimte__computer_menu' })
+        ];
+        const cardLines = computerLines(calls, i18next.getFixedT('en', 'computer'));
+
+        expect(searchChat(calls, query('Garden budget'), { cardLines }).hits).toEqual([]);
+    });
+
     test('a note drawn as a bubble is found in the words the bubble shows', () => {
         const notes: ChatItem[] = [
             {
