@@ -61,6 +61,21 @@ final class ChatComputerRunTests: XCTestCase {
             ChatComputerRun.apps(actions(calls)), [ComputerApp(name: "Mail", bundleID: "com.apple.mail")])
     }
 
+    func testAMenuItemChosenByItsNumberGoesByItsTitleUntilTheMacSaysItsPath() {
+        func choose(_ id: String, _ output: String?, state: String = "done") -> JSONValue {
+            call(id, "computer_menu", ["app": .string("Mail"), "item": .array([.string("7")])], output, state: state)
+        }
+        let list = call(
+            "a", "computer_menu", ["app": .string("Mail")],
+            "done\tmenu\tMail\nmenu\t[6] Window >\nmenu\t  [7] Inbox (cmd+1) checked")
+        let calls = [
+            list, choose("b", nil, state: "running"),
+            choose("c", "done\tmenu\tMail\ndetail\tmethod\tAXPress\ndetail\tmenu\tWindow > Inbox"),
+        ]
+        XCTAssertEqual(actions(calls).map(\.object), [nil, "Inbox", "Window > Inbox"])
+        XCTAssertEqual(actions([choose("d", nil, state: "running")]).map(\.object), [nil])
+    }
+
     func testAnAppKeepsOneNameWhateverTheAgentCallsIt() {
         let calls = [
             call("a", "computer_open", ["app": .string("Rekenmachine")], "done\topen\tRekenmachine"),

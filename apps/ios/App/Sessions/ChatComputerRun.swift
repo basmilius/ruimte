@@ -146,6 +146,7 @@ private struct ComputerRunReader {
     /// What the agent calls an app, by the name the Mac answered with: "Calculator" is "Rekenmachine" on a Dutch one.
     private var names: [String: String] = [:]
     private var labels: [String: [String: String]] = [:]
+    private var menuItems: [String: [String: String]] = [:]
     private var typed: [String] = []
 
     /// Learns from the whole run first, so an app does not change its name between a call and its answer.
@@ -193,10 +194,10 @@ private struct ComputerRunReader {
         return ComputerApp(name: String(match.1), bundleID: name)
     }
 
-    private func object(of call: ComputerCall, verb: ComputerVerb, app: ComputerApp?) -> String? {
+    private mutating func object(of call: ComputerCall, verb: ComputerVerb, app: ComputerApp?) -> String? {
         switch verb {
         case .open: return app?.name
-        case .menu: return call.input["item"]?.arrayValue?.first?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
+        case .menu: return menuItem(of: call, app: app)
         case .key: return Self.shownKeys(call.input["combo"])
         case .click, .type, .setValue, .drag, .read:
             if let target = call.word(2, after: "target"), target != "-" { return withoutTyped(target) }
@@ -204,6 +205,23 @@ private struct ComputerRunReader {
             return withoutTyped(labels[app?.name ?? ""]?[element])
         case .look, .apps, .scroll, .wait, .fill: return nil
         }
+    }
+
+    /// The path the Mac says it chose. An item asked for by its number in a listing goes by its title there until then.
+    private mutating func menuItem(of call: ComputerCall, app: ComputerApp?) -> String? {
+        // A listing line: `  [7] Save (cmd+s) checked disabled >`, with only its title sure to be there.
+        let listed = /\s*\[(\d+)\] (.+?)(?: \([^)]*\))?(?: checked)?(?: disabled)?(?: >)?/
+        for line in call.lines where line.count > 1 && line[0] == "menu" {
+            guard let match = line[1].wholeMatch(of: listed) else { continue }
+            menuItems[app?.name ?? "", default: [:]][String(match.1)] = String(match.2)
+        }
+        guard let asked = call.input["item"]?.arrayValue?.first?.stringValue, !asked.isEmpty else { return nil }
+        if let chosen = call.lines.first(where: { $0.count > 2 && $0[0] == "detail" && $0[1] == "menu" })?[2],
+            !chosen.isEmpty
+        {
+            return chosen
+        }
+        return asked.wholeMatch(of: /\d+/) == nil ? asked : menuItems[app?.name ?? ""]?[asked]
     }
 
     /// Keys as a person says them, unless they spell text.
