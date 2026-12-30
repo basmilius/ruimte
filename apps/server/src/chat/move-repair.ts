@@ -58,10 +58,13 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, { chatId, to: ta
     }
     await placeAgents(chatId, agents, { from: chatsId, to: targetId, back: false }, deps);
     let complete = true;
-    await moveDesigns(agents, { scratch: deps.scratchFolder, target: target.folder }, { back: false }).catch((e: unknown) => {
-        complete = false;
-        console.error(`Moving the designs of a repaired chat move failed: ${errorText(e)}`);
-    });
+    // Each on its own, so one that cannot move keeps no other back.
+    for (const moving of agents) {
+        await moveDesigns([moving], { scratch: deps.scratchFolder, target: target.folder }, { back: false }).catch((e: unknown) => {
+            complete = false;
+            console.error(`Moving the design of agent ${moving.agent.node.id} failed: ${errorText(e)}`);
+        });
+    }
     const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
     if (snooze !== undefined && snooze.projectId !== targetId) {
         deps.snoozes.set(targetId, chatId, snooze.until);
@@ -85,7 +88,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, { chatId, to: ta
     await deps.chats
         .deliverNote(chatId, { noteId: `moved-${targetId}`, ...movedNote({ name: target.name, folder: target.folder, leftAt }) })
         .catch((e: unknown) => console.error(`Leaving the note of a repaired chat move failed: ${errorText(e)}`));
-    return (await settleAgents(agents, { ...target, leftAt }, deps)) && complete;
+    return (await settleAgents(agents, { ...target, ownFolder, leftAt }, deps)) && complete;
 }
 
 /*

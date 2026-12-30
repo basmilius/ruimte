@@ -190,7 +190,7 @@ export async function withAgentsHeld(
  */
 export async function settleAgents(
     plan: readonly MovingAgent[],
-    target: { projectId: string; folder: string; name: string; leftAt: string | null },
+    target: { projectId: string; folder: string; name: string; ownFolder: string; leftAt: string | null },
     deps: Pick<MoveAgentsDeps, 'scratchFolder' | 'hiddenAgents' | 'chats'>
 ): Promise<boolean> {
     let complete = true;
@@ -208,7 +208,10 @@ export async function settleAgents(
                 });
             }
             if (info?.cwd === target.folder) {
-                await deps.chats.deliverNote(id, { noteId: `moved-${target.projectId}`, ...movedNote({ ...target, design: designTo }) });
+                // Only the chat's own folder goes along; an agent mostly worked beside it, in the folder all of Chats shares.
+                const worked = agent.node.cwd ?? deps.scratchFolder;
+                const leftAt = isWithin(target.ownFolder, worked) ? target.leftAt : worked;
+                await deps.chats.deliverNote(id, { noteId: `moved-${target.projectId}`, ...movedNote({ ...target, leftAt, design: designTo }) });
             }
         } catch (e) {
             complete = false;

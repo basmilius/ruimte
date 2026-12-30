@@ -100,12 +100,13 @@ function chatMoveRefusalDeps(wiring: ChatMoveWiring): MoveRefusalDeps {
             },
             working: (agentId) => {
                 const chat = chats.get(agentId);
-                const terminal = sessions.get(agentId);
+                const terminal = sessions.get(agentId)?.agent?.status;
                 // One that is held for the move is busy by the move itself.
                 return (
                     (chat !== undefined && !chat.isRelocating && (chat.busy || chatIsWorking(chat.info))) ||
                     // The shell of a terminal agent outlives its CLI, and an idle CLI has no Stop a person could press.
-                    (terminal?.exited === false && terminal.agent?.status !== 'idle' && terminal.agent?.status !== 'exited') ||
+                    terminal === 'running' ||
+                    terminal === 'needs-you' ||
                     outbox.ofTarget(agentId).length > 0
                 );
             }

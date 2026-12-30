@@ -616,6 +616,30 @@ describe('moving a chat from Chats into a project', () => {
             expect(journal.pending()).toEqual([]);
         });
 
+        test('a design the next start cannot move keeps no other design in Chats', async () => {
+            const target = await store.openProject({ folder: join(root, 'vinyl'), name: 'vinyl', createFolder: true });
+            const to = target.summary.projectId;
+            store.release(to);
+            const label = '.ruimte/private/designs/label';
+            const [child, designer] = store.hiddenAgents.openedUnder(chatsId, chatId);
+            for (const folder of [join(store.scratchFolder, label), join(root, 'vinyl', label)]) {
+                await mkdir(folder, { recursive: true });
+                await writeFile(join(folder, 'index.html'), '<p>label</p>');
+            }
+            const agents = [
+                { agent: { ...child!, design: label }, designTo: label },
+                { agent: designer!, designTo: DESIGN }
+            ];
+            await journal.begin({ chatId, to, folder: join(root, 'vinyl'), agents });
+            const view = (await store.read(chatsId)).views.find((entry) => entry.id === chatId)!;
+            await store.mutate(to, (content) => ({ content: { ...content, views: [view] }, result: undefined }));
+
+            await chatMover(wiring()).repair();
+            expect(await readdir(join(root, 'vinyl', DESIGN))).toEqual(['index.html']);
+            expect(await readdir(join(store.scratchFolder, label))).toEqual(['index.html']);
+            expect(journal.pending()).toHaveLength(1);
+        });
+
         test('an agent that was out of memory goes on in Chats after a move that is taken back', async () => {
             expect(await daemon.chats.unloadIdle(childId)).toBe(true);
             expect(daemon.chats.get(childId)).toBeUndefined();
@@ -640,6 +664,12 @@ describe('moving a chat from Chats into a project', () => {
             expect(design).not.toBe(DESIGN);
             await say(childId, 'go on');
             expect(JSON.stringify(itemsOf(daemon, childId).at(-1))).toContain(`The pages of your design are now in \`${design}\``);
+        });
+
+        test('tells an agent its files stay in the folder of Chats it worked in', async () => {
+            await moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps());
+            await say(childId, 'go on');
+            expect(JSON.stringify(itemsOf(daemon, childId).at(-1))).toContain(`Files you made earlier are still in ${store.scratchFolder}.`);
         });
 
         test('refuses while an agent stands on a canvas of Chats or works in a worktree', async () => {

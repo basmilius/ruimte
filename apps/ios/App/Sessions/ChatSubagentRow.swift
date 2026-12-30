@@ -51,7 +51,10 @@ private struct ChatSubagentOwnRow: View {
 
     var body: some View {
         Group {
-            if let source = designSource, let folder = source.workspace.session.designAgents.folder(source.agent) {
+            if let source = designSource,
+                let folder = source.workspace.session.designAgents.folder(
+                    project: source.workspace.projectID, agent: source.agent)
+            {
                 ChatDesignTaskCard(
                     item: item, crumb: crumb, agentID: source.agent, folder: folder, workspace: source.workspace,
                     presentation: presentation)
@@ -59,7 +62,7 @@ private struct ChatSubagentOwnRow: View {
                 row
             }
         }
-        .task(id: "\(item.childId ?? ""):\(presentation.connected)") {
+        .task(id: "\(designSource?.workspace.projectID ?? ""):\(item.childId ?? ""):\(presentation.connected)") {
             guard let source = designSource, presentation.connected else { return }
             await source.workspace.session.designAgents.ask(project: source.workspace.projectID, agent: source.agent)
         }

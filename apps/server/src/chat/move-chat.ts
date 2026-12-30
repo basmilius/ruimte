@@ -335,7 +335,7 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
     }
     deps.tasksMoved(taskIds);
     // An agent that did not hear of the move keeps the journal, so the next start tells it.
-    if (await settleAgents(agents, { projectId: target.projectId, name: target.name, folder, leftAt }, deps)) {
+    if (await settleAgents(agents, { projectId: target.projectId, name: target.name, folder, ownFolder, leftAt }, deps)) {
         await endJournal();
     }
 
