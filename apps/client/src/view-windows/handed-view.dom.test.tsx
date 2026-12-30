@@ -31,7 +31,7 @@ const VERSION = {
     number: 2,
     createdAt: 1,
     title: 'Weekly report',
-    files: [],
+    files: [{ name: 'report.md', mime: 'text/markdown', size: 12 }],
     totalBytes: 0,
     provenance: { maker: 'agent' },
     copiedTo: []
