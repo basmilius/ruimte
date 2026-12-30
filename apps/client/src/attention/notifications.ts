@@ -27,7 +27,7 @@ import { watchEveryMachine } from '@/workspace/connections';
 import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
-import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow } from './window-projects';
+import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow, isNodeLeftToAnotherWindow } from './window-projects';
 
 /*
  * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
@@ -203,13 +203,19 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     };
 
     const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
-        // Only a window that shows the project, or Home, knows whether a person is looking at the node.
-        const isLeft = (): Promise<boolean> | boolean =>
-            node.ofHome
-                ? isHomeLeftToAnotherWindow(splitKey((node.parent ?? node).key).endpointId)
-                : node.project !== null && isLeftToAnotherWindow(node.project);
+        const { here, ofHome, project } = node;
+        const place = node.parent ?? node;
 
-        if (!node.here && (await isLeft())) {
+        // Only the window that shows the node, or Home, knows whether a person is looking at it.
+        const isLeft = (): Promise<boolean> | boolean => {
+            if (ofHome) {
+                return !here && isHomeLeftToAnotherWindow(splitKey(place.key).endpointId);
+            }
+
+            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project));
+        };
+
+        if (await isLeft()) {
             return;
         }
 

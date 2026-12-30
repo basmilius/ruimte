@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
 import { useWindowTabs } from '@/project/window-tabs';
+import { useDocument } from '@/state/document';
 import { HOME_CHATS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -8,6 +9,7 @@ import { useProjectList } from '@/state/project-list';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
+import { provideViewHomes } from '@/state/view-homes';
 import { setAuxWindowId } from '@/state/window-target';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { enterWorkspace } from '@/workspace/connections';
@@ -30,6 +32,7 @@ const MAIN = emptyCanvas();
 const REVIEW: ProjectView = { kind: 'chat', id: 'review', name: 'Review', node: {} };
 const BUILD: ProjectView = { kind: 'terminal', id: 'build', name: 'Build', node: {} };
 const THERE_LOCK = `ruimte-window-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
+const THERE_MAIN_LOCK = `ruimte-main-window-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
 const THERE_SHOWN_LOCK = `ruimte-shown-project-${endpointKey(ENDPOINT, THERE.projectId)}`;
 
 let machine: FakeMachine;
@@ -420,6 +423,55 @@ describe('several windows', () => {
         await soundsSettled();
 
         expect(bodies()).toEqual(['Done.']);
+    });
+
+    test.each(['helper', 'review'])('an auxiliary window leaves %s to the main window, which has the view it is in', async (chatId) => {
+        useTasks.getState().putTask(ENDPOINT, taskOf('tests', { projectId: THERE.projectId, parentId: REVIEW.id, childId: 'helper' }));
+        stops.push(() => useTasks.getState().forget(ENDPOINT));
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.getState().setActiveView(BUILD.id);
+        useDocument.getState().closeViewTab(REVIEW.id);
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        provideViewHomes({ elsewhere: () => true, reach: () => undefined });
+        stops.push(() => provideViewHomes(null));
+        const main = { name: THERE_MAIN_LOCK, mode: 'shared' };
+        locks.held.push(main);
+        await start();
+        await waits(1, chatId);
+        expect(shown).toEqual([]);
+
+        await terminal({ status: 'running' });
+        await terminal({ status: 'idle', updatedAt: 2 });
+        expect(bodies()).toEqual(['Finished']);
+
+        // With the main window on another project nobody else speaks for this one.
+        locks.held.splice(locks.held.indexOf(main), 1);
+        await status({ status: 'running' }, chatId);
+        await waits(2, chatId);
+        expect(bodies()).toEqual(['Finished', 'Wants to run: bun test']);
+    });
+
+    test('the main window leaves an agent to the auxiliary window that has its view', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.getState().setActiveView(BUILD.id);
+        useDocument.getState().closeViewTab(REVIEW.id);
+        provideViewHomes({ elsewhere: (viewId) => viewId === REVIEW.id, reach: () => undefined });
+        stops.push(() => provideViewHomes(null));
+        await start();
+        await waits();
+
+        expect(shown).toEqual([]);
+        expect(locks.held.map((lock) => lock.name)).toContain(THERE_MAIN_LOCK);
+    });
+
+    test('the main window speaks for a hidden chat, which can stand in no cell', async () => {
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        useDocument.setState({ views: [BUILD, { ...REVIEW, hidden: true } as ProjectView] });
+        await start();
+        await waits();
+
+        expect(bodies()).toEqual(['Wants to run: bun test']);
     });
 
     test('a project another window has is left to that window', async () => {
