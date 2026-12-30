@@ -19,14 +19,17 @@ let machine: HomeMachine;
 let mac: HomeClient;
 let chat: HomeChat;
 
-beforeEach(async () => {
-    machine = await HomeMachine.open();
-    mac = machine.client();
-    await mac.watch(MAC);
-    chat = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
-});
+/* For the groups that ask a machine something; the others would boot a daemon for nothing. */
+function withMachine(): void {
+    beforeEach(async () => {
+        machine = await HomeMachine.open();
+        mac = machine.client();
+        await mac.watch(MAC);
+        chat = resultOf(await mac.ask<HomeChat>('home.prepare', {}));
+    });
 
-afterEach(() => machine.close());
+    afterEach(() => machine.close());
+}
 
 /* Puts a card on the Mac as a chat of Home does, and answers it as the client draws it. */
 async function put(id: string, ui: string, rest: Record<string, unknown> = {}): Promise<HomeCard> {
@@ -82,6 +85,8 @@ describe('the blocks an agent of Home hears of', () => {
 });
 
 describe('what a card reads', () => {
+    withMachine();
+
     test('is the agents of every open project with the project they are in, read again after ten seconds', async () => {
         await working('lexer');
         const agents = await put('agents', AGENTS);
@@ -238,6 +243,8 @@ describe('what a card reads', () => {
 });
 
 describe('what a person does on a card', () => {
+    withMachine();
+
     test('opens a node of any open project, and none of a project that closed', async () => {
         const link = await put('link', '<Node id="cart">The cart</Node>');
 
