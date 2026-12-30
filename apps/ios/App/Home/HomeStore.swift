@@ -451,12 +451,13 @@ final class HomeChoices {
     ) {
         let version = Version(card)
         self.version = version
-        model = UiBlockModel(chatID: "", itemID: card.id, block: card.block) { request, payload in
+        model = UiBlockModel(chatID: "", itemID: card.id, block: card.block, reopens: true) { request, payload in
             // The place of a row in a live list says nothing about which row it is, so the press holds what it showed.
             let press: [String: JSONValue] = [
                 "revision": payload["revision"] ?? .null, "choiceId": payload["choiceId"] ?? .null,
                 "values": payload["values"] ?? .object([:]),
                 "shown": payload["choiceId"]?.stringValue.flatMap { version.model?.shown(choice: $0) } ?? .null,
+                "says": payload["choiceId"]?.stringValue.flatMap { version.model?.says(choice: $0) } ?? .null,
             ]
             let id = version.requestID(for: .object(press))
             guard

@@ -16,7 +16,14 @@ public final class UiBlockModel {
     public private(set) var isCurrent = false
     private(set) var values: JSONValue = .object([:])
     public private(set) var readings: [String: JSONValue] = [:]
-    public private(set) var answer: JSONValue?
+    /// The choice a person sent. While `reopens`, only as long as one on screen still says what it said, wherever it
+    /// stands now.
+    public var answer: JSONValue? {
+        guard reopens, let pressed else { return pressed }
+        guard let place = place(of: pressed) else { return nil }
+        return .object((pressed.objectValue ?? [:]).merging(["choiceId": .string(place)]) { $1 })
+    }
+    private var pressed: JSONValue?
     public private(set) var sending = false
     public private(set) var reading = false
     public private(set) var error: String?
@@ -41,6 +48,8 @@ public final class UiBlockModel {
     @ObservationIgnored private let pollInterval: Duration?
     @ObservationIgnored private let chatID: String
     @ObservationIgnored private let itemID: String
+    /// A card outside a chat goes on reading once it was answered, and its next readings may ask something else.
+    @ObservationIgnored private let reopens: Bool
     @ObservationIgnored private let request: Request
     @ObservationIgnored private let interpreter: UiInterpreter
     @ObservationIgnored private var queryValues: [String: JSONValue] = [:]
@@ -59,7 +68,7 @@ public final class UiBlockModel {
     public init(
         chatID: String, itemID: String, block: JSONValue, interpreter: UiInterpreter = .shared,
         inputSettle: Duration = .milliseconds(300), readInterval: Duration = .seconds(10),
-        pollInterval: Duration? = .seconds(10), request: @escaping Request
+        pollInterval: Duration? = .seconds(10), reopens: Bool = false, request: @escaping Request
     ) {
         self.chatID = chatID
         self.itemID = itemID
@@ -68,6 +77,7 @@ public final class UiBlockModel {
         self.inputSettle = inputSettle
         self.readInterval = readInterval
         self.pollInterval = pollInterval
+        self.reopens = reopens
         self.request = request
         if complete, let last = Self.lastResults[resultKey] {
             result = last
@@ -166,7 +176,7 @@ public final class UiBlockModel {
             queryValues = [:]
             readTickets = [:]
             queryInputsDirty = false
-            answer = nil
+            pressed = nil
             lastRead = nil
             resolvedLinks = [:]
             diffs = [:]
@@ -184,7 +194,7 @@ public final class UiBlockModel {
             }
         }
         if let answered, answered["revision"] == block["revision"] {
-            answer = answered
+            pressed = answered
             values = answered["values"] ?? values
         }
         if await evaluate() { rememberResult() }
@@ -254,7 +264,44 @@ public final class UiBlockModel {
 
     /// Whether the person sent this choice, and its place still shows what they pressed.
     public func chose(_ nodeID: String) -> Bool {
-        answer?["choiceId"]?.stringValue == nodeID && stands(answer?["shown"], at: nodeID)
+        guard let answer, answer["choiceId"]?.stringValue == nodeID else { return false }
+        return reopens || stands(answer["shown"], at: nodeID)
+    }
+
+    /// What tells a choice from another wherever it stands: its label with the context it sends, or all its row shows
+    /// where it sends none.
+    public func says(choice nodeID: String) -> JSONValue? {
+        guard let choice = Self.node(nodeID, in: nodes) else { return nil }
+        guard let context = choice["props"]?["context"], context != .null else {
+            return shown(choice: nodeID).map { .array([Self.withoutIDs($0), Self.withoutIDs(choice)]) }
+        }
+        return .array([context, Self.withoutIDs(choice["children"] ?? .null)])
+    }
+
+    private func place(of pressed: JSONValue) -> String? {
+        guard let id = pressed["choiceId"]?.stringValue else { return nil }
+        guard let said = pressed["says"], said != .null, says(choice: id) != said else { return id }
+        let alike = Self.choices(in: nodes).filter { says(choice: $0) == said }
+        return alike.count == 1 ? alike[0] : nil
+    }
+
+    private static func choices(in nodes: [JSONValue]) -> [String] {
+        nodes.flatMap { node in
+            (node["type"] == .string("Choice") ? [node["id"]?.stringValue].compactMap(\.self) : [])
+                + choices(in: node["children"]?.arrayValue ?? [])
+        }
+    }
+
+    /// The id of a node in a list holds its place there.
+    private static func withoutIDs(_ value: JSONValue) -> JSONValue {
+        switch value {
+        case .array(let nodes): return .array(nodes.map(withoutIDs))
+        case .object(var node):
+            node["id"] = nil
+            if let children = node["children"] { node["children"] = withoutIDs(children) }
+            return .object(node)
+        default: return value
+        }
     }
 
     public func failed(_ nodeID: String) -> Bool {
@@ -277,16 +324,17 @@ public final class UiBlockModel {
         failedChoiceID = nil
         choiceFailure = nil
         let shown = shown(choice: nodeID)
+        let says = says(choice: nodeID)
         let revision = block["revision"]
         let blockID = block["id"]
         defer { sending = false }
         do {
             let response = try await request(.chatUiChoice, payload(["choiceId": .string(nodeID)]))
             guard revision == block["revision"], blockID == block["id"] else { return }
-            answer = .object([
+            pressed = .object([
                 "choiceId": .string(nodeID),
                 "state": .string(response["queued"]?.boolValue == true ? "queued" : "sent"),
-                "shown": shown ?? .null,
+                "shown": shown ?? .null, "says": says ?? .null,
             ])
             error = nil
         } catch {
@@ -309,12 +357,23 @@ public final class UiBlockModel {
         return response
     }
 
-    /// The link a person tapped, read once more where the readings it was asked with had passed.
+    /// The link a person tapped, read once more where the readings it was asked with had passed. The next readings may
+    /// put another row in its place, which nobody tapped.
     public func follow(nodeID: String) async throws -> JSONValue {
+        let tapped = target(of: nodeID)
         let response = try await link(nodeID: nodeID)
         guard response["code"] == .string("stale-read") else { return response }
         await readAgain()
+        guard target(of: nodeID) == tapped else { return response }
         return try await link(nodeID: nodeID)
+    }
+
+    /// What a node links to, by the props `link` of the catalog names. The rest of its row may change meanwhile.
+    private func target(of nodeID: String) -> [String: JSONValue]? {
+        guard let node = Self.node(nodeID, in: nodes) else { return nil }
+        let names: Set = ["id", "node", "path", "file", "line", "start", "sha"]
+        return (node["props"]?.objectValue ?? [:]).filter { names.contains($0.key) }
+            .merging(["type": node["type"] ?? .null]) { $1 }
     }
 
     /// Whether nobody knows yet what this link is, or its last answer may have passed.

@@ -133,6 +133,9 @@ struct UiLinkFace {
                 context.host.open?(destination)
                 return nil
             }
+            if reading["code"] == .string("stale-read") {
+                return String(localized: "This just changed. Look at it and try again.")
+            }
             return UiReason.text(reading) ?? String(localized: "Outside the project, shown as text")
         } catch is CancellationError {
             return nil
