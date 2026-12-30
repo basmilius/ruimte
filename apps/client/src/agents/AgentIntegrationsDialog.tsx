@@ -1,6 +1,6 @@
 import { CliMark } from '@adecore/agents-react/providers';
 import { Button, Dialog, FormError, ScrollArea, Skeleton } from '@adecore/ui';
-import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentIntegrationsSummary, AgentKind, FromMachine } from '@ruimte/contracts';
+import type { AgentIntegration, AgentIntegrationFile, AgentIntegrationReport, AgentIntegrationsSummary, FromMachine } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -72,17 +72,9 @@ export function IntegrationDetails({
                 </div>
             )}
             {entry.state !== 'on' && <p>{t('agents.integrations.off', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}</p>}
-            {entry.provider === 'codex' && <p>{t('agents.integrations.codexRule')}</p>}
-            {entry.provider === 'antigravity' && <p>{t('agents.integrations.antigravityRule')}</p>}
         </div>
     );
 }
-
-// What a person gets from allowing each CLI, in one line; the files and the details live in the settings.
-const DIALOG_GAINS: Partial<Record<AgentKind, string>> = {
-    codex: 'agents.integrations.dialog.statusAndTool',
-    antigravity: 'agents.integrations.dialog.doneAndTool'
-};
 
 interface IntegrationChoicesProps {
     summary: FromMachine<AgentIntegrationsSummary> | null;
@@ -114,7 +106,10 @@ export function IntegrationChoices({ summary, choice: { reports, busy, error, ch
                                 {t('agents.integrations.migrated', { provider: INTEGRATION_NAMES[entry.provider] ?? entry.provider })}
                             </p>
                         )}
-                        <p className="mt-1 text-sm text-text-muted">{t(DIALOG_GAINS[entry.provider] ?? 'agents.integrations.dialog.status')}</p>
+                        {/* Antigravity has no hook for work under way or a question. */}
+                        <p className="mt-1 text-sm text-text-muted">
+                            {t(`agents.integrations.dialog.${entry.provider === 'antigravity' ? 'done' : 'status'}`)}
+                        </p>
                         {failed.length > 0 ? (
                             <IntegrationReports reports={failed} />
                         ) : own === undefined && awaitsChoice(entry) ? (
