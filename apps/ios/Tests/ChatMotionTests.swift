@@ -341,6 +341,36 @@ final class ChatMotionTests: XCTestCase {
         XCTAssertEqual(most, 1, "Only the marker of the second item")
     }
 
+    /// What covers the words has their layout worked out again each time the answer grows, so it goes once they stand
+    /// there. The text itself is not built anew for that, or VoiceOver loses its place in it.
+    @MainActor func testAParagraphThatFadedInKeepsItsElementAndNotItsCovers() async throws {
+        try NativePresentationProbe.enableAccessibility()
+        let stage = try await ChatStage()
+        defer { stage.close() }
+        func covers() -> Int {
+            NativePresentationProbe.elements(in: stage.window).filter { "\(type(of: $0))" == "ChatVeilView" }.count
+        }
+        func paragraph() throws -> NSObject {
+            try XCTUnwrap(
+                NativePresentationProbe.elements(in: stage.window).first {
+                    $0.accessibilityLabel?.hasPrefix("The slow part") == true
+                })
+        }
+        var text = "The slow part "
+        stage.receive(text, streaming: true)
+        for _ in 0..<60 where covers() == 0 { await displayFrames(1) }
+        XCTAssertEqual(covers(), 1)
+        let element = try paragraph()
+        for more in ["was the sort. ", "\n\nIt ran on every key press. "] {
+            text += more
+            stage.receive(text, streaming: true, textOnly: true)
+            for _ in 0..<60 where stage.pacer.isBehind { await displayFrames(1) }
+            for _ in 0..<120 where covers() > 0 { await displayFrames(1) }
+            XCTAssertEqual(covers(), 0)
+            XCTAssertIdentical(try paragraph(), element)
+        }
+    }
+
     @MainActor func testARowBuiltAnewHalfwayAnAnswerIsNotEmptyAtFirst() {
         let text = "A heading and\n\n- one item\n- another item"
         func height(streaming: Bool, _ text: String) -> CGFloat {

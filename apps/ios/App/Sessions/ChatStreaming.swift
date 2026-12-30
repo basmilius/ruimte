@@ -342,25 +342,37 @@ struct ChatFadingText: View {
     @Environment(\.chatArriving) private var arriving
     @Environment(\.chatGround) private var ground
     @State private var arrivals = ChatKept(ChatWordArrivals())
+    @State private var fades = 0
 
     var body: some View {
+        // Read, so the covers go once the last words faded in.
+        let _ = fades
         let plain = String(text.characters)
-        arrivals.value.read(plain, arriving: arriving, now: CACurrentMediaTime())
+        let _ = arrivals.value.read(plain, arriving: arriving, now: CACurrentMediaTime())
         let begins = arrivals.value.begins
-        return rendered(plain, begins: begins.keys.sorted())
-            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-                if !begins.isEmpty {
-                    GeometryReader { geometry in
-                        ChatVeil(
-                            covers: covers(begins) { layouts.map { (geometry[$0.origin], $0.layout) } }, ground: ground)
-                    }
-                    .allowsHitTesting(false).accessibilityHidden(true)
+        rendered(plain)
+            .overlay(alignment: .topLeading) {
+                // SwiftUI works out the layout of a text again for whoever reads it each time the row moves or grows.
+                // So a second one is read, only while words fade in. A reader that comes and goes around the text
+                // itself would build that anew, and VoiceOver would lose its place in it.
+                if let last = begins.values.max() {
+                    words(plain, begins: begins.keys.sorted())
+                        .fixedSize(horizontal: false, vertical: true).hidden()
+                        .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                            GeometryReader { geometry in
+                                ChatVeil(
+                                    covers: covers(begins) { layouts.map { (geometry[$0.origin], $0.layout) } },
+                                    ground: ground)
+                            }
+                        }
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                        .onFaded(from: last) { fades += 1 }
                 }
             }
     }
 
-    @ViewBuilder private func rendered(_ plain: String, begins: [Int]) -> some View {
-        let output = words(plain, begins: begins)
+    @ViewBuilder private func rendered(_ plain: String) -> some View {
+        let output = words(plain, begins: [])
         if text.runs[ChatPillAttribute.self].contains(where: { $0.0 != nil }) {
             output.textRenderer(ChatPillRenderer())
         } else {
@@ -513,6 +525,18 @@ private final class ChatVeilView: UIView {
     }
 }
 
+extension View {
+    /// Runs `action` once what began to fade in at `begin` stands there.
+    fileprivate func onFaded(from begin: Double, _ action: @escaping () -> Void) -> some View {
+        task(latest: begin) {
+            // A frame more than the fade takes, so what is read then has ended.
+            let end = begin + ChatWordArrivals.fade + 1.0 / 60
+            do { try await Task.sleep(for: .seconds(max(0, end - CACurrentMediaTime()))) } catch { return }
+            action()
+        }
+    }
+}
+
 /// Fades a block in that appears whole while an answer is written.
 struct ChatBlockArrival: ViewModifier {
     let enabled: Bool
@@ -520,16 +544,18 @@ struct ChatBlockArrival: ViewModifier {
     @Environment(\.chatGround) private var ground
     /// Decided on the first draw, so a block that was there does not fade when more is written.
     @State private var begin = ChatKept<Double?>(nil)
+    @State private var hasFaded = false
 
     func body(content: Content) -> some View {
         content.overlay {
-            if let begin = started {
+            if !hasFaded, let begin = started {
                 GeometryReader { geometry in
                     // One point more, for a border on the edge.
                     let bounds = CGRect(origin: .zero, size: geometry.size).insetBy(dx: -1, dy: -1)
                     ChatVeil(covers: [.init(id: 0, begin: begin, rects: [bounds])], ground: ground)
                 }
                 .allowsHitTesting(false).accessibilityHidden(true)
+                .onFaded(from: begin) { hasFaded = true }
             }
         }
     }

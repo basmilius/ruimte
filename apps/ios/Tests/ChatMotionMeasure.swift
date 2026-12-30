@@ -111,6 +111,32 @@ final class ChatMotionMeasure: XCTestCase {
         }
     }
 
+    /// Whether a piece of an answer costs more the longer the answer is, by the main thread time of each quarter. Build
+    /// with `SWIFT_OPTIMIZATION_LEVEL=-O`, or the app's own code weighs more than it does for a person.
+    @MainActor func testTheCostOfALongerAnswer() async throws {
+        func prose(_ count: Int) -> [String] { (0..<count).map { Self.paragraphs[$0 % 2] } }
+        for (name, blocks) in [
+            ("8 paragraphs", prose(8)), ("40 paragraphs", prose(40)), ("100 paragraphs", prose(100)),
+            ("table and code", prose(4) + Self.blocks + prose(8)),
+        ] {
+            let (presentation, _, window) = try await chat()
+            defer { window.close() }
+            let characters = Array(blocks.joined(separator: "\n\n"))
+            let pieces = stride(from: 24, through: characters.count, by: 24).map { String(characters[..<$0]) }
+            var costs: [Double] = []
+            for quarter in 0..<4 {
+                let part = pieces[pieces.count * quarter / 4..<pieces.count * (quarter + 1) / 4]
+                let cpu = mainThreadSeconds()
+                for piece in part {
+                    presentation.upsert(Self.reply(piece, streaming: true).chatItem, textOnly: true)
+                    try await Task.sleep(for: .milliseconds(66))
+                }
+                costs.append((mainThreadSeconds() - cpu) / Double(part.count) * 1000)
+            }
+            print("CHAT-COST \(name): \(costs.map { String(format: "%.1f", $0) }.joined(separator: ", ")) ms per piece")
+        }
+    }
+
     @MainActor func testAStreamedAnswer() async throws {
         let (presentation, list, window) = try await chat()
         defer { window.close() }
