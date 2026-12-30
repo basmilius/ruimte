@@ -110,7 +110,6 @@ export async function openForkPage(lead: ProjectNode): Promise<ForkPage> {
     return { here, there, page, order, close };
 }
 
-/* Picks the other machine in the fork dialog. */
 export async function pickOtherMachine(): Promise<void> {
     await clickOn(dialog()?.querySelector('[aria-label="Machine"]') ?? null);
     await until(() => document.querySelector('[role="option"]') !== null);

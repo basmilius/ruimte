@@ -23,9 +23,17 @@ function fromLaptop(rev: number, text: string | null, files?: number): StoredDra
     };
 }
 
-const words = () => chat.composer()!.state.doc.toString();
-const shown = () => chat.page.host.textContent ?? '';
-const tell = (draft: StoredDraft) => act(async () => machine.emit('draft.changed', draft));
+function words() {
+    return chat.composer()!.state.doc.toString();
+}
+
+function shown() {
+    return chat.page.host.textContent ?? '';
+}
+
+function tell(draft: StoredDraft) {
+    return act(async () => machine.emit('draft.changed', draft));
+}
 
 beforeEach(() => {
     localStorage.clear();

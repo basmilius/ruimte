@@ -84,7 +84,6 @@ function BoxComposer({ focused, ...props }: ComponentProps<typeof Composer>) {
 
 interface ChatBoxProps {
     endpointId: string;
-    /* Whether the focus is in the box now. */
     focusWithin: boolean;
     onFocusWithin: (within: boolean) => void;
     /* The chat of the last question, whose answer stands over the box. */

@@ -7,9 +7,8 @@ import { useMachineEntry } from '@/machines/use-machine-entry';
 import { pool } from '@/transport';
 
 /*
- * The body of a node whose machine is not there: which machine, when it last answered, and what
- * can be done. It is the card the whole window shows when its own machine is lost, for one node
- * (`machine-ui/MachineLostScreen.tsx`); the other nodes of the canvas keep working.
+ * The body of a node whose machine is not there: the card the whole window shows when its own machine is lost
+ * (`machine-ui/MachineLostScreen.tsx`), for one node. The other nodes of the canvas keep working.
  */
 export function RemoteNodeOffline({
     machine,

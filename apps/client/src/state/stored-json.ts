@@ -11,7 +11,6 @@ export function browserStorage(): KeyValueStorage | null {
     }
 }
 
-/* Every key of the browser's storage that starts with `prefix`. */
 export function storedKeys(prefix: string): string[] {
     const storage = browserStorage() as (KeyValueStorage & Pick<Storage, 'key' | 'length'>) | null;
     const names = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? '');
@@ -54,7 +53,6 @@ export function storedJson<Value, Stored = Value>(key: string, schema: z.ZodType
     };
 }
 
-/* A list that drops what is no string. */
 export const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
 
 /* Lists of ids per project key, dropping what is no string. */

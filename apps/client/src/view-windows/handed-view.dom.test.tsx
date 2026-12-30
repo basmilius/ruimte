@@ -92,7 +92,9 @@ afterEach(async () => {
     localStorage.clear();
 });
 
-const inFront = (): string | null => useDocument.getState().activeViewId;
+function inFront(): string | null {
+    return useDocument.getState().activeViewId;
+}
 
 describe('a view another window hands to this one', () => {
     test('comes up in front of Routines', async () => {

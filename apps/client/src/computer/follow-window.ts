@@ -7,7 +7,6 @@ const PACE_MS = 200;
 /* How soon to ask again while there is nothing to see. */
 const QUIET_MS = 1_000;
 
-/* Plays the frames of a watch. */
 export interface VideoPlayer {
     push(frame: LiveStreamFrame): void;
     close(): void;

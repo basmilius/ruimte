@@ -47,7 +47,9 @@ const APPROVAL = {
 
 type Shape = string | [string, Shape[]];
 
-const shapeOf = (agents: readonly TreeAgent[]): Shape[] => agents.map(({ id, agents: below }) => (below.length === 0 ? id : [id, shapeOf(below)]));
+function shapeOf(agents: readonly TreeAgent[]): Shape[] {
+    return agents.map(({ id, agents: below }) => (below.length === 0 ? id : [id, shapeOf(below)]));
+}
 
 describe('the agents of a chat', () => {
     test('stand below the one that started them, in the order they were started', () => {

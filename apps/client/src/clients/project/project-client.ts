@@ -48,7 +48,6 @@ interface SaveWait {
     conflicts: number;
 }
 
-/* What a save sent, and which of its views it named as shared. */
 interface SentSave {
     content: ProjectContent;
     shared: string[];

@@ -8,9 +8,17 @@ function threadOf(...items: Record<string, unknown>[]): Pick<ChatState, 'items' 
     return { order: all.map(({ id }) => id), items: Object.fromEntries(all.map((item) => [item.id, item])) } as unknown as ChatState;
 }
 
-const asks = (text: string) => ({ kind: 'user', text });
-const says = (text: string, more = {}) => ({ kind: 'assistant', text, ...more });
-const calls = (name: string, state = 'done') => ({ kind: 'tool', name, state });
+function asks(text: string) {
+    return { kind: 'user', text };
+}
+
+function says(text: string, more = {}) {
+    return { kind: 'assistant', text, ...more };
+}
+
+function calls(name: string, state = 'done') {
+    return { kind: 'tool', name, state };
+}
 
 describe('the last question of a chat', () => {
     test('has the last words of its own turn, and not those of a sub-agent or of the question before', () => {

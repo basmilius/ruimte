@@ -29,10 +29,7 @@ import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
 import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow, isNodeLeftToAnotherWindow } from './window-projects';
 
-/*
- * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
- * one is silent to the system: the sound is the client's own, so it is the same on every computer.
- */
+/* Silent to the system: the sound is the client's own, so it is the same on every computer. */
 function notify(title: string, body: string, reveal: () => void): Notification {
     return raiseNotification(title, { body, silent: true }, reveal);
 }
@@ -108,7 +105,6 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         .catch((e: unknown) => console.warn('An alert was not announced', e));
 }
 
-/* The sound an event makes in the project of a node, or null for none. */
 function soundOf(event: SoundEvent, { project }: AnnouncedNode): SoundChoice | null {
     return soundFor(useSettings.getState(), event, project === null ? null : endpointKey(project.endpointId, project.projectId));
 }
@@ -140,13 +136,12 @@ const WAIT_CLAIM_MS = 5_000;
 const MAX_TIMER_MS = 2_000_000_000;
 
 /*
- * Notify once while a hidden node of any open project needs input, then withdraw when it resumes. A snoozed
- * wait reads as no wait, so a snooze that runs out is a new one and announces itself; one that ended before
- * its time was a person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and
- * one timer on their end announces what still waits. Counts, the queue and the marks stay as they are.
+ * Notify once while a hidden node of any open project needs input, then withdraw when it resumes. A snoozed wait reads
+ * as no wait, so a snooze that runs out is a new one and announces itself; one that ended before its time was a
+ * person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and one timer on
+ * their end announces what still waits.
  *
- * Each of these is raised only while its event is on in the settings, and sounds only in a pack that
- * has a sound for it. Of several windows one raises it: one that shows the project, else one that has it as a tab.
+ * Of several windows one raises it: one that shows the project, else one that has it as a tab.
  */
 export function startAgentNotifications(now: () => number = Date.now): () => void {
     const shown = new Map<string, Notification>();
