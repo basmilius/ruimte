@@ -7,7 +7,6 @@ import { listProjects } from '@/clients/project/list';
 import { closingCount, type ClosingAnswer } from '@/clients/project/project-sessions';
 import { claimWindow } from '@/clients/project/window-claim';
 import { desktop } from '@/desktop/bridge';
-import type { AuxWindowsOf } from '@/project/leave';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { ProjectSwitch, type SwitchOutcome, type SwitchRun, type SwitchState, type SwitchTarget } from '@/project/project-switch';
 import { showViewOnceThere } from '@/project/show-view-once';
@@ -19,23 +18,10 @@ import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
-import { projectTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId, pageWindowTarget, type WindowTarget } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
-import {
-    departing,
-    enterWorkspace,
-    holdWindowNext,
-    isOpening,
-    leaveWorkspace,
-    machineFor,
-    showStart,
-    whileDeleting,
-    whileOpening,
-    workspaceIsLive,
-    type OpenRequest
-} from '@/workspace/connections';
+import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 
@@ -54,8 +40,6 @@ export interface SwitchDeps {
     current(): Whereabouts | null;
     /* False once `current` was left, which still draws it but saves nothing of it any more. */
     live(): boolean;
-    /* Gives the window to this switch while it lets go of the project, once an exit under way ended (`holdWindowNext`). */
-    hold(): Promise<() => void>;
     leave(leaving?: LeaveAnswer): Promise<void>;
     enter(endpointId: string, request: OpenRequest): Promise<void>;
     toStart(): void;
@@ -70,11 +54,10 @@ const REAL_DEPS: SwitchDeps = {
         return windowWorkspace() && current && currentEndpointId ? { endpointId: currentEndpointId, projectId: current.projectId } : null;
     },
     live: workspaceIsLive,
-    hold: holdWindowNext,
     leave: leaveWorkspace,
     enter: enterWorkspace,
     toStart: showStart,
-    claim: claimWindow
+    claim: (project) => claimWindow(project)
 };
 
 function requestOf(plan: SwitchPlan): OpenRequest {
@@ -93,9 +76,7 @@ function requestOf(plan: SwitchPlan): OpenRequest {
  * and the next one is built in a workspace of its own. A run remembers what it left and what it
  * entered, so going back undoes exactly that. A project an earlier run left and could not replace is
  * still on screen without its clients: picking it opens it again, and so does going back. `leaving` is
- * what the person answered about the open project, and it is read only once that project is left. The
- * window is this switch's from the claim until the open project is let go of. From there nothing of it
- * can be edited or lost, so a later pick may take over while the next project opens.
+ * what the person answered about the open project, and it is read only once that project is left.
  */
 export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leaving: LeaveAnswer = DROPS_NOTHING): SwitchRun {
     let left: Whereabouts | null = null;
@@ -103,45 +84,9 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
     /* What the window showed when it asked the shell for the next project, which going back asks for again. */
     let claimedOver: { here: Whereabouts | null } | null = null;
 
-    /* Claims the next project and lets go of the open one, unless the switch has no more to do, or another window has the next one. */
-    const letGo = async (id: string, signal: AbortSignal): Promise<'left' | 'over' | 'taken'> => {
-        const release = await deps.hold();
-        try {
-            const here = deps.current();
-            if (signal.aborted || (plan.kind === 'project' && here?.endpointId === id && here.projectId === plan.projectId && deps.live())) {
-                return 'over';
-            }
-            if (plan.kind === 'project') {
-                if (!(await deps.claim({ endpointId: id, projectId: plan.projectId }))) {
-                    return 'taken';
-                }
-                claimedOver = { here };
-                if (signal.aborted) {
-                    return 'over';
-                }
-            }
-            if (here) {
-                try {
-                    await deps.leave(leaving);
-                } catch (e) {
-                    // The window stays with this project, so the shell hears that before the project can be moved.
-                    if (claimedOver !== null) {
-                        await deps.claim(here);
-                    }
-                    throw e;
-                }
-                left = here;
-            }
-            return signal.aborted ? 'over' : 'left';
-        } finally {
-            release();
-        }
-    };
-
     const back = async (): Promise<void> => {
         if (entered) {
-            const release = await deps.hold();
-            await deps.leave().finally(release);
+            await deps.leave();
         }
         const before = left ?? (entered || deps.live() ? null : deps.current());
         if (before === null) {
@@ -158,33 +103,11 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
                 deps.toStart();
                 return;
             }
-            await whileOpening(endpointKey(before.endpointId, before.projectId), async () => {
-                await deps.ensure(before.endpointId, new AbortController().signal);
-                await deps.enter(before.endpointId, { projectId: before.projectId });
-            });
+            await deps.ensure(before.endpointId, new AbortController().signal);
+            await deps.enter(before.endpointId, { projectId: before.projectId });
         } catch {
             // The project that was open cannot come back, and a window never shows a workspace without one.
             deps.toStart();
-        }
-    };
-
-    const open = async (id: string, signal: AbortSignal): Promise<void> => {
-        const went = await letGo(id, signal);
-        // A run that is replaced or going back leaves this to what stopped it.
-        if (went === 'taken' && !signal.aborted) {
-            await back();
-        }
-        if (went !== 'left') {
-            return;
-        }
-        await deps.enter(id, requestOf(plan));
-        entered = true;
-        // A folder names its project only once it is open, and that project may be another window's.
-        const opened = plan.kind === 'folder' ? deps.current() : null;
-        if (opened !== null && !(await deps.claim(opened))) {
-            await back();
-            entered = false;
-            left = null;
         }
     };
 
@@ -195,7 +118,39 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
                 return;
             }
             opening();
-            await (plan.kind === 'project' ? whileOpening(endpointKey(id, plan.projectId), () => open(id, signal)) : open(id, signal));
+            const here = deps.current();
+            if (plan.kind === 'project' && here?.endpointId === id && here.projectId === plan.projectId && deps.live()) {
+                return;
+            }
+            if (plan.kind === 'project') {
+                if (!(await deps.claim({ endpointId: id, projectId: plan.projectId }))) {
+                    // A run that is replaced or going back leaves this to what stopped it.
+                    if (!signal.aborted) {
+                        await back();
+                    }
+                    return;
+                }
+                claimedOver = { here };
+            }
+            if (signal.aborted) {
+                return;
+            }
+            if (here) {
+                await deps.leave(leaving);
+                left = here;
+            }
+            if (signal.aborted) {
+                return;
+            }
+            await deps.enter(id, requestOf(plan));
+            entered = true;
+            // A folder names its project only once it is open, and that project may be another window's.
+            const opened = plan.kind === 'folder' ? deps.current() : null;
+            if (opened !== null && !(await deps.claim(opened))) {
+                await back();
+                entered = false;
+                left = null;
+            }
         },
         back
     };
@@ -219,10 +174,9 @@ function targetOf(plan: SwitchPlan): SwitchTarget {
     };
 }
 
-async function begin(plan: SwitchPlan): Promise<SwitchOutcome> {
+async function begin(plan: SwitchPlan, answered?: LeaveAnswer): Promise<SwitchOutcome> {
     const stays = plan.kind === 'project' && isOpenHere(plan.endpointId, plan.projectId);
-    // Nobody is asked about a project that is on its way out or gone already, whose exit asked everything.
-    const leaving = stays || useWindow.getState().frozen ? DROPS_NOTHING : await confirmLeavingConflict();
+    const leaving = stays ? DROPS_NOTHING : (answered ?? (await confirmLeavingConflict()));
     if (leaving === null) {
         return 'cancelled';
     }
@@ -231,10 +185,11 @@ async function begin(plan: SwitchPlan): Promise<SwitchOutcome> {
 
 /*
  * Opens a project on the machine it belongs to. The only way in: a project id means nothing without
- * the daemon that minted it, so picking one out of the union is also picking a machine.
+ * the daemon that minted it, so picking one out of the union is also picking a machine. `answered` is
+ * for a caller that asked about the open conflict already.
  */
-export function openProject(endpointId: string, projectId: string): Promise<SwitchOutcome> {
-    return begin({ kind: 'project', endpointId, projectId });
+export function openProject(endpointId: string, projectId: string, answered?: LeaveAnswer): Promise<SwitchOutcome> {
+    return begin({ kind: 'project', endpointId, projectId }, answered);
 }
 
 /*
@@ -248,8 +203,7 @@ export function openFolderOn(endpointId: string, folder: string, createFolder = 
 
 /*
  * Puts the open project away and goes back to the start screen, with the unsaved edits of an open
- * conflict dropped only as far as `leaving` covers it. The machine ends its sessions only once no other
- * client has it open.
+ * conflict dropped only as far as `leaving` covers it. The machine ends its sessions only once no other client has it open.
  */
 export async function closeProject(leaving?: LeaveAnswer): Promise<void> {
     const workspace = windowWorkspace();
@@ -258,13 +212,6 @@ export async function closeProject(leaving?: LeaveAnswer): Promise<void> {
     }
     await workspace.connection.projects.closeProject(leaving);
     showStart();
-}
-
-/* Takes a closed project off the screen when it was let go of before and only still drawn. */
-export function dropDrawn(endpointId: string, projectId: string): void {
-    if (isOpenHere(endpointId, projectId) && !workspaceIsLive()) {
-        showStart();
-    }
 }
 
 export function isOpenHere(endpointId: string, projectId: string): boolean {
@@ -317,47 +264,21 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
     return transport.status === 'open' ? { sessions: local, otherClients: 0 } : null;
 }
 
-/*
- * Deletes a project from its machine. Agreeing to the deletion says nothing about edits that were never saved, so
- * those are saved first and asked about where they cannot be. Answers false when the person kept the project for them, or
- * when the window is opening it, on a way back to it too.
- */
-export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
-    return whileDeleting(endpointKey(endpointId, projectId), () => deleteUnopened(endpointId, projectId, removeFiles, aux));
-}
-
-/* The deletion itself, during which this window does not open the project. */
-async function deleteUnopened(endpointId: string, projectId: string, removeFiles: boolean, aux?: AuxWindowsOf): Promise<boolean> {
+export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean): Promise<void> {
+    // Deleting takes the unsaved edits of an open conflict with it, which the person already agreed to.
+    if (isOpenHere(endpointId, projectId)) {
+        await closeProject();
+    }
     const machine = machineFor(endpointId);
     if (!machine) {
         throw new Error(i18next.t('project:error.machineGone'));
     }
-    // What the person let go of, so an auxiliary window that keeps the same text on its way out raises no second question.
-    const dropped = new Map<string, string>();
-    if ((await aux?.save()) === false || !(await projectTextMayGo(endpointId, projectId, dropped))) {
-        return false;
-    }
-    const departure = isOpenHere(endpointId, projectId) && workspaceIsLive() ? departing() : null;
-    const left = departure === null ? aux?.leave() : (await import('@/project/leave')).closeAsked(departure, {}, aux, closeProject);
-    if ((await left) === false) {
-        return false;
-    }
-    // Text typed or kept while the project closed is no part of what the person answered about.
-    if (!(await projectTextMayGo(endpointId, projectId, dropped))) {
-        return false;
-    }
-    // The machine cannot take a deletion back, so the window is asked once more whether the project is live or on its way.
-    if (isOpening(endpointKey(endpointId, projectId)) || (isOpenHere(endpointId, projectId) && workspaceIsLive())) {
-        return false;
-    }
     await machine.transport.request('project.delete', { projectId, removeFiles });
-    dropDrawn(endpointId, projectId);
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
     textDrafts.forgetProject(endpointId, projectId);
     forgetProjectPanels(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
-    return true;
 }
 
 function untilSeen(): Promise<void> {

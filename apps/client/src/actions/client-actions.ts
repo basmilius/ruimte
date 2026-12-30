@@ -1,7 +1,7 @@
 import type { ChatSendExtras } from '@adecore/agents-react/chat';
 import { recentChatMessages } from '@adecore/agents-react/chat';
 import { useChats, providersOf, type ChatThreadItem } from '@adecore/agents-react/state';
-import { ACTION_DEFINITIONS, ActionRefusal, ActionRegistry, type ActionCall, type ActionHandler, type ActionHandlers, type ActionName } from '@ruimte/actions';
+import { ActionRefusal, ActionRegistry, type ActionCall, type ActionHandlers } from '@ruimte/actions';
 import type { ProviderInfo } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { canvasActions } from '@/actions/canvas-actions';
@@ -33,31 +33,6 @@ import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { shownFolderOf, useProject } from '@/state/project';
 import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
-import { useWindow } from '@/workspace/window';
-
-/* What a person does about projects themselves, also while the one on screen is on its way out. */
-const ABOUT_PROJECTS: ReadonlySet<string> = new Set<ActionName>(['project.close', 'project.create', 'project.delete']);
-
-/* The window lets go of a project after its last save, so an edit made from there would be gone without a word. */
-function refusedWhileFrozen(handlers: ActionHandlers<void>): ActionHandlers<void> {
-    return Object.fromEntries(
-        Object.entries(handlers).map(([name, handler]) => {
-            if (ACTION_DEFINITIONS[name as ActionName].effect !== 'shared' || ABOUT_PROJECTS.has(name)) {
-                return [name, handler];
-            }
-
-            const run: ActionHandler<void, ActionName> = (input, call) => {
-                if (useWindow.getState().frozen) {
-                    throw new ActionRefusal('project-leaving', 'The project is on its way out of this window. Wait for that and look again.');
-                }
-
-                return (handler as ActionHandler<void, ActionName>)(input, call);
-            };
-
-            return [name, run];
-        })
-    );
-}
 
 interface ClientActionMachine {
     sendChat(chatId: string, text: string, extras: ChatSendExtras): Promise<{ queued: boolean; turnId?: string }>;
@@ -233,5 +208,5 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
             };
         }
     };
-    return new ActionRegistry<void>(refusedWhileFrozen(handlers), { checkRevision: checkClientRevision });
+    return new ActionRegistry<void>(handlers, { checkRevision: checkClientRevision });
 }

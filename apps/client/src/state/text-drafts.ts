@@ -63,17 +63,6 @@ export interface UnsavedFiles {
     paths: string[];
 }
 
-function byMachine(keys: readonly string[]): UnsavedFiles[] {
-    const files = new Map<string, string[]>();
-
-    for (const key of keys) {
-        const { endpointId, id } = splitKey(key);
-        files.set(endpointId, [...(files.get(endpointId) ?? []), id]);
-    }
-
-    return [...files].map(([endpointId, paths]) => ({ endpointId, paths }));
-}
-
 interface DraftsStore {
     /* Per machine and absolute path (`state/keys.ts`), so every surface on one file shares one draft. */
     rows: Record<string, TextDraft>;
@@ -402,17 +391,6 @@ export class TextDrafts {
 
     /* The project opened: what an earlier page left unsaved in it is a draft again, and a save of it is tried. */
     restore(endpointId: string, projectId: string): void {
-        for (const key of this.bringBack(endpointId, projectId)) {
-            void this.save(endpointId, splitKey(key).id, 'afterDelay');
-        }
-
-        this.retry(endpointId);
-    }
-
-    /* Makes drafts of the text an earlier page left unsaved in the project, and answers the ones that may save by themselves. */
-    bringBack(endpointId: string, projectId: string): string[] {
-        const saves: string[] = [];
-
         for (const [key, { disk, mtime, text, staged }] of keptDraftsOf(endpointId, projectId)) {
             const current = useTextDrafts.getState().rows[key];
 
@@ -428,11 +406,11 @@ export class TextDrafts {
             }
 
             if (!staged) {
-                saves.push(key);
+                void this.save(endpointId, splitKey(key).id, 'afterDelay');
             }
         }
 
-        return saves;
+        this.retry(endpointId);
     }
 
     /* The machine is back: every save that failed is tried again. One that waits for a person keeps waiting. */
@@ -449,30 +427,20 @@ export class TextDrafts {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
     }
 
-    /* Keeps every unsaved text, and says which files are left whose text is only in this window, of one project (`endpointKey`) when given. */
-    unkept(project?: string): UnsavedFiles[] {
+    /* Keeps every unsaved text, and says which files are left whose text is only in this window, by machine. */
+    unkept(): UnsavedFiles[] {
         this.keepUnsaved();
 
-        const { rows } = useTextDrafts.getState();
-        const keys = Object.keys(rows).filter((key) => isUnsavedDraft(rows[key]) && rows[key]?.unkept === true);
+        const files = new Map<string, string[]>();
 
-        return byMachine(project === undefined ? keys : keys.filter((key) => this.isOf(key, project)));
-    }
+        for (const [key, draft] of Object.entries(useTextDrafts.getState().rows)) {
+            if (draft.unkept === true) {
+                const { endpointId, id } = splitKey(key);
+                files.set(endpointId, [...(files.get(endpointId) ?? []), id]);
+            }
+        }
 
-    private isOf(key: string, project: string): boolean {
-        const { endpointId, id } = splitKey(project);
-
-        return isOfEndpoint(key, endpointId) && this.pending.get(key)?.projectId === id;
-    }
-
-    /* The files with text made in a project that never reached the disk, also what an earlier page of it kept. */
-    unsavedIn(endpointId: string, projectId: string): string[] {
-        const { rows } = useTextDrafts.getState();
-        const here = [...this.pending].filter(
-            ([key, pending]) => isOfEndpoint(key, endpointId) && pending.projectId === projectId && isUnsavedDraft(rows[key])
-        );
-
-        return here.map(([key]) => splitKey(key).id);
+        return [...files].map(([endpointId, paths]) => ({ endpointId, paths }));
     }
 
     /* The machine was forgotten, and what was typed in its files with it. */

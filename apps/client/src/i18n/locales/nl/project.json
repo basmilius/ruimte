@@ -6,7 +6,6 @@
         "couldNotOpen": "Kon dat niet openen",
         "projectNotSaved": "Kon het project niet opslaan",
         "reopenFailed": "Kon het project niet opnieuw openen",
-        "beingDeleted": "Dit project wordt verwijderd.",
         "idsTaken": "Een andere kopie van dit project is al open. Sluit die eerst, anders delen ze terminals en chats.",
         "noCheckout": "Deze node werkt niet in een git-checkout.",
         "noCanvas": "Er is geen canvas om de node op te zetten.",

@@ -14,7 +14,6 @@ import { asRefusal, refusing } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import type { ProjectClient } from '@/clients/project/project-client';
 import { sessionNodesOf, type ClosingAnswer } from '@/clients/project/project-sessions';
-import type { AuxWindowsOf } from '@/project/leave';
 import { closingProject, deleteProject, openFolderOn, openProject, projectSwitch } from '@/project/open';
 import type { SwitchOutcome } from '@/project/project-switch';
 import { closeProjectOn } from '@/project/windows';
@@ -24,7 +23,7 @@ import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { auxWindowsOf } from '@/view-windows/main-window';
+import { closeAuxWindowsOf } from '@/view-windows/main-window';
 import { windowWorkspace } from '@/workspace/window';
 
 export interface ListedProject {
@@ -48,10 +47,9 @@ export interface ProjectMachine {
     openFolder(endpointId: string, folder: string, createFolder: boolean): Promise<SwitchOutcome>;
     /* What closing would end, asked of the machine; null for a machine that cannot be reached. */
     closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ClosingAnswer | null>;
-    /* False when the project stays open. */
-    close(endpointId: string, summary: ProjectSummary, aux: AuxWindowsOf): Promise<boolean>;
-    /* False when the project stays for edits that were never saved. */
-    remove(endpointId: string, projectId: string, removeFiles: boolean, aux: AuxWindowsOf): Promise<boolean>;
+    /* False when the project stays open; `letGo` runs once nothing can keep it open any more. */
+    close(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean>;
+    remove(endpointId: string, projectId: string, removeFiles: boolean): Promise<void>;
     rename(project: ListedProject, name: string): Promise<void>;
     setColor(project: ListedProject, color: string): Promise<void>;
     /* Null clears a picked icon, so the project wears its default again. */
@@ -199,10 +197,10 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
                 return { confirmation: { title: `Close “${project.name}”?`, consequences: closeConsequences(answer) } };
             }
             // The machine keeps a project running while one of its auxiliary windows still has it, so those go before it hears of the close.
-            if (!(await machine.close(endpointId, project.summary, auxWindowsOf(endpointKey(endpointId, projectId))))) {
+            if (!(await machine.close(endpointId, project.summary, () => closeAuxWindowsOf(endpointKey(endpointId, projectId))))) {
                 throw new ActionRefusal(
                     'still-open',
-                    `“${project.name}” is still open: its save conflict was not left behind, its last edits could not be saved, or the tab beside it did not open. Do not claim it is closed.`
+                    `“${project.name}” is still open: its save conflict was not left behind, or the tab beside it did not open. Do not claim it is closed.`
                 );
             }
             return { output: { ...projectOutput(project), sessions: answer?.sessions ?? null, otherClients: answer?.otherClients ?? null } };
@@ -230,9 +228,7 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
                     }
                 };
             }
-            if (!(await refusing(machine.remove(endpointId, projectId, removeFiles === true, auxWindowsOf(endpointKey(endpointId, projectId)))))) {
-                throw new ActionRefusal('not-deleted', `“${project.name}” was not deleted: it has edits that are not saved. Do not claim it is deleted.`);
-            }
+            await refusing(machine.remove(endpointId, projectId, removeFiles === true));
             return { output: projectOutput(project) };
         },
         'project.setAppearance': async ({ endpointId, projectId, name, icon, image, color }) => {

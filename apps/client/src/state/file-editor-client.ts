@@ -214,6 +214,16 @@ export class FileEditorClient<TState extends FileEditorState<TDocument, TContent
         }
     }
 
+    /* The last flush of a project another window takes over now. A machine that did not take a file keeps the project here; one that is away gets the kept work later. */
+    async flushOrRefuse(): Promise<void> {
+        await this.flushOrKeep();
+
+        // An edit made while a save was out has a save of its own waiting.
+        if (this.transport.status === 'open' && this.held().some((file) => file.store.getState().dirty && file.saveTimer === null)) {
+            throw new Error(i18next.t(this.channel.errors.save));
+        }
+    }
+
     /*
      * The link came back while the project stayed on screen. The daemon may have forgotten every
      * file while it was gone, and an edit made meanwhile is still waiting to be written.

@@ -14,7 +14,7 @@ import { machineTransport, pool } from '@/transport/index';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 import { projectSummary } from '../../testing/project-fixtures';
 import { settleAll } from '../../testing/settle';
-import { dropMachine, enterWorkspace, holdWindowNext, leaveWorkspace, machineFor, showStart, workspaceIsLive } from './connections';
+import { dropMachine, enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive } from './connections';
 
 // Past the pool's idle countdown, which is what closes a socket nobody holds.
 const PAST_IDLE_MS = 31_000;
@@ -233,7 +233,6 @@ describe('a workspace and the link of its machine', () => {
                     return windowWorkspace() && current && currentEndpointId ? { endpointId: currentEndpointId, projectId: current.projectId } : null;
                 },
                 live: workspaceIsLive,
-                hold: holdWindowNext,
                 leave: leaveWorkspace,
                 enter: enterWorkspace,
                 toStart: showStart,

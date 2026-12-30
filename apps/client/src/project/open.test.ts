@@ -28,9 +28,8 @@ function spyDeps(start: Whereabouts | null, over: Partial<SwitchDeps> = {}): { d
         },
         current: () => current,
         live: () => live,
-        hold: async () => () => undefined,
-        leave: async (leaving) => {
-            steps.push(leaving?.dropsConflict() === true ? 'leave:drops' : 'leave');
+        leave: async () => {
+            steps.push('leave');
             live = false;
         },
         enter: async (endpointId, request) => {
@@ -175,34 +174,6 @@ describe('opening a project', () => {
         steps.length = 0;
         await handle.back();
         expect(steps).toEqual(['leave', 'start']);
-    });
-});
-
-describe('leaving a conflict behind on the way to another project', () => {
-    const other = { kind: 'project', endpointId: 'daemon-b', projectId: 'q1' } as const;
-
-    test('the project is left without the edits the person let go of', async () => {
-        const { deps, steps } = spyDeps(HERE);
-        await switchRun(other, deps, { dropsConflict: () => true }).steps({ signal: new AbortController().signal, opening: () => undefined });
-        expect(steps).toEqual(['ensure:daemon-b', 'leave:drops', 'enter:daemon-b:project:q1']);
-    });
-
-    test('a conflict that comes up while the machine is reached stops the switch', async () => {
-        let asked = true;
-        const { deps, steps } = spyDeps(HERE, {
-            ensure: async (endpointId) => {
-                asked = false;
-                return endpointId;
-            },
-            leave: async (leaving) => {
-                if (leaving?.dropsConflict() !== true) {
-                    throw new Error('conflict');
-                }
-            }
-        });
-        const run = switchRun(other, deps, { dropsConflict: () => asked });
-        await expect(run.steps({ signal: new AbortController().signal, opening: () => undefined })).rejects.toThrow('conflict');
-        expect(steps).toEqual([]);
     });
 });
 

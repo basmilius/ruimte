@@ -258,7 +258,6 @@
         "openInNewWindow": "Open in new window",
         "toMainWindow": "Move to main window",
         "held": "Save the changes in {{name}} first",
-        "stillOpen": "The project is still open in another window",
         "showProject": "Show {{project}}"
     },
     "toolbar": {

@@ -858,46 +858,22 @@ describe('ProjectClient', () => {
     test.each(['leave', 'closeProject'] as const)(
         'the answer about one conflict does not let go of the edits of the next, which came up while the drawings were saved (%s)',
         async (exit) => {
-            const storage = new Map<string, string>();
-            const first = setup({ storage, stores: createWorkspaceStores() });
-            await tick();
-            canvasOf(first.stores).getState().addNode('chat', { x: 0, y: 0 });
-            first.transport.setStatus('closed');
-            await first.client.closeProject();
-            first.dispose();
-
             let stands = true;
             const beforeLeave = async (): Promise<void> => void (stands = false);
-            const second = setup({ storage, stores: createWorkspaceStores(), open: null, beforeLeave });
-            await second.client.openProject('p1');
-            emitChanged(second.transport, { ...document(12), name: 'renamed' });
-            expect(second.state.conflict?.rev).toBe(12);
+            const { transport, state, client, dispose } = setup({ beforeLeave });
+            await tick();
+            focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
+            emitChanged(transport, { ...document(12), name: 'renamed' });
+            expect(state.conflict?.rev).toBe(12);
 
-            await expect(second.client[exit]({ dropsConflict: () => stands })).rejects.toThrow();
-            expect(second.transport.of('project.release')).toEqual([]);
-            expect(second.transport.of('project.close')).toEqual([]);
-            expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(true);
-            second.dispose();
+            await expect(client[exit]({ dropsConflict: () => stands })).rejects.toThrow();
+            expect(transport.of('project.release')).toEqual([]);
+            expect(transport.of('project.close')).toEqual([]);
+            dispose();
         }
     );
 
-    test('saving before an exit fails with what cannot be kept, and lets go of nothing', async () => {
-        const kept = { full: true };
-        const beforeLeave = (): Promise<void> => (kept.full ? Promise.reject(new Error('No room for the drawing')) : Promise.resolve());
-        const { transport, state, client, dispose } = setup({ beforeLeave });
-        await tick();
-        focusedCanvas().getState().addText({ x: 0, y: 0 });
-
-        await expect(client.saveForLeaving()).rejects.toThrow('No room for the drawing');
-        kept.full = false;
-        await client.saveForLeaving();
-        expect(transport.of('project.save')).toHaveLength(1);
-        expect(transport.of('project.release')).toEqual([]);
-        expect(state.current?.projectId).toBe('p1');
-        dispose();
-    });
-
-    test('a conflict that came from edits made offline goes with them, and does not come back at the next open', async () => {
+    test('edits left behind with a conflict do not come back, also with a draft of them and a rename that lands during the release', async () => {
         const storage = new Map<string, string>();
         const first = setup({ storage, stores: createWorkspaceStores() });
         await tick();
@@ -910,10 +886,34 @@ describe('ProjectClient', () => {
         await second.client.openProject('p1');
         emitChanged(second.transport, { ...document(12), name: 'renamed' });
         expect(second.state.conflict?.rev).toBe(12);
-        await second.client.leave({ dropsConflict: () => true });
+        const leaving = second.client.leave({ dropsConflict: () => true });
+        await Promise.resolve();
+        await second.client.rename('Dropped');
+        await leaving;
+        await tick(20);
         expect(second.transport.of('project.release')).toHaveLength(1);
+        expect(second.state.conflict).toBeNull();
         expect([...storage.keys()].some((key) => key.startsWith('ruimte.projectDraft.'))).toBe(false);
         second.dispose();
+    });
+
+    test('a change that reaches a project after it was left does not replace the draft of an offline auxiliary window', async () => {
+        const storage = new Map<string, string>();
+        const main = setup({ storage, stores: createWorkspaceStores() });
+        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
+        await tick();
+        await main.client.leave();
+        aux.stores.document.getState().renameView('main', 'Offline');
+        aux.transport.setStatus('closed');
+        await aux.client.leave();
+        const draft = storage.get('ruimte.projectDraft.daemon-a:p1');
+        expect(draft).toContain('Offline');
+
+        main.stores.document.getState().renameView('main', 'Late');
+        await tick(20);
+        expect(storage.get('ruimte.projectDraft.daemon-a:p1')).toBe(draft);
+        main.dispose();
+        aux.dispose();
     });
 
     test('a client another project took the window from while it was leaving touches neither', async () => {
@@ -927,41 +927,14 @@ describe('ProjectClient', () => {
         expect(transport.of('project.release')).toEqual([]);
     });
 
-    test('a client that left saves nothing more, and keeps what still changes for the next open until other content is in', async () => {
-        const { transport, client, storage, dispose } = setup();
-        const draft = (): string | undefined => [...storage.entries()].find(([key]) => key.startsWith('ruimte.projectDraft.'))?.[1];
+    test('a client that left saves nothing more, even when the stores change under it', async () => {
+        const { transport, client, dispose } = setup();
         await tick();
         await client.leave();
-        dispose();
-        expect(draft()).toBeUndefined();
-        const text = focusedCanvas().getState().addText({ x: 0, y: 0 });
+        focusedCanvas().getState().addText({ x: 0, y: 0 });
         await tick(20);
         expect(transport.of('project.save')).toHaveLength(0);
-        expect(draft()).toContain(text);
-
-        storage.clear();
-        useDocument.getState().load(document(3), null);
-        focusedCanvas().getState().addText({ x: 0, y: 0 });
-        expect(draft()).toBeUndefined();
-    });
-
-    test('a save of another window leaves the draft of a change that landed after this one let go', async () => {
-        const storage = new Map<string, string>();
-        const main = setup({ storage, stores: createWorkspaceStores() });
-        const aux = setup({ storage, stores: createWorkspaceStores(), aux: 'w1' });
-        await tick();
-        await aux.client.leave();
-        aux.stores.document.getState().renameView('main', 'Late');
-        canvasOf(main.stores).getState().addText({ x: 5, y: 5 });
-        await main.client.flush();
-        expect(main.transport.of('project.save')).toHaveLength(1);
-        main.dispose();
-        aux.dispose();
-
-        const next = setup({ storage, stores: createWorkspaceStores(), open: null });
-        await next.client.openProject('p1');
-        expect(next.stores.document.getState().views[0]?.name).toBe('Late');
-        next.dispose();
+        dispose();
     });
 
     test('a client that has not opened its project yet leaves the project the stores still hold alone', async () => {

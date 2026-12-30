@@ -6,7 +6,6 @@
         "couldNotOpen": "Could not open that",
         "projectNotSaved": "Could not save the project",
         "reopenFailed": "Could not reopen the project",
-        "beingDeleted": "This project is being deleted.",
         "idsTaken": "Another copy of this project is already open. Close it first, or both share terminals and chats.",
         "noCheckout": "This node does not work in a git checkout.",
         "noCanvas": "There is no canvas to put the node on.",

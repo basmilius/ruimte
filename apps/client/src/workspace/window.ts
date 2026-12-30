@@ -22,12 +22,6 @@ interface WindowState {
     bootFailure: BootFailure | null;
     /* The project a window back from the last session waits to open until it has the focus. */
     dormant: { endpointId: string; projectId: string } | null;
-    /*
-     * A person starts nothing in the project on screen: an exit has the window, or the project was let go of and is only still
-     * drawn. A change that was under way still lands, and the project client keeps it. It ends with the next content, or with
-     * an exit that kept the project.
-     */
-    frozen: boolean;
     show(content: WindowContent): void;
     setBooting(booting: boolean): void;
     setBootFailure(failure: BootFailure | null): void;
@@ -41,10 +35,9 @@ export const useWindow = create<WindowState>((set) => ({
     booting: true,
     bootFailure: null,
     dormant: null,
-    frozen: false,
     show(content) {
         // A project that opens is past whatever the cold start could not do.
-        set(content.kind === 'workspace' ? { content, frozen: false, bootFailure: null } : { content, frozen: false });
+        set(content.kind === 'workspace' ? { content, bootFailure: null } : { content });
     },
     setBooting(booting) {
         set({ booting });

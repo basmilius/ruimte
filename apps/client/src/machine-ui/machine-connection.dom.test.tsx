@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { act } from 'react';
 import { projectSwitch } from '@/project/open';
 import type { SwitchRun, SwitchTarget } from '@/project/project-switch';
-import { setAuxWindowId } from '@/state/window-target';
 import { windowWorkspace } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText } from '../../testing/dom-helpers';
@@ -78,22 +77,6 @@ describe('a machine that does not answer', () => {
             await until(() => windowWorkspace() === null);
         } finally {
             leaving.mockRestore();
-        }
-    });
-
-    test('closes an auxiliary window that leaves, since it has no Home to show', async () => {
-        const close = spyOn(window, 'close').mockImplementation(() => undefined);
-        await act(async () => machine.lose());
-        await until(() => screen() !== null);
-        setAuxWindowId('aux-1');
-
-        try {
-            await clickOn(buttonWithText('Open another project'));
-            await until(() => close.mock.calls.length > 0);
-            expect(windowWorkspace()).not.toBeNull();
-        } finally {
-            setAuxWindowId(undefined);
-            close.mockRestore();
         }
     });
 

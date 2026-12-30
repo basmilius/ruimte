@@ -333,9 +333,8 @@ export interface DesktopBridge {
     /* Another window asked this one to show a view of its project (`openWindow` with a view). */
     onShowView?(listener: (view: string) => void): () => void;
     /* Hands this window's project to a new window, which has it before this one lets go. True once it
-       did, and then this page goes to the start screen. False as well when the shell knows the window by
-       another project than `key`, which a shell from before it does not check. */
-    moveToNewWindow?(at?: WindowPoint, key?: string): Promise<boolean>;
+       did, and then this page goes to the start screen. */
+    moveToNewWindow?(at?: WindowPoint): Promise<boolean>;
     /* What this page keeps of itself across a quit (its tabs); the shell hands it back in the address
        of the window it opens again. Null keeps nothing. */
     setWindowState?(state: string | null): void;
@@ -346,10 +345,9 @@ export interface DesktopBridge {
     holdTabs?(keys: string[]): Promise<string[]>;
     /* A tab pressed in this window left it (`start`), as a window of its own that follows the pointer,
        or the window itself when `whole`; `end` when the press lets go, where the shell hands the
-       project to a window whose strip is under the pointer, or `cancel`, where the dragged window
-       keeps it. `grab` is where in the window the pointer
+       project to a window whose strip is under the pointer. `grab` is where in the window the pointer
        holds it, and `tabWidth` how wide the tab is, so the pointer holds a torn off window by its tab. */
-    tabDrag?(phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
+    tabDrag?(phase: 'start' | 'end', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
     /* Something asked for a project this window keeps as a tab, and the window came to the front for it. */
     onShowProject?(listener: (key: string) => void): () => void;
     /* A tab dragged from another window came over this one, which keeps its project now and shows

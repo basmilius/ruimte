@@ -258,7 +258,6 @@
         "openInNewWindow": "Openen in nieuw venster",
         "toMainWindow": "Naar hoofdvenster verplaatsen",
         "held": "Sla eerst de wijzigingen in {{name}} op",
-        "stillOpen": "Het project is nog open in een ander venster",
         "showProject": "{{project}} tonen"
     },
     "toolbar": {

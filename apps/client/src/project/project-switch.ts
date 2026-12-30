@@ -132,13 +132,6 @@ export class ProjectSwitch {
         this.finish(entry);
     }
 
-    /* Puts a failure away without going back, for a window that goes to the start screen instead. */
-    dismiss(): void {
-        if (this.entry !== null && this.state.kind === 'failed') {
-            this.finish(this.entry);
-        }
-    }
-
     private async execute(entry: Entry): Promise<SwitchOutcome> {
         const { signal } = entry.controller;
         let failure: string | null = null;

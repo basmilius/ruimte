@@ -164,22 +164,6 @@ describe('dragging a tab out of a window', () => {
         expect(torn.focused).toBe(1);
     });
 
-    test('a cancelled drag takes the project back out of the strip and closes nothing', () => {
-        const other = fakeWindow('other');
-        const { drag, transfers, move } = setup(other);
-        const source = fakeWindow('source');
-        drag.start(source, 'local:a', { x: 100, y: 20 }, true);
-        move({ x: 700, y: 20 });
-        drag.end(true);
-
-        expect(transfers).toEqual([
-            ['local:a', 'other'],
-            ['local:a', 'source']
-        ]);
-        expect(other.sent.at(-1)).toEqual(['window:release-project', 'local:a']);
-        expect(source).toMatchObject({ closed: false, opacity: 1 });
-    });
-
     test('the only tab of a window moves that window itself', () => {
         const other = fakeWindow('other');
         const source = fakeWindow('source');

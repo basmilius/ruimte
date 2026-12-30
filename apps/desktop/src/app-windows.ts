@@ -78,11 +78,6 @@ export function isWindowKey(value: unknown): value is string {
     return typeof value === 'string' && value !== '' && value.length <= 512;
 }
 
-/* Whether a window still has the project its page is about. A window may have claimed the next one already; a page that names none, as an older one does, means whatever it has. */
-export function isShownAs(key: string | null, expected: unknown): boolean {
-    return expected === null || expected === undefined || key === expected;
-}
-
 /* What one window posts to another, which the shell hands on unread. */
 export function isWindowMessage(value: unknown): value is string {
     return typeof value === 'string' && value !== '' && value.length <= 262_144;

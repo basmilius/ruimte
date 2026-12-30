@@ -3,7 +3,6 @@ import { answerWorkspaceKey, answerWorkspaceKeyEarly } from '@/commands/key-disp
 import { createWorkspaceKeys } from '@/commands/workspace-keys';
 import { listenToFrameKeys } from '@/shell/frame-keys';
 import { isShortcutRecording } from '@/surface/shortcut-overrides';
-import { useWindow } from '@/workspace/window';
 
 /*
  * The one listener of the workspace's keys, bound on `window` once per workspace so a split grid does not
@@ -17,8 +16,8 @@ export function useWorkspaceShortcuts(): void {
     useEffect(() => {
         const keys = createWorkspaceKeys();
         const onKeyDownCapture = (e: KeyboardEvent): void => {
-            // A key pressed to record a shortcut is that shortcut's, and runs nothing. Neither does one in a project on its way out.
-            if (isShortcutRecording() || useWindow.getState().frozen) {
+            // A key pressed to record a shortcut is that shortcut's, and runs nothing.
+            if (isShortcutRecording()) {
                 return;
             }
             for (const listener of keys) {
@@ -32,7 +31,7 @@ export function useWorkspaceShortcuts(): void {
         };
         const onKeyDown = (e: KeyboardEvent): void => {
             // A key something on the page already acted on is that thing's: the views of a database cell mark the keys they took that way.
-            if (e.defaultPrevented || e.isComposing || useWindow.getState().frozen) {
+            if (e.defaultPrevented || e.isComposing) {
                 return;
             }
             if (keys.some((listener) => listener.keydown?.(e))) {
@@ -46,9 +45,6 @@ export function useWorkspaceShortcuts(): void {
             }
         };
         const onPaste = (e: ClipboardEvent): void => {
-            if (useWindow.getState().frozen) {
-                return;
-            }
             for (const listener of keys) {
                 listener.paste?.(e);
             }

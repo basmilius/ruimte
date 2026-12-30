@@ -17,10 +17,10 @@ import { SessionClient } from '@/clients/terminal/session-client';
 import { useChatTextSizes } from '@/state/chat-text-size';
 import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
-import { endpointKey, isOfEndpoint } from '@/state/keys';
+import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
 import { forgetMachinePanels } from '@/state/panel-memory';
-import { currentProjectKey, type LeaveAnswer } from '@/state/project';
+import type { LeaveAnswer } from '@/state/project';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
 import { textDrafts } from '@/state/text-drafts';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
@@ -388,52 +388,6 @@ function releaseUnless(connection: Connection, projectId: string, kept: ProjectO
 /* Thrown out of an open that a later one overtook, before the stores take its project. */
 class Overtaken extends Error {}
 
-/* The answer to opening a project this window is deleting: what is typed there would go with it unsaved. */
-class BeingDeleted extends Error {
-    constructor() {
-        super(i18next.t('project:error.beingDeleted'));
-    }
-}
-
-/* What this window does to a project, by its key, of which only one goes on at a time. */
-const deletions = new Set<string>();
-const openings = new Set<{ key: string }>();
-
-export function isOpening(key: string): boolean {
-    return [...openings].some((opening) => opening.key === key);
-}
-
-/* Runs the steps that open a project, a way back to it included, or refuses while the project is being deleted. */
-export async function whileOpening<T>(key: string, open: () => Promise<T>): Promise<T> {
-    if (deletions.has(key)) {
-        throw new BeingDeleted();
-    }
-
-    const opening = { key };
-    openings.add(opening);
-
-    try {
-        return await open();
-    } finally {
-        openings.delete(opening);
-    }
-}
-
-/* Runs the deletion of a project, or answers false while it is opening or being deleted already. */
-export async function whileDeleting(key: string, remove: () => Promise<boolean>): Promise<boolean> {
-    if (isOpening(key) || deletions.has(key)) {
-        return false;
-    }
-
-    deletions.add(key);
-
-    try {
-        return await remove();
-    } finally {
-        deletions.delete(key);
-    }
-}
-
 let opens = 0;
 let shownOpen = 0;
 
@@ -455,11 +409,6 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
         if (ticket < shownOpen) {
             releaseUnless(opened, summary.projectId, projectInStores());
             throw new Overtaken();
-        }
-        // The one place where a project goes live, whichever way led here: a folder names its project only now.
-        if (deletions.has(endpointKey(opened.endpointId, summary.projectId))) {
-            releaseUnless(opened, summary.projectId, null);
-            throw new BeingDeleted();
         }
         // An earlier open that this one overtook answered first and took the window. Nothing of it is
         // written, since the stores are about to take this project.
@@ -515,59 +464,6 @@ export async function leaveWorkspace(leaving?: LeaveAnswer): Promise<void> {
         stores.project.getState().setSwitching(true);
     }
     disposeConnection(workspace.connection);
-}
-
-let exit: Promise<void> | null = null;
-
-/*
- * Gives the window to one exit. From here to the release that comes back the project takes no edits and no other exit
- * starts, so an exit asks everything before this. Null while another exit has the window.
- */
-function holdWindow(): (() => void) | null {
-    if (exit !== null) {
-        return null;
-    }
-
-    const { promise, resolve } = Promise.withResolvers<void>();
-    exit = promise;
-    useWindow.setState({ frozen: true });
-
-    return () => {
-        exit = null;
-        useWindow.setState({ frozen: windowWorkspace() !== null && !workspaceIsLive() });
-        resolve();
-    };
-}
-
-/* The same for a way out that a person cannot be told to try again, which waits for the exit under way. */
-export async function holdWindowNext(): Promise<() => void> {
-    let release = holdWindow();
-
-    while (release === null) {
-        await exit;
-        release = holdWindow();
-    }
-
-    return release;
-}
-
-/* The project an exit is about, taken before the exit asks a person anything. */
-export interface Departure {
-    readonly key: string;
-    readonly workspace: Workspace;
-    /* Gives the window to this exit until the release that comes back. Null when the project is no longer open here, or another exit is under way. */
-    hold(): (() => void) | null;
-}
-
-export function departing(): Departure | null {
-    const workspace = windowWorkspace();
-    const key = currentProjectKey();
-
-    if (workspace === null || key === null) {
-        return null;
-    }
-
-    return { key, workspace, hold: () => (windowWorkspace() === workspace && workspaceIsLive() ? holdWindow() : null) };
 }
 
 /* False for a window without a project, and for one that still shows the project it left. */

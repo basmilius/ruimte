@@ -118,7 +118,7 @@ const bridge = {
     claimWindow: (key) => invoke('window:claim', key),
     openWindow: (key, view, at) => send('window:open', key, view ?? null, at ?? null),
     onShowView: on('window:show-view'),
-    moveToNewWindow: (at, key) => invoke('window:move-to-new', at ?? null, key ?? null),
+    moveToNewWindow: (at) => invoke('window:move-to-new', at ?? null),
     setWindowState: (state) => send('window:state', state),
     closeWindowIfOthers: () => invoke('window:close-if-others'),
     holdTabs: (keys) => invoke('window:hold', keys),

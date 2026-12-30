@@ -2,17 +2,15 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
-import { leaveUnasked, saidLeft } from '@/project/leave';
 import { useDocument } from '@/state/document';
 import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
-import { departing, leaveWorkspace } from '@/workspace/connections';
+import { leaveWorkspace } from '@/workspace/connections';
 import { AUX_COMMAND_RELAY } from './aux-commands';
 import { addHandedDeletion } from './handed-deletions';
 import { idOf, placeItems } from './items';
-import { answerToLeave, type LeaveStep } from './leave-channel';
 import { ownWindowKey, postToWindow, readWindowMessage } from './messages';
 import { usePendingViews } from './pending-views';
 import { writeAuxViews } from './registry';
@@ -143,27 +141,6 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
         }
     };
 
-    const takeStep = async (step: LeaveStep): Promise<boolean> => {
-        const departure = departing();
-
-        return (
-            departure !== null &&
-            saidLeft(
-                await leaveUnasked(departure, async (leaving) => {
-                    if (step === 'save') {
-                        await departure.workspace.connection.projects.saveForLeaving(leaving);
-                    } else {
-                        await leaveWorkspace(leaving);
-                        // The window that closes the project waits until this one is gone, so the machine hears of the leave first.
-                        close();
-                    }
-
-                    return true;
-                })
-            )
-        );
-    };
-
     follow();
 
     if (!filled) {
@@ -203,9 +180,11 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
 
             if (message.type === 'none') {
                 declined();
+            } else if (message.type === 'leave') {
+                // The window that closes the project waits until this one is gone, so the machine hears of the leave first.
+                void fireAndForget('leaveWorkspace', leaveWorkspace().finally(close));
             }
-        }),
-        answerToLeave(project, aux, takeStep)
+        })
     ];
 
     return () => {
