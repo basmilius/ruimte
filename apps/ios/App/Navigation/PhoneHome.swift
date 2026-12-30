@@ -20,6 +20,8 @@ struct PhoneHome: View {
     @State private var home = HomeModel()
     @State private var waiting = 0
     @State private var showsField = false
+    /// Whether another tab took the line away last.
+    @State private var leftForTab = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.movedOn) private var movedOn
 
@@ -144,9 +146,10 @@ struct PhoneHome: View {
     private func followRest() async {
         if homeRests { await TabBarPushes.barReturned() }
         guard !Task.isCancelled else { return }
-        // Behind the picture of the bar it stands there at once. Leaving Home it goes at once too, since the next page
-        // gets its first layout in the same transaction and would grow out of the top left corner.
-        let animates = homeRests && !reduceMotion && !TabBarPushes.lineComes
+        // Behind the picture of the bar and from another tab it stands there at once. Leaving Home it goes at once too,
+        // since the next page gets its first layout in the same transaction and would grow out of the top left corner.
+        let animates = homeRests && !reduceMotion && !TabBarPushes.lineComes && !leftForTab
+        leftForTab = router.tab != .home
         if showsField != homeRests { withAnimation(animates ? .smooth(duration: 0.3) : nil) { showsField = homeRests } }
         guard homeRests else { return }
         // It is drawn in the frames after this one.

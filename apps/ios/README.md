@@ -41,7 +41,7 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 
 Four tabs (Home, Projects, Routines, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
 
-A press on a tab fades its page in (`TabSwitches`), which SwiftUI has no way to ask for and iOS does not do on an iPhone. On the way back to Home a picture of the tab bar and the field above it moves with the page (`TabBarPushes`), so nothing is laid out before the page stands.
+A press on a tab gets the slight zoom and fade of iOS 18 (`TabSwitches`), where iOS 27 cuts on an iPhone. Only layers animate, since UIKit takes no touches on the tab bar during a view controller transition. On the way back to Home a picture of the tab bar and the field above it moves with the page (`TabBarPushes`), so nothing is laid out before the page stands.
 
 Every pushed page carries the same amber button while something waits elsewhere (`NeedsYouToolbarItem`). It opens Needs you, where a person answers without leaving the page; it closes once the last request is answered. A notification about a request lands where the person was, with Needs you over it.
 
