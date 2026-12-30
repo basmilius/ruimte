@@ -70,6 +70,9 @@ export const useProject = storeHook(defaultProjectStore);
 export interface LeaveAnswer {
     /* Whether the edits of the open conflict may go: only in the project and for the conflict they were asked about. */
     dropsConflict(): boolean;
+
+    /* The copy of those edits stays in the storage, for a deletion that may still fail. */
+    keepsCopy?: boolean;
 }
 
 export const DROPS_NOTHING: LeaveAnswer = { dropsConflict: () => false };

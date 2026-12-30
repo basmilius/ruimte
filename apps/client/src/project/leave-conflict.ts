@@ -1,8 +1,14 @@
 import { create } from 'zustand';
 import { currentProjectKey, DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 
-/* What keeps the edits on screen from being saved: an open conflict, or a save that failed on the way out. */
-export type LeaveReason = 'conflict' | 'unsaved';
+/* A project about to be deleted, with the line that names what is not saved in it. */
+interface Deleting {
+    readonly name: string;
+    readonly lost: string;
+}
+
+/* What would lose the edits: an open conflict, a save that failed on the way out, or a deletion. */
+export type LeaveReason = 'conflict' | 'unsaved' | Deleting;
 
 export const useLeaveConflict = create<{ answer: ((leave: boolean) => void) | null; reason: LeaveReason }>(() => ({ answer: null, reason: 'conflict' }));
 

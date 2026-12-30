@@ -584,7 +584,10 @@ export class ProjectClient {
 
         this.stopSaveTimer();
         this.locallyDrafted = false;
-        dropProjectDraft(this.storage, this.endpointId(), current.projectId, this.draftText);
+
+        if (leaving.keepsCopy !== true) {
+            dropProjectDraft(this.storage, this.endpointId(), current.projectId, this.draftText);
+        }
     }
 
     /* Settles once the project is open on the daemon again after the link came back, at once when no reopen is on its way. */

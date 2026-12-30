@@ -23,6 +23,7 @@ import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
+import { dropKeptEdits, type UnsavedWork } from '@/workspace/unsaved-work';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 
 export type SwitchPlan =
@@ -156,6 +157,9 @@ export function switchRun(plan: SwitchPlan, deps: SwitchDeps = REAL_DEPS, leavin
     };
 }
 
+/* The projects a deletion is on its way for, which this window does not open meanwhile. */
+const deleting = new Set<string>();
+
 export const projectSwitch = new ProjectSwitch();
 
 export function useProjectSwitch<T>(selector: (state: SwitchState) => T): T {
@@ -175,6 +179,10 @@ function targetOf(plan: SwitchPlan): SwitchTarget {
 }
 
 async function begin(plan: SwitchPlan, answered?: LeaveAnswer): Promise<SwitchOutcome> {
+    if (plan.kind === 'project' && deleting.has(endpointKey(plan.endpointId, plan.projectId))) {
+        return 'cancelled';
+    }
+
     dropHandedView();
     const stays = plan.kind === 'project' && isOpenHere(plan.endpointId, plan.projectId);
     const leaving = stays ? DROPS_NOTHING : (answered ?? (await confirmLeavingConflict()));
@@ -265,19 +273,31 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
     return transport.status === 'open' ? { sessions: local, otherClients: 0 } : null;
 }
 
-export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean): Promise<void> {
-    // Deleting takes the unsaved edits of an open conflict with it, which the person already agreed to.
-    if (isOpenHere(endpointId, projectId)) {
-        await closeProject();
+/* `lost` is what the person was told is not saved. It goes once the project is deleted, and nothing else does. */
+export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, lost: UnsavedWork | null): Promise<void> {
+    const key = endpointKey(endpointId, projectId);
+    deleting.add(key);
+
+    try {
+        if (isOpenHere(endpointId, projectId)) {
+            await closeProject({ dropsConflict: () => true, keepsCopy: true });
+        }
+
+        const machine = machineFor(endpointId);
+
+        if (!machine) {
+            throw new Error(i18next.t('project:error.machineGone'));
+        }
+
+        await machine.transport.request('project.delete', { projectId, removeFiles });
+    } finally {
+        deleting.delete(key);
     }
-    const machine = machineFor(endpointId);
-    if (!machine) {
-        throw new Error(i18next.t('project:error.machineGone'));
-    }
-    await machine.transport.request('project.delete', { projectId, removeFiles });
+
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
-    textDrafts.forgetProject(endpointId, projectId);
+    textDrafts.dropUnsaved(lost?.texts ?? []);
+    dropKeptEdits(lost?.edits ?? []);
     forgetProjectPanels(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
 }

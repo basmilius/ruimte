@@ -231,6 +231,15 @@
         "description": "Het project is op schijf gewijzigd, dus je wijzigingen zijn niet opgeslagen. Los het conflict op om ze te houden.",
         "confirm": "Toch weggaan"
     },
+    "unsavedWork": {
+        "title": "{{name}} verwijderen met niet-opgeslagen wijzigingen?",
+        "confirm": "Toch verwijderen",
+        "lost": "Niet opgeslagen, en weg als je doorgaat: {{names}}.",
+        "project": "wijzigingen in {{name}}",
+        "unlisted": "een project dat niet meer in je lijst staat",
+        "more_one": "{{names}} en nog {{count}}",
+        "more_other": "{{names}} en nog {{count}}"
+    },
     "viewDialogs": {
         "newBrowser": {
             "title": "Nieuwe browserweergave",

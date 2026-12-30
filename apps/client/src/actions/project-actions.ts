@@ -24,6 +24,7 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { closeAuxWindowsOf } from '@/view-windows/main-window';
+import { unsavedWork, type UnsavedWork } from '@/workspace/unsaved-work';
 import { windowWorkspace } from '@/workspace/window';
 
 export interface ListedProject {
@@ -49,7 +50,9 @@ export interface ProjectMachine {
     closing(endpointId: string, summary: ProjectSummary, local: number | null): Promise<ClosingAnswer | null>;
     /* False when the project stays open; `letGo` runs once nothing can keep it open any more. */
     close(endpointId: string, summary: ProjectSummary, letGo: () => Promise<void>): Promise<boolean>;
-    remove(endpointId: string, projectId: string, removeFiles: boolean): Promise<void>;
+    /* What a deletion would lose; null when everything is saved. */
+    unsaved(endpointId: string, projectId: string): UnsavedWork | null;
+    remove(endpointId: string, projectId: string, removeFiles: boolean, lost: UnsavedWork | null): Promise<void>;
     rename(project: ListedProject, name: string): Promise<void>;
     setColor(project: ListedProject, color: string): Promise<void>;
     /* Null clears a picked icon, so the project wears its default again. */
@@ -94,6 +97,7 @@ const LIVE_MACHINE: ProjectMachine = {
     openFolder: openFolderOn,
     closing: closingProject,
     close: closeProjectOn,
+    unsaved: unsavedWork,
     remove: deleteProject,
     rename: (project, name) =>
         changeProject(
@@ -155,6 +159,8 @@ function closeConsequences(answer: ClosingAnswer | null): string[] {
  */
 export function projectActions(document: StoreApi<DocumentState>, overrides: Partial<ProjectMachine> = {}): ActionHandlers<void> {
     const machine: ProjectMachine = { ...LIVE_MACHINE, ...overrides };
+    /* What the question about deleting a project named, for the yes that follows. */
+    const named = new Map<string, UnsavedWork | null>();
 
     const listed = (endpointId: string, projectId: string): ListedProject => {
         const project = machine.projects().find((row) => row.endpointId === endpointId && row.projectId === projectId);
@@ -215,7 +221,15 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
         },
         'project.delete': async ({ endpointId, projectId, removeFiles }, { confirmed }) => {
             const project = listed(endpointId, projectId);
+            if (await machine.switching()) {
+                throw new ActionRefusal('project-switching', 'A project switch is in progress. Wait for it to finish.');
+            }
+            const key = endpointKey(endpointId, projectId);
+
             if (!confirmed) {
+                const lost = machine.unsaved(endpointId, projectId);
+                named.set(key, lost);
+
                 return {
                     confirmation: {
                         title: `Delete “${project.name}”?`,
@@ -223,12 +237,15 @@ export function projectActions(document: StoreApi<DocumentState>, overrides: Par
                             `It leaves the list of ${project.machine}${project.active ? ', and closes here first so its sessions end' : ''}.`,
                             removeFiles === true
                                 ? `Its project file in ${project.folder} is removed too; every other file in the folder stays.`
-                                : `The folder ${project.folder} and every file in it stay.`
+                                : `The folder ${project.folder} and every file in it stay.`,
+                            ...(lost === null ? [] : [lost.line])
                         ]
                     }
                 };
             }
-            await refusing(machine.remove(endpointId, projectId, removeFiles === true));
+            const lost = named.get(key) ?? null;
+            named.delete(key);
+            await refusing(machine.remove(endpointId, projectId, removeFiles === true, lost));
             return { output: projectOutput(project) };
         },
         'project.setAppearance': async ({ endpointId, projectId, name, icon, image, color }) => {
