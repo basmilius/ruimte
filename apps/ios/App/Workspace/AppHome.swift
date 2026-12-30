@@ -51,11 +51,13 @@ struct AppHome: View {
             } else if usesSidebar {
                 PadHome(
                     runtime: runtime, projects: projects, now: now, router: padRouter,
-                    showSettings: { settings = true }, addMachine: { addingMachine = true })
+                    showSettings: movedOn.then { settings = true },
+                    addMachine: movedOn.then { addingMachine = true })
             } else if hasWorkspace {
                 PhoneHome(
                     runtime: runtime, projects: projects, now: now, router: router,
-                    showSettings: { settings = true }, addMachine: { addingMachine = true })
+                    showSettings: movedOn.then { settings = true },
+                    addMachine: movedOn.then { addingMachine = true })
             } else {
                 NavigationStack {
                     WelcomePage(runtime: runtime, window: window, begin: onboarding.begin)
@@ -65,9 +67,13 @@ struct AppHome: View {
         }
         .environment(\.openMobileWorkspace, OpenMobileWorkspaceAction(id: sceneID, action: openWorkspace))
         .environment(\.voiceScene, voiceScene)
+        .environment(\.movedOn, movedOn)
         .sheet(isPresented: voicePanel) { VoicePanel(runtime: runtime, scene: voiceScene) }
         .background { VoiceKeyWatch(runtime: runtime) }
-        .onAppear { voiceScene.startingPoint = { [runtime, now] in runtime.voiceStartingPoint(now: now) } }
+        .onAppear {
+            voiceScene.startingPoint = { [runtime, now] in runtime.voiceStartingPoint(now: now) }
+            voiceScene.movedOn = movedOn
+        }
         .onChange(of: window) { _, window in
             guard let window, runtime.voice.declaresMicrophone else { return }
             VoiceKeyCommand.install(in: window, scene: voiceScene)
@@ -96,13 +102,15 @@ struct AppHome: View {
         .onOpenURL { url in
             SplashScreen.shared.skip()
             if url == VoiceLiveAttributes.url {
-                voiceScene.showPanel()
+                voiceScene.openPanel()
             } else {
-                runtime.notifications.openActivityURL(url)
+                runtime.notifications.openActivityURL(url, in: sceneID)
             }
         }
         .preferredColorScheme(appearance.colorScheme)
-        .onChange(of: runtime.account?.id) { _, _ in
+        .onChange(of: runtime.account?.id) { before, _ in
+            // The first account finds the routers new, and may arrive together with a place to land on.
+            guard before != nil else { return }
             router = PhoneRouter()
             padRouter = PadRouter()
         }
@@ -113,12 +121,20 @@ struct AppHome: View {
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }
-        .onChange(of: runtime.notifications.destination) { _, destination in
-            // Every window hears of it, and the first one takes it.
-            guard let destination, runtime.notifications.destination == destination else { return }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidChangeNotification), perform: typed)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification), perform: typed)
+        // Initial, since a tap may be what opens the window.
+        .onChange(
+            of: runtime.notifications.destination(in: sceneID, active: phase == .active), initial: true
+        ) { _, destination in
+            guard destination != nil,
+                let destination = runtime.notifications.take(in: sceneID, active: phase == .active)
+            else { return }
             SplashScreen.shared.skip()
             settings = false
             addingMachine = false
+            // The page looks its node up in Now, which may not have heard yet of a machine that arrived with it.
+            now.reconcile(runtime: runtime)
             let session = runtime.session(machineID: destination.machineID)
             let place = HomeChatMemory().place(
                 of: destination.nodeID, on: destination.machineID,
@@ -131,7 +147,6 @@ struct AppHome: View {
                 }
                 router.open(destination, waits: waits, onHome: place)
             }
-            runtime.notifications.destination = nil
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)
@@ -154,6 +169,15 @@ struct AppHome: View {
         Binding(get: { voiceScene.showsPanel }, set: { voiceScene.showsPanel = $0 })
     }
     private var usesSidebar: Bool { MobileDevice.isPad && hasWorkspace }
+
+    private var movedOn: MovedOnAction {
+        MovedOnAction(scene: sceneID) { [runtime, sceneID] in runtime.notifications.movedOn(in: sceneID) }
+    }
+
+    private func typed(_ change: Notification) {
+        guard let window, (change.object as? UIView)?.window === window else { return }
+        movedOn()
+    }
 
     private var notificationStep: some View {
         NotificationStepPage(coordinator: runtime.notifications, onboarding: onboarding)
@@ -219,9 +243,11 @@ struct ProjectLinks: View {
     let runtime: AppRuntime
     let rows: [UnifiedProjectRow]
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     var body: some View {
         ForEach(rows) { row in
             Button {
+                movedOn()
                 openWorkspace(row.workspace(runtime))
             } label: {
                 ProjectHomeRow(

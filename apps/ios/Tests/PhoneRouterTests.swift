@@ -54,6 +54,17 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.homeAsked, 1, "The card of a replaced chat stands in the first column")
     }
 
+    @MainActor func testATapFromOutsideClosesNeedsYouUnlessItsRequestStandsThere() {
+        let router = PhoneRouter()
+        let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
+        router.open(chat, waits: true)
+        XCTAssertEqual(router.needsYouFocus, "chat")
+        router.open(chat, waits: false, onHome: .box)
+        XCTAssertFalse(router.needsYou)
+        XCTAssertNil(router.needsYouFocus)
+        XCTAssertEqual(router.landings, 2)
+    }
+
     @MainActor func testEachTabKeepsItsOwnStack() {
         let router = PhoneRouter()
         router.show(target, from: .projects)

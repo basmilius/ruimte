@@ -8,6 +8,13 @@ struct HomeDoors {
     let openRoutine: (ScheduledRoute) -> Void
     let openProject: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
+
+    /// The doors as the rows a person presses open them. A chat that was made meanwhile goes through the plain ones.
+    @MainActor func pressed(_ movedOn: MovedOnAction) -> Self {
+        HomeDoors(
+            open: movedOn.then(open), openRoutine: movedOn.then(openRoutine), openProject: movedOn.then(openProject),
+            addMachine: addMachine)
+    }
 }
 
 /// The first column, which is the iPad's sidebar: what waits on the person as a stack of cards, then the agents of every machine by what they do,
@@ -37,6 +44,7 @@ struct HomeOwnColumn: View {
     @State private var allProjects = false
     @State private var rows = HomeOwnRows()
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let projectLimit = 6
@@ -234,6 +242,7 @@ struct HomeOwnColumn: View {
             ) {
                 ForEach(shown) { row in
                     Button {
+                        movedOn()
                         openWorkspace(row.workspace(runtime))
                     } label: {
                         HomeRow(
@@ -263,6 +272,7 @@ struct HomeOwnColumn: View {
                 }
                 ForEach(chats) { row in
                     Button {
+                        movedOn()
                         openWorkspace(row.workspace(runtime))
                     } label: {
                         HomeRow(

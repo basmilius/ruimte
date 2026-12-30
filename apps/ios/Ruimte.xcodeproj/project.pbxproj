@@ -76,6 +76,7 @@
 		16F45C409ACA81E6F67E76BB /* AppUsage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED33003C0C23858B150959D /* AppUsage.swift */; };
 		16FD76D097600D1A2939FE58 /* DeviceToolsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80AED99AF32CD5E756460BB5 /* DeviceToolsSheet.swift */; };
 		16FF8F9A39B024B898EEB686 /* OutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AA9E132B6808A8B68B1EFF /* OutputTests.swift */; };
+		F5B0443573491E597F1C9A2E /* OutsideTapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6C70E6311FC5C57394001CF /* OutsideTapTests.swift */; };
 		170379DE0C7FEDBD3AA7160C /* ComputerVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844545DA301D2A3586676F54 /* ComputerVideo.swift */; };
 		1705B73F60643C08ACD37FEC /* OpenIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6678B18CFA48449147C861C6 /* OpenIntents.swift */; };
 		170771985F55E4BD2BE37E81 /* DraftSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08D2E689F9B061067DB48F2 /* DraftSyncTests.swift */; };
@@ -1546,6 +1547,7 @@
 		F23C5CBDE2125C2680DFC11D /* ChatBookmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatBookmarkTests.swift; sourceTree = "<group>"; };
 		F26A039CD506F910FB12AA4C /* OutputPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputPage.swift; sourceTree = "<group>"; };
 		F2AA9E132B6808A8B68B1EFF /* OutputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutputTests.swift; sourceTree = "<group>"; };
+		C6C70E6311FC5C57394001CF /* OutsideTapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutsideTapTests.swift; sourceTree = "<group>"; };
 		F3061F37377B82BEFB697C64 /* HomePrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePrompt.swift; sourceTree = "<group>"; };
 		F3493C568392170D3E4C3258 /* ruimte-marimba-chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-marimba-chime.wav"; sourceTree = "<group>"; };
 		F3C70CC3C17A806C4E416C26 /* UsageAccessory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageAccessory.swift; sourceTree = "<group>"; };
@@ -2313,6 +2315,7 @@
 				68656806A7CC950604E4DABB /* OlderMachineTests.swift */,
 				210D752BD396B0B86AF4E33A /* OnboardingTests.swift */,
 				F2AA9E132B6808A8B68B1EFF /* OutputTests.swift */,
+				C6C70E6311FC5C57394001CF /* OutsideTapTests.swift */,
 				C1836988D371F441523F1DAB /* PadRouterTests.swift */,
 				41B934F07901920AB55218FD /* PadWindowTests.swift */,
 				28AB5F59239AB27AD0434DE3 /* PhaseZeroTests.swift */,
@@ -3292,6 +3295,7 @@
 				9BFC7D13695D46E62CB12D75 /* OlderMachineTests.swift in Sources */,
 				23CDD312532CDF5AE55DE682 /* OnboardingTests.swift in Sources */,
 				16FF8F9A39B024B898EEB686 /* OutputTests.swift in Sources */,
+				F5B0443573491E597F1C9A2E /* OutsideTapTests.swift in Sources */,
 				62F374513A3A88F4B1584832 /* PadRouterTests.swift in Sources */,
 				4892CB31B601F1EF8436EFCF /* PadWindowTests.swift in Sources */,
 				CBEDB2E1BC1FB79D8CF7BC7D /* PhaseZeroTests.swift in Sources */,

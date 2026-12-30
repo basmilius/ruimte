@@ -207,6 +207,7 @@ struct HomeAnswerLine: View {
     let store: HomeStore
     /// The tab bar says already that the agent works or that the page changed.
     let inTabBar: Bool
+    @Environment(\.movedOn) private var movedOn
 
     private var answer: HomeAnswer { store.kept.answer }
 
@@ -223,6 +224,7 @@ struct HomeAnswerLine: View {
         case .folded:
             line {
                 Button {
+                    movedOn()
                     answer.open()
                 } label: {
                     HStack(spacing: MobileSpacing.small) {

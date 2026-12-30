@@ -64,6 +64,7 @@ struct MachineFilesPage: View {
     @State private var naming: FilesNaming?
     @State private var diff: GitDiffTarget?
     @Environment(\.filesTrail) private var trail
+    @Environment(\.movedOn) private var movedOn
     private struct FileDestination: Hashable {
         let path: String
         let directory: Bool
@@ -274,6 +275,7 @@ struct MachineFilesPage: View {
         Divider()
         if !directory {
             Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                movedOn()
                 Task { await project.openAsView(entryPath) }
             }
             FileMentionMenu(project: project, path: entryPath, onMentioned: { note = $0 }) {
@@ -354,6 +356,7 @@ struct FileContentPage: View {
     /// The edit on screen came back from an earlier visit, so its file may have moved on since.
     @State private var restoredEdit = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.movedOn) private var movedOn
     @State private var changes = FileChangeMarksModel()
     @State private var deleting: String?
     @State private var note: String?
@@ -625,6 +628,7 @@ struct FileContentPage: View {
             if let project {
                 if !isView {
                     Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                        movedOn()
                         Task { await project.openAsView(path) }
                     }
                 }

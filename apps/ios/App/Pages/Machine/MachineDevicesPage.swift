@@ -89,6 +89,7 @@ struct MachineDevicesPage: View {
     @State private var shown: Shown?
     @State private var erasing: DeviceInfo?
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -280,6 +281,7 @@ struct MachineDevicesPage: View {
     }
 
     private func open(_ device: DeviceInfo, in project: ProjectSummary) async {
+        movedOn()
         opening = device.id
         defer { opening = nil }
         let workspace = MobileWorkspace(
@@ -303,6 +305,7 @@ struct MachineDevicesPage: View {
 
     private func add(_ device: DeviceInfo, to workspace: MobileWorkspace, open: (String) -> Void) async {
         guard opening == nil else { return }
+        movedOn()
         opening = device.id
         defer { opening = nil }
         do {

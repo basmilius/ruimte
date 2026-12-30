@@ -50,12 +50,15 @@ final class AppRuntime {
     private var sessions: [String: SharedMachineSession] = [:]
     /// Whether the stored account is in, or there is none.
     private(set) var initialized = false
+    /// Whether the account and its machines are still to be read, until a start ends with them or without.
+    private(set) var starting = true
     /// Whether the phone has no network at all, which leaves every request waiting for one.
     private(set) var offline = false
     @ObservationIgnored private var notificationSyncTask: Task<Void, Never>?
     @ObservationIgnored private var startupTask: Task<Void, Never>?
     private var startupRevision = 0
-    private var sessionRevision = 0
+    /// Moves with every sign-in and sign-out, so what began before one can tell.
+    private(set) var sessionRevision = 0
     private(set) var connectionRevision = 0
 
     init(
@@ -112,6 +115,7 @@ final class AppRuntime {
             return
         }
         guard !initialized, !signingOut else { return }
+        starting = true
         startupRevision += 1
         let startup = startupRevision
         let operation = sessionRevision
@@ -130,6 +134,8 @@ final class AppRuntime {
             if startup == startupRevision {
                 startupTask = nil
                 loading = false
+                starting = false
+                notifications.dropUnreachable()
             }
         }
         do {
@@ -205,6 +211,7 @@ final class AppRuntime {
         startupTask?.cancel()
         startupTask = nil
         loading = false
+        starting = false
     }
 
     func signIn(_ provider: ProviderId, window: UIWindow) async {

@@ -66,6 +66,7 @@ struct MachineProjectsPage: View {
     @State private var openingFolder = false
     @State private var newChat = false
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         MobileList {
@@ -73,10 +74,11 @@ struct MachineProjectsPage: View {
                 Section {
                     MachineProjectsHeading(title: String(localized: "Chats"))
                     if session.connected {
-                        NewChatRow { newChat = true }
+                        NewChatRow(start: movedOn.then { newChat = true })
                     }
                     if let chats = list.chats {
                         Button {
+                            movedOn()
                             openWorkspace(
                                 MobileWorkspace(session: session, projectID: chats.projectId, summary: chats))
                         } label: {
@@ -97,6 +99,7 @@ struct MachineProjectsPage: View {
                     id: \.projectId
                 ) { project in
                     Button {
+                        movedOn()
                         openWorkspace(
                             MobileWorkspace(session: session, projectID: project.projectId, summary: project))
                     } label: {
@@ -128,8 +131,11 @@ struct MachineProjectsPage: View {
         .searchable(text: $search, prompt: "Find a project")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
-                    .disabled(!session.connected)
+                Button(String(localized: "Open folder"), lucideIcon: "folder-open") {
+                    movedOn()
+                    openingFolder = true
+                }
+                .disabled(!session.connected)
             }
         }
         .onAppear { list.follow() }
@@ -167,6 +173,7 @@ struct OpenFolderSheet: View {
     @State private var work = RemotePageState()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    @Environment(\.movedOn) private var movedOn
 
     /// Opens with the machine's start folder filled in, since that is where a person keeps their work there.
     init(session: SharedMachineSession) {
@@ -192,8 +199,11 @@ struct OpenFolderSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .confirm) { Task { await open() } }
-                        .disabled(work.busy || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(role: .confirm) {
+                        movedOn()
+                        Task { await open() }
+                    }
+                    .disabled(work.busy || folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

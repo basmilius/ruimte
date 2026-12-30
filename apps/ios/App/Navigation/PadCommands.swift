@@ -8,6 +8,7 @@ import UIKit
     let router: PadRouter
     let waiting: () -> [String]
     let settings: () -> Void
+    var movedOn = MovedOnAction()
 
     /// The chat in the content whose turn runs.
     var runningChat: (id: String, workspace: MobileWorkspace)? {
@@ -31,6 +32,7 @@ import UIKit
     /// ⌘K clears the terminal that has the keyboard, as on the desktop, and goes to the field of the sidebar anywhere else.
     func search() {
         if TerminalContainer.clearFocused() { return }
+        movedOn()
         router.search()
     }
 }
@@ -51,7 +53,7 @@ struct PadCommands: Commands {
             button("Settings", .settings) { $0.settings() }
         }
         CommandGroup(after: .newItem) {
-            button("New chat", .newChat) { $0.router.newChat = true }
+            button("New chat", .newChat, leads: true) { $0.router.newChat = true }
             Button("Open in new window") {
                 if let place = router?.place { openWindow(value: NewWindow(place: place)) }
             }
@@ -62,28 +64,35 @@ struct PadCommands: Commands {
                 $0.router.toggleSidebar()
             }
             Divider()
-            button("Files", .files, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.files) }
-            button("Git", .git, enabled: router?.offersFilesAndGit == true) { $0.router.toggle(.git) }
+            button("Files", .files, enabled: router?.offersFilesAndGit == true, leads: true) {
+                $0.router.toggle(.files)
+            }
+            button("Git", .git, enabled: router?.offersFilesAndGit == true, leads: true) { $0.router.toggle(.git) }
         }
         CommandMenu("Go") {
             button("Search", .search) { $0.search() }
-            button("Home", .home) { $0.router.detail = .now }
-            button("Needs you", .needsYou) { $0.router.showNeedsYou(waiting: $0.waiting()) }
+            button("Home", .home, leads: true) { $0.router.detail = .now }
+            button("Needs you", .needsYou, leads: true) { $0.router.showNeedsYou(waiting: $0.waiting()) }
             Divider()
-            button("Previous view", .previousView, enabled: router?.canStep == true) { $0.router.step(-1) }
-            button("Next view", .nextView, enabled: router?.canStep == true) { $0.router.step(1) }
+            button("Previous view", .previousView, enabled: router?.canStep == true, leads: true) { $0.router.step(-1) }
+            button("Next view", .nextView, enabled: router?.canStep == true, leads: true) { $0.router.step(1) }
             Divider()
             button("Stop turn", .stopTurn, enabled: target?.runningChat != nil) { $0.stopTurn() }
         }
     }
 
+    /// `leads` marks the commands that take the window somewhere else.
     private func button(
-        _ title: LocalizedStringKey, _ key: PadKey, enabled: Bool = true,
+        _ title: LocalizedStringKey, _ key: PadKey, enabled: Bool = true, leads: Bool = false,
         action: @escaping (PadCommandTarget) -> Void
     ) -> some View {
-        Button(title) { target.map(action) }
-            .keyboardShortcut(key.shortcut)
-            .disabled(target == nil || !enabled)
+        Button(title) {
+            guard let target else { return }
+            if leads { target.movedOn() }
+            action(target)
+        }
+        .keyboardShortcut(key.shortcut)
+        .disabled(target == nil || !enabled)
     }
 }
 

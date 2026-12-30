@@ -30,6 +30,7 @@ struct WorkspacePage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.voiceScene) private var voiceScene
     @Environment(\.showRoutines) private var showRoutines
+    @Environment(\.movedOn) private var movedOn
 
     var body: some View {
         Group {
@@ -37,7 +38,7 @@ struct WorkspacePage: View {
             // opened, as the push settles, made the bar drop its items for a moment and bring them back.
             PhoneProjectList(
                 workspace: workspace, state: listState, views: listedViews,
-                selectedID: navigation.selectedViewID, open: openView, act: act,
+                selectedID: navigation.selectedViewID, open: movedOn.then(openView), act: act,
                 header: workspace.isScratch ? nil : AnyView(pills), highlightedID: navigator.highlightedViewID
             )
             .opacity(workspace.session.lost ? 0.3 : 1)
@@ -57,7 +58,7 @@ struct WorkspacePage: View {
             if !besideContent && workspace.session.lost {
                 MachineLostCard(
                     session: workspace.session, diagnostics: runtime == nil ? nil : { showDiagnostics = true },
-                    otherProject: { dismiss() })
+                    otherProject: movedOn.then { dismiss() })
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -67,6 +68,7 @@ struct WorkspacePage: View {
                         Text("An agent opened a view").font(.subheadline)
                         Spacer()
                         Button("Go there") {
+                            movedOn()
                             openView(notice.viewId)
                             workspace.notice = nil
                         }
@@ -100,7 +102,7 @@ struct WorkspacePage: View {
         .modifier(PhoneSubtitle(text: subtitle))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
-        .navigationDestination(item: $navigation.openedViewID) { id in viewDestination(id) }
+        .navigationDestination(item: $navigation.openedViewID.pressed(movedOn)) { id in viewDestination(id) }
         .task { workspace.start() }
         .onAppear { AppUsage.screen(.screenProject) }
         .onChange(of: workspace.ready, initial: true) { _, ready in
@@ -291,6 +293,7 @@ struct WorkspacePage: View {
         // chat lands in the machine's Chats project, so only that project offers one; another adds a chat as a view.
         ToolbarItem(id: "project.add", placement: .topBarTrailing) {
             Button {
+                movedOn()
                 if workspace.isScratch {
                     navigation.newChat = true
                 } else {
@@ -306,14 +309,19 @@ struct WorkspacePage: View {
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
                 Section {
-                    Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
+                    Button(String(localized: "Processes"), lucideIcon: "activity") {
+                        movedOn()
+                        showProcesses = true
+                    }
                     Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
+                        movedOn()
                         navigation.showingUsage = true
                     }
                 }
                 if !workspace.isScratch {
                     Section {
                         Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
+                            movedOn()
                             navigation.showingSettings = true
                         }
                         Button(String(localized: "Close project…"), lucideIcon: "x", role: .destructive) {
@@ -334,22 +342,29 @@ struct WorkspacePage: View {
     private var pills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: MobileSpacing.small) {
-                MobilePill(title: String(localized: "Files"), icon: "folder") { navigation.showingFiles = true }
-                    .accessibilityIdentifier("project.files")
+                MobilePill(title: String(localized: "Files"), icon: "folder") {
+                    movedOn()
+                    navigation.showingFiles = true
+                }
+                .accessibilityIdentifier("project.files")
                 MobilePill(title: String(localized: "Git"), count: gitLine?.changed ?? 0, icon: "git-branch") {
+                    movedOn()
                     navigation.showingGit = true
                 }
                 .accessibilityIdentifier("project.git")
                 MobilePill(title: String(localized: "Launches"), count: waitingLaunches, icon: "rocket") {
+                    movedOn()
                     navigation.showingLaunches = true
                 }
                 .accessibilityIdentifier("project.launches")
                 MobilePill(title: String(localized: "Devices"), icon: "tablet-smartphone") {
+                    movedOn()
                     navigation.showingDevices = true
                 }
                 .accessibilityIdentifier("project.devices")
                 if let showRoutines {
                     MobilePill(title: String(localized: "Routines"), icon: "calendar-clock") {
+                        movedOn()
                         showRoutines(
                             RoutineFilter(
                                 machineID: workspace.session.machine.id, projectID: workspace.projectID,
@@ -358,8 +373,11 @@ struct WorkspacePage: View {
                     .accessibilityIdentifier("project.routines")
                 }
                 if OutputMachine.answers(workspace.client) {
-                    MobilePill(title: String(localized: "Output"), icon: "package") { navigation.showingOutput = true }
-                        .accessibilityIdentifier("project.output")
+                    MobilePill(title: String(localized: "Output"), icon: "package") {
+                        movedOn()
+                        navigation.showingOutput = true
+                    }
+                    .accessibilityIdentifier("project.output")
                 }
             }
             .padding(.horizontal, PageMetrics.margin)
@@ -401,7 +419,8 @@ struct WorkspacePage: View {
         ContentUnavailableView {
             Label(String(localized: "No chats yet"), lucideIcon: "messages-square", iconSize: 48)
         } actions: {
-            Button("New chat") { navigation.newChat = true }.disabled(!workspace.session.connected)
+            Button("New chat", action: movedOn.then { navigation.newChat = true }).disabled(
+                !workspace.session.connected)
         }
     }
 
@@ -415,6 +434,7 @@ struct WorkspacePage: View {
     }
 
     private func act(_ action: ProjectRowAction, on item: ProjectItem) {
+        movedOn()
         switch action {
         case .rename:
             renameText = item.name
@@ -526,9 +546,10 @@ struct WorkspacePage: View {
 private struct ProjectTool<Page: View>: ViewModifier {
     @Binding var isPresented: Bool
     @ViewBuilder let page: () -> Page
+    @Environment(\.movedOn) private var movedOn
 
     func body(content: Content) -> some View {
-        content.navigationDestination(isPresented: $isPresented) {
+        content.navigationDestination(isPresented: $isPresented.pressed(movedOn)) {
             page().toolbar { NeedsYouToolbarItem() }
         }
     }

@@ -97,9 +97,18 @@ private struct ContentDestination<Item: Hashable, Page: View>: ViewModifier {
     let page: (Item) -> Page
     @Environment(\.sidebarRouter) private var router
     @Environment(\.inSidebar) private var inSidebar
+    @Environment(\.movedOn) private var movedOn
     @State private var pushed: Item?
 
     func body(content: Content) -> some View {
+        destination(content)
+            // Only a row a person presses sets it once the page stands.
+            .onChange(of: item) { _, item in
+                if item != nil { movedOn() }
+            }
+    }
+
+    @ViewBuilder private func destination(_ content: Content) -> some View {
         if let router {
             // Decided when it opens, so a page that is pushed already stays when the window grows or shrinks.
             content

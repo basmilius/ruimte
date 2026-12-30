@@ -86,6 +86,8 @@ struct NotificationRoutePage: View {
             let found = await destination.answeredAt(
                 parentOf: { tasks?.childTask($0)?.parentId },
                 locate: { await now.locate(machineID: machineID, itemID: $0) })
+            // The person left before the node was found.
+            guard !Task.isCancelled else { return }
             if let found, let open {
                 open(found)
             } else {

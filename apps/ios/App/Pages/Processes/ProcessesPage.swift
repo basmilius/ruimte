@@ -20,6 +20,7 @@ struct ProcessesPage: View {
     @State private var order = [KeyPathComparator(\ProcessTableRow.cpu, order: .reverse)]
     @State private var folded = Set<String>()
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.movedOn) private var movedOn
 
     init(
         client: any MachineRequesting, titles: [String: String] = [:], machineName: String? = nil,
@@ -362,7 +363,10 @@ struct ProcessesPage: View {
         }
         if let openView, let nodeID, titles[nodeID] != nil {
             Divider()
-            Button(String(localized: "Show in its view"), lucideIcon: "square-terminal") { openView(nodeID) }
+            Button(String(localized: "Show in its view"), lucideIcon: "square-terminal") {
+                movedOn()
+                openView(nodeID)
+            }
         }
     }
 
