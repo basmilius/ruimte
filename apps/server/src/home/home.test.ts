@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatInfo, HomeChat, HomeState, ProjectNode } from '@ruimte/contracts';
+import { HOME_MAX_CARDS, type ChatInfo, type HomeChat, type HomeState, type ProjectNode } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
@@ -494,7 +494,7 @@ describe('a page that fills while its agent works', () => {
         ]);
     });
 
-    test('leaves off what another agent took off meanwhile', async () => {
+    test('gives back nothing old once another agent took a card off', async () => {
         const chat = await start();
         await mac.watch(MAC);
         await machine.page(chat.chatId, { devices: ['mac-1'], cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
@@ -504,7 +504,7 @@ describe('a page that fills while its agent works', () => {
         await machine.tool('lexer', 'tool_run', { id: 'home_card', input: '{"devices":["mac-1"],"remove":"nu"}' });
         await machine.say(mac, chat, 'It stays empty');
 
-        expect(shown()).toEqual([['tech', 'Gadgets', false]]);
+        expect(shown()).toEqual([]);
     });
 
     test('keeps a card another agent wrote while the feed of the first was read', async () => {
@@ -628,7 +628,7 @@ describe('a page that fills while its agent works', () => {
         const { chatId } = await start();
         const file = join(machine.home, 'home.json');
 
-        const rewritten = (change: (page: { rev: number; unfinished: unknown; cards: unknown[] }) => void) => async () => {
+        const rewritten = (change: (page: { rev: number; before: unknown; cards: unknown[] }) => void) => async () => {
             const stored = JSON.parse(await readFile(file, 'utf8'));
             change(stored.devices[0].page);
             await writeFile(file, JSON.stringify(stored));
@@ -639,8 +639,8 @@ describe('a page that fills while its agent works', () => {
                 page.cards.pop();
                 page.rev += 1;
             },
-            (page: { unfinished: unknown }) => {
-                page.unfinished = 'Groceries';
+            (page: { before: unknown }) => {
+                page.before = 'Groceries';
             }
         ]) {
             await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
@@ -679,32 +679,62 @@ describe('a page that fills while its agent works', () => {
         expect(mac.heard.at(-1)!.document.heading?.title).toBe('Travel');
     });
 
-    test('gives back what one agent left out beside what another one finished meanwhile', async () => {
+    test('leaves what another agent finished since as it is, also when that agent takes its own card off again', async () => {
         const { chatId } = await start();
         await mac.watch(MAC);
-        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('news', 'Old news'), card('tech', 'Gadgets')] });
         await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
 
         await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'tech' }, ...heads('parser')] });
-        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('news')] });
+        await machine.layout(chatId, { devices: ['mac-1'], heading: '', cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('news')] });
         await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
-        machine.daemon.bundles.home.agent.settle('lexer');
+        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }] });
+        await machine.restart();
 
-        expect(shown().map(([id]) => id)).toEqual(['builds', 'tech', 'news']);
+        const { document } = await machine.client().watch(MAC);
+        expect(document.cards.map(({ title }) => title)).toEqual(['Gadgets']);
+        expect(document.heading).toBeNull();
     });
 
-    test('leaves off a card that was put on and taken off again after the layout', async () => {
+    test('never holds more cards than fit after an agent that replaced them all stops', async () => {
         const { chatId } = await start();
         await mac.watch(MAC);
-        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+        const cards = Array.from({ length: HOME_MAX_CARDS }, (_, index) => ({ id: `card-${index}`, column: 'first' as const, title: 'Full', ui: 'Full.' }));
+        machine.daemon.bundles.home.home.write(new Map([['mac-1', { heading: null, cards }]]));
         await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
 
         await machine.layout('lexer', { devices: ['mac-1'], cards: heads('parser') });
-        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('tech', 'Newer gadgets') });
-        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], remove: 'tech' });
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('news', 'Headlines') });
         machine.daemon.bundles.home.agent.settle('lexer');
 
-        expect(shown().map(([id]) => id)).toEqual(['builds']);
+        expect(shown()).toEqual([['news', 'Headlines', false]]);
+    });
+
+    test('comes back in its own order after two agents that each left a card out', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('news', 'Headlines'), card('tech', 'Gadgets')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'news' }, { id: 'tech' }, ...heads('parser')] });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('train')] });
+        machine.daemon.bundles.home.agent.settle('lexer');
+        machine.daemon.bundles.home.agent.settle(chatId);
+
+        expect(shown().map(([id]) => id)).toEqual(['builds', 'news', 'tech']);
+    });
+
+    test('keeps what its agent filled before a layout that it left empty', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('train') });
+        machine.daemon.bundles.home.agent.settle(chatId);
+
+        expect(shown().map(([, title]) => title)).toEqual(['All builds pass', 'About news']);
     });
 
     test('is not taken over by a device that saw it before a restart gave it back', async () => {

@@ -6,14 +6,11 @@ import { pickedItems, type FeedItem, type Feeds } from './feeds.ts';
 import { feedsOf, problemsOf } from './home-cards.ts';
 import type { HomeRole } from './home-chat.ts';
 import {
-    agentsAt,
-    contentOf,
     isPending,
     laidOut,
-    layoutsBeside,
-    layoutsWithout,
     moved,
     stopped,
+    writtenOver,
     type HomeStore,
     type PageContent,
     type StoredCard,
@@ -174,7 +171,7 @@ export class HomeAgent {
                           device: device.id,
                           heading: all ? (device.page.heading?.title ?? null) : null,
                           cards: device.page.cards.map((stored) => {
-                              const { projectId, writtenFrom: _writtenFrom, pendingBy, was: _was, ui, ...card } = stored;
+                              const { projectId, writtenFrom: _writtenFrom, pendingBy, ui, ...card } = stored;
 
                               return this.mayRead(caller, visitor, stored)
                                   ? {
@@ -219,7 +216,7 @@ export class HomeAgent {
                 return moved(card, place);
             });
 
-            return laidOut(contentOf(device.page), caller, { heading: headingOf(device, heading, make), cards: next });
+            return laidOut(device.page, caller, { heading: headingOf(device, heading, make), cards: next });
         });
     }
 
@@ -248,13 +245,13 @@ export class HomeAgent {
                 throw new ToolRefusal('rev-conflict', `Card ${id} on ${device.name} was written meanwhile; read it again with home_read`);
             }
 
-            const { pendingBy: _pendingBy, was: _was, writtenFrom: _writtenFrom, ...head } = card;
+            const { pendingBy: _pendingBy, writtenFrom: _writtenFrom, ...head } = card;
             const filled = this.signed(caller, { ...head, ...body });
 
             return {
                 heading: headingOf(device, heading, make),
                 cards: device.page.cards.map((candidate) => (candidate === card ? filled : candidate)),
-                layouts: layoutsBeside(contentOf(device.page).layouts, caller)
+                before: writtenOver(device.page.before, caller)
             };
         });
 
@@ -266,17 +263,18 @@ export class HomeAgent {
         const old = card === undefined ? [] : await this.requireFeeds(caller, card);
 
         const written = await this.change(caller, devices, revision, (device) => {
-            const { heading, cards, layouts } = contentOf(device.page);
+            const { heading, cards } = device.page;
+            const stood = writtenOver(device.page.before, caller);
 
             if (card !== undefined) {
-                return { heading, cards: withCard(cards, card, before), layouts: layoutsBeside(layoutsWithout(layouts, card.id), caller) };
+                return { heading, cards: withCard(cards, card, before), before: stood };
             }
 
             if (!cards.some((candidate) => candidate.id === remove)) {
                 throw unknownCard(String(remove), device, '');
             }
 
-            return { heading, cards: cards.filter((candidate) => candidate.id !== remove), layouts: layoutsWithout(layouts, String(remove)) };
+            return { heading, cards: cards.filter((candidate) => candidate.id !== remove), before: stood };
         });
 
         return { ...written, warnings: [...old, ...written.warnings] };
@@ -287,13 +285,10 @@ export class HomeAgent {
         const { store, home } = this.deps;
         this.toldOld.delete(caller);
 
-        const left = store.devices
-            .map(({ id, page }): [string, PageContent] => [id, contentOf(page)])
-            .filter(([, content]) => agentsAt(content).has(caller))
-            .map(([id, content]): [string, PageContent] => [id, stopped(content, caller)]);
+        const left = store.devices.filter(({ page }) => page.cards.some(({ pendingBy }) => pendingBy === caller));
 
         if (left.length > 0) {
-            home.write(new Map(left));
+            home.write(new Map(left.map(({ id, page }) => [id, stopped(page, caller)])));
         }
     }
 
