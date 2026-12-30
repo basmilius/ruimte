@@ -318,6 +318,25 @@ final class ChatDraftTests: XCTestCase {
         XCTAssertTrue(from.text.isEmpty)
     }
 
+    @MainActor func testAnImportOnItsWayWhereAMessageMovesToIsKeptOverTheLimit() async throws {
+        let root = temporaryPath()
+        let from = ChatComposition(machineID: "machine", chatID: "from", root: root, defaults: defaults)
+        let to = ChatComposition(machineID: "machine", chatID: "to", root: root, defaults: defaults)
+        for index in 1..<MessageLimits.files {
+            let id = try XCTUnwrap(to.reserve("\(index).txt"))
+            await to.finishImport(id, data: Data("There".utf8), name: "\(index).txt", mime: "text/plain")
+        }
+        let last = try XCTUnwrap(to.reserve("last.txt"))
+        let mine = try XCTUnwrap(from.reserve("mine.txt"))
+        await from.finishImport(mine, data: Data("Mine".utf8), name: "mine.txt", mime: "text/plain")
+        await from.move(to: to).value
+        await to.finishImport(last, data: Data("Last".utf8), name: "last.txt", mime: "text/plain")
+        XCTAssertTrue(to.imports.isEmpty)
+        XCTAssertEqual(to.uploads.count, MessageLimits.files + 1)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(to.uploads.last).url), Data("Last".utf8))
+        XCTAssertNotNil(to.validation, "A person takes one out before it is sent")
+    }
+
     /// The save clears away files no draft holds, on another thread than the one that copies.
     @MainActor func testACopyOutlivesTheSavesAroundIt() async throws {
         let root = temporaryPath()

@@ -290,8 +290,8 @@ struct ChatDraftImport: Identifiable {
     var error: String?
     /// Where its pill goes once it is read, moved along with what is typed meanwhile.
     var place = 0
-    /// It came along with a message from another composer, so it is taken in also where that makes too many files.
-    var moved = false
+    /// It was on its way when two messages became one, so it is taken in also where that makes too many files.
+    var merged = false
 }
 
 @MainActor @Observable
@@ -724,7 +724,7 @@ final class ChatComposition {
                 await handedOver.removeValue(forKey: id)?.finishImport(id, data: data, name: name, mime: mime)
                 return
             }
-            if !item.moved,
+            if !item.merged,
                 let problem = MessageLimits.attachmentProblem(
                     count: uploads.count + 1, bytes: uploads.reduce(upload.size) { $0 + $1.size })
             {
@@ -838,7 +838,7 @@ final class ChatComposition {
                 copies[upload.id] = try other.files.copy(upload)
             } catch {
                 refused.append(
-                    ChatDraftImport(id: UUID(), name: upload.name, error: error.localizedDescription, moved: true))
+                    ChatDraftImport(id: UUID(), name: upload.name, error: error.localizedDescription))
             }
         }
         let place = other.receive(message, copies: copies)
@@ -849,8 +849,9 @@ final class ChatComposition {
         other.imports +=
             refused
             + moving.map {
-                ChatDraftImport(id: $0.id, name: $0.name, error: $0.error, place: place($0.place), moved: true)
+                ChatDraftImport(id: $0.id, name: $0.name, error: $0.error, place: place($0.place))
             }
+        for index in other.imports.indices { other.imports[index].merged = true }
         if uncertain { other.deliveryUncertain = true }
         return Task {
             await other.flush()
