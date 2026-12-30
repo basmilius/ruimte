@@ -25,7 +25,15 @@ struct ChatComputerCard: View {
 
     private var store: ComputerStore? { presentation.computer }
     private var narrow: Bool { width < Self.sideBySide }
-    private var expanded: Bool { presentation.expandedGroups.contains(entry.id) }
+    private var expanded: Bool { entry.expanded }
+
+    /// The bookmark of a reply the closed card does not show.
+    private var bookmark: ChatBookmark? {
+        guard !expanded, presentation.ownThread else { return nil }
+        return entry.asides.lazy.flatMap(\.rows).compactMap { presentation.bookmarks[$0.id] }.first
+    }
+
+    private func toggle() { presentation.toggleGroup(entry.toggleID ?? entry.id) }
 
     var body: some View {
         let actions = ChatComputerRun.actions(entry.items.compactMap(\.item.toolItem))
@@ -33,7 +41,8 @@ struct ChatComputerCard: View {
             actions: actions, latest: presentation.latestComputerRun == entry.id,
             mode: store?.mode(of: chatID), wait: store?.wait(of: chatID), sessionApp: store?.app(of: chatID),
             shows: store?.showsWindows == true, locked: window?.locked == true)
-        Group {
+        VStack(alignment: .leading, spacing: 8) {
+            if let bookmark { ChatBookmarkMarker(bookmark: bookmark) }
             if state.isLive {
                 live(state).modifier(ChatCardFrame(filled: true))
             } else {
@@ -93,6 +102,8 @@ struct ChatComputerCard: View {
                 Text(verbatim: state.held(wait)).font(.caption).foregroundStyle(MobileStyle.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
+                // What the agent said and did besides stands only in the open list.
+                if !entry.asides.isEmpty { list(state).padding(.horizontal, 14).padding(.bottom, 8) }
             } else {
                 MobileStyle.separator.frame(height: 1)
                 if narrow {
@@ -179,12 +190,12 @@ struct ChatComputerCard: View {
     }
 
     @ViewBuilder private func list(_ state: ComputerCardState) -> some View {
-        let tail = narrow ? Self.tail.narrow : Self.tail.wide
+        let tail = state.wait != nil ? 0 : narrow ? Self.tail.narrow : Self.tail.wide
         let first = expanded ? 0 : max(0, state.actions.count - tail)
         VStack(alignment: .leading, spacing: 0) {
             if first > 0 || expanded || !entry.asides.isEmpty {
                 ChatExpansionButton(expanding: !expanded) {
-                    presentation.toggleGroup(entry.id)
+                    toggle()
                 } label: {
                     HStack(spacing: 8) {
                         Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 14)
@@ -232,7 +243,7 @@ struct ChatComputerCard: View {
             String(localized: "\(actions.count) steps"),
             others.isEmpty ? nil : String(localized: "\(others.count) other tool calls"),
         ].compactMap { $0 }
-        return ChatLineCard(open: expanded, press: .folds { presentation.toggleGroup(entry.id) }, filled: true) {
+        return ChatLineCard(open: expanded, press: .folds { toggle() }, filled: true) {
             ComputerAppIcon(app: apps.first, store: store, size: ChatLineMetrics.icon)
         } words: {
             Text(verbatim: ComputerWords.used(apps)).chatLineName()
@@ -317,10 +328,34 @@ private struct ComputerAsideRows: View {
                 ChatEntryView(
                     entry: row, presentation: presentation, client: client, chatID: chatID, workspace: workspace
                 )
+                .modifier(ComputerAsideReveal(row: row, presentation: presentation))
                 .padding(.vertical, row.isWorkLine ? 0 : 6)
             }
         }
         .font(.body).foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// Scrolls to a row inside an open card when a jump went to it.
+private struct ComputerAsideReveal: ViewModifier {
+    let row: ChatTimelineEntry
+    let presentation: ChatPresentation
+    @State private var top: CGFloat?
+    @Environment(\.chatRevealInside) private var reveal
+
+    func body(content: Content) -> some View {
+        let jump = presentation.revealedInside.flatMap { jump in
+            jump.entryID == row.id || row.items.contains { $0.id == jump.entryID } ? jump : nil
+        }
+        content
+            .onGeometryChange(for: CGFloat.self) {
+                $0.frame(in: .named("chat.row")).minY
+            } action: {
+                top = $0
+            }
+            .task(id: top == nil ? nil : jump?.nonce) {
+                if let top, let jump, jump.fresh { reveal(top: top) }
+            }
     }
 }
 

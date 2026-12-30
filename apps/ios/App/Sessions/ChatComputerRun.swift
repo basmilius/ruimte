@@ -162,8 +162,9 @@ private struct ComputerRunReader {
     }
 
     mutating func read(_ call: ComputerCall) -> ComputerAction {
-        for field in ["text", "value"] {
-            let text = call.input[field]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let filled = call.input["steps"]?.arrayValue?.map { $0["value"] } ?? []
+        for given in [call.input["text"], call.input["value"]] + filled {
+            let text = given?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !text.isEmpty { typed.append(text.lowercased()) }
         }
         let verb = call.verb
@@ -218,12 +219,11 @@ private struct ComputerRunReader {
             menuItems[app?.name ?? "", default: [:]][String(match.1)] = String(match.2)
         }
         guard let asked = call.input["item"]?.arrayValue?.first?.stringValue, !asked.isEmpty else { return nil }
-        if let chosen = call.lines.first(where: { $0.count > 2 && $0[0] == "detail" && $0[1] == "menu" })?[2],
-            !chosen.isEmpty
-        {
-            return chosen
-        }
-        return asked.wholeMatch(of: /\d+/) == nil ? asked : menuItems[app?.name ?? ""]?[asked]
+        let chosen = call.lines.first { $0.count > 2 && $0[0] == "detail" && $0[1] == "menu" && !$0[2].isEmpty }?[2]
+        let path = chosen ?? (asked.wholeMatch(of: /\d+/) == nil ? asked : menuItems[app?.name ?? ""]?[asked])
+        // The Window menu lists documents and messages by a title the agent may have typed, which stands last in the path.
+        guard withoutTyped(path?.components(separatedBy: " > ").last) != nil else { return nil }
+        return withoutTyped(path)
     }
 
     /// Keys as a person says them, unless they spell text.

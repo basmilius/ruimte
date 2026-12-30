@@ -454,6 +454,12 @@ struct ChatTurnCounts: Equatable {
         }
         var row = ChatTimelineEntry(id: ChatComputerRun.rowID(steps.first?.id ?? ""), kind: .computer, items: steps)
         row.asides = asides
+        // A call a person opened stays in sight when the card goes on over it, as it does in a run of calls. The key names
+        // the last of them, so closing the card counts for the calls that were open then and not for one opened later.
+        let opened = asides.flatMap(\.tools).last { openCalls.contains($0.id) }
+        let toggleID = opened.map { Self.openByItself("\(row.id):\($0.id)") } ?? row.id
+        row.toggleID = toggleID
+        row.expanded = expandedGroups.contains(toggleID) != (opened != nil)
         return row
     }
 
@@ -640,7 +646,7 @@ struct ChatComputerAside: Equatable {
                 && ChatSubagents.handbackReport(record.item) == nil && record.sent == nil
         case .assistant(let reply):
             return !reply.streaming && reply.phase != "final_answer" && !standing.contains(record.id)
-                && !reply.text.contains("```") && ChatTimelineRows.isWrapUp(reply)
+                && reply.ui?.isEmpty != false && !reply.text.contains("```") && ChatTimelineRows.isWrapUp(reply)
         case .approval(let approval): return approval.decision != .deny
         default: return false
         }

@@ -76,6 +76,24 @@ final class ChatComputerRunTests: XCTestCase {
         XCTAssertEqual(actions([choose("d", nil, state: "running")]).map(\.object), [nil])
     }
 
+    func testAMenuItemNeverGoesByWhatWasTyped() {
+        let title = "Budget for the garden"
+        let chosen: [JSONValue] = [
+            call("list", "computer_menu", ["app": .string("Mail")], "done\tmenu\tMail\nmenu\t  [7] \(title)"),
+            call("run", "computer_menu", ["app": .string("Mail"), "item": .array([.string("7")])], state: "running"),
+            call(
+                "done", "computer_menu", ["app": .string("Mail"), "item": .array([.string("7")])],
+                "done\tmenu\tMail\ndetail\tmenu\tWindow > \(title)"),
+        ]
+        let step: JSONValue = .object(["element": .number(1), "value": .string(title)])
+        for typing in [
+            act("t", "type", ["app": .string("Mail"), "text": .string("\(title) and the shed")], "done\ttype\tMail"),
+            call("t", "computer_sequence", ["app": .string("Mail"), "steps": .array([step])], "done\tsequence\tMail"),
+        ] {
+            XCTAssertEqual(actions([typing] + chosen).compactMap(\.object), [])
+        }
+    }
+
     func testAnAppKeepsOneNameWhateverTheAgentCallsIt() {
         let calls = [
             call("a", "computer_open", ["app": .string("Rekenmachine")], "done\topen\tRekenmachine"),
@@ -199,19 +217,42 @@ final class ChatComputerRunTests: XCTestCase {
         ])
         XCTAssertTrue(presentation.revealItem("reply", flashing: true))
         XCTAssertEqual(presentation.requestedItemID, "computer-a")
-        XCTAssertTrue(presentation.expandedGroups.contains("computer-a"))
+        XCTAssertEqual(presentation.entries.first { $0.id == "computer-a" }?.expanded, true)
         XCTAssertEqual(presentation.flash?.entryID, "reply")
+        XCTAssertEqual(presentation.revealedInside?.entryID, "reply")
+    }
+
+    func testACommandAPersonOpenedStaysInSightWhenTheCardGoesOnOverIt() {
+        let presentation = presentation([call("a", "computer_state"), bash("one")])
+        func come(_ items: JSONValue...) {
+            for item in items { presentation.upsert(item.setting("turnId", .string("turn")).chatItem) }
+        }
+        func toggle() { presentation.toggleGroup(presentation.entries[0].toggleID ?? "") }
+        presentation.toggleCall("one")
+        come(call("b", "computer_act"))
+        XCTAssertEqual(presentation.entries.map(\.id), ["computer-a"])
+        XCTAssertTrue(presentation.entries[0].expanded)
+        toggle()
+        XCTAssertFalse(presentation.entries[0].expanded)
+
+        come(bash("two"))
+        presentation.toggleCall("two")
+        come(call("c", "computer_act"))
+        XCTAssertTrue(presentation.entries[0].expanded, "one opened after the card was closed opens it again")
     }
 
     func testACardThatIsDoneIsTheSameRowWhileALaterAnswerIsWritten() {
-        let items = [call("a", "computer_state"), item("reply", "assistant"), call("b", "computer_act")]
-        let presentation = presentation(items)
-        let card = presentation.entries[0]
+        let running = turn.setting("state", .string("running"))
+        let presentation = presentation([
+            running, call("a", "computer_state"), item("reply", "assistant"), call("b", "computer_act"),
+        ])
+        let card = presentation.entries[1]
         let answer = item("long", "assistant", ["text": .string("Some"), "streaming": .bool(true)])
         presentation.upsert(answer.setting("turnId", .string("turn")).chatItem)
         presentation.upsert(bash("later").setting("turnId", .string("turn")).chatItem)
-        XCTAssertEqual(presentation.entries.map(\.id), ["computer-a", "long", "later"])
-        XCTAssertEqual(presentation.entries[0], card, "an equal row is not drawn or measured again")
+        XCTAssertEqual(presentation.entries.map(\.id), ["working-turn", "computer-a", "long", "later"])
+        XCTAssertEqual(card.asides.count, 1)
+        XCTAssertEqual(presentation.entries[1], card, "an equal row is not drawn or measured again")
     }
 
     func testWithoutToolLinesThereIsNoCard() {

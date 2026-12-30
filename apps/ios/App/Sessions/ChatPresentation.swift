@@ -394,6 +394,8 @@ final class ChatPresentation {
     private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
+    /// The row inside a card a jump went to, which scrolls into view once the open card drew it.
+    private(set) var revealedInside: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
@@ -433,7 +435,11 @@ final class ChatPresentation {
         let toggles = order.flatMap {
             [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
         }
-        expandedGroups.formIntersection(toggles + toggles.map(ChatTimelineRows.openByItself))
+        let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
+        // The key of a card that opened over a call names that call too.
+        expandedGroups = expandedGroups.filter { id in
+            kept.contains(id) || order.contains { id.hasPrefix("\(ChatComputerRun.rowID($0)):") }
+        }
         openCalls.formIntersection(order)
         expandedSubagents.formIntersection(order)
         setInfo(info)
@@ -565,8 +571,9 @@ final class ChatPresentation {
             reveal(entryID: landing(id) ?? id, flashing: flashing)
             return true
         }
-        if !expandedGroups.contains(card.id) { toggleGroup(card.id) }
-        reveal(entryID: card.id)
+        if !card.expanded { toggleGroup(card.toggleID ?? card.id) }
+        reveal(entryID: card.id, staying: true)
+        revealedInside = ChatRowFlash(entryID: id)
         if flashing { flash = ChatRowFlash(entryID: id) }
         return true
     }
@@ -634,6 +641,10 @@ final class ChatPresentation {
     /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
     func toggleCall(_ id: String, holds: String? = nil) {
         if let holds { expandedGroups.insert(holds) }
+        // The card that is open only because this call is stays open when the call folds.
+        if let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }), card.toggleID != card.id {
+            expandedGroups.insert(card.id)
+        }
         if !openCalls.insert(id).inserted { openCalls.remove(id) }
         rebuild()
     }
