@@ -283,6 +283,35 @@ describe('where a hit is shown', () => {
         expect(placeOfHit(open, indexRows(open), calls[1])).toEqual({ kind: 'row', index: 0 });
     });
 
+    test('a hit in a command a card went on over opens the card, then the run of commands in it', () => {
+        const calls = [
+            tool('m1', {}, 'sidebar', { name: 'mcp__orbit__state' }),
+            tool('b1', { command: 'ls' }, 'sidebar'),
+            tool('b2', { command: 'pwd' }, 'sidebar'),
+            tool('m2', {}, 'sidebar', { name: 'mcp__orbit__act' })
+        ];
+        const card = { takes: () => true, gathers: true, Card: () => null };
+        const toolLooks = [{ server: 'orbit', Mark: () => null, describe: (name: string) => ({ label: name }), runCard: card }];
+        const rowsWith = (...open: string[]) =>
+            deriveTimelineRows(calls, {
+                expandedGroups: new Set(open),
+                expandedTurns: new Set(['t1']),
+                expandedSubagents: new Set(),
+                activeTurnId: null,
+                toolLooks
+            });
+        const placeWith = (...open: string[]) => {
+            const rows = rowsWith(...open);
+
+            return placeOfHit(rows, indexRows(rows), calls[2]);
+        };
+
+        expect(rowsWith().map((row) => row.kind)).toEqual(['work-card']);
+        expect(placeWith()).toEqual({ kind: 'group', id: 'card-m1' });
+        expect(placeWith('card-m1')).toEqual({ kind: 'group', id: 'group-b1' });
+        expect(placeWith('card-m1', 'group-b1')).toEqual({ kind: 'row', index: 0 });
+    });
+
     /* What is marked for each hit in the thread with these turns open. */
     function marks(items: readonly ChatItem[], asked: FindQuery, expandedTurns: readonly string[] = []): string[] {
         const rows = deriveTimelineRows([...items], {

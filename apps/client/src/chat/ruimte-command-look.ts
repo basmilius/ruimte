@@ -334,7 +334,7 @@ const RUIMTE_TOOL_LOOK: ToolLook = {
     useNames: useContextNames,
     sent: sentByNotifyTool,
     openedTasks: tasksOpenedBy,
-    runCard: { takes: takesComputerTool, Card: ComputerRunCard }
+    runCard: { takes: takesComputerTool, gathers: true, Card: ComputerRunCard }
 };
 
 export const RUIMTE_COMMAND_LOOKS: readonly CommandLook[] = [RUIMTE_COMMAND_LOOK];

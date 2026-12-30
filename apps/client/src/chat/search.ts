@@ -271,36 +271,41 @@ interface RowIndex {
     folds: Map<string, number>;
 }
 
+/* The rows a card holds between its calls. */
+function rowsWithin(row: TimelineRow): readonly TimelineRow[] {
+    return row.kind === 'work-card' ? (row.between ?? []).flatMap((entry) => entry.rows) : [];
+}
+
+/* The items a row draws or stands for. */
+function itemsIn(row: TimelineRow): string[] {
+    switch (row.kind) {
+        case 'work-group':
+            return [
+                ...(row.thought === undefined ? [] : [row.thought.id]),
+                // An open run draws each call as a row of its own.
+                ...(row.expanded ? [] : row.tools.map((tool) => tool.id))
+            ];
+        case 'work-card':
+            return [row.id, ...row.items.map((item) => item.id), ...rowsWithin(row).flatMap(itemsIn)];
+        case 'work-live':
+            return row.thought === undefined ? [row.id] : [row.id, row.thought.id];
+        case 'turn-fold':
+            return [];
+        default:
+            return [row.id];
+    }
+}
+
 export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
 
     rows.forEach((row, index) => {
-        if (row.kind === 'work-group') {
-            if (row.thought !== undefined) {
-                byItem.set(row.thought.id, index);
-            }
-
-            // An open run draws each call as a row of its own.
-            if (!row.expanded) {
-                for (const tool of row.tools) {
-                    byItem.set(tool.id, index);
-                }
-            }
-        } else if (row.kind === 'work-card') {
-            byItem.set(row.id, index);
-            for (const item of row.items) {
-                byItem.set(item.id, index);
-            }
-        } else if (row.kind === 'turn-fold') {
+        if (row.kind === 'turn-fold') {
             folds.set(row.turn.id, index);
-        } else {
-            byItem.set(row.id, index);
-
-            if (row.kind === 'work-live' && row.thought !== undefined) {
-                byItem.set(row.thought.id, index);
-            }
         }
+
+        itemsIn(row).forEach((itemId) => byItem.set(itemId, index));
     });
 
     for (const [itemId, rowId] of limitRowsOf(rows)) {
@@ -419,11 +424,13 @@ export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: 
     }
     const own = index.rows.get(item.id);
     if (own !== undefined) {
-        const row = rows[own]!;
+        const drawn = rows[own]!;
+        // An open card draws the rows it holds, and one of those may be closed itself.
+        const row = drawn.kind === 'work-card' && drawn.expanded ? (rowsWithin(drawn).find((inner) => itemsIn(inner).includes(item.id)) ?? drawn) : drawn;
 
         // A closed run shows only the first sentence of its thought, so it opens for a match in that too.
         if ((row.kind === 'work-group' || row.kind === 'work-card') && !row.expanded) {
-            return { kind: 'group', id: row.kind === 'work-group' ? row.toggleId : row.id };
+            return { kind: 'group', id: row.toggleId };
         }
 
         if (row.kind === 'todos' && !row.expanded) {
