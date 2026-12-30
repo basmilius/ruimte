@@ -33,9 +33,8 @@ struct NoMachinesView: View {
     }
 }
 
-/// Every machine as a row: how it is reached and how fast, and an update when one is there. A machine opens its page; one
-/// that is away offers Reconnect. The plans of the connected machines follow as cards. Whoever holds the page puts the
-/// plus that adds a machine in its bar.
+/// Every machine as a row, with the plans of the connected machines under them as cards. Whoever holds the page puts
+/// the plus that adds a machine in its bar.
 struct MachinesPage: View {
     let runtime: AppRuntime
     let addMachine: () -> Void

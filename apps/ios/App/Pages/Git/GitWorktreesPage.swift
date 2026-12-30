@@ -306,8 +306,7 @@ struct GitWorktreeDialogs: ViewModifier {
     }
 }
 
-/// The one question before a worktree is merged: how much there is and how its tests went, whether its loose work is
-/// committed first and under what message, how its branch lands, and whether the worktree goes afterwards.
+/// The one question before a worktree is merged.
 struct GitWorktreeMergeSheet: View {
     let client: any MachineRequesting
     let worktree: GitWorktree

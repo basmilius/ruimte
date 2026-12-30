@@ -2,11 +2,8 @@ import Observation
 import RuimtePulsar
 import RuimteTransport
 
-/// The cards in which an agent asks a person what only a person decides: a chat in Chats that would become a
-/// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, a launch that waits
-/// for approval, an app an agent wants to operate, and a secret.
-/// The machine tells every connection the whole list of each whenever it changes, so one read per connection is
-/// enough once it succeeds.
+/// The cards in which an agent asks a person what only a person decides. The machine tells every connection the whole
+/// list of each kind whenever it changes, so one read per connection is enough once it succeeds.
 @MainActor @Observable
 final class ProposalStore {
     private(set) var projects: [ProjectProposal] = []

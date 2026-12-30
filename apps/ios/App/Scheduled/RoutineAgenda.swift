@@ -33,7 +33,6 @@ enum RoutineAgenda {
         return grouped.keys.sorted().map { day in (day, grouped[day, default: []].sorted { $0.at < $1.at }) }
     }
 
-    /// The glyph and color of a run's state.
     static func glyph(_ run: RoutineRun?) -> (icon: String, color: Color, tone: MobileTone?) {
         guard let run else { return ("clock", MobileStyle.muted, nil) }
         switch run.state {
