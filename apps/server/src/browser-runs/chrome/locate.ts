@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 /* Chrome first, then the browsers built on it, which speak the same protocol and draw a page the same way. */
 const MAC_APPS = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'];
@@ -13,6 +13,7 @@ const WINDOWS_PROGRAMS = [
 ];
 
 export function chromeCandidates(platform: NodeJS.Platform, env: Readonly<Record<string, string | undefined>>): string[] {
+    const { join } = platform === 'win32' ? win32 : posix;
     if (platform === 'darwin') {
         const folders = ['/Applications', ...(env.HOME ? [join(env.HOME, 'Applications')] : [])];
         return MAC_APPS.flatMap((app) => folders.map((folder) => join(folder, `${app}.app`, 'Contents', 'MacOS', app)));

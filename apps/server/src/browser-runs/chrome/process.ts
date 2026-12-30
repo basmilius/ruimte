@@ -12,9 +12,10 @@ const START_LIMIT_MS = 20_000;
  * Waits for the end of its stdin, which comes when the daemon closes it and also when the daemon was
  * killed, and then ends the browser's process group and removes the profile. Chrome does not reliably
  * end by itself when its pipe closes. A helper may write once more while it dies, so removing repeats.
+ * `kill -s KILL` and not `kill -KILL`: after that, the `sh` of Debian and Ubuntu takes `--` for a process id.
  */
 const WATCHDOG = `cat >/dev/null
-kill -KILL -- "-$1" 2>/dev/null
+kill -s KILL -- "-$1" 2>/dev/null
 for try in 1 2 3 4 5 6 7 8 9 10; do
     rm -rf -- "$2" 2>/dev/null && [ ! -e "$2" ] && exit 0
     sleep 0.1
