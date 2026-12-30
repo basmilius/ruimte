@@ -398,6 +398,19 @@ export function placeHits(
     return placed.sort((left, right) => left.row - right.row);
 }
 
+/* The hit that took the place of one whose item turned out to repeat a refused request, which a line says for both. */
+export function gatheredHit(lost: ChatHit, placed: readonly PlacedHit[], rows: readonly TimelineRow[]): PlacedHit | undefined {
+    return placed.find(({ hit, row: at }) => {
+        const row = rows[at]!;
+
+        return (
+            row.kind === 'limit' &&
+            hit.occurrence === lost.occurrence &&
+            row.failures.some(({ id, itemIds }) => id === hit.itemId && itemIds.includes(lost.itemId))
+        );
+    });
+}
+
 export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: ChatThreadItem | undefined): HitPlace {
     if (item === undefined) {
         return null;
