@@ -340,4 +340,27 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(read(["Roadmap", "Roadmap"]).text, "Compare #Roadmap with #Plan 2")
         XCTAssertEqual(read(["Roadmap", "Roadmap"]).ids, ["first", "second"])
     }
+
+    func testASentMessageFollowsNamesThatMovedToAnotherView() {
+        let sent = ["first": "Plan", "second": "Next"]
+        let current = ChatDraftSyntax.respelled(
+            [ChatDraftReference(id: "first", title: "Next"), ChatDraftReference(id: "second", title: "Plan 2")],
+            sent: sent)
+        let text = ChatDraftSyntax.renaming("Finish #Plan 2 weeks before #Next", from: sent, to: current)
+        XCTAssertEqual(text, "Finish #Next 2 weeks before #Plan 2")
+        XCTAssertEqual(ChatDraftSyntax.presentReferences(in: text, references: current), ["first", "second"])
+    }
+
+    func testANameKeptFromTheMessageGivesWayToACurrentOne() {
+        let sent = ["first": "Plan", "second": "Plan 2", "third": "Notes"]
+        let titles = { (names: [String]) -> [String] in
+            ChatDraftSyntax.respelled(
+                zip(["first", "second", "third"], names).map { ChatDraftReference(id: $0, title: $1) }, sent: sent
+            ).map(\.title)
+        }
+        XCTAssertEqual(titles(["Roadmap", "Roadmap", "Plan"]), ["Roadmap", "Plan 2", "Plan"])
+        XCTAssertEqual(titles(["Roadmap", "Roadmap", "Plan 2"]), ["Roadmap", "Roadmap 2", "Plan 2"])
+        // The one the message already calls by the shared name keeps it, whatever the order.
+        XCTAssertEqual(titles(["Notes", "Next", "Notes"]), ["Plan", "Next", "Notes"])
+    }
 }

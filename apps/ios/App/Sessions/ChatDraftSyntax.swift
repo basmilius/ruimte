@@ -160,14 +160,21 @@ enum ChatDraftSyntax {
         }
     }
 
-    /// The references of one message under the titles its text spells them by now: the name each has today, unless
-    /// another one of the message goes by that. A second `Plan` was sent as `#Plan 2` and stays that.
+    /// The references of one message under the titles its text spells them by now: the name each has today. Where two
+    /// share that name, one goes by it and the other keeps the name it was sent under, or a number after the shared
+    /// one when a view of the message goes by the sent name today.
     static func respelled(_ references: [ChatDraftReference], sent: [String: String]) -> [ChatDraftReference] {
-        var taken = Set<String>()
+        var taken = Set(references.map(\.title))
         return references.map { reference in
-            let isOfAnother = sent.contains { $0.key != reference.id && $0.value == reference.title }
-            let title =
-                isOfAnother || taken.contains(reference.title) ? sent[reference.id] ?? reference.title : reference.title
+            let sharing = references.filter { $0.title == reference.title }
+            let owner = sharing.first { sent[$0.id] == reference.title } ?? sharing.first
+            guard let name = sent[reference.id], owner?.id != reference.id else { return reference }
+            var title = name
+            var number = 2
+            while taken.contains(title) {
+                title = "\(reference.title) \(number)"
+                number += 1
+            }
             taken.insert(title)
             return ChatDraftReference(id: reference.id, title: title)
         }
