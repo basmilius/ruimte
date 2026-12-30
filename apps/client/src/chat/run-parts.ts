@@ -1,4 +1,4 @@
-import type { ToolRunStep } from '@adecore/agents-react';
+import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
 import { takesBrowserRun } from '@/browser-runs/tools';
 import { takesComputerTool } from '@/computer/tools';
 
@@ -8,6 +8,12 @@ type RunFamily = 'computer' | 'browser';
 interface RunPart {
     family: RunFamily;
     steps: ToolRunStep[];
+}
+
+/* `latest` is per kind of tool: a session stays with its last card, also while the agent is at something else. */
+export interface RunPartCardProps extends ToolRunCardProps {
+    /* The run went on in a card of another kind, so what the agent works on now is not this. */
+    wentOn: boolean;
 }
 
 export function takesRunTool(tool: string): boolean {

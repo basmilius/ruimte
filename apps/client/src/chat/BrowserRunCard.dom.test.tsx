@@ -325,4 +325,41 @@ describe('the card of what an agent does in browsers of its own', () => {
         expect(text()).toContain('localhost:3000/login');
         expect(page.host.querySelectorAll('[role="group"][aria-label="Browser"]')).toHaveLength(1);
     });
+
+    describe('once the agent goes on in an app of the machine', () => {
+        const STATE = 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)';
+        const ANSWER = 'session\ts1\thttp://localhost:3000/login\npage\tchrome\twaiting\t2/4\tworking\tstill at that step';
+
+        async function goOnInMail(info: Partial<ChatInfo> = {}): Promise<void> {
+            const items = [call({ url: URL, steps: SIGN_IN }, ANSWER), call({ app: 'Mail' }, STATE, 'done', 'computer_state')];
+            await openChat(items, { info: { status: 'running', activeTurnId: null, ...info } });
+        }
+
+        test('a browser that still runs keeps its picture and its buttons', async () => {
+            await goOnInMail();
+            await machineSays([pageAt('chrome', 1)]);
+            await until(() => machine.requests('browserRun.watch').length === 1);
+            expect(text()).toContain('Filling Password');
+            expect(buttonWithText('Pause', page.host)).not.toBeNull();
+            expect(buttonWithText('Stop', page.host)).not.toBeNull();
+        });
+
+        test('a paused browser can be resumed', async () => {
+            await goOnInMail();
+            machine.answer('browserRun.control', () => ({ sessions: [], approvals: [] }));
+            await machineSays([pageAt('chrome', 1)], { paused: true, busy: false });
+            expect(text()).toContain('Paused');
+            await clickOn(buttonWithText('Resume', page.host)!);
+            await until(() => machine.requests('browserRun.control').length === 1);
+        });
+
+        test('a browser with nothing to do reads as done, and can still be stopped', async () => {
+            await goOnInMail();
+            await machineSays([pageAt('chrome', 4, { state: 'idle' })], { busy: false });
+            expect(text()).toContain('5 steps');
+            expect(text()).not.toContain('Thinking');
+            expect(machine.requests('browserRun.watch')).toEqual([]);
+            expect(buttonWithText('Stop', page.host)).not.toBeNull();
+        });
+    });
 });

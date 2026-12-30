@@ -1,4 +1,4 @@
-import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
+import type { ToolRunStep } from '@adecore/agents-react';
 import { useChatRow } from '@adecore/agents-react/state';
 import { Button, Icon, Spinner } from '@adecore/ui';
 import type { ComputerControlAction, ComputerPicture, ComputerSessionMode } from '@ruimte/contracts';
@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 import { typedBefore } from '@/chat/computer-typed';
 import { openReference } from '@/chat/referables';
+import type { RunPartCardProps } from '@/chat/run-parts';
 import { Elapsed, RunCard, TAIL } from '@/chat/RunCard';
 import { actionLine } from '@/computer/action-words';
 import { appsOf, computerActions, DESKTOP_GONE, type ComputerAction, type ComputerApp } from '@/computer/actions';
@@ -184,10 +185,12 @@ interface FinishedRunProps {
     actions: readonly ComputerAction[];
     expanded: boolean;
     onToggle(): void;
+    /* The buttons of a session that is still open. */
+    children: ReactNode;
 }
 
 /* A run that is over: the last picture of its window, if this page saw one, and the last thing it did, with everything it did behind that. */
-function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
+function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle, children }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
     const picture = useLastPictures((s) => s.byRun[run] ?? null);
@@ -210,6 +213,7 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
             onToggle={onToggle}
         >
             <ActionList steps={steps} actions={actions} first={expanded ? 0 : actions.length - 1} expanded={expanded} />
+            {children}
         </RunCard>
     );
 }
@@ -298,7 +302,7 @@ function HeldApp({ endpointId, app, holder }: { endpointId: string; app: string;
  * Everything an agent did in the apps of a Mac in one stretch of a turn, with what it said and did besides. The last
  * card of the chat follows its window while it is at work and has the buttons to stop it.
  */
-export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
+export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, wentOn, expanded, onToggle }: RunPartCardProps) {
     const { t } = useTranslation('computer');
     const session = useNodeComputerSession(endpointId, chatId);
     const sessionApp = useComputer((s) => s.statuses[endpointId]?.sessions?.find((entry) => entry.nodeId === chatId)?.app ?? null);
@@ -316,9 +320,11 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     const actions = computerActions(steps, typed);
     const last = actions.at(-1);
     const waits = approval !== null || place !== null;
-    const atWork = latest && (session !== null || waits || last?.state === 'running');
+    // A session is open until the turn ends. While the agent works on in a card of another kind it only waits here, unless the person holds it.
+    const open = session !== null && (!wentOn || session !== 'running');
+    const atWork = latest && (open || waits || last?.state === 'running');
     // A lock ends the session, so the agent's last answer is what says the card should look at the machine.
-    const mayBeLocked = latest && last?.code != null && DESKTOP_GONE.has(last.code);
+    const mayBeLocked = latest && !wentOn && last?.code != null && DESKTOP_GONE.has(last.code);
     const watches = latest && views && !waits && (session !== null || mayBeLocked);
     const picture = useComputerFrame(endpointId, chatId, enlarged ? LARGE_PICTURE_PX : CARD_PICTURE_PX, watches);
     const { frame, video } = picture;
@@ -346,8 +352,16 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
         }
     }, [closes]);
 
+    const controls = latest && session !== null && (
+        <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />
+    );
+
     if (!atWork && !locked) {
-        return <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle} />;
+        return (
+            <FinishedRun endpointId={endpointId} run={run} steps={steps} actions={actions} expanded={expanded} onToggle={onToggle}>
+                {controls}
+            </FinishedRun>
+        );
     }
 
     const lastApp = actions.findLast((action) => action.app !== null)?.app ?? null;
@@ -404,7 +418,7 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
                     {watches && frame?.picture != null && !frame.locked && <WindowPlace endpointId={endpointId} chatId={chatId} picture={frame.picture} />}
                 </>
             )}
-            {session !== null && <Controls endpointId={endpointId} chatId={chatId} mode={session} away={frame?.picture?.agentScreen === true} />}
+            {controls}
         </RunCard>
     );
 }

@@ -1,4 +1,4 @@
-import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
+import type { ToolRunStep } from '@adecore/agents-react';
 import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Button, Icon, Spinner } from '@adecore/ui';
 import type { BrowserRunSession } from '@ruimte/contracts';
@@ -11,6 +11,7 @@ import { browserRunDialog, enlargePage, useEnlarged } from '@/browser-runs/pictu
 import { pressBrowserRuns } from '@/browser-runs/press';
 import { pageKey, readBrowserRun, type BrowserRunView, type RunLine, type RunPage } from '@/browser-runs/run';
 import { pageLabel, runLine } from '@/browser-runs/words';
+import type { RunPartCardProps } from '@/chat/run-parts';
 import { Elapsed, RunCard, TAIL } from '@/chat/RunCard';
 import { useNodeBrowserRunApprovals, useNodeBrowserRuns } from '@/state/browser-runs';
 import { localEndpointLabel, useEndpointLabel } from '@/state/endpoints';
@@ -183,10 +184,10 @@ function Controls({ endpointId, open }: { endpointId: string; open: readonly Bro
 }
 
 /*
- * What an agent did in headless browsers of its own in one stretch of a turn, with what it said and did besides. The last card of the chat shows its
+ * What an agent did in headless browsers of its own in one stretch of a turn, with what it said and did besides. The last one of the chat shows its
  * pages live while it is at work, one beside the words and several in a row, and has the buttons to hold or stop them.
  */
-export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
+export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, wentOn, expanded, onToggle }: RunPartCardProps) {
     const { t } = useTranslation('browser-runs');
     const sessions = useNodeBrowserRuns(endpointId, chatId);
     const approvals = useNodeBrowserRunApprovals(endpointId, chatId);
@@ -205,7 +206,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
     const paused = open.some((session) => session.paused);
     const called = steps.some((step) => step.kind === 'call' && step.state === 'running');
     // A session outlives the turn for its next call. Then nothing moves and the card reads as done, unless the person holds it, and what a later turn does elsewhere is not its work.
-    const atWork = latest && (called || paused || asks || (open.length > 0 && ((working && ofThisTurn) || open.some((session) => session.busy))));
+    const inTurn = open.length > 0 && working && ofThisTurn;
+    const atWork = latest && (called || paused || asks || (inTurn && !wentOn) || open.some((session) => session.busy));
     // The large page has a stream of its own, and the small ones stand still under it.
     const watching = atWork && films && streams && !enlarged;
 
@@ -253,6 +255,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
                 {pictures}
                 {absent && <p>{t('card.missing', { machine })}</p>}
                 <LineList steps={steps} lines={view.lines} first={expanded ? 0 : lines.length - 1} expanded={expanded} />
+                {inTurn && <Controls endpointId={endpointId} open={open} />}
             </RunCard>
         );
     }
