@@ -124,6 +124,10 @@
             "description": "De balk onder een canvas of tekening.",
             "always": "Altijd",
             "edge": "Bij de onderrand"
+        },
+        "menuBar": {
+            "label": "Tonen in de menubalk",
+            "description": "Zie wat op je wacht en welke agents werken, ook terwijl je een andere app gebruikt."
         }
     },
     "editor": {

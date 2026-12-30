@@ -2,28 +2,23 @@ import type { EventMap } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { openSidebarTarget } from '@/project/sidebar-navigation';
 import { watchSidebarMachine } from '@/project/sidebar-projects';
-import { revealNode } from '@/project/views';
-import { goHome } from '@/project/windows';
 import { subscribeChatStatuses } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { useDocument, viewOfNode } from '@/state/document';
 import { endpointById } from '@/state/endpoints';
 import { isHomeChat, useHome } from '@/state/home';
 import { seenNodeIds } from '@/state/in-sight';
 import { endpointKey, splitKey } from '@/state/keys';
-import { useProject } from '@/state/project';
 import { clientQuietState } from '@/state/quiet-hours';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
-import { nodesOfView, projectNodes } from '@/state/view-nodes';
 import { waitAskLine } from '@/state/wait-ask';
 import { auxWindowId } from '@/state/window-target';
-import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { watchPool } from '@/transport/pool-watch';
 import { watchEveryMachine } from '@/workspace/connections';
 import { announcedNodes, type AnnouncedNode } from './announced-nodes';
+import { openerOf, openHomeOf } from './open-node';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
 import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow } from './window-projects';
@@ -36,42 +31,8 @@ function notify(title: string, body: string, reveal: () => void): Notification {
     return raiseNotification(title, { body, silent: true }, reveal);
 }
 
-/* Home as the chat stands on it. Only a person who kept Home on several machines may have another one there now. */
-function openHomeOf(endpointId: string): void {
-    const { chats, pickMachine } = useHome.getState();
-
-    if (Object.keys(chats).some((other) => other !== endpointId)) {
-        pickMachine(endpointId);
-    }
-
-    void goHome();
-}
-
 function notifyOfNode(node: AnnouncedNode, body: string): Notification {
-    const { id, project } = node;
-
-    if (node.ofHome) {
-        return notify(node.title, body, () => openHomeOf(splitKey(node.key).endpointId));
-    }
-
-    const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
-
-    return notify(node.title, body, () => {
-        const { current, currentEndpointId: endpointId } = useProject.getState();
-
-        if (project === null || viewId === undefined || (endpointId === project.endpointId && current?.projectId === project.projectId)) {
-            revealNode(id);
-            bringPromptToFront(id);
-
-            return;
-        }
-
-        void openSidebarTarget({ ...project, viewId, nodeId: id }).then(() => {
-            if (projectNodes().some((shown) => shown.id === id)) {
-                bringPromptToFront(id);
-            }
-        });
-    });
+    return notify(node.title, body, openerOf(node));
 }
 
 export function notifyRequested(endpointId: string, alert: EventMap['push.notification']): void {

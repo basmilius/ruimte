@@ -90,7 +90,7 @@ function WaitingLines({ nodes, ids }: { nodes: readonly ProjectNodeRef[]; ids: r
 /*
  * What the project still wants from a person: how many nodes are waiting on you, how many agents are
  * working, and how many failed or finished while you were not looking. Every one of them is counted in
- * `state/attention.ts`, which is also what the dock badge and the shell's quit guard read.
+ * `state/attention.ts`. The badge on the app's icon goes by the same rules over every open project (`shell-activity.ts`).
  */
 export function StatusSummary() {
     const { t } = useTranslation('shell');

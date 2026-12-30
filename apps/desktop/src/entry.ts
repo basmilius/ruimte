@@ -27,6 +27,7 @@ import { installLogin } from './main/login';
 import { installMachineMode } from './main/machine-mode';
 import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
+import { installMenuBar } from './main/menu-bar';
 import { installPageAccess } from './main/page-access';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
@@ -163,12 +164,12 @@ function guardAppNavigation(contents: Electron.WebContents): void {
 
 installPower(ipc);
 
-const agentActivity = installAgentActivity(ipc);
+const agentActivity = installAgentActivity(ipc, () => menuBar?.refresh());
 const captureHolds = installCaptureHolds(ipc, {
     language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
-const interfaceLanguage = installLanguage(ipc);
+const interfaceLanguage = installLanguage(ipc, () => menuBar?.refresh());
 
 /* The language of a native question: the interface's, or the system's first until a page said which. */
 function shellLanguage(): string | undefined {
@@ -434,6 +435,16 @@ if (localMachine && process.platform === 'darwin') {
     installComputerUseReveal(ipc, repoRoot);
     installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
 }
+
+const menuBar =
+    process.platform === 'darwin'
+        ? installMenuBar(ipc, {
+              image: join(app.getAppPath(), 'assets', 'MenuBarTemplate.png'),
+              activity: () => agentActivity.total(),
+              language: shellLanguage,
+              windows
+          })
+        : null;
 
 const windowChannels = installWindows(ipc, { windows, theme });
 

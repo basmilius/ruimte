@@ -2,6 +2,7 @@ import { Select } from '@adecore/ui';
 import { formatDayClock, useFormatLocale, formatMoney, FORMAT_LANGUAGE, FORMAT_REGION_CHOICES, FORMAT_SYSTEM, regionName } from '@adecore/ui/format';
 import { SettingsRow } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
+import { hasMenuBarItem } from '@/desktop/bridge';
 import { chooseLanguage, chooseRegion } from '@/i18n/index';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { APP_LANGUAGES, LANGUAGE_LABELS, LANGUAGE_SYSTEM } from '@/state/languages';
@@ -136,6 +137,7 @@ export function GeneralPane() {
                         />
                     }
                 />
+                {hasMenuBarItem() && <SettingSwitchRow id="general.menuBar" setting="menuBarItem" />}
             </SettingsSection>
         </>
     );

@@ -177,7 +177,8 @@ export const IPC_SEND = {
     'window:tab-strip': send<[rect: { x: number; y: number; width: number; height: number } | null]>(),
     'agents:activity': send<[activity: AgentActivity]>(),
     'update:install': send<[confirmed: boolean]>(),
-    'microphone:claim': send()
+    'microphone:claim': send(),
+    'menu-bar:show': send<[shown: boolean]>()
 };
 
 /* The main process tells a page (`webContents.send`, `ipcRenderer.on`). */
@@ -207,7 +208,8 @@ export const IPC_EVENT = {
     'update:state': push<[state: UpdateState]>(),
     'speech:state': push<[state: SpeechState]>(),
     'speech:event': push<[event: SpeechEvent]>(),
-    'microphone:claimed': push()
+    'microphone:claimed': push(),
+    'menu-bar:open': push<[id: string]>()
 };
 
 export type InvokeChannel = keyof typeof IPC_INVOKE;

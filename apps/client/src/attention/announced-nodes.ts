@@ -8,7 +8,7 @@ import { endpointKey, endpointOfNode } from '@/state/keys';
 import { nodeStop, stopCause } from '@/state/node-stop';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
-import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
+import { nodeStatus, nodeWaitAsk, useSessions, type StatusOf } from '@/state/sessions';
 import { nodesOfRow, projectNodes } from '@/state/view-nodes';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { auxWindowId } from '@/state/window-target';
@@ -23,6 +23,7 @@ export interface AnnouncedNode {
     /* `endpointKey` of the machine the node runs on. */
     key: string;
     id: string;
+    kind: StatusOf['kind'];
     title: string;
     project: ProjectPlace | null;
 
@@ -69,6 +70,7 @@ function shownNodes(): AnnouncedNode[] {
         return {
             key,
             id: node.id,
+            kind: node.kind,
             title: node.title,
             project,
             viewId: null,
@@ -110,6 +112,7 @@ function backgroundNodes(): AnnouncedNode[] {
             return {
                 key: endpointKey(endpointId, id),
                 id,
+                kind,
                 title,
                 project: { endpointId, projectId: summary.projectId },
                 viewId,
@@ -143,6 +146,7 @@ function homeNodes(): AnnouncedNode[] {
                   return {
                       key: endpointKey(endpointId, id),
                       id,
+                      kind: 'chat',
                       title: i18next.t('shell:menu.home'),
                       project: null,
                       viewId: null,

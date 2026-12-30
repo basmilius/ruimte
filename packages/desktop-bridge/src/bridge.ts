@@ -5,6 +5,7 @@ import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './
 import type { ExtensionsBridge } from './extensions.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineModeBridge } from './machine.ts';
+import type { MenuBarBridge } from './menu-bar.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
 import type { OpenedFile, OpenFileRequest } from './open-file.ts';
@@ -377,6 +378,8 @@ export interface DesktopBridge {
     /* Counted by the client (`state/attention.ts`), since only it knows which node holds an agent. The
        shell badges the dock with `attention` and asks before quitting on `working`. */
     setAgentActivity?(activity: AgentActivity): void;
+    /* Absent off macOS. */
+    menuBar?: MenuBarBridge;
     /* A native save dialog for bytes the client made. Without it the client falls back to a download. */
     saveFile?(suggestedName: string, bytes: Uint8Array, mime: string): Promise<string | null>;
     /* The same dialog for a file too large to hold in the page, written as it arrives. Without it the

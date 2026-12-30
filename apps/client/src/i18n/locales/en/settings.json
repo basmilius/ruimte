@@ -124,6 +124,10 @@
             "description": "The bar under a canvas or drawing.",
             "always": "Always",
             "edge": "Near the bottom edge"
+        },
+        "menuBar": {
+            "label": "Show in the menu bar",
+            "description": "See what waits for you and which agents work, also while you use another app."
         }
     },
     "editor": {

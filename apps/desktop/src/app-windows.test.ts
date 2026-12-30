@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, totalActivity, windowPointOf, windowUrl } from './app-windows';
+import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf, windowUrl } from './app-windows';
 
 describe('windowUrl', () => {
     const base = 'http://127.0.0.1:4210/';
@@ -50,16 +50,6 @@ describe('what a page hands the shell', () => {
         expect(windowPointOf({ x: Number.NaN, y: 2 })).toBeUndefined();
         expect(windowPointOf(null)).toBeUndefined();
     });
-});
-
-test('the activity of the app adds up the windows, counting nothing for a share that is not a count', () => {
-    expect(
-        totalActivity([
-            { working: 2, attention: 1 },
-            { working: Number.NaN, attention: -2 },
-            { working: 1, attention: 3 }
-        ])
-    ).toEqual({ working: 3, attention: 4 });
 });
 
 describe('an auxiliary window', () => {

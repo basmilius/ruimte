@@ -63,6 +63,11 @@ export function canSwipeBetweenPages(): boolean {
     return desktop()?.platform === 'darwin';
 }
 
+/* An item beside the clock, which only the desktop app on macOS has. */
+export function hasMenuBarItem(): boolean {
+    return desktop()?.menuBar !== undefined;
+}
+
 /* Whether this window can tell active time from time away, which only the desktop app can. */
 export function canTellIdle(): boolean {
     return desktop()?.idleState !== undefined;

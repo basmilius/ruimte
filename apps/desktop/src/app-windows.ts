@@ -5,8 +5,7 @@ import {
     WINDOW_PROJECT_PARAM,
     WINDOW_START_PARAM,
     WINDOW_STATE_PARAM,
-    WINDOW_VIEW_PARAM,
-    type AgentActivity
+    WINDOW_VIEW_PARAM
 } from '@ruimte/desktop-bridge';
 
 /*
@@ -97,19 +96,4 @@ export function auxIdsOf(keys: Iterable<string | null>, project: string): string
 /* A view a page asks a window to show, as opaque to the shell as a key. */
 export function isWindowView(value: unknown): value is string {
     return typeof value === 'string' && value !== '' && value.length <= 256;
-}
-
-function count(value: unknown): number {
-    return isFiniteNumber(value) && value > 0 ? Math.floor(value) : 0;
-}
-
-/* Every window counts the agents of its own project, so the app's share is their sum. */
-export function totalActivity(activities: Iterable<AgentActivity>): AgentActivity {
-    let working = 0;
-    let attention = 0;
-    for (const activity of activities) {
-        working += count(activity.working);
-        attention += count(activity.attention);
-    }
-    return { working, attention };
 }

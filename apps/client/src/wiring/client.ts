@@ -1,7 +1,9 @@
 import { onLazyOpenError, prefetcher, syncAnimations } from '@adecore/ui';
 import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
+import { startMenuBar } from '@/attention/menu-bar';
 import { startAgentNotifications } from '@/attention/notifications';
+import { startShellActivity } from '@/attention/shell-activity';
 import { startPageHolds } from '@/browser/page-hold';
 import { startCaptureControls } from '@/capture/controls';
 import { startProjectList } from '@/clients/project/list';
@@ -146,6 +148,9 @@ const STEPS: readonly (() => unknown)[] = [
     () => startAgentNotifications(),
     () => startBreakReminder(),
     startAttentionWatch,
+    // After the marks, so it tells the shell of the ones that pass just set.
+    startShellActivity,
+    startMenuBar,
     startServerInfo,
     startPing,
     startEndpointWatch,

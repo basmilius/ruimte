@@ -2,7 +2,6 @@ import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
 import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { create } from 'zustand';
 import { onlyCameraMoved } from '@/canvas-model/camera-slice';
-import { desktop } from '@/desktop/bridge';
 import { nodeWork, nodeWorking } from '@/state/agent-work';
 import { subscribeCanvases } from '@/state/canvas';
 import { subscribeChatStatuses } from '@/state/chats';
@@ -61,7 +60,7 @@ export function nextUnseen(pass: AttentionPass): Set<string> {
     return next;
 }
 
-/* The three counts the toolbar, the badge and the quit guard all read, as the nodes behind them. */
+/* The three counts of the toolbar, as the nodes behind them. */
 interface AttentionGroups {
     /* Nodes waiting on a person, in the order the project lists them. */
     needsYou: string[];
@@ -246,16 +245,15 @@ export function useUnseen(nodeId: string): boolean {
 }
 
 /*
- * Keeps the marks, the counts and what the shell is told in step with the stores the hooks write
- * into. Every pass counts the project from scratch, so a subscription that misses a change only ever
- * delays a clear by one event and never leaves a stale mark behind. The machine keeps the marks, so a
+ * Keeps the marks in step with the stores the hooks write into. Every pass counts the project from
+ * scratch, so a subscription that misses a change only ever delays a clear by one event and never
+ * leaves a stale mark behind. The machine keeps the marks, so a
  * node read on a phone or in another window loses its mark here too. Only for a machine that does not
  * keep finished turns this window marks what it sees end itself, in the open project alone.
  */
 export function startAttentionWatch(): () => void {
     let previous: ReadonlySet<string> = new Set<string>();
     let inProject: ReadonlySet<string> = new Set<string>();
-    let told = '';
 
     const pass = (): void => {
         const nodes = projectNodes();
@@ -296,14 +294,6 @@ export function startAttentionWatch(): () => void {
         const marks = nextUnseen(result);
         previous = result.working;
         useAttention.getState().setUnseen(marks);
-        // The marks this pass just set are part of the badge, so it counts them and not the old ones. Like the other counts it is about the open project.
-        const finished = [...marks].filter((key) => inProject.has(key)).length;
-        const activity = { working: groups.working.length, attention: groups.needsYou.length + finished };
-        const line = `${activity.working}/${activity.attention}`;
-        if (line !== told) {
-            told = line;
-            desktop()?.setAgentActivity?.(activity);
-        }
     };
 
     /*

@@ -16,6 +16,8 @@ export const metadata = { title: 'Needs you' };
 - **The sidebar.** **Needs you**, above the views, lists what waits, oldest first. To include your other open projects, turn on Settings, General, Needs you across projects.
 - **The dock.** Under a canvas, the dock counts what waits, what works, and what failed or finished while you were away.
 - **The canvas.** Questions and approvals of the canvas's agents stack above the dock. Step through them, fold them, or click a title to go to its node.
+- **The menu bar.** On a Mac, the desktop app has an item in the menu bar. See [In the menu bar](#in-the-menu-bar).
+- **The app's icon.** On macOS and Linux, the badge counts what waits and what ended before you looked, over all your open projects.
 
 Answer a chat's request right in its card. For a terminal agent, the card has **Go to terminal**, since you answer in the terminal.
 
@@ -47,6 +49,20 @@ Answer a question or an approval of a chat right in the queue, whichever project
 The runs of your [routines](/docs/guide/routines) stand in the same list with a **Routine** tag. A run that waits for you is under **Needs you**, here and in the sidebar. A failed run stays until you look at it in Routines, or until a later run succeeds.
 
 The sidebar and the header of a chat mark a failed or paused chat too. A turn you stop yourself does not count as failed.
+
+## In the menu bar
+
+On a Mac, the desktop app puts its logo in the menu bar, so you can check on your agents from another app. The number beside it is the one on the app's icon. The menu lists the agents of every open project on every connected machine:
+
+| Heading | What stands there |
+| --- | --- |
+| Needs you | An agent with a question or an approval, oldest first |
+| Not seen yet | An agent whose turn ended, or failed, before you looked |
+| Working | An agent at work |
+
+Pick an agent and Ruimte comes forward at that agent. You answer there, never in the menu. A snoozed agent is not in the menu. With every window closed the list is empty, and **Open Ruimte** brings your windows back.
+
+To remove it, turn off Settings, General, Show in the menu bar.
 
 ## Snooze an agent
 

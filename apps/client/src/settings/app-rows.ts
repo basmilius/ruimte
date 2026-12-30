@@ -1,6 +1,6 @@
 import { sortHasGroups } from '@/canvas-model/node-sort';
 import { canRecord, canTakeScreenshots } from '@/capture/availability';
-import { canSwipeBetweenPages, desktop } from '@/desktop/bridge';
+import { canSwipeBetweenPages, desktop, hasMenuBarItem } from '@/desktop/bridge';
 import { settingsRow as row, type SettingsSearchRow } from '@/registry/settings-sections';
 import { FOLDING_GROUPS } from '@/settings/folding-rows';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
@@ -16,6 +16,7 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('general.needsYou'),
     row('general.subagents'),
     row('general.dock'),
+    row('general.menuBar', hasMenuBarItem),
     row('appearance.theme'),
     row('appearance.palette'),
     row('appearance.accent'),

@@ -8,6 +8,7 @@ directories:
   buildResources: build
 files:
   - dist/**
+  - assets/**
   - package.json
 extraResources:
   - from: ../client/dist
