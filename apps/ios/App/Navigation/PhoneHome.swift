@@ -316,6 +316,7 @@ private struct NeedsYouWidgetFollower: View {
             // A machine may answer without changing the board.
             .onChange(of: now.unheard) { record() }
             .onChange(of: now.unreadRoutines(scheduled)) { record() }
+            .onChange(of: now.lost) { record() }
             // A quiet board changes nothing, and its widget would look older than it is.
             .onChange(of: phase, initial: true) { _, current in
                 if current == .active { record() }

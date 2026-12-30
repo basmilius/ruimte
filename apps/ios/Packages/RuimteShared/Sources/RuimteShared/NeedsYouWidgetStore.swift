@@ -37,6 +37,9 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
     public var workingProjects: Int?
     /// How many work in each project of each machine; nil in a snapshot written before it was kept.
     public private(set) var workingByMachine: [String: [String: Int]]?
+    /// The machines that were not read whole yet, so something of theirs may wait unseen; nil in a snapshot written
+    /// before it was kept.
+    public private(set) var unread: Set<String>?
     public var updatedAt: Date
 
     public init(
@@ -48,16 +51,23 @@ public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
         self.updatedAt = updatedAt
     }
 
-    public init(items: [NeedsYouWidgetItem], workingByMachine: [String: [String: Int]], updatedAt: Date) {
+    public init(
+        items: [NeedsYouWidgetItem], workingByMachine: [String: [String: Int]], unread: Set<String> = [],
+        updatedAt: Date
+    ) {
         let counts = workingByMachine.values.flatMap(\.values)
         self.init(items: items, working: counts.reduce(0, +), workingProjects: counts.count, updatedAt: updatedAt)
         self.workingByMachine = workingByMachine
+        self.unread = unread
     }
+
+    /// Whether every machine was read and none has anything for the person.
+    public var nothingWaits: Bool { items.isEmpty && (unread ?? []).isEmpty }
 
     /// Whether two snapshots say the same, whenever each was taken.
     public func says(_ other: NeedsYouWidgetSnapshot) -> Bool {
         items == other.items && working == other.working && workingProjects == other.workingProjects
-            && workingByMachine == other.workingByMachine
+            && workingByMachine == other.workingByMachine && (unread ?? []) == (other.unread ?? [])
     }
 
     public static let nowURL = URL(string: "ruimte://now")!
@@ -78,7 +88,7 @@ public enum NeedsYouWidgetStore {
         let next = NeedsYouWidgetSnapshot(
             items: current.items.filter { machineIDs.contains($0.machineID) },
             workingByMachine: (current.workingByMachine ?? [:]).filter { machineIDs.contains($0.key) },
-            updatedAt: current.updatedAt)
+            unread: (current.unread ?? []).intersection(machineIDs), updatedAt: current.updatedAt)
         guard !current.says(next) else { return }
         save(next)
     }

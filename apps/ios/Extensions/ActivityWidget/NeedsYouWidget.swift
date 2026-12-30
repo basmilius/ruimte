@@ -35,6 +35,10 @@ struct NeedsYouEntry: TimelineEntry {
     /// Nil until the app has written one.
     let snapshot: NeedsYouWidgetSnapshot?
 
+    /// Whether only the app can tell if anything waits: it wrote nothing yet, or found nothing before every machine was
+    /// read.
+    var needsApp: Bool { snapshot.map { $0.items.isEmpty && !$0.nothingWaits } ?? true }
+
     static var sample: NeedsYouEntry {
         NeedsYouEntry(
             date: .now,
@@ -143,7 +147,7 @@ struct NeedsYouAccessoryView: View {
         entry.snapshot.flatMap { WidgetAge.label(updatedAt: $0.updatedAt, at: entry.date) }
     }
     private var headline: String {
-        if entry.snapshot == nil { return "Ruimte" }
+        if entry.needsApp { return "Ruimte" }
         if items.isEmpty { return String(localized: "Nothing needs you.") }
         return String(localized: "\(items.count) need you")
     }
@@ -171,7 +175,7 @@ struct NeedsYouAccessoryView: View {
             AccessoryWidgetBackground()
             VStack(spacing: 0) {
                 LucideIcon(.hand, size: 14).widgetAccentable()
-                if entry.snapshot != nil {
+                if !entry.needsApp {
                     Text(verbatim: "\(items.count)").font(.system(size: 20, weight: .semibold, design: .rounded))
                         .monospacedDigit().minimumScaleFactor(0.6)
                 }
@@ -193,7 +197,7 @@ struct NeedsYouAccessoryView: View {
                 Spacer(minLength: 0)
                 if let age { Text(verbatim: age).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
             }
-            if entry.snapshot == nil {
+            if entry.needsApp {
                 Text("Open Ruimte to see what waits for you.").font(.caption).lineLimit(2)
             } else if let item = items.first {
                 Group {
@@ -229,7 +233,7 @@ struct NeedsYouListView: View {
                         .background(colors.needsYou.opacity(0.18), in: .circle)
                 }
             }
-            if entry.snapshot == nil {
+            if entry.needsApp {
                 message(String(localized: "Open Ruimte to see what waits for you."), colors: colors)
             } else if items.isEmpty {
                 message(String(localized: "Nothing needs you."), colors: colors)

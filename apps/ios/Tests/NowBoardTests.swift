@@ -693,6 +693,41 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NeedsYouWidgetRecorder.snapshot(NowBoard(), before: before).items, [])
     }
 
+    func testTheNeedsYouWidgetSaysNothingWaitsOnlyOnceEveryMachineWasRead() {
+        XCTAssertFalse(NeedsYouWidgetRecorder.snapshot(NowBoard(), unreadRoutines: ["mac"]).nothingWaits)
+        XCTAssertFalse(NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"]).nothingWaits)
+        XCTAssertTrue(NeedsYouWidgetRecorder.snapshot(NowBoard()).nothingWaits)
+        XCTAssertTrue(
+            NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"], unreadRoutines: ["mac"], lost: ["mac"])
+                .nothingWaits, "A machine that sleeps leaves the answer of the others standing")
+        XCTAssertFalse(
+            NeedsYouWidgetRecorder.snapshot(NowBoard(), unreadRoutines: ["mac"]).says(
+                NeedsYouWidgetRecorder.snapshot(NowBoard())))
+    }
+
+    /// The routines of a machine may be read before its projects, and every change is written over the last one.
+    func testTheNeedsYouWidgetHoldsWhatAMachineToldInPartOnlyOnce() {
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [
+                    project(
+                        "app", name: "App", opened: 1,
+                        views: [view("asks", kind: "chat"), view("busy", kind: "chat")])
+                ], attention: NowAttention(statuses: ["asks": .needsYou, "busy": .running]))
+        ])
+        var snapshot = NeedsYouWidgetRecorder.snapshot(board)
+        for _ in 0..<3 { snapshot = NeedsYouWidgetRecorder.snapshot(board, unheard: ["mac"], before: snapshot) }
+        XCTAssertEqual(snapshot.items.map(\.id), ["mac:asks"])
+        XCTAssertEqual(snapshot.working, 1)
+
+        // One an earlier version wrote more than once.
+        let twice = NeedsYouWidgetSnapshot(
+            items: snapshot.items + snapshot.items, workingByMachine: [:], updatedAt: .distantPast)
+        let kept = NeedsYouWidgetRecorder.snapshot(NowBoard(), unheard: ["mac"], before: twice)
+        XCTAssertEqual(kept.items.map(\.id), ["mac:asks"])
+    }
+
     func testAPushOfAMachineThatDidNotAnswerYetStillFindsItsProject() {
         let map = NotificationSounds.nodeProjects(
             [(machineID: "mac", nodeID: "chat", projectID: "app")], unheard: ["away"],

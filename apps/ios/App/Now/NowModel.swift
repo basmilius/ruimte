@@ -176,12 +176,14 @@ final class NowModel {
                 ?? feed.session.asker(under: chat.chatID, snoozed: true)
         else { return nil }
         let wait = attention.waits[asker.chatID]
-        let project = feed.projects.first { $0.summary.projectId == chat.projectID }
+        // Every chat of Home is in the one project a machine has for chats.
+        let project = feed.projects.first(where: \.summary.isChats)?.summary
         var entry = ProjectViewEntry(
             target: ProjectViewTarget(
-                machineID: machineID, projectID: chat.projectID, viewID: chat.chatID, itemID: asker.chatID),
+                machineID: machineID, projectID: project?.projectId ?? chat.projectID, viewID: chat.chatID,
+                itemID: asker.chatID),
             machineName: feed.session.machine.name,
-            projectName: project.map { NowBoard.projectName($0.summary) } ?? "",
+            projectName: project.map(NowBoard.projectName) ?? "",
             title: attention.titles[chat.chatID].map(VisibleText.of) ?? String(localized: "Earlier question"),
             kind: "chat", iconName: "message-square", status: .needsYou)
         entry.requests = unanswered(wait?.requests ?? [], of: asker.chatID, on: machineID)
@@ -299,6 +301,7 @@ final class NowModel {
     var attentionKeys: Set<String> { attentionKeysMemo.value }
     /// Whether any machine answered yet, which tells an empty Now from one still connecting.
     var loaded: Bool { feeds.values.contains(where: \.loaded) }
+    var lost: Set<String> { Set(feeds.filter { $0.value.session.lost }.keys) }
     /// The machines that did not answer yet. The app group keeps what it held of them.
     var unheard: Set<String> { Set(feeds.filter { !$0.value.loaded }.keys) }
 
