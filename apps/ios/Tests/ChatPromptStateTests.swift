@@ -405,9 +405,12 @@ final class ChatPromptStateTests: XCTestCase {
             ])
         }
         machine.snapshots["fork"] = .object([
-            "info": ChatWire.info(["chatId": .string("fork"), "activeTurnId": .null]), "items": .array([taskRow()]),
+            "info": ChatWire.info([
+                "chatId": .string("fork"), "activeTurnId": .null,
+                "forkOf": .object(["chatId": .string("parent"), "turnId": .string("t"), "at": .number(15)]),
+            ]),
+            "items": .array([taskRow()]),
         ])
-        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "child"))
         let model = ChatModel(client: machine, chatID: "fork", machineID: "machine")
         let prompts = ChatPromptState()
         let feed = ChatPromptFeed(session: session)
@@ -419,6 +422,10 @@ final class ChatPromptStateTests: XCTestCase {
         defer { window.close() }
         defer { feed.stop() }
         model.start()
+        await displayFrames(20)
+        XCTAssertEqual(prompts.subjects, [], "Nobody knows yet whether the task moved since the fork")
+
+        session.tasks.put(TaskWire.task("task-1", parent: "parent", child: "child"))
         await displayFrames(20)
         XCTAssertEqual(prompts.activeSubject?.chatID, "child")
 

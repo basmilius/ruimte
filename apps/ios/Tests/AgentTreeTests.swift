@@ -194,6 +194,20 @@ import XCTest
         XCTAssertEqual(kept.agents[0].openedBy, "fork")
     }
 
+    func testACopiedRowNamesNoAgentWhileItsTaskIsUnknown() {
+        var known = sources(
+            [task("lead", "child", 10)], statuses: ["old": .needsYou],
+            subagents: ["child": [summary("task-moved", child: "old")], "old": [summary("deep", child: "deep")]])
+        known.forkedAt = ["fork": 50, "child": 50]
+        let fork = AgentTree(chatID: "fork", items: [row("old", ["startedAt": .number(10)])], sources: known)
+        XCTAssertEqual(shape(fork.agents), "task-task-old")
+        XCTAssertEqual(fork.agents[0].state, .running)
+        let nested = AgentTree(chatID: "lead", items: [row("child")], sources: known)
+        XCTAssertEqual(shape(nested.agents), "child(task-moved)")
+        let own = AgentTree(chatID: "fork", items: [row("old", ["startedAt": .number(60)])], sources: known)
+        XCTAssertEqual(shape(own.agents), "old(deep)")
+    }
+
     func testASettledAgentThatRunsAgainOnAnUnknownTaskReadsAsRunning() {
         let tree = AgentTree(
             chatID: "lead", items: [row("child")],

@@ -157,28 +157,32 @@ enum ChatSubagents {
     }
 
     /// A row as its task stands now: who works on it and how it ended. The row a fork copied never learns either, and
-    /// the row of the chat that gave the task may lag.
-    @MainActor static func current(_ agent: ChatSubagentItem, in tasks: TaskStore?) -> ChatSubagentItem {
-        current(agent, task: taskID(agent).flatMap { tasks?.task($0) })
+    /// the row of the chat that gave the task may lag. It names no agent while nobody can tell who has the task.
+    @MainActor static func current(_ agent: ChatSubagentItem, in tasks: TaskStore?, forkedAt: Double?)
+        -> ChatSubagentItem
+    {
+        current(agent, task: taskID(agent).flatMap { tasks?.task($0) }, forkedAt: forkedAt)
     }
 
-    static func current(_ agent: ChatSubagentItem, task: AgentTask?) -> ChatSubagentItem {
-        guard let task else { return agent }
+    static func current(_ agent: ChatSubagentItem, task: AgentTask?, forkedAt: Double?) -> ChatSubagentItem {
+        let childID = AgentCall(agent).agent(task: task, forkedAt: forkedAt)
+        guard task != nil || childID != agent.childId else { return agent }
         let status: ChatSubagentStatus =
-            switch task.status {
+            switch task?.status {
             case .open: .running
             case .done: .done
             case .failed, .cancelled: .failed
-            case .unknown: agent.status
+            case .unknown, nil: agent.status
             }
         return ChatSubagentItem(
             id: agent.id, createdAt: agent.createdAt, turnId: agent.turnId, kind: agent.kind,
             toolUseId: agent.toolUseId, description: agent.description, subagentType: agent.subagentType,
             model: agent.model, prompt: agent.prompt, background: agent.background, status: status,
-            stopped: agent.stopped, startedAt: agent.startedAt, finishedAt: task.settledAt, summary: agent.summary,
-            result: task.result?.text ?? agent.result, usage: agent.usage, lastTool: agent.lastTool,
+            stopped: agent.stopped, startedAt: agent.startedAt, finishedAt: task.map(\.settledAt) ?? agent.finishedAt,
+            summary: agent.summary,
+            result: task?.result?.text ?? agent.result, usage: agent.usage, lastTool: agent.lastTool,
             outputFile: agent.outputFile, itemsTruncated: agent.itemsTruncated, native: agent.native,
-            origin: agent.origin, childId: agent.childId.map { _ in task.childId },
+            origin: agent.origin, childId: childID,
             parentToolUseId: agent.parentToolUseId)
     }
 
@@ -271,7 +275,7 @@ enum ChatSubagents {
         if call.origin == "ruimte" {
             if let task {
                 guard task.parentId == chatID, task.status == .open, task.childId == call.childID else { return nil }
-            } else if let forkedAt, (call.item?.startedAt ?? 0) <= forkedAt {
+            } else if call.copied(forkedAt: forkedAt) {
                 return nil
             }
             return call.childID == nil ? nil : .task
@@ -489,6 +493,7 @@ final class SubagentConversation {
             do {
                 let page = try await self.ask(cursor: cursor, limit: Self.pageSize, watch: nil)
                 guard !Task.isCancelled else { return }
+                guard page.context?.chatId == self.delegatedChat?.chatID else { return await self.readNewest() }
                 let older = page.items
                 self.items = older + self.items
                 self.readPending(page)
@@ -515,8 +520,10 @@ final class SubagentConversation {
             watched = true
             let incoming = page.items
             let previous = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            // A task that went to another agent goes on in that agent's chat, which may start as a copy of this one.
+            let handedOn = page.context?.chatId != delegatedChat?.chatID
             let merged = ChatSubagents.mergeNewest(
-                current: items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
+                current: handedOn ? [] : items, cursor: cursor, page: incoming, pageCursor: page.history.cursor)
             items = merged.items
             cursor = merged.cursor
             readPending(page)

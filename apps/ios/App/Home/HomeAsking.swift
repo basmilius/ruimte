@@ -15,13 +15,16 @@ struct HomeAsker: Equatable {
     let subagent: String?
 
     /// The chat of Home and every agent under it, the nearest first.
-    static func all(under chatID: String, subagents: [String: [ChatInfoSubagentsItem]]) -> [HomeAsker] {
+    static func all(under chatID: String, sources: AgentTree.Sources) -> [HomeAsker] {
         var found = [HomeAsker(chatID: chatID, subagent: nil)]
         var seen: Set = [chatID]
         var next = 0
         while next < found.count {
-            for agent in subagents[found[next].chatID] ?? [] {
-                guard let id = agent.childId, seen.insert(id).inserted else { continue }
+            let parent = found[next].chatID
+            for agent in sources.subagents[parent] ?? [] {
+                guard let id = sources.agent(of: AgentCall(agent), in: parent), seen.insert(id).inserted else {
+                    continue
+                }
                 found.append(HomeAsker(chatID: id, subagent: agent.title))
             }
             next += 1
@@ -32,7 +35,7 @@ struct HomeAsker: Equatable {
 
 extension SharedMachineSession {
     func askers(under chatID: String) -> [HomeAsker] {
-        HomeAsker.all(under: chatID, subagents: attention.subagents)
+        HomeAsker.all(under: chatID, sources: .init(tasks: tasks, attention: attention))
     }
 
     /// Those with a card of Ruimte's own up.
@@ -77,12 +80,12 @@ struct HomeChatMemory {
 
     /// Nil for a chat that is not of this device's Home, nor of an agent one of them started.
     func place(
-        of chatID: String, on machineID: String, subagents: [String: [ChatInfoSubagentsItem]] = [:]
+        of chatID: String, on machineID: String, sources: AgentTree.Sources = .init()
     ) -> HomeChatPlace? {
         guard let chats = stored[machineID] else { return nil }
         func holds(_ list: String) -> Bool {
             (chats[list] ?? []).contains { root in
-                HomeAsker.all(under: root, subagents: subagents).contains { $0.chatID == chatID }
+                HomeAsker.all(under: root, sources: sources).contains { $0.chatID == chatID }
             }
         }
         return holds(Self.box) ? .box : holds(Self.replaced) ? .needsYou : nil

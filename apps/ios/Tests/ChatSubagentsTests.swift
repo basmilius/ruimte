@@ -158,13 +158,14 @@ final class ChatSubagentsTests: XCTestCase {
         let kept = TaskWire.task("1", parent: "lead", child: "before")
         XCTAssertNil(SubagentCrumb(row, task: kept).chatID)
         XCTAssertTrue(SubagentCrumb(row, task: kept).stops)
-        XCTAssertEqual(ChatSubagents.current(row, task: nil).childId, "before")
+        XCTAssertEqual(ChatSubagents.current(row, task: nil, forkedAt: nil).childId, "before")
+        XCTAssertNil(ChatSubagents.current(row, task: nil, forkedAt: 5).childId, "The original may have handed it on")
 
         let moved = TaskWire.task("1", parent: "lead", child: "after")
         let crumb = SubagentCrumb(row, task: moved)
         XCTAssertEqual(crumb.chatID, "lead")
         XCTAssertFalse(crumb.stops, "A fork may not stop the agent of its original")
-        XCTAssertEqual(ChatSubagents.current(row, task: moved).childId, "after")
+        XCTAssertEqual(ChatSubagents.current(row, task: moved, forkedAt: 5).childId, "after")
     }
 
     @MainActor func testACopiedRowOfATaskThatFinishedNoLongerRuns() async throws {
@@ -260,6 +261,39 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(conversation.pending.map(\.id), ["known"])
         XCTAssertEqual(conversation.delegatedChat?.chatID, "child")
         XCTAssertEqual(conversation.cwd, "/tree")
+        conversation.stop()
+    }
+
+    /// The agent that took a task over may start as a copy of the one before, so the two share messages.
+    @MainActor func testAConversationThatGoesOnInAnotherChatDropsWhatOnlyThePreviousAgentSaid() async {
+        let machine = SubagentMachine()
+        let page = { (chat: String, ids: [String], cursor: String) -> [String: JSONValue] in
+            [
+                "context": .object(["provider": .string("claude"), "cwd": .string("/tree"), "chatId": .string(chat)]),
+                "items": .array(
+                    ids.map {
+                        ChatWire.item(["id": .string($0), "kind": .string("assistant"), "text": .string($0)])
+                    }),
+                "history": .object(["cursor": .string(cursor)]),
+            ]
+        }
+        machine.page = page("previous", ["shared", "old"], "old-cursor")
+        let conversation = SubagentConversation(client: machine, chatID: "chat", toolUseID: "use")
+        var replaced: [[String]] = []
+        conversation.onChange = { if case .replaced(let items) = $0 { replaced.append(items.map(\.id)) } }
+        conversation.start()
+        await machine.wait(for: 1)
+        machine.page = page("now", ["shared", "new"], "new-cursor")
+        conversation.refresh()
+        await machine.wait(for: 2)
+        XCTAssertEqual(conversation.items.map(\.id), ["shared", "new"])
+        XCTAssertEqual(conversation.cursor, "new-cursor")
+        XCTAssertEqual(replaced.last, ["shared", "new"])
+
+        machine.page = page("later", ["shared", "last"], "later-cursor")
+        conversation.loadEarlier()
+        await machine.wait(for: 4)
+        XCTAssertEqual(conversation.items.map(\.id), ["shared", "last"], "An older page of another chat")
         conversation.stop()
     }
 

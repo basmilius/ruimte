@@ -743,7 +743,9 @@ struct ChatScreen: View {
         let carded = Set(prompts.subjects.compactMap(\.chatID))
         let attention = machineSession?.attention
         guard
-            let childID = model.subagentRows.lazy.map({ ChatSubagents.current($0, in: machineSession?.tasks) }).first(
+            let childID = model.subagentRows.lazy.map({
+                ChatSubagents.current($0, in: machineSession?.tasks, forkedAt: model.info?.forkOf?.at)
+            }).first(
                 where: { row in
                     guard let id = row.childId, !carded.contains(id) else { return false }
                     return row.status == .running && ChatSubagents.childWaiting(row, attention: attention)

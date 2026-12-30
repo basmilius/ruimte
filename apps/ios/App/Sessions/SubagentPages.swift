@@ -193,7 +193,11 @@ struct SubagentConversationPage: View {
     private var workspace: MobileWorkspace? { root.agentSources?.workspace }
     private var record: ChatSubagentItem? {
         (model.subagentRow(toolUseID: crumb.toolUseID) ?? crumb.row)
-            .map { ChatSubagents.current($0, in: root.agentSources?.tasks) }
+            .map {
+                ChatSubagents.current(
+                    $0, in: root.agentSources?.tasks,
+                    forkedAt: model.info?.forkOf?.at ?? root.agentSources?.attention?.forkedAt[model.chatID])
+            }
     }
     private var task: AgentTask? {
         (record.flatMap(ChatSubagents.taskID) ?? ChatSubagents.taskID(id: crumb.toolUseID, origin: "ruimte"))
@@ -204,9 +208,11 @@ struct SubagentConversationPage: View {
         [task?.result?.text, record?.result].compactMap { $0 }.first { !$0.isEmpty }
     }
 
-    /// The requests of the delegated chat this conversation is, answered in that chat and not the parent.
+    /// The requests of the delegated chat this conversation is, answered in that chat and not the parent. None while
+    /// the machine still reads the agent that had the task before.
     private var delegatedPrompts: [ChatPromptSubject] {
-        guard let delegated = conversation.delegatedChat else { return [] }
+        guard let delegated = conversation.delegatedChat, record.map({ $0.childId == delegated.chatID }) ?? true
+        else { return [] }
         let source = ChatPromptSource(label: crumb.description, provider: delegated.provider)
         return conversation.pending.map { ChatPromptSubject(chatID: delegated.chatID, item: $0, source: source) }
     }
@@ -253,8 +259,8 @@ struct SubagentConversationPage: View {
         .onChange(of: model.pending, initial: true) { _, requests in
             prompts.update(requests, others: delegatedPrompts, loaded: model.isAttached)
         }
-        .onChange(of: conversation.pending) { _, _ in
-            prompts.update(model.pending, others: delegatedPrompts, loaded: model.isAttached)
+        .onChange(of: delegatedPrompts) { _, others in
+            prompts.update(model.pending, others: others, loaded: model.isAttached)
         }
         .overlay {
             switch conversation.status {
@@ -317,6 +323,9 @@ struct SubagentConversationPage: View {
                 }
             }
             conversation.start()
+        }
+        .onChange(of: root.agentSources?.attention?.forkedAt[chatID], initial: true) { _, forkedAt in
+            presentation.readBackForkedAt = forkedAt
         }
         .onChange(of: model.connected, initial: true) { _, connected in presentation.setConnected(connected) }
         .onChange(of: conversation.cwd ?? model.info?.cwd ?? "", initial: true) { _, cwd in presentation.setCwd(cwd) }
