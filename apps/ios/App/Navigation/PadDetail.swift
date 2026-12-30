@@ -73,9 +73,8 @@ struct PadDetailColumn: View {
         }
     }
 
-    /// A page a list opened brings its own Needs you, as it does pushed on an iPhone.
     private func over(_ page: BesidePage) -> some View {
-        page.content().id(page.id).toolbar { mic }
+        page.content().id(page.id).toolbar { toolbar }
     }
 
     /// What everything beside the sidebar has in its bar before its own.

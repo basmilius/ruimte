@@ -59,7 +59,6 @@ struct GitWorktreePage: View {
                 client: client, target: target,
                 project: workspace.map { FilesProject(workspace: $0, openView: openView) }
             )
-            .toolbar { NeedsYouToolbarItem() }
         }
         .contentDestination(item: $chat) { agent in
             if let workspace {

@@ -374,12 +374,13 @@ private struct HomeChatComposer<Bar: View>: View {
                             visible: visible)
                     )
                     .id(last.model.chatID)
-                HomeAnswerReader(model: last.model, answer: store.kept.answer)
+                HomeAnswerReader(model: last.model, answer: store.kept.answer).id(last.model.chatID)
             }
         }
         .onChange(of: store.draft, initial: true) { _, _ in takeDraft() }
         .onChange(of: chats.boxed?.chatID) { _, _ in takeDraft() }
-        .onChange(of: standing) { _, _ in follow() }
+        // Away from the screen it holds no chat, and takes them again when it comes back.
+        .onChange(of: standing) { _, _ in if visible { follow() } }
         .onChange(of: chats.turns) { _, turns in if turns { chats.turn() } }
         .onChange(of: store.unprepared) { _, unprepared in if unprepared == nil { chats.attach() } }
         // A chat read before the machine loaded it was refused, and nothing else reads it again.

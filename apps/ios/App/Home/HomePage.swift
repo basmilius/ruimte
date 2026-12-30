@@ -74,7 +74,11 @@ struct HomePage: View {
             .withoutRefresh()
         }
         .scrollPosition($scroll)
-        .refreshable { await home.store?.pull() }
+        .refreshable {
+            async let agents: Void = now.refresh()
+            await home.store?.pull()
+            await agents
+        }
         // The insets are already off it.
         .onScrollGeometryChange(for: CGFloat.self) {
             $0.containerSize.height

@@ -502,7 +502,6 @@ struct GitPlaceDestinations: ViewModifier {
                             .environment(\.filesTrail, FilesTrail())
                     }
                 }
-                .toolbar { NeedsYouToolbarItem() }
             }
             .contentDestination(item: $places.diff) { target in
                 GitDiffPage(

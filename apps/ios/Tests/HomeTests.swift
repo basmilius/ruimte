@@ -426,8 +426,16 @@ import UIKit
         let answer = try answer()
         answer.see(try exchange(asked, calls("home_layout")), working: true)
         #expect(answer.view == .working)
-        answer.see(try exchange(asked, calls("home_layout"), says("Done.")), working: false)
+        answer.see(try exchange(asked, calls("home_layout"), calls("home_fill"), says("Done.")), working: false)
         #expect(answer.view == .updated)
+    }
+
+    @Test func aPageThatWasOnlyLaidOutShowsWhatItsAgentSaid() throws {
+        let answer = try answer()
+        answer.see(try exchange(asked, calls("home_layout"), says("I cannot reach it.")), working: true)
+        #expect(answer.view == .working)
+        answer.see(try exchange(asked, calls("home_layout"), says("I cannot reach it.")), working: false)
+        #expect(answer.view == .open)
     }
 
     @Test func aTurnThatFailedOpensWithItsError() throws {

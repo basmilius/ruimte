@@ -17,6 +17,8 @@ struct HomeExchange: Equatable {
     let tells: Bool
     /// The agent wrote the page, and its words only say so.
     let changesPage: Bool
+    /// It placed cards and wrote none, which the machine may have taken back when the turn ended.
+    let onlyPlaced: Bool
 
     /// A reply to a change says that it is done in a sentence or two; a longer one answers something as well.
     private static let shortReply = 280
@@ -28,6 +30,7 @@ struct HomeExchange: Equatable {
         var answer: ChatAssistantItem?
         var failed = false
         var wrote: Bool?
+        var filled = false
         var asked: ChatUserItem?
         var follows = false
         for item in items.reversed() {
@@ -41,8 +44,9 @@ struct HomeExchange: Equatable {
             // Words that came after an error say that the agent went on.
             case .note(let note) where asked == nil && answer == nil && note.level == .error: failed = true
             // A card whose last write was refused says again what it said before, so the words tell what went wrong.
-            case .tool(let tool) where asked == nil && wrote == nil && Self.writesPage(tool.name):
-                wrote = tool.state != .error
+            case .tool(let tool) where asked == nil && Self.writesPage(tool.name):
+                if wrote == nil { wrote = tool.state != .error }
+                if tool.state != .error && !tool.name.hasSuffix("home_layout") { filled = true }
             default: break
             }
             if follows { break }
@@ -57,6 +61,7 @@ struct HomeExchange: Equatable {
         let length = answer?.text.utf8.count ?? 0
         tells = blocks || length > Self.opening
         changesPage = wrote == true && !blocks && length <= Self.shortReply
+        onlyPlaced = !filled
     }
 
     /// Every CLI puts the server in front of the name of a tool in a way of its own.
@@ -95,7 +100,9 @@ final class HomeAnswer {
         let news = followed == exchange.id
         if put == .open { return .open }
         if put == .closed { return working ? .working : .none }
-        if exchange.changesPage && !exchange.failed { return working ? .working : news ? .updated : .none }
+        if exchange.changesPage && !exchange.failed && (working || !exchange.onlyPlaced) {
+            return working ? .working : news ? .updated : .none
+        }
         // One that follows on an answer waits where that one stood.
         if working && !exchange.follows && !exchange.failed && !exchange.tells { return .working }
         if !working && !exchange.answered && !exchange.failed { return .none }
@@ -129,7 +136,7 @@ final class HomeAnswer {
 extension ChatModel {
     /// A long answer fills the page a chat opens with, and its question is in one before it.
     var missesQuestion: Bool {
-        isAttached && history.cursor != nil && !items.contains { $0.userItem != nil }
+        connected && !loading && history.cursor != nil && !items.contains { $0.userItem != nil }
     }
 
     func loadQuestion() async {
