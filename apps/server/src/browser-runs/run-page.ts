@@ -46,6 +46,8 @@ export interface PageHost {
     /* Resolves when no person holds the session paused, before the next step. */
     unpaused(): Promise<void>;
     changed(): void;
+    /* The page is through the steps of a call, or failed one. */
+    through(): void;
     address(url: string): void;
     writeShot(page: string, image: Uint8Array): Promise<string>;
 }
@@ -76,6 +78,8 @@ export class RunPage {
     private consoleLines = 0;
     private readonly blocked = new Set<string>();
     private over: string | null = null;
+    /* An answer carried how the last steps ended. */
+    private told = true;
 
     constructor(name: PageName, host: PageHost) {
         this.name = name;
@@ -93,6 +97,16 @@ export class RunPage {
 
     get usable(): boolean {
         return this.state !== 'missing' && this.state !== 'unsupported' && this.over === null;
+    }
+
+    /* It did every step of the last call. */
+    get reached(): boolean {
+        return this.state === 'idle';
+    }
+
+    /* Its last steps ended after the call that brought them had answered. */
+    get untold(): boolean {
+        return !this.told;
     }
 
     wire(): BrowserRunPage {
@@ -137,6 +151,7 @@ export class RunPage {
 
     /* Starts on the steps of a call. The page of a browser that still starts waits for it first. */
     begin(browser: Promise<BrowserProcess | null>, url: string | null, steps: readonly BrowserStep[]): void {
+        this.told = false;
         this.done = 0;
         this.total = steps.length;
         this.problem = null;
@@ -144,6 +159,7 @@ export class RunPage {
         this.state = this.driver === null ? 'starting' : 'working';
         this.work = this.run(browser, url, steps).finally(() => {
             this.work = null;
+            this.host.through();
             this.host.changed();
         });
         this.host.changed();
@@ -159,6 +175,7 @@ export class RunPage {
         this.findings = { results: [], outlines: [], shots: [] };
         this.consoleLines = 0;
         this.blocked.clear();
+        this.told = !this.busy;
         return taken;
     }
 
@@ -176,9 +193,12 @@ export class RunPage {
 
     private async run(browser: Promise<BrowserProcess | null>, url: string | null, steps: readonly BrowserStep[]): Promise<void> {
         let doing: BrowserStep | null = null;
+        let runner: StepRunner | null = null;
+        // The session ended or the page crashed under it, and either said so itself.
+        const lost = (): boolean => this.over !== null || (runner !== null && this.runner !== runner);
         try {
-            const runner = await this.open(browser);
-            if (runner === null || this.over !== null) {
+            runner = await this.open(browser);
+            if (runner === null || lost()) {
                 return;
             }
             this.state = 'working';
@@ -191,7 +211,7 @@ export class RunPage {
             }
             for (const step of steps) {
                 await this.host.unpaused();
-                if (this.over !== null) {
+                if (lost()) {
                     return;
                 }
                 doing = step;
@@ -199,11 +219,14 @@ export class RunPage {
                 this.done += 1;
                 this.host.changed();
             }
-            this.title = (await runner.settle())?.title ?? '';
+            const settled = await runner.settle();
+            if (lost()) {
+                return;
+            }
+            this.title = settled?.title ?? '';
             this.state = 'idle';
         } catch (e) {
-            // A session that ended says so itself; the command it cut off has nothing to add.
-            if (this.over !== null) {
+            if (lost()) {
                 return;
             }
             this.fail(e instanceof StepProblem ? e : new StepProblem('failed', `${doing?.do ?? 'Opening the page'} failed: ${errorText(e)}`));
@@ -234,7 +257,9 @@ export class RunPage {
                 result: (kind, text) => this.result(kind, text),
                 outline: (lines) => this.findings.outlines.push({ page: this.name.id, step: this.done + 1, lines }),
                 shot: async (image) => {
-                    this.findings.shots.push({ page: this.name.id, path: await this.host.writeShot(this.name.id, image), asked: true });
+                    const path = await this.host.writeShot(this.name.id, image);
+                    // Read after the wait: an answer may have taken the findings meanwhile.
+                    this.findings.shots.push({ page: this.name.id, path, asked: true });
                 },
                 address: (address) => this.host.address(address)
             }
@@ -283,11 +308,8 @@ export class RunPage {
             return;
         }
         try {
-            this.findings.shots.push({
-                page: this.name.id,
-                path: await this.host.writeShot(this.name.id, await driver.capture({ full: false })),
-                asked: false
-            });
+            const path = await this.host.writeShot(this.name.id, await driver.capture({ full: false }));
+            this.findings.shots.push({ page: this.name.id, path, asked: false });
         } catch {
             // The failure itself is the answer; a page that takes no picture either adds nothing to it.
         }

@@ -73,7 +73,7 @@ export class BrowserRuns implements BrowserRunHost {
     private readonly sessions = new Map<string, RunSession>();
     private readonly idle = new Map<string, unknown>();
     /* Sessions that are over, by id, so the agent hears why on its next call. */
-    private readonly past = new Map<string, { nodeId: string; ending: Ending }>();
+    private readonly past = new Map<string, { session: RunSession; ending: Ending }>();
     private readonly closing = new Set<Promise<void>>();
     private ready: Promise<void> | null = null;
 
@@ -115,6 +115,10 @@ export class BrowserRuns implements BrowserRunHost {
             }
         });
         await this.start();
+        const closed = sessionId !== null && url === null && steps.length === 0 ? this.untold(caller, sessionId) : null;
+        if (closed !== null) {
+            return { ...this.answer(closed, closed.pages), ended: true };
+        }
         const session = sessionId === null ? this.open(caller, url, browsers) : this.sessionOf(caller, sessionId);
         const pages = sessionId === null || browsers === null ? session.pages : this.pagesOf(session, browsers);
         if (url !== null || steps.length > 0) {
@@ -136,12 +140,9 @@ export class BrowserRuns implements BrowserRunHost {
         }
         await this.settled(session, pages);
         this.rest(session);
-        const closes = steps.at(-1)?.do === 'close' && !pages.some((page) => page.busy);
         const answer = this.answer(session, pages);
-        if (closes) {
-            await this.end(session, 'closed');
-        } else if (sessionId === null && !session.pages.some((page) => page.usable)) {
-            // Not one browser it named runs here, so there is nothing to go on with.
+        // A close step ended it already, and its process is gone before the answer says so. Without one browser that runs here there is nothing to go on with.
+        if (session.ended === 'closed' || (sessionId === null && !session.pages.some((page) => page.usable))) {
             await this.end(session, 'closed');
         }
         return { ...answer, ended: session.ended !== null };
@@ -227,13 +228,20 @@ export class BrowserRuns implements BrowserRunHost {
             names,
             gate,
             clock: this.options.clock,
-            launch: (crashed) => this.options.seam.chrome.launch({ profile: join(this.folder, id), network: gate, crashed }),
+            launch: (crashed, signal) => this.options.seam.chrome.launch({ profile: join(this.folder, id), network: gate, crashed, signal }),
             changed: () => this.publish(),
+            closes: (through) => void this.end(through, 'closed'),
             ended: (over, ending) => this.forget(over, ending),
             writeShot: (name, image) => this.options.seam.writeShot(this.options.home, name, image)
         });
         this.sessions.set(id, session);
         return session;
+    }
+
+    /* A session its close step ended after the call that brought it had answered, so the agent has yet to hear how it went. */
+    private untold(caller: string, id: string): RunSession | null {
+        const past = this.past.get(id);
+        return past?.ending === 'closed' && past.session.nodeId === caller && past.session.pages.some((page) => page.untold) ? past.session : null;
     }
 
     private sessionOf(caller: string, id: string): RunSession {
@@ -242,7 +250,7 @@ export class BrowserRuns implements BrowserRunHost {
             return session;
         }
         const past = this.past.get(id);
-        if (past?.nodeId === caller) {
+        if (past?.session.nodeId === caller) {
             throw new ToolRefusal(past.ending === 'closed' ? 'ended' : past.ending, ENDINGS[past.ending]);
         }
         throw new ToolRefusal('unknown-session', `${id} is no session of yours; browser_run with url starts one`, [
@@ -320,7 +328,7 @@ export class BrowserRuns implements BrowserRunHost {
         for (const page of session.pages) {
             this.films.end(`${session.id}/${page.name.id}`);
         }
-        this.past.set(session.id, { nodeId: session.nodeId, ending });
+        this.past.set(session.id, { session, ending });
         const oldest = this.past.keys().next().value;
         if (this.past.size > REMEMBERED && oldest !== undefined) {
             this.past.delete(oldest);

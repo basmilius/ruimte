@@ -134,6 +134,11 @@ export class FakeBrowsers {
     readonly launched: FakeBrowser[] = [];
     readonly cleared: string[] = [];
     installed = true;
+    /* A browser that never comes up, until it is told to stop. */
+    hangs = false;
+    /* What a lookup and a picture on its way to the disk wait for. */
+    lookup: Promise<void> = Promise.resolve();
+    disk: Promise<void> = Promise.resolve();
     redirects: Record<string, string> = {};
     readonly unreachable = new Set<string>();
     /* The addresses of the names a test uses. */
@@ -147,12 +152,16 @@ export class FakeBrowsers {
                 if (!this.installed) {
                     return null;
                 }
+                if (this.hangs) {
+                    await new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('stopped'))));
+                }
                 const browser = new FakeBrowser(options, this);
                 this.launched.push(browser);
                 return browser;
             }
         },
         resolve: async (host) => {
+            await this.lookup;
             const addresses = this.names[host];
             if (addresses === undefined) {
                 throw new Error('ENOTFOUND');
@@ -161,7 +170,10 @@ export class FakeBrowsers {
         },
         isLocal: (address) => isLocalAddress(address, []),
         // At once: the clock of a test runs on while a disk writes.
-        writeShot: async (home, name) => `${home}/${name}.png`,
+        writeShot: async (home, name) => {
+            await this.disk;
+            return `${home}/${name}.png`;
+        },
         clearLeftovers: async (folder) => {
             this.cleared.push(folder);
         }

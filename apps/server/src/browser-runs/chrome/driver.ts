@@ -369,7 +369,7 @@ export class ChromeEngine implements BrowserEngine {
         this.find = find;
     }
 
-    async launch({ profile, network, crashed }: LaunchOptions): Promise<BrowserProcess | null> {
+    async launch({ profile, network, crashed, signal }: LaunchOptions): Promise<BrowserProcess | null> {
         const path = this.find();
         if (path === null) {
             return null;
@@ -384,9 +384,15 @@ export class ChromeEngine implements BrowserEngine {
             unreserve.forEach((free) => free());
         };
         try {
-            const process = await startChrome(path, profile, own.port, () => {
-                release();
-                crashed();
+            const process = await startChrome({
+                path,
+                profile,
+                proxyPort: own.port,
+                signal,
+                crashed: () => {
+                    release();
+                    crashed();
+                }
             });
             return new ChromeBrowser(process, network, pages.port, release);
         } catch (e) {

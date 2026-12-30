@@ -59,6 +59,8 @@ export interface LaunchOptions {
     network: NetworkGate;
     /* The process ended without being asked to. */
     crashed(): void;
+    /* Aborted when the session ends, which a browser that is still starting does not outlive. */
+    signal: AbortSignal;
 }
 
 export interface BrowserEngine {

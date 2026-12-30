@@ -60,6 +60,7 @@ export class AddressGate implements NetworkGate {
     private answer: Answer = 'none';
     private waiting: Array<(refusal: AddressRefusal | null) => void> = [];
     private readonly refusedPorts = new Set<string>();
+    private retired = false;
 
     constructor(deps: AddressGateDeps) {
         this.deps = deps;
@@ -108,6 +109,9 @@ export class AddressGate implements NetworkGate {
         if (this.answer === 'no') {
             return 'declined';
         }
+        if (this.retired) {
+            return 'unanswered';
+        }
         return new Promise<AddressRefusal | null>((settle) => {
             this.waiting.push(settle);
             this.deps.ask(parsed.host);
@@ -123,7 +127,7 @@ export class AddressGate implements NetworkGate {
             return { reply: SOCKS_REPLY.notAllowed };
         }
         if (kind === 'public' && !this.open) {
-            if (this.answer === 'none' && !BROWSER_OWN.test(bareHost(host))) {
+            if (this.answer === 'none' && !this.retired && !BROWSER_OWN.test(bareHost(host))) {
                 this.deps.ask(port === 443 || port === 80 ? host : `${host}:${port}`);
             }
             return { reply: SOCKS_REPLY.notAllowed };
@@ -139,6 +143,12 @@ export class AddressGate implements NetworkGate {
 
     /* The card went without an answer, so what waited fails and the next public address asks again. */
     lapsed(): void {
+        this.release('unanswered');
+    }
+
+    /* The session is over: a lookup that ends after it asks nobody. */
+    retire(): void {
+        this.retired = true;
         this.release('unanswered');
     }
 

@@ -215,6 +215,16 @@ describe('time', () => {
         expect(second.pages[0]).toMatchObject({ state: 'done', at: 2 });
     });
 
+    test('a picture still on its way to the disk when a call answers comes with the next one', async () => {
+        const disk = Promise.withResolvers<void>();
+        browsers.disk = disk.promise;
+        const { session, shots } = await run({ url: LOCAL, steps: [{ do: 'shot' }] });
+        expect(shots).toEqual([]);
+
+        disk.resolve();
+        expect((await run({ session })).shots).toMatchObject([{ page: 'chrome', asked: true }]);
+    });
+
     test('a session ends ten minutes after its last call, and its agent hears so', async () => {
         const { session } = await run({ url: LOCAL });
         clock.advance(SESSION_IDLE_MS - 1000);
@@ -256,7 +266,68 @@ describe('time', () => {
     });
 });
 
+describe('a close step', () => {
+    const CLOSE: BrowserStep = { do: 'close' };
+    const BOTH = ['chrome', 'chrome@390x844'];
+
+    test('ends the session after the call that brought it had to answer, and a next call still hears how it went', async () => {
+        let there = false;
+        browsers.answer = (question) => (question.op === 'any' ? there : undefined);
+        const steps: BrowserStep[] = [{ do: 'wait', seconds: 30 }, { do: 'wait', text: 'Ready', seconds: 40 }, { do: 'shot' }, CLOSE];
+        const first = await run({ url: LOCAL, browsers: BOTH, steps });
+        expect(first).toMatchObject({ ended: false, pages: [{ state: 'waiting' }, { state: 'waiting' }] });
+
+        there = true;
+        await until(() => browsers.launched[0]!.closed);
+        expect(runs.status().sessions).toEqual([]);
+
+        const after = await run({ session: first.session });
+        expect(after).toMatchObject({
+            ended: true,
+            pages: [
+                { state: 'done', at: 4 },
+                { state: 'done', at: 4 }
+            ],
+            shots: [{ asked: true }, { asked: true }]
+        });
+        expect(await refusalOf(call({ session: first.session }))).toBe('ended');
+    });
+
+    test('waits for the pages of another call', async () => {
+        const { session } = await run({ url: LOCAL, browsers: BOTH });
+        const other = call({ session, browsers: ['chrome'], steps: [{ do: 'wait', seconds: 20 }, CLICK] });
+        await until(() => runs.status().sessions[0]?.busy === true);
+        expect(await run({ session, browsers: ['chrome@390x844'], steps: [CLOSE] })).toMatchObject({ ended: false, pages: [{ state: 'done' }] });
+
+        expect(await passing(other)).toMatchObject({ ended: true, pages: [{ id: 'chrome', state: 'done', at: 2 }] });
+        expect(browsers.launched[0]!.closed).toBe(true);
+    });
+
+    test('that a page never came to leaves the session open to look at', async () => {
+        browsers.answer = (question, page) => (question.op === 'find' && page.size.width === 390 ? { state: 'none' } : undefined);
+        const { session, ended, pages } = await run({ url: LOCAL, browsers: BOTH, steps: [CLICK, CLOSE] });
+        expect(ended).toBe(false);
+        expect(pages.map((page) => page.state)).toEqual(['done', 'failed']);
+        expect(await run({ session, steps: [{ do: 'look' }] })).toMatchObject({ ended: false, pages: [{ state: 'done' }, { state: 'done' }] });
+        expect((await run({ session, steps: [CLOSE] })).ended).toBe(true);
+    });
+});
+
 describe('public addresses', () => {
+    test('a lookup that ends after the session did asks nobody', async () => {
+        const lookup = Promise.withResolvers<void>();
+        browsers.lookup = lookup.promise;
+        const out = call({ url: PUBLIC });
+        await until(() => browsers.pages[0]?.navigated.length === 1);
+        await runs.control(runs.status().sessions[0]!.sessionId, 'stop');
+        lookup.resolve();
+        await out;
+        await settle();
+
+        expect(runs.status().approvals).toEqual([]);
+        expect(cards.heldKeys('chat-1')).toEqual([]);
+    });
+
     test('wait for one yes, which holds for the session', async () => {
         const out = call({ url: PUBLIC, browsers: ['chrome', 'chrome@390x844'] });
         await until(() => runs.status().approvals.length === 1);
@@ -376,6 +447,36 @@ describe('the end', () => {
         await settle();
 
         expect(browsers.launched.map((browser) => browser.closed)).toEqual([true, false]);
+    });
+
+    test('a stop does not wait for a browser that is still starting', async () => {
+        browsers.hangs = true;
+        const out = call({ url: LOCAL });
+        await until(() => runs.status().sessions.length === 1);
+        const { sessionId } = runs.status().sessions[0]!;
+        let stopped = false;
+        const stop = runs.control(sessionId, 'stop').then(() => {
+            stopped = true;
+        });
+        await turnOver();
+        await settle();
+        expect(stopped).toBe(true);
+        await stop;
+        expect((await out).pages[0]).toMatchObject({ state: 'failed', code: 'stopped' });
+    });
+
+    test('a page that crashes under a step says so, whatever the step made of it', async () => {
+        browsers.answer = (question, page) => {
+            if (question.op !== 'find') {
+                return undefined;
+            }
+            page.events.gone('The page crashed');
+            throw new Error('Target closed');
+        };
+        const answer = await run({ url: LOCAL, steps: [CLICK] });
+        expect(answer.pages[0]).toMatchObject({ state: 'failed', code: 'crashed', note: 'The page crashed' });
+        browsers.answer = () => undefined;
+        expect((await run({ session: answer.session, steps: [{ do: 'go', url: LOCAL }, CLICK] })).pages[0]).toMatchObject({ state: 'done', at: 2 });
     });
 
     test('a browser that crashes ends its session, and the call says so', async () => {

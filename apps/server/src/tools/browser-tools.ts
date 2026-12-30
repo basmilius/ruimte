@@ -228,7 +228,7 @@ const BROWSER_STEPS_GUIDE: GuideTopic = {
         'wait\tuntil the target is there, with gone until it is not; url waits for an address that holds that text; 10 seconds unless seconds says more, up to 40',
         'eval\tprints the value of a script, up to 2000 characters. A promise is waited for',
         'press\tEnter, Tab, Escape, ArrowDown, a or Control+A',
-        'close\tends the session, and goes last',
+        'close\tends the session once every page got there, and goes last. A page that fails before it keeps the session open',
         '',
         'Pages and sessions',
         'browsers\tup to 6 pages, each with its own cookies: chrome is 1280x800, chrome@390x844 has that size. With session it picks some of its pages. firefox and webkit are not in this version',

@@ -61,6 +61,10 @@ function gone(child: ChildProcess): Promise<void> {
     return new Promise((resolve) => child.once('exit', () => resolve()));
 }
 
+function removeProfile(profile: string): Promise<void> {
+    return bestEffort('rm', rm(profile, { recursive: true, force: true, maxRetries: 5 }));
+}
+
 /* WebRTC sends UDP, which a SOCKS proxy does not carry; only the profile turns that off in a headless Chrome. */
 async function writeProfile(profile: string): Promise<void> {
     await mkdir(join(profile, 'Default'), { recursive: true, mode: 0o700 });
@@ -70,15 +74,28 @@ async function writeProfile(profile: string): Promise<void> {
     );
 }
 
-/* What ends the browser when the daemon is gone. Windows has no shell for it, so there the next start of the daemon clears up. */
+/* What ends the browser when the daemon is gone. Windows has no shell for it, so there the browser stays. */
 function startWatchdog(group: number, profile: string): ChildProcess | null {
     return process.platform === 'win32'
         ? null
         : spawn('/bin/sh', ['-c', WATCHDOG, 'browser-watchdog', `${group}`, profile], { stdio: ['pipe', 'ignore', 'ignore'], detached: true });
 }
 
-export async function startChrome(path: string, profile: string, proxyPort: number, crashed: () => void): Promise<ChromeProcess> {
+interface StartOptions {
+    path: string;
+    profile: string;
+    proxyPort: number;
+    /* The process ended without being asked to, after it had started. */
+    crashed(): void;
+    signal: AbortSignal;
+}
+
+export async function startChrome({ path, profile, proxyPort, crashed, signal }: StartOptions): Promise<ChromeProcess> {
     await writeProfile(profile);
+    if (signal.aborted) {
+        await removeProfile(profile);
+        throw new StepProblem('browser-failed', 'The session ended before Chrome started');
+    }
     const child = spawn(path, [...FLAGS, `--proxy-server=socks5://127.0.0.1:${proxyPort}`, `--user-data-dir=${profile}`, 'about:blank'], {
         stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
         // A group of its own, so its helpers end with it.
@@ -89,9 +106,18 @@ export async function startChrome(path: string, profile: string, proxyPort: numb
         child.once('error', () => reject(new StepProblem('browser-failed', 'Chrome did not start')));
         child.once('exit', () => reject(new StepProblem('browser-failed', 'Chrome ended while it started')));
     });
-    // Only the race below reads it, and it settles again when the browser ends much later.
+    const aborted = new Promise<never>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new StepProblem('browser-failed', 'The session ended while Chrome started')), { once: true });
+    });
+    // Only the race below reads them, and they settle again when the browser ends much later.
     failed.catch(() => undefined);
-    const watchdog = child.pid === undefined ? null : startWatchdog(child.pid, profile);
+    aborted.catch(() => undefined);
+    if (child.pid === undefined) {
+        // A program that cannot run, such as one an update has half replaced. It never exits, since it never was a process.
+        await removeProfile(profile);
+        throw new StepProblem('browser-failed', 'Chrome did not start');
+    }
+    const watchdog = startWatchdog(child.pid, profile);
     watchdog?.on('error', () => undefined);
     const connection = new CdpConnection(child.stdio[3] as Writable, child.stdio[4] as Readable);
     let stopped: Promise<void> | null = null;
@@ -102,7 +128,7 @@ export async function startChrome(path: string, profile: string, proxyPort: numb
             if (watchdog === null) {
                 child.kill();
                 await gone(child);
-                await bestEffort('rm', rm(profile, { recursive: true, force: true, maxRetries: 5 }));
+                await removeProfile(profile);
                 return;
             }
             watchdog.stdin?.end();
@@ -116,7 +142,7 @@ export async function startChrome(path: string, profile: string, proxyPort: numb
         timer = setTimeout(() => reject(new StepProblem('browser-failed', `Chrome did not answer within ${START_LIMIT_MS / 1000} s`)), START_LIMIT_MS);
     });
     try {
-        await Promise.race([connection.send('Browser.getVersion'), failed, late]);
+        await Promise.race([connection.send('Browser.getVersion'), failed, aborted, late]);
     } catch (e) {
         await stop();
         throw e;
@@ -151,5 +177,5 @@ export async function clearChromeLeftovers(folder: string): Promise<void> {
             }
         }
     }
-    await Promise.all(left.map((name) => bestEffort('rm', rm(join(folder, name), { recursive: true, force: true, maxRetries: 5 }))));
+    await Promise.all(left.map((name) => removeProfile(join(folder, name))));
 }

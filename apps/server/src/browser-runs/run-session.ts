@@ -24,8 +24,10 @@ interface RunSessionOptions {
     names: readonly PageName[];
     gate: AddressGate;
     clock: Clock;
-    launch(crashed: () => void): Promise<BrowserProcess | null>;
+    launch(crashed: () => void, signal: AbortSignal): Promise<BrowserProcess | null>;
     changed(): void;
+    /* Its close step was reached and none of its pages runs any more. */
+    closes(session: RunSession): void;
     ended(session: RunSession, ending: Ending): void;
     writeShot(name: string, image: Uint8Array): Promise<string>;
 }
@@ -50,6 +52,9 @@ export class RunSession {
     private readonly options: RunSessionOptions;
     private settleOver: (ending: Ending) => void = () => undefined;
     private browser: Promise<BrowserProcess | null> | null = null;
+    private readonly stopping = new AbortController();
+    /* Per call that ends in a close step, the pages that have to get there. */
+    private closers: RunPage[][] = [];
     private ending: Ending | null = null;
     private paused = false;
     private resumers: Array<() => void> = [];
@@ -71,6 +76,7 @@ export class RunSession {
                     held: () => this.gate.asking,
                     unpaused: () => this.unpaused(),
                     changed: () => this.changed(),
+                    through: () => this.through(),
                     address: (url) => this.arrived(url),
                     writeShot: (page, image) => options.writeShot(`${this.id}-${page}`, image)
                 })
@@ -110,7 +116,11 @@ export class RunSession {
         if (url !== null) {
             this.fullAddress = url;
         }
-        for (const page of pages.filter((candidate) => candidate.usable)) {
+        const usable = pages.filter((page) => page.usable);
+        if (steps.at(-1)?.do === 'close' && usable.length > 0) {
+            this.closers.push(usable);
+        }
+        for (const page of usable) {
             page.begin(this.launched(), url, steps);
         }
     }
@@ -134,6 +144,8 @@ export class RunSession {
                 page.end(ending, ENDINGS[ending]);
             }
             this.release();
+            this.gate.retire();
+            this.stopping.abort();
             this.options.ended(this, ending);
             this.settleOver(ending);
         }
@@ -145,13 +157,21 @@ export class RunSession {
 
     private launched(): Promise<BrowserProcess | null> {
         if (this.browser === null) {
-            this.browser = this.options.launch(() => void this.end('crashed'));
+            this.browser = this.options.launch(() => void this.end('crashed'), this.stopping.signal);
             // Every page that waits for it hears the failure itself; a next call tries again.
             this.browser.catch(() => {
                 this.browser = null;
             });
         }
         return this.browser;
+    }
+
+    /* A page that failed before the close step keeps the session open, so its agent can look at what went wrong. */
+    private through(): void {
+        this.closers = this.closers.filter((pages) => pages.some((page) => page.busy) || pages.every((page) => page.reached || !page.usable));
+        if (this.ending === null && this.closers.length > 0 && !this.pages.some((page) => page.busy)) {
+            this.options.closes(this);
+        }
     }
 
     private arrived(url: string): void {

@@ -29,6 +29,14 @@ document.querySelector('button').addEventListener('click',(event)=>{window.trust
 
 const COVERED = `<!doctype html><title>Covered</title><button style="position:fixed;top:40px;left:40px">Buy</button><footer style="position:fixed;inset:0;background:#fffc">Cookies</footer>`;
 
+const LONG = 'A name that goes on for much longer than a list has room for, '.repeat(2);
+const FIELDS = `<!doctype html><title>Fields</title><h1>Nothing to focus</h1><input aria-label="Search" autofocus>
+<input aria-label="Locked" value="fixed" readonly><input aria-label="Stubborn" value="kept" oninput="this.value='kept'"><input aria-label="Name" value="Ada">
+<select aria-label="Plan"><option>Free</option><optgroup label="Gone" disabled><option>Old</option></optgroup></select>
+<p>Row</p><p>Row</p><button onclick="document.title='First'">${LONG}one</button><button onclick="document.title='Second'">${LONG}two</button>
+<div id="host"></div><script>const root=document.getElementById('host').attachShadow({mode:'open'});root.innerHTML='<input aria-label="Inside">';
+document.addEventListener('keydown',(event)=>{window.keys=(window.keys??'')+event.composedPath()[0].ariaLabel+event.key})</script>`;
+
 let home: string;
 let site: ReturnType<typeof Bun.serve>;
 let base: string;
@@ -47,6 +55,8 @@ function pageOf(request: Request): Response {
             return html(
                 `<!doctype html><title>Welcome</title><h1>Welcome ${searchParams.get('email')}</h1><p>${searchParams.get('plan')} ${searchParams.get('start')} ${searchParams.get('stay')}</p>`
             );
+        case '/fields':
+            return html(FIELDS);
         case '/other':
             return html('<!doctype html><title>Other</title><h1>Other page</h1>');
         case '/moving':
@@ -195,6 +205,45 @@ describe.skipIf(findChrome() === null || process.platform === 'win32')('browser_
         expect(history.pages[0]).toMatchObject({ state: 'done', note: 'Sign in' });
     }, 60_000);
 
+    test('says so when a field, a list or the focus did not take what a step asked', async () => {
+        const { session } = await run({ url: `${base}/fields` });
+        const after = async (...steps: BrowserStep[]) => {
+            const { pages, results } = await run({ session, steps });
+            return { ...pages[0]!, text: results.at(-1)?.text };
+        };
+
+        expect(await after({ do: 'fill', label: 'Locked', value: 'x' })).toMatchObject({ code: 'read-only' });
+        expect(await after({ do: 'fill', label: 'Stubborn', value: '' })).toMatchObject({ code: 'not-filled' });
+        expect(await after({ do: 'fill', label: 'Name', value: '' })).toMatchObject({ state: 'done' });
+        expect(await after({ do: 'select', label: 'Plan', option: 'Old' })).toMatchObject({ code: 'no-option' });
+        expect(await after({ do: 'wait', text: 'Row', nth: 2 })).toMatchObject({ state: 'done' });
+        expect(await after({ do: 'wait', text: 'Row', nth: 3, seconds: 1 })).toMatchObject({ code: 'timeout' });
+        expect(await after({ do: 'press', key: 'Enter', role: 'heading' })).toMatchObject({ code: 'no-focus' });
+        const inside = await after({ do: 'press', key: 'a', label: 'Inside' }, { do: 'eval', script: 'window.keys' });
+        expect(inside).toMatchObject({ state: 'done', text: expect.stringMatching(/^"[^E]*Insidea"$/) });
+    }, 60_000);
+
+    test('finds every element by the locator an outline gave it, also one with a long name', async () => {
+        const { session, looks } = await run({ url: `${base}/fields`, steps: [{ do: 'look' }] });
+        const buttons = looks[0]!.lines
+            .filter((line) => line.includes('"button"'))
+            .map((line) => JSON.parse(line.split('\t')[0]!) as { role: string; name: string });
+        const titles: (string | undefined)[] = [];
+        for (const locator of buttons) {
+            const { results } = await run({
+                session,
+                steps: [
+                    { do: 'click', ...locator },
+                    { do: 'eval', script: 'document.title' }
+                ]
+            });
+            titles.push(results.at(-1)?.text);
+        }
+        await run({ session, steps: [{ do: 'close' }] });
+
+        expect(titles).toEqual(['"First"', '"Second"']);
+    }, 60_000);
+
     test('reaches no public address before the person said yes, also through a redirect, and goes on after it', async () => {
         const going = run({ url: `${base}/out`, steps: [{ do: 'look' }] });
         await until(() => runs.status().approvals.length === 1);
@@ -267,7 +316,7 @@ describe.skipIf(findChrome() === null || process.platform === 'win32')('browser_
         const profile = join(folder, 'one');
         const script = `
             import { startChrome } from ${JSON.stringify(join(import.meta.dir, 'process.ts'))};
-            await startChrome(${JSON.stringify(findChrome())}, ${JSON.stringify(profile)}, 1, () => undefined);
+            await startChrome({ path: ${JSON.stringify(findChrome())}, profile: ${JSON.stringify(profile)}, proxyPort: 1, crashed: () => undefined, signal: new AbortController().signal });
             console.log('up');
             setInterval(() => undefined, 1000);`;
         const daemon = Bun.spawn([process.execPath, '--conditions=source', '-e', script], { stdout: 'pipe', stderr: 'inherit', cwd: import.meta.dir });
