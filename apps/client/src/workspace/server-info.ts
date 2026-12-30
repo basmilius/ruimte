@@ -51,6 +51,7 @@ export function adoptEndpointInfo(endpointId: string, info: FromMachine<Endpoint
         nameSource: info.nameSource ?? 'default',
         icon: info.icon ?? null,
         agentsDeleteAnyView: info.agentsDeleteAnyView === true,
+        agentsUseBrowsers: info.agentsUseBrowsers,
         reachOpenProjects: info.reachOpenProjects === true,
         streamingAllowed: info.streamingAllowed ?? true,
         resumeAtReset: info.resumeAtReset === true,

@@ -1,0 +1,154 @@
+{
+    "card": {
+        "label": "Browser",
+        "pages": "Pages",
+        "enlarge": "Show {{page}} larger",
+        "thinking": "Thinking",
+        "permission": "Needs your permission",
+        "paused": "Paused",
+        "stopped": "Stopped",
+        "pause": "Pause",
+        "resume": "Resume",
+        "stop": "Stop",
+        "failed": "Could not change the session",
+        "missing": "Install Chrome on {{machine}} to let agents use a browser.",
+        "off": "Live pages are turned off on {{machine}}.",
+        "older": "Update Ruimte on {{machine}} to see the pages here.",
+        "earlier_one": "{{count}} earlier step",
+        "earlier_other": "{{count}} earlier steps",
+        "count_one": "{{count}} step",
+        "count_other": "{{count}} steps",
+        "failedCount_one": "{{count}} failed",
+        "failedCount_other": "{{count}} failed",
+        "page": {
+            "starting": "starting",
+            "missing": "not installed",
+            "unsupported": "not in this version"
+        }
+    },
+    "steps": {
+        "open": {
+            "now": "Opening a page",
+            "done": "Opened a page",
+            "failed": "Couldn't open the page",
+            "nowOn": "Opening {{object}}",
+            "doneOn": "Opened {{object}}",
+            "failedOn": "Couldn't open {{object}}"
+        },
+        "run": {
+            "now": "Working in the browser",
+            "done": "Worked in the browser",
+            "failed": "Couldn't use the browser"
+        },
+        "click": {
+            "now": "Clicking",
+            "done": "Clicked",
+            "failed": "Couldn't click",
+            "nowOn": "Clicking \"{{object}}\"",
+            "doneOn": "Clicked \"{{object}}\"",
+            "failedOn": "Couldn't click \"{{object}}\""
+        },
+        "fill": {
+            "now": "Filling in a field",
+            "done": "Filled in a field",
+            "failed": "Couldn't fill in a field",
+            "nowOn": "Filling {{object}}",
+            "doneOn": "Filled {{object}}",
+            "failedOn": "Couldn't fill {{object}}"
+        },
+        "press": {
+            "now": "Pressing keys",
+            "done": "Pressed keys",
+            "failed": "Couldn't press keys"
+        },
+        "select": {
+            "now": "Picking an option",
+            "done": "Picked an option",
+            "failed": "Couldn't pick an option",
+            "nowOn": "Picking an option in {{object}}",
+            "doneOn": "Picked an option in {{object}}",
+            "failedOn": "Couldn't pick an option in {{object}}"
+        },
+        "hover": {
+            "now": "Pointing at something",
+            "done": "Pointed at something",
+            "failed": "Couldn't point at something",
+            "nowOn": "Pointing at \"{{object}}\"",
+            "doneOn": "Pointed at \"{{object}}\"",
+            "failedOn": "Couldn't point at \"{{object}}\""
+        },
+        "scroll": {
+            "now": "Scrolling",
+            "done": "Scrolled",
+            "failed": "Couldn't scroll"
+        },
+        "go": {
+            "now": "Going to a page",
+            "done": "Went to a page",
+            "failed": "Couldn't go to the page",
+            "nowOn": "Going to {{object}}",
+            "doneOn": "Went to {{object}}",
+            "failedOn": "Couldn't go to {{object}}"
+        },
+        "back": {
+            "now": "Going back",
+            "done": "Went back",
+            "failed": "Couldn't go back"
+        },
+        "reload": {
+            "now": "Reloading",
+            "done": "Reloaded",
+            "failed": "Couldn't reload"
+        },
+        "wait": {
+            "now": "Waiting",
+            "done": "Waited",
+            "failed": "Couldn't wait any longer",
+            "nowOn": "Waiting for \"{{object}}\"",
+            "doneOn": "Waited for \"{{object}}\"",
+            "failedOn": "Stopped waiting for \"{{object}}\""
+        },
+        "eval": {
+            "now": "Running a script",
+            "done": "Ran a script",
+            "failed": "Couldn't run the script"
+        },
+        "look": {
+            "now": "Reading the page",
+            "done": "Read the page",
+            "failed": "Couldn't read the page"
+        },
+        "shot": {
+            "now": "Taking a screenshot",
+            "done": "Took a screenshot",
+            "failed": "Couldn't take a screenshot"
+        },
+        "close": {
+            "now": "Closing the browser",
+            "done": "Closed the browser",
+            "failed": "Couldn't close the browser"
+        }
+    },
+    "reasons": {
+        "not-found": "It is not on the page.",
+        "ambiguous": "The page has more than one.",
+        "hidden": "It is not visible.",
+        "disabled": "It is turned off.",
+        "moving": "It keeps moving.",
+        "outside": "It is out of reach.",
+        "covered": "Something covers it.",
+        "timeout": "It took too long.",
+        "load-failed": "The page did not load.",
+        "declined": "You did not allow public addresses.",
+        "ruimte-port": "Ruimte uses that port itself.",
+        "crashed": "The browser quit.",
+        "no-uploads": "It takes a file.",
+        "no-option": "The list has no such option.",
+        "script-failed": "The script failed.",
+        "bad-step": "The agent wrote a wrong step.",
+        "browsers-off": "Browsers for agents are turned off.",
+        "too-many-sessions": "The agent has too many browsers open.",
+        "too-many-pages": "Too many pages are open.",
+        "other": "It didn't work."
+    }
+}

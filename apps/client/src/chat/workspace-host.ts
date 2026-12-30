@@ -28,7 +28,7 @@ import { useOutputThreadCards } from '@/output/thread-cards';
 import { useChatPlace } from '@/project/use-chat-place';
 import { answerRuimtePrompt, isRuimtePrompt } from '@/prompts/ruimte-prompts';
 import { RuimtePromptView } from '@/prompts/RuimtePromptView';
-import { mergeProposalAnswers, proposalAnswers, tunnelProposalAnswers } from '@/proposals/answer';
+import { browserRunAnswers, mergeProposalAnswers, proposalAnswers, tunnelProposalAnswers } from '@/proposals/answer';
 import { secretAnswers } from '@/secrets/answer';
 import { useDesignHidesToolCalls } from '@/state/design-tool-calls';
 import { useToasts } from '@/state/toasts';
@@ -73,7 +73,11 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
         useExtra: useCardPrompts,
         render: (prompt, props) => (isRuimtePrompt(prompt) ? createElement(RuimtePromptView, { prompt, props }) : null),
         answer: (prompt, action) =>
-            answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)
+            answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, {
+                'tunnel-proposal': tunnelProposalAnswers,
+                'merge-proposal': mergeProposalAnswers,
+                'browser-run-approval': browserRunAnswers
+            })
     },
     openNewChat: (endpointId, chatId) => void openNewChatAfterSend(endpointId, chatId),
     useReferables,

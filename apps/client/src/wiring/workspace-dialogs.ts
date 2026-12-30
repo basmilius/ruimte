@@ -1,4 +1,5 @@
 import { AGENT_WORKSPACE_DIALOGS } from '@/agents/workspace-dialogs';
+import { BROWSER_RUN_DIALOGS } from '@/browser-runs/dialogs';
 import { CANVAS_DIALOGS } from '@/canvas/dialogs';
 import { CAPTURE_DIALOGS } from '@/capture/dialogs';
 import { CHAT_WORKSPACE_DIALOGS } from '@/chat/workspace-dialogs';
@@ -25,6 +26,7 @@ export function installWorkspaceDialogs(): void {
         ...CANVAS_DIALOGS,
         ...CHAT_WORKSPACE_DIALOGS,
         ...COMPUTER_DIALOGS,
+        ...BROWSER_RUN_DIALOGS,
         ...NODE_DIALOGS,
         ...VIEW_DIALOGS,
         ...AGENT_WORKSPACE_DIALOGS,

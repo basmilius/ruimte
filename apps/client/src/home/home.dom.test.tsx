@@ -33,6 +33,7 @@ import { useSecrets } from '@/secrets/secrets';
 import { searchSettings } from '@/settings/search';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
+import { useBrowserRunApprovals } from '@/state/browser-runs';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
 import { useFiles } from '@/state/files';
@@ -86,6 +87,27 @@ const APPROVAL: ChatApprovalItem = {
 const CARD_TIMES = { createdAt: 1, expiresAt: JUST_NOW };
 /* Each card of Ruimte's own that a person answers anywhere: what a no sends, its button, and what raises it until the returned undo. */
 const CARDS = [
+    [
+        'browserRun.answer',
+        "Don't allow",
+        { requestId: 'browser', allow: false },
+        (endpointId: string, chatId: string): (() => void) => {
+            useBrowserRunApprovals.getState().setProposals(endpointId, [
+                {
+                    ...CARD_TIMES,
+                    nodeId: chatId,
+                    requestId: 'browser',
+                    sessionId: 's1',
+                    nodeTitle: null,
+                    projectId: null,
+                    projectName: null,
+                    host: 'example.com'
+                }
+            ]);
+
+            return () => useBrowserRunApprovals.getState().forget(endpointId);
+        }
+    ],
     [
         'secret.decline',
         'Decline',

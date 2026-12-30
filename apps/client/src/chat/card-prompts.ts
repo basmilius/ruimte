@@ -5,6 +5,7 @@ import { cardPromptsOf, delegatedCardPromptsOf, type AgentCards } from '@/prompt
 import type { RuimtePrompt } from '@/prompts/ruimte-prompts';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
+import { useBrowserRunApprovals } from '@/state/browser-runs';
 import { delegatesOf } from '@/state/delegation';
 import { placedIds } from '@/state/hidden-agents';
 import { useLaunchApprovals } from '@/state/launch-approvals';
@@ -16,6 +17,7 @@ import { useViewNodes } from '@/state/view-nodes';
 /* The cards the machine raised for a chat and for the agents it delegated to, which its composer shows. */
 export function useCardPrompts(endpointId: string, chatId: string): readonly RuimtePrompt[] {
     const computer = useComputer((state) => state.approvals);
+    const browserRuns = useBrowserRunApprovals((state) => state.proposals);
     const secrets = useSecrets((state) => state.proposals);
     const proposals = useProposals((state) => state.proposals);
     const tunnels = useTunnelProposals((state) => state.proposals);
@@ -28,6 +30,7 @@ export function useCardPrompts(endpointId: string, chatId: string): readonly Rui
     return useMemo(() => {
         const cardsOn = (machine: string): AgentCards => ({
             computer: computer[machine] ?? [],
+            browserRuns: browserRuns[machine] ?? [],
             secrets: secrets[machine] ?? [],
             proposals: proposals[machine] ?? [],
             tunnelProposals: tunnels[machine] ?? [],
@@ -39,5 +42,5 @@ export function useCardPrompts(endpointId: string, chatId: string): readonly Rui
             ...cardPromptsOf(endpointId, chatId, cardsOn(endpointId)),
             ...delegatedCardPromptsOf(endpointId, delegatesOf(chatId, tasks, endpointId, new Set(placed)), cardsOn)
         ];
-    }, [computer, secrets, proposals, tunnels, merges, launches, tasks, placed, endpointId, chatId]);
+    }, [computer, browserRuns, secrets, proposals, tunnels, merges, launches, tasks, placed, endpointId, chatId]);
 }

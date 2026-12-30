@@ -2,6 +2,7 @@ import { onLazyOpenError, prefetcher, syncAnimations } from '@adecore/ui';
 import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
 import { startAgentNotifications } from '@/attention/notifications';
+import { startBrowserRunWatch } from '@/browser-runs/watch';
 import { startPageHolds } from '@/browser/page-hold';
 import { startCaptureControls } from '@/capture/controls';
 import { startProjectList } from '@/clients/project/list';
@@ -155,6 +156,7 @@ const STEPS: readonly (() => unknown)[] = [
     startTaskWatch,
     startRemoteStatusWatch,
     startComputerWatch,
+    startBrowserRunWatch,
     startSecretWatch,
     startProposalWatch,
     startTunnelProposalWatch,

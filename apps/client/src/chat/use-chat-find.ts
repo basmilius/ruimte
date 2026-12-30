@@ -3,7 +3,7 @@ import type { FindReveal } from '@adecore/agents-react/chat/ui';
 import { compileFind, stepIndex } from '@adecore/editor-react/models';
 import { createElement, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { computerLines } from '@/chat/computer-lines';
+import { cardLines } from '@/chat/card-lines';
 import { useContextNames } from '@/chat/ruimte-command-look';
 import { hitKey, hitRow, indexRows, NOTHING, placeOfHit, searchChat, type ChatHit } from '@/chat/search';
 import { findRanges } from '@/find/dom-text';
@@ -42,7 +42,8 @@ interface ChatFind {
  */
 function useChatFind(options: TimelineFindOptions): ChatFind {
     const { chatId, rows, structure, order } = options;
-    const { t } = useTranslation('computer');
+    const { t: computer } = useTranslation('computer');
+    const { t: browser } = useTranslation('browser-runs');
     const find = useFind(options.frame, options.enabled);
     // The thread of a workspace is a chat of the machine this window works on.
     const endpointId = useEndpointId();
@@ -55,8 +56,8 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
         }
         const items = order.flatMap((id) => structure[id] ?? []);
 
-        return searchChat(items, find.query, { nameOf, hideTools, cardLines: computerLines(items, t) });
-    }, [find.open, find.query, structure, order, nameOf, hideTools, t]);
+        return searchChat(items, find.query, { nameOf, hideTools, cardLines: cardLines(items, { computer, browser }) });
+    }, [find.open, find.query, structure, order, nameOf, hideTools, computer, browser]);
     // Kept by hand: an effect depends on it.
     const rowIndex = useMemo(() => (find.open ? indexRows(rows) : EMPTY_ROW_INDEX), [find.open, rows]);
     // In the order the thread shows them, which is not always the order the items came in. Kept by hand: an effect depends on it.

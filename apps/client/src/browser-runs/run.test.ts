@@ -1,0 +1,83 @@
+import { describe, expect, test } from 'bun:test';
+import type { ToolRunStep } from '@adecore/agents-react';
+import type { BrowserRunSession } from '@ruimte/contracts';
+import { readBrowserRun, shortAddress } from './run';
+
+let ids = 0;
+
+function call(input: Record<string, unknown>, output: string | null, state: 'running' | 'done' | 'error' = 'done'): ToolRunStep {
+    ids += 1;
+    return { kind: 'call', id: `c${ids}`, tool: 'browser_run', input, output, state, createdAt: ids };
+}
+
+const SESSION: BrowserRunSession = {
+    sessionId: 's1',
+    nodeId: 'chat',
+    address: 'localhost/a',
+    paused: false,
+    busy: true,
+    startedAt: 1e6,
+    pages: [{ id: 'chrome', browser: 'chrome', width: 1280, height: 800, state: 'working', done: 1, total: 2 }]
+};
+
+describe('a run of browser_run calls', () => {
+    test('a call that ran out of time is one with the call that waits for it', () => {
+        const steps = [
+            { do: 'click', text: 'Build' },
+            { do: 'wait', text: 'Built' }
+        ];
+        const first = call({ url: 'http://localhost/a', steps }, 'session\ts1\thttp://localhost/a\npage\tchrome\twaiting\t2/2\tworking\tstill at that step');
+        const waited = readBrowserRun([first], [SESSION]);
+        expect(waited.now).toMatchObject({ verb: 'wait', object: 'Built' });
+        expect(waited.lines.get(first.id)!.map((line) => line.verb)).toEqual(['open', 'click']);
+
+        const second = call({ session: 's1' }, 'session\ts1\thttp://localhost/a\npage\tchrome\tdone\t2/2\tDone');
+        const done = readBrowserRun([first, second], []);
+        expect(done.now).toBeNull();
+        expect([...done.lines.keys()]).toEqual([first.id]);
+        expect(done.lines.get(first.id)!.map((line) => [line.verb, line.state])).toEqual([
+            ['open', 'done'],
+            ['click', 'done'],
+            ['wait', 'done']
+        ]);
+    });
+
+    test('a browser is of this run once a call named it or a call without an answer opened it', () => {
+        const other = { ...SESSION, sessionId: 's2', startedAt: 0 };
+        const opening = call({ url: 'http://localhost/a' }, null, 'running');
+        expect(readBrowserRun([opening], [SESSION, other]).open.map((session) => session.sessionId)).toEqual(['s1']);
+        expect(readBrowserRun([call({ session: 's2', steps: [] }, 'session\ts2\thttp://localhost/a')], [SESSION, other]).open.map((s) => s.sessionId)).toEqual([
+            's2'
+        ]);
+    });
+
+    test('a stop by the person is no failure', () => {
+        const steps = [{ do: 'click', text: 'Build' }];
+        const run = readBrowserRun(
+            [call({ url: 'http://localhost/a', steps }, 'session\ts1\thttp://localhost/a\tended\npage\tchrome\tfailed\t1/1\tstopped\tThe person')],
+            []
+        );
+        expect(run).toMatchObject({ failed: 0, stopped: true, pages: [{ state: 'idle' }] });
+    });
+
+    test('a word that repeats what was typed is left out', () => {
+        const steps = [
+            { do: 'fill', label: 'Name', value: 'Ada Lovelace' },
+            { do: 'wait', text: 'Hello Ada Lovelace' },
+            { do: 'click', role: 'button', name: 'Ada' },
+            { do: 'click', text: 'Save' }
+        ];
+        const run = call({ url: 'http://localhost/', steps }, 'session\ts1\thttp://localhost/\npage\tchrome\tdone\t4/4\t');
+        expect(
+            readBrowserRun([run], [])
+                .lines.get(run.id)!
+                .map((line) => line.object)
+        ).toEqual(['localhost', 'Name', null, null, 'Save']);
+    });
+
+    test('an address loses its query', () => {
+        expect(shortAddress('https://example.com/a?token=1#x')).toBe('example.com/a');
+        expect(shortAddress('https://example.com/')).toBe('example.com');
+        expect(shortAddress('about:blank')).toBeNull();
+    });
+});

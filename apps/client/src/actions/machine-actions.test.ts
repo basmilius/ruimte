@@ -298,16 +298,19 @@ describe('machine actions', () => {
 
     describe("a person's hand on a machine", () => {
         const computer: ComputerUseStatus = { enabled: true, present: true, running: true, accessibility: true, screenRecording: true };
+        const browsers = { sessions: [], approvals: [] };
         const device: DeviceOperated = { backendId: 'sim', deviceId: 'phone', nodeId: null, state: 'paused', step: null };
 
         function onMachine() {
             const adopted: unknown[] = [];
             const link = new FakeMachine();
             link.answer('computer.control', () => computer);
+            link.answer('browserRun.control', () => browsers);
             link.answer('device.control', () => device);
             const { registry } = fake({
                 linkTo: (endpointId) => (endpointId === 'mac' ? link : null),
                 adoptComputer: (endpointId, status) => adopted.push({ endpointId, status }),
+                adoptBrowserRuns: (endpointId, status) => adopted.push({ endpointId, status }),
                 adoptDevice: (endpointId, operated) => adopted.push({ endpointId, operated })
             });
             return { registry, sent: link.sent, adopted };
@@ -335,11 +338,19 @@ describe('machine actions', () => {
             ]);
         });
 
+        test('stops a browser of an agent, and the window takes what the machine answered', async () => {
+            const { registry, sent, adopted } = onMachine();
+            await registry.execute('browserRun.control', { endpointId: 'mac', sessionId: 's1', action: 'stop' }, PERSON_ACTION_CALL);
+            expect(sent).toEqual([{ type: 'browserRun.control', payload: { sessionId: 's1', action: 'stop' } }]);
+            expect(adopted).toEqual([{ endpointId: 'mac', status: browsers }]);
+        });
+
         test('Voice gets none of them', async () => {
             const { registry, sent } = onMachine();
             for (const [name, input] of [
                 ['machine.revokeAccess', { endpointId: 'mac', sessionId: 'phone' }],
                 ['computer.control', { endpointId: 'mac', action: 'resume' }],
+                ['browserRun.control', { endpointId: 'mac', sessionId: 's1', action: 'stop' }],
                 ['device.control', { endpointId: 'mac', backendId: 'sim', deviceId: 'phone', mode: 'resume' }]
             ] as const) {
                 expect(await registry.execute(name, input, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'forbidden-action' } });

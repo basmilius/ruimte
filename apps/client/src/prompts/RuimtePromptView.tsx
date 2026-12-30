@@ -5,6 +5,7 @@ import {
     RUIMTE_BUNDLE_IDS,
     secretLifetimesOf,
     secretPageUrl,
+    type BrowserRunApproval,
     type LaunchApproval,
     type MergeProposal,
     type ProjectProposal,
@@ -19,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { moveChatDialog } from '@/project/dialogs';
 import {
+    browserRunButtons,
     computerButtons,
     launchApprovalHeading,
     mergeProposalHeading,
@@ -89,6 +91,10 @@ export function RuimtePromptView({ prompt, props: viewProps }: { prompt: RuimteP
         );
     }
 
+    if (data.kind === 'browser-run-approval') {
+        return <BrowserRunCard request={data.request} props={props} />;
+    }
+
     if (data.kind === 'secret-request') {
         // Keyed on the request, so a field never carries what was typed for one card into the next.
         return <SecretCard key={data.request.requestId} request={data.request} props={props} />;
@@ -129,6 +135,30 @@ export function RuimtePromptView({ prompt, props: viewProps }: { prompt: RuimteP
             <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{request.app.bundleId}</TextMenu>
             <p className="text-xs text-text-muted">{t('computer.scope', { app: request.app.name })}</p>
             {RUIMTE_BUNDLE_IDS.has(request.app.bundleId) && <p className="text-xs text-text-muted">{t('computer.ruimte')}</p>}
+        </PromptCard>
+    );
+}
+
+/* An agent's own browser wants to leave this machine and its network. One answer covers the session, whatever page or script asks next. */
+function BrowserRunCard({ request, props }: { request: BrowserRunApproval; props: CardProps }) {
+    const { t } = useTranslation('prompts');
+    const { onAction, disabled, sending, error, top, meta } = props;
+    const buttons = browserRunButtons().map(({ action, ...button }) => ({ ...button, onPress: () => onAction(action) }));
+    const words = { node: request.nodeTitle?.trim() || t('computer.unnamed'), project: request.projectName ?? '' };
+
+    return (
+        <PromptCard
+            kind="approval"
+            heading={t('browserRun.heading', { host: request.host })}
+            meta={meta}
+            top={top}
+            busy={sending}
+            notice={disabled ? t('error.notConnected') : null}
+            error={error}
+            actions={<ApprovalActions buttons={buttons} locked={sending || disabled} sending={sending} />}
+        >
+            <p className="text-sm text-text">{request.projectName === null ? t('browserRun.bodyNoProject', words) : t('browserRun.body', words)}</p>
+            <p className="text-xs text-text-muted">{t('browserRun.scope')}</p>
         </PromptCard>
     );
 }
