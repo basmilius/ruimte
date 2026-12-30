@@ -9,7 +9,7 @@ import { SingleFlight } from '@adecore/utils/async';
 import type { AgentInfo, AgentKind, AgentLaunch, ContextSource, RuntimeMode, SessionInfo } from '@ruimte/contracts';
 import type { AgentStore } from '../agents/agent-store.ts';
 import { codexIndexIn } from '../agents/codex-title.ts';
-import { borrowedHook, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
+import { borrowedHook, endsTurn, modeOfHook, normalizeHook, requestOfHook, settleWaiting } from '../agents/hooks.ts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { contextHint, toolsNote } from '../context/context-note.ts';
@@ -195,6 +195,7 @@ export class SessionManager {
     private readonly screenWatchers = new Map<string, Set<(sessionId: string) => void>>();
     private readonly observers = new Set<SessionSink>();
     private readonly exitListeners = new Set<(sessionId: string, exitCode: number) => void>();
+    private readonly turnEndListeners = new Set<(sessionId: string) => void>();
     private readonly tokens = new Map<string, string>();
     // Ids whose kill is in flight: the exit that follows removes the session instead of parking it.
     private readonly killing = new Set<string>();
@@ -584,6 +585,11 @@ export class SessionManager {
         if (agent === null || agent.status === 'idle' || agent.status === 'error') {
             this.onProcessChange?.(session.id, 'changed');
         }
+        if (endsTurn(outcome)) {
+            for (const listener of [...this.turnEndListeners]) {
+                listener(session.id);
+            }
+        }
         return 'applied';
     }
 
@@ -769,6 +775,14 @@ export class SessionManager {
         this.exitListeners.add(listener);
         return () => {
             this.exitListeners.delete(listener);
+        };
+    }
+
+    /* Hears every turn of an agent in a terminal that ended, as its hooks report it. */
+    observeTurnEnd(listener: (sessionId: string) => void): () => void {
+        this.turnEndListeners.add(listener);
+        return () => {
+            this.turnEndListeners.delete(listener);
         };
     }
 

@@ -213,6 +213,14 @@ export function normalizeHook(body: unknown, kind: AgentKind = 'claude'): HookOu
 }
 
 /*
+ * Whether the agent the person talks to stopped working. A session that starts reads as idle too, but Claude Code
+ * also starts one when it compacts the conversation in the middle of a turn.
+ */
+export function endsTurn({ event, status, subagentId }: HookOutcome): boolean {
+    return subagentId === null && event !== 'SessionStart' && (status === null || status === 'idle' || status === 'error');
+}
+
+/*
  * Grok and Copilot also run the hooks in Claude Code's settings, so Ruimte's own Claude hook fires inside them
  * and posts to `/hooks/claude`. Such a hook speaks for that CLI, which reports through hooks of its own, and never
  * for Claude Code. Grok's payload says so itself: beside Claude's `hook_event_name` it carries `hookEventName`,

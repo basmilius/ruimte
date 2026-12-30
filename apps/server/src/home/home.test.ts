@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChatInfo, HomeChat, HomeState } from '@ruimte/contracts';
+import { HOME_MAX_CARDS, type ChatInfo, type HomeChat, type HomeState, type ProjectNode } from '@ruimte/contracts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleTools } from '../mcp/mcp-route.ts';
 import { canvasContent, chatNode } from '../testing/canvas-content.ts';
@@ -494,7 +494,7 @@ describe('a page that fills while its agent works', () => {
         ]);
     });
 
-    test('leaves off what another agent took off meanwhile', async () => {
+    test('gives back nothing old once another agent took a card off', async () => {
         const chat = await start();
         await mac.watch(MAC);
         await machine.page(chat.chatId, { devices: ['mac-1'], cards: [card('nu', 'Headlines'), card('tech', 'Gadgets')] });
@@ -504,7 +504,7 @@ describe('a page that fills while its agent works', () => {
         await machine.tool('lexer', 'tool_run', { id: 'home_card', input: '{"devices":["mac-1"],"remove":"nu"}' });
         await machine.say(mac, chat, 'It stays empty');
 
-        expect(shown()).toEqual([['tech', 'Gadgets', false]]);
+        expect(shown()).toEqual([]);
     });
 
     test('keeps a card another agent wrote while the feed of the first was read', async () => {
@@ -606,6 +606,193 @@ describe('a page that fills while its agent works', () => {
 
         await machine.restart();
         expect(titles(await machine.client().watch(MAC))).toEqual(['About news']);
+    });
+
+    test('gives back what stood there when the machine stops before its agent is done', async () => {
+        const { chatId } = await start();
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+
+        await machine.layout(chatId, { devices: ['mac-1'], heading: 'Updating', cards: heads('train', 'news') });
+        await machine.restart();
+        const whole = await machine.client().watch(MAC);
+        expect(titles(whole)).toEqual(['All builds pass', 'Gadgets']);
+        expect(whole.document.heading?.title).toBe('A calm morning');
+
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'train', 'news') });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        await machine.restart();
+        expect(titles(await machine.client().watch(MAC))).toEqual(['All builds pass', 'About news']);
+    });
+
+    test('goes back to no page that another version wrote over or that does not read', async () => {
+        const { chatId } = await start();
+        const file = join(machine.home, 'home.json');
+
+        const rewritten = (change: (page: { rev: number; before: unknown; cards: unknown[] }) => void) => async () => {
+            const stored = JSON.parse(await readFile(file, 'utf8'));
+            change(stored.devices[0].page);
+            await writeFile(file, JSON.stringify(stored));
+        };
+
+        for (const change of [
+            (page: { rev: number; cards: unknown[] }) => {
+                page.cards.pop();
+                page.rev += 1;
+            },
+            (page: { before: unknown }) => {
+                page.before = 'Groceries';
+            }
+        ]) {
+            await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass')] });
+            await machine.layout(chatId, { devices: ['mac-1'], cards: heads('news') });
+            await machine.restart(rewritten(change));
+            expect(titles(await machine.client().watch(MAC))).toEqual([]);
+        }
+    });
+
+    test('gives back what stood there when two agents laid it out and neither filled a card', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('builds', 'All builds pass')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], heading: 'Lexing', cards: heads('parser') });
+        await machine.layout(chat.chatId, { devices: ['mac-1'], cards: heads('news') });
+        await machine.daemon.bundles.home.agent.settle('lexer');
+        await machine.say(mac, chat, 'Never mind');
+
+        expect(shown()).toEqual([['builds', 'All builds pass', false]]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('A calm morning');
+    });
+
+    test('keeps what a later layout took off and called the page when the agent of an earlier one stops', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('news', 'Headlines')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'news' }, ...heads('train')] });
+        await machine.layout(chatId, { devices: ['mac-1'], heading: 'Travel', cards: [{ id: 'train' }] });
+        machine.daemon.bundles.home.agent.settle('lexer');
+
+        expect(shown()).toEqual([]);
+        expect(mac.heard.at(-1)!.document.heading?.title).toBe('Travel');
+    });
+
+    test('leaves what another agent finished since as it is, also when that agent takes its own card off again', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], heading: 'A calm morning', cards: [card('news', 'Old news'), card('tech', 'Gadgets')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'tech' }, ...heads('parser')] });
+        await machine.layout(chatId, { devices: ['mac-1'], heading: '', cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('news')] });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }] });
+        await machine.restart();
+
+        const { document } = await machine.client().watch(MAC);
+        expect(document.cards.map(({ title }) => title)).toEqual(['Gadgets']);
+        expect(document.heading).toBeNull();
+    });
+
+    test('never holds more cards than fit after an agent that replaced them all stops', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        const cards = Array.from({ length: HOME_MAX_CARDS }, (_, index) => ({ id: `card-${index}`, column: 'first' as const, title: 'Full', ui: 'Full.' }));
+        machine.daemon.bundles.home.home.write(new Map([['mac-1', { heading: null, cards }]]));
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: heads('parser') });
+        await machine.tool(chatId, 'home_card', { devices: ['mac-1'], card: card('news', 'Headlines') });
+        machine.daemon.bundles.home.agent.settle('lexer');
+
+        expect(shown()).toEqual([['news', 'Headlines', false]]);
+    });
+
+    test('comes back in its own order after two agents that each left a card out', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('news', 'Headlines'), card('tech', 'Gadgets')] });
+        await machine.daemon.bundles.machine.identity.setSwitches({ reachOpenProjects: true });
+
+        await machine.layout('lexer', { devices: ['mac-1'], cards: [{ id: 'news' }, { id: 'tech' }, ...heads('parser')] });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: [{ id: 'tech' }, { id: 'parser' }, ...heads('train')] });
+        machine.daemon.bundles.home.agent.settle('lexer');
+        machine.daemon.bundles.home.agent.settle(chatId);
+
+        expect(shown().map(([id]) => id)).toEqual(['builds', 'news', 'tech']);
+    });
+
+    test('keeps what its agent filled before a layout that it left empty', async () => {
+        const { chatId } = await start();
+        await mac.watch(MAC);
+        await machine.page(chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass'), card('tech', 'Gadgets')] });
+
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('builds', 'news') });
+        await machine.tool(chatId, 'home_fill', { devices: ['mac-1'], id: 'news', ui: 'It snows.' });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('train') });
+        machine.daemon.bundles.home.agent.settle(chatId);
+
+        expect(shown().map(([, title]) => title)).toEqual(['All builds pass', 'About news']);
+    });
+
+    test('is not taken over by a device that saw it before a restart gave it back', async () => {
+        const { chatId } = await start();
+        await phone.watch(PHONE);
+        await machine.page(chatId, { devices: ['mac-1', 'phone-1'], cards: [card('builds', 'All builds pass')] });
+        await machine.layout(chatId, { devices: ['mac-1'], cards: heads('news') });
+        const { rev } = (await mac.watch(MAC)).document;
+
+        await machine.restart();
+        const back = machine.client();
+        expect((await back.watch(MAC)).document.rev).toBe(rev + 1);
+        expect(machine.daemon.bundles.home.store.revision).toBe(rev + 1);
+        expect(refusalOf(await back.ask('home.take', { deviceId: MAC.id, from: PHONE.id, baseRev: rev }))).toBe('rev-conflict');
+    });
+
+    test('keeps the new note of a card beside one its agent never filled', async () => {
+        const chat = await start();
+        await mac.watch(MAC);
+        await machine.page(chat.chatId, { devices: ['mac-1'], cards: [card('builds', 'All builds pass', { note: 'Read at nine' })] });
+
+        await machine.layout(chat.chatId, { devices: ['mac-1'], cards: [{ id: 'builds' }, ...heads('news')] });
+        await machine.tool(chat.chatId, 'home_card', { devices: ['mac-1'], card: card('builds', 'All builds pass', { note: 'Read at ten' }) });
+        await machine.say(mac, chat, 'That will do');
+
+        expect(mac.heard.at(-1)!.document.cards.map(({ id, note }) => [id, note])).toEqual([['builds', 'Read at ten']]);
+    });
+
+    test('keeps no empty card of a terminal whose agent is done while its shell runs on', async () => {
+        await mac.watch(MAC);
+        const { sessions, bundles } = machine.daemon;
+        const { store } = bundles.projects;
+        const rev = await store.revision(machine.projects.parser);
+        await store.save(
+            machine.projects.parser,
+            rev,
+            canvasContent([chatNode('lexer', 'Rewrite the lexer', 0), { ...chatNode('shell', 'Shell', 600), kind: 'terminal' } as ProjectNode])
+        );
+        await sessions.create({ sessionId: 'shell', cols: 80, rows: 24, cwd: join(machine.root, 'parser') });
+        const hook = (event: string, rest: Record<string, unknown> = {}) =>
+            sessions.applyHook('claude', sessions.get('shell')!.hookToken, { hook_event_name: event, session_id: 'claude-1', ...rest });
+
+        await hook('UserPromptSubmit');
+        await machine.layout('shell', { devices: ['mac-1'], cards: heads('parser') });
+        await hook('SessionStart', { source: 'compact' });
+        await hook('Stop', { agent_id: 'explorer' });
+        await hook('PostToolUse');
+        expect(shown()).toEqual([['parser', 'About parser', true]]);
+
+        await hook('Stop');
+        expect(shown()).toEqual([]);
+
+        // A CLI that reports nothing but the end of a turn leaves its status as it was.
+        await machine.layout('shell', { devices: ['mac-1'], cards: heads('lexer') });
+        expect(shown()).toEqual([['lexer', 'About lexer', true]]);
+        await hook('Stop');
+        expect(shown()).toEqual([]);
+        expect(sessions.get('shell')!.exited).toBe(false);
     });
 });
 

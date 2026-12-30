@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { TaskStore } from '@adecore/agents/coordination';
+import { bestEffort } from '../best-effort.ts';
 import type { UiSourceHosts } from '../chat/ui-sources.ts';
 import { homePromptNote } from '../context/context-note.ts';
 import type { EndpointIdentity } from '../endpoint-id.ts';
@@ -177,6 +178,8 @@ export function wireHome({
             chats.sweepSoon();
         }
     });
+    // A page that could not be written must not fail the hook of the CLI.
+    sessions.observeTurnEnd((sessionId) => void bestEffort('Taking empty cards off Home', (async () => agent.settle(sessionId))()));
     lifecycle.on('placed', () => home.chatsMoved());
     lifecycle.on('turnEnded', (chatId) => agent.settle(chatId));
     lifecycle.on('exited', (nodeId) => agent.settle(nodeId));
