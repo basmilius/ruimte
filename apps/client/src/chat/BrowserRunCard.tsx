@@ -213,7 +213,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
             <RunCard
                 picture={picture}
                 name={view.address ?? t('card.label')}
-                detail={view.stopped ? t('card.stopped') : t('card.count', { count: lines.length })}
+                detail={absent ? t('card.page.missing') : view.stopped ? t('card.stopped') : t('card.count', { count: lines.length })}
                 side={view.failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failedCount', { count: view.failed })}</span>}
                 open={expanded}
                 onToggle={lines.length > 1 || steps.length > 1 ? onToggle : null}
