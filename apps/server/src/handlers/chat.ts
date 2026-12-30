@@ -114,6 +114,13 @@ function registerRequests(
         'chat.backgroundOutput': unlessBound(shared['chat.backgroundOutput'])
     });
 
+    dispatcher.register('chat.startTimes', async ({ chatIds }) => {
+        // A record that does not read costs its own chat, never the answer.
+        const infos = await Promise.all(chatIds.map((chatId) => manager.readChatInfo(chatId).catch(() => null)));
+
+        return { startedAt: Object.fromEntries(infos.flatMap((info) => (info === null ? [] : [[info.chatId, info.createdAt]]))) };
+    });
+
     dispatcher.register('chat.stopSubagent', async (payload) => {
         await manager.stopSubagent(payload.chatId, payload.toolUseId, async (childId, reason) => {
             if (payload.childId !== undefined && payload.childId !== childId) {

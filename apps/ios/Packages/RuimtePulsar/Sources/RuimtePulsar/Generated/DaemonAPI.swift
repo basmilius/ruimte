@@ -81,6 +81,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `chatSend` = "chat.send"
     case `chatSendNow` = "chat.sendNow"
     case `chatSetPreferences` = "chat.setPreferences"
+    case `chatStartTimes` = "chat.startTimes"
     case `chatStopQueue` = "chat.stopQueue"
     case `chatStopSubagent` = "chat.stopSubagent"
     case `chatStopTask` = "chat.stopTask"

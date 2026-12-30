@@ -1,14 +1,18 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
+import { useStoredStarts } from '@/design/chat-start-times';
 import { DesignComposerHeader } from '@/design/DesignChats';
 import { useAttention } from '@/state/attention';
 import { chatSinkFor } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { chatInfoOf } from '../../testing/chat-info';
-import { clickOn, mount, type Mounted } from '../../testing/dom';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace } from '../../testing/fake-workspace';
 
 const DESIGN: ProjectView = {
     kind: 'design',
@@ -30,6 +34,9 @@ afterEach(async () => {
     await mounted.unmount();
     useChats.setState({ activityByKey: {}, statusByKey: {} });
     useAttention.getState().setUnseen(new Set());
+    useDesignChat.setState({ picked: {} });
+    useStoredStarts.setState({}, true);
+    setSystemTime();
 });
 
 function switcher(): HTMLButtonElement | null {
@@ -38,6 +45,14 @@ function switcher(): HTMLButtonElement | null {
 
 function newChat(): HTMLButtonElement | null {
     return mounted.host.querySelector<HTMLButtonElement>('[aria-label="New chat"]');
+}
+
+function listed(): string[] {
+    return [...document.querySelectorAll<HTMLElement>('[data-chat-row]')].map((row) => row.dataset.chatRow!);
+}
+
+function row(chatId: string): HTMLElement {
+    return document.querySelector<HTMLElement>(`[data-chat-row="${chatId}"] button`)!;
 }
 
 describe('the chats over the composer of a design', () => {
@@ -66,8 +81,57 @@ describe('the chats over the composer of a design', () => {
 
         await clickOn(switcher());
 
-        const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-        expect(rows.map((row) => row.querySelector('[aria-label="Running"]') !== null)).toEqual([true, false]);
+        expect(row('pricing').textContent).toContain('Working');
+        expect(row('pricing-2').textContent).not.toContain('Working');
+    });
+
+    test('list the chats by day, the newest first, and bring the one a person picks into view', async () => {
+        setSystemTime(new Date('2026-06-10T12:00'));
+        const sink = chatSinkFor(currentEndpointId());
+        sink.status('pricing', chatInfoOf('pricing', { createdAt: new Date('2026-06-09T09:00').getTime() }));
+        sink.status('pricing-2', chatInfoOf('pricing-2', { createdAt: new Date('2026-06-10T09:00').getTime() }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+        await clickOn(switcher());
+
+        expect([...document.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Today', 'Yesterday']);
+        expect(listed()).toEqual(['pricing-2', 'pricing']);
+        expect(row('pricing-2').getAttribute('aria-current')).toBe('true');
+
+        await clickOn(row('pricing'));
+
+        expect(useDesignChat.getState().picked).toEqual({ pricing: 'pricing' });
+        expect(listed()).toEqual([]);
+    });
+
+    test('ask the machine when a chat started that it has not loaded', async () => {
+        setSystemTime(new Date('2026-06-10T12:00'));
+        const machine = new FakeMachine();
+        machine.answer('chat.startTimes', () => ({ startedAt: { pricing: new Date('2026-05-01T09:00').getTime() } }));
+        const workspace = await openFakeWorkspace(machine, { views: [DESIGN] }, { activeViewId: DESIGN.id, views: {} });
+
+        try {
+            chatSinkFor(currentEndpointId()).status('pricing-2', chatInfoOf('pricing-2', { createdAt: new Date('2026-06-10T09:00').getTime() }));
+            await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+            expect(machine.requests('chat.startTimes')).toEqual([]);
+
+            await clickOn(switcher());
+            await until(() => document.querySelectorAll('h3').length === 2);
+
+            expect(machine.requests('chat.startTimes')).toEqual([{ chatIds: ['pricing'] }]);
+            expect([...document.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Today', 'Earlier']);
+        } finally {
+            workspace.close();
+        }
+    });
+
+    test('keep a chat this machine has no record of under the one started after it', async () => {
+        setSystemTime(new Date('2026-06-10T12:00'));
+        chatSinkFor(currentEndpointId()).status('pricing-2', chatInfoOf('pricing-2', { createdAt: new Date('2026-06-09T09:00').getTime() }));
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+        await clickOn(switcher());
+
+        expect([...document.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Yesterday']);
+        expect(listed()).toEqual(['pricing-2', 'pricing']);
     });
 
     test('say that another chat has an error once its last turn failed, never that it is done', async () => {

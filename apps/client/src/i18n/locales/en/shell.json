@@ -388,6 +388,7 @@
         },
         "chats": {
             "label": "Chat",
+            "list": "Chats",
             "new": "New chat",
             "elsewhere": {
                 "needs-you": "Another chat needs you",

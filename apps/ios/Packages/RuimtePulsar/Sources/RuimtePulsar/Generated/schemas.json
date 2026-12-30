@@ -33074,6 +33074,41 @@
     "type": "object",
     "properties": {}
   },
+  "request.chat.startTimes.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "chatIds": {
+        "maxItems": 500,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "required": [
+      "chatIds"
+    ]
+  },
+  "request.chat.startTimes.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "startedAt": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "number"
+        }
+      }
+    },
+    "required": [
+      "startedAt"
+    ]
+  },
   "request.chat.stopQueue.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

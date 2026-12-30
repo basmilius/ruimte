@@ -160,6 +160,7 @@
     "chat.send",
     "chat.sendNow",
     "chat.setPreferences",
+    "chat.startTimes",
     "chat.stopQueue",
     "chat.stopSubagent",
     "chat.stopTask",
