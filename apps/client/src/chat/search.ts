@@ -24,10 +24,7 @@ import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS } from '@/chat/ruimte-command-l
  */
 
 export interface ChatHit {
-    /* The item, or the line that gathers requests a limit refused. */
     itemId: string;
-    /* The first item such a line gathers, which says where the hit is while its turn is folded. */
-    firstItemId?: string;
     field: ChatFindField;
     /* Which match of that field this is, from zero. */
     occurrence: number;
@@ -75,6 +72,7 @@ interface SearchOptions {
     hideTools?: boolean;
     /* The lines a card draws for its calls, by item id. */
     cardLines?: ReadonlyMap<string, string>;
+    refusals?: Refusals;
 }
 
 const NO_LINES: ReadonlyMap<string, string> = new Map();
@@ -178,38 +176,38 @@ function findableFields(
     }
 }
 
-/*
- * The lines that gather the requests a limit refused, each under the first item it says something for, and every item
- * that draws no row of its own because of one. Every turn is unfolded for it, since a fold changes nothing about what is in the thread.
- */
-function limitLines(
-    items: readonly ChatThreadItem[],
-    hideTools: boolean
-): { lines: ReadonlyMap<string, { id: string; text: string }>; gathered: ReadonlySet<string> } {
-    const lines = new Map<string, { id: string; text: string }>();
+/* A request a limit refused, by the line that gathers it once every turn is open. */
+interface Refusal {
+    lineId: string;
+    text: string;
+}
+
+/* What the gathered lines say for each item, null for one that only repeats another. It depends on the thread alone, so a caller keeps it between two queries. */
+export type Refusals = ReadonlyMap<string, Refusal | null>;
+
+export function refusalsOf(items: readonly ChatThreadItem[]): Refusals {
+    const refusals = new Map<string, Refusal | null>();
 
     if (!items.some((item) => item.kind === 'note' && item.level === 'error')) {
-        return { lines, gathered: new Set() };
+        return refusals;
     }
 
     const rows = deriveTimelineRows([...items], {
         expandedGroups: new Set(),
         expandedTurns: new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.id] : []))),
         expandedSubagents: new Set(),
-        activeTurnId: items.findLast((item) => item.kind === 'turn' && item.state === 'running')?.id ?? null,
-        commandLooks: RUIMTE_COMMAND_LOOKS,
-        toolLooks: RUIMTE_TOOL_LOOKS,
-        hideTools
+        activeTurnId: null
     });
 
     for (const row of rows) {
         if (row.kind === 'limit') {
-            // The line shows each text once, however many requests came back with it.
-            lines.set(row.failures[0]!.id, { id: row.id, text: [...new Set(row.failures.map((failure) => failure.text))].join('\n') });
+            for (const { id, text, itemIds } of row.failures) {
+                itemIds.forEach((itemId) => refusals.set(itemId, itemId === id ? { lineId: row.id, text } : null));
+            }
         }
     }
 
-    return { lines, gathered: new Set(limitRowsOf(rows).keys()) };
+    return refusals;
 }
 
 export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, options: SearchOptions = {}): ChatSearch {
@@ -223,7 +221,7 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
     const hits: ChatHit[] = [];
     const asking = questionCallsOf(items);
     const todos = todoTexts(items);
-    const { lines, gathered } = limitLines(items, options.hideTools === true);
+    const refusals = options.refusals ?? refusalsOf(items);
 
     for (const item of items) {
         // The question itself stands in the thread, without a line for the call that asked it.
@@ -231,14 +229,13 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
             continue;
         }
 
-        const line = lines.get(item.id);
+        const refusal = refusals.get(item.id);
 
-        if (line === undefined && gathered.has(item.id)) {
+        if (refusal === null) {
             continue;
         }
 
-        const owner = line === undefined ? { itemId: item.id } : { itemId: line.id, firstItemId: item.id };
-        const fields = line === undefined ? findableFields(item, todos, options) : [{ field: 'output' as const, text: line.text }];
+        const fields = refusal === undefined ? findableFields(item, todos, options) : [{ field: 'output' as const, text: refusal.text }];
         const counts = new Map<ChatFindField, number>();
 
         for (const { field, text } of fields) {
@@ -248,7 +245,7 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
             const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
             const before = counts.get(field) ?? 0;
             for (let i = 0; i < matches.length; i++) {
-                hits.push({ ...owner, field, occurrence: before + i });
+                hits.push({ itemId: item.id, field, occurrence: before + i });
             }
             counts.set(field, before + matches.length);
             if (hits.length >= MATCH_LIMIT) {
@@ -321,6 +318,84 @@ export function hitRow(index: RowIndex, item: ChatThreadItem | undefined): numbe
         return -1;
     }
     return index.rows.get(item.id) ?? (item.turnId === null ? undefined : index.folds.get(item.turnId)) ?? -1;
+}
+
+/* A hit with the row it is shown at, and what to mark there. */
+export interface PlacedHit {
+    hit: ChatHit;
+    row: number;
+    mark: ChatHit;
+}
+
+/*
+ * The hits the thread as it stands shows, in its order. A request a limit refused is marked in the line that holds it
+ * now, since a fold can hide what kept two lines apart. That line shows each text once, so a text counts once too.
+ */
+export function placeHits(
+    hits: readonly ChatHit[],
+    query: FindQuery,
+    items: Readonly<Record<string, ChatThreadItem>>,
+    rows: readonly TimelineRow[],
+    index: RowIndex,
+    refusals: Refusals
+): PlacedHit[] {
+    const compiled = compileFind(query);
+
+    if (compiled.kind !== 'pattern') {
+        return [];
+    }
+
+    const before = new Map<string, number>();
+    const seen = new Set<string>();
+    const placed: PlacedHit[] = [];
+
+    /* How many matches the line has before the text of one of its requests. */
+    const matchesBefore = (row: Extract<TimelineRow, { kind: 'limit' }>, text: string): number => {
+        const key = `${row.id}:${text}`;
+        let count = before.get(key);
+
+        if (count === undefined) {
+            const texts = [...new Set(row.failures.map((failure) => failure.text))];
+            const start = texts.slice(0, texts.indexOf(text)).reduce((length, earlier) => length + earlier.length + 1, 0);
+            count = matchesIn(texts.join('\n'), compiled.pattern, MATCH_LIMIT).filter((match) => match.start < start).length;
+            before.set(key, count);
+        }
+
+        return count;
+    };
+
+    for (const hit of hits) {
+        const at = hitRow(index, items[hit.itemId]);
+
+        if (at === -1) {
+            continue;
+        }
+
+        const row = rows[at]!;
+        const refusal = refusals.get(hit.itemId);
+        const failure = row.kind === 'limit' ? row.failures.find(({ id }) => id === hit.itemId) : undefined;
+        let mark = hit;
+
+        if (row.kind === 'limit' && failure !== undefined) {
+            mark = { itemId: row.id, field: 'output', occurrence: matchesBefore(row, failure.text) + hit.occurrence };
+        } else if (row.kind === 'note' && refusal) {
+            // A run no item names the limit of yet stays the notes it came as.
+            mark = { ...hit, field: 'summary' };
+        }
+
+        if (refusal || failure !== undefined) {
+            const key = mark === hit && refusal ? `${refusal.lineId}:${refusal.text}:${hit.occurrence}` : hitKey(mark);
+
+            if (seen.has(key)) {
+                continue;
+            }
+            seen.add(key);
+        }
+
+        placed.push({ hit, row: at, mark });
+    }
+
+    return placed.sort((left, right) => left.row - right.row);
 }
 
 export function placeOfHit(rows: readonly TimelineRow[], index: RowIndex, item: ChatThreadItem | undefined): HitPlace {
