@@ -72395,6 +72395,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -73269,6 +73272,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -73820,6 +73826,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -77358,6 +77367,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -77899,6 +77911,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -80284,6 +80299,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -81157,6 +81175,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -81707,6 +81728,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -85238,6 +85262,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -85778,6 +85805,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -120644,6 +120674,9 @@
                               },
                               "additionalProperties": {}
                             }
+                          },
+                          "accentStrength": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -121518,6 +121551,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -122069,6 +122105,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -125607,6 +125646,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}
@@ -126148,6 +126190,9 @@
                           "required": [
                             "id"
                           ]
+                        },
+                        "accentStrength": {
+                          "type": "string"
                         }
                       },
                       "additionalProperties": {}

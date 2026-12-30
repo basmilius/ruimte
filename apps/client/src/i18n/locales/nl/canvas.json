@@ -97,6 +97,11 @@
         "startAgentFromNote": "Agent starten vanuit de notitie",
         "color": "Kleur",
         "noAccent": "Geen",
+        "accentStrength": {
+            "label": "Sterkte van de kleur",
+            "quiet": "Rustig",
+            "bold": "Helder"
+        },
         "stopWaiting": "Niet meer wachten",
         "showRuns": "Runs tonen",
         "makeDefaultSize": "Als standaardgrootte instellen",

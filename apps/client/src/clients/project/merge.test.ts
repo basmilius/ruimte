@@ -182,6 +182,16 @@ describe('a field this version does not know', () => {
 });
 
 describe('what is a conflict', () => {
+    test('a color taken off there while it was made bold here, which would leave a strength without a color', () => {
+        const blue = node('a', { kind: 'chat', accent: 'blue' });
+        const base = content([canvas('main', { nodes: [blue] })]);
+        const bold = content([canvas('main', { nodes: [{ ...blue, accentStrength: 'bold' }] })]);
+        const none = content([canvas('main', { nodes: [node('a', { kind: 'chat' })] })]);
+
+        expect(mergeProject(base, bold, none).ok).toBe(false);
+        expect(mergeProject(base, none, bold).ok).toBe(false);
+    });
+
     test('both sides moving the same node', () => {
         const base = content([canvas('main', { nodes: [node('a')] })]);
         const mine = content([canvas('main', { nodes: [node('a', { x: 100 })] })]);

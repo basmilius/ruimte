@@ -3,9 +3,13 @@ import type { NodeKind } from './project.ts';
 export {
     NODE_ACCENT_COLORS,
     NODE_ACCENT_NAMES,
+    NODE_ACCENT_STRENGTHS,
     type NodeAccent,
+    type NodeAccentStrength,
     type NotePaper,
+    accentStrengthOf,
     isNodeAccent,
+    takesAccentStrength,
     notePaperOf,
     nodeColorOf,
     nodeColorPatch

@@ -609,7 +609,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
             };
         });
     },
-    'node.setColor': async ({ viewId, nodeId, color }, call) => {
+    'node.setColor': async ({ viewId, nodeId, color, strength }, call) => {
         const { host, place } = call.context;
         const caller = agentCallOf(call);
         return host.projects.mutate(place.projectId, (content) => {
@@ -634,9 +634,12 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
                     `see\tlink_new to ${nodeId}\tdraws the line this needs`
                 ]);
             }
-            const patch = nodeColorPatch(node, color);
+            const patch = nodeColorPatch(node, color, strength);
             // A note that already shows the color still changes when an old paper goes, so the file says what it shows.
-            const changed = node.accent !== patch.accent || ('color' in patch && node.color !== undefined);
+            const changed =
+                node.accent !== patch.accent ||
+                ('accentStrength' in patch && node.accentStrength !== patch.accentStrength) ||
+                ('color' in patch && node.color !== undefined);
             const output = { viewId: canvas.id, nodeId, kind: node.kind, color, previousColor: nodeColorOf(node), changed };
             if (!changed || call.dryRun === true) {
                 return { content: null, result: { output } };

@@ -1,5 +1,6 @@
 import { DEFAULT_TITLES, type ProjectView } from '@ruimte/contracts';
 import { browserDisplayTitle } from '@/browser/title';
+import { drawnFrameOf } from '@/canvas-model/bold-frame';
 import type { CaptureAim } from '@/capture/types';
 import { useBrowser } from '@/clients/browser/registry';
 import { cellElement } from '@/layout/cell-rects';
@@ -116,12 +117,13 @@ function nodeBox(canvas: AimCanvas, nodeId: string, cell: Box): Box | null {
     }
 
     const { camera } = canvas;
+    const frame = drawnFrameOf(node);
 
     return {
-        x: cell.x + camera.x + node.x * camera.zoom,
-        y: cell.y + camera.y + node.y * camera.zoom,
-        width: node.w * camera.zoom,
-        height: node.h * camera.zoom
+        x: cell.x + camera.x + frame.x * camera.zoom,
+        y: cell.y + camera.y + frame.y * camera.zoom,
+        width: frame.w * camera.zoom,
+        height: frame.h * camera.zoom
     };
 }
 

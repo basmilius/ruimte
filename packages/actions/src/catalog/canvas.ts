@@ -4,6 +4,7 @@ import {
     ArtifactIdSchema,
     ArtifactVersionIdSchema,
     NODE_ACCENT_NAMES,
+    NODE_ACCENT_STRENGTHS,
     PLACEMENT_SIDES,
     ProviderAccountIdSchema
 } from '@ruimte/contracts';
@@ -109,7 +110,10 @@ export const CANVAS_ACTIONS = {
         input: z.object({
             viewId,
             nodeId: nodeId.describe('The node, by id'),
-            color: z.enum(NODE_ACCENT_NAMES).nullable().describe('The color; null takes it off')
+            color: z.enum(NODE_ACCENT_NAMES).nullable().describe('The color; null takes it off'),
+            strength: forActors(PERSON, z.enum(NODE_ACCENT_STRENGTHS)).describe(
+                'A quiet tint of the color, or the color itself in the header and around the node; without one the node keeps what it has. A note and a group take none'
+            )
         }),
         output: z.object({
             viewId,

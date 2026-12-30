@@ -122,6 +122,11 @@ describe('where an aim stands', () => {
         expect(aimBox({ kind: 'node', viewId: 'canvas', nodeId: 'edge' }, world({ nodes }))).toEqual({ x: 700, y: 40, width: 100, height: 100 });
     });
 
+    test('is a bold node with the frame around it', () => {
+        const bold = node('a', { kind: 'chat', x: 100, y: 100, w: 200, h: 100, accent: 'blue', accentStrength: 'bold' });
+        expect(aimBox({ kind: 'node', viewId: 'canvas', nodeId: 'a' }, world({ nodes: [bold] }))).toEqual({ x: 297, y: 137, width: 206, height: 106 });
+    });
+
     test('is nothing for a view not in a cell, a node that is gone or another node maximized', () => {
         const nodes = [node('a'), node('b')];
         expect(aimBox({ kind: 'view', viewId: 'elsewhere' }, world())).toBeNull();

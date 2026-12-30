@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { createHighlighter } from 'shiki';
-import { contrastOf } from '@/state/accent-contrast';
+import { contrastOf } from '@/canvas-model/contrast';
 import { CODE_PALETTES, CODE_THEMES, type CodeRole } from './code-themes';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));

@@ -318,9 +318,13 @@ function VersionsMenu({
     const latest = versions[0]!;
     return (
         <Menu.Root>
-            <Menu.Trigger render={<Button size="xs" variant="ghost" className="shrink!" aria-label={t('view.versions')} />}>
+            <Menu.Trigger render={<Button size="xs" variant="ghost" className="shrink! in-data-bold:text-text" aria-label={t('view.versions')} />}>
                 <ShrinkingLabel>{selected === null ? t('view.versionGone') : t('view.versionRow', versionLabel(selected))}</ShrinkingLabel>
-                {selected?.versionId === latest.versionId && <Pill size="sm">{t('view.latest')}</Pill>}
+                {selected?.versionId === latest.versionId && (
+                    <Pill size="sm" className="in-data-bold:text-text">
+                        {t('view.latest')}
+                    </Pill>
+                )}
                 <Icon icon={ChevronDown} size={12} className="shrink-0" />
             </Menu.Trigger>
             <Menu.Popup align="start" className="max-h-80 min-w-64 overflow-y-auto">

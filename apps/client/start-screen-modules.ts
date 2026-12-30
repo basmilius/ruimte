@@ -35,6 +35,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'canvas-model/accents.ts',
     'canvas-model/camera-history.ts',
     'canvas-model/camera-slice.ts',
+    'canvas-model/contrast.ts',
     'canvas-model/drawing-measure.ts',
     'canvas-model/drawing-palette.ts',
     'canvas-model/editable-gaps.ts',

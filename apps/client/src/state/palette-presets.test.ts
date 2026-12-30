@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { contrastOf } from './accent-contrast';
+import { contrastOf } from '@/canvas-model/contrast';
 import { PALETTE_PRESETS, palettePresetFrom, presetTokens } from './palette-presets';
 
 describe('palette presets', () => {
