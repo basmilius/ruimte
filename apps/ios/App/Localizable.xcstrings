@@ -31520,16 +31520,6 @@
         }
       }
     },
-    "On an upright iPhone, Split shows as Stacked." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Op een rechtop gehouden iPhone toont Naast elkaar als Onder elkaar."
-          }
-        }
-      }
-    },
     "One column, old above new" : {
       "localizations" : {
         "nl" : {
