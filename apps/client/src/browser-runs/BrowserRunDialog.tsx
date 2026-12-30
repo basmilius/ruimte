@@ -29,14 +29,16 @@ export function BrowserRunDialog() {
     useEffect(() => () => browserRunDialog.set(null), [project]);
 
     const page = shown?.pages.find((candidate) => pageKey(candidate) === shown.page) ?? null;
-    const live = useBrowserRuns((state) => shown !== null && (state.sessions[shown.endpointId] ?? []).some((session) => session.sessionId === page?.sessionId));
+    const session = useBrowserRuns((state) =>
+        shown === null ? undefined : state.sessions[shown.endpointId]?.find(({ sessionId }) => sessionId === page?.sessionId)
+    );
     const streams = useServers((state) => shown !== null && state.byEndpoint[shown.endpointId]?.streamingAllowed !== false);
 
     return (
         <Dialog.Root open={requested !== null} onOpenChange={(open) => !open && browserRunDialog.set(null)}>
             <Dialog.Popup className="flex h-[min(860px,calc(100dvh-64px))] w-[min(1320px,calc(100vw-64px))] flex-col overflow-hidden p-0">
                 <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2">
-                    <Dialog.Title className="min-w-0 grow truncate py-1">{shown?.address ?? t('card.label')}</Dialog.Title>
+                    <Dialog.Title className="min-w-0 grow truncate py-1">{session?.address ?? shown?.address ?? t('card.label')}</Dialog.Title>
                     {shown !== null && shown.pages.length > 1 && (
                         <Segmented
                             size="sm"
@@ -55,7 +57,7 @@ export function BrowserRunDialog() {
                         sessionId={page.sessionId}
                         page={page.id}
                         width={LARGE_PICTURE_PX}
-                        watching={requested !== null && live && streams}
+                        watching={requested !== null && session !== undefined && streams}
                         large
                         className="min-h-0 grow"
                     />

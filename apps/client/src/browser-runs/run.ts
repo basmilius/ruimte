@@ -70,6 +70,8 @@ interface Batch {
     id: string;
     session: string | null;
     opens: string | null;
+    /* Where the pages were when it answered. */
+    ended: string | null;
     steps: Step[];
     /* The pages the call named; null when it runs on all of the session. */
     named: readonly string[] | null;
@@ -174,6 +176,7 @@ function readBatches(calls: readonly Call[]): Batch[] {
         if (raw.length === 0 && url === null && before !== undefined) {
             before.running = call.state === 'running';
             before.pages = pages.length === 0 ? before.pages : pages;
+            before.ended = shortAddress(answer?.[2] ?? '') ?? before.ended;
             continue;
         }
 
@@ -185,6 +188,7 @@ function readBatches(calls: readonly Call[]): Batch[] {
             id: call.id,
             session,
             opens: url === null ? null : shortAddress(url),
+            ended: shortAddress(answer?.[2] ?? ''),
             steps: raw.map((step) => stepOf(step, typed)),
             named: named.length === 0 ? null : named,
             pages:
@@ -269,7 +273,10 @@ function openSessions(batches: readonly Batch[], calls: readonly Call[], session
     return sessions.filter((session) => named.has(session.sessionId) || (starting !== undefined && session.startedAt >= starting.createdAt));
 }
 
-/* What the card shows of a run of `browser_run` calls: what the calls say, and for a session that is open what the machine says of it. */
+/*
+ * What the card shows of a run of `browser_run` calls: what the calls say, and for a session that is open what the
+ * machine says of it. A card the chat went on from gets no sessions, since they are at the calls of a later one.
+ */
 export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly BrowserRunSession[]): BrowserRunView {
     const calls = steps.filter((step) => step.kind === 'call');
     const batches = readBatches(calls);
@@ -297,7 +304,7 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
     const lines = new Map(batches.map((batch) => [batch.id, batchLines(batch)]));
     const at = batches.findLast((batch) => batch.running);
     const sessionOf = open.at(-1);
-    const address = sessionOf?.address ?? batches.findLast((batch) => batch.opens !== null)?.opens ?? null;
+    const address = sessionOf?.address ?? batches.map((batch) => batch.ended ?? batch.opens).findLast((there) => there !== null) ?? null;
 
     const pages: RunPage[] =
         open.length > 0

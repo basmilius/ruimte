@@ -172,7 +172,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
 
     const run = `${endpointId}\n${chatId}\n${steps[0]?.id ?? ''}`;
     const enlarged = useEnlarged(run);
-    const view = readBrowserRun(steps, sessions);
+    const view = readBrowserRun(steps, latest ? sessions : []);
     const { open, pages, now } = view;
     const asks = open.some((session) => approvals.some((approval) => approval.sessionId === session.sessionId));
     const paused = open.some((session) => session.paused);

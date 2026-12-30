@@ -51,6 +51,14 @@ describe('a run of browser_run calls', () => {
         ]);
     });
 
+    test('the address is where the pages ended up, not where they began', () => {
+        const steps = [{ do: 'click', text: 'Sign in' }];
+        const first = call({ url: 'http://localhost/login', steps }, 'session\ts1\thttp://localhost/carts?id=1\npage\tchrome\tdone\t1/1\tCarts');
+        expect(readBrowserRun([first], []).address).toBe('localhost/carts');
+        const later = call({ session: 's1', steps: [{ do: 'close' }] }, 'session\ts1\thttp://localhost/carts\tended\npage\tchrome\tdone\t1/1\tCarts');
+        expect(readBrowserRun([later], []).address).toBe('localhost/carts');
+    });
+
     test('a stop by the person is no failure', () => {
         const steps = [{ do: 'click', text: 'Build' }];
         const run = readBrowserRun(

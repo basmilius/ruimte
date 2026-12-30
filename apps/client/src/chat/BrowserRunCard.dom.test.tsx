@@ -260,6 +260,19 @@ describe('the card of what an agent does in browsers of its own', () => {
         expect(machine.requests('browserRun.answer')).toEqual([{ requestId: 'r1', allow: true }]);
     });
 
+    test('a card the agent went on from keeps its own count while a later call works in the same browser', async () => {
+        const answer = 'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t4/4\tWelcome\npage\tchrome@390x844\tdone\t4/4\tWelcome';
+        const said = { kind: 'assistant', id: 'said', text: 'Now the carts.', createdAt: 1 } as ChatItem;
+        await openChat([
+            call({ url: URL, browsers: BOTH, steps: SIGN_IN }, answer),
+            said,
+            call({ session: 's1', steps: SIGN_IN.slice(0, 2) }, null, 'running')
+        ]);
+        await machineSays(BOTH.map((id) => pageAt(id, 1, { total: 2 })));
+        expect(text().split('Chrome4/4')).toHaveLength(2);
+        expect(text().split('Chrome1/2')).toHaveLength(2);
+    });
+
     test('gives each kind of tool its own card in one run, with only the last at work', async () => {
         const state = 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)';
         await openChat([call({ app: 'Mail' }, state, 'done', 'computer_state'), call({ url: URL, steps: SIGN_IN }, null, 'running')]);
