@@ -304,10 +304,7 @@ export function tasksOpenedBy({ tool, input, output }: ToolLookCall): readonly s
         .map((row) => row.split('\t'));
     const agents = lines.filter((words) => line.start.test(words[0]!));
 
-    if (
-        lines.some((words) => !agents.includes(words) && !ASIDE_START.test(words[0]!)) ||
-        (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))
-    ) {
+    if (lines.some((words) => !agents.includes(words) && !ASIDE_START.test(words[0]!)) || (tool === 'task_new' && agents.some((words) => words[3] !== 'now'))) {
         return null;
     }
 
