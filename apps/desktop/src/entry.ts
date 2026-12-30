@@ -190,7 +190,7 @@ const quit = createQuit({
     ask: () => askBeforeQuit(),
     settleCaptures: () => captureHolds.settle(),
     switchedOff: () => localMachine && machineModeStore.read() === 'none',
-    sendReports: () => sendShellReports(),
+    sendReports: (ms) => sendShellReports(ms),
     calledOff: () => windowChannels.setLeaving(false),
     later: (run, ms) => {
         const timer = setTimeout(run, ms);

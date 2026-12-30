@@ -142,7 +142,7 @@ interface RigOptions {
     switchedOff?: boolean;
     settle?: () => Promise<void>;
     stop?: () => Promise<void>;
-    sendReports?: () => Promise<void>;
+    sendReports?: (ms: number) => Promise<void>;
 }
 
 /* The window code of `@adecore/shell` and the quit, wired as `entry.ts` does, with two windows open. */
@@ -336,8 +336,8 @@ describe('a crash report that is still on its way', () => {
         const sent = Promise.withResolvers<void>();
 
         const { app, settle } = rig({
-            sendReports: () => {
-                app.events.push('sending');
+            sendReports: (ms) => {
+                app.events.push(`sending for ${ms}`);
 
                 return sent.promise;
             }
@@ -346,7 +346,7 @@ describe('a crash report that is still on its way', () => {
         app.quit();
         await settle();
 
-        expect(app.events).toEqual(['closed 1', 'closed 2', 'stopped', 'sending']);
+        expect(app.events).toEqual(['closed 1', 'closed 2', 'stopped', 'sending for 2000']);
 
         sent.resolve();
         await settle();

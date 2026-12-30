@@ -26,8 +26,8 @@ interface QuitOptions {
     /* Whether the person switched to no machine here. That is on disk already, so the machine a refused quit left running still ends with the next. */
     switchedOff(): boolean;
 
-    /* Settles once the crash reports that wait are sent, and at once where the app sends none. */
-    sendReports(): Promise<void>;
+    /* Settles once the crash reports that wait are sent or `ms` passed, and at once where the app sends none. */
+    sendReports(ms: number): Promise<void>;
 
     /* The app stays open after all. */
     calledOff(): void;
@@ -78,7 +78,7 @@ export function createQuit(options: QuitOptions) {
     const end = async (): Promise<void> => {
         await runWithin(MACHINE_WAIT_MS, 'the machine', [() => machine.settleBeforeQuit(), () => machine.controller.quit(machine.stopsOnQuit())]);
         // Sentry flushes in a `will-quit` nobody held back, and there is none here. Last, so a report about the stop goes along.
-        await runWithin(REPORTS_WAIT_MS, 'the crash reports', [() => options.sendReports()]);
+        await runWithin(REPORTS_WAIT_MS, 'the crash reports', [() => options.sendReports(REPORTS_WAIT_MS)]);
 
         // A task of its own: Electron may still be inside the event that held the quit back.
         options.later(() => {

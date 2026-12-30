@@ -146,9 +146,11 @@ export function reportShellProblem(problem: ShellProblem): void {
 }
 
 /*
- * Waits until the reports that were taken are sent; at once where nothing reports. It leaves the session
- * alone: the SDK keeps that on disk as ended when the app exits and sends it at the next start.
+ * Waits until the reports that were taken are sent, at most `ms`; at once where nothing reports. The SDK has
+ * to know the limit: without one it also takes a report that waits on disk to send it again, and the app
+ * could exit before that one is out. It leaves the session alone: the SDK keeps that on disk as ended when
+ * the app exits and sends it at the next start.
  */
-export async function sendShellReports(): Promise<void> {
-    await sdk?.flush();
+export async function sendShellReports(ms: number): Promise<void> {
+    await sdk?.flush(ms);
 }
