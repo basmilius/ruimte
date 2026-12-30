@@ -25,6 +25,8 @@ export interface Listed {
     byDir: EntryCache;
     /* Why a folder without a listing has none. One with a listing keeps it when a later read fails. */
     failed: ReadonlyMap<string, string>;
+    /* The remembered folders the machine has not answered for since. One of these that cannot be read loses its listing. */
+    unread: ReadonlySet<string>;
 }
 
 export type FolderReading = { dir: string; entries: readonly FsEntry[] } | { dir: string; reason: string };
@@ -37,25 +39,30 @@ export function rememberedListing(key: string | null, root: string | null): List
     const kept = key === null ? undefined : lastListings.get(key);
 
     if (root === null || kept === undefined) {
-        return { key, byDir: new Map(), failed: new Map() };
+        return { key, byDir: new Map(), failed: new Map(), unread: new Set() };
     }
 
     const open = new Set([root, ...useFiles.getState().expandedDirs.map((dir) => absoluteOf(root, dir))]);
 
-    return { key, byDir: new Map([...kept].filter(([dir]) => open.has(dir))), failed: new Map() };
+    const byDir = new Map([...kept].filter(([dir]) => open.has(dir)));
+
+    return { key, byDir, failed: new Map(), unread: new Set(byDir.keys()) };
 }
 
-/* The same listing back when nothing in it changed, so the tree is not built again. */
+/* The same maps back when no folder changed, so the tree is not built again. */
 export function withReadings(listed: Listed, readings: readonly FolderReading[]): Listed {
     const byDir = new Map(listed.byDir);
     const failed = new Map(listed.failed);
+    const unread = new Set(listed.unread);
     let changed = false;
 
     for (const reading of readings) {
         const before = byDir.get(reading.dir);
+        const first = unread.delete(reading.dir);
 
         if ('reason' in reading) {
-            if (before === undefined) {
+            if (before === undefined || first) {
+                byDir.delete(reading.dir);
                 failed.set(reading.dir, reading.reason);
                 changed = true;
             }
@@ -66,11 +73,15 @@ export function withReadings(listed: Listed, readings: readonly FolderReading[])
         }
     }
 
-    return changed ? { key: listed.key, byDir, failed } : listed;
+    if (changed) {
+        return { key: listed.key, byDir, failed, unread };
+    }
+
+    return unread.size === listed.unread.size ? listed : { ...listed, unread };
 }
 
-/* Hands over what the reads came back with in one go, and one slower than `TOGETHER_MS` by itself. A read of null has nothing to show. */
-export function readTogether<T>(reads: readonly Promise<T | null>[], show: (landed: readonly T[]) => void): void {
+/* Hands over what the reads came back with in one go, and one slower than `TOGETHER_MS` by itself. */
+export function readTogether<T>(reads: readonly Promise<T>[], show: (landed: readonly T[]) => void): void {
     let landed: T[] = [];
     let waiting = reads.length;
     let late = false;
@@ -91,10 +102,7 @@ export function readTogether<T>(reads: readonly Promise<T | null>[], show: (land
     for (const read of reads) {
         void read.then((result) => {
             waiting -= 1;
-
-            if (result !== null) {
-                landed.push(result);
-            }
+            landed.push(result);
 
             if (waiting === 0) {
                 clearTimeout(timer);

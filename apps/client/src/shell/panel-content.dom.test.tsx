@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { FsEntry } from '@ruimte/contracts';
 import { act } from 'react';
 import { closeProject, deleteProject } from '@/project/open';
@@ -7,9 +7,10 @@ import { useFiles } from '@/state/files';
 import { useFilesRoot } from '@/state/files-root';
 import { useGit } from '@/state/git';
 import { useUi } from '@/state/ui';
+import { TransportError } from '@/transport-api/transport';
 import { enterWorkspace } from '@/workspace/connections';
 import { forgetEndpoint } from '@/workspace/forget-endpoint';
-import { clickOn, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, until, untilUnderFakeClock, type Mounted } from '../../testing/dom';
 import { buttonWithText, chip, everything, menuItem, treeRow } from '../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { FAKE_PROJECT, openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -94,7 +95,10 @@ async function show(kind: 'files' | 'git'): Promise<void> {
 
 /* Another panel in its place, since a column that slides shut keeps its panel until a transition that this page never ends. */
 async function leavePanel(): Promise<void> {
+    await import('@/language/ProblemsPanel');
     await act(async () => useUi.getState().setPanel({ open: true, kind: 'problems' }));
+    // The panel before it stands until this one is drawn.
+    await until(() => shows('No problems in the open files.'));
 }
 
 async function openOn(endpointId: string, projectId: string, kind: 'files' | 'git'): Promise<void> {
@@ -119,6 +123,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+    jest.useRealTimers();
     gate.open();
     await act(async () => useUi.getState().setPanel({ open: false }));
     await page.unmount();
@@ -169,12 +174,58 @@ describe('the files panel opened again', () => {
                 truncated: false
             };
         });
+        jest.useFakeTimers();
         await show('files');
-        await until(() => machine.requests('fs.list').some(({ path }) => path === DEEP));
+        await untilUnderFakeClock(() => machine.requests('fs.list').some(({ path }) => path === DEEP));
         expect(treeRow('src/')).toBeNull();
 
         await act(async () => deep.resolve());
-        await until(() => treeRow('src/deep/leaf.ts') !== null);
+        await untilUnderFakeClock(() => treeRow('src/deep/leaf.ts') !== null);
+    });
+
+    test('reads the root again when it changed while a deep folder still held the first tree back', async () => {
+        const deep = Promise.withResolvers<void>();
+        let name = 'first';
+        useFiles.getState().setExpandedDirs(['src', 'src/deep']);
+        machine.answer('fs.list', async ({ path }) => {
+            const answered = name;
+
+            if (path === DEEP) {
+                await deep.promise;
+            }
+
+            const entries = path === FOLDER ? [entry(SRC, 'directory'), entry(`${FOLDER}/${answered}.ts`)] : path === SRC ? [entry(DEEP, 'directory')] : [];
+
+            return { path, entries, truncated: false };
+        });
+        jest.useFakeTimers();
+        await show('files');
+        // The first look and the one after the watch stands both have their answer about the root.
+        await untilUnderFakeClock(() => machine.requests('fs.list').filter(({ path }) => path === DEEP).length === 2);
+        name = 'second';
+        await act(async () => machine.emit('fs.changed', { root: FOLDER, paths: [FOLDER] }));
+
+        await act(async () => deep.resolve());
+        await untilUnderFakeClock(() => treeRow('second.ts') !== null);
+        expect(treeRow('first.ts')).toBeNull();
+    });
+
+    test('says so when the folder it remembers can no longer be read, and Try again reads it', async () => {
+        await show('files');
+        await until(() => treeRow('near-atlas.ts') !== null);
+        await leavePanel();
+        machine.answer('fs.list', () => {
+            throw new TransportError('not-found', 'This folder is gone.');
+        });
+
+        await show('files');
+        await until(() => shows('This folder is gone.'));
+        expect(treeRow('near-atlas.ts')).toBeNull();
+
+        answerAs(machine, 'near');
+        await clickOn(buttonWithText('Try again'));
+        await until(() => treeRow('near-atlas.ts') !== null);
+        expect(shows('This folder is gone.')).toBe(false);
     });
 
     test('an older answer that comes in last does not replace a newer one', async () => {
@@ -253,6 +304,33 @@ describe('the commit log opened again', () => {
 
         await act(async () => gate.open());
         await until(() => shows(`near commit in ${FOLDER} anew`));
+    });
+
+    test('keeps the commits it had when reading fails, says so, and reads again on Try again', async () => {
+        const answerPaged = (subject: string): void =>
+            machine.answer('git.log', ({ cursor }) => ({
+                commits: [{ hash: subject, shortHash: 'abc1234', subject, author: 'Bas', at: 1_760_000_000, refs: [] }],
+                cursor: cursor === undefined ? 'older' : null
+            }));
+        answerPaged('feat: before');
+        await show('git');
+        await until(() => buttonWithText('Load more') !== null);
+        await leavePanel();
+        machine.answer('git.log', () => {
+            throw new TransportError('git-failed', 'The history is locked');
+        });
+
+        await show('git');
+        await until(() => shows('Could not read the history.'));
+        expect(shows('feat: before')).toBe(true);
+        expect(buttonWithText('Load more')).toBeNull();
+
+        answerPaged('feat: after');
+        await clickOn(buttonWithText('Try again'));
+        await until(() => shows('feat: after'));
+        expect(shows('feat: before')).toBe(false);
+        expect(shows('Could not read the history.')).toBe(false);
+        expect(buttonWithText('Load more')).not.toBeNull();
     });
 
     test('never shows the commits of another worktree, project or machine', async () => {

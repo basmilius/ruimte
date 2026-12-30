@@ -187,6 +187,9 @@ export function FilesPanel() {
     /* Which read of a folder is on screen, so an older one that comes in later does not replace it. */
     const readCount = useRef(0);
     const shownReads = useRef(new Map<string, number>());
+    /* The folders that are being read, by their latest read, and the ones that changed before a first listing of them was on screen. */
+    const pendingReads = useRef(new Map<string, number>());
+    const changedMeanwhile = useRef(new Set<string>());
     const [menuPath, setMenuPath] = useState<string | null>(null);
     /* The rows the open context menu acts on: one, or the whole selection when the row is part of one. */
     const [menuTargets, setMenuTargets] = useState<string[]>([]);
@@ -282,19 +285,21 @@ export function FilesPanel() {
         return file === undefined ? null : { cwd: checkoutRoot, state: file.state };
     }, [root, checkouts, menuPath]);
 
+    const loadRef = useRef<(dirs: Iterable<string>) => void>(() => undefined);
     const load = useCallback(
         (dirs: Iterable<string>): void => {
-            const read = async (dir: string): Promise<{ asked: number; reading: FolderReading } | null> => {
+            const read = async (dir: string): Promise<{ dir: string; asked: number; reading: FolderReading | null }> => {
                 readCount.current += 1;
                 const asked = readCount.current;
+                pendingReads.current.set(dir, asked);
 
                 try {
                     // Always with the hidden entries: the eye button then rebuilds from the cache alone.
                     const { entries } = await perform('file.list', { path: dir, hidden: true });
 
-                    return { asked, reading: { dir, entries } };
+                    return { dir, asked, reading: { dir, entries } };
                 } catch (error: unknown) {
-                    return isLinkDown(error) ? null : { asked, reading: { dir, reason: messageOf(error) } };
+                    return { dir, asked, reading: isLinkDown(error) ? null : { dir, reason: messageOf(error) } };
                 }
             };
 
@@ -304,14 +309,31 @@ export function FilesPanel() {
                     return;
                 }
 
-                const newest = landed.filter(({ asked, reading }) => asked > (shownReads.current.get(reading.dir) ?? 0));
+                const readings: FolderReading[] = [];
+                const again: string[] = [];
 
-                for (const { asked, reading } of newest) {
-                    shownReads.current.set(reading.dir, asked);
+                for (const { dir, asked, reading } of landed) {
+                    if (pendingReads.current.get(dir) === asked) {
+                        pendingReads.current.delete(dir);
+                    }
+
+                    if (changedMeanwhile.current.delete(dir)) {
+                        again.push(dir);
+                    }
+
+                    if (reading !== null && asked > (shownReads.current.get(dir) ?? 0)) {
+                        shownReads.current.set(dir, asked);
+                        readings.push(reading);
+
+                        // Before React draws it, so a change that comes in until then is read too.
+                        if ('entries' in reading) {
+                            cacheRef.current = new Map(cacheRef.current).set(dir, reading.entries);
+                        }
+                    }
                 }
 
-                const readings = newest.map(({ reading }) => reading);
                 setListed((current) => withReadings(current.key === listingKey ? current : start, readings));
+                loadRef.current(again);
             });
         },
         [listingKey, start]
@@ -323,7 +345,14 @@ export function FilesPanel() {
     }, [cache, listingKey]);
 
     useEffect(() => {
-        if (listingKey !== null && listed.key === listingKey && listed.byDir.size > 0) {
+        loadRef.current = load;
+        // Reads of the tree that left settle nothing for this one.
+        pendingReads.current.clear();
+        changedMeanwhile.current.clear();
+    }, [load]);
+
+    useEffect(() => {
+        if (listingKey !== null && listed.key === listingKey) {
             lastListings.put(listingKey, listed.byDir);
         }
     }, [listed, listingKey]);
@@ -358,6 +387,13 @@ export function FilesPanel() {
             return;
         }
         return transport.on('fs.changed', (payload) => {
+            for (const path of payload.paths) {
+                // The answer on its way may be from before this change, and nothing of the folder is on screen to compare it with.
+                if (!cacheRef.current.has(path) && pendingReads.current.has(path)) {
+                    changedMeanwhile.current.add(path);
+                }
+            }
+
             load(payload.paths.filter((path) => cacheRef.current.has(path)));
         });
     }, [transport, root, load]);

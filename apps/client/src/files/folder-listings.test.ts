@@ -20,10 +20,10 @@ describe('folders asked for together', () => {
         jest.useRealTimers();
     });
 
-    test('are shown in one go, without the ones that have nothing to show', async () => {
+    test('are shown in one go', async () => {
         const shown: (readonly string[])[] = [];
         const slow = Promise.withResolvers<string>();
-        readTogether([Promise.resolve('root'), Promise.resolve(null), slow.promise], (landed) => shown.push(landed));
+        readTogether([Promise.resolve('root'), slow.promise], (landed) => shown.push(landed));
         await settleAll();
         expect(shown).toEqual([]);
 
@@ -47,7 +47,7 @@ describe('folders asked for together', () => {
 });
 
 describe('what was read of a tree', () => {
-    const listed: Listed = { key: KEY, byDir: new Map([[ROOT, [file(`${ROOT}/a.ts`)]]]), failed: new Map() };
+    const listed: Listed = { key: KEY, byDir: new Map([[ROOT, [file(`${ROOT}/a.ts`)]]]), failed: new Map(), unread: new Set() };
 
     test('stays the same object when a folder says what it said before, or can no longer be read', () => {
         expect(withReadings(listed, [{ dir: ROOT, entries: [file(`${ROOT}/a.ts`)] }])).toBe(listed);
@@ -64,6 +64,16 @@ describe('what was read of a tree', () => {
         ]);
         expect(read.failed.size).toBe(0);
         expect(read.byDir.get(ROOT)?.[0]?.size).toBe(2);
+    });
+
+    test('a remembered folder counts as unread until its first answer, and loses its listing when that is a failure', () => {
+        const remembered: Listed = { ...listed, unread: new Set([ROOT]) };
+        const gone = withReadings(remembered, [{ dir: ROOT, reason: 'gone' }]);
+        expect([gone.byDir.size, gone.failed.get(ROOT)]).toEqual([0, 'gone']);
+
+        const answered = withReadings(remembered, [{ dir: ROOT, entries: [file(`${ROOT}/a.ts`)] }]);
+        expect(answered.byDir).toBe(remembered.byDir);
+        expect(withReadings(answered, [{ dir: ROOT, reason: 'gone' }])).toBe(answered);
     });
 
     test('starts from the root and the folders still open, since a closed one is not read again', () => {
