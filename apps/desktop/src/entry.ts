@@ -39,8 +39,8 @@ import { startTelemetry } from './main/telemetry';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
 import { installWindows } from './main/windows';
+import { createQuit } from './quit';
 import { quitQuestion } from './quit-question';
-import { installQuitSteps } from './quit-steps';
 import { runSmoke } from './smoke';
 import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
@@ -184,11 +184,19 @@ function dropWindowShares(windowId: number): void {
     captureHolds.set(windowId, null);
 }
 
-/* Set when a quit needs no question: it was answered, an install asked before it closed the windows, or the launcher's pipe closed. */
-let quitConfirmed = false;
+const quit = createQuit({
+    app,
+    machine,
+    ask: () => askBeforeQuit(),
+    settleCaptures: () => captureHolds.settle(),
+    switchedOff: () => localMachine && machineModeStore.read() === 'none',
+    calledOff: () => windowChannels.setLeaving(false),
+    later: (run, ms) => {
+        const timer = setTimeout(run, ms);
 
-/* Set by a restart, which starts the app again only once its quit went through. */
-let relaunchOptions: Electron.RelaunchOptions | null = null;
+        return () => clearTimeout(timer);
+    }
+});
 
 /*
  * Under `bun dev` the launcher hands down a pipe (`scripts/launch.ts`); when it closes the app quits
@@ -198,10 +206,7 @@ const launcherPipe = process.env[LAUNCHER_PIPE_VARIABLE];
 delete process.env[LAUNCHER_PIPE_VARIABLE];
 if (launcherPipe !== undefined) {
     const pipe = new Socket({ fd: Number(launcherPipe), readable: true, writable: false });
-    pipe.on('close', () => {
-        quitConfirmed = true;
-        app.quit();
-    });
+    pipe.on('close', () => quit.now());
     pipe.on('error', () => undefined);
     pipe.resume();
     pipe.unref();
@@ -240,18 +245,7 @@ async function relaunchApp(args?: string[]): Promise<void> {
         return;
     }
 
-    quitConfirmed = true;
-    relaunchOptions = { ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) };
-    app.quit();
-}
-
-/* The quit does not happen, by an answer or because a window refused to close, so the next one starts over. */
-function quitCalledOff(): void {
-    quitConfirmed = false;
-    relaunchOptions = null;
-    // A switch to no machine is on disk already, so the machine it left running still ends with the next quit.
-    machine.stopOnQuit(localMachine && machineModeStore.read() === 'none');
-    windowChannels.setLeaving(false);
+    quit.now({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
 }
 
 installMachineMode(ipc, {
@@ -349,13 +343,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    // A page that refuses to unload stops the whole quit; one that refuses a plain close or reload stops none.
-    contents.on('will-prevent-unload', () => {
-        if (quitConfirmed) {
-            quitCalledOff();
-        }
-    });
-
+    quit.watch(contents);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {
@@ -397,7 +385,7 @@ const windows = createWindows({
     // Where the one window stood before there were several.
     formerKey: 'main',
     session: fileStorage(join(app.getPath('userData'), 'window-session.json')),
-    create: createWindow,
+    create: quit.windows(createWindow, () => new BrowserWindow({ show: false })),
     onFront: (window) => menu.applyOf(window)
 });
 
@@ -463,7 +451,7 @@ const updates = installUpdates(ipc, {
     askBeforeQuit,
     settleCaptures: () => captureHolds.settle(),
     confirmQuit: (confirmed) => {
-        quitConfirmed = confirmed;
+        quit.allow(confirmed);
         // An install closes the windows before `before-quit` fires.
         windowChannels.setLeaving(confirmed);
     }
@@ -545,39 +533,8 @@ if (!app.requestSingleInstanceLock()) {
     // Fires before the windows close, so an auxiliary window that goes with the quit is not taken for one a person closed.
     app.on('before-quit', () => windowChannels.setLeaving(true));
 
-    windows.attach(app, {
-        confirmQuit: async ({ update }) => {
-            const quits = update || ((quitConfirmed || (await askBeforeQuit().catch(() => true))) && (await captureHolds.settle()));
-
-            if (!quits) {
-                quitCalledOff();
-
-                return false;
-            }
-
-            quitConfirmed = true;
-
-            return true;
-        }
-    });
-
-    // The machine ends after the windows, so a page saves its last edits to it and a window that refuses to close leaves it running.
-    installQuitSteps(app, {
-        steps: [
-            () => machine.settleBeforeQuit(),
-            () => machine.controller.quit(machine.stopsOnQuit()),
-            async () => {
-                if (relaunchOptions !== null) {
-                    app.relaunch(relaunchOptions);
-                }
-            }
-        ],
-        later: (run, ms) => {
-            const timer = setTimeout(run, ms);
-
-            return () => clearTimeout(timer);
-        }
-    });
+    windows.attach(app, { confirmQuit: (request) => quit.confirm(request) });
+    quit.attach();
 
     app.on('will-quit', () => usage.quit());
 
@@ -610,10 +567,7 @@ if (!app.requestSingleInstanceLock()) {
             fail: (message) => {
                 dialog.showErrorBox('Ruimte', message);
             },
-            quit: () => {
-                quitConfirmed = true;
-                app.quit();
-            },
+            quit: () => quit.now(),
             ...(smoke ? { smoke: runSmokeWindow } : {})
         });
     });
