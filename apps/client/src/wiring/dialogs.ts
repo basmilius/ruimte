@@ -1,6 +1,7 @@
 import { AGENT_DIALOGS } from '@/agents/dialogs';
 import { BROWSER_RUN_DIALOGS } from '@/browser-runs/dialogs';
 import { LOGIN_DIALOGS, PROVIDER_COMMAND_DIALOGS } from '@/chat/dialogs';
+import { COMPUTER_DIALOGS } from '@/computer/dialogs';
 import { LEAVE_DIALOGS } from '@/conflicts/leave-dialog';
 import { LANGUAGE_DIALOGS } from '@/language/dialogs';
 import { MACHINE_WINDOW_DIALOGS } from '@/machine-ui/dialogs';
@@ -32,6 +33,7 @@ export function installWindowDialogs(): void {
         ...ONBOARDING_DIALOGS,
         ...AGENT_DIALOGS,
         ...BROWSER_RUN_DIALOGS,
+        ...COMPUTER_DIALOGS,
         ...LOGIN_DIALOGS,
         ...TUNNEL_DIALOGS,
         ...PROVIDER_COMMAND_DIALOGS,
