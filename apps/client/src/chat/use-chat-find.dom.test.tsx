@@ -235,16 +235,17 @@ describe('useTimelineFind', () => {
     });
 
     test('marks a match of a request a limit refused in the details of the line it is gathered on', async () => {
-        const note: ChatThreadItem = {
-            id: 'n1',
+        const refused = (id: string, text: string): ChatThreadItem => ({
+            id,
             kind: 'note',
             createdAt: 2,
             turnId: null,
             level: 'error',
-            text: 'The request failed: rate limit',
+            text,
             limit: { kind: 'usage' }
-        };
-        const structure = { n1: note };
+        });
+        const structure = { n1: refused('n1', 'The request failed: rate limit'), n2: refused('n2', 'The model is over its limit') };
+        const shown = 'The request failed: rate limit\nThe model is over its limit';
         const painted = spyOn(highlights, 'setFindHighlights');
         const openGroup = mock((_id: string) => undefined);
         let frameElement: HTMLDivElement | null = null;
@@ -253,7 +254,7 @@ describe('useTimelineFind', () => {
             const frame = useRef<HTMLDivElement | null>(null);
             const thread = useRef<HTMLDivElement | null>(null);
             const scroller = useRef<HTMLDivElement | null>(null);
-            const rows = deriveTimelineRows([note], {
+            const rows = deriveTimelineRows(Object.values(structure), {
                 expandedGroups: new Set(expanded ? ['limit-n1'] : []),
                 expandedTurns: new Set(),
                 expandedSubagents: new Set(),
@@ -268,7 +269,7 @@ describe('useTimelineFind', () => {
                 enabled: true,
                 rows,
                 structure,
-                order: ['n1'],
+                order: ['n1', 'n2'],
                 firstRowInView: () => 0,
                 openTurn: () => undefined,
                 openGroup,
@@ -290,7 +291,7 @@ describe('useTimelineFind', () => {
                     <div ref={scroller}>
                         <div ref={thread} data-find-item="limit-n1">
                             <span data-find-field="summary">Hit the usage limit</span>
-                            {expanded && <div data-find-field="output">The request failed: rate limit</div>}
+                            {expanded && <div data-find-field="output">{shown}</div>}
                         </div>
                     </div>
                 </div>
@@ -307,7 +308,12 @@ describe('useTimelineFind', () => {
             expect(openGroup).toHaveBeenCalledWith('limit-n1');
 
             await page.render(<Harness expanded />);
-            await until(() => painted.mock.calls.at(-1)?.[2]?.startContainer.textContent === 'The request failed: rate limit');
+            const marked = () => painted.mock.calls.at(-1);
+            await until(() => marked()?.[2]?.startOffset === shown.indexOf('limit'));
+            expect(marked()?.[1]).toHaveLength(2);
+
+            await clickOn(page.host.querySelector('[aria-label="Next match"]'));
+            await until(() => marked()?.[2]?.startOffset === shown.lastIndexOf('limit'));
         } finally {
             painted.mockRestore();
         }

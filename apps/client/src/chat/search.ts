@@ -1,5 +1,16 @@
 import type { CommandName } from '@adecore/agents-react';
-import { handbackReportOf, limitRowsOf, lookRunOf, questionCallsOf, sentMessageOf, stripAnsi, todoListOf, todosOf, toolLine } from '@adecore/agents-react/chat';
+import {
+    deriveTimelineRows,
+    handbackReportOf,
+    limitRowsOf,
+    lookRunOf,
+    questionCallsOf,
+    sentMessageOf,
+    stripAnsi,
+    todoListOf,
+    todosOf,
+    toolLine
+} from '@adecore/agents-react/chat';
 import type { TimelineRow } from '@adecore/agents-react/chat';
 import type { ChatFindField } from '@adecore/agents-react/chat/ui';
 import type { ChatThreadItem } from '@adecore/agents-react/state';
@@ -13,7 +24,10 @@ import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS } from '@/chat/ruimte-command-l
  */
 
 export interface ChatHit {
+    /* The item, or the line that gathers requests a limit refused. */
     itemId: string;
+    /* The first item such a line gathers, which says where the hit is while its turn is folded. */
+    firstItemId?: string;
     field: ChatFindField;
     /* Which match of that field this is, from zero. */
     occurrence: number;
@@ -164,6 +178,40 @@ function findableFields(
     }
 }
 
+/*
+ * The lines that gather the requests a limit refused, each under the first item it says something for, and every item
+ * that draws no row of its own because of one. Every turn is unfolded for it, since a fold changes nothing about what is in the thread.
+ */
+function limitLines(
+    items: readonly ChatThreadItem[],
+    hideTools: boolean
+): { lines: ReadonlyMap<string, { id: string; text: string }>; gathered: ReadonlySet<string> } {
+    const lines = new Map<string, { id: string; text: string }>();
+
+    if (!items.some((item) => item.kind === 'note' && item.level === 'error')) {
+        return { lines, gathered: new Set() };
+    }
+
+    const rows = deriveTimelineRows([...items], {
+        expandedGroups: new Set(),
+        expandedTurns: new Set(items.flatMap((item) => (item.kind === 'turn' ? [item.id] : []))),
+        expandedSubagents: new Set(),
+        activeTurnId: items.findLast((item) => item.kind === 'turn' && item.state === 'running')?.id ?? null,
+        commandLooks: RUIMTE_COMMAND_LOOKS,
+        toolLooks: RUIMTE_TOOL_LOOKS,
+        hideTools
+    });
+
+    for (const row of rows) {
+        if (row.kind === 'limit') {
+            // The line shows each text once, however many requests came back with it.
+            lines.set(row.failures[0]!.id, { id: row.id, text: [...new Set(row.failures.map((failure) => failure.text))].join('\n') });
+        }
+    }
+
+    return { lines, gathered: new Set(limitRowsOf(rows).keys()) };
+}
+
 export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, options: SearchOptions = {}): ChatSearch {
     const compiled = compileFind(query);
     if (compiled.kind === 'empty') {
@@ -175,6 +223,7 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
     const hits: ChatHit[] = [];
     const asking = questionCallsOf(items);
     const todos = todoTexts(items);
+    const { lines, gathered } = limitLines(items, options.hideTools === true);
 
     for (const item of items) {
         // The question itself stands in the thread, without a line for the call that asked it.
@@ -182,16 +231,24 @@ export function searchChat(items: readonly ChatThreadItem[], query: FindQuery, o
             continue;
         }
 
+        const line = lines.get(item.id);
+
+        if (line === undefined && gathered.has(item.id)) {
+            continue;
+        }
+
+        const owner = line === undefined ? { itemId: item.id } : { itemId: line.id, firstItemId: item.id };
+        const fields = line === undefined ? findableFields(item, todos, options) : [{ field: 'output' as const, text: line.text }];
         const counts = new Map<ChatFindField, number>();
 
-        for (const { field, text } of findableFields(item, todos, options)) {
+        for (const { field, text } of fields) {
             if (text === '') {
                 continue;
             }
             const matches = matchesIn(text, compiled.pattern, MATCH_LIMIT - hits.length);
             const before = counts.get(field) ?? 0;
             for (let i = 0; i < matches.length; i++) {
-                hits.push({ itemId: item.id, field, occurrence: before + i });
+                hits.push({ ...owner, field, occurrence: before + i });
             }
             counts.set(field, before + matches.length);
             if (hits.length >= MATCH_LIMIT) {
@@ -213,14 +270,11 @@ interface RowIndex {
     /* The row an item is drawn in, or the run of tool calls it titles or is folded in. */
     rows: Map<string, number>;
     folds: Map<string, number>;
-    /* The row of a run of refused requests each request is gathered on, by item id. */
-    limits: ReadonlyMap<string, string>;
 }
 
 export function indexRows(rows: readonly TimelineRow[]): RowIndex {
     const byItem = new Map<string, number>();
     const folds = new Map<string, number>();
-    const limits = limitRowsOf(rows);
 
     rows.forEach((row, index) => {
         if (row.kind === 'work-group') {
@@ -250,7 +304,7 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
         }
     });
 
-    for (const [itemId, rowId] of limits) {
+    for (const [itemId, rowId] of limitRowsOf(rows)) {
         const index = byItem.get(rowId);
 
         if (index !== undefined) {
@@ -258,7 +312,7 @@ export function indexRows(rows: readonly TimelineRow[]): RowIndex {
         }
     }
 
-    return { rows: byItem, folds, limits };
+    return { rows: byItem, folds };
 }
 
 /* The row a hit is shown at, as the thread stands; -1 for an item the thread draws nowhere. */
