@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, totalActivity, windowPointOf, windowUrl } from './app-windows';
+import {
+    auxIdsOf,
+    isShownAs,
+    isWindowKey,
+    isWindowMessage,
+    isWindowState,
+    isWindowView,
+    tabStripOf,
+    totalActivity,
+    windowPointOf,
+    windowUrl
+} from './app-windows';
 
 describe('windowUrl', () => {
     const base = 'http://127.0.0.1:4210/';
@@ -33,6 +44,13 @@ describe('what a page hands the shell', () => {
         expect(check(valid)).toBe(true);
         expect(check('x'.repeat(tooLong))).toBe(false);
         expect(check(3)).toBe(false);
+    });
+
+    test('a window is asked only about the project it has, and by an older page about any', () => {
+        expect(isShownAs('local:p1', 'local:p1')).toBe(true);
+        expect(isShownAs('local:p2', 'local:p1')).toBe(false);
+        expect(isShownAs(null, 'local:p1')).toBe(false);
+        expect(isShownAs('local:p1', null)).toBe(true);
     });
 
     test('a window state may be null, and a view, key or message may not be empty', () => {

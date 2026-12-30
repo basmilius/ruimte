@@ -28,6 +28,7 @@ function spyDeps(start: Whereabouts | null, over: Partial<SwitchDeps> = {}): { d
         },
         current: () => current,
         live: () => live,
+        hold: async () => () => undefined,
         leave: async (leaving) => {
             steps.push(leaving?.dropsConflict() === true ? 'leave:drops' : 'leave');
             live = false;

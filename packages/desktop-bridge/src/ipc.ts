@@ -109,7 +109,7 @@ export const IPC_INVOKE = {
     'save-stream:reveal': invoke<[path: string], boolean>(),
     'window:controls': invoke<[], WindowControlsState>(),
     'window:claim': invoke<[key: string | null], boolean>(),
-    'window:move-to-new': invoke<[at: WindowPoint | null], boolean>(),
+    'window:move-to-new': invoke<[at: WindowPoint | null, key: string | null], boolean>(),
     'window:close-if-others': invoke<[], boolean>(),
     'window:hold': invoke<[keys: string[]], string[]>(),
     'window:view-drag': invoke<[phase: 'start' | 'end', key: string, keep: boolean], boolean>(),

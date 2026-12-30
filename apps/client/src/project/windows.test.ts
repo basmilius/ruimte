@@ -11,13 +11,17 @@ import { settleAll, turnOver } from '../../testing/settle';
 import { showProject } from '../../testing/show-project';
 import type { AuxWindowsOf } from './leave';
 import { useLeaveConflict } from './leave-conflict';
+import { projectSwitch } from './open';
 import { NO_TABS, startWindowTabs, useWindowTabs, type TabsShell } from './window-tabs';
 import { closeProjectOn, endTabDrag, goHome, moveToNewWindow, startWindowDrag, tearOutTab, wantsNewWindow, type MoveDeps, type TearOutDeps } from './windows';
 
 /* A project on screen, as an exit finds it. */
 function departureOf(key: string, over: Partial<Departure> = {}): Departure {
-    return { key, workspace: {} as Workspace, onScreen: () => true, stands: () => true, ...over };
+    return { key, workspace: {} as Workspace, hold: () => () => undefined, ...over };
 }
+
+/* A client of a workspace on screen that has nothing to let go of. */
+const kept = { dispose: () => undefined };
 
 function spyMove(over: Partial<MoveDeps> = {}): { deps: Partial<MoveDeps>; steps: string[] } {
     const steps: string[] = [];
@@ -82,18 +86,10 @@ describe('moving the project to a new window', () => {
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:a', 'local:b']);
     });
 
-    test('a project that came on screen during the save is not the one that moves', async () => {
-        const seen = { shown: true };
-        const departure = departureOf('local:a', { onScreen: () => seen.shown, stands: () => seen.shown });
-        const { deps, steps } = spyMove({
-            departing: () => departure,
-            leave: async () => {
-                steps.push('leave');
-                seen.shown = false;
-            }
-        });
+    test('a project that left the screen while the person answered does not move', async () => {
+        const { deps, steps } = spyMove({ departing: () => departureOf('local:a', { hold: () => null }) });
         expect(await moveToNewWindow(deps)).toBe(false);
-        expect(steps).toEqual(['leave']);
+        expect(steps).toEqual([]);
     });
 
     test('staying with a conflict moves nothing', async () => {
@@ -118,7 +114,7 @@ describe('moving the project to a new window', () => {
         const dropped: boolean[] = [];
         const { deps, steps } = spyMove({
             confirm: async () => ({ dropsConflict: () => true }),
-            leave: async (_departure, leaving) => void dropped.push(leaving.dropsConflict())
+            leave: async (leaving) => void dropped.push(leaving.dropsConflict())
         });
         expect(await moveToNewWindow(deps)).toBe(true);
         expect(steps).toEqual(['move', 'start']);
@@ -342,9 +338,10 @@ describe('closing the project on screen', () => {
                 steps.push('close');
                 showProject(null);
             },
+            dispose: () => undefined,
             ...over
         };
-        const connection = { projects };
+        const connection = { endpointId: 'local', projects, drawings: kept, diagrams: kept };
         useWindow.setState({ content: { kind: 'workspace', workspace: { connection } as unknown as Workspace } });
         useProject.setState({ conflict: { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'] });
         return useProject.getState().current!;
@@ -397,22 +394,23 @@ describe('closing the project on screen', () => {
         expect(useProject.getState().current?.projectId).toBe('a');
     });
 
-    test.each([
-        ['a window of the desktop app', { closeWindowIfOthers: async () => steps.push('close window') > 0 }],
-        ['a browser', null]
-    ])('a project that opened while the machine closed this one keeps %s', async (_case, shell) => {
-        scope.window = shell === null ? before : { ruimteDesktop: shell };
+    test('a project picked while the machine closes this one keeps the window', async () => {
+        scope.window = { ruimteDesktop: { closeWindowIfOthers: async () => steps.push('close window') > 0 } };
         const closed = Promise.withResolvers<void>();
         const summary = showWithConflict(steps, { closeProject: () => closed.promise });
         useProject.setState({ conflict: null });
         const closing = closeProjectOn('local', summary, auxWindows(steps));
         await settleAll();
-        showProject('b');
+        const opened = Promise.withResolvers<void>();
+        const picked = projectSwitch.start({ endpointId: 'local', summary: null, folder: null }, () => ({
+            steps: () => opened.promise,
+            back: async () => undefined
+        }));
         closed.resolve();
         expect(await closing).toBe(true);
-        expect(useWindow.getState().content.kind).toBe('workspace');
-        expect(useProject.getState().current?.projectId).toBe('b');
         expect(steps).not.toContain('close window');
+        opened.resolve();
+        expect(await picked).toBe('done');
     });
 
     test('text the storage has no room for is asked about before its window goes with the project', async () => {
@@ -454,8 +452,6 @@ describe('going Home', () => {
     });
 
     const conflict = { rev: 2 } as ReturnType<typeof useProject.getState>['conflict'];
-    const kept = { dispose: () => undefined };
-
     /* A workspace whose project leaves as `leave` says; what a disposed connection lets go of does nothing here. */
     function showLeaving(leave: (leaving?: LeaveAnswer) => Promise<void>): void {
         showProject('a');

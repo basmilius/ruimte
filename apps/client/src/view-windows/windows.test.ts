@@ -662,9 +662,10 @@ describe('closing a project that has auxiliary windows', () => {
     test('an auxiliary window whose own edits cannot be saved stays, and one whose edits are saved goes', async () => {
         const shell = fakeShell(['w1']);
         const saves = { fail: true };
+        const save = (): Promise<void> => (saves.fail ? Promise.reject(new Error('The disk is full')) : Promise.resolve());
         const projects = {
-            saveForLeaving: () => (saves.fail ? Promise.reject(new Error('The disk is full')) : Promise.resolve()),
-            leave: async () => undefined,
+            saveForLeaving: save,
+            leave: save,
             dispose: () => undefined
         };
         const kept = { dispose: () => undefined };

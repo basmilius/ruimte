@@ -35,6 +35,7 @@ import { AuxTopRow } from '@/view-windows/AuxTopRow';
 import { VoiceOverlay } from '@/voice/VoiceOverlay';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import type { Workspace } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 
 startBytesWorker();
 
@@ -56,6 +57,7 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
     const planOpen = useUi((state) => state.planOpen);
     const panelOpen = useShownPanel().open;
     const lost = useMachineLost();
+    const frozen = useWindow((state) => state.frozen);
     /* An auxiliary window draws the grid alone. The lists, panels and banners of the project stay in the window that has it. */
     const aux = auxWindowId() !== null;
 
@@ -146,7 +148,10 @@ export function WorkspaceShell({ workspace }: { workspace: Workspace }) {
                             )
                         }
                     >
-                        <ViewHost />
+                        {/* The toolbar and the switch screen stay in reach, since a person may still pick another project or go back. */}
+                        <div className="contents" inert={frozen}>
+                            <ViewHost />
+                        </div>
                         <ErrorBoundary label={failed('pages')} resetKeys={[workspace]} compact className={FLOATING_FAILURE}>
                             <WebviewParking />
                         </ErrorBoundary>

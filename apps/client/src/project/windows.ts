@@ -4,16 +4,16 @@ import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import type { AuxWindowsOf } from '@/project/leave';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
-import { closeProject, isOpenHere, openProject } from '@/project/open';
+import { closeProject, dropDrawn, isOpenHere, openProject, projectSwitch } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { DROPS_NOTHING, type LeaveAnswer } from '@/state/project';
+import type { LeaveAnswer } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { unkeptTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
-import { departing, leaveWorkspace, showStart, type Departure } from '@/workspace/connections';
+import { departing, leaveWorkspace, showStart, workspaceIsLive, type Departure } from '@/workspace/connections';
 
 /* The way out of a project comes with the workspace, since the start screen has nothing to leave. */
 function loadLeave(): Promise<typeof import('@/project/leave')> {
@@ -38,19 +38,19 @@ export function openInNewWindow(endpointId: string, projectId: string, { viewId,
 }
 
 // The last window stays open on the start screen when its last project closes.
-async function closeShownProject(leaving: LeaveAnswer, departure: Departure): Promise<void> {
+async function closeShownProject({ workspace }: Departure, leaving: LeaveAnswer): Promise<void> {
     const closeWindow = desktop()?.closeWindowIfOthers;
 
     if (!closeWindow) {
-        await closeProject(leaving, departure);
+        await closeProject(leaving);
 
         return;
     }
 
-    await departure.workspace.connection.projects.closeProject(leaving);
+    await workspace.connection.projects.closeProject(leaving);
 
-    // Another project came on screen while the machine closed this one, and it keeps the window.
-    if (departure.onScreen() && !(await closeWindow().catch(() => false)) && departure.onScreen()) {
+    // A project picked meanwhile opens here once this one is closed, so it keeps the window.
+    if (projectSwitch.busy || !(await closeWindow().catch(() => false))) {
         showStart();
     }
 }
@@ -68,8 +68,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
     }
 
     const next = isOpenHere(endpointId, summary.projectId) ? tabAfterClosing(key) : null;
-    const departure = isOpenHere(endpointId, summary.projectId) ? departing() : null;
-    let leaving: LeaveAnswer | null = DROPS_NOTHING;
+    const departure = isOpenHere(endpointId, summary.projectId) && workspaceIsLive() ? departing() : null;
 
     if (next !== null) {
         // With tabs the window moves to the tab beside it first, and the project closes once it is off screen.
@@ -79,30 +78,30 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
             return false;
         }
     } else if (departure !== null) {
-        const { readyToLeave, saveDeparture, stepped } = await loadLeave();
-        leaving = await readyToLeave(departure, { text: 'window' });
+        const { leaveAsked, saidLeft } = await loadLeave();
 
-        if (leaving === null || !(await stepped(departure, leaving, saveDeparture))) {
-            return false;
-        }
+        return saidLeft(
+            await leaveAsked(departure, { text: 'window' }, async (leaving) => {
+                await departure.workspace.connection.projects.saveForLeaving(leaving);
+
+                if (!(await aux.leave())) {
+                    return false;
+                }
+
+                // The switcher gives each project the whole window.
+                if (useSettings.getState().projectNavigation !== 'tabs' || isOnlyTab(key)) {
+                    await closeShownProject(departure, leaving);
+                } else {
+                    await closeProject(leaving);
+                }
+
+                return true;
+            })
+        );
     }
 
-    if (!(await aux.leave())) {
-        return false;
-    }
-
-    if (departure?.stands() === true) {
-        const answer = leaving;
-        // The switcher gives each project the whole window.
-        const tabs = useSettings.getState().projectNavigation === 'tabs';
-
-        const close = !tabs || isOnlyTab(key) ? closeShownProject : closeProject;
-
-        return (await loadLeave()).stepped(departure, leaving, () => close(answer, departure));
-    }
-
-    // It was opened here again meanwhile, which is a later choice than this close.
-    if (isOpenHere(endpointId, summary.projectId)) {
+    // Opened here again while the auxiliary windows left is a later choice than this close.
+    if (!(await aux.leave()) || (isOpenHere(endpointId, summary.projectId) && workspaceIsLive())) {
         return false;
     }
 
@@ -114,6 +113,7 @@ export async function closeProjectOn(endpointId: string, summary: ProjectSummary
 
     // This client can close its copy even while the machine is offline.
     closeListedProjectLocally(endpointId, summary);
+    dropDrawn(endpointId, summary.projectId);
 
     return true;
 }
@@ -132,7 +132,7 @@ export interface MoveDeps {
     departing(): Departure | null;
     confirm(): Promise<LeaveAnswer | null>;
     /* Saves what is on screen and lets go of the project, which the window still draws. */
-    leave(departure: Departure, leaving: LeaveAnswer): Promise<void>;
+    leave(leaving: LeaveAnswer): Promise<void>;
     toStart(): void;
     /* Opens a project here: the tab beside the one that went, or the project itself again when the shell did not take it. */
     show(key: string): Promise<void>;
@@ -142,7 +142,7 @@ const REAL_MOVE: MoveDeps = {
     shell: null,
     departing,
     confirm: confirmLeavingConflict,
-    leave: ({ workspace }, leaving) => leaveWorkspace(leaving, workspace),
+    leave: leaveWorkspace,
     toStart: showStart,
     show: async (key) => {
         const { endpointId, id } = splitKey(key);
@@ -152,34 +152,34 @@ const REAL_MOVE: MoveDeps = {
 
 /*
  * Hands the project on screen to another window. This one lets go of it first, which saves its last edits, so nothing
- * can fail or belong to another project once the shell has given it away. Then the window goes on to `next` or
- * the start screen; a shell that did not take the project gets it opened here again.
+ * can fail once the shell has given it away. Then the window goes on to `next` or the start screen; a shell that did not
+ * take the project gets it opened here again. Until one of them is in, the project that left takes no edits.
  */
 async function handOver(departure: Departure, next: string | null, deps: Omit<MoveDeps, 'shell'>, give: () => Promise<boolean>): Promise<boolean> {
-    const { readyToLeave, stepped } = await loadLeave();
-    const leaving = await readyToLeave(departure, { confirm: deps.confirm, text: 'project' });
+    const { leaveAsked, saidLeft } = await loadLeave();
+    let shows: string | null = null;
 
-    if (leaving === null || !(await stepped(departure, leaving, deps.leave)) || !departure.onScreen()) {
-        return false;
+    const given = saidLeft(
+        await leaveAsked(departure, { confirm: deps.confirm, text: 'project' }, async (leaving) => {
+            await deps.leave(leaving);
+
+            const taken = await give().catch(() => false);
+            shows = taken ? next : departure.key;
+
+            if (shows === null) {
+                deps.toStart();
+            }
+
+            return taken;
+        })
+    );
+
+    // A project picked meanwhile was waiting for this, and it is where the person wants to be.
+    if (shows !== null && !projectSwitch.busy) {
+        await fireAndForget('deps.show', deps.show(shows));
     }
 
-    if (!(await give().catch(() => false))) {
-        if (departure.onScreen()) {
-            await fireAndForget('deps.show', deps.show(departure.key));
-        }
-
-        return false;
-    }
-
-    if (departure.onScreen()) {
-        if (next === null) {
-            deps.toStart();
-        } else {
-            await fireAndForget('deps.show', deps.show(next));
-        }
-    }
-
-    return true;
+    return given;
 }
 
 /*
@@ -194,14 +194,9 @@ export async function goHome(): Promise<boolean> {
         return false;
     }
 
-    const { leaveForStart, sayNotSaved } = await loadLeave();
-    const outcome = await leaveForStart(departure);
+    const { leaveForStart, saidLeft } = await loadLeave();
 
-    if (typeof outcome === 'object') {
-        sayNotSaved(departure, outcome.leaving, outcome.unsaved);
-    }
-
-    return outcome === 'left';
+    return saidLeft(await leaveForStart(departure));
 }
 
 /*
@@ -218,7 +213,7 @@ export async function moveToNewWindow({ at, ...overrides }: Partial<MoveDeps> & 
         return false;
     }
     return handOver(departure, tabAfterClosing(departure.key), deps, async () => {
-        if (!(await (at === undefined ? move() : move(at)))) {
+        if (!(await move(at, departure.key))) {
             return false;
         }
         dropWindowTab(departure.key);
@@ -286,20 +281,32 @@ async function startTearOut(key: string, grab: WindowPoint, tabWidth: number, de
 }
 
 interface WindowDragDeps extends Pick<TearOutDeps, 'shell' | 'departing'> {
-    save(departure: Departure, leaving: LeaveAnswer): Promise<void>;
+    save(departure: Departure): Promise<void>;
 }
 
 const REAL_DRAG: WindowDragDeps = {
     shell: null,
     departing,
-    save: async (departure, leaving) => (await loadLeave()).saveDeparture(departure, leaving)
+    save: ({ workspace }) => workspace.connection.projects.saveForLeaving()
 };
 
-/* Whether the window shows the project of its dragged tab, with everything in it saved. */
-async function savedAs(key: string, deps: WindowDragDeps): Promise<boolean> {
+/* Saves the project of the dragged tab and then runs `go`, before anything can be edited again. False when the window does not show that project, or cannot save it. */
+async function savedThen(key: string, deps: WindowDragDeps, go: () => Promise<boolean>): Promise<boolean> {
     const departure = deps.departing();
 
-    return departure?.key === key && (await loadLeave()).savedUnasked(departure, deps.save);
+    if (departure?.key !== key) {
+        return false;
+    }
+
+    const { leaveUnasked, saidLeft } = await loadLeave();
+
+    return saidLeft(
+        await leaveUnasked(departure, async () => {
+            await deps.save(departure);
+
+            return go();
+        })
+    );
 }
 
 /*
@@ -309,7 +316,7 @@ async function savedAs(key: string, deps: WindowDragDeps): Promise<boolean> {
 export function startWindowDrag(key: string, grab: WindowPoint, overrides: Partial<WindowDragDeps> = {}): Promise<boolean> {
     const deps = { ...REAL_DRAG, shell: desktop(), ...overrides };
     const drag = deps.shell?.tabDrag;
-    const started = (async (): Promise<boolean> => drag !== undefined && (await savedAs(key, deps)) && drag('start', key, grab, true))();
+    const started = drag === undefined ? Promise.resolve(false) : savedThen(key, deps, () => drag('start', key, grab, true));
     dragStarting = started.catch(() => undefined);
     return started;
 }
@@ -325,6 +332,15 @@ export async function endTabDrag(key: string, whole: boolean, overrides: Partial
         return;
     }
 
-    const phase = whole && !(await savedAs(key, deps)) ? 'cancel' : 'end';
-    await fireAndForget('desktop', deps.shell?.tabDrag?.(phase, key, { x: 0, y: 0 }, whole));
+    const finish = async (phase: 'end' | 'cancel'): Promise<true> => {
+        await fireAndForget('desktop', deps.shell?.tabDrag?.(phase, key, { x: 0, y: 0 }, whole));
+
+        return true;
+    };
+
+    if (!whole) {
+        await finish('end');
+    } else if (!(await savedThen(key, deps, () => finish('end')))) {
+        await finish('cancel');
+    }
 }

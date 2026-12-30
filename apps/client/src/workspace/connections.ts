@@ -452,7 +452,8 @@ export async function enterWorkspace(endpointId: string, request: OpenRequest): 
  * is in, and the stores keep what they hold, but nothing saves any more. The project client wrote
  * what was pending and the daemon was told the project is released.
  */
-export async function leaveWorkspace(leaving?: LeaveAnswer, workspace: Workspace | null = windowWorkspace()): Promise<void> {
+export async function leaveWorkspace(leaving?: LeaveAnswer): Promise<void> {
+    const workspace = windowWorkspace();
     if (!workspace || disposed.has(workspace.connection)) {
         return;
     }
@@ -465,17 +466,46 @@ export async function leaveWorkspace(leaving?: LeaveAnswer, workspace: Workspace
     disposeConnection(workspace.connection);
 }
 
+let exit: Promise<void> | null = null;
+
 /*
- * The project an exit is about, taken before the exit waits for anything. The window may go on to another project
- * during any of those waits, and an exit then lets go of nothing more.
+ * Gives the window to one exit. From here to the release that comes back the project takes no edits and no other exit
+ * starts, so an exit asks everything before this. Null while another exit has the window.
  */
+function holdWindow(): (() => void) | null {
+    if (exit !== null) {
+        return null;
+    }
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    exit = promise;
+    useWindow.setState({ frozen: true });
+
+    return () => {
+        exit = null;
+        useWindow.setState({ frozen: windowWorkspace() !== null && !workspaceIsLive() });
+        resolve();
+    };
+}
+
+/* The same for a way out that a person cannot be told to try again, which waits for the exit under way. */
+export async function holdWindowNext(): Promise<() => void> {
+    let release = holdWindow();
+
+    while (release === null) {
+        await exit;
+        release = holdWindow();
+    }
+
+    return release;
+}
+
+/* The project an exit is about, taken before the exit asks a person anything. */
 export interface Departure {
     readonly key: string;
     readonly workspace: Workspace;
-    /* Whether the window still shows the project, also once it was left or closed. */
-    onScreen(): boolean;
-    /* Whether it is on screen and still open, so there is something to save and to leave. */
-    stands(): boolean;
+    /* Gives the window to this exit until the release that comes back. Null when the project is no longer open here, or another exit is under way. */
+    hold(): (() => void) | null;
 }
 
 export function departing(): Departure | null {
@@ -486,9 +516,7 @@ export function departing(): Departure | null {
         return null;
     }
 
-    const onScreen = (): boolean => windowWorkspace() === workspace && (currentProjectKey() ?? key) === key;
-
-    return { key, workspace, onScreen, stands: () => onScreen() && !disposed.has(workspace.connection) };
+    return { key, workspace, hold: () => (windowWorkspace() === workspace && workspaceIsLive() ? holdWindow() : null) };
 }
 
 /* False for a window without a project, and for one that still shows the project it left. */

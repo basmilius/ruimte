@@ -15,16 +15,18 @@ import { browserStorage } from '@/state/stored-json';
 import { textDrafts } from '@/state/text-drafts';
 import { fireAndForget } from '@/transport-api/transport';
 import { pool } from '@/transport/index';
-import { dropMachine, leaveWorkspace, showStart } from '@/workspace/connections';
+import { dropMachine, holdWindowNext, leaveWorkspace, showStart } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { forgetTicket } from '../transport-api/credentials';
 
 /* Forgetting the machine the open project is on takes the window back to the start screen first, so nothing is left on a daemon nothing talks to. */
 export async function forgetEndpoint(id: string): Promise<void> {
+    const release = await holdWindowNext();
     if (windowWorkspace()?.connection.endpointId === id) {
         await fireAndForget('leaveWorkspace', leaveWorkspace());
         showStart();
     }
+    release();
     useEndpoints.getState().remove(id);
     forgetTicket(id);
     dropMachine(id);

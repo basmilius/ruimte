@@ -333,8 +333,9 @@ export interface DesktopBridge {
     /* Another window asked this one to show a view of its project (`openWindow` with a view). */
     onShowView?(listener: (view: string) => void): () => void;
     /* Hands this window's project to a new window, which has it before this one lets go. True once it
-       did, and then this page goes to the start screen. */
-    moveToNewWindow?(at?: WindowPoint): Promise<boolean>;
+       did, and then this page goes to the start screen. False as well when the shell knows the window by
+       another project than `key`, which a shell from before it does not check. */
+    moveToNewWindow?(at?: WindowPoint, key?: string): Promise<boolean>;
     /* What this page keeps of itself across a quit (its tabs); the shell hands it back in the address
        of the window it opens again. Null keeps nothing. */
     setWindowState?(state: string | null): void;

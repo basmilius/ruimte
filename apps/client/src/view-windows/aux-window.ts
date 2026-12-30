@@ -2,9 +2,9 @@ import { auxWindowKey } from '@ruimte/desktop-bridge';
 import { provideCommandRelay } from '@/commands/behavior';
 import { desktop } from '@/desktop/bridge';
 import { viewIdsIn } from '@/layout/split';
-import { savedUnasked, stepped } from '@/project/leave';
+import { leaveUnasked, saidLeft } from '@/project/leave';
 import { useDocument } from '@/state/document';
-import { currentProjectKey, DROPS_NOTHING, useProject } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { provideViewHomes } from '@/state/view-homes';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
@@ -146,20 +146,22 @@ export function startAuxWindow(overrides: Partial<AuxWindowDeps> = {}): () => vo
     const takeStep = async (step: LeaveStep): Promise<boolean> => {
         const departure = departing();
 
-        if (departure === null || !(await savedUnasked(departure))) {
-            return false;
-        }
+        return (
+            departure !== null &&
+            saidLeft(
+                await leaveUnasked(departure, async (leaving) => {
+                    if (step === 'save') {
+                        await departure.workspace.connection.projects.saveForLeaving(leaving);
+                    } else {
+                        await leaveWorkspace(leaving);
+                        // The window that closes the project waits until this one is gone, so the machine hears of the leave first.
+                        close();
+                    }
 
-        if (step === 'leave') {
-            if (!(await stepped(departure, DROPS_NOTHING, ({ workspace }, leaving) => leaveWorkspace(leaving, workspace)))) {
-                return false;
-            }
-
-            // The window that closes the project waits until this one is gone, so the machine hears of the leave first.
-            close();
-        }
-
-        return true;
+                    return true;
+                })
+            )
+        );
     };
 
     follow();

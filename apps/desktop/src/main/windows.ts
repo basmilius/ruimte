@@ -1,7 +1,7 @@
 import type { Theme, Windows } from '@adecore/shell';
 import type { ThemeState } from '@adecore/shell/bridge';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf } from '../app-windows';
+import { auxIdsOf, isShownAs, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf } from '../app-windows';
 import { electron } from '../electron';
 import { createTabDrag, type ScreenPoint } from '../tab-drag';
 import { createViewDrag } from '../view-drag';
@@ -216,9 +216,9 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
     });
 
     // Handed over in one tick, so nobody ever holds the project; the asking page goes to the start screen on true.
-    ipc.handle('window:move-to-new', (event, at: unknown) => {
+    ipc.handle('window:move-to-new', (event, at: unknown, key: unknown) => {
         const window = ipc.senderWindow(event);
-        return window !== null && windows.move(window, windowPointOf(at)) !== null;
+        return window !== null && isShownAs(windows.keyOf(window), key) && windows.move(window, windowPointOf(at)) !== null;
     });
 
     // A window whose last tab closed goes, as long as it is not the last window.

@@ -1,12 +1,13 @@
 import i18next from 'i18next';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
+import { projectSwitch } from '@/project/open';
 import { DROPS_NOTHING, type LeaveAnswer, useProject } from '@/state/project';
 import { textDrafts } from '@/state/text-drafts';
 import { toastFailure } from '@/state/toasts';
 import { unkeptTextMayGo } from '@/state/unsaved-close';
 import { auxWindowId } from '@/state/window-target';
 import { fireAndForget } from '@/transport-api/transport';
-import { leaveWorkspace, showStart, type Departure } from '@/workspace/connections';
+import { leaveWorkspace, showStart, workspaceIsLive, type Departure } from '@/workspace/connections';
 
 /* The auxiliary windows of a project on its way out, which hold edits of their own. Both answer false, and say so, when one of them keeps the project. */
 export interface AuxWindowsOf {
@@ -16,39 +17,11 @@ export interface AuxWindowsOf {
     leave(): Promise<boolean>;
 }
 
-/* Why the project stays in this window. A conflict nobody was asked about yet has its own banner on screen. */
-export function sayNotSaved(departure: Departure, leaving: LeaveAnswer, e: unknown): void {
-    const { conflict, error } = departure.onScreen() ? useProject.getState() : { conflict: null, error: null };
+/* `unsaved` is a project that could not be saved and is still open, which its caller says. */
+export type LeaveOutcome = 'left' | 'stayed' | { unsaved: unknown; leaving: LeaveAnswer };
 
-    if (leaving.dropsConflict() || conflict === null) {
-        toastFailure(i18next.t('project:error.projectNotSaved'), error === null ? e : new Error(error));
-    }
-}
-
-export async function saveDeparture(departure: Departure, leaving: LeaveAnswer): Promise<void> {
-    await departure.workspace.connection.projects.saveForLeaving(leaving);
-}
-
-/* Whether a step of an exit went through. False for a project that is no longer open here, and for an edit that stopped it, which it says. */
-export async function stepped(
-    departure: Departure,
-    leaving: LeaveAnswer,
-    step: (departure: Departure, leaving: LeaveAnswer) => Promise<void>
-): Promise<boolean> {
-    if (!departure.stands()) {
-        return false;
-    }
-
-    try {
-        await step(departure, leaving);
-    } catch (e) {
-        sayNotSaved(departure, leaving, e);
-
-        return false;
-    }
-
-    return true;
-}
+/* Saves the project, lets go of it and hands it on, in that order. False is a project that stays, and throwing one that could not be saved. */
+type Going = (leaving: LeaveAnswer) => Promise<boolean>;
 
 interface Questions {
     confirm(): Promise<LeaveAnswer | null>;
@@ -56,41 +29,65 @@ interface Questions {
     text: 'window' | 'project' | 'none';
 }
 
-/*
- * What every exit asks before it saves or lets go of anything: about an open conflict, and about text that is kept
- * nowhere. Null is a project that stays, which the person chose, or one that is no longer on screen. The answer holds
- * only as long as its conflict, so an exit hands it on to where the edits go.
- */
-export async function readyToLeave(
-    departure: Departure,
-    { confirm = confirmLeavingConflict, text = 'none' }: Partial<Questions> = {}
-): Promise<LeaveAnswer | null> {
-    if (!departure.stands()) {
-        return null;
+/* The part of an exit that asks nothing any more, with the window to itself. */
+async function goHolding(departure: Departure, leaving: LeaveAnswer, go: Going): Promise<LeaveOutcome> {
+    const release = departure.hold();
+
+    if (release === null) {
+        return 'stayed';
     }
 
-    const leaving = await confirm();
-
-    if (leaving === null || !departure.stands()) {
-        return null;
+    try {
+        return (await go(leaving)) ? 'left' : 'stayed';
+    } catch (e) {
+        return { unsaved: e, leaving };
+    } finally {
+        release();
     }
-
-    if (text !== 'none' && !(await unkeptTextMayGo(text === 'project' ? departure.key : undefined))) {
-        return null;
-    }
-
-    return departure.stands() ? leaving : null;
 }
 
-/* The save where nothing can wait for an answer. Text that is kept nowhere is asked about all the same, for the next try. */
-export async function savedUnasked(departure: Departure, save = saveDeparture): Promise<boolean> {
+/*
+ * Every way out of a project a person takes. It asks everything first: about an open conflict, and about text that is
+ * kept nowhere. Only then does it take the window, save, let go and hand on, and it never goes back to asking.
+ */
+export async function leaveAsked(
+    departure: Departure,
+    { confirm = confirmLeavingConflict, text = 'none' }: Partial<Questions>,
+    go: Going
+): Promise<LeaveOutcome> {
+    const leaving = await confirm();
+
+    if (leaving === null || (text !== 'none' && !(await unkeptTextMayGo(text === 'project' ? departure.key : undefined)))) {
+        return 'stayed';
+    }
+
+    return goHolding(departure, leaving, go);
+}
+
+/* The way out where nothing can wait for an answer. Text that is kept nowhere is asked about all the same, for the next try. */
+export async function leaveUnasked(departure: Departure, go: Going): Promise<LeaveOutcome> {
     if (textDrafts.unkept().length > 0) {
         void fireAndForget('unkeptTextMayGo', unkeptTextMayGo());
 
-        return false;
+        return 'stayed';
     }
 
-    return (await stepped(departure, DROPS_NOTHING, save)) && departure.stands();
+    return goHolding(departure, DROPS_NOTHING, go);
+}
+
+/* Whether the project left. Says why one that could not be saved is still here, unless a conflict nobody was asked about yet says so in its own banner. */
+export function saidLeft(outcome: LeaveOutcome): boolean {
+    if (typeof outcome === 'string') {
+        return outcome === 'left';
+    }
+
+    const { conflict, error } = useProject.getState();
+
+    if (outcome.leaving.dropsConflict() || conflict === null) {
+        toastFailure(i18next.t('project:error.projectNotSaved'), error === null ? outcome.unsaved : new Error(error));
+    }
+
+    return false;
 }
 
 /* The screen of a window that left its project: Home, or nothing for an auxiliary window, which never leaves its project and closes. */
@@ -102,28 +99,20 @@ export function showLeft(close: () => void = () => window.close()): void {
     }
 }
 
-/* `unsaved` is a project that could be neither saved nor kept, which its caller says. */
-export type LeaveOutcome = 'left' | 'stayed' | { unsaved: unknown; leaving: LeaveAnswer };
-
 /* Away from the project, which is left as it is on its machine. */
 export async function leaveForStart(departure: Departure): Promise<LeaveOutcome> {
-    const leaving = await readyToLeave(departure);
+    // A project that was let go of and is only still drawn has nothing left to save, unless a switch is about to replace it.
+    if (!workspaceIsLive() && !projectSwitch.busy) {
+        projectSwitch.dismiss();
+        showLeft();
 
-    if (leaving === null) {
-        return 'stayed';
+        return 'left';
     }
 
-    try {
-        await leaveWorkspace(leaving, departure.workspace);
-    } catch (e) {
-        return departure.onScreen() ? { unsaved: e, leaving } : 'stayed';
-    }
+    return leaveAsked(departure, { text: auxWindowId() === null ? 'none' : 'window' }, async (leaving) => {
+        await leaveWorkspace(leaving);
+        showLeft();
 
-    if (!departure.onScreen()) {
-        return 'stayed';
-    }
-
-    showLeft();
-
-    return 'left';
+        return true;
+    });
 }
