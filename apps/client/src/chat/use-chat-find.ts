@@ -18,10 +18,15 @@ const MAX_SEEK_STEPS = 4;
 // The virtualizer settles a jump over a few frames as it measures the rows it lands among, so the match is checked again after each.
 const MAX_SCROLL_TRIES = 5;
 
-const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map(), limits: new Map() };
+const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map() };
 const NO_ORDERED: readonly { hit: ChatHit; row: number }[] = [];
 const NO_HITS: ReadonlySet<string> = new Set();
 const NO_HIT_ROWS: readonly number[] = [];
+
+/* A part of a row, since only the parts that count have their matches marked. */
+function fieldKey(itemId: string, field: string | undefined): string {
+    return `${itemId}:${field}`;
+}
 
 interface ChatFind {
     find: FindState;
@@ -65,7 +70,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
             search.hits.length === 0
                 ? NO_ORDERED
                 : search.hits
-                      .map((hit) => ({ hit, row: hitRow(rowIndex, structure?.[hit.itemId]) }))
+                      .map((hit) => ({ hit, row: hitRow(rowIndex, structure?.[hit.firstItemId ?? hit.itemId]) }))
                       .filter((entry) => entry.row !== -1)
                       .sort((left, right) => left.row - right.row),
         [search, rowIndex, structure]
@@ -124,7 +129,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
             return;
         }
         const entry = ordered.find((candidate) => hitKey(candidate.hit) === seeking.key);
-        const item = entry === undefined ? undefined : structure?.[entry.hit.itemId];
+        const item = entry === undefined ? undefined : structure?.[entry.hit.firstItemId ?? entry.hit.itemId];
         const place = placeOfHit(rows, rowIndex, item);
         const { openTurn, openGroup, openSubagent, scrollToRow, stopFollowing } = optionsRef.current;
         if (entry === undefined || place === null || seeking.steps >= MAX_SEEK_STEPS) {
@@ -157,14 +162,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     const compiled = find.open ? compileFind(find.query) : null;
     const pattern = compiled?.kind === 'pattern' ? compiled.pattern : null;
     // Kept by hand: an effect depends on it.
-    const withHits = useMemo(
-        () => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => rowIndex.limits.get(hit.itemId) ?? hit.itemId))),
-        [search, rowIndex]
-    );
-    // A gathered request stands in the details of its line, whichever part of its own row it was found in.
-    const currentLimit = current === null ? undefined : rowIndex.limits.get(current.itemId);
-    const markedItem = currentLimit ?? current?.itemId;
-    const markedField = currentLimit === undefined ? current?.field : 'output';
+    const withHits = useMemo(() => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => fieldKey(hit.itemId, hit.field)))), [search]);
     const paintRef = useRef<() => void>(() => undefined);
 
     /* True when the match already stands clear of the edges and of the composer; otherwise it is centered. */
@@ -207,12 +205,12 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
             for (const field of thread.querySelectorAll<HTMLElement>('[data-find-field]')) {
                 // The nearest owner, so a sub-agent's own step inside its row never counts as the row.
                 const itemId = field.closest<HTMLElement>('[data-find-item]')?.dataset.findItem;
-                if (itemId === undefined || !withHits.has(itemId)) {
+                if (itemId === undefined || !withHits.has(fieldKey(itemId, field.dataset.findField))) {
                     continue;
                 }
                 const ranges = findRanges(field, pattern);
                 matches.push(...ranges);
-                if (markedItem === itemId && markedField === field.dataset.findField) {
+                if (current?.itemId === itemId && current.field === field.dataset.findField) {
                     ofCurrent.push(...ranges);
                 }
             }
