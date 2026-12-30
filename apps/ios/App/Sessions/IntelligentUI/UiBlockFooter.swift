@@ -45,7 +45,7 @@ struct UiBlockFooter: View {
                             Label(
                                 unknown.isEmpty
                                     ? String(localized: "\(fixes.count) notes")
-                                    : String(localized: "\(unknown.count) parts stand here as text"),
+                                    : String(localized: "\(unknown.count) parts shown as text"),
                                 lucideIcon: "info", iconSize: 12
                             )
                             .labelStyle(UiSmallIconLabel())
@@ -162,7 +162,7 @@ private struct UiLivePart: View {
         switch live.state {
         case .failed:
             let failed = String(localized: "Could not read \(source).")
-            return time.map { failed + " " + String(localized: "This is how it was at \($0).") } ?? failed
+            return time.map { failed + " " + String(localized: "Last read at \($0).") } ?? failed
         case .refused: return String(localized: "Not allowed to read \(source)")
         default: return time.map { String(localized: "Live, read at \($0)") } ?? String(localized: "Not read")
         }

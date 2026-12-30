@@ -93,31 +93,31 @@ enum ComputerWords {
     private static func failed(_ verb: ComputerVerb, _ object: String?) -> String {
         if let object {
             switch verb {
-            case .open: return String(localized: "Couldn't open \(object)")
-            case .click: return String(localized: "Couldn't click \(object)")
-            case .type: return String(localized: "Couldn't type in \(object)")
-            case .key: return String(localized: "Couldn't press \(object)")
-            case .setValue: return String(localized: "Couldn't fill in \(object)")
-            case .drag: return String(localized: "Couldn't drag \(object)")
-            case .menu: return String(localized: "Couldn't choose \(object)")
-            case .read: return String(localized: "Couldn't read \(object)")
+            case .open: return String(localized: "Could not open \(object)")
+            case .click: return String(localized: "Could not click \(object)")
+            case .type: return String(localized: "Could not type in \(object)")
+            case .key: return String(localized: "Could not press \(object)")
+            case .setValue: return String(localized: "Could not fill in \(object)")
+            case .drag: return String(localized: "Could not drag \(object)")
+            case .menu: return String(localized: "Could not choose \(object)")
+            case .read: return String(localized: "Could not read \(object)")
             case .look, .apps, .scroll, .wait, .fill: break
             }
         }
         return switch verb {
-        case .look: String(localized: "Couldn't read the window")
-        case .apps: String(localized: "Couldn't list the apps")
-        case .open: String(localized: "Couldn't open the app")
-        case .click: String(localized: "Couldn't click")
-        case .type: String(localized: "Couldn't type")
-        case .key: String(localized: "Couldn't press keys")
-        case .setValue: String(localized: "Couldn't fill in a field")
-        case .scroll: String(localized: "Couldn't scroll")
-        case .drag: String(localized: "Couldn't drag")
-        case .menu: String(localized: "Couldn't use the menus")
-        case .read: String(localized: "Couldn't read an element")
+        case .look: String(localized: "Could not read the window")
+        case .apps: String(localized: "Could not list the apps")
+        case .open: String(localized: "Could not open the app")
+        case .click: String(localized: "Could not click")
+        case .type: String(localized: "Could not type")
+        case .key: String(localized: "Could not press keys")
+        case .setValue: String(localized: "Could not fill in a field")
+        case .scroll: String(localized: "Could not scroll")
+        case .drag: String(localized: "Could not drag")
+        case .menu: String(localized: "Could not use the menus")
+        case .read: String(localized: "Could not read an element")
         case .wait: String(localized: "Waited for the app")
-        case .fill: String(localized: "Couldn't fill in the form")
+        case .fill: String(localized: "Could not fill in the form")
         }
     }
 
@@ -131,13 +131,13 @@ enum ComputerWords {
         case "stopped": String(localized: "You stopped the agent")
         case "stale-state": String(localized: "The window had changed")
         case "desktop-unavailable": String(localized: "The Mac was locked")
-        case "desktop-changed": String(localized: "The Mac was locked in between")
+        case "desktop-changed": String(localized: "The Mac was locked in the meantime")
         case "timeout": String(localized: "It took too long")
         case "declined": String(localized: "You did not allow this app")
         case "needs-front": String(localized: "This only works with the app in front")
-        case "terminal": String(localized: "An agent can't use a terminal app")
+        case "terminal": String(localized: "An agent cannot use a terminal app")
         case "unknown-app": String(localized: "The app was not open")
-        case "app-refused": String(localized: "The app did not take it")
+        case "app-refused": String(localized: "The app did not accept it")
         default: String(localized: "It did not work")
         }
     }

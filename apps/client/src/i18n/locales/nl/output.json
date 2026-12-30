@@ -64,7 +64,7 @@
         }
     },
     "open": {
-        "projectFailed": "Het project van deze output kon niet worden geopend."
+        "projectFailed": "Kon het project van deze output niet openen."
     },
     "view": {
         "failed": "Kon dit niet tonen",

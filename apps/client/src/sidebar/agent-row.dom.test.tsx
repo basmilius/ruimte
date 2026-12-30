@@ -142,7 +142,7 @@ describe('the row of an agent', () => {
         }
 
         expect(marks('there-busy')).toContain('Process warning');
-        expect(description('there-busy')).toBe('Working, but nothing heard for a while. See Processes to step in.');
+        expect(description('there-busy')).toBe('Working, but silent for a while. Open Processes to stop a process.');
         expect(description('here-busy')).toBe(description('there-busy'));
         expect(row('there-idle')!.hasAttribute('aria-describedby')).toBe(false);
         expect(row('there-busy')!.querySelector('[aria-label="Running"]')).not.toBeNull();
@@ -165,8 +165,8 @@ describe('the row of an agent', () => {
             );
         });
 
-        expect(description('canvas-tests')).toBe('Tests: vitest still uses 98% of a core after its turn, PID 4312. See Processes to step in.');
-        expect(description('here-shell')).toBe('node is still running after its terminal closed, PID 4312. See Processes to step in.');
+        expect(description('canvas-tests')).toBe('Tests: vitest still uses 98% of a core after its turn, PID 4312. Open Processes to stop a process.');
+        expect(description('here-shell')).toBe('node is still running after its terminal closed, PID 4312. Open Processes to stop a process.');
     });
 
     test('tells identical workers apart by their PID and counts what it leaves out', async () => {
@@ -189,7 +189,7 @@ describe('the row of an agent', () => {
 
         const said = description('here-shell');
         expect(said.match(/PID \d+/g)).toEqual(['PID 4311', 'PID 4312', 'PID 4313', 'PID 4314']);
-        expect(said).toEndWith('And 2 more. See Processes to step in.');
+        expect(said).toEndWith('And 2 more. Open Processes to stop a process.');
         expect(marks('here-shell')).toContain('6 process warnings');
     });
 

@@ -165,7 +165,7 @@ import Testing
         #expect(run.failures.map(ChatLimitWords.name) == ["Review the parser", "This chat", "Sub-agent"])
         #expect(
             run.failures.map(ChatLimitWords.detail) == [
-                "failed after 1m", "went on for \"Review the parser\", failed after 1s", "a request failed",
+                "failed after 1m", "continued for \"Review the parser\", failed after 1s", "a request failed",
             ])
         #expect(run.texts == [Self.refusal, Self.limitText])
     }

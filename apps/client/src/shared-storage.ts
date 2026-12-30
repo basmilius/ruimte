@@ -4,6 +4,7 @@ import { BUILT_INS_DISABLED_KEY, followDisabledBuiltIns } from '@/extensions/bui
 import { applyStoredExtensionTheme, EXTENSION_THEME_STORAGE_KEY } from '@/extensions/themes';
 import { followLanguageAndRegion } from '@/i18n/index';
 import { ENDPOINTS_STORAGE_KEY, useEndpoints } from '@/state/endpoints';
+import { FORGOTTEN_MACHINES_STORAGE_KEY, reloadForgottenMachines } from '@/state/forgotten-machines';
 import { HOME_CHATS_STORAGE_KEY, HOME_FOLDS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, reloadHome } from '@/state/home';
 import { LAST_SEEN_STORAGE_KEY, reloadLastSeen } from '@/state/last-seen';
 import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
@@ -32,6 +33,7 @@ function reloadSettings(): void {
 export function startSharedStorage(target?: StorageTarget | null): () => void {
     const stops = [
         followOtherWindows(ENDPOINTS_STORAGE_KEY, () => useEndpoints.getState().reload(), target),
+        followOtherWindows(FORGOTTEN_MACHINES_STORAGE_KEY, reloadForgottenMachines, target),
         followOtherWindows(SETTINGS_STORAGE_KEY, reloadSettings, target),
         followOtherWindows(THEME_STORAGE_KEY, () => useTheme.getState().reload(), target),
         followOtherWindows(SHORTCUT_OVERRIDES_KEY, reloadOverrides, target),

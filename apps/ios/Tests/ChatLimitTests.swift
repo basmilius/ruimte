@@ -39,7 +39,7 @@ import XCTest
     func testAUsageLimitWhoseResetHasPassedSaysThePersonCanGoOn() {
         let usage = JSONValue.object(["kind": .string("usage"), "resetsAt": .number(5)])
         XCTAssertEqual(
-            view(info(limit: usage), now: 5)?.detail, "The limit has reset. Send a message to go on.")
+            view(info(limit: usage), now: 5)?.detail, "The limit has reset. Send a message to continue.")
         XCTAssertEqual(view(info(limit: usage, resumeAt: 7), now: 6)?.detail, "Resumes at at7.")
     }
 

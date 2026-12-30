@@ -186,7 +186,8 @@ test.each(['chat', 'terminal'] as const)('%s requests settle into one notificati
         approval: { toolName: 'Bash', subject: command, command, description: null, canAllowAlways: false }
     });
 
-    const wait = (requests: ChatRequestSummary[]): void => {
+    // Awaited, since a chat is looked at once the statuses that came together are in.
+    const wait = async (requests: ChatRequestSummary[]): Promise<void> => {
         if (kind === 'chat') {
             useChats.getState().status(key, chatInfoOf('agent', { status: 'needs-you', requests }));
 
@@ -220,10 +221,10 @@ test.each(['chat', 'terminal'] as const)('%s requests settle into one notificati
         useSettings.setState({ soundPack: 'marimba-low' });
         useDocument.getState().load({ version: 3, rev: 1, name: 'Project', color: '#000', views: [{ kind, id: 'agent', name: 'Build', node: {} }] }, null);
         stopNotifications = startAgentNotifications();
-        wait([request('first', 'bun test')]);
+        await wait([request('first', 'bun test')]);
         jest.advanceTimersByTime(400);
-        wait([request('first', 'bun test')]);
-        wait([request('first', 'bun test'), request('second', 'bun run check')]);
+        await wait([request('first', 'bun test')]);
+        await wait([request('first', 'bun test'), request('second', 'bun run check')]);
         // The sound is the one the wait began with, whatever a person changes while it settles.
         useSettings.setState({ soundPack: 'none' });
         expect(shown).toEqual([]);
@@ -236,7 +237,7 @@ test.each(['chat', 'terminal'] as const)('%s requests settle into one notificati
         expect(played).toEqual(['/sounds/marimba-low/rise.wav']);
 
         jest.advanceTimersByTime(10_000);
-        wait([request('first', 'bun test'), request('second', 'bun run check'), request('third', 'bun run build')]);
+        await wait([request('first', 'bun test'), request('second', 'bun run check'), request('third', 'bun run build')]);
         // A notification that reused a tag would be taken away on macOS, so the one before it is closed instead.
         expect(shown).toEqual([
             { title: 'Build', options: { body: 'Wants to run: bun test (+1 more)', silent: true } },
@@ -524,6 +525,7 @@ test('a turn that stops is announced with its own line and sound, and a usage li
         setStatus(key('lint'), 'running');
         setStatus(key('lint'), 'error');
         useChats.getState().status(key('review'), chatInfoOf('review', { status: 'running' }));
+        await Promise.resolve();
         useChats.getState().status(key('review'), chatInfoOf('review', { status: 'idle', limit: { kind: 'usage' } }));
         await soundsSettled();
 
@@ -543,15 +545,15 @@ test('an idle chat whose turn failed is announced as an error, and one an overlo
         { kind: 'chat', id: 'failed' },
         { kind: 'chat', id: 'busy' }
     ]);
-    const status = (id: string, patch: Parameters<typeof chatInfoOf>[1]): void =>
+    const status = async (id: string, patch: Parameters<typeof chatInfoOf>[1]): Promise<void> =>
         useChats.getState().status(endpointKey(currentEndpointId(), id), chatInfoOf(id, patch));
 
     try {
         useSettings.setState({ notifyEvents: EVERY_EVENT });
-        status('failed', { status: 'running' });
-        status('failed', { status: 'idle', failure: { at: 1, kind: 'error' } });
-        status('busy', { status: 'running' });
-        status('busy', { status: 'idle', failure: { at: 1, kind: 'overload' }, limit: { kind: 'overload' } });
+        await status('failed', { status: 'running' });
+        await status('failed', { status: 'idle', failure: { at: 1, kind: 'error' } });
+        await status('busy', { status: 'running' });
+        await status('busy', { status: 'idle', failure: { at: 1, kind: 'overload' }, limit: { kind: 'overload' } });
         await soundsSettled();
 
         expect(stage.shown.map(({ title, options }) => [title, options?.body])).toEqual([

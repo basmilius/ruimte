@@ -10,7 +10,7 @@ const ROWS = [
     {
         label: 'Agents may reach all open projects',
         description:
-            'Agents can read your other open projects and start agents there, and search every chat in their own project. They can also open recent projects. Closing or creating one always needs your OK.',
+            'Agents can read your other open projects, start agents there and open recent projects. They can also search every chat in their own project. Closing or creating a project always needs your OK.',
         on: false
     },
     {

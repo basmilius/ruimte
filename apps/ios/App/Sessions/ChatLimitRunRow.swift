@@ -43,7 +43,7 @@ enum ChatLimitWords {
                 return String(localized: "failed after \(duration)")
             }
             return String(
-                localized: "went on for \"\(label)\", failed after \(duration)",
+                localized: "continued for \"\(label)\", failed after \(duration)",
                 comment: "Follows This chat. The first %@ is a sub-agent or a task, the second how long, as 1m 21s")
         }
         let requestOnly = failure.toolUseID != nil && !failure.agentFailed

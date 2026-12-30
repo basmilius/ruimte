@@ -166,7 +166,7 @@ struct ChatPreparePreview: Identifiable, Equatable {
                 localized:
                     "The command may already be in the terminal. Check it first.")
         case .terminalEditorRefused:
-            String(localized: "The terminal did not take the command. Open the preview again.")
+            String(localized: "The terminal did not accept the command. Open the preview again.")
         default: message
         }
     }

@@ -13,9 +13,9 @@
         "tasks_one": "{{shown}} taak wacht",
         "tasks_other": "{{shown}} taken wachten",
         "moreTasks": "nog {{shown}}",
-        "goOn": "Verdergaan",
+        "goOn": "Doorgaan",
         "removeTasks": "Taken verwijderen",
-        "changed": "Er houdt nu iets anders deze taken tegen. Bekijk ze en klik weer op Verdergaan."
+        "changed": "Deze taken wachten nu op iets anders. Bekijk ze en klik weer op Doorgaan."
     },
     "own": {
         "working": "Aan het werk",
@@ -28,7 +28,7 @@
         "failed": "Je agents konden niet worden getoond"
     },
     "page": {
-        "failed": "Je pagina kon niet worden gelezen. {{reason}}"
+        "failed": "Kon je pagina niet lezen. {{reason}}"
     },
     "table": {
         "empty": "Hier staat nu niets"
@@ -44,8 +44,8 @@
         "deviceNotFound": "Dat apparaat heeft hier geen Home meer.",
         "cardChanged": "Deze kaart is net bijgewerkt. Bekijk hem en probeer het opnieuw.",
         "dataChanged": "Dit is net veranderd. Bekijk het en probeer het opnieuw.",
-        "projectsNotReachable": "Zet \"Agents mogen alle open projecten bereiken\" aan onder Instellingen, Agents, en probeer het opnieuw.",
-        "homeUnreadable": "Het bestand met je Home is niet te lezen.",
+        "projectsNotReachable": "Zet \"Agents mogen alle open projecten bereiken\" aan onder Instellingen › Agents en probeer het opnieuw.",
+        "homeUnreadable": "Deze machine kon je Home niet lezen.",
         "noAgent": "Die machine heeft nog geen agent. Installeer er een onder Instellingen › Providers."
     },
     "device": {
@@ -100,7 +100,7 @@
         "changedTitle": "Deze pagina is veranderd. Toch de Home van {{device}} gebruiken?",
         "changedDescription": "Je pagina is net bijgewerkt. Bekijk hem voordat je hem vervangt.",
         "confirm": "Pagina vervangen",
-        "failed": "De Home van {{device}} kon niet worden gebruikt"
+        "failed": "Kon de Home van {{device}} niet gebruiken"
     },
     "forget": {
         "action": "{{device}} verwijderen",

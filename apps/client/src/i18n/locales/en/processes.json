@@ -3,7 +3,7 @@
     "alert": {
         "unnamedProcess": "A process",
         "unnamedAgent": "The agent",
-        "silent": "Working, but nothing heard for a while",
+        "silent": "Working, but silent for a while",
         "busyAfterTurn": "{{name}} still uses {{percent}} of a core after its turn",
         "memory": "{{name}} uses {{size}}",
         "agentGone": "{{agent}} exited but shows as running",
@@ -14,7 +14,7 @@
         "count_other": "{{count}} process warnings",
         "more_one": "And {{count}} more",
         "more_other": "And {{count}} more",
-        "whereToAct": "See Processes to step in."
+        "whereToAct": "Open Processes to stop a process."
     },
     "volume": {
         "low": "Only {{free}} of {{total}} free on the disk with {{folder}}",

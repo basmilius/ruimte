@@ -307,10 +307,10 @@ describe('the card of what an agent does in the apps of a Mac', () => {
 
     test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
-        expect(text()).toContain("Couldn't click New Message. The app did not take it");
+        expect(text()).toContain('Could not click New Message. The app did not accept it');
         expect(text()).toContain('1 failed');
         await atWork();
-        expect(text()).toContain("Couldn't click New Message");
+        expect(text()).toContain('Could not click New Message');
     });
 
     test('pauses, goes on and stops, and offers to take over at the Mac itself', async () => {
@@ -351,7 +351,7 @@ describe('the card of what an agent does in the apps of a Mac', () => {
     test('offers the screen for agents for a window that stopped drawing, only while it is on', async () => {
         await openChat([LOOK()], { frame: { locked: false, picture: { ...PICTURE, still: true } } });
         await atWork({ agentScreen: { enabled: false, problem: null } });
-        await until(() => text().includes('The picture stands still'));
+        await until(() => text().includes('Picture not updating'));
         expect(buttonWithText('Move to agent screen', page.host)).toBeNull();
         await atWork({ agentScreen: { enabled: true, problem: null } });
         machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);

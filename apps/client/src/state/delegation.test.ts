@@ -3,6 +3,7 @@ import type { ChatState } from '@adecore/agents-react/state';
 import type { AgentStatus, ChatInfo, Task } from '@ruimte/contracts';
 import { childWaitOf, delegatesOf, openChildTasks } from '@/state/delegation';
 import type { SessionState } from '@/state/sessions';
+import { childTask } from '@/state/tasks';
 import { chatInfoOf } from '../../testing/chat-info';
 import { taskOf } from '../../testing/task';
 
@@ -101,6 +102,26 @@ describe('the agents whose cards show in a chat', () => {
         };
 
         expect(labels(tasks)).toEqual(['Task b', 'Task c']);
+    });
+
+    test('are found for every chat after one look through the tasks', () => {
+        let looks = 0;
+
+        const tasks = new Proxy<Record<string, Task>>(
+            { a: task('a', 'c1'), b: task('b', 'c2', { parentId: 'c1' }), c: task('c', 'c3', { parentId: 'other' }) },
+            {
+                ownKeys(target) {
+                    looks += 1;
+
+                    return Reflect.ownKeys(target);
+                }
+            }
+        );
+
+        expect(labels(tasks)).toEqual(['Task a', 'Task b']);
+        expect(delegatesOf('other', { local: tasks }, 'local', new Set())).toHaveLength(1);
+        expect(childTask(tasks, 'c2')?.id).toBe('b');
+        expect(looks).toBe(1);
     });
 
     test('leave out one with a place of its own once its task settled', () => {

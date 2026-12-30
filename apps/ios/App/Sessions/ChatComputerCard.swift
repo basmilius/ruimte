@@ -347,9 +347,9 @@ struct ComputerCardState {
 
     func held(_ wait: ComputerUseStatusWaitingForItem) -> String {
         guard let title = wait.holder?.title else {
-            return String(localized: "Another chat has \(appName). This chat goes on once the app is free.")
+            return String(localized: "Another chat has \(appName). This chat continues once the app is free.")
         }
-        return String(localized: "\(title) has \(appName). This chat goes on once the app is free.")
+        return String(localized: "\(title) has \(appName). This chat continues once the app is free.")
     }
 }
 

@@ -629,12 +629,12 @@
         }
       }
     },
-    "A change to the routine asks again." : {
+    "You approve it again after a change to the routine." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Een wijziging van de routine vraagt het opnieuw."
+            "value" : "Na een wijziging van de routine keur je hem opnieuw goed."
           }
         }
       }
@@ -1103,12 +1103,12 @@
         }
       }
     },
-    "A change to a command, folder or variable asks again." : {
+    "You approve it again after a change to a command, folder or variable." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Een wijziging van een commando, map of variabele vraagt het opnieuw."
+            "value" : "Na een wijziging van een commando, map of variabele keur je het opnieuw goed."
           }
         }
       }
@@ -10902,7 +10902,7 @@
         }
       }
     },
-    "The terminal did not take the command. Open the preview again." : {
+    "The terminal did not accept the command. Open the preview again." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -20146,12 +20146,12 @@
         }
       }
     },
-    "No alerts on this iPhone during these hours. Agents keep working. Afterward you hear what still waits." : {
+    "No alerts on this iPhone during these hours. Agents keep working. Afterward, you get what still waits." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geen meldingen op deze iPhone tijdens deze uren. Agents werken door. Daarna hoor je wat nog wacht."
+            "value" : "Geen meldingen op deze iPhone tijdens deze uren. Agents werken door. Wat dan nog wacht, krijg je erna."
           }
         }
       }
@@ -25396,7 +25396,7 @@
         }
       }
     },
-    "The limit has reset. Send a message to go on." : {
+    "The limit has reset. Send a message to continue." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -25753,7 +25753,7 @@
         }
       }
     },
-    "went on for \"%@\", failed after %@" : {
+    "continued for \"%@\", failed after %@" : {
       "comment" : "Follows This chat. The first %@ is a sub-agent or a task, the second how long, as 1m 21s",
       "localizations" : {
         "nl" : {
@@ -31371,12 +31371,12 @@
         }
       }
     },
-    "This card names no project." : {
+    "This card does not belong to a project." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deze kaart noemt geen project."
+            "value" : "Deze kaart hoort niet bij een project."
           }
         }
       }
@@ -31401,22 +31401,12 @@
         }
       }
     },
-    "Go on" : {
+    "These tasks now wait for something else. Check them and tap Continue again." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verdergaan"
-          }
-        }
-      }
-    },
-    "Something else holds these tasks now. Check them and tap Go on again." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Er houdt nu iets anders deze taken tegen. Bekijk ze en tik weer op Verdergaan."
+            "value" : "Deze taken wachten nu op iets anders. Bekijk ze en tik weer op Doorgaan."
           }
         }
       }
@@ -32399,12 +32389,12 @@
         }
       }
     },
-    "A chat in a worktree works on its own copy, apart from your files." : {
+    "In a worktree, a chat works on its own copy of your files." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Een chat in een worktree werkt in een eigen kopie, los van je bestanden."
+            "value" : "In een worktree werkt een chat in een eigen kopie van je bestanden."
           }
         }
       }
@@ -32472,12 +32462,12 @@
         }
       }
     },
-    "Nothing ran here after a chat." : {
+    "No task ran here after a chat." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hier draaide niets na een chat."
+            "value" : "Hier draaide geen task na een chat."
           }
         }
       }
@@ -33258,7 +33248,7 @@
         }
       }
     },
-    "Working, but nothing heard for a while" : {
+    "Working, but silent for a while" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33480,7 +33470,7 @@
         }
       }
     },
-    "%@ has %@. This chat goes on once the app is free." : {
+    "%@ has %@. This chat continues once the app is free." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33540,7 +33530,7 @@
         }
       }
     },
-    "An agent can't use a terminal app" : {
+    "An agent cannot use a terminal app" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33570,7 +33560,7 @@
         }
       }
     },
-    "Another chat has %@. This chat goes on once the app is free." : {
+    "Another chat has %@. This chat continues once the app is free." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33672,7 +33662,7 @@
         }
       }
     },
-    "Couldn't choose %@" : {
+    "Could not choose %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33682,7 +33672,7 @@
         }
       }
     },
-    "Couldn't click" : {
+    "Could not click" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33692,7 +33682,7 @@
         }
       }
     },
-    "Couldn't click %@" : {
+    "Could not click %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33702,7 +33692,7 @@
         }
       }
     },
-    "Couldn't drag" : {
+    "Could not drag" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33712,7 +33702,7 @@
         }
       }
     },
-    "Couldn't drag %@" : {
+    "Could not drag %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33722,7 +33712,7 @@
         }
       }
     },
-    "Couldn't fill in %@" : {
+    "Could not fill in %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33732,7 +33722,7 @@
         }
       }
     },
-    "Couldn't fill in a field" : {
+    "Could not fill in a field" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33742,7 +33732,7 @@
         }
       }
     },
-    "Couldn't fill in the form" : {
+    "Could not fill in the form" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33752,7 +33742,7 @@
         }
       }
     },
-    "Couldn't list the apps" : {
+    "Could not list the apps" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33762,7 +33752,7 @@
         }
       }
     },
-    "Couldn't open %@" : {
+    "Could not open %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33772,7 +33762,7 @@
         }
       }
     },
-    "Couldn't open the app" : {
+    "Could not open the app" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33782,7 +33772,7 @@
         }
       }
     },
-    "Couldn't press %@" : {
+    "Could not press %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33792,7 +33782,7 @@
         }
       }
     },
-    "Couldn't press keys" : {
+    "Could not press keys" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33802,7 +33792,7 @@
         }
       }
     },
-    "Couldn't read %@" : {
+    "Could not read %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33812,7 +33802,7 @@
         }
       }
     },
-    "Couldn't read an element" : {
+    "Could not read an element" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33822,7 +33812,7 @@
         }
       }
     },
-    "Couldn't read the window" : {
+    "Could not read the window" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33832,7 +33822,7 @@
         }
       }
     },
-    "Couldn't scroll" : {
+    "Could not scroll" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33842,7 +33832,7 @@
         }
       }
     },
-    "Couldn't type" : {
+    "Could not type" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33852,7 +33842,7 @@
         }
       }
     },
-    "Couldn't type in %@" : {
+    "Could not type in %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -33862,7 +33852,7 @@
         }
       }
     },
-    "Couldn't use the menus" : {
+    "Could not use the menus" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -34318,7 +34308,7 @@
         }
       }
     },
-    "The Mac is locked, so the agent can't use its apps." : {
+    "The Mac is locked, so the agent cannot use its apps." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -34338,7 +34328,7 @@
         }
       }
     },
-    "The Mac was locked in between" : {
+    "The Mac was locked in the meantime" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -34368,7 +34358,7 @@
         }
       }
     },
-    "The app did not take it" : {
+    "The app did not accept it" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -34388,7 +34378,7 @@
         }
       }
     },
-    "The picture stands still" : {
+    "Picture not updating" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -35269,7 +35259,7 @@
         }
       }
     },
-    "Went on, %lld tasks are done" : {
+    "Continued, %lld tasks are done" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -35277,13 +35267,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Went on, 1 task is done"
+                  "value" : "Continued, 1 task is done"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Went on, %lld tasks are done"
+                  "value" : "Continued, %lld tasks are done"
                 }
               }
             }
@@ -35295,13 +35285,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verder gegaan, 1 taak is klaar"
+                  "value" : "Verdergegaan, 1 taak is klaar"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verder gegaan, %lld taken zijn klaar"
+                  "value" : "Verdergegaan, %lld taken zijn klaar"
                 }
               }
             }
@@ -35309,7 +35299,7 @@
         }
       }
     },
-    "Went on after %lld messages" : {
+    "Continued after %lld messages" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -35317,13 +35307,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Went on after a message"
+                  "value" : "Continued after a message"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Went on after %lld messages"
+                  "value" : "Continued after %lld messages"
                 }
               }
             }
@@ -35335,13 +35325,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verder gegaan na een bericht"
+                  "value" : "Verdergegaan na een bericht"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Verder gegaan na %lld berichten"
+                  "value" : "Verdergegaan na %lld berichten"
                 }
               }
             }
@@ -35579,52 +35569,52 @@
         }
       }
     },
-    "Went on at a scheduled wake-up" : {
+    "Continued at a scheduled wake-up" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verder gegaan op een geplande wekker"
+            "value" : "Verdergegaan op een geplande wekker"
           }
         }
       }
     },
-    "Went on by itself" : {
+    "Continued by itself" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zelf verder gegaan"
+            "value" : "Zelf verdergegaan"
           }
         }
       }
     },
-    "Went on, %@" : {
+    "Continued, %@" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verder gegaan, %@"
+            "value" : "Verdergegaan, %@"
           }
         }
       }
     },
-    "Went on, \"%@\" failed" : {
+    "Continued, \"%@\" failed" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verder gegaan, \"%@\" is mislukt"
+            "value" : "Verdergegaan, \"%@\" is mislukt"
           }
         }
       }
     },
-    "Went on, \"%@\" is done" : {
+    "Continued, \"%@\" is done" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verder gegaan, \"%@\" is klaar"
+            "value" : "Verdergegaan, \"%@\" is klaar"
           }
         }
       }
@@ -35869,12 +35859,12 @@
         }
       }
     },
-    "%lld not" : {
+    "%lld not done" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld niet"
+            "value" : "%lld niet gedaan"
           }
         }
       }
@@ -35939,7 +35929,7 @@
         }
       }
     },
-    "%lld parts stand here as text" : {
+    "%lld parts shown as text" : {
       "localizations" : {
         "en" : {
           "variations" : {
@@ -35947,13 +35937,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "One part stands here as text"
+                  "value" : "One part shown as text"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld parts stand here as text"
+                  "value" : "%lld parts shown as text"
                 }
               }
             }
@@ -35965,13 +35955,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "Eén onderdeel staat hier als tekst"
+                  "value" : "Eén onderdeel als tekst getoond"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld onderdelen staan hier als tekst"
+                  "value" : "%lld onderdelen als tekst getoond"
                 }
               }
             }
@@ -35989,12 +35979,12 @@
         }
       }
     },
-    "This is how it was at %@." : {
+    "Last read at %@." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dit is de stand van %@."
+            "value" : "Laatst gelezen om %@."
           }
         }
       }

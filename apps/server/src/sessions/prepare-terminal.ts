@@ -125,7 +125,7 @@ export class PrepareTerminal {
             throw new CodedError('terminal-prepare-unconfirmed', 'The command may already be in the terminal. Check it before you try again.');
         }
         if (outcome === 'refused') {
-            throw new CodedError('terminal-editor-refused', 'The terminal did not take the command. Nothing was pasted. Open the preview again.');
+            throw new CodedError('terminal-editor-refused', 'The terminal did not accept the command. Nothing was pasted. Open the preview again.');
         }
         return { sessionId: ticket.session.id };
     }
