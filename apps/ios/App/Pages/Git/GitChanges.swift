@@ -233,11 +233,13 @@ struct GitChangesList: View {
         }
         .disabled(repositories.busy)
         .contextMenu {
-            Button(String(localized: "Pull"), lucideIcon: "arrow-down-to-line") { act(checkout, "pull") }
-            Button(GitPanel.pushLabel(checkout), lucideIcon: "arrow-up-from-line") {
-                act(checkout, GitPanel.pushKind(checkout))
+            ControlGroup {
+                Button(String(localized: "Pull"), lucideIcon: "arrow-down-to-line") { act(checkout, "pull") }
+                Button(GitPanel.pushLabel(checkout), lucideIcon: "arrow-up-from-line") {
+                    act(checkout, GitPanel.pushKind(checkout))
+                }
+                Button(String(localized: "Sync"), lucideIcon: "refresh-cw") { act(checkout, "sync") }
             }
-            Button(String(localized: "Sync"), lucideIcon: "refresh-cw") { act(checkout, "sync") }
             Button(String(localized: "Fetch"), lucideIcon: "cloud-download") { act(checkout, "fetch") }
             if let open {
                 Divider()

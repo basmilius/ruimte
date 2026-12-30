@@ -1258,7 +1258,7 @@ import UIKit
 
         var body: some View {
             HomeOwnRowsReader(
-                now: now, scheduled: scheduled, projects: projects, covered: page.covered,
+                now: now, scheduled: scheduled, projects: projects, covered: { [page] in page.covered },
                 rows: $page.rows)
         }
     }

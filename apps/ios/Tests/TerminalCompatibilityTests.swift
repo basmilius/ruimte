@@ -9,7 +9,7 @@ final class TerminalCompatibilityTests: XCTestCase {
     @MainActor func testAContainerSizeChangeKeepsTheRemoteGridAndItsModes() {
         for fontSize in [10.0, 14, 17, 26] {
             let container = TerminalContainer(frame: CGRect(x: 0, y: 0, width: 402, height: 700))
-            container.configure(fontSize: fontSize, theme: .dark)
+            container.configure(fontSize: fontSize)
             container.setDimensions(cols: 80, rows: 24)
             container.layoutIfNeeded()
             let terminal = container.terminal

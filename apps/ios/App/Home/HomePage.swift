@@ -17,10 +17,8 @@ struct HomePage: View {
     @State private var room = HomeBoxRoom()
     @State private var turning = HomeTurning()
     @State private var scroll = ScrollPosition()
-    /// How tall the page is between the bars.
-    @State private var visible: CGFloat = 0
-    /// Another page or tab stands over Home, until a swipe back shows the first of it again.
-    @State private var covered = false
+    @State private var height = HomePageHeight()
+    @State private var cover = HomeCover()
     @Environment(\.openMobileWorkspace) private var openWorkspace
     @Environment(\.movedOn) private var movedOn
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,10 +41,10 @@ struct HomePage: View {
         .toolbarTitleDisplayMode(.inline)
         .onAppear {
             AppUsage.screen(.screenNow)
-            covered = false
+            cover.now = false
         }
         .onDisappear {
-            covered = true
+            cover.now = true
             // Not where the box goes, since an iPhone that turns on its side draws that anew.
             home.store?.kept.answer.leave()
         }
@@ -68,7 +66,7 @@ struct HomePage: View {
     /// One column in view, or both of the agent as one. The whole page scrolls as one, so the bars and the title do what they do on every page.
     private var narrow: some View {
         ScrollView {
-            HomePagerView(pager: $home.pager, turning: $turning.now, minHeight: visible) { slot in
+            HomePagerView(pager: $home.pager, turning: $turning.now, page: height) { slot in
                 // Part of the page, so a finger on it still turns to another column.
                 column(slot).padding(.bottom, room.height)
             }
@@ -85,7 +83,7 @@ struct HomePage: View {
         .onScrollGeometryChange(for: CGFloat.self) {
             $0.containerSize.height
         } action: { _, height in
-            visible = height
+            self.height.now = height
         }
         .onScrollGeometryChange(for: Double.self) {
             HomeTitle.opacity(scrolled: $0.contentOffset.y + $0.contentInsets.top)
@@ -120,7 +118,7 @@ struct HomePage: View {
 
     private var box: some View {
         HomeBox(
-            runtime: runtime, now: now, scheduled: scheduled, home: home, doors: pressed, room: room, turning: turning)
+            runtime: runtime, now: now, scheduled: scheduled, home: home, room: room, turning: turning)
     }
 
     @ViewBuilder private func column(_ slot: HomePager.Slot) -> some View {
@@ -129,8 +127,10 @@ struct HomePage: View {
             HomeOwnColumn(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, home: home, folds: folds,
                 doors: pressed,
-                calledAway: home.pager.shows(.first) ? home.away : nil, covered: covered,
-                newChat: movedOn.then { newChat = true }, openFolder: movedOn.then { openingFolder = true })
+                calledAway: home.pager.shows(.first) ? home.away : nil, covered: { [cover] in cover.now },
+                newChat: movedOn.then { newChat = true }, openFolder: movedOn.then { openingFolder = true }
+            )
+            .equatable()
         case .first: agents(.first)
         case .second: agents(.second)
         case .both: agents(.both)
@@ -141,9 +141,22 @@ struct HomePage: View {
         HomeAgentColumns(
             part: part, runtime: runtime, now: now, home: home, folds: folds, doors: pressed,
             openLink: movedOn.then { link = $0 }, newChat: movedOn.then { newChat = true },
-            openFolder: movedOn.then { openingFolder = true })
+            openFolder: movedOn.then { openingFolder = true }
+        )
+        .equatable()
     }
+}
 
+/// Whether another page or tab stands over Home, until a swipe back shows the first of it again. An object, so only what
+/// reads it is drawn again as a page comes and goes.
+@MainActor @Observable final class HomeCover {
+    var now = false
+}
+
+/// How tall the page is between the bars. It changes on every frame while a bar comes or goes, so nothing but the frame
+/// around the columns reads it.
+@MainActor @Observable final class HomePageHeight {
+    var now: CGFloat = 0
 }
 
 struct HomeWordmark: ToolbarContent {
@@ -214,7 +227,7 @@ struct HomePagerView<Column: View>: View {
     /// Whether the row moves, by a finger or by itself.
     @Binding var turning: Bool
     /// Set where the page around the row scrolls: the row is then as tall as the column in view, and at least this.
-    var minHeight: CGFloat?
+    var page: HomePageHeight?
     @ViewBuilder let column: (HomePager.Slot) -> Column
     @State private var position = ScrollPosition(idType: HomePager.Slot.self)
     @State private var paging = false
@@ -227,7 +240,7 @@ struct HomePagerView<Column: View>: View {
                 ForEach(pager.slots, id: \.self) { slot in
                     column(slot)
                         .frame(width: pager.width(of: slot))
-                        .fixedSize(horizontal: false, vertical: minHeight != nil)
+                        .fixedSize(horizontal: false, vertical: page != nil)
                         .onGeometryChange(for: CGFloat.self) {
                             $0.size.height
                         } action: {
@@ -242,14 +255,14 @@ struct HomePagerView<Column: View>: View {
                 }
             }
             .scrollTargetLayout()
-            .frame(height: height, alignment: .top)
+            .modifier(HomePagerHeight(page: page, column: shownHeight))
         }
-        .frame(height: height)
+        .modifier(HomePagerHeight(page: page, column: shownHeight))
         // Never taller than its room. A column is at least as tall as the margin it keeps under the box, and that margin
         // comes from this height, so in the little room halfway a turn the page would lay out again without an end.
-        .frame(minHeight: minHeight == nil ? 0 : nil, maxHeight: minHeight == nil ? .infinity : nil)
+        .frame(minHeight: page == nil ? 0 : nil, maxHeight: page == nil ? .infinity : nil)
         // A column next to a shorter one shows whole while it comes in.
-        .scrollClipDisabled(minHeight != nil)
+        .scrollClipDisabled(page != nil)
         .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
         .scrollPosition($position, anchor: .leading)
         .scrollIndicators(.hidden)
@@ -281,7 +294,7 @@ struct HomePagerView<Column: View>: View {
         .sensoryFeedback(.selection, trigger: pager.leftmost)
     }
 
-    private var height: CGFloat? { minHeight.map { max($0, heights[pager.slots[pager.first]] ?? 0) } }
+    private var shownHeight: CGFloat { heights[pager.slots[pager.first]] ?? 0 }
 
     private func column(at geometry: ScrollGeometry) -> Int {
         Int(((geometry.contentOffset.x + geometry.contentInsets.leading) / max(1, pager.columnWidth)).rounded())
@@ -295,6 +308,16 @@ struct HomePagerView<Column: View>: View {
 
     private func ground(_ slot: HomePager.Slot) -> some View {
         (pager.inView > 1 && slot == .own ? MobileStyle.canvas : MobileStyle.surface).ignoresSafeArea()
+    }
+}
+
+private struct HomePagerHeight: ViewModifier {
+    let page: HomePageHeight?
+    /// How tall the column in view is.
+    let column: CGFloat
+
+    func body(content: Content) -> some View {
+        content.frame(height: page.map { max($0.now, column) }, alignment: .top)
     }
 }
 

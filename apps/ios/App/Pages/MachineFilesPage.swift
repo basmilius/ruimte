@@ -261,14 +261,15 @@ struct MachineFilesPage: View {
     /// ways a project hands a file on.
     @ViewBuilder private func entryMenu(_ entry: FsEntry, directory: Bool, project: FilesProject) -> some View {
         let entryPath = entry.path
-        Button(String(localized: "Open"), lucideIcon: "file") {
-            selectedEntry = FileDestination(path: entryPath, directory: directory)
+        ControlGroup {
+            Button(String(localized: "Open"), lucideIcon: "file") {
+                selectedEntry = FileDestination(path: entryPath, directory: directory)
+            }
+            if !directory, let target = changeTarget(entryPath) {
+                Button(String(localized: "Changes"), lucideIcon: "file-diff") { diff = target }
+            }
+            Button(String(localized: "Rename"), lucideIcon: "square-pen") { naming = .rename(entryPath) }
         }
-        if !directory, let target = changeTarget(entryPath) {
-            Button(String(localized: "Open changes"), lucideIcon: "file-diff") { diff = target }
-        }
-        Button(String(localized: "Rename…"), lucideIcon: "square-pen") { naming = .rename(entryPath) }
-        Divider()
         let folder = directory ? entryPath : MachinePath(inferring: entryPath).parent(entryPath)
         Button(String(localized: "New file…"), lucideIcon: "file-plus") { naming = .newFile(in: folder) }
         Button(String(localized: "New folder…"), lucideIcon: "folder-plus") { naming = .newFolder(in: folder) }

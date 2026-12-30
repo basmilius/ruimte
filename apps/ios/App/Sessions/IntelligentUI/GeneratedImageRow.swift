@@ -204,8 +204,12 @@ private struct GeneratedImageReady: View {
     }
 
     @ViewBuilder private var actions: some View {
+        ControlGroup { sharing }
         Button(String(localized: "Open large"), lucideIcon: "maximize-2") { openLarge() }
             .disabled(thumbnail == nil)
+    }
+
+    @ViewBuilder private var sharing: some View {
         if let thumbnail, let read = reader {
             ShareLink(
                 item: ChatImageFile(
@@ -216,7 +220,7 @@ private struct GeneratedImageReady: View {
             }
         }
         if saveToProject != nil {
-            Button(String(localized: "Save to project…"), lucideIcon: "folder-down") { save() }
+            Button(String(localized: "Save"), lucideIcon: "folder-down") { save() }
                 .disabled(thumbnail == nil || saving)
         }
         if let prompt {

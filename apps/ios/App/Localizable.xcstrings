@@ -1,6 +1,126 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Dismiss suggestion" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestie sluiten"
+          }
+        }
+      }
+    },
+    "Earlier prompts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eerdere prompts"
+          }
+        }
+      }
+    },
+    "Fills in the suggested message" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vult het voorgestelde bericht in"
+          }
+        }
+      }
+    },
+    "No point has an answer yet. Send again to send them as they are." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog geen punt heeft een antwoord. Verstuur nogmaals om ze zo te sturen."
+          }
+        }
+      }
+    },
+    "%lld files, not kept" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 file, not kept"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files, not kept"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bestand, niet bewaard"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bestanden, niet bewaard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld points have no answer. Send again to leave them out." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 point has no answer. Send again to leave it out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld points have no answer. Send again to leave them out."
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 punt heeft geen antwoord. Verstuur nogmaals om het weg te laten."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld punten hebben geen antwoord. Verstuur nogmaals om ze weg te laten."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Opens Ruimte and starts a conversation with Voice." : {
       "localizations" : {
         "nl" : {
@@ -27,6 +147,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opent Ruimte om een chat te starten."
+          }
+        }
+      }
+    },
+    "Quote" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Citeren"
+          }
+        }
+      }
+    },
+    "Reply per point" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reageer per punt"
           }
         }
       }
@@ -137,6 +277,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stuur ${message} naar ${chat}"
+          }
+        }
+      }
+    },
+    "Stash prompt" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt stashen"
+          }
+        }
+      }
+    },
+    "Stashed prompts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stashed prompts"
           }
         }
       }
@@ -1650,22 +1810,6 @@
         }
       }
     },
-    "Copy all output" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy all output"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle uitvoer kopiëren"
-          }
-        }
-      }
-    },
     "Copy as @mention" : {
       "localizations" : {
         "en" : {
@@ -3135,22 +3279,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Branch hernoemen…"
-          }
-        }
-      }
-    },
-    "Rename…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rename…"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hernoemen…"
           }
         }
       }
@@ -21909,7 +22037,7 @@
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opnieuw laden"
+            "value" : "Herladen"
           }
         }
       }
@@ -21930,16 +22058,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gesprek opnieuw laden"
-          }
-        }
-      }
-    },
-    "Reload screen" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scherm opnieuw laden"
           }
         }
       }
@@ -26105,16 +26223,6 @@
         }
       }
     },
-    "Theme" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Thema"
-          }
-        }
-      }
-    },
     "There is no update to install on this machine." : {
       "localizations" : {
         "nl" : {
@@ -28838,16 +28946,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opslaan in Foto's"
-          }
-        }
-      }
-    },
-    "Save to project…" : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opslaan in project…"
           }
         }
       }
