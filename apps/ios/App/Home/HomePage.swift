@@ -43,7 +43,11 @@ struct HomePage: View {
             AppUsage.screen(.screenNow)
             covered = false
         }
-        .onDisappear { covered = true }
+        .onDisappear {
+            covered = true
+            // Not where the box goes, since an iPhone that turns on its side draws that anew.
+            home.store?.kept.answer.leave()
+        }
         .onChange(of: home.store?.document?.cards, initial: true) { _, cards in
             if let cards, let store = home.store { folds.keep(cards: cards, on: store.machineID) }
         }
@@ -366,6 +370,8 @@ struct HomeKeeper: ViewModifier {
     let home: HomeModel
     /// Moves when a person asked for what waits on them.
     var asked = 0
+    /// The machine a notification asked Home for, taken once.
+    var machine: Binding<String?> = .constant(nil)
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
@@ -375,6 +381,14 @@ struct HomeKeeper: ViewModifier {
             // A new link brings new sessions, while the machines stay the same.
             .onChange(of: runtime.connectionRevision) { _, _ in reconcile() }
             .onChange(of: asked) { _, _ in home.pager.ask(for: 0) }
+            .onChange(of: machine.wrappedValue, initial: true) { _, id in
+                guard let id else { return }
+                machine.wrappedValue = nil
+                // The machines may still be read when a notification opened the app.
+                if runtime.machines.isEmpty || runtime.machines.contains(where: { $0.id == id }) {
+                    home.pick(id, runtime: runtime)
+                }
+            }
             .onAppear(perform: reconcile)
             .onDisappear { home.stop() }
     }

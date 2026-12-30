@@ -81,11 +81,12 @@ final class HomeAnswer {
     /// The question that ran while Home showed, so its end is news.
     private var followed: String?
     @ObservationIgnored private let defaults: UserDefaults
-    private static let key = "ruimte.ios.home.closedAnswer"
+    @ObservationIgnored private let key: String
 
-    init(defaults: UserDefaults = .standard) {
+    init(machineID: String, defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        put = defaults.string(forKey: Self.key).map { ($0, .closed) }
+        key = "ruimte.ios.home.closedAnswer.\(machineID)"
+        put = defaults.string(forKey: key).map { ($0, .closed) }
     }
 
     var view: HomeAnswerView {
@@ -113,10 +114,10 @@ final class HomeAnswer {
 
     func fold() { set(.folded) }
 
-    /// Only the last question has an answer here, so one id is all a restart has to know.
+    /// Only the last question of a machine has an answer here, so one id is all a restart has to know.
     func close() {
         set(.closed)
-        defaults.set(exchange?.id, forKey: Self.key)
+        defaults.set(exchange?.id, forKey: key)
     }
 
     /// An answer that comes while the person is elsewhere waits for them as a line.

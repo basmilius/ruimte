@@ -100,6 +100,8 @@ final class PhoneRouter {
     var needsYouFocus: String?
     /// Moves when a notification about a machine asked for the first column of Home.
     private(set) var homeAsked = 0
+    /// The machine whose Home a notification asked for, until Home stands on it.
+    var homeMachine: String?
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
     var searchQuery = ""
     /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
@@ -140,6 +142,7 @@ final class PhoneRouter {
         if let place {
             tab = .home
             path = []
+            homeMachine = notification.machineID
             // The box stands under every column, the cards only in the first.
             if place == .needsYou { homeAsked += 1 }
             return

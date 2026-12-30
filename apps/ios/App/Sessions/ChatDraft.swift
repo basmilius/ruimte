@@ -773,6 +773,47 @@ final class ChatComposition {
             : NSRange(location: typed.location + (text as NSString).length - length, length: typed.length)
     }
 
+    /// Moves the message here above what `other` holds. A file that cannot be copied stays here, and `other` says why.
+    func move(to other: ChatComposition) {
+        let (message, held) = takeOut()
+        if held.isEmpty { other.prepend(message, body: message.body, uploads: []) }
+        Task {
+            if !held.isEmpty { uploads = await other.receive(message, files: held) + uploads }
+            // Saved there before it is let go here, so an app that ends meanwhile loses nothing.
+            await other.flush()
+            sent()
+            await flush()
+        }
+    }
+
+    /// Answers with the files it could not take.
+    private func receive(_ message: ChatDraftRecord, files held: [ChatUpload]) async -> [ChatUpload] {
+        var copies: [UUID: ChatUpload] = [:]
+        for upload in held {
+            do {
+                if let problem = MessageLimits.attachmentProblem(
+                    count: uploads.count + copies.count + 1,
+                    bytes: (uploads + copies.values).reduce(upload.size) { $0 + $1.size })
+                {
+                    throw DraftFailure(problem)
+                }
+                let data = try await Task.detached { try Data(contentsOf: upload.url) }.value
+                copies[upload.id] = try await files.stage(data: data, name: upload.name, mime: upload.mime)
+            } catch { problem = error.localizedDescription }
+        }
+        let body = message.body
+        let left = body.pills.filter { copies[$0.upload] == nil }
+        let rewrite = ChatTextRewrite(
+            body.text, replacing: left.map { (NSRange(location: $0.location, length: 1), "") })
+        let pills = body.pills.compactMap { pill in
+            copies[pill.upload].map { ChatDraftPill(location: rewrite.place(pill.location), upload: $0.id) }
+        }
+        prepend(
+            message, body: ChatDraftBody(text: rewrite.text, pills: pills, quotes: rewrite.place(body.quotes)),
+            uploads: held.compactMap { copies[$0.id] })
+        return held.filter { copies[$0.id] == nil }
+    }
+
     func takeBack(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) throws {
         if let problem = MessageLimits.attachmentProblem(
             count: uploads.count + added.count, bytes: (uploads + added).reduce(0) { $0 + $1.size })

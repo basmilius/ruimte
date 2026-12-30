@@ -285,6 +285,7 @@ final class PadRouterTests: XCTestCase {
         router.open(chat, onHome: .box)
         XCTAssertEqual(router.detail, .now)
         XCTAssertFalse(router.sidebarShown, "The prompt box is in the content")
+        XCTAssertEqual(router.homeMachine, "mac")
         router.open(chat, onHome: .needsYou)
         XCTAssertEqual(router.detail, .now)
         XCTAssertTrue(router.sidebarShown)

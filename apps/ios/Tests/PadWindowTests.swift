@@ -156,7 +156,7 @@ import UIKit
         router.openProject(fixture.workspace, view: "notes")
         router.openProject(fixture.workspace)
         router.sidebar = .detailOnly
-        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        PadCommandTarget(router: router, waiting: { [] }, settings: {}).search()
         #expect(router.searching)
         #expect(router.sidebarShown)
         #expect(router.path.isEmpty)
@@ -252,7 +252,7 @@ import UIKit
         #expect(terminal.becomeFirstResponder())
 
         let router = PadRouter()
-        PadCommandTarget(router: router, now: NowModel(), settings: {}).search()
+        PadCommandTarget(router: router, waiting: { [] }, settings: {}).search()
         #expect(cleared == 1)
         #expect(!router.searching)
         terminal.resignFirstResponder()
