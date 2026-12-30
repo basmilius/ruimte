@@ -1,4 +1,5 @@
 import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
+import { useChatRow } from '@adecore/agents-react/state';
 import { Button, Icon, Spinner, useTickingText } from '@adecore/ui';
 import { formatDuration } from '@adecore/ui/format';
 import type { ComputerControlAction, ComputerPicture, ComputerSessionMode } from '@ruimte/contracts';
@@ -6,6 +7,8 @@ import clsx from 'clsx';
 import { ChevronRight, CirclePause, Hourglass, Lock, Pause } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
+import { typedBefore } from '@/chat/computer-typed';
 import { openReference } from '@/chat/referables';
 import { actionLine } from '@/computer/action-words';
 import { appsOf, computerActions, DESKTOP_GONE, type ComputerAction, type ComputerApp } from '@/computer/actions';
@@ -369,7 +372,11 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
 
     const run = `${endpointId}\n${chatId}\n${steps[0]?.id ?? ''}`;
     const enlarged = useEnlarged(run);
-    const actions = computerActions(steps);
+    const typed = useChatRow(
+        chatId,
+        useShallow((row) => typedBefore(row, steps[0]?.id))
+    );
+    const actions = computerActions(steps, typed);
     const last = actions.at(-1);
     const waits = approval !== null || place !== null;
     const atWork = latest && (session !== null || waits || last?.state === 'running');
