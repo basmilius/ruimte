@@ -11,6 +11,13 @@ export function browserStorage(): KeyValueStorage | null {
     }
 }
 
+export function storedKeys(prefix: string): string[] {
+    const storage = browserStorage() as (KeyValueStorage & Pick<Storage, 'key' | 'length'>) | null;
+    const names = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? '');
+
+    return names.filter((name) => name.startsWith(prefix));
+}
+
 export interface StoredValue<Value, Stored = Value> {
     /* Null when nothing is stored, the storage refuses, or what is stored does not fit. */
     read(storage?: Pick<Storage, 'getItem'> | null): Value | null;
@@ -46,7 +53,6 @@ export function storedJson<Value, Stored = Value>(key: string, schema: z.ZodType
     };
 }
 
-/* A list that drops what is no string. */
 export const stringList = z.array(z.unknown()).transform((items) => items.filter((item): item is string => typeof item === 'string'));
 
 /* Lists of ids per project key, dropping what is no string. */

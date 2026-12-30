@@ -27,9 +27,8 @@ export interface SplashLaunch {
 }
 
 /*
- * What a browser node shows before it has an address: the project's launches that serve a page, the
- * dev servers running on its machine, and the ports one usually arrives on. Picking one gives the
- * node its address, which is what starts the page; the address bar over it does the same thing.
+ * What a browser node shows before it has an address. Picking a tile gives the node its address, which is what starts
+ * the page.
  *
  * A person on the machine itself can put a running port on a tunnel hostname here, for a browser outside Ruimte.
  */

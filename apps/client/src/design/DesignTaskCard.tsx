@@ -114,8 +114,8 @@ export function DesignTaskCard({ row, agentId, folder }: { row: HostTaskRow; age
 }
 
 /*
- * A page that is not there yet: a bar, a heading beside an image, a row of three, under a slow light while the
- * agent works. It looks like no design on purpose, so nothing in it is mistaken for what the agent makes.
+ * A page that is not there yet. It looks like no design on purpose, so nothing in it is mistaken for what the agent
+ * makes.
  */
 function PagePlaceholder({ working }: { working: boolean }) {
     const block = 'block rounded-md bg-surface-active';

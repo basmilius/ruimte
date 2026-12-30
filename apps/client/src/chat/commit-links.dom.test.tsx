@@ -64,7 +64,9 @@ test('a hash of a commit the machine has opens that commit, and any other stays 
     expect(useFiles.getState().tabs[0]).toMatchObject({ view: { cwd: '/work/atlas/library', scope: 'commit', commit: SHA } });
 });
 
-const found = (cwd: string) => ({ commits: [{ hash: '30e7316e3', sha: SHA, subject: 'Keep the order', cwd }] });
+function found(cwd: string) {
+    return { commits: [{ hash: '30e7316e3', sha: SHA, subject: 'Keep the order', cwd }] };
+}
 
 test('a commit opens where the machine has it now, and not in the worktree it was found in', async () => {
     await openReply(() => machine.answer('git.findCommits', () => found('/work/worktrees/gone')));

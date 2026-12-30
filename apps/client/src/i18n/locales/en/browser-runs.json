@@ -18,6 +18,8 @@
         "earlier_other": "{{count}} earlier steps",
         "count_one": "{{count}} step",
         "count_other": "{{count}} steps",
+        "others_one": "{{count}} other tool call",
+        "others_other": "{{count}} other tool calls",
         "failedCount_one": "{{count}} failed",
         "failedCount_other": "{{count}} failed",
         "page": {

@@ -135,11 +135,11 @@ describe('Settings > Agents > Computer use app grants', () => {
             await until(() => buttonWithText('Show in Finder') !== null);
             await clickOn(buttonWithText('Show in Finder'));
 
-            expect(everything()).toContain("Couldn't show Ruimte Computer Use");
+            expect(everything()).toContain('Could not show Ruimte Computer Use');
 
             await clickOn(buttonWithText('Show in Finder'));
 
-            expect(everything()).not.toContain("Couldn't show Ruimte Computer Use");
+            expect(everything()).not.toContain('Could not show Ruimte Computer Use');
             expect(reveals).toBe(2);
             expect(machine.requests('computer.requestGrant')).toEqual([]);
 

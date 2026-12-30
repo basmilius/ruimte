@@ -23,6 +23,7 @@ import { startProcessWarnings } from '@/processes/watch';
 import { startAgentProjectWatch } from '@/project/agent-project-watch';
 import { bootWindow } from '@/project/open';
 import { startShowViewWatch } from '@/project/show-view-watch';
+import { startWindowClosing } from '@/project/window-closing';
 import { startWindowTabs } from '@/project/window-tabs';
 import { startMergeProposalWatch } from '@/proposals/merge-watch';
 import { startTunnelProposalWatch } from '@/proposals/tunnel-watch';
@@ -49,6 +50,7 @@ import { startProviderDetection } from '@/transport/provider-detection';
 import { startStartupReport } from '@/transport/startup-report';
 import { startWakeReconnect } from '@/transport/wake';
 import { startConsentWatch } from '@/tunnels/consent-watch';
+import { startHandedView } from '@/view-windows/handed-view';
 import { configureClient } from '@/wiring/client-config';
 import { installClientHooks } from '@/wiring/client-hooks';
 import { startAutoRegistration } from '@/workspace/auto-register-watch';
@@ -168,9 +170,11 @@ const STEPS: readonly (() => unknown)[] = [
     startConnections,
     startProjectList,
     startWindowTabs,
+    () => startWindowClosing(),
     // After the cached lists are in, so the switch screen can name the project it is opening.
     bootWindow,
     startShowViewWatch,
+    startHandedView,
     startAgentProjectWatch,
     startPageHolds,
     startCapture,

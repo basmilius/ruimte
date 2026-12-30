@@ -11,7 +11,6 @@ interface MenuLaunch {
     name: string;
     /* A process of it runs, or is being stopped; a group through its members. */
     live: boolean;
-    /* It runs in a worktree. */
     liveInWorktree?: boolean;
 }
 

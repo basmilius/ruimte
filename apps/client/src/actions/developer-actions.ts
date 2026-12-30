@@ -130,9 +130,8 @@ function filesLine(paths: readonly string[]): string {
 }
 
 /*
- * The git panel, the branch menu, the commit box, the conflict view and the worktree dialogs as
- * actions. A person's own dialogs are the confirmation, so a person runs straight through; Voice is
- * asked first for anything that throws work away, writes history or reaches a remote.
+ * A person's own dialogs are the confirmation, so a person runs straight through; Voice is asked first for anything
+ * that throws work away, writes history or reaches a remote.
  */
 export function developerActions(document: StoreApi<DocumentState>, overrides: Partial<DeveloperMachine> = {}): ActionHandlers<void> {
     const machine: DeveloperMachine = { ...LIVE_MACHINE, ...overrides };

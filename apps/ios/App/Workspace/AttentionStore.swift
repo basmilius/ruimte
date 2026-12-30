@@ -111,12 +111,15 @@ final class AttentionStore {
     /// What each chat is called by its CLI, for one no project names.
     private(set) var titles: [String: String] = [:]
     private(set) var activity: [String: ChatActivity] = [:]
+    private(set) var heldTasks: [String: HeldTasks] = [:]
     /// Chats whose last turn failed or stopped on a limit.
     private(set) var stops: [String: NodeStop] = [:]
     /// When this client saw a session stop, or when the machine raised its mark, in epoch milliseconds.
     private var stoppedAt: [String: Double] = [:]
     /// When the machine says a session's last turn ended, in epoch milliseconds.
     private var endedAt: [String: Double] = [:]
+    /// When a person last read a session, on any device, in epoch milliseconds.
+    private(set) var readAt: [String: Double] = [:]
     /// The machine keeps every turn that ended, so nothing is marked from statuses seen here.
     private var marksTurns = false
     private var pushEntries: [String: PushAttentionEntry] = [:]
@@ -221,6 +224,8 @@ final class AttentionStore {
         let going = ChatActivity(info: info)
         let kept = going.isEmpty ? nil : going
         if activity[id] != kept { activity[id] = kept }
+        let held = HeldTasks(info)
+        if heldTasks[id] != held { heldTasks[id] = held }
         let run = ChatRun(
             provider: info.provider, cwd: info.cwd, running: info.running, turns: Int(info.usage.turns))
         if runs[id] != run { runs[id] = run }
@@ -263,8 +268,11 @@ final class AttentionStore {
         let issued = max(entry.issuedAt, previous?.issuedAt ?? 0)
         let read = max(entry.readThrough, previous?.readThrough ?? 0)
         let ended = [entry.finishedAt, previous?.finishedAt].compactMap { $0 }.max()
-        pushEntries[id] = PushAttentionEntry(nodeId: id, issuedAt: issued, readThrough: read, finishedAt: ended)
+        let looked = [entry.readAt, previous?.readAt].compactMap { $0 }.max()
+        pushEntries[id] = PushAttentionEntry(
+            nodeId: id, issuedAt: issued, readThrough: read, finishedAt: ended, readAt: looked)
         if let ended { endedAt[id] = Double(ended) }
+        if let looked, readAt[id] != Double(looked) { readAt[id] = Double(looked) }
         if read > 0 {
             if read >= issued { unseen.remove(id) }
             if read > (previous?.readThrough ?? 0) {
@@ -325,10 +333,12 @@ final class AttentionStore {
             if let kept = Self.pruned(subagents, to: ids) { subagents = kept }
             if let kept = Self.pruned(titles, to: ids) { titles = kept }
             if let kept = Self.pruned(activity, to: ids) { activity = kept }
+            if let kept = Self.pruned(heldTasks, to: ids) { heldTasks = kept }
             if let kept = Self.pruned(stops, to: ids) { stops = kept }
             let timed = ids.union(pushEntries.keys)
             if let kept = Self.pruned(stoppedAt, to: timed) { stoppedAt = kept }
             if let kept = Self.pruned(endedAt, to: timed) { endedAt = kept }
+            if let kept = Self.pruned(readAt, to: timed) { readAt = kept }
             if let kept = Self.pruned(readings, to: ids) { readings = kept }
             let marked = ids.union(unreadPushIDs)
             if !unseen.isSubset(of: marked) { unseen.formIntersection(marked) }

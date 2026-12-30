@@ -531,7 +531,9 @@ export const resolvedTarget = z.object({
     viewId: z.string().nullable(),
     view: z.string().nullable(),
     endpointId: z.string().nullable(),
-    machine: z.string().nullable()
+    machine: z.string().nullable(),
+    // Only on an AI Chat outside any project: the Chats project that holds it.
+    projectId: z.string().optional()
 });
 
 export type ActionActorKind = z.infer<typeof ActionActorKindSchema>;

@@ -102,7 +102,7 @@ struct ChatTimelineEntry: Identifiable, Equatable {
         /// call and `tools` the line of a run of them.
         case message, call, tools, activity, turnFold, turnStart, selectionSwitch, changedFiles, subagent, forks,
             visual,
-            output, todos, computer
+            output, todos, computer, limit
     }
     let id: String
     let kind: Kind
@@ -111,6 +111,14 @@ struct ChatTimelineEntry: Identifiable, Equatable {
     var branch: ChatSubagentBranch?
     var output: ChatOutputCard?
     var todos: ChatTodoList?
+    var limit: ChatLimitRun?
+    /// What a card of Computer Use went on over between two of its steps, which are its `items`.
+    var asides: [ChatComputerAside] = []
+    /// The step a card of Computer Use is open from, while a command a person opened after it is all that keeps it open;
+    /// what came before stays folded. Nil while the card is wholly open or closed.
+    var openAfter: String?
+    /// What the agent typed before a card of Computer Use.
+    var typedBefore: [String] = []
     /// What the turn before a `selectionSwitch` ran on; the turn in `items` carries what it switched to.
     var switchedFrom: ChatTurnItemSelection?
     /// Whether a `turnFold` hides anything a person may see; one that does not is a label that opens nothing.
@@ -144,7 +152,8 @@ struct ChatTimelineEntry: Identifiable, Equatable {
             && lhs.toggleID == rhs.toggleID && lhs.thought === rhs.thought && lhs.nested == rhs.nested
             && lhs.holds == rhs.holds && lhs.counts == rhs.counts && lhs.startedAt == rhs.startedAt
             && lhs.turnID == rhs.turnID
-            && lhs.opens == rhs.opens && lhs.start === rhs.start
+            && lhs.opens == rhs.opens && lhs.start === rhs.start && lhs.limit == rhs.limit
+            && lhs.asides == rhs.asides && lhs.openAfter == rhs.openAfter && lhs.typedBefore == rhs.typedBefore
     }
 }
 
@@ -208,7 +217,7 @@ extension ChatTimelineEntry {
     /// so a run of work lines stands apart where it meets them.
     @MainActor var isWorkLine: Bool {
         switch kind {
-        case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks: return true
+        case .call, .tools, .turnFold, .turnStart, .subagent, .activity, .forks, .limit: return true
         case .selectionSwitch, .changedFiles, .visual, .output, .todos, .computer: return false
         case .message:
             switch items.first?.item {
@@ -390,6 +399,8 @@ final class ChatPresentation {
     private(set) var revealStays = false
     /// The row a jump landed on, which lights up once.
     private(set) var flash: ChatRowFlash?
+    /// The row inside a card a jump went to, which scrolls into view once the open card drew it.
+    private(set) var revealedInside: ChatRowFlash?
     /// A quote asked to lead back to the reply it quotes; the screen carries it out, since that reply may be on a page
     /// this thread has not read yet.
     private(set) var quoteRequest: ChatQuoteJump?
@@ -426,8 +437,14 @@ final class ChatPresentation {
         }
         // By the items of a turn, since a page may start inside one and leave out the turn's own item.
         expandedTurns.formIntersection(values.compactMap(\.turnId))
-        let toggles = order.flatMap { [ChatTimelineRows.groupID($0), "todos-\($0)", "computer-\($0)"] }
-        expandedGroups.formIntersection(toggles + toggles.map(ChatTimelineRows.openByItself))
+        let toggles = order.flatMap {
+            [ChatTimelineRows.groupID($0), "todos-\($0)", ChatComputerRun.rowID($0), ChatLimitRun.rowID($0)]
+        }
+        let kept = Set(toggles + toggles.map(ChatTimelineRows.openByItself))
+        // A card also has keys that name a call in it.
+        expandedGroups = expandedGroups.filter { id in
+            kept.contains(id) || order.contains { id.hasPrefix("\(ChatComputerRun.rowID($0)):") }
+        }
         openCalls.formIntersection(order)
         expandedSubagents.formIntersection(order)
         setInfo(info)
@@ -547,15 +564,30 @@ final class ChatPresentation {
         if flashing { flash = ChatRowFlash(entryID: entryID) }
     }
 
-    /// Scrolls to a message, unfolding the turn that hides it. False while the message is not loaded.
+    /// Scrolls to a message, or to the line that gathered it, unfolding the turn that hides it. False while the message
+    /// is not loaded.
     func revealItem(_ id: String, flashing: Bool = false) -> Bool {
         guard let record = records[id] else { return false }
-        if !entries.contains(where: { $0.id == id }), let turnID = record.item.turnId {
+        if landing(id) == nil, let turnID = record.item.turnId {
             expandedTurns.insert(turnID)
             rebuild()
         }
-        reveal(entryID: id, flashing: flashing)
+        guard let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }) else {
+            reveal(entryID: landing(id) ?? id, flashing: flashing)
+            return true
+        }
+        if !card.expanded || card.openAfter != nil { toggleComputer(card, open: true) }
+        reveal(entryID: card.id, staying: true)
+        revealedInside = ChatRowFlash(entryID: id)
+        if flashing { flash = ChatRowFlash(entryID: id) }
         return true
+    }
+
+    /// The entry a jump to an item lands on; nil while none shows it.
+    private func landing(_ id: String) -> String? {
+        if entries.contains(where: { $0.id == id }) { return id }
+        return ChatLimitRefusals.rowIDs(entries)[id]
+            ?? entries.first { $0.asides.contains { $0.shows(id) } }?.id
     }
 
     /// Asks to lead a quote in a message back to the reply it quotes, which the screen then looks for.
@@ -564,7 +596,6 @@ final class ChatPresentation {
         quoteRequest = ChatQuoteJump(messageID: messageID, sourceID: sourceID)
     }
 
-    /// Settles a quote's jump.
     func finishQuote(_ jump: ChatQuoteJump, gone: Bool) {
         if gone { goneQuotes.insert(jump.sourceID) }
         if quoteRequest == jump { quoteRequest = nil }
@@ -602,9 +633,39 @@ final class ChatPresentation {
         rebuild()
     }
 
+    /// Opens a card of Computer Use wholly, or closes it over the commands in it that are open.
+    func toggleComputer(_ card: ChatTimelineEntry, open: Bool) {
+        if open {
+            expandedGroups.insert(card.id)
+            expandedGroups.subtract(
+                card.asides.flatMap(\.tools).map { ChatComputerRun.closedKey(card.id, call: $0.id) })
+        } else {
+            expandedGroups.remove(card.id)
+            if let last = card.asides.flatMap(\.tools).last {
+                expandedGroups.insert(ChatComputerRun.closedKey(card.id, call: last.id))
+            }
+        }
+        rebuild()
+    }
+
+    func toggleLimit(_ run: ChatLimitRun) {
+        if expandedGroups.isDisjoint(with: run.toggleIDs) {
+            expandedGroups.formUnion(run.toggleIDs)
+        } else {
+            expandedGroups.subtract(run.toggleIDs)
+        }
+        rebuild()
+    }
+
     /// Opens or folds a call. `holds` is the run to leave open when this folds the one call that kept it so.
     func toggleCall(_ id: String, holds: String? = nil) {
         if let holds { expandedGroups.insert(holds) }
+        // The card that is open only because this call is stays open from there when the call folds.
+        if openCalls.contains(id), let card = entries.first(where: { $0.asides.contains { $0.shows(id) } }),
+            card.openAfter != nil
+        {
+            expandedGroups.insert(ChatComputerRun.heldKey(card.id, call: id))
+        }
         if !openCalls.insert(id).inserted { openCalls.remove(id) }
         rebuild()
     }
@@ -636,6 +697,15 @@ final class ChatPresentation {
         scrollRequest += 1
     }
 
+    /// Opens the conversation of a sub-agent as its own row does; one without a conversation has only that row to show.
+    func openConversation(toolUseID: String) {
+        guard let agent = subagent(toolUseID: toolUseID)?.item.subagentItem, ChatSubagents.canOpen(agent) else {
+            openSubagent(toolUseID: toolUseID)
+            return
+        }
+        conversationRequest = SubagentCrumb(agent)
+    }
+
     private func rebuild() {
         if batching {
             rebuildOwed = true
@@ -662,6 +732,7 @@ final class ChatPresentation {
         let groups = ChatOutputCards.groups(visibleSaved, itemTimes: itemTimes)
         let cards = groups.map(ChatOutputCard.init(saved:))
         rows = ChatVisuals.placed(rows, visuals: visuals, cards: cards, heldFrom: heldFrom)
+        ChatComputerRun.rememberTyped(&rows, of: all)
         let latestRun = rows.last { $0.kind == .computer }?.id
         if latestRun != latestComputerRun { latestComputerRun = latestRun }
         let marks = ChatForking.marks(entries: rows)
@@ -721,33 +792,33 @@ final class ChatPresentation {
         if tasks > 0 {
             return tasks == 1 && !label.isEmpty
                 ? wentOn(done: label)
-                : String(localized: "Went on, \(tasks) tasks are done", comment: "The header of a turn of an agent")
+                : String(localized: "Continued, \(tasks) tasks are done", comment: "The header of a turn of an agent")
         }
         let messages = turn.messageFrom?.count ?? 0
         if messages > 0 {
             return String(
-                localized: "Went on after \(messages) messages", comment: "The header of a turn of an agent")
+                localized: "Continued after \(messages) messages", comment: "The header of a turn of an agent")
         }
         if turn.wakeup == true {
-            return String(localized: "Went on at a scheduled wake-up", comment: "The header of a turn of an agent")
+            return String(localized: "Continued at a scheduled wake-up", comment: "The header of a turn of an agent")
         }
         if label.isEmpty {
-            return String(localized: "Went on by itself", comment: "The header of a turn of an agent")
+            return String(localized: "Continued by itself", comment: "The header of a turn of an agent")
         }
         if turn.taskFailed == true {
             return String(
-                localized: "Went on, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
+                localized: "Continued, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
         }
         if turn.taskToolUseId != nil { return wentOn(done: label) }
         // The words the CLI wakes its agent with for a command it ran in the background.
         if let command = label.firstMatch(of: #/^Background command "([\s\S]+)" completed\b/#) {
             return wentOn(done: String(command.1))
         }
-        return String(localized: "Went on, \(label)", comment: "%@ is what woke the agent, in its CLI's own words")
+        return String(localized: "Continued, \(label)", comment: "%@ is what woke the agent, in its CLI's own words")
     }
 
     private static func wentOn(done label: String) -> String {
-        String(localized: "Went on, \"\(label)\" is done", comment: "%@ is the task or command an agent waited for")
+        String(localized: "Continued, \"\(label)\" is done", comment: "%@ is the task or command an agent waited for")
     }
 }
 
@@ -957,7 +1028,6 @@ enum ChatToolPresentation {
     /// command's.
     static func inBackground(_ tool: ChatToolItem) -> Bool { tool.input["run_in_background"] == .bool(true) }
 
-    // The suffixes of a picture a `Read` looked at.
     private static let imageSuffixes: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg"]
 
     /// The path of the picture a call read; nil for any other call.

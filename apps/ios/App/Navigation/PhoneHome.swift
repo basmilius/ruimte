@@ -3,13 +3,10 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: Home, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
-/// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
-/// back with the pop, a swipe back included; a project keeps the bar under its list of views. Every pushed page has the
-/// amber button into Needs you while something waits elsewhere. The iPad has a split view instead, in `PadHome`.
-///
-/// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
-/// opens with. The router keeps a path for each tab's stack.
+/// The iPhone's tabs, each with a stack of its own. A page pushed on a stack covers the tab bar, so the bar leaves with
+/// the push and comes back with the pop, a swipe back included; a project keeps the bar under its list of views. The
+/// tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search opens
+/// with.
 struct PhoneHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -38,7 +35,7 @@ struct PhoneHome: View {
                                 guard let workspace = workspace(for: target) else { return }
                                 router.openProject(workspace, view: target.isLaunch ? nil : target.viewID)
                             },
-                            addMachine: addMachine)
+                            openSheet: { router.openProject($0).pendingSheet = $1 }, addMachine: addMachine)
                     )
                     .modifier(
                         HomeAnswerSheet(home: home, shows: router.tab == .home && router.path(of: .home).isEmpty) {
@@ -130,7 +127,7 @@ struct PhoneHome: View {
                 machine: Bindable(router).homeMachine)
         )
         .modifier(
-            HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
+            HomeWatch(runtime: runtime, now: now, scheduled: scheduled, home: home) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
     }
@@ -146,7 +143,9 @@ struct PhoneHome: View {
     private func followRest() async {
         if homeRests { await TabBarPushes.barReturned() }
         guard !Task.isCancelled, showsField != homeRests else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { showsField = homeRests }
+        // Only the way in is animated. Leaving Home, the next page gets its first layout in the same transaction and
+        // would grow out of the top left corner.
+        withAnimation(homeRests && !reduceMotion ? .smooth(duration: 0.3) : nil) { showsField = homeRests }
     }
 
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.
@@ -290,14 +289,43 @@ struct HomeWatch: ViewModifier {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
+    let home: HomeModel
     let openTarget: () -> VoiceScene.Place?
     @Environment(\.voiceScene) private var voiceScene
 
     func body(content: Content) -> some View {
         content
             .modifier(ScheduledWatch(runtime: runtime, model: scheduled))
+            .background { NeedsYouWidgetFollower(now: now, scheduled: scheduled, home: home) }
             .task(id: runtime.account?.id) { await AccountPictures.shared.load(for: runtime.account) }
             .onAppear { voiceScene?.openTarget = openTarget }
+    }
+}
+
+/// Hands the needs-you widgets what Home lists. In a view of its own, as `HomeWaitingReader` is.
+private struct NeedsYouWidgetFollower: View {
+    let now: NowModel
+    let scheduled: ScheduledModel
+    let home: HomeModel
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        Color.clear
+            .onChange(of: now.board(with: scheduled.board(now: .now), of: home.standing)) { record() }
+            // A machine may answer without changing the board.
+            .onChange(of: now.unheard) { record() }
+            .onChange(of: now.unreadRoutines(scheduled)) { record() }
+            .onChange(of: now.lost) { record() }
+            // A quiet board changes nothing, and its widget would look older than it is.
+            .onChange(of: phase, initial: true) { _, current in
+                if current == .active { record() }
+            }
+            .accessibilityHidden(true)
+    }
+
+    private func record() {
+        guard now.loaded else { return }
+        NeedsYouWidgetRecorder.record(now, scheduled: scheduled, home: home.standing)
     }
 }
 

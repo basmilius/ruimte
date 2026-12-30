@@ -4,7 +4,9 @@ import { projectSummary } from '../../testing/project-fixtures';
 import { taskOf } from '../../testing/task';
 import { homeGroups, type HomeGroups, type HomeProject } from './own-rows';
 
-const LIVE = { sessions: {}, chats: {}, finishedAt: {} };
+const LIVE = { sessions: {}, chats: {}, turnEnds: {} };
+const NOW = 1000;
+const HOUR = 60 * 60_000;
 
 function node(id: string, patch: Partial<SidebarNode> = {}): SidebarNode {
     return { id, title: id, kind: 'chat', provider: 'claude', status: 'idle', draft: false, ...patch };
@@ -50,7 +52,7 @@ describe('the rows of the first column', () => {
             view('rest', { self: node('rest') })
         ];
 
-        expect(rows(homeGroups([project(views)], LIVE, new Set()))).toEqual({
+        expect(rows(homeGroups([project(views)], LIVE, new Set(), NOW))).toEqual({
             waiting: ['ask'],
             working: ['work'],
             stopped: ['failed', 'silent'],
@@ -64,7 +66,7 @@ describe('the rows of the first column', () => {
         const deeper = node('deeper', { ...asks, task: taskOf('Check the wire', { parentId: 'helper', childId: 'deeper' }) });
         const canvas = view('canvas', { kind: 'canvas', provider: null, nodes: [lead, helper, deeper] });
 
-        expect(rows(homeGroups([project([canvas])], LIVE, new Set()))).toEqual({
+        expect(rows(homeGroups([project([canvas])], LIVE, new Set(), NOW))).toEqual({
             waiting: ['lead < Check the wire'],
             working: ['lead'],
             stopped: [],
@@ -75,7 +77,7 @@ describe('the rows of the first column', () => {
     test('an agent whose child agents go on is still working', () => {
         const views = [view('lead', { self: node('lead', { work: 'delegating' }) })];
 
-        expect(rows(homeGroups([project(views)], LIVE, new Set()))).toEqual({ waiting: [], working: ['lead'], stopped: [], finished: [] });
+        expect(rows(homeGroups([project(views)], LIVE, new Set(), NOW))).toEqual({ waiting: [], working: ['lead'], stopped: [], finished: [] });
     });
 
     test('what finished last stands first', () => {
@@ -85,7 +87,7 @@ describe('the rows of the first column', () => {
             view('newer', { self: node('newer', { finished: true, activity: 2 }) })
         ];
 
-        expect(rows(homeGroups([project(views)], LIVE, new Set())).finished).toEqual(['newer', 'older', 'unknown']);
+        expect(rows(homeGroups([project(views)], LIVE, new Set(), NOW)).finished).toEqual(['newer', 'older', 'unknown']);
     });
 
     test('what a person read stays among the last ten that finished, and what goes on does not', () => {
@@ -97,20 +99,39 @@ describe('the rows of the first column', () => {
             view('snoozed', { self: node('snoozed', { ...asks, snoozedUntil: 9 }) }),
             view('helper', { self: node('helper', { task: taskOf('Write tests', { parentId: 'read-0', childId: 'helper' }) }) })
         ];
-        const finishedAt = Object.fromEntries([
-            ...read.map(({ id }, index) => [`studio:${id}`, 100 + index]),
-            ...['unread', 'works', 'snoozed', 'helper'].map((id) => [`studio:${id}`, 1])
+        const turnEnds = Object.fromEntries([
+            ...read.map(({ id }, index) => [`studio:${id}`, { at: 100 + index, readAt: null }]),
+            ...['unread', 'works', 'snoozed', 'helper'].map((id) => [`studio:${id}`, { at: 1, readAt: null }])
         ]);
 
-        expect(rows(homeGroups([project(views)], { ...LIVE, finishedAt }, new Set())).finished).toEqual([
+        expect(rows(homeGroups([project(views)], { ...LIVE, turnEnds }, new Set(), NOW)).finished).toEqual([
             ...Array.from({ length: 10 }, (_, index) => `read-${11 - index}`),
             'unread'
         ]);
     });
 
+    test('what a person read goes an hour later, and what nobody read stays however long ago it finished', () => {
+        const views = [
+            view('unread', { self: node('unread', { finished: true }) }),
+            ...['read-late', 'read-early', 'watched', 'older-machine'].map((id) => view(id, { self: node(id) }))
+        ];
+        const turnEnds = {
+            'studio:unread': { at: 1, readAt: null },
+            'studio:read-late': { at: 2, readAt: 5 * HOUR },
+            'studio:read-early': { at: 3, readAt: 4 * HOUR },
+            'studio:watched': { at: 5 * HOUR, readAt: 1 },
+            'studio:older-machine': { at: 4 * HOUR, readAt: null }
+        };
+
+        const finishedAt = (now: number): string[] | undefined => rows(homeGroups([project(views)], { ...LIVE, turnEnds }, new Set(), now)).finished;
+
+        expect(finishedAt(5 * HOUR)).toEqual(['watched', 'read-late', 'unread']);
+        expect(finishedAt(6 * HOUR)).toEqual(['unread']);
+    });
+
     test('a chat that is answered elsewhere on Home has no row', () => {
         const views = [view('home', { self: node('home', asks) })];
 
-        expect(rows(homeGroups([project(views)], LIVE, new Set(['home']))).waiting).toEqual([]);
+        expect(rows(homeGroups([project(views)], LIVE, new Set(['home']), NOW)).waiting).toEqual([]);
     });
 });

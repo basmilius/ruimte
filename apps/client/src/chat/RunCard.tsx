@@ -15,9 +15,9 @@ export function Elapsed({ since }: { since: number }) {
 
 interface RunCardProps {
     label?: string;
-    /* Beside the words, or nothing where the pictures stand among them. */
+    /* Beside the words, or left out where there is none or the pictures stand among them. */
     picture?: ReactNode;
-    /* How the agent stands, before the name; nothing once it is done. */
+    /* How the agent stands, before the name; the app, once it is done and nothing shows its window. */
     mark?: ReactNode;
     name: string;
     detail: ReactNode;

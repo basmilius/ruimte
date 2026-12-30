@@ -20,7 +20,7 @@
         "takenOver": "The agent continues 5 seconds after you leave the app.",
         "locked": "The Mac is locked, so the agent cannot use its apps.",
         "lockedShort": "The Mac is locked",
-        "still": "The picture stands still",
+        "still": "Picture not updating",
         "older": "Update Ruimte on {{machine}} to see the window here.",
         "takeOver": "Take over",
         "stop": "Stop",
@@ -33,6 +33,8 @@
         "switched": "Switched to {{app}}",
         "count_one": "{{count}} step",
         "count_other": "{{count}} steps",
+        "others_one": "{{count}} other tool call",
+        "others_other": "{{count}} other tool calls",
         "failed_one": "{{count}} failed",
         "failed_other": "{{count}} failed",
         "twoApps": "{{app}} and {{other}}",
@@ -42,81 +44,81 @@
             "look": {
                 "now": "Reading the window",
                 "done": "Read the window",
-                "failed": "Couldn't read the window"
+                "failed": "Could not read the window"
             },
             "apps": {
                 "now": "Listing the apps",
                 "done": "Listed the apps",
-                "failed": "Couldn't list the apps"
+                "failed": "Could not list the apps"
             },
             "open": {
                 "now": "Opening an app",
                 "done": "Opened an app",
-                "failed": "Couldn't open the app",
+                "failed": "Could not open the app",
                 "nowOn": "Opening {{object}}",
                 "doneOn": "Opened {{object}}",
-                "failedOn": "Couldn't open {{object}}"
+                "failedOn": "Could not open {{object}}"
             },
             "click": {
                 "now": "Clicking",
                 "done": "Clicked",
-                "failed": "Couldn't click",
+                "failed": "Could not click",
                 "nowOn": "Clicking {{object}}",
                 "doneOn": "Clicked {{object}}",
-                "failedOn": "Couldn't click {{object}}"
+                "failedOn": "Could not click {{object}}"
             },
             "type": {
                 "now": "Typing",
                 "done": "Typed text",
-                "failed": "Couldn't type",
+                "failed": "Could not type",
                 "nowOn": "Typing in {{object}}",
                 "doneOn": "Typed in {{object}}",
-                "failedOn": "Couldn't type in {{object}}"
+                "failedOn": "Could not type in {{object}}"
             },
             "key": {
                 "now": "Pressing keys",
                 "done": "Pressed keys",
-                "failed": "Couldn't press keys",
+                "failed": "Could not press keys",
                 "nowOn": "Pressing {{object}}",
                 "doneOn": "Pressed {{object}}",
-                "failedOn": "Couldn't press {{object}}"
+                "failedOn": "Could not press {{object}}"
             },
             "setValue": {
                 "now": "Filling in a field",
                 "done": "Filled in a field",
-                "failed": "Couldn't fill in a field",
+                "failed": "Could not fill in a field",
                 "nowOn": "Filling in {{object}}",
                 "doneOn": "Filled in {{object}}",
-                "failedOn": "Couldn't fill in {{object}}"
+                "failedOn": "Could not fill in {{object}}"
             },
             "scroll": {
                 "now": "Scrolling",
                 "done": "Scrolled",
-                "failed": "Couldn't scroll"
+                "failed": "Could not scroll"
             },
             "drag": {
                 "now": "Dragging",
                 "done": "Dragged",
-                "failed": "Couldn't drag",
+                "failed": "Could not drag",
                 "nowOn": "Dragging {{object}}",
                 "doneOn": "Dragged {{object}}",
-                "failedOn": "Couldn't drag {{object}}"
+                "failedOn": "Could not drag {{object}}"
             },
             "menu": {
                 "now": "Reading the menus",
                 "done": "Read the menus",
-                "failed": "Couldn't use the menus",
+                "failed": "Could not use the menus",
                 "nowOn": "Choosing {{object}}",
                 "doneOn": "Chose {{object}}",
-                "failedOn": "Couldn't choose {{object}}"
+                "failedOn": "Could not choose {{object}}"
             },
             "read": {
                 "now": "Reading an element",
                 "done": "Read an element",
-                "failed": "Couldn't read an element",
+                "failed": "Could not read an element",
                 "nowOn": "Reading {{object}}",
                 "doneOn": "Read {{object}}",
-                "failedOn": "Couldn't read {{object}}"
+                "failedOn": "Could not read {{object}}"
             },
             "wait": {
                 "now": "Waiting for the app",
@@ -126,7 +128,7 @@
             "fill": {
                 "now": "Filling in a form",
                 "done": "Filled in a form",
-                "failed": "Couldn't fill in the form"
+                "failed": "Could not fill in the form"
             }
         },
         "reasons": {
@@ -137,13 +139,13 @@
             "stopped": "You stopped the agent",
             "stale-state": "The window had changed",
             "desktop-unavailable": "The Mac was locked",
-            "desktop-changed": "The Mac was locked in between",
+            "desktop-changed": "The Mac was locked in the meantime",
             "timeout": "It took too long",
             "declined": "You did not allow this app",
             "needs-front": "This only works with the app in front",
-            "terminal": "An agent can't use a terminal app",
+            "terminal": "An agent cannot use a terminal app",
             "unknown-app": "The app was not open",
-            "app-refused": "The app did not take it",
+            "app-refused": "The app did not accept it",
             "other": "It did not work"
         }
     }

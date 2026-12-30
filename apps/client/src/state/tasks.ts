@@ -37,24 +37,73 @@ export const useTasks = create<TasksStore>((set, get) => ({
     }
 }));
 
-/* The newest of the tasks that match, since a node given a task twice shows the one it works on now. */
-function newest(tasks: TasksById | undefined, matches: (task: Task) => boolean): Task | null {
+interface TasksByNode {
+    parent: ReadonlyMap<string, readonly Task[]>;
+    child: ReadonlyMap<string, readonly Task[]>;
+}
+
+const NO_TASKS: readonly Task[] = [];
+const byNode = new WeakMap<TasksById, TasksByNode>();
+
+function groupBy(tasks: readonly Task[], nodeOf: (task: Task) => string): Map<string, Task[]> {
+    const groups = new Map<string, Task[]>();
+
+    for (const task of tasks) {
+        const group = groups.get(nodeOf(task));
+
+        if (group === undefined) {
+            groups.set(nodeOf(task), [task]);
+        } else {
+            group.push(task);
+        }
+    }
+
+    return groups;
+}
+
+/*
+ * The tasks of a machine by the node that gave them and the node that has them. Asked for every agent on every status,
+ * while a machine keeps thousands of settled tasks, so they are grouped once for each list the store holds.
+ */
+function groupedTasks(tasks: TasksById): TasksByNode {
+    const known = byNode.get(tasks);
+
+    if (known !== undefined) {
+        return known;
+    }
+
+    const all = Object.values(tasks);
+    const grouped = { parent: groupBy(all, (task) => task.parentId), child: groupBy(all, (task) => task.childId) };
+    byNode.set(tasks, grouped);
+
+    return grouped;
+}
+
+/* The tasks this node gave, whatever became of them. */
+export function tasksGivenBy(tasks: TasksById | undefined, parentId: string): readonly Task[] {
+    return tasks === undefined ? NO_TASKS : (groupedTasks(tasks).parent.get(parentId) ?? NO_TASKS);
+}
+
+/* The newest of these tasks, since a node given a task twice shows the one it works on now. */
+function newest(tasks: readonly Task[]): Task | null {
     let found: Task | null = null;
-    for (const task of Object.values(tasks ?? {})) {
-        if (matches(task) && (found === null || task.createdAt >= found.createdAt)) {
+
+    for (const task of tasks) {
+        if (found === null || task.createdAt >= found.createdAt) {
             found = task;
         }
     }
+
     return found;
 }
 
 /* The task a node was opened with, for the mark on its header and on its sidebar row. */
 export function childTask(tasks: TasksById | undefined, childId: string): Task | null {
-    return newest(tasks, (task) => task.childId === childId);
+    return tasks === undefined ? null : newest(groupedTasks(tasks).child.get(childId) ?? NO_TASKS);
 }
 
 export function edgeTask(tasks: TasksById | undefined, from: string, to: string): Task | null {
-    return newest(tasks, (task) => task.parentId === from && task.childId === to);
+    return newest(tasksGivenBy(tasks, from).filter((task) => task.childId === to));
 }
 
 export function useChildTask(childId: string): Task | null {

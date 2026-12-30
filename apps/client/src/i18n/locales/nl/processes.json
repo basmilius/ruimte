@@ -14,7 +14,7 @@
         "count_other": "{{count}} procesmeldingen",
         "more_one": "En nog {{count}}",
         "more_other": "En nog {{count}}",
-        "whereToAct": "Ga naar Processen om in te grijpen."
+        "whereToAct": "Open Processen om een proces te stoppen."
     },
     "volume": {
         "low": "Nog maar {{free}} van {{total}} vrij op de schijf met {{folder}}",

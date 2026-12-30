@@ -166,7 +166,7 @@ function Thread({ step }: { readonly step: number }) {
                     </Reveal>
                 </div>
                 <Reveal shown={step >= 3} className="mt-3 flex flex-col gap-3">
-                    <WentOn>Went on, 3 tasks are done</WentOn>
+                    <WentOn>Continued, 3 tasks are done</WentOn>
                     <TurnHeader seconds={done ? 62 : wokenSeconds} state={done ? 'done' : 'working'} counts={TURN_COUNTS[step]} />
                 </Reveal>
                 <AssistantText

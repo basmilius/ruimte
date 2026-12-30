@@ -133,7 +133,8 @@ struct RoutineApprovalCard: View {
                 }
                 switch card {
                 case .waiting:
-                    Text("A change to the routine asks again.").font(.caption).foregroundStyle(MobileStyle.muted)
+                    Text("You approve it again after a change to the routine.")
+                        .font(.caption).foregroundStyle(MobileStyle.muted)
                 case .declined:
                     Text("It does not run unless you approve it.").font(.caption).foregroundStyle(MobileStyle.muted)
                 case .changed:

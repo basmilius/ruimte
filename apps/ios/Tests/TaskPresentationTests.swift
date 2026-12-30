@@ -7,25 +7,25 @@ final class TaskPresentationTests: XCTestCase {
     @MainActor func testAWakeTurnSaysHowManyTasksWokeIt() {
         let turn: [String: JSONValue] = ["kind": .string("turn"), "label": .string("Tests")]
         // Claude Code also wakes the agent for a background command, which has no sub-agent row to name.
-        XCTAssertEqual(ChatPresentation.agentTurnLabel(Self.turn(turn)), "Went on, Tests")
+        XCTAssertEqual(ChatPresentation.agentTurnLabel(Self.turn(turn)), "Continued, Tests")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(Self.turn(turn.merging(["taskToolUseId": .string("call")]) { $1 })),
-            "Went on, \"Tests\" is done")
+            "Continued, \"Tests\" is done")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(Self.turn(turn.merging(["taskIds": .array([.string("a")])]) { $1 })),
-            "Went on, \"Tests\" is done")
+            "Continued, \"Tests\" is done")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(
                 Self.turn(turn.merging(["taskToolUseId": .string("call"), "taskFailed": .bool(true)]) { $1 })),
-            "Went on, \"Tests\" failed")
+            "Continued, \"Tests\" failed")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(
                 Self.turn(["kind": .string("turn"), "taskIds": .array([.string("a"), .string("b")])])),
-            "Went on, 2 tasks are done")
-        XCTAssertEqual(ChatPresentation.agentTurnLabel(Self.turn(["kind": .string("turn")])), "Went on by itself")
+            "Continued, 2 tasks are done")
+        XCTAssertEqual(ChatPresentation.agentTurnLabel(Self.turn(["kind": .string("turn")])), "Continued by itself")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(Self.turn(["kind": .string("turn"), "wakeup": .bool(true)])),
-            "Went on at a scheduled wake-up")
+            "Continued at a scheduled wake-up")
     }
 
     @MainActor func testAWakeTurnSaysHowManyMessagesWokeIt() {
@@ -36,14 +36,14 @@ final class TaskPresentationTests: XCTestCase {
         }
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(from(["chat-2"], "Message from Lexer")),
-            "Went on after a message")
+            "Continued after a message")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(from(["chat-2", "chat-3"], "Messages from Lexer, Docs")),
-            "Went on after 2 messages")
+            "Continued after 2 messages")
         XCTAssertEqual(
             ChatPresentation.agentTurnLabel(
                 Self.turn(["kind": .string("turn"), "messageFrom": .array([.string("chat-2")])])),
-            "Went on after a message")
+            "Continued after a message")
     }
 
     @MainActor func testATurnTheMachineCouldNotResumeIsNotStoppedByYou() {

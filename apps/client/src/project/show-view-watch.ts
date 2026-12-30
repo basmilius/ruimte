@@ -1,7 +1,5 @@
 import { isOpenableView, type ProjectShowViewEvent } from '@ruimte/contracts';
-import { desktop } from '@/desktop/bridge';
 import { callerName, showViewNotice } from '@/project/show-view';
-import { showViewOnceThere } from '@/project/show-view-once';
 import { canStandInCell, useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
@@ -47,13 +45,7 @@ function onShowView(endpointId: string, payload: ProjectShowViewEvent): void {
  * on screen, since the socket may outlive a switch to another project.
  */
 export function startShowViewWatch(): () => void {
-    const stopLinks = watchPool((link, endpointId) => ({
+    return watchPool((link, endpointId) => ({
         subscriptions: [link.on('project.showView', (payload) => onShowView(endpointId, payload))]
     }));
-    // Another window of the app, raising this one for a view of the project it has: a new chat, for one.
-    const stopShell = desktop()?.onShowView?.((viewId) => showViewOnceThere(viewId)) ?? (() => undefined);
-    return () => {
-        stopLinks();
-        stopShell();
-    };
 }

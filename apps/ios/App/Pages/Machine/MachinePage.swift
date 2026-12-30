@@ -17,6 +17,7 @@ struct MachinePage: View {
     @State private var naming = false
     @State private var access = false
     @State private var diagnostics = false
+    @State private var forgetting: Machine?
     @State private var removing = false
     @State private var removal: String?
     @State private var confirming: MachineWork?
@@ -126,6 +127,7 @@ struct MachinePage: View {
                     }
                     if runtime.account != nil {
                         Divider()
+                        ForgetMachineButton { forgetting = session.machine }
                         Button(String(localized: "Remove from account…"), lucideIcon: "unlink", role: .destructive) {
                             removing = true
                         }
@@ -168,6 +170,7 @@ struct MachinePage: View {
         }
         .mobileSheet(isPresented: $access) { MachineAccessSheet(session: session, runtime: runtime, name: name) }
         .mobileSheet(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
+        .modifier(MachineForgetting(runtime: runtime, forgetting: $forgetting) { dismiss() })
         .alert("Remove \(name) from your account?", isPresented: $removing) {
             Button("Remove", role: .destructive) { Task { await remove() } }
             Button("Cancel", role: .cancel) {}

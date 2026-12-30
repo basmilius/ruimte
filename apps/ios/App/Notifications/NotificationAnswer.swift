@@ -3,7 +3,6 @@ import RuimtePulsar
 import RuimteTransport
 @preconcurrency import UserNotifications
 
-/// What a person did on a notification.
 enum NotificationResponse: Equatable, Sendable {
     case open
     case decision(ApprovalDecision)

@@ -156,6 +156,17 @@ describe('searchChat', () => {
         expect(cardLines(calls, WORDS).get('click')).not.toContain('New Message');
     });
 
+    test('a call in a card is not found by a title the agent typed in an earlier card', () => {
+        const calls = [
+            tool('type', { action: 'type', app: 'Mail', element: 1, text: 'Garden budget' }, 'done\ttype\tMail', { name: 'mcp__ruimte__computer_act' }),
+            { id: 'next', kind: 'user', createdAt: 2, turnId: 't1', text: 'Go on' } as ChatItem,
+            tool('list', { app: 'Mail' }, 'done\tmenu\tMail\nmenu\t  [7] Garden budget', { name: 'mcp__ruimte__computer_menu' }),
+            tool('pick', { app: 'Mail', item: ['7'] }, 'done\tmenu\tMail\ndetail\tmenu\tWindow > Garden budget', { name: 'mcp__ruimte__computer_menu' })
+        ];
+
+        expect(searchChat(calls, query('Garden budget'), { cardLines: cardLines(calls, WORDS) }).hits).toEqual([]);
+    });
+
     test('a note drawn as a bubble is found in the words the bubble shows', () => {
         const notes: ChatItem[] = [
             {
@@ -305,6 +316,35 @@ describe('where a hit is shown', () => {
 
         const open = deriveTimelineRows(calls, { ...options, expandedGroups: new Set(['card-m1']) });
         expect(placeOfHit(open, indexRows(open), calls[1])).toEqual({ kind: 'row', index: 0 });
+    });
+
+    test('a hit in a command a card went on over opens the card, then the run of commands in it', () => {
+        const calls = [
+            tool('m1', {}, 'sidebar', { name: 'mcp__orbit__state' }),
+            tool('b1', { command: 'ls' }, 'sidebar'),
+            tool('b2', { command: 'pwd' }, 'sidebar'),
+            tool('m2', {}, 'sidebar', { name: 'mcp__orbit__act' })
+        ];
+        const card = { takes: () => true, gathers: true, Card: () => null };
+        const toolLooks = [{ server: 'orbit', Mark: () => null, describe: (name: string) => ({ label: name }), runCard: card }];
+        const rowsWith = (...open: string[]) =>
+            deriveTimelineRows(calls, {
+                expandedGroups: new Set(open),
+                expandedTurns: new Set(['t1']),
+                expandedSubagents: new Set(),
+                activeTurnId: null,
+                toolLooks
+            });
+        const placeWith = (...open: string[]) => {
+            const rows = rowsWith(...open);
+
+            return placeOfHit(rows, indexRows(rows), calls[2]);
+        };
+
+        expect(rowsWith().map((row) => row.kind)).toEqual(['work-card']);
+        expect(placeWith()).toEqual({ kind: 'group', id: 'card-m1' });
+        expect(placeWith('card-m1')).toEqual({ kind: 'group', id: 'group-b1' });
+        expect(placeWith('card-m1', 'group-b1')).toEqual({ kind: 'row', index: 0 });
     });
 
     /* What is marked for each hit in the thread with these turns open. */

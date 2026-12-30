@@ -69,15 +69,35 @@ const APPROVAL = {
 
 const WORKING = chatInfoOf('writer', { status: 'running', activeTurnId: 'turn', running: true });
 
-const pill = (): HTMLElement | undefined =>
-    [...page.host.querySelectorAll<HTMLElement>('button')].find((button) => /sub-agents?( done|$)/.test(button.textContent ?? ''));
-const list = (): HTMLElement | null => document.querySelector('[role="dialog"][aria-label="Sub-agents"]');
-const buttons = (): HTMLElement[] => [...(list()?.querySelectorAll('button') ?? [])];
-const named = (label: string): HTMLElement | undefined => buttons().find((button) => button.getAttribute('aria-label') === label);
-const row = (title: string): HTMLElement | undefined => buttons().find((button) => !button.hasAttribute('aria-label') && button.textContent?.includes(title));
-const confirmStop = (): HTMLElement | undefined =>
-    [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button, [role="dialog"] button')].find((button) => button.textContent?.trim() === 'Stop');
-const offered = (): boolean => behaviorOf('chat-agent-tree')!.offered!(new CommandMoment()) !== false;
+function pill(): HTMLElement | undefined {
+    return [...page.host.querySelectorAll<HTMLElement>('button')].find((button) => /sub-agents?( done|$)/.test(button.textContent ?? ''));
+}
+
+function list(): HTMLElement | null {
+    return document.querySelector('[role="dialog"][aria-label="Sub-agents"]');
+}
+
+function buttons(): HTMLElement[] {
+    return [...(list()?.querySelectorAll('button') ?? [])];
+}
+
+function named(label: string): HTMLElement | undefined {
+    return buttons().find((button) => button.getAttribute('aria-label') === label);
+}
+
+function row(title: string): HTMLElement | undefined {
+    return buttons().find((button) => !button.hasAttribute('aria-label') && button.textContent?.includes(title));
+}
+
+function confirmStop(): HTMLElement | undefined {
+    return [...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button, [role="dialog"] button')].find(
+        (button) => button.textContent?.trim() === 'Stop'
+    );
+}
+
+function offered(): boolean {
+    return behaviorOf('chat-agent-tree')!.offered!(new CommandMoment()) !== false;
+}
 
 async function open(options: { tasks?: Task[]; infos?: ChatInfo[]; rows?: typeof ROWS; features?: RequestType[] } = {}): Promise<void> {
     const { tasks = TASKS, rows = ROWS, infos = [chatInfoOf(LEAD.id), WORKING, chatInfoOf('checker')] } = options;

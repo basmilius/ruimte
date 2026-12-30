@@ -30,7 +30,9 @@ const CHATS = chatsByFile({
     'stuck.ts': [chat('checkout')]
 });
 
-const pathsOf = (items: readonly GitItem[]): string[] => items.map((item) => item.entry.path);
+function pathsOf(items: readonly GitItem[]): string[] {
+    return items.map((item) => item.entry.path);
+}
 
 describe('the files of one chat', () => {
     test('leave out a file another chat wrote in too, and keep apart what is only a guess', () => {

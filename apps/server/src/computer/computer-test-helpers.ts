@@ -133,7 +133,6 @@ export class FakeHelper implements HelperTransport {
     readValue = 'hi';
     // Whether a `wait` saw its condition hold before its timeout.
     waitMet = true;
-    // What `view` answers.
     view: ViewResult = { state: 'none' };
     // What it answers a film with instead of filming.
     filmRefusal: unknown = null;

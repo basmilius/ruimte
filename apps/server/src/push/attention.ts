@@ -41,12 +41,12 @@ export class PushAttention {
     notify(nodeId: string, turnEnded = false): PushAttentionEntry {
         const previous = this.entries.get(nodeId);
         const issuedAt = Math.max(this.now(), (previous?.issuedAt ?? 0) + 1);
-        const finishedAt = turnEnded ? issuedAt : previous?.finishedAt;
         const entry = {
+            readThrough: 0,
+            ...previous,
             nodeId,
             issuedAt,
-            readThrough: previous?.readThrough ?? 0,
-            ...(finishedAt === undefined ? {} : { finishedAt })
+            ...(turnEnded ? { finishedAt: issuedAt } : {})
         };
         this.entries.set(nodeId, entry);
         this.save();
@@ -71,7 +71,7 @@ export class PushAttention {
         if (!previous || issuedAt > previous.issuedAt || issuedAt <= previous.readThrough) {
             return null;
         }
-        const entry = { ...previous, readThrough: issuedAt };
+        const entry = { ...previous, readThrough: issuedAt, readAt: this.now() };
         this.entries.set(nodeId, entry);
         this.save();
         return entry;

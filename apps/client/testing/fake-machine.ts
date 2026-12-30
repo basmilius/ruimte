@@ -214,9 +214,9 @@ export function connectFakeMachine(machine: FakeMachine, endpointId: string = LO
     }
     fakes.set(endpointId, machine);
     door ??= spyOn(pool as unknown as { open: (row: Endpoint) => PooledTransport }, 'open').mockImplementation((row) => fakes.get(row.id) ?? machine);
-    // Home holds a link to every machine, so a page an earlier file drew without a fake may have left a real one here.
+    // Home holds a link to every machine, so a page an earlier file drew may have left its own link here, real or fake.
     const linked = pool.peek(endpointId);
-    if (linked !== null && !(linked instanceof FakeMachine)) {
+    if (linked !== null && linked !== machine) {
         pool.drop(endpointId);
     }
     const release = pool.hold(endpoint);

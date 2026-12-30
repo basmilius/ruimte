@@ -98,6 +98,11 @@ function text(): string {
     return page.host.textContent ?? '';
 }
 
+/* The large box a card keeps for its window while no picture is in it. */
+function placesForAPicture(): number {
+    return page.host.querySelectorAll('span.w-32').length;
+}
+
 function setWidth(width: number): void {
     const previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
@@ -150,6 +155,19 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
     });
 
+    test('never names a menu item by a title typed in an earlier card', async () => {
+        await openChat([
+            call('computer_act', { action: 'type', app: 'Mail', element: 9, text: 'Garden budget' }, 'done\ttype\tMail'),
+            { id: 'next', kind: 'user', createdAt: calls + 1, turnId: null, text: 'Go on', attachments: [] } as unknown as ChatItem,
+            call('computer_menu', { app: 'Mail' }, 'done\tmenu\tMail\nmenu\t  [7] Garden budget\nmenu\t  [8] Zoom'),
+            call('computer_menu', { app: 'Mail', item: ['8'] }, 'done\tmenu\tMail\ndetail\tmenu\tWindow > Zoom'),
+            call('computer_menu', { app: 'Mail', item: ['7'] }, null, 'running')
+        ]);
+        await atWork();
+        expect(text()).toContain('Window > Zoom');
+        expect(text()).not.toContain('Garden budget');
+    });
+
     test('thinks between two calls, and marks the app it moved to', async () => {
         await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE)]);
         await atWork();
@@ -185,11 +203,57 @@ describe('the card of what an agent does in the apps of a Mac', () => {
         await atWork({ sessions: [] });
         expect(text()).toContain('1 step');
         expect(page.host.querySelector('[role="img"][aria-label="Inbox"]')).toBeNull();
+        expect(placesForAPicture()).toBe(0);
     });
 
     test('shows the icon of the app it ended in, also when it used that one before another', async () => {
         await openChat([LOOK(), call('computer_state', { app: 'Reminders' }, REMINDERS_STATE), CLICK()]);
         expect(machine.requests('computer.icon')).toEqual([{ app: MAIL.bundleId }]);
+    });
+
+    test('keeps the icon of the app in the place of the window while the machine has nothing to show', async () => {
+        await openChat([LOOK()], { frame: { locked: false, picture: null } });
+        await atWork();
+        await until(() => machine.requests('computer.frame').length > 0);
+        expect(placesForAPicture()).toBe(1);
+        expect(buttonNamed('Show larger', page.host)).toBeNull();
+    });
+
+    test('goes on over a command and a short reply, and opens into them in order', async () => {
+        const said = { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text: 'Now the **reminders**.', streaming: false } as ChatItem;
+        const done = { ...said, id: 'done', text: 'All checked.' } as ChatItem;
+        const shell = { ...call('x', { command: 'ls reports' }, 'exit 1', 'error'), name: 'Bash' } as ChatItem;
+        await openChat([LOOK(), shell, CLICK(), said, call('computer_state', { app: 'Reminders' }, REMINDERS_STATE), done]);
+        expect(text()).toContain('3 steps, 1 other tool call');
+        expect(text()).toContain('1 failed');
+        expect(text()).toContain('Now the reminders.Switched to Reminders');
+        expect(text()).not.toContain('ls reports');
+
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Mail and Reminders'))!);
+        const words = ['Read the window', 'ls reports', 'Clicked New Message', 'Now the reminders.', 'Switched to Reminders', 'All checked.'];
+        const places = words.map((word) => text().indexOf(word));
+        expect(places.every((place, i) => place > (places[i - 1] ?? -1))).toBe(true);
+    });
+
+    test('shows what the agent said last while it is at work, and opens for a command it ran besides', async () => {
+        const said = { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text: 'Now the subject.', streaming: false } as ChatItem;
+        const shell = { ...call('x', { command: 'ls reports' }, ''), name: 'Bash' } as ChatItem;
+        const typing = call('computer_act', { action: 'type', app: 'Mail', element: 9, text: 'Hi' }, null, 'running');
+        const turn = { id: 't1', kind: 'turn', createdAt: 0, state: 'running', endedAt: null, costUsd: 0 } as ChatItem;
+        const items = [turn, { ...typing, id: 'first', state: 'done' }, shell, said, typing];
+        await openChat(items.map((item) => ({ ...item, turnId: 't1' }) as ChatItem));
+        await atWork();
+        expect(text()).toContain('Now the subject.');
+        expect(text()).not.toContain('ls reports');
+        const toggle = (open: boolean) => page.host.querySelector(`[role="group"][aria-label="Computer Use"] button[aria-expanded="${open}"]`);
+        await clickOn(toggle(false));
+        expect(text()).toContain('ls reports');
+        await clickOn(toggle(true));
+
+        await atWork({ waitingFor: [{ nodeId: chatId, bundleId: MAIL.bundleId, holder: null }] });
+        expect(text()).not.toContain('ls reports');
+        await clickOn(toggle(false));
+        expect(text()).toContain('ls reports');
     });
 
     test('closes the large picture for a wait, and leaves it closed after the answer', async () => {
@@ -243,10 +307,10 @@ describe('the card of what an agent does in the apps of a Mac', () => {
 
     test('says why a call failed, also once the agent is done', async () => {
         await openChat([LOOK(), call('computer_act', { action: 'click', app: 'Mail', element: 4 }, 'refused app-refused: the button is disabled', 'error')]);
-        expect(text()).toContain("Couldn't click New Message. The app did not take it");
+        expect(text()).toContain('Could not click New Message. The app did not accept it');
         expect(text()).toContain('1 failed');
         await atWork();
-        expect(text()).toContain("Couldn't click New Message");
+        expect(text()).toContain('Could not click New Message');
     });
 
     test('pauses, goes on and stops, and offers to take over at the Mac itself', async () => {
@@ -287,7 +351,7 @@ describe('the card of what an agent does in the apps of a Mac', () => {
     test('offers the screen for agents for a window that stopped drawing, only while it is on', async () => {
         await openChat([LOOK()], { frame: { locked: false, picture: { ...PICTURE, still: true } } });
         await atWork({ agentScreen: { enabled: false, problem: null } });
-        await until(() => text().includes('The picture stands still'));
+        await until(() => text().includes('Picture not updating'));
         expect(buttonWithText('Move to agent screen', page.host)).toBeNull();
         await atWork({ agentScreen: { enabled: true, problem: null } });
         machine.answer('computer.control', () => useComputer.getState().statuses[currentEndpointId()]!);
@@ -362,6 +426,7 @@ describe('the card of what an agent does in the apps of a Mac', () => {
     test('keeps the actions and the buttons on a machine that sends no picture, and asks to update it', async () => {
         await openChat([LOOK(), CLICK()], { features: ['computer.status', 'computer.control'] });
         await atWork();
+        expect(placesForAPicture()).toBe(0);
         expect(text()).toContain('to see the window here.');
         expect(text()).toContain('Clicked New Message');
         expect(buttonWithText('Pause', page.host)).not.toBeNull();

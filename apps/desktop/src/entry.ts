@@ -35,10 +35,12 @@ import { inSafeMode, installSafeMode, startsInSafeMode } from './main/safe-mode'
 import { installSecrets } from './main/secrets';
 import { createMachine } from './main/service';
 import { installSpeech } from './main/speech';
-import { startTelemetry } from './main/telemetry';
+import { sendShellReports, startTelemetry } from './main/telemetry';
 import { installUpdates } from './main/updates';
 import { installUsage } from './main/usage';
+import { installWindowClosing } from './main/window-closing';
 import { installWindows } from './main/windows';
+import { createQuit } from './quit';
 import { quitQuestion } from './quit-question';
 import { runSmoke } from './smoke';
 import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
@@ -168,6 +170,13 @@ const captureHolds = installCaptureHolds(ipc, {
     language: shellLanguage,
     window: (id) => windows.all().find((window) => window.id === id)
 });
+const windowClosing = installWindowClosing(ipc, { window: (id) => windows.all().find((window) => window.id === id) });
+
+/* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
+async function settleWindows(): Promise<boolean> {
+    return (await captureHolds.settle()) && (await windowClosing.settle(windows.all().map((window) => window.id)));
+}
+
 const interfaceLanguage = installLanguage(ipc);
 
 /* The language of a native question: the interface's, or the system's first until a page said which. */
@@ -181,10 +190,27 @@ function dropWindowShares(windowId: number): void {
     guests.capture.drop(windowId);
     captureControls.drop(windowId);
     captureHolds.set(windowId, null);
+    windowClosing.drop(windowId);
 }
 
-/* Set when a quit needs no question: an install asked before it closed the windows, or the launcher's pipe closed. */
-let quitConfirmed = false;
+const quit = createQuit({
+    app,
+    machine,
+    ask: () => askBeforeQuit(),
+    settleWindows,
+    switchedOff: () => localMachine && machineModeStore.read() === 'none',
+    sendReports: (ms) => sendShellReports(ms),
+    calledOff: () => {
+        windowChannels.setLeaving(false);
+        windowClosing.calledOff();
+    },
+    later: (run, ms) => {
+        const timer = setTimeout(run, ms);
+
+        return () => clearTimeout(timer);
+    }
+});
+
 /*
  * Under `bun dev` the launcher hands down a pipe (`scripts/launch.ts`); when it closes the app quits
  * without asking. A signal cannot tell: Chromium turns the first SIGINT into a quit the question holds up.
@@ -193,10 +219,7 @@ const launcherPipe = process.env[LAUNCHER_PIPE_VARIABLE];
 delete process.env[LAUNCHER_PIPE_VARIABLE];
 if (launcherPipe !== undefined) {
     const pipe = new Socket({ fd: Number(launcherPipe), readable: true, writable: false });
-    pipe.on('close', () => {
-        quitConfirmed = true;
-        app.quit();
-    });
+    pipe.on('close', () => quit.now());
     pipe.on('error', () => undefined);
     pipe.resume();
     pipe.unref();
@@ -231,21 +254,19 @@ let coldStart = true;
  * the launcher's pipe, so Ctrl+C in that terminal does not close it.
  */
 async function relaunchApp(args?: string[]): Promise<void> {
-    // Before `app.relaunch`, which would otherwise wait for a later quit.
-    if (!(await captureHolds.settle())) {
+    if (!(await settleWindows())) {
         return;
     }
 
-    quitConfirmed = true;
-    app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
-    app.quit();
+    quit.now({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), ...(args ? { args } : {}) });
 }
 
 installMachineMode(ipc, {
     mode: machineMode,
     machine,
     store: machineModeStore,
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
+    calledOff: () => windowClosing.calledOff(),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
@@ -317,6 +338,13 @@ function createWindow(
     }
     window.once('ready-to-show', () => (inactive ? window.showInactive() : window.show()));
     contents.on('before-input-event', (_event, input) => pageKeys.saw(input));
+    window.on('close', (event) => {
+        if (!windowClosing.mayClose(id, () => !window.isDestroyed() && window.close())) {
+            event.preventDefault();
+        }
+    });
+    // A page that still holds a recording refuses after all.
+    contents.on('will-prevent-unload', () => windowClosing.calledOff(id));
     window.on('closed', () => {
         menu.forget(id);
         dropWindowShares(id);
@@ -336,6 +364,7 @@ function createWindow(
             menu.setStatic();
         }
     });
+    quit.watch(contents);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {
@@ -377,7 +406,7 @@ const windows = createWindows({
     // Where the one window stood before there were several.
     formerKey: 'main',
     session: fileStorage(join(app.getPath('userData'), 'window-session.json')),
-    create: createWindow,
+    create: quit.windows(createWindow, () => new BrowserWindow({ show: false })),
     onFront: (window) => menu.applyOf(window)
 });
 
@@ -441,9 +470,14 @@ const updates = installUpdates(ipc, {
     windows,
     machine,
     askBeforeQuit,
-    settleCaptures: () => captureHolds.settle(),
+    settleWindows,
     confirmQuit: (confirmed) => {
-        quitConfirmed = confirmed;
+        quit.allow(confirmed);
+
+        if (!confirmed) {
+            windowClosing.calledOff();
+        }
+
         // An install closes the windows before `before-quit` fires.
         windowChannels.setLeaving(confirmed);
     }
@@ -525,22 +559,8 @@ if (!app.requestSingleInstanceLock()) {
     // Fires before the windows close, so an auxiliary window that goes with the quit is not taken for one a person closed.
     app.on('before-quit', () => windowChannels.setLeaving(true));
 
-    windows.attach(app, {
-        confirmQuit: async ({ update }) => {
-            const quits = update || ((quitConfirmed || (await askBeforeQuit().catch(() => true))) && (await captureHolds.settle()));
-
-            if (!quits) {
-                quitConfirmed = false;
-                // A quit that was turned down stops nothing at the next one.
-                machine.stopOnQuit(false);
-                windowChannels.setLeaving(false);
-                return false;
-            }
-            await machine.settleBeforeQuit();
-            await machine.controller.quit(machine.stopsOnQuit());
-            return true;
-        }
-    });
+    windows.attach(app, { confirmQuit: (request) => quit.confirm(request) });
+    quit.attach();
 
     app.on('will-quit', () => usage.quit());
 
@@ -573,10 +593,7 @@ if (!app.requestSingleInstanceLock()) {
             fail: (message) => {
                 dialog.showErrorBox('Ruimte', message);
             },
-            quit: () => {
-                quitConfirmed = true;
-                app.quit();
-            },
+            quit: () => quit.now(),
             ...(smoke ? { smoke: runSmokeWindow } : {})
         });
     });

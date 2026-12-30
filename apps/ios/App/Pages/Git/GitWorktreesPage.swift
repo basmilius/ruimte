@@ -39,7 +39,7 @@ struct GitWorktreesPage: View {
             } else if state.worktrees.isEmpty {
                 ContentUnavailableView(
                     String(localized: "No worktrees"), lucideIcon: "git-fork",
-                    description: Text("A chat in a worktree works on its own copy, apart from your files."))
+                    description: Text("In a worktree, a chat works on its own copy of your files."))
             } else {
                 ForEach(WorktreeEntry.grouped(state.worktrees, agents: workspace?.agents ?? []), id: \.group) { group in
                     MobileSection(group.group.label) {
@@ -306,8 +306,7 @@ struct GitWorktreeDialogs: ViewModifier {
     }
 }
 
-/// The one question before a worktree is merged: how much there is and how its tests went, whether its loose work is
-/// committed first and under what message, how its branch lands, and whether the worktree goes afterwards.
+/// The one question before a worktree is merged.
 struct GitWorktreeMergeSheet: View {
     let client: any MachineRequesting
     let worktree: GitWorktree

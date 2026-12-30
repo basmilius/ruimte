@@ -263,15 +263,36 @@ describe('the card of what an agent does in browsers of its own', () => {
 
     test('a card the agent went on from keeps its own count while a later call works in the same browser', async () => {
         const answer = 'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t4/4\tWelcome\npage\tchrome@390x844\tdone\t4/4\tWelcome';
-        const said = { kind: 'assistant', id: 'said', text: 'Now the carts.', createdAt: 1 } as ChatItem;
+        const next = { kind: 'user', id: 'next', text: 'Now the carts.', createdAt: 1, turnId: null, attachments: [] } as unknown as ChatItem;
         await openChat([
             call({ url: URL, browsers: BOTH, steps: SIGN_IN }, answer),
-            said,
+            next,
             call({ session: 's1', steps: SIGN_IN.slice(0, 2) }, null, 'running')
         ]);
         await machineSays(BOTH.map((id) => pageAt(id, 1, { total: 2 })));
         expect(text().split('Chrome4/4')).toHaveLength(2);
         expect(text().split('Chrome1/2')).toHaveLength(2);
+    });
+
+    test('goes on over a command and a short reply, and opens into them', async () => {
+        const said = { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text: 'Now the carts.', streaming: false } as ChatItem;
+        const shell = { ...call({ command: 'ls reports' }, 'exit 1', 'error'), name: 'Bash' } as ChatItem;
+        const answer = 'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t1/1\tWelcome';
+        await openChat([
+            call({ url: URL, steps: [{ do: 'click', text: 'Sign in' }] }, answer),
+            shell,
+            said,
+            call({ session: 's1', steps: [{ do: 'click', text: 'Carts' }] }, answer),
+            { ...said, id: 'done', text: 'All checked.' } as ChatItem
+        ]);
+        expect(text()).toContain('3 steps, 1 other tool call');
+        expect(text()).toContain('1 failed');
+        expect(text()).toContain('Now the carts.Clicked "Carts"');
+        expect(text()).not.toContain('ls reports');
+
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('localhost:3000/login'))!);
+        const places = ['Clicked "Sign in"', 'ls reports', 'Now the carts.', 'Clicked "Carts"'].map((word) => text().indexOf(word));
+        expect(places.every((place, i) => place > (places[i - 1] ?? -1))).toBe(true);
     });
 
     test('gives each kind of tool its own card in one run, with only the last at work', async () => {

@@ -691,7 +691,7 @@ enum UiReason {
         case "no-unique-match": String(localized: "The source found no single match for that name.")
         case "outside-project": String(localized: "This is outside the project the agent wrote this in.")
         case "project-not-open": String(localized: "This project is not open on the machine.")
-        case "project-required": String(localized: "This card names no project.")
+        case "project-required": String(localized: "This card does not belong to a project.")
         case "projects-not-reachable":
             String(
                 localized:

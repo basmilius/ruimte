@@ -24,6 +24,8 @@ const SITE = {
     views: [{ id: 'board', kind: 'canvas', name: 'Board', nodes: [{ id: 'chat-2', kind: 'chat', title: 'Writer', x: 0, y: 0, w: 400, h: 300 }], edges: [] }]
 } as unknown as ProjectContent;
 
+const CHATS = { name: 'Chats', views: [{ id: 'loose', kind: 'chat', name: 'Holiday' }] } as unknown as ProjectContent;
+
 const FOLDERS: Record<string, string> = { 'project-1': '/work/app', 'project-2': '/work/site' };
 
 function summary(projectId: string, name: string, lastOpenedAt: number, fields: Partial<ProjectSummary> = {}): ProjectSummary {
@@ -133,7 +135,7 @@ function sessions(views: ProjectContent['views'] = CONTENT.views): VoiceSessions
                       : null,
             machineOfNode: () => null,
             revision: async () => 1,
-            read: async (projectId: string) => (projectId === 'project-2' ? SITE : CONTENT)
+            read: async (projectId: string) => (projectId === 'scratch' ? CHATS : projectId === 'project-2' ? SITE : CONTENT)
         },
         chatThreads: {
             items: async (chatId: string) => {
@@ -692,6 +694,7 @@ describe('the project Voice works in', () => {
         expect(result.status.project).toEqual({ id: 'project-2', name: 'Site' });
         expect(said(attach)).toContain('Projects in use on this machine: Site, App.');
         expect(said(attach)).toContain('Voice works in project: Site.');
+        expect(said(attach)).toContain('AI Chats outside any project: Holiday.');
     });
 
     test('a start on a machine with no project in use works in none, and an action that needs one says how to pick one', async () => {

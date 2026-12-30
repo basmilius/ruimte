@@ -2,6 +2,7 @@ import type { Theme, Windows } from '@adecore/shell';
 import type { ThemeState } from '@adecore/shell/bridge';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import { auxIdsOf, isWindowKey, isWindowMessage, isWindowState, isWindowView, tabStripOf, windowPointOf } from '../app-windows';
+import { createCloseIfOthers } from '../close-if-others';
 import { electron } from '../electron';
 import { createTabDrag, type ScreenPoint } from '../tab-drag';
 import { createViewDrag } from '../view-drag';
@@ -77,6 +78,11 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             }
         },
         transfer: (key, window) => windows.transfer(key, window),
+        reclaim: (key, window) => {
+            // A transfer only has the window keep the project, and its page shows it already, so it never claims it itself.
+            windows.transfer(key, window);
+            windows.claim(window, key);
+        },
         stripOf: (window) => tabStrips.get(window.id) ?? null,
         stripX: (window, point) => {
             const strip = tabStrips.get(window.id);
@@ -187,6 +193,9 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             tabDrag.end();
             return true;
         }
+        if (phase === 'cancel') {
+            return tabDrag.cancel();
+        }
         const point = windowPointOf(grab);
         const width = typeof tabWidth === 'number' && Number.isFinite(tabWidth) && tabWidth > 0 ? tabWidth : null;
         return phase === 'start' && isWindowKey(key) && point !== undefined && tabDrag.start(window, key, point, whole === true, width);
@@ -203,7 +212,7 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             windows.open(key);
             showOnHolder(key);
             if (shown !== null) {
-                holder.webContents.send('window:show-view', shown);
+                holder.webContents.send('window:show-view', shown, key);
             }
             return;
         }
@@ -221,14 +230,12 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
         return window !== null && windows.move(window, windowPointOf(at)) !== null;
     });
 
+    const closeIfOthers = createCloseIfOthers<Electron.BrowserWindow>({ windows: () => windows.all(), later: (run) => void setImmediate(run) });
+
     // A window whose last tab closed goes, as long as it is not the last window.
     ipc.handle('window:close-if-others', (event) => {
         const window = ipc.senderWindow(event);
-        if (window === null || windows.all().length < 2) {
-            return false;
-        }
-        setImmediate(() => window.close());
-        return true;
+        return window !== null && closeIfOthers(window);
     });
 
     // What the page keeps of itself, such as its tabs, comes back in its address at the next start.

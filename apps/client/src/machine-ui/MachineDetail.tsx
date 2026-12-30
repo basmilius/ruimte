@@ -34,10 +34,10 @@ import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection, useMachineHold } from '@/transport/status';
 import { addMachineToAccount, leaveAccount, openAccountMachine, refreshAccountMachines } from '@/workspace/account-machines';
 import { useRegistrationFailures } from '@/workspace/auto-register-watch';
-import { forgetEndpoint } from '@/workspace/forget-endpoint';
+import { forgetAskedMachine } from '@/workspace/forget-endpoint';
+import { unsavedWork, type UnsavedWork } from '@/workspace/unsaved-work';
 
-const ACTION_DEPS: MachineActionDeps = {
-    forgetEndpoint,
+const ACCOUNT_DEPS: Omit<MachineActionDeps, 'forgetEndpoint'> = {
     deleteFromAccount: (machineId) => withAccessToken((client, token) => client.deleteMachine(token, machineId)),
     refreshAccount: refreshAccountMachines
 };
@@ -295,7 +295,18 @@ function AccountSection({ entry, endpoint, model, machineAccount, reason }: Acco
 function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDialogModel }) {
     const { t } = useTranslation('settings');
     const [confirming, setConfirming] = useState<'forget' | 'remove' | null>(null);
+    const [lost, setLost] = useState<UnsavedWork | null>(null);
     const name = nameOf(entry);
+    const deps: MachineActionDeps = { ...ACCOUNT_DEPS, forgetEndpoint: (id) => forgetAskedMachine(id, lost) };
+
+    const ask = (what: 'forget' | 'remove'): void => {
+        // This machine stays when it leaves the account.
+        setLost(entry.endpoint === null || entry.local ? null : unsavedWork(entry.endpoint.id));
+        setConfirming(what);
+    };
+
+    const withLost = (description: string): string => (lost === null ? description : `${description} ${lost.line}`);
+
     return (
         <>
             {(model.canForget || model.canRemoveFromAccount) && (
@@ -305,7 +316,7 @@ function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDi
                             label={t('machineDialog.remove.forget.label')}
                             description={t('machineDialog.remove.forget.description')}
                             control={
-                                <Button variant="danger-outline" onClick={() => setConfirming('forget')}>
+                                <Button variant="danger-outline" onClick={() => ask('forget')}>
                                     {t('machineDialog.remove.forget.action')}
                                 </Button>
                             }
@@ -316,7 +327,7 @@ function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDi
                             label={t('machineDialog.remove.account.label')}
                             description={entry.local ? t('machineDialog.remove.account.local') : t('machineDialog.remove.account.description')}
                             control={
-                                <Button variant="danger-outline" onClick={() => setConfirming('remove')}>
+                                <Button variant="danger-outline" onClick={() => ask('remove')}>
                                     {t('machineDialog.remove.account.action')}
                                 </Button>
                             }
@@ -328,17 +339,17 @@ function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDi
                 open={confirming === 'forget'}
                 onOpenChange={(next) => setConfirming(next ? 'forget' : null)}
                 title={t('machineDialog.confirmForget.title', { machine: name })}
-                description={t('machineDialog.confirmForget.description')}
+                description={withLost(t('machineDialog.confirmForget.description'))}
                 confirmLabel={t('machineDialog.confirmForget.action')}
-                onConfirm={() => forgetOnClient(entry, ACTION_DEPS)}
+                onConfirm={() => forgetOnClient(entry, deps)}
             />
             <ConfirmDialog
                 open={confirming === 'remove'}
                 onOpenChange={(next) => setConfirming(next ? 'remove' : null)}
                 title={t('machineDialog.confirmRemove.title', { machine: name })}
-                description={t('machineDialog.confirmRemove.description')}
+                description={withLost(t('machineDialog.confirmRemove.description'))}
                 confirmLabel={t('machineDialog.confirmRemove.action')}
-                onConfirm={() => removeFromAccount(entry, ACTION_DEPS)}
+                onConfirm={() => removeFromAccount(entry, deps)}
             />
         </>
     );

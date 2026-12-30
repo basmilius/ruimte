@@ -49,6 +49,11 @@ final class AttentionStoreTests: XCTestCase {
         machine.emit(.pushAttention, entry("read-turn", issued: 500, read: 300, finished: 500))
         XCTAssertEqual(store.finishedAt["read-turn"], 500)
         XCTAssertEqual(store.unseen, ["read-turn"])
+        XCTAssertEqual(store.readAt, [:])
+        machine.emit(.pushAttention, entry("read-turn", issued: 500, read: 500, finished: 500, looked: 900))
+        XCTAssertEqual(store.readAt, ["read-turn": 900])
+        machine.emit(.pushAttention, entry("read-turn", issued: 600, read: 500))
+        XCTAssertEqual(store.readAt, ["read-turn": 900], "An entry that leaves it out takes nothing back")
 
         store.update("read-turn", status: .running)
         store.update("read-turn", status: .needsYou)
@@ -204,11 +209,14 @@ final class AttentionStoreTests: XCTestCase {
         XCTAssertTrue(told.raised)
     }
 
-    private func entry(_ id: String, issued: Double, read: Double, finished: Double? = nil) -> JSONValue {
+    private func entry(
+        _ id: String, issued: Double, read: Double, finished: Double? = nil, looked: Double? = nil
+    ) -> JSONValue {
         var fields: [String: JSONValue] = [
             "nodeId": .string(id), "issuedAt": .number(issued), "readThrough": .number(read),
         ]
         if let finished { fields["finishedAt"] = .number(finished) }
+        if let looked { fields["readAt"] = .number(looked) }
         return .object(fields)
     }
 }

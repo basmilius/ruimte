@@ -6,7 +6,9 @@ function card(id: string, column: HomeCard['column'], wide = false): HomeCard {
     return { id, column, title: id, revision: '1', block: {} as HomeCard['block'], ...(wide ? { wide } : {}) };
 }
 
-const ids = (cards: readonly HomeCard[]): string[] => cards.map(({ id }) => id);
+function ids(cards: readonly HomeCard[]): string[] {
+    return cards.map(({ id }) => id);
+}
 
 describe('the columns of Home', () => {
     test.each([

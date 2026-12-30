@@ -183,6 +183,144 @@ enum HomeAskingWire {
         tell("before", "needs-you")
         session.snoozes.snooze("before", until: .distantFuture)
         #expect(needsYou.isEmpty && badge == 0)
+        let snoozed = now.home(with: ScheduledBoard(), of: standing).entries(in: .snoozed)
+        #expect(snoozed.map(\.target.itemID) == ["before"], "The snooze can still be ended")
+    }
+
+    private static let queue: JSONValue = .array(
+        ["Write the notes", "Tag the release"].enumerated().map { index, text in
+            .object(["id": .string("task-\(index)"), "text": .string(text), "createdAt": .number(1)])
+        })
+
+    @Test func aReplacedChatStandsInNeedsYouWhileItHoldsTasks() throws {
+        defer {
+            session.snoozes.clear("before")
+            stop()
+        }
+        tell("before", "running", ["activeTurnId": .string("turn"), "queue": Self.queue])
+        #expect(needsYou.isEmpty, "They go out by themselves")
+        tell("before", "idle", ["queue": Self.queue, "queueAsked": .object(["turnId": .string("turn")])])
+        let entry = try #require(needsYou.first?.entry)
+        #expect(entry.ofHome && entry.askLine == "2 tasks wait")
+        #expect(entry.heldTasks?.messages.map(\.text) == ["Write the notes", "Tag the release"])
+        #expect(badge == 1)
+        session.snoozes.snooze("before", until: .distantFuture)
+        #expect(needsYou.isEmpty && badge == 0)
+        session.snoozes.clear("before")
+        tell("before", "idle", ["queue": Self.queue, "queuePaused": .bool(true)])
+        #expect(needsYou.count == 1, "A person paused the list")
+        tell("before", "idle", ["queue": .array([])])
+        #expect(needsYou.isEmpty && badge == 0)
+    }
+
+    @Test func theChatsOfAnotherMachineHomeWasOnStandInNeedsYouToo() {
+        defer { stop() }
+        tell("last", "needs-you", ["requests": .array([HomeAskingWire.question(["year"])])])
+        tell("before", "needs-you")
+        let elsewhere = HomeStanding(machineID: "mini", elsewhere: [machine.id: [chat("last"), chat("before")]])
+        let board = now.home(with: ScheduledBoard(), of: elsewhere)
+        #expect(board.needsYou.map(\.entry.target.itemID) == ["last", "before"])
+        #expect(now.attention(with: ScheduledBoard(), of: elsewhere) == 2)
+    }
+
+    /// The machine puts a chat at rest out of memory, so it is loaded before anything is asked of it.
+    @Test func goingOnAndRemovingLoadTheChatFirst() async throws {
+        let info = ChatWire.info(["queue": Self.queue, "queuePaused": .bool(true)]).chatInfo
+        let held = try #require(HeldTasks(info))
+        let client = ScriptedMachine()
+        let run = ChatRun(provider: "claude", cwd: "/chats", running: false, turns: 1)
+        let chat = HeldTasksChat(client: client, chatID: "before", run: run, account: nil)
+        try await chat.goOn(held, seq: 7)
+        #expect(client.requests == [.chatCreate, .chatStopQueue])
+        #expect(
+            client.sent.last?.payload
+                == .object(["chatId": .string("before"), "stops": .bool(false), "seq": .number(7)]))
+        client.refusals = [.chatStopQueue: "request-not-found"]
+        await #expect(throws: HeldTasksChanged.self) { try await chat.goOn(held, seq: 7) }
+        client.refusals = [.chatUnqueue: "request-not-found"]
+        try await chat.remove(held)
+        #expect(client.requests.suffix(3) == [.chatCreate, .chatUnqueue, .chatUnqueue], "Another device was first")
+    }
+
+    @Test func theHoldIsReadWithThePlaceItWasReadAt() async throws {
+        let info = ChatWire.info(["queue": Self.queue, "queuePaused": .bool(true)])
+        let client = ScriptedMachine([
+            .chatAttach: { _ in .object(["info": info, "items": .array([]), "seq": .number(7)]) }
+        ])
+        let run = ChatRun(provider: "claude", cwd: "/chats", running: false, turns: 1)
+        let read = try await HeldTasksChat(client: client, chatID: "before", run: run, account: nil).read()
+        #expect(read == HeldTasksRead(hold: HeldTasks.Hold(info.chatInfo), seq: 7, question: nil))
+    }
+
+    /// The queue skips a message the agent never got, so the tasks behind it would go out ahead of it.
+    @Test(arguments: [1, 2]) func messagesTheAgentNeverGotGoOutBeforeTheTasks(missed: Int) async throws {
+        let steered = (0..<missed).map { index in
+            JSONValue.object([
+                "id": .string("missed-\(index)"), "text": .string("Use staging only"), "createdAt": .number(1),
+                "steering": .bool(true), "undelivered": .string("unsent"),
+            ])
+        }
+        let info = ChatWire.info(["queue": .array(steered + (Self.queue.arrayValue ?? [])), "queuePaused": .bool(true)])
+        let held = try #require(HeldTasks(info.chatInfo))
+        let client = ScriptedMachine([.chatAttach: { _ in .object(["info": info, "items": .array([])]) }])
+        try await HeldTasksChat(client: client, chatID: "before", run: nil, account: nil).goOn(held, seq: 7)
+        let sent = client.sent.filter { [.chatStopQueue, .chatSendNow].contains($0.type) }
+        #expect(sent.map(\.type) == (missed == 1 ? [.chatSendNow] : [.chatStopQueue, .chatSendNow]))
+        #expect(sent.last?.payload["messageId"] == .string("missed-0"))
+        if missed > 1 { #expect(sent.first?.payload["stops"] == .bool(true)) }
+    }
+
+    @Test func aMessageIsNotSentOnceSomethingElseHoldsTheTasks() async throws {
+        let steered: JSONValue = .array([
+            .object([
+                "id": .string("missed"), "text": .string("Use staging only"), "createdAt": .number(1),
+                "steering": .bool(true), "undelivered": .string("unsent"),
+            ])
+        ])
+        let held = try #require(HeldTasks(ChatWire.info(["queue": steered, "queuePaused": .bool(true)]).chatInfo))
+        let now = ChatWire.info(["queue": steered, "queuePaused": .bool(true), "queueStops": .bool(true)])
+        let client = ScriptedMachine([.chatAttach: { _ in .object(["info": now, "items": .array([])]) }])
+        let chat = HeldTasksChat(client: client, chatID: "before", run: nil, account: nil)
+        await #expect(throws: HeldTasksChanged.self) { try await chat.goOn(held, seq: 7) }
+        #expect(!client.requests.contains(.chatSendNow))
+    }
+
+    private func reply(_ text: String, choices: String? = nil) throws -> ChatAssistantItem {
+        var fields: [String: JSONValue] = ["id": .string("said"), "kind": .string("assistant"), "text": .string(text)]
+        if let choices, let range = text.range(of: choices) {
+            let nodes = ["Merge it", "Wait"].map { label in
+                JSONValue.object([
+                    "type": .string("Choice"), "fallback": .string("\(label)\nWith its context\n"),
+                    "children": .array([.object(["type": .string("$text"), "fallback": .string(label)])]),
+                ])
+            }
+            fields["ui"] = .array([
+                .object([
+                    "id": .string("pick"), "catalogVersion": .number(1), "complete": .bool(true),
+                    "start": .number(Double(range.lowerBound.utf16Offset(in: text))),
+                    "end": .number(Double(range.upperBound.utf16Offset(in: text))), "defaults": .object([:]),
+                    "queries": .object([:]), "diagnostics": .array([]), "fallback": .string(""),
+                    "nodes": .array([.object(["type": .string("Choices"), "children": .array(nodes)])]),
+                ])
+            ])
+        }
+        guard case .assistant(let item) = try ChatWire.item(fields).decoded(as: ChatItem.self) else {
+            throw CancellationError()
+        }
+        return item
+    }
+
+    @Test func theQuestionIsTheParagraphTheReplyEndsWith() throws {
+        let asked = try HeldTasks.closingQuestion(reply("The notes are done.\n\nShall I tag it?\n"))
+        #expect(asked == HeldTasks.ClosingQuestion(text: "Shall I tag it?"))
+        #expect(try HeldTasks.closingQuestion(reply("Look:\n\n```ts\nrun()\n```")).text == nil)
+        #expect(try HeldTasks.closingQuestion(reply("  ")).text == nil)
+    }
+
+    @Test(arguments: ["Green \u{1F7E2}.\n\nWhat now?\n\n<Choices>", "Green.\n\n<Choices>\n\nWhat now?"])
+    func aQuestionComesWithTheLabelsOfItsChoices(text: String) throws {
+        let asked = try HeldTasks.closingQuestion(reply(text, choices: "<Choices>"))
+        #expect(asked == HeldTasks.ClosingQuestion(text: "What now?", options: ["Merge it", "Wait"]))
     }
 
     /// The chat opens nowhere, so its card asks every question itself.

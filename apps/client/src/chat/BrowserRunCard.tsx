@@ -92,11 +92,11 @@ interface LineListProps {
     lines: ReadonlyMap<string, readonly RunLine[]>;
     /* The lines before this one stay out. */
     first: number;
-    /* An open card shows a thought whole. */
+    /* An open card shows a thought whole, and the other work of the agent as the thread draws it. */
     expanded: boolean;
 }
 
-/* What the browser did, the lines of one call together, with the thoughts between them once the whole run shows. */
+/* What the browser did, the lines of one call together, with what the agent said before them and everything between them once the card is open. */
 function LineList({ steps, lines, first, expanded }: LineListProps) {
     const { t } = useTranslation('browser-runs');
     const starts = new Map<string, number>();
@@ -107,9 +107,34 @@ function LineList({ steps, lines, first, expanded }: LineListProps) {
         count += own.length;
     }
 
+    // Per step where the lines after it start, or the end for one with none after it.
+    const nextStarts: number[] = [];
+    let next = count;
+
+    for (let i = steps.length - 1; i >= 0; i--) {
+        nextStarts[i] = next;
+        next = starts.get(steps[i]!.id) ?? next;
+    }
+
     return (
         <ul className="flex min-w-0 flex-col">
-            {steps.map((step) => {
+            {steps.map((step, index) => {
+                if (step.kind === 'aside') {
+                    if (expanded) {
+                        return (
+                            <li key={step.id} className="py-1">
+                                {step.content}
+                            </li>
+                        );
+                    }
+
+                    return nextStarts[index]! < first || step.said === null ? null : (
+                        <li key={step.id} className="line-clamp-2 wrap-anywhere text-text">
+                            {step.said}
+                        </li>
+                    );
+                }
+
                 if (step.kind === 'thought') {
                     return first === 0 && step.text !== '' ? (
                         <li
@@ -158,7 +183,7 @@ function Controls({ endpointId, open }: { endpointId: string; open: readonly Bro
 }
 
 /*
- * What an agent did in headless browsers of its own between two of its replies. The last card of the chat shows its
+ * What an agent did in headless browsers of its own in one stretch of a turn, with what it said and did besides. The last card of the chat shows its
  * pages live while it is at work, one beside the words and several in a row, and has the buttons to hold or stop them.
  */
 export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
@@ -192,6 +217,9 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
     }, [closes]);
 
     const lines = [...view.lines.values()].flat();
+    const asides = steps.filter((step) => step.kind === 'aside');
+    const others = asides.reduce((sum, aside) => sum + aside.calls, 0);
+    const failed = view.failed + asides.reduce((sum, aside) => sum + aside.failed, 0);
     const single = pages.length === 1 ? pages[0]! : null;
     const props = { endpointId, run, view, watching };
 
@@ -209,12 +237,14 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
     const absent = pages.length > 0 && pages.every((page) => page.state === 'missing');
 
     if (!atWork) {
+        const counts = [t('card.count', { count: lines.length }), ...(others === 0 ? [] : [t('card.others', { count: others })])].join(', ');
+
         return (
             <RunCard
                 picture={picture}
                 name={view.address ?? t('card.label')}
-                detail={absent ? t('card.page.missing') : view.stopped ? t('card.stopped') : t('card.count', { count: lines.length })}
-                side={view.failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failedCount', { count: view.failed })}</span>}
+                detail={absent ? t('card.page.missing') : view.stopped ? t('card.stopped') : counts}
+                side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failedCount', { count: failed })}</span>}
                 open={expanded}
                 onToggle={lines.length > 1 || steps.length > 1 ? onToggle : null}
             >
@@ -246,7 +276,7 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
                 </>
             }
             open={expanded}
-            onToggle={lines.length > TAIL ? onToggle : null}
+            onToggle={asides.length > 0 || lines.length > TAIL ? onToggle : null}
         >
             {pictures}
             {!films ? <p>{t('card.older', { machine })}</p> : !streams && <p>{t('card.off', { machine })}</p>}

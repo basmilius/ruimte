@@ -49,6 +49,14 @@ export interface DraftLink {
     projectOpen(): Promise<void>;
 }
 
+/* Text of a file as a person was told it is not saved. */
+export interface UnsavedText {
+    /* As `endpointKey(endpointId, path)`. */
+    readonly key: string;
+    readonly path: string;
+    readonly text: string;
+}
+
 export function isUnsavedDraft(draft: TextDraft | undefined): boolean {
     return draft !== undefined && draft.text !== draft.disk;
 }
@@ -114,6 +122,15 @@ export class TextDrafts {
 
     isUnsaved(endpointId: string, path: string): boolean {
         return isUnsavedDraft(this.draft(endpointId, path));
+    }
+
+    /* The text that is not on disk, kept text of an earlier page included, of one project or of the whole machine. */
+    unsavedTexts(endpointId: string, projectId?: string): UnsavedText[] {
+        const drafted = Object.entries(useTextDrafts.getState().rows)
+            .filter(([key, draft]) => isOfEndpoint(key, endpointId) && isUnsavedDraft(draft))
+            .filter(([key]) => projectId === undefined || this.pending.get(key)?.projectId === projectId);
+
+        return [...drafted, ...keptDraftsOf(endpointId, projectId)].map(([key, { text }]) => ({ key, path: splitKey(key).id, text }));
     }
 
     /* Hears what every save left on disk, which a read afterwards cannot tell from what somebody else wrote since. */
@@ -422,26 +439,38 @@ export class TextDrafts {
         Object.keys(useTextDrafts.getState().rows).forEach((key) => this.keep(key));
     }
 
-    /* The machine was forgotten, and what was typed in its files with it. */
-    forget(endpointId: string): void {
+    /* The machine was forgotten, and what was typed in its files with it. With `named` only that text goes, and other text stays in the storage. */
+    forget(endpointId: string, named?: readonly UnsavedText[]): void {
+        if (named !== undefined) {
+            Object.keys(useTextDrafts.getState().rows)
+                .filter((key) => isOfEndpoint(key, endpointId))
+                .forEach((key) => this.keep(key));
+        }
+
         for (const key of [...this.pending.keys()].filter((key) => isOfEndpoint(key, endpointId))) {
             this.clearTimer(key);
             this.pending.delete(key);
         }
 
         useTextDrafts.setState((state) => ({ rows: dropEndpoint(state.rows, endpointId) }));
-        forgetKeptDrafts(endpointId);
+
+        if (named === undefined) {
+            forgetKeptDrafts(endpointId);
+        } else {
+            named.forEach(({ key, text }) => dropKeptDraft(key, text));
+        }
     }
 
-    /* The project was deleted, and nothing opens it again to bring its text back. */
-    forgetProject(endpointId: string, projectId: string): void {
-        for (const [key, pending] of [...this.pending]) {
-            if (isOfEndpoint(key, endpointId) && pending.projectId === projectId) {
-                this.discard(endpointId, splitKey(key).id);
+    /* Drops text a person agreed to lose. What was typed in the same file since stays. */
+    dropUnsaved(named: readonly UnsavedText[]): void {
+        for (const { key, text } of named) {
+            if (useTextDrafts.getState().rows[key]?.text === text) {
+                const { endpointId, id } = splitKey(key);
+                this.discard(endpointId, id);
             }
-        }
 
-        keptDraftsOf(endpointId, projectId).forEach(([key, { text }]) => dropKeptDraft(key, text));
+            dropKeptDraft(key, text);
+        }
     }
 
     private noteProject(key: string): void {

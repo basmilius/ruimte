@@ -443,6 +443,13 @@ struct NotificationDestination: Identifiable, Hashable {
         if outdated != machinesWithoutQuietHours { machinesWithoutQuietHours = outdated }
     }
 
+    /// Asks one machine to send no more notifications to this device.
+    func unsubscribe(_ session: SharedMachineSession) async {
+        guard let context = try? store().context() else { return }
+        _ = try? await session.rpc.request(
+            .pushUnsubscribe, payload: .object(["handle": .string(context.handle)]))
+    }
+
     func disable(accountDeleted: Bool = false) async {
         revision += 1
         enabled = false

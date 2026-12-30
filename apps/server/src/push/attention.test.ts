@@ -65,6 +65,18 @@ test('the end of a turn is stamped, and later alerts and reads leave it', () => 
     }
 });
 
+test('the moment a person read is kept, and a later turn leaves it until that is read', () => {
+    let now = 1000;
+    const ledger = new PushAttention(undefined, () => now);
+    expect(ledger.notify('agent', true).readAt).toBeUndefined();
+    now = 5000;
+    expect(ledger.read('agent', 1000)).toMatchObject({ finishedAt: 1000, readAt: 5000 });
+    now = 6000;
+    expect(ledger.notify('agent', true)).toEqual({ nodeId: 'agent', issuedAt: 6000, readThrough: 1000, finishedAt: 6000, readAt: 5000 });
+    now = 7000;
+    expect(ledger.read('agent', 6000)).toMatchObject({ readAt: 7000 });
+});
+
 test('a ledger that will not read starts empty instead of keeping the daemon from starting', () => {
     const folder = mkdtempSync(join(tmpdir(), 'ruimte-push-broken-'));
     try {

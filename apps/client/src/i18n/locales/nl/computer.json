@@ -33,6 +33,8 @@
         "switched": "Ging naar {{app}}",
         "count_one": "{{count}} stap",
         "count_other": "{{count}} stappen",
+        "others_one": "{{count}} andere tool-aanroep",
+        "others_other": "{{count}} andere tool-aanroepen",
         "failed_one": "{{count}} mislukt",
         "failed_other": "{{count}} mislukt",
         "twoApps": "{{app}} en {{other}}",

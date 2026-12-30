@@ -509,6 +509,8 @@ final class HomeModel {
     /// How much of the title in the bar shows; it comes as the page starts to scroll.
     var titleOpacity = 0.0
     private(set) var session: SharedMachineSession?
+    /// The chats of the machines Home was on before, which may still wait on the person.
+    private var elsewhere: [String: [HomeChat]] = [:]
     @ObservationIgnored private var kept: [String: HomeKept] = [:]
     @ObservationIgnored private var active = false
     @ObservationIgnored private let defaults: UserDefaults
@@ -522,10 +524,12 @@ final class HomeModel {
     /// The machine of this Home while its columns say that it is away.
     var away: String? { if case .away = HomeAgentState(self) { machineID } else { nil } }
 
-    /// Nil until its page was read once.
+    /// Nil until its page was read once, unless Home was on another machine before.
     var standing: HomeStanding? {
-        guard let machineID, let state = store?.state else { return nil }
-        return HomeStanding(machineID: machineID, last: state.chat, replaced: state.leaving)
+        let state = store?.state
+        guard state != nil || !elsewhere.isEmpty else { return nil }
+        return HomeStanding(
+            machineID: machineID, last: state?.chat, replaced: state?.leaving ?? [], elsewhere: elsewhere)
     }
 
     var machineName: String { session.map { $0.endpoint.label ?? $0.machine.name } ?? "" }
@@ -551,6 +555,10 @@ final class HomeModel {
                     kept: left(on: $0.machine.id), memory: HomeChatMemory(defaults: defaults))
             }
         }
+        let memory = HomeChatMemory(defaults: defaults)
+        let others = runtime.machines.map(\.id).filter { $0 != id }.map { ($0, memory.chats(on: $0)) }
+        let before = Dictionary(uniqueKeysWithValues: others.filter { !$0.1.isEmpty })
+        if elsewhere != before { elsewhere = before }
         guard active != self.active else { return }
         self.active = active
         if active {

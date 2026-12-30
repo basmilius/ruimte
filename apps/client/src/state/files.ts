@@ -161,6 +161,11 @@ export function artifactTabKey(artifactId: string, machineId?: string): string {
     return machineId === undefined ? `${ARTIFACT_TAB_PREFIX}${artifactId}` : `${ARTIFACT_TAB_PREFIX}${machineId}/${artifactId}`;
 }
 
+/* The artifact of this window's machine a loose view is of, or null for any other view. */
+export function artifactIdOfKey(key: string): string | null {
+    return key.startsWith(ARTIFACT_TAB_PREFIX) ? key.slice(ARTIFACT_TAB_PREFIX.length) : null;
+}
+
 export function fileTabOf(state: TabPool, key: string | null): FileTab | undefined {
     const tab = state.tabs.find((entry) => entry.key === key);
     return tab === undefined || !isFileTab(tab) ? undefined : tab;

@@ -109,6 +109,11 @@ export type CaptureHold = 'recording' | 'unsaved';
 /* What a person chose for the recordings a quit found. */
 export type CaptureHoldAnswer = 'save' | 'discard';
 
+/*
+ * What a page says about its window closing: it answers from now on, it asks the person, or the window may close or has to stay.
+ */
+export type CloseAnswer = 'ready' | 'asking' | 'close' | 'stay';
+
 /* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
 export interface CapturePointerSample {
     webContentsId: number;
@@ -330,8 +335,9 @@ export interface DesktopBridge {
     /* Opens a window on a project, or raises the window that has it; null opens the start screen.
        A shell from before views ignores the view, and one from before points opens it where it likes. */
     openWindow?(key: string | null, view?: string, at?: WindowPoint): void;
-    /* Another window asked this one to show a view of its project (`openWindow` with a view). */
-    onShowView?(listener: (view: string) => void): () => void;
+    /* Another window asked this one to show a view of its project, or an artifact by the key of its tab (`openWindow` with a view).
+       `project` is the key it is in, which a shell from before it left out. */
+    onShowView?(listener: (view: string, project?: string) => void): () => void;
     /* Hands this window's project to a new window, which has it before this one lets go. True once it
        did, and then this page goes to the start screen. */
     moveToNewWindow?(at?: WindowPoint): Promise<boolean>;
@@ -340,14 +346,18 @@ export interface DesktopBridge {
     setWindowState?(state: string | null): void;
     /* Closes this window when another one is open, and answers whether it did; the last window stays. */
     closeWindowIfOthers?(): Promise<boolean>;
+    /* This window is about to close, or the app quits: the page saves what it holds and answers. The shell asks only a page that said it is `ready`. */
+    onWindowClosing?(listener: () => void): () => void;
+    answerWindowClosing?(answer: CloseAnswer): void;
     /* The projects this window keeps as tabs, which no other window may show. Answers the ones it
        has: a project another window keeps stays there. */
     holdTabs?(keys: string[]): Promise<string[]>;
     /* A tab pressed in this window left it (`start`), as a window of its own that follows the pointer,
        or the window itself when `whole`; `end` when the press lets go, where the shell hands the
-       project to a window whose strip is under the pointer. `grab` is where in the window the pointer
+       project to a window whose strip is under the pointer; `cancel` ends it with the project back in this
+       window, and answers whether another one had taken it. `grab` is where in the window the pointer
        holds it, and `tabWidth` how wide the tab is, so the pointer holds a torn off window by its tab. */
-    tabDrag?(phase: 'start' | 'end', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
+    tabDrag?(phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
     /* Something asked for a project this window keeps as a tab, and the window came to the front for it. */
     onShowProject?(listener: (key: string) => void): () => void;
     /* A tab dragged from another window came over this one, which keeps its project now and shows

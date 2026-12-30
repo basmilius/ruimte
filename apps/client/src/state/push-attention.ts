@@ -82,8 +82,10 @@ export class PushAttentionSync {
     }
 
     /* When the last turn of each node ended, read or not, as far as the machine kept it. */
-    finished(): [nodeId: string, at: number][] {
-        return [...this.entries.values()].flatMap(({ nodeId, finishedAt }) => (finishedAt === undefined ? [] : [[nodeId, finishedAt]]));
+    finished(): [nodeId: string, end: TurnEnd][] {
+        return [...this.entries.values()].flatMap(({ nodeId, finishedAt, readAt }) =>
+            finishedAt === undefined ? [] : [[nodeId, { at: finishedAt, readAt: readAt ?? null }]]
+        );
     }
 
     /* Whether the entry of this node still waits to be acknowledged when it comes into view. */
@@ -106,7 +108,9 @@ export class PushAttentionSync {
 
     private merge(entry: PushAttentionEntry): void {
         const previous = this.entries.get(entry.nodeId);
+        // Spread first, since the entry an acknowledgment writes back is from before the machine noted when it was read.
         const merged = {
+            ...previous,
             ...entry,
             issuedAt: Math.max(entry.issuedAt, previous?.issuedAt ?? 0),
             readThrough: Math.max(entry.readThrough, previous?.readThrough ?? 0)
@@ -152,7 +156,7 @@ export function watchPushAttention(endpointId: string, transport: Transport): ()
         sync.dispose();
         if (machines.get(endpointId) === sync) {
             machines.delete(endpointId);
-            finishedAt = null;
+            turnEnds = null;
         }
     };
 }
@@ -169,26 +173,32 @@ export function unreadOnMachines(): string[] {
     return [...machines].flatMap(([endpointId, sync]) => sync.unread().map((nodeId) => endpointKey(endpointId, nodeId)));
 }
 
-/* When the last turn of a node ended, keyed with `endpointKey`. */
-export type FinishedAt = Readonly<Record<string, number>>;
+/* When the last turn of a node ended and when a person last read it; `readAt` is null while its machine did not say. */
+interface TurnEnd {
+    at: number;
+    readAt: number | null;
+}
 
-let finishedAt: FinishedAt | null = null;
+/* The last turn of every node, keyed with `endpointKey`. */
+export type TurnEnds = Readonly<Record<string, TurnEnd>>;
+
+let turnEnds: TurnEnds | null = null;
 
 listeners.subscribe(() => {
-    finishedAt = null;
+    turnEnds = null;
 });
 
 /* The same object until something changed, or React would read it as new on every render. */
-function finishedOnMachines(): FinishedAt {
-    finishedAt ??= Object.fromEntries(
-        [...machines].flatMap(([endpointId, sync]) => sync.finished().map(([nodeId, at]) => [endpointKey(endpointId, nodeId), at]))
+function turnEndsOnMachines(): TurnEnds {
+    turnEnds ??= Object.fromEntries(
+        [...machines].flatMap(([endpointId, sync]) => sync.finished().map(([nodeId, end]) => [endpointKey(endpointId, nodeId), end]))
     );
 
-    return finishedAt;
+    return turnEnds;
 }
 
-export function useFinishedAt(): FinishedAt {
-    return useSyncExternalStore(subscribePushAttention, finishedOnMachines);
+export function useTurnEnds(): TurnEnds {
+    return useSyncExternalStore(subscribePushAttention, turnEndsOnMachines);
 }
 
 export function keepsTurns(endpointId: string): boolean {

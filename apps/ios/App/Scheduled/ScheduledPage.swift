@@ -2,9 +2,8 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The routines of the connected machines: what needs approval first, then the runs and each next run by day, then what
-/// is paused, not scheduled or declined. Routines are made on the machine; the phone approves them, answers their runs,
-/// pauses, resumes and starts one now.
+/// The routines of the connected machines. Routines are made on the machine; the phone approves them, answers their
+/// runs, pauses, resumes and starts one now.
 struct ScheduledPage: View {
     let runtime: AppRuntime
     let model: ScheduledModel

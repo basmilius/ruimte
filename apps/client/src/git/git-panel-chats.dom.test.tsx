@@ -74,7 +74,9 @@ function marks(): string[] {
     return [...document.querySelectorAll('.adecore-tree-decoration [role="img"]')].map((mark) => mark.getAttribute('aria-label') ?? '');
 }
 
-const staged = () => machine.requests('git.stage');
+function staged() {
+    return machine.requests('git.stage');
+}
 
 beforeEach(() => {
     localStorage.clear();
@@ -192,7 +194,7 @@ describe('which chat changed a file, in the git panel', () => {
         expect(row('import.ts', 'Import customers')).not.toBeNull();
         expect(row('invoice.ts', 'More than one chat')).not.toBeNull();
         expect(row('bun.lock', 'Possibly from a chat')).not.toBeNull();
-        expect(row('README.md', 'You, or not known')).not.toBeNull();
+        expect(row('README.md', 'You, or unknown')).not.toBeNull();
     });
 
     test('one chat leaves out the choice, and a chat that is gone can no longer be opened', async () => {

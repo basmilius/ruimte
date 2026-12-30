@@ -50,6 +50,8 @@ export const DESKTOP_GONE: ReadonlySet<string> = new Set(['desktop-unavailable',
 const REFUSAL = /^refused[\t ]([a-z-]+)/m;
 // An element line of a state: `[12] Button "Send" (…)`, in a whole tree or in what changed of it.
 const ELEMENT = /\[(\d+)\] [^\s"]+ "((?:[^"\\]|\\.)*)"/;
+// An item of a menu listing: `  [7] Save (cmd+s) checked disabled >`, with only its title sure to be there.
+const MENU_ITEM = /^\s*\[(\d+)\] (.+?)(?: \([^)]*\))?(?: checked)?(?: disabled)?(?: >)?$/;
 
 function textOf(value: unknown): string | null {
     return typeof value === 'string' && value !== '' ? value : typeof value === 'number' ? String(value) : null;
@@ -67,6 +69,13 @@ function shownKeys(keys: unknown): string | null {
     const combos = (Array.isArray(keys) ? keys : []).filter((combo): combo is string => typeof combo === 'string' && combo !== '');
 
     return combos.length === 0 || combos.some((combo) => [...combo].length === 1) ? null : combos.join(', ');
+}
+
+/* The text a call types, in lowercase. */
+export function typedIn(input: Call['input']): string[] {
+    const filled = Array.isArray(input.steps) ? input.steps.map((step: { value?: unknown } | null) => step?.value) : [];
+
+    return [input.text, input.value, ...filled].flatMap((text) => (typeof text === 'string' && text.trim() !== '' ? [text.trim().toLowerCase()] : []));
 }
 
 function linesOf(call: Call): string[][] {
@@ -93,9 +102,12 @@ class RunReader {
     /* What the agent calls an app, by the name the Mac answered with: "Calculator" is "Rekenmachine" on a Dutch one. */
     private readonly names = new Map<string, string>();
     private readonly labels = new Map<string, Map<string, string>>();
-    private readonly typed: string[] = [];
+    private readonly menuItems = new Map<string, string>();
+    private readonly typed: string[];
 
-    constructor(calls: readonly Call[]) {
+    constructor(calls: readonly Call[], typed: readonly string[]) {
+        this.typed = [...typed];
+
         // Over the whole run first, so an app does not change its name between a call and its answer.
         for (const call of calls) {
             const lines = linesOf(call);
@@ -110,12 +122,7 @@ class RunReader {
     }
 
     read(call: Call): ComputerAction {
-        for (const text of [call.input.text, call.input.value]) {
-            if (typeof text === 'string' && text.trim() !== '') {
-                this.typed.push(text.trim().toLowerCase());
-            }
-        }
-
+        this.typed.push(...typedIn(call.input));
         const lines = linesOf(call);
         const verb = verbOf(call);
         const app = verb === 'apps' ? null : this.appOf(call, lines);
@@ -154,7 +161,7 @@ class RunReader {
         }
 
         if (verb === 'menu') {
-            return Array.isArray(input.item) ? textOf(input.item[0]) : null;
+            return this.menuItemOf(input, app, lines);
         }
 
         if (verb === 'key') {
@@ -170,6 +177,29 @@ class RunReader {
         const label = target !== undefined && target !== '-' ? target : element === null ? undefined : this.labels.get(app?.name ?? '')?.get(element);
 
         return this.withoutTyped(label ?? null);
+    }
+
+    /* The path the Mac says it chose. An item asked for by its number in a listing goes by its title there until then. */
+    private menuItemOf(input: Call['input'], app: ComputerApp | null, lines: readonly string[][]): string | null {
+        for (const [word, text] of lines) {
+            const match = word === 'menu' ? MENU_ITEM.exec(text ?? '') : null;
+
+            if (match) {
+                this.menuItems.set(`${app?.name ?? ''}\n${match[1]!}`, match[2]!);
+            }
+        }
+
+        const asked = Array.isArray(input.item) ? textOf(input.item[0]) : null;
+
+        if (asked === null) {
+            return null;
+        }
+
+        const chosen = lines.find(([word, name]) => word === 'detail' && name === 'menu')?.[2];
+        const path = chosen || (/^\d+$/.test(asked) ? (this.menuItems.get(`${app?.name ?? ''}\n${asked}`) ?? null) : asked);
+
+        // The Window menu lists documents and messages by a title the agent may have typed, which stands last in the path.
+        return this.withoutTyped(path?.split(' > ').at(-1) ?? null) === null ? null : this.withoutTyped(path);
     }
 
     /* Some apps name a field after what is in it, and what an agent typed is never told in the list. */
@@ -210,10 +240,13 @@ function outcomeOf(call: Call, lines: readonly string[][]): Pick<ComputerAction,
     return { state: call.state === 'error' || lines.some(([word]) => word === 'stopped') ? 'failed' : 'done', code };
 }
 
-/* What the agent did, in the words a person would use; its thoughts are not among them. */
-export function computerActions(steps: readonly ToolRunStep[]): ComputerAction[] {
+/*
+ * What the agent did, in the words a person would use; its thoughts are not among them. `typed` is what it typed before
+ * this run, since a title typed in one run may be chosen from a menu in a later one.
+ */
+export function computerActions(steps: readonly ToolRunStep[], typed: readonly string[] = []): ComputerAction[] {
     const calls = steps.filter((step) => step.kind === 'call');
-    const reader = new RunReader(calls);
+    const reader = new RunReader(calls, typed);
 
     return calls.map((call) => reader.read(call));
 }

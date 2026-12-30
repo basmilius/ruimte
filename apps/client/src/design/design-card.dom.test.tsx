@@ -404,13 +404,13 @@ describe('keeping the design', () => {
     test('that the machine refuses says why and stays where it is', async () => {
         listing = [page('Sign in.html', 100)];
         machine.answer('design.keep', () => {
-            throw new TransportError('no-design-agent', 'That agent has no design in this project any more');
+            throw new TransportError('no-design-agent', 'That agent has no design in this project anymore');
         });
         await open([taskRow('designer', 'done')]);
         await until(() => button('Keep as design') !== null);
 
         await clickOn(button('Keep as design'));
-        await until(() => document.body.textContent?.includes('That agent has no design in this project any more') === true);
+        await until(() => document.body.textContent?.includes('That agent has no design in this project anymore') === true);
 
         expect(useDocument.getState().activeViewId).toBe(LEAD.id);
         expect(button('Keep as design')).not.toBeNull();

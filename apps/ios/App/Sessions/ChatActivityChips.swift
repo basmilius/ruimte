@@ -94,7 +94,6 @@ struct ChatActivityFailure: Identifiable {
 struct ChatActivityChips: View {
     let model: ChatModel
     let tasks: TaskStore?
-    /// The sheet with the chat's sub-agents.
     let openAgents: () -> Void
     /// Asked by the screen, like the queue: the chips sit in the composer's own hosting controller.
     @Binding var failure: ChatActivityFailure?

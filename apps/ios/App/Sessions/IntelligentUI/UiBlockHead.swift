@@ -115,7 +115,7 @@ struct UiHeadTotals: View {
             let done = checks.count { $0.bool("done") == true }
             words([
                 done > 0 ? String(localized: "blocks.checks.done %lld", defaultValue: "\(done) done") : "",
-                done < checks.count ? String(localized: "\(checks.count - done) not") : "",
+                done < checks.count ? String(localized: "\(checks.count - done) not done") : "",
             ])
         case "Findings":
             // What moved on and what still needs an answer; the others are only counted by the title.

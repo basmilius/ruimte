@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// A request an agent waits on, as a card of Now: who asks (its own icon, the title and where it
-/// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
-/// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
+/// A request an agent waits on, as a card of Now. The header opens the asker when `open` is set. The accessory follows
+/// the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
     /// The asker's icon, as `ViewGlyph` takes it.
     var symbol: String?

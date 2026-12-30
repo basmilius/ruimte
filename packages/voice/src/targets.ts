@@ -20,6 +20,13 @@ export function agentTarget({ id, name, kind, viewId, view }: Pick<VoiceTarget, 
     return { id, name, kind, viewId, view, ...UNPLACED };
 }
 
+/* An AI Chat outside any project, with the Chats project it stands in: its id works from everywhere, and showing it takes a switch. */
+export function looseChatTarget(chat: { id: string; name: string; projectId: string; project: string; endpointId: string; machine: string }): VoiceTarget {
+    const { id, name, projectId, project, endpointId, machine } = chat;
+
+    return { id, name, kind: 'chat', viewId: id, view: project, endpointId, machine, projectId };
+}
+
 export function currentTargets(target: VoiceTargets['target'], found: VoiceTarget[]): VoiceTargets {
     return { target, found, ambiguous: [], missing: [] };
 }

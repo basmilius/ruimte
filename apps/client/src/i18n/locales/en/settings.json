@@ -1285,7 +1285,7 @@
         "reachOpenProjects": {
             "label": "Agents may reach all open projects",
             "rowLabel": "Agents on {{machine}} may reach all open projects",
-            "description": "Agents can read your other open projects and start agents there, and search every chat in their own project. They can also open recent projects. Closing or creating one always needs your OK."
+            "description": "Agents can read your other open projects, start agents there and open recent projects. They can also search every chat in their own project. Closing or creating a project always needs your OK."
         },
         "resumeAtReset": {
             "label": "Continue after a usage limit",
@@ -1438,7 +1438,7 @@
             },
             "lid": {
                 "label": "Also with the lid closed",
-                "description": "Also with the lid closed. On battery this needs Also on battery, and it stops below {{percent}}.",
+                "description": "On battery, this needs Also on battery and stops below {{percent}}.",
                 "search": "Keep the Mac running with its lid closed while it stays awake.",
                 "rule": {
                     "label": "Permission on this Mac",
@@ -1526,7 +1526,7 @@
         },
         "steerByDefault": {
             "label": "Send to a working agent right away",
-            "description": "Your message reaches Claude or Codex while it works, and can redirect it. When off, it waits until the agent is done. Hold Option or Alt to do the opposite. Messages from other agents follow this too."
+            "description": "Your message reaches Claude or Codex while it works. When off, it waits until the agent is done. Hold Option or Alt to do the opposite. This also applies to messages from other agents."
         },
         "showToolCalls": {
             "label": "Show what an agent reads and runs",
@@ -1721,13 +1721,13 @@
         "helper": {
             "description": "Not listed in System Settings? Drag this app into the list from Finder.",
             "reveal": "Show in Finder",
-            "failed": "Couldn't show {{name}} in Finder."
+            "failed": "Could not show {{name}} in Finder."
         },
         "agentScreen": {
             "label": "Separate screen for agents",
-            "description": "Apps an agent opens go to a screen you don't see and keep working when you switch Spaces. Follow them in the chat.",
+            "description": "Apps an agent opens go to a screen you do not see, and keep working when you switch Spaces. Follow them in the chat.",
             "problem": {
-                "sharedSpaces": "Turn on \"Displays have separate Spaces\" in System Settings > Desktop & Dock first.",
+                "sharedSpaces": "Turn on \"Displays have separate Spaces\" in System Settings › Desktop & Dock first.",
                 "unsupported": "Not available on this version of macOS."
             }
         },
@@ -1786,7 +1786,7 @@
             },
             "description": "How your devices find this machine from another network.",
             "none": "Off, so only devices on its network reach it.",
-            "fixed": "This was set when the machine started. Your choice applies once it starts without that.",
+            "fixed": "Set when this machine started. Your choice applies once it starts without this setting.",
             "selectLabel": "Connection service for {{machine}}",
             "urlLabel": "Address of the connection service for {{machine}}"
         },
@@ -1802,8 +1802,8 @@
             "noAddress": "On, but this machine is not on a local network.",
             "notListening": "Not working. Another app may use the port, or the machine was started with this off.",
             "closed": "Off. Every device connects through your account.",
-            "fixed": "This was set when the machine started. The switch applies once it starts without that",
-            "fixedNote": "This was set when the machine started. The switch applies once it starts without that.",
+            "fixed": "Set when this machine started. The switch applies once it starts without this setting",
+            "fixedNote": "Set when this machine started. The switch applies once it starts without this setting.",
             "toggle": "Let devices on the same network connect to {{machine}} directly"
         },
         "reach": {

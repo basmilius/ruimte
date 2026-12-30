@@ -52,6 +52,6 @@ private struct HomeMachineRow: View {
     private var state: String {
         if let problem { return problem }
         guard session.lost || offline else { return String(localized: "Connecting") }
-        return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
+        return MachineStateLine.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
     }
 }

@@ -39,6 +39,11 @@ const timelineLogic = await adecore<{
     turnCounts(items: ChatItem[]): Record<string, unknown>;
 }>(`${chatLogic}/timeline.js`);
 
+const { agentsRefused, limitRowsOf } = await adecore<{
+    agentsRefused(failures: unknown[]): number | null;
+    limitRowsOf(rows: TimelineRow[]): ReadonlyMap<string, string>;
+}>(`${chatLogic}/limit-run.js`);
+
 let clock = 1000;
 
 function base(id: string, turnId: string | null): { id: string; createdAt: number; turnId: string | null } {
@@ -533,8 +538,13 @@ add('a to-do list of its own in every turn', [
 ]);
 
 /* A run of calls under the thought that led to it, and what a person opened in it. */
-const run = (): Fields[] => [turn('t1'), user('u1'), thinking('th1'), tool('r1'), tool('g1', 'Grep', { pattern: 'x' }), reply('a1')];
-const single = (): Fields[] => [turn('t1'), user('u1'), tool('r1'), reply('m1', 't1', 'Next.'), tool('r2'), tool('r3'), reply('a1')];
+function run(): Fields[] {
+    return [turn('t1'), user('u1'), thinking('th1'), tool('r1'), tool('g1', 'Grep', { pattern: 'x' }), reply('a1')];
+}
+
+function single(): Fields[] {
+    return [turn('t1'), user('u1'), tool('r1'), reply('m1', 't1', 'Next.'), tool('r2'), tool('r3'), reply('a1')];
+}
 
 add('a thought titles the calls it led to', run(), { expandedTurns: ['t1'] });
 add('a group a person opened lists its calls', run(), { expandedTurns: ['t1'], expandedGroups: ['group-r1'] });
@@ -570,7 +580,9 @@ add('a failed task counts as a task and an error', [
     reply('a1')
 ]);
 
-const ask = (id: string, input: unknown, state = 'done'): Fields => tool(id, 'AskUserQuestion', input, state);
+function ask(id: string, input: unknown, state = 'done'): Fields {
+    return tool(id, 'AskUserQuestion', input, state);
+}
 
 add('the call of a question draws no line of its own', [
     turn('t1'),
@@ -710,6 +722,269 @@ for (let index = 0; index < 120; index += 1) {
     });
 }
 
+const LIMIT_TEXT = "You've hit your 5-hour limit";
+const USAGE = { kind: 'usage' };
+const OVERLOAD = { kind: 'overload' };
+
+/* An error note, by default one about a refused request as an older host wrote it. */
+function failed(id: string, turnId: string | null, extra: Fields = {}): Fields {
+    return note(id, turnId, { level: 'error', text: 'The request failed: rate limit', ...extra });
+}
+
+function refusedAgent(id: string, turnId: string | null = null): Fields {
+    return failed(`note-${id}`, turnId, { limit: USAGE, parentToolUseId: id });
+}
+
+/* A turn the limit stopped at once: the answer, the request and the error of the turn all say so. */
+function refusedTurn(id: string, extra: Fields = {}, marked = true): Fields[] {
+    const limit = marked ? { limit: USAGE } : {};
+
+    return [
+        turn(id, 'error', { limit: USAGE, ...extra }),
+        reply(`${id}-reply`, id, LIMIT_TEXT),
+        failed(`${id}-request`, id, limit),
+        failed(`${id}-error`, id, { text: LIMIT_TEXT, ...limit })
+    ];
+}
+
+function failedAgent(id: string, description: string, extra: Fields = {}): Fields {
+    return agent(`row-${id}`, 't1', { toolUseId: id, description, background: true, status: 'failed', ...extra });
+}
+
+function reviews(first: Fields = {}, second: Fields = {}): Fields[] {
+    return [
+        turn('t1'),
+        user('u1', 't1', 'review it'),
+        failedAgent('a1', 'Review the parser', first),
+        failedAgent('a2', 'Check CI', second),
+        reply('r1', 't1', 'The reviews are running.')
+    ];
+}
+
+const failedWake: Fields = { origin: 'agent', label: 'Review the parser', taskToolUseId: 'a1', taskFailed: true };
+const later = Number.MAX_SAFE_INTEGER;
+
+function reviewsRun(): Fields[] {
+    return [...reviews(), refusedAgent('a1'), ...refusedTurn('t2', failedWake), refusedAgent('a2')];
+}
+
+add('a run of refused requests is one line over the turns it goes on in', reviewsRun());
+add('and opens by its id', reviewsRun(), { expandedGroups: ['limit-note-a1'] });
+add('and ends where the chat goes on', [...reviewsRun(), turn('t3', 'done', { origin: 'agent', label: 'the usage limit reset' }), reply('r3', 't3', 'Ready.')]);
+add('refused requests without a mark are gathered by the turn that names the limit', [
+    ...reviews(),
+    failed('n1', null),
+    ...refusedTurn('t2', {}, false),
+    failed('n2', null)
+]);
+add('refused requests stay notes while nothing names the limit', [...reviews(), failed('n1', null)]);
+
+function stoppedByPlan(): Fields {
+    return turn('t1', 'error', { limit: USAGE });
+}
+
+add('an error that asks to sign in keeps its line', [
+    stoppedByPlan(),
+    failed('n1', 't1', { text: 'Session expired', limit: USAGE, signIn: { account: 'work' } })
+]);
+add(
+    'an error that is no limit keeps its line beside a refused sub-agent',
+    [
+        stoppedByPlan(),
+        refusedAgent('a1', 't1'),
+        failed('n1', 't1', { text: 'The request failed: invalid request' }),
+        failed('n2', 't1', { text: 'Prompt is too long', limit: USAGE })
+    ],
+    { expandedTurns: ['t1'] }
+);
+add(
+    'an error without the mark of a limit keeps its line beside a marked request',
+    [
+        turn('t1', 'error', { limit: OVERLOAD }),
+        failed('n1', 't1', { text: 'The request failed: overloaded', limit: OVERLOAD }),
+        failed('n2', 't1', { text: 'Prompt is too long' })
+    ],
+    { expandedTurns: ['t1'] }
+);
+
+for (const marked of [true, false]) {
+    const [head, ...rest] = refusedTurn('t1', {}, marked);
+    const inTurn = [head!, ...['a1', 'a2'].map((id) => failed(id, 't1', marked ? { limit: USAGE, parentToolUseId: id } : {})), ...rest];
+
+    add(`refusals of two sub-agents and the chat in one turn are three, marked ${marked}`, inTurn);
+
+    if (!marked) {
+        const unanswered = inTurn.filter((item) => item.kind !== 'assistant');
+
+        add('refusals without a mark and without the answer of the chat keep every line', unanswered);
+        add('and all of them show once the turn is opened', unanswered, { expandedTurns: ['t1'] });
+    }
+}
+
+function twice(between: Fields[], state: 'running' | 'error'): Fields[] {
+    return [
+        turn('t1', state, state === 'error' ? { limit: USAGE } : {}),
+        failed('n1', 't1', { limit: USAGE }),
+        ...between,
+        failed('n2', 't1', { limit: USAGE }),
+        ...(state === 'error' ? [failed('n3', 't1', { text: LIMIT_TEXT, limit: USAGE })] : [])
+    ];
+}
+
+function again(): Fields[] {
+    return [reply('r2', 't1', LIMIT_TEXT)];
+}
+
+add('two refusals of a running turn', twice([], 'running'), { activeTurnId: 't1' });
+add('stay two on the same open line when the turn ends', twice([], 'error'), { expandedGroups: ['limit-n1'] });
+add('two refusals around an answer are two lines while the turn runs', twice(again(), 'running'), { activeTurnId: 't1' });
+add('that become one line keep it open', twice(again(), 'error'), { expandedGroups: ['limit-n2'] });
+add('and close at once when both were open', twice(again(), 'error'), { expandedGroups: ['limit-n1', 'limit-n2'] });
+
+for (const [state, extra] of Object.entries({
+    failed: {},
+    running: { status: 'running' },
+    done: { status: 'done' },
+    stopped: { stopped: true },
+    'started again': { startedAt: later }
+})) {
+    add(`a refused sub-agent that is ${state} beside one that failed`, [...reviews({}, extra), refusedAgent('a1'), refusedAgent('a2')]);
+}
+
+add('a turn woken by another failure of its sub-agent keeps its header', [
+    ...reviews(),
+    failed('n1', null, { text: 'The request failed: invalid request', parentToolUseId: 'a1' }),
+    ...refusedTurn('t2', failedWake)
+]);
+add('a turn woken by a sub-agent no line names keeps its header', [...reviews(), ...refusedTurn('t2', failedWake)]);
+add('a turn woken by another sub-agent than the line names keeps its header', [...reviews(), refusedAgent('a2'), ...refusedTurn('t2', failedWake)]);
+add('a turn woken by a sub-agent the thread does not hold keeps its header', [refusedAgent('a1'), ...refusedTurn('t2', failedWake)]);
+add('a turn woken by a task keeps its header', [...reviews(), refusedAgent('a1'), ...refusedTurn('t2', { origin: 'agent', taskIds: ['one'] })]);
+
+for (const extra of [
+    { status: 'running', startedAt: later },
+    { status: 'done', startedAt: later },
+    { status: 'failed', startedAt: later },
+    { status: 'failed', stopped: true }
+]) {
+    add(`the header comes back once its sub-agent is ${JSON.stringify(extra)}`, [...reviews(extra), refusedAgent('a1'), ...refusedTurn('t2', failedWake)]);
+}
+
+const RESUMED = 'Resumed after the usage limit reset';
+
+for (const wake of [{ messageFrom: ['node'] }, { taskIds: ['one'] }, {}, { origin: undefined }] as Fields[]) {
+    add(`a turn after a reset, woken by ${Object.keys(wake).join() || 'its label'}`, [
+        ...refusedTurn('t1', { origin: 'agent', ...wake }),
+        turn('t2', 'error', { origin: 'agent', limit: OVERLOAD, label: 'the usage limit reset', ...wake }),
+        note('t2-again', 't2', { text: RESUMED }),
+        failed('t2-error', 't2', { text: 'Overloaded', limit: OVERLOAD })
+    ]);
+}
+
+add('a turn woken by a task it names keeps its header under no line', [
+    ...reviews(),
+    ...refusedTurn('t2', { origin: 'agent', taskIds: ['one'], label: 'Review the parser' })
+]);
+add('a turn the limit stopped after work keeps its header', [
+    turn('t3', 'error', { limit: USAGE }),
+    reply('early', 't3', 'First.'),
+    reply('later', 't3', 'I start with the parser.'),
+    ...refusedTurn('t3').slice(1)
+]);
+add('a turn a limit stopped keeps the message of the person', [refusedTurn('t1')[0]!, user('u1', 't1', 'go on'), ...refusedTurn('t1').slice(1)]);
+
+function attempt(id: string, retried: boolean): Fields[] {
+    return [
+        turn(id, 'error', { limit: OVERLOAD, ...(retried ? { origin: 'agent', label: 'the model was overloaded' } : {}) }),
+        ...(retried ? [note(`${id}-again`, id, { text: 'Tried again after the model was overloaded' })] : []),
+        failed(`${id}-error`, id, { text: 'Overloaded', limit: OVERLOAD })
+    ];
+}
+
+add('tries over an overloaded model are one line', [...attempt('t1', false), ...attempt('t2', true), ...attempt('t3', true)]);
+add('where the chat went on stays in the thread', [...refusedTurn('t1'), note('continued-t1', 't1', { text: 'Continued on another account' })]);
+add('a failed turn without a limit keeps its error', [turn('t1', 'error'), failed('n1', 't1', { text: 'The request failed: invalid request' })]);
+add('a refused request of a turn that went on is told apart', [turn('t1'), failed('n1', 't1', { limit: OVERLOAD }), reply('r1', 't1', 'Done.')], {
+    expandedTurns: ['t1']
+});
+add(
+    'the line stands under the files and forks of its turn',
+    [
+        turn('t1', 'error', { limit: USAGE, checkpointDiff: diff }),
+        edit('e1'),
+        reply('r1', 't1', 'I start with the parser.'),
+        ...refusedTurn('t1').slice(1),
+        refusedAgent('a1')
+    ],
+    { forkedTurns: ['t1'] }
+);
+
+const randomLimit = seeded(283);
+const pickLimit = pickBy(randomLimit);
+
+/* Threads where refusals, errors of another kind and work stand in any order, also as no host would write them. */
+for (let index = 0; index < 60; index += 1) {
+    const items: Fields[] = [];
+    const statuses = { a1: pickLimit(['failed', 'failed', 'done', 'running']), a2: pickLimit(['failed', 'done']) };
+    let part = 0;
+
+    const refusal = (turnId: string | null): Fields => {
+        part += 1;
+        const limit = pickLimit([undefined, undefined, USAGE, USAGE, OVERLOAD]);
+
+        return failed(`p${part}`, turnId, {
+            text: pickLimit(['The request failed: rate limit', 'The request failed: overloaded', 'The request failed: invalid request', LIMIT_TEXT]),
+            ...(limit === undefined ? {} : { limit }),
+            ...(randomLimit() < 0.4 ? { parentToolUseId: pickLimit(['a1', 'a2', 'gone']) } : {})
+        });
+    };
+
+    for (let position = 0; position < 4; position += 1) {
+        const turnId = `t${position + 1}`;
+        const state = pickLimit(['done', 'error', 'error', 'error'] as const);
+        const limit = pickLimit([undefined, USAGE, USAGE, OVERLOAD]);
+
+        items.push(
+            turn(turnId, state, {
+                ...(limit === undefined ? {} : { limit }),
+                ...pickLimit<Fields>([
+                    {},
+                    failedWake,
+                    { origin: 'agent', label: 'the model was overloaded' },
+                    { origin: 'agent', taskIds: ['one'], label: 'Build' }
+                ])
+            })
+        );
+
+        if (position === 0) {
+            items.push(...Object.entries(statuses).map(([id, status]) => failedAgent(id, id, { status })));
+        }
+
+        for (let count = Math.floor(randomLimit() * 6); count > 0; count -= 1) {
+            part += 1;
+            items.push(
+                pickLimit([
+                    () => refusal(turnId),
+                    () => refusal(turnId),
+                    () => reply(`p${part}`, turnId, pickLimit([LIMIT_TEXT, LIMIT_TEXT, 'Done.'])),
+                    () => note(`p${part}`, turnId, { text: pickLimit([RESUMED, 'Tried again after the model was overloaded', 'Noted.']) }),
+                    () => tool(`p${part}`, 'Read', { file_path: 'a.ts' }, 'done', turnId),
+                    () => user(`p${part}`, turnId)
+                ])()
+            );
+        }
+
+        for (let count = Math.floor(randomLimit() * 3); count > 0; count -= 1) {
+            items.push(refusal(null));
+        }
+    }
+
+    add(`seeded limits ${index}`, items, {
+        expandedTurns: ['t1', 't2', 't3', 't4'].filter(() => randomLimit() < 0.3),
+        expandedGroups: items.filter((item) => item.kind === 'note' && randomLimit() < 0.2).map((item) => `limit-${String(item.id)}`)
+    });
+}
+
 /* What a turn did, the zeros left out; `failedTasks` names the ones a host may call canceled. */
 function countsOf(counts: Record<string, unknown>): string {
     return Object.entries(counts)
@@ -728,7 +1003,33 @@ function branchOf(branch: Branch): string {
     return `${branch.item.id}[${branch.children.map((child) => child.id).join(',')}][${branch.nested.map(branchOf).join(',')}]`;
 }
 
-const idsOf = (items: unknown): string => (items as { id: string }[]).map((entry) => entry.id).join(',');
+function idsOf(items: unknown): string {
+    return (items as { id: string }[]).map((entry) => entry.id).join(',');
+}
+
+interface LimitFailure {
+    id: string;
+    text: string;
+    itemIds: string[];
+    toolUseId?: string;
+    turn?: { id: string };
+    agent?: { name: string };
+}
+
+function describeLimit(row: { limit: string; failures: LimitFailure[]; expanded: boolean; toggleIds: string[]; recovered?: true }): string[] {
+    const failures = row.failures.map((failure) =>
+        [failure.itemIds.join('+'), failure.toolUseId, failure.turn?.id, failure.agent?.name, `"${failure.text}"`].map((word) => word ?? '-').join('/')
+    );
+
+    return [
+        row.limit,
+        row.expanded ? 'expanded' : 'folded',
+        `toggle=${row.toggleIds.join('+')}`,
+        `agents=${agentsRefused(row.failures) ?? '-'}`,
+        ...(row.recovered === true ? ['recovered'] : []),
+        ...failures
+    ];
+}
 
 /* A row as one line of words, which the Swift test writes of its own rows and compares. */
 function describeRow(row: TimelineRow): string {
@@ -766,6 +1067,10 @@ function describeRow(row: TimelineRow): string {
             break;
     }
 
+    if (row.kind === 'limit') {
+        words.push(...describeLimit(row as never));
+    }
+
     const start = row.start as { label: string } | undefined;
 
     words.push(
@@ -788,6 +1093,7 @@ const timeline = timelineCases.map((entry) => {
         forkedTurns: new Set(entry.forkedTurns ?? []),
         hideTools: entry.hideTools === true
     });
+    const gathered = limitRowsOf(rows);
 
     return {
         name: entry.name,
@@ -798,7 +1104,8 @@ const timeline = timelineCases.map((entry) => {
         openCalls: entry.openCalls ?? [],
         hideTools: entry.hideTools === true,
         forkedTurns: entry.forkedTurns ?? [],
-        rows: rows.map(describeRow)
+        rows: rows.map(describeRow),
+        ...(gathered.size === 0 ? {} : { limitRows: Object.fromEntries(gathered) })
     };
 });
 
@@ -926,7 +1233,9 @@ const thoughts = [
     '  \n '
 ].map((text) => ({ text, ...splitThought(text) }));
 
-const lineOf = (count: number): string => Array.from({ length: count }, (_, index) => `line ${index}`).join('\n');
+function lineOf(count: number): string {
+    return Array.from({ length: count }, (_, index) => `line ${index}`).join('\n');
+}
 
 const changedLineCalls: { name: string; input: unknown; changes?: Fields[] }[] = [
     { name: 'Edit', input: { file_path: 'a.ts', old_string: 'a\nb\nc', new_string: 'a\nx\nc\nd' } },

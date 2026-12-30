@@ -17,6 +17,7 @@ import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { soundFor, type SoundChoice, type SoundEvent } from '@/state/sounds';
+import { useTasks } from '@/state/tasks';
 import { nodesOfView, projectNodes } from '@/state/view-nodes';
 import { waitAskLine } from '@/state/wait-ask';
 import { auxWindowId } from '@/state/window-target';
@@ -26,21 +27,19 @@ import { watchEveryMachine } from '@/workspace/connections';
 import { announcedNodes, type AnnouncedNode } from './announced-nodes';
 import { claimAnnouncement, playEventSound, playSound } from './sounds';
 import { mayNotify, raiseNotification } from './system-notification';
-import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow } from './window-projects';
+import { holdWindowProjects, isHomeLeftToAnotherWindow, isLeftToAnotherWindow, isNodeLeftToAnotherWindow } from './window-projects';
 
-/*
- * Clicking any of these brings the window up and goes to the node, in whichever view and project it lives. Every
- * one is silent to the system: the sound is the client's own, so it is the same on every computer.
- */
+/* Silent to the system: the sound is the client's own, so it is the same on every computer. */
 function notify(title: string, body: string, reveal: () => void): Notification {
     return raiseNotification(title, { body, silent: true }, reveal);
 }
 
-/* Home as the chat stands on it. Only a person who kept Home on several machines may have another one there now. */
+/* Home as the chat stands on it. Another one may be there now: of a machine a person set it to, or of one Home was kept on as well. */
 function openHomeOf(endpointId: string): void {
-    const { chats, pickMachine } = useHome.getState();
+    const { chats, machine, pickMachine } = useHome.getState();
+    const isSetElsewhere = machine !== null && machine !== endpointId;
 
-    if (Object.keys(chats).some((other) => other !== endpointId)) {
+    if (isSetElsewhere || Object.keys(chats).some((other) => other !== endpointId)) {
         pickMachine(endpointId);
     }
 
@@ -48,10 +47,10 @@ function openHomeOf(endpointId: string): void {
 }
 
 function notifyOfNode(node: AnnouncedNode, body: string): Notification {
-    const { id, project } = node;
+    const { id, key, project } = node.parent ?? node;
 
     if (node.ofHome) {
-        return notify(node.title, body, () => openHomeOf(splitKey(node.key).endpointId));
+        return notify(node.title, body, () => openHomeOf(splitKey(key).endpointId));
     }
 
     const viewId = node.viewId ?? viewOfNode(useDocument.getState().views, nodesOfView, id)?.id;
@@ -79,6 +78,11 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         return;
     }
 
+    // An auxiliary window never shows Home, so it leaves this to a window that can.
+    if (auxWindowId() !== null && isHomeChat(endpointId, alert.nodeId)) {
+        return;
+    }
+
     // Every window hears this alert, so one claims it. The text is part of the claim, so a second alert
     // of the same node within the second a claim is held is still announced.
     void claimAnnouncement(`ruimte-requested-${endpointId}-${alert.nodeId}-${alert.body}`)
@@ -101,7 +105,6 @@ export function notifyRequested(endpointId: string, alert: EventMap['push.notifi
         .catch((e: unknown) => console.warn('An alert was not announced', e));
 }
 
-/* The sound an event makes in the project of a node, or null for none. */
 function soundOf(event: SoundEvent, { project }: AnnouncedNode): SoundChoice | null {
     return soundFor(useSettings.getState(), event, project === null ? null : endpointKey(project.endpointId, project.projectId));
 }
@@ -133,13 +136,12 @@ const WAIT_CLAIM_MS = 5_000;
 const MAX_TIMER_MS = 2_000_000_000;
 
 /*
- * Notify once while a hidden node of any open project needs input, then withdraw when it resumes. A snoozed
- * wait reads as no wait, so a snooze that runs out is a new one and announces itself; one that ended before
- * its time was a person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and
- * one timer on their end announces what still waits. Counts, the queue and the marks stay as they are.
+ * Notify once while a hidden node of any open project needs input, then withdraw when it resumes. A snoozed wait reads
+ * as no wait, so a snooze that runs out is a new one and announces itself; one that ended before its time was a
+ * person's own doing (here or on another client), and stays quiet. Quiet hours read the same way, and one timer on
+ * their end announces what still waits.
  *
- * Each of these is raised only while its event is on in the settings, and sounds only in a pack that
- * has a sound for it. Of several windows one raises it: one that shows the project, else one that has it as a tab.
+ * Of several windows one raises it: one that shows the project, else one that has it as a tab.
  */
 export function startAgentNotifications(now: () => number = Date.now): () => void {
     const shown = new Map<string, Notification>();
@@ -196,11 +198,19 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
     };
 
     const raiseOnce = async (node: AnnouncedNode, tag: string, stands: () => boolean, raise: () => void, holdMs?: number): Promise<void> => {
-        // Only a window that shows the project, or Home, knows whether a person is looking at the node.
-        const isLeft = (): Promise<boolean> | boolean =>
-            node.ofHome ? isHomeLeftToAnotherWindow(splitKey(node.key).endpointId) : node.project !== null && isLeftToAnotherWindow(node.project);
+        const { here, ofHome, project } = node;
+        const place = node.parent ?? node;
 
-        if (!node.here && (await isLeft())) {
+        // Only the window that shows the node, or Home, knows whether a person is looking at it.
+        const isLeft = (): Promise<boolean> | boolean => {
+            if (ofHome) {
+                return !here && isHomeLeftToAnotherWindow(splitKey(place.key).endpointId);
+            }
+
+            return project !== null && (here ? isNodeLeftToAnotherWindow(place.id, project) : isLeftToAnotherWindow(project));
+        };
+
+        if (await isLeft()) {
             return;
         }
 
@@ -226,7 +236,9 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
 
         for (const node of announcedNodes()) {
             const { key } = node;
-            const until = snoozes[key] ?? null;
+            // A sub-agent in no view waits where its agent stands, so it is seen there, and put aside there or by itself.
+            const place = node.parent ?? node;
+            const until = Math.max(snoozes[key] ?? 0, snoozes[place.key] ?? 0) || null;
             if (until !== null) {
                 sleeping.set(key, until);
             }
@@ -236,7 +248,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
             const before = node.here || previous.has(key) ? previous.get(key) : status;
             // Nothing is announced about a node somebody is already looking at. A chat on a view behind the one you are
             // reading is as unseen as one in a window behind it.
-            const visible = node.here && seen.has(node.id);
+            const visible = node.here && seen.has(place.id);
             current.set(key, status);
 
             if (status === 'running') {
@@ -344,11 +356,31 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         asleep = sleeping;
     };
 
+    let checkDue = false;
+
+    /* A machine answers with every chat it has, one status after the other, and one look after the last says the same. */
+    const checkAfterBatch = (): void => {
+        if (checkDue) {
+            return;
+        }
+
+        checkDue = true;
+
+        queueMicrotask(() => {
+            checkDue = false;
+
+            if (!ended) {
+                check();
+            }
+        });
+    };
+
     const offSessions = useSessions.subscribe(check);
-    const offChats = subscribeChatStatuses(check);
+    const offChats = subscribeChatStatuses(checkAfterBatch);
     const offSettings = useSettings.subscribe(check);
     const offSnoozes = useSnoozes.subscribe(check);
     const offHome = useHome.subscribe(check);
+    const offTasks = useTasks.subscribe(check);
     const offProjects = holdWindowProjects();
     const offMachines = watchPool((_link, endpointId) => {
         const endpoint = auxWindowId() === null ? endpointById(endpointId) : null;
@@ -360,6 +392,7 @@ export function startAgentNotifications(now: () => number = Date.now): () => voi
         ended = true;
         window.removeEventListener('pointerdown', askOnce);
         offHome();
+        offTasks();
         offProjects();
         offMachines();
         offPush();

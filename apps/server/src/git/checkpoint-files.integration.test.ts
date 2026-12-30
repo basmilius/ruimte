@@ -58,7 +58,9 @@ async function pathsIn(tree: string): Promise<string[]> {
     return (await gitIn(repo, ['ls-tree', '-r', '--name-only', tree])).trim().split('\n');
 }
 
-const headTree = async (): Promise<string> => (await gitIn(repo, ['rev-parse', 'HEAD^{tree}'])).trim();
+async function headTree(): Promise<string> {
+    return (await gitIn(repo, ['rev-parse', 'HEAD^{tree}'])).trim();
+}
 
 describe('a file that is tracked although it is ignored', () => {
     test('is in the tree of a clean checkout, and an ignored file beside it is not', async () => {

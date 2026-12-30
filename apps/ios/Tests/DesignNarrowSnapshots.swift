@@ -33,7 +33,8 @@ import UIKit
                     runtime: runtime, projects: UnifiedProjects(), now: now, scheduled: ScheduledModel(),
                     home: HomeModel(),
                     doors: HomeDoors(
-                        open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, addMachine: {}))
+                        open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, openSheet: { _, _ in },
+                        addMachine: {}))
             }, name: "S3-home-offline")
         try await shoot(
             NavigationStack { MachinesPage(runtime: runtime, addMachine: {}, open: { _ in }) },

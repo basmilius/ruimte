@@ -1,3 +1,4 @@
+import { useNow } from '@adecore/ui';
 import type { HomeState, ProjectSummary } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,9 +9,10 @@ import { useAgentStores, type AgentStores } from '@/sidebar/agent-node';
 import { IncompleteSources, type IncompleteSource } from '@/sidebar/IncompleteSources';
 import { useSidebarGroups } from '@/sidebar/sidebar-groups';
 import { useEndpoints } from '@/state/endpoints';
+import { useHome } from '@/state/home';
 import { listedEndpoints } from '@/state/local-machine';
 import { useProjectList } from '@/state/project-list';
-import { useFinishedAt } from '@/state/push-attention';
+import { useTurnEnds } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
 import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
@@ -37,6 +39,7 @@ const UNLISTED_CHATS: Omit<ProjectSummary, 'projectId'> = {
     scratch: true
 };
 const LISTS = ['working', 'stopped', 'finished'] as const;
+const MINUTE_MS = 60_000;
 
 /* The machines whose rows are missing. One that never had a project open is only known by its link. */
 function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSource[] {
@@ -53,41 +56,46 @@ function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSou
     ];
 }
 
+/*
+ * The chats of Home that wait on a person past the prompt box. On a machine Home is no longer on, that is every chat
+ * it had there, since no box asks for the last one either.
+ */
 function useReplacedRows(machine: HomeMachine | null, home: HomeState | null, stores: AgentStores): HomeRow[] {
     const { t } = useTranslation('home');
     const listed = useProjectList((state) => state.projects);
     const approvals = useComputer((state) => state.approvals);
-    const chats = home?.leaving ?? [];
-    const first = chats[0];
+    const kept = useHome((state) => state.chats);
+    const connections = useConnections();
+    const { machine: keeper, machines } = useHomeMachine();
 
-    if (machine === null || first === undefined) {
-        return [];
-    }
+    return machines.flatMap(({ id: endpointId, name }) => {
+        const leaving = machine === null ? [] : (home?.leaving ?? []).map(({ chatId }) => chatId);
+        const chatIds = endpointId === keeper?.id ? leaving : connections[endpointId]?.status === 'open' ? (kept[endpointId] ?? []) : [];
+        const chats = listed.find((row) => row.endpointId === endpointId && row.summary.scratch === true)?.summary;
 
-    const { id: endpointId, name } = machine;
-    const summary = listed.find((row) => row.endpointId === endpointId && row.summary.projectId === first.projectId)?.summary;
-
-    return replacedRows(
-        {
-            endpointId,
-            machineLabel: name,
-            summary: summary ?? { ...UNLISTED_CHATS, projectId: first.projectId },
-            chats,
-            approvals: approvals[endpointId] ?? [],
-            untitled: t('needsYou.replaced')
-        },
-        stores
-    );
+        return replacedRows(
+            {
+                endpointId,
+                machineLabel: name,
+                summary: chats ?? { ...UNLISTED_CHATS, projectId: '' },
+                chatIds,
+                approvals: approvals[endpointId] ?? [],
+                untitled: t('needsYou.replaced')
+            },
+            stores
+        );
+    });
 }
 
 /*
  * Ruimte's own column: what needs a person, what goes on and what ended, over every machine. Of the chats of Home
- * only the replaced ones wait here, since the prompt box asks for the last one. `machine` is null while that of Home is away.
+ * only the ones past the prompt box wait here, since that asks for the last one. `machine` is null while that of Home is away.
  */
 export function OwnColumn({ machine, home, startsOnPage }: { machine: HomeMachine | null; home: HomeState | null; startsOnPage: boolean }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
-    const finishedAt = useFinishedAt();
+    const turnEnds = useTurnEnds();
+    const now = useNow(MINUTE_MS);
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
     const away = useAwayMachines(incomplete);
     const { before } = useWays();
@@ -108,8 +116,8 @@ export function OwnColumn({ machine, home, startsOnPage }: { machine: HomeMachin
             machineLabel: group.machineLabel
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
-    const homeChats = [home?.chat, home?.next, ...(home?.leaving ?? [])].filter((chat) => chat !== undefined && chat !== null);
-    const lists = homeGroups(projects, { ...stores, finishedAt }, new Set(homeChats.map(({ chatId }) => chatId)));
+    const homeChats = useHome((state) => state.chats);
+    const lists = homeGroups(projects, { ...stores, turnEnds }, new Set(Object.values(homeChats).flat()), now);
     const replaced = useReplacedRows(machine, home, stores);
     const waits = replaced.length === 0 ? lists.waiting : byWait([...lists.waiting, ...replaced]);
     const waiting = waits.length;

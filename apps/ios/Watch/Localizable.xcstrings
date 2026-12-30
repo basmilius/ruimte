@@ -11,7 +11,7 @@
         }
       }
     },
-    "%@ goes on." : {
+    "%@ continues." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -541,7 +541,7 @@
         }
       }
     },
-    "Not sure it arrived" : {
+    "May not have arrived" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -811,16 +811,6 @@
         }
       }
     },
-    "The agent was told no." : {
-      "localizations" : {
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "De agent kreeg nee te horen."
-          }
-        }
-      }
-    },
     "The chat did not load." : {
       "localizations" : {
         "nl" : {
@@ -841,7 +831,7 @@
         }
       }
     },
-    "The machine did not take it. The agent still waits." : {
+    "The machine did not accept it. The agent still waits." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -947,6 +937,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aan het werk"
+          }
+        }
+      }
+    },
+    "You denied this request." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je hebt dit verzoek geweigerd."
           }
         }
       }

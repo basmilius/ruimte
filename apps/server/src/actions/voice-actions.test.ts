@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ActionOutput } from '@ruimte/actions';
 import type { AgentInfo, ChatInfo, ChatItem, ChatRequestSummary, ProjectContent } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { voiceCaller } from '../voice/voice-fakes.ts';
-import { serverActionCall, voiceActionCall, type VoiceFollowHost } from './context.ts';
+import { serverActionCall, voiceActionCall, type VoiceCaller, type VoiceFollowHost } from './context.ts';
 import { serverActions } from './server-actions-test-helpers.ts';
 
 const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
@@ -12,6 +12,7 @@ const VOICE = voiceCaller({
     projects: {
         machine: { id: 'machine-a', label: 'Studio' },
         open: async () => [{ projectId: 'project-1', name: 'Shop', folder: '/work/app' }],
+        chats: async () => null,
         switchTo: () => Promise.reject(new Error('No test here moves to another project'))
     }
 });
@@ -44,6 +45,15 @@ const CONTENT = {
     ]
 } as unknown as ProjectContent;
 
+const CHATS = {
+    name: 'Chats',
+    views: [
+        { id: 'loose', kind: 'chat', name: 'Holiday' },
+        { id: 'loose-planning', kind: 'chat', name: 'Planning' },
+        { id: 'home-chat', kind: 'chat', name: 'Home question', hidden: true }
+    ]
+} as unknown as ProjectContent;
+
 let loaded: Map<string, ChatItem[]>;
 let stored: Map<string, ChatItem[]>;
 let bound: Set<string>;
@@ -54,6 +64,7 @@ let terminals: Map<string, AgentInfo | null>;
 let running: Set<string>;
 let sent: { chatId: string; text: string; delivery: string | undefined }[];
 let sendFails: boolean;
+let chatsUnreadable: boolean;
 let cleared: string[];
 let answered: unknown[];
 let followed: string[];
@@ -77,7 +88,10 @@ function host(): AgentHost {
             machineOfNode: (id: string) => (bound.has(id) ? 'machine-b' : null),
             read: async (projectId: string) => {
                 reads.push(projectId);
-                return CONTENT;
+                if (projectId === 'chats' && chatsUnreadable) {
+                    throw new Error('no such file');
+                }
+                return projectId === 'chats' ? CHATS : CONTENT;
             },
             revision: async () => 7
         } as Partial<AgentHost['projects']> as AgentHost['projects'],
@@ -85,6 +99,12 @@ function host(): AgentHost {
         terminals: { agentOf: (sessionId) => terminals.get(sessionId) },
         chatPrompts: {
             running: (chatId) => running.has(chatId),
+            load: async (chatId) => {
+                if (stored.has(chatId)) {
+                    running.add(chatId);
+                }
+                return stored.has(chatId);
+            },
             send: async (chatId, text, delivery) => {
                 if (sendFails) {
                     throw new Error('the CLI went');
@@ -117,6 +137,7 @@ beforeEach(() => {
     running = new Set();
     sent = [];
     sendFails = false;
+    chatsUnreadable = false;
     cleared = [];
     answered = [];
     followed = [];
@@ -481,6 +502,70 @@ describe('agents.inspect for Voice', () => {
             ['target.resolve', { target: 'view', names: null, nodeKind: null, scope: null, machine: null }]
         ] as const) {
             expect(await serverActions.execute(name, input, call)).toMatchObject({ status: 'failed', error: { code: 'forbidden-action' } });
+        }
+    });
+});
+
+describe('the chats outside any project for Voice', () => {
+    const ANYWHERE: VoiceCaller = {
+        ...WRITER,
+        projects: { ...VOICE.projects, chats: async () => ({ projectId: 'chats', name: 'Chats', folder: '/home/scratch' }) }
+    };
+    const NOWHERE = { ...ANYWHERE, projectId: null };
+
+    function resolve(name: string, voice: VoiceCaller = ANYWHERE) {
+        return asVoice('target.resolve', { target: 'chat', names: [name], nodeKind: null, scope: null, machine: null }, PLACE, voice);
+    }
+
+    test('resolves one by name beside those of the project, and asks when both have the name', async () => {
+        expect(await resolve('holiday')).toMatchObject({
+            output: { found: [{ id: 'loose', name: 'Holiday', view: 'Chats', endpointId: 'machine-a', projectId: 'chats' }] }
+        });
+        expect(await resolve('Planning')).toMatchObject({
+            output: { found: [], ambiguous: [{ candidates: [{ id: 'chat-view' }, { id: 'loose-planning', projectId: 'chats' }] }] }
+        });
+    });
+
+    test('never names or reaches a chat of Home', async () => {
+        expect(await resolve('Home question')).toMatchObject({ output: { found: [], missing: ['Home question'] } });
+        expect(await asVoice('chat.read', { chatId: 'home-chat', limit: null }, PLACE, ANYWHERE)).toMatchObject({
+            status: 'failed',
+            error: { code: 'not-in-project' }
+        });
+    });
+
+    test('prompts an idle one after loading it, and follows it under Chats', async () => {
+        stored.set('loose', [item('u1', 'user', 'Where to?')]);
+        expect(await asVoice('chat.send', { chatId: 'loose', prompt: 'Try Norway', delivery: null }, PLACE, ANYWHERE)).toMatchObject({
+            status: 'completed',
+            output: { chat: 'Holiday' }
+        });
+        expect(sent).toEqual([{ chatId: 'loose', text: 'Try Norway', delivery: undefined }]);
+        expect(followed).toEqual(['expect loose Holiday in Chats', 'bind turn-9']);
+    });
+
+    test('works while Voice is in no project, which still refuses every other chat for want of one', async () => {
+        stored.set('loose', [item('u1', 'user', 'Where to?')]);
+        expect(await resolve('Holiday', NOWHERE)).toMatchObject({ output: { found: [{ id: 'loose' }] } });
+        expect(await asVoice('chat.read', { chatId: 'loose', limit: null }, PLACE, NOWHERE)).toMatchObject({ output: { chat: 'Holiday' } });
+        expect(await asVoice('chat.read', { chatId: 'chat-node', limit: null }, PLACE, NOWHERE)).toMatchObject({ error: { code: 'no-project' } });
+    });
+
+    test('agents.inspect lists the loaded ones alone', async () => {
+        running.add('loose');
+        infos.set('loose', info('loose', { status: 'running', activeTurnId: 't1' }));
+        const result = await asVoice('agents.inspect', {}, PLACE, ANYWHERE);
+        const { agents } = (result as { output: ActionOutput<'agents.inspect'> }).output;
+        expect(agents.filter((agent) => agent.projectId === 'chats')).toMatchObject([{ id: 'loose', status: 'running', working: true }]);
+    });
+
+    test('a Chats project that cannot be read leaves the current project reachable', async () => {
+        chatsUnreadable = true;
+        const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            expect(await resolve('Builder')).toMatchObject({ output: { found: [{ id: 'chat-node' }] } });
+        } finally {
+            warned.mockRestore();
         }
     });
 });

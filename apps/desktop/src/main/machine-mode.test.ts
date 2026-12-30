@@ -1,20 +1,25 @@
 import { describe, expect, test } from 'bun:test';
 import type { MachineMode } from '@ruimte/desktop-bridge';
 import type { MachineModeFile } from '../machine-mode';
+import { WindowClosing } from '../window-closing';
 import type { DesktopIpc } from './ipc';
 import { installMachineMode } from './machine-mode';
 
 interface Rig {
     events: string[];
     choose(next: unknown): Promise<unknown>;
+    settleWindows(): Promise<unknown>;
     runLater(): void;
+    /* Whether a window that the restart asked closes now without being asked again. */
+    closesUnasked(): boolean;
 }
 
-function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean; keepsRecording?: boolean } = {}): Rig {
+function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: boolean; staysOpen?: boolean } = {}): Rig {
     const events: string[] = [];
     const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
     const later: Array<() => void> = [];
-    const ipc = { handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never) } as unknown as DesktopIpc;
+    const ipc = { handle: (channel: string, handler: unknown) => void handlers.set(channel, handler as never), on: () => undefined } as unknown as DesktopIpc;
+    const closing = new WindowClosing({ tell: () => undefined, show: () => undefined, later: () => () => undefined });
     const store: MachineModeFile = {
         read: () => null,
         write(next) {
@@ -37,14 +42,23 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
                 }
             }
         },
-        settleCaptures: async () => options.keepsRecording !== true,
+        settleWindows: async () => {
+            closing.take(1, 'ready');
+            const settled = closing.settle([1]);
+            closing.take(1, options.staysOpen ? 'stay' : 'close');
+
+            return settled;
+        },
+        calledOff: () => closing.calledOff(),
         relaunch: () => void events.push('relaunch'),
         later: (run) => void later.push(run)
     });
     return {
         events,
+        settleWindows: () => handlers.get('machine:settle-windows')!({}) as Promise<unknown>,
         choose: (next) => handlers.get('machine:choose')!({}, next) as Promise<unknown>,
-        runLater: () => later.splice(0).forEach((run) => run())
+        runLater: () => later.splice(0).forEach((run) => run()),
+        closesUnasked: () => closing.mayClose(1, () => undefined)
     };
 }
 
@@ -95,11 +109,28 @@ describe('machine:choose', () => {
         expect(shell.events).toEqual(['write none', 'removeOwnService', 'write local']);
     });
 
-    test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
-        const shell = rig('local', { keepsRecording: true });
+    test('the page hears that a person stays for unsaved work before it changes anything', async () => {
+        const shell = rig('local', { staysOpen: true });
 
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
-        await expect(shell.choose('none')).rejects.toThrow('A recording keeps the app open');
+        expect(await shell.settleWindows()).toBe(false);
+        expect(shell.events).toEqual([]);
+    });
+
+    test.each([
+        ['the choice cannot be written', { writeFails: true }],
+        ['the service cannot be removed', { removeFails: true }]
+    ])('a window asks again at its next close when %s', async (_why, fails) => {
+        const shell = rig('local', fails);
+
+        await expect(shell.choose('none')).rejects.toThrow();
+        expect(shell.closesUnasked()).toBe(false);
+    });
+
+    test('a recording the person keeps leaves the mode and the service as they were, and the choice open', async () => {
+        const shell = rig('local', { staysOpen: true });
+
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
+        await expect(shell.choose('none')).rejects.toThrow('A window keeps the app open');
         shell.runLater();
         expect(shell.events).toEqual([]);
     });

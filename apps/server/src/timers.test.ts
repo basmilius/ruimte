@@ -4,8 +4,13 @@ import { limitAwake } from './timers.ts';
 let clock: number;
 let runs: number;
 
-const now = (): number => clock;
-const run = (): void => void (runs += 1);
+function now(): number {
+    return clock;
+}
+
+function run(): void {
+    runs += 1;
+}
 
 function pass(ms: number, asleepMs = 0): void {
     clock += ms + asleepMs;

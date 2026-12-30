@@ -4,6 +4,7 @@ import { BUILT_INS_DISABLED_KEY, followDisabledBuiltIns } from '@/extensions/bui
 import { applyStoredExtensionTheme, EXTENSION_THEME_STORAGE_KEY } from '@/extensions/themes';
 import { followLanguageAndRegion } from '@/i18n/index';
 import { ENDPOINTS_STORAGE_KEY, useEndpoints } from '@/state/endpoints';
+import { FORGOTTEN_MACHINES_STORAGE_KEY, reloadForgottenMachines } from '@/state/forgotten-machines';
 import { HOME_CHATS_STORAGE_KEY, HOME_FOLDS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, reloadHome } from '@/state/home';
 import { LAST_SEEN_STORAGE_KEY, reloadLastSeen } from '@/state/last-seen';
 import { followOtherWindows, type StorageTarget } from '@/state/other-windows';
@@ -26,14 +27,13 @@ function reloadSettings(): void {
 }
 
 /*
- * The keys a person means for the whole app: the machines this client knows (with the keys it
- * pinned for them) and when each last had a link, the settings, the theme, the keys they rebound, the defaults a new agent starts with, the prompts they stashed, how the usage
- * page reads, which built-ins are off, which failed routines they looked at, which views they pinned, and the machine, the folds and the chats of Home (whose device id is read from the storage each time). What a window keeps for itself (the open view, the camera,
- * the panels) stays out of it.
+ * The keys a person means for the whole app. What a window keeps for itself (the open view, the camera, the panels)
+ * stays out of it. The device id of Home is read from the storage each time, so it needs no line here.
  */
 export function startSharedStorage(target?: StorageTarget | null): () => void {
     const stops = [
         followOtherWindows(ENDPOINTS_STORAGE_KEY, () => useEndpoints.getState().reload(), target),
+        followOtherWindows(FORGOTTEN_MACHINES_STORAGE_KEY, reloadForgottenMachines, target),
         followOtherWindows(SETTINGS_STORAGE_KEY, reloadSettings, target),
         followOtherWindows(THEME_STORAGE_KEY, () => useTheme.getState().reload(), target),
         followOtherWindows(SHORTCUT_OVERRIDES_KEY, reloadOverrides, target),

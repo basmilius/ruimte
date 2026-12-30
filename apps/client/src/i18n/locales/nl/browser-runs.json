@@ -18,6 +18,8 @@
         "earlier_other": "{{count}} eerdere stappen",
         "count_one": "{{count}} stap",
         "count_other": "{{count}} stappen",
+        "others_one": "{{count}} andere tool-aanroep",
+        "others_other": "{{count}} andere tool-aanroepen",
         "failedCount_one": "{{count}} mislukt",
         "failedCount_other": "{{count}} mislukt",
         "page": {

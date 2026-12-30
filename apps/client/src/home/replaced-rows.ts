@@ -1,10 +1,11 @@
-import type { ComputerApproval, HomeChat, ProjectSummary } from '@ruimte/contracts';
+import type { ComputerApproval, ProjectSummary } from '@ruimte/contracts';
 import { agentNode, type AgentStores } from '@/sidebar/agent-node';
 import { endpointKey } from '@/state/keys';
 import { snoozeOf } from '@/state/snooze';
 import { compareWaits } from '@/state/waiting';
 import { waitOf, type SidebarNode, type SidebarView } from '@/surface/sidebar-rows';
 import { askingChatOf } from './asking-chats';
+import { heldTasks } from './held-tasks';
 import type { HomeProject, HomeRow } from './own-rows';
 
 export interface ReplacedChats {
@@ -12,18 +13,18 @@ export interface ReplacedChats {
     machineLabel: string;
     /* The Chats project of that machine, where every chat of Home stands. */
     summary: ProjectSummary;
-    /* The chats of this device a later question took the place of, while they still have something to do. */
-    chats: readonly HomeChat[];
+    /* The chats of this device there whose question no prompt box shows. */
+    chatIds: readonly string[];
     approvals: readonly ComputerApproval[];
     /* What a chat is called whose CLI gave it no name. */
     untitled: string;
 }
 
 /*
- * The replaced chats that wait on a person, whose question nothing else shows: no project lists a chat of Home and
- * the prompt box went on to a later one. They open nowhere, since Home keeps no conversations.
+ * The chats of Home that wait on a person where nothing else shows it: no project lists one, and the prompt box went on
+ * to a later question or to another machine. They open nowhere, since Home keeps no conversations.
  */
-export function replacedRows({ endpointId, machineLabel, summary, chats, approvals, untitled }: ReplacedChats, stores: AgentStores): HomeRow[] {
+export function replacedRows({ endpointId, machineLabel, summary, chatIds, approvals, untitled }: ReplacedChats, stores: AgentStores): HomeRow[] {
     const key = `home:${endpointId}`;
     const project: HomeProject = {
         key,
@@ -49,15 +50,19 @@ export function replacedRows({ endpointId, machineLabel, summary, chats, approva
         return waits || app === undefined ? node : { ...node, wait: { kind: 'approval', since: app.createdAt, ask: null } };
     };
 
-    return chats.flatMap(({ chatId }): HomeRow[] => {
+    return chatIds.flatMap((chatId): HomeRow[] => {
         // A snoozed question makes room for the next one of the same chat.
-        const asking = askingChatOf(endpointId, chatId, stores.chats, approvals, (id) => snoozeOf(stores.snoozes, endpointId, id) !== null);
+        const isSnoozed = (id: string): boolean => snoozeOf(stores.snoozes, endpointId, id) !== null;
+        const info = stores.chats[endpointKey(endpointId, chatId)]?.info;
+        const asks = askingChatOf(endpointId, chatId, stores.chats, approvals, isSnoozed);
+        const held = asks !== null || isSnoozed(chatId) ? [] : heldTasks(info);
 
-        if (asking === null) {
+        if (asks === null && held.length === 0) {
             return [];
         }
 
-        const title = stores.chats[endpointKey(endpointId, chatId)]?.info.suggestedTitle ?? untitled;
+        const asking = asks ?? { chatId, subagent: null };
+        const title = info?.suggestedTitle ?? untitled;
         const root = nodeOf(chatId, title);
         const node = asking.subagent === null ? root : nodeOf(asking.chatId, asking.subagent);
 
@@ -82,7 +87,8 @@ export function replacedRows({ endpointId, machineLabel, summary, chats, approva
                 entry: { key: `${key}:${asking.chatId}`, projectKey: key, group: 'waiting', node, endpointId, place: null, target: null },
                 asks: asking.subagent,
                 finishedAt: null,
-                ofHome: true
+                ofHome: true,
+                ...(asks === null ? { held } : {})
             }
         ];
     });

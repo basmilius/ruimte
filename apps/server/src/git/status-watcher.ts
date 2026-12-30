@@ -105,7 +105,6 @@ export class GitStatusWatcher {
         this.refresh = refresh;
     }
 
-    /* The number of repositories at least one client watches. */
     get watched(): number {
         return this.roots.size;
     }

@@ -15,6 +15,7 @@ import {
 import {
     agentTarget,
     currentTargets,
+    looseChatTarget,
     matchAgent,
     matchName,
     namedTargets,
@@ -27,6 +28,7 @@ import {
 import type { StoreApi } from 'zustand';
 import { projectAgents } from '@/actions/inspection-actions';
 import { listedProjects } from '@/actions/project-actions';
+import { looseChats } from '@/project/loose-chats';
 import { sightOf, visibleNodes } from '@/state/attention';
 import { focusedCanvas, type CanvasState } from '@/state/canvas';
 import { activeDesignChat, placeOfView, shownChatOfNode, useDesignChat } from '@/state/design-chat';
@@ -106,14 +108,15 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
             }
             return nodesOfView(view).flatMap((node) => nodeChats(node).map((chat) => nodeChatTarget(node, chat.id, view)));
         });
-        return namedTargets(target, names, (name) => matchName(name, chats));
+        const everyChat = [...chats, ...looseChats().map(looseChatTarget)];
+        return namedTargets(target, names, (name) => matchName(name, everyChat));
     }
     if (target === 'agent') {
         const agents = projectAgents(document);
         if (names === null) {
             return currentTargets(target, agents.filter((agent) => agent.selected).map(agentTarget));
         }
-        const targets = agents.map(agentTarget);
+        const targets = [...agents.map(agentTarget), ...looseChats().map(looseChatTarget)];
         return namedTargets(target, names, (name) => matchAgent(name, targets));
     }
     const projects = listedProjects();

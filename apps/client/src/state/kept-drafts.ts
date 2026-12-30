@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { endpointKey } from '@/state/keys';
-import { browserStorage, storedJson, type KeyValueStorage } from '@/state/stored-json';
+import { storedJson, storedKeys } from '@/state/stored-json';
 
 const PREFIX = 'ruimte.textDraft.';
 
@@ -13,8 +13,6 @@ const KeptDraftSchema = z.object({
     staged: z.boolean()
 });
 export type KeptDraft = z.infer<typeof KeptDraftSchema>;
-
-type DraftStorage = KeyValueStorage & Pick<Storage, 'key' | 'length'>;
 
 /*
  * Unsaved text of files, as this client finds it again after a reload or a quit. In `localStorage`, since a page on
@@ -52,18 +50,15 @@ export function dropKeptDraft(key: string, text: string): void {
 }
 
 function keptKeys(endpointId: string): string[] {
-    const storage = browserStorage() as DraftStorage | null;
-    const prefix = `${PREFIX}${endpointKey(endpointId, '')}`;
-    const names = Array.from({ length: storage?.length ?? 0 }, (_, index) => storage?.key(index) ?? '');
-
-    return names.filter((name) => name.startsWith(prefix)).map((name) => name.slice(PREFIX.length));
+    return storedKeys(`${PREFIX}${endpointKey(endpointId, '')}`).map((name) => name.slice(PREFIX.length));
 }
 
-export function keptDraftsOf(endpointId: string, projectId: string): [key: string, draft: KeptDraft][] {
+/* Of one project, or of every project on the machine without one. */
+export function keptDraftsOf(endpointId: string, projectId?: string): [key: string, draft: KeptDraft][] {
     return keptKeys(endpointId).flatMap((key) => {
         const draft = keptDraft(key).read();
 
-        return draft?.projectId === projectId ? [[key, draft] as [string, KeptDraft]] : [];
+        return draft !== null && (projectId === undefined || draft.projectId === projectId) ? [[key, draft] as [string, KeptDraft]] : [];
     });
 }
 

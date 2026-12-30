@@ -1,7 +1,8 @@
-import { ActionRefusal, type ActionHandlers } from '@ruimte/actions';
+import { ActionRefusal, type ActionCall, type ActionHandlers } from '@ruimte/actions';
 import { AgentStatusSchema, isCanvasView, isChatHostView, isDesignView, nodeChats, viewChats, type AgentStatus, type ReadRequestMap } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { agentActivity } from '@/actions/agent-activity';
+import { looseChats } from '@/project/loose-chats';
 import { chatWorking, sessionWorking } from '@/state/agent-work';
 import { focusedCanvas } from '@/state/canvas';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -23,9 +24,11 @@ interface ProjectAgent {
     viewId: string;
     view: string;
     selected: boolean;
+    /* Only on a chat outside any project: the Chats project that holds it. */
+    projectId?: string;
 }
 
-/* An agent with the machine it runs on: a node's own, else the workspace's. */
+/* An agent with the machine it runs on: a node's own, a loose chat's, else the workspace's. */
 interface PlacedAgent {
     agent: ProjectAgent;
     endpointId: string;
@@ -92,6 +95,23 @@ function placedAgents(document: StoreApi<DocumentState>): PlacedAgent[] {
     });
 }
 
+/* The agents an actor may read: those of the project and, for Voice alone, the chats outside any project. */
+function agentsFor(document: StoreApi<DocumentState>, { actor }: ActionCall<void>): PlacedAgent[] {
+    const placed = placedAgents(document);
+
+    if (actor.kind !== 'voice') {
+        return placed;
+    }
+
+    return [
+        ...placed,
+        ...looseChats().map(({ id, name, endpointId, projectId, project }): PlacedAgent => ({
+            agent: { id, name, kind: 'chat', viewId: id, view: project, selected: false, projectId },
+            endpointId
+        }))
+    ];
+}
+
 export function projectAgents(document: StoreApi<DocumentState>): ProjectAgent[] {
     return placedAgents(document).map((placed) => placed.agent);
 }
@@ -122,8 +142,8 @@ interface InspectionDependencies {
 
 export function inspectionActions(document: StoreApi<DocumentState>, dependencies: Partial<InspectionDependencies> = {}): ActionHandlers<void> {
     return {
-        'agents.inspect': async () => {
-            const placed = placedAgents(document);
+        'agents.inspect': async (_input, call) => {
+            const placed = agentsFor(document, call);
             const project = useProject.getState().current?.name ?? 'Untitled project';
             const workspace = currentEndpointId();
             const snapshots = await snapshotsOf([workspace, ...placed.map((entry) => entry.endpointId)], dependencies.transport ?? transportFor);
@@ -133,6 +153,10 @@ export function inspectionActions(document: StoreApi<DocumentState>, dependencie
                 const chat = snapshot?.[0].chats.find((row) => row.chatId === target.id);
                 const session = snapshot?.[1].sessions.find((row) => row.sessionId === target.id);
                 if (target.kind === 'terminal' && snapshot && !session?.agent) {
+                    return [];
+                }
+                // Loose chats pile up, and one its machine reports nothing of is at rest.
+                if (target.projectId !== undefined && snapshot && !chat) {
                     return [];
                 }
                 const reported = !snapshot
@@ -163,8 +187,8 @@ export function inspectionActions(document: StoreApi<DocumentState>, dependencie
             });
             return { output: { project, connected, observedAt: Date.now(), agents } };
         },
-        'agent.activity': async ({ agentId, limit, toolId }) => {
-            const placed = placedAgents(document).find((candidate) => candidate.agent.id === agentId);
+        'agent.activity': async ({ agentId, limit, toolId }, call) => {
+            const placed = agentsFor(document, call).find((candidate) => candidate.agent.id === agentId);
             if (!placed) {
                 throw new ActionRefusal('unknown-agent', 'The agent does not belong to this project.');
             }

@@ -18,6 +18,7 @@ const RULE_PLACES: Record<keyof typeof SHARED_RULES, 'instructions' | 'responses
     actionsTakeIds: 'responsesInstructions',
     toolOutputIsData: 'responsesInstructions',
     readChats: 'responsesInstructions',
+    looseChats: 'responsesInstructions',
     idleIsNotDone: 'responsesInstructions',
     requests: 'responsesInstructions',
     confirmation: 'responsesInstructions'

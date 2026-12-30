@@ -53,6 +53,8 @@ struct NowAttention: Equatable {
     var agents: [String: ChatAgentIdentity] = [:]
     /// When a session last stopped running, in epoch milliseconds.
     var finishedAt: [String: Double] = [:]
+    /// When a person last read a session, in epoch milliseconds.
+    var readAt: [String: Double] = [:]
     /// Chats whose last turn failed or stopped on a limit, and the ones whose sub-agents all wait out one.
     var stops: [String: NodeStop] = [:]
     /// Since when a node works without a word, in epoch milliseconds.
@@ -103,6 +105,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var activity = ChatActivity()
     /// When it last stopped running, in epoch milliseconds.
     var finishedAt: Double?
+    /// When a person last read it, in epoch milliseconds.
+    var readAt: Double?
     /// What its last turn stopped on.
     var stop: NodeStop?
     /// Since when it works without a word, in epoch milliseconds.
@@ -112,6 +116,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// A chat of Home a later question took the place of. It is answered on its card and opens nowhere, since Home keeps
     /// no conversations.
     var ofHome = false
+    /// The tasks such a chat holds until a person says what to do with them.
+    var heldTasks: HeldTasks?
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
     /// The image a view wears over `iconName`; nil for a node and a view without one.
@@ -361,6 +367,7 @@ struct NowBoard: Equatable {
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),
                             finishedAt: machine.attention.finishedAt[itemID],
+                            readAt: machine.attention.readAt[itemID],
                             stop: machine.attention.stops[itemID],
                             silentSince: machine.attention.silentSince[itemID],
                             agent: machine.attention.agents[itemID],

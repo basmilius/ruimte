@@ -1,10 +1,13 @@
 import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
+import { useChatRow } from '@adecore/agents-react/state';
 import { Button, Icon, Spinner } from '@adecore/ui';
 import type { ComputerControlAction, ComputerPicture, ComputerSessionMode } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { CirclePause, Hourglass, Lock, Pause } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useShallow } from 'zustand/react/shallow';
+import { typedBefore } from '@/chat/computer-typed';
 import { openReference } from '@/chat/referables';
 import { Elapsed, RunCard, TAIL } from '@/chat/RunCard';
 import { actionLine } from '@/computer/action-words';
@@ -43,12 +46,27 @@ function switchesTo(actions: readonly ComputerAction[], at: number): ComputerApp
     return app !== null && before != null && before.name !== app.name ? app : null;
 }
 
-/* The actions from `first` on, with the thoughts between them once the whole run shows. */
+type Aside = Extract<ToolRunStep, { kind: 'aside' }>;
+
+/* Per step the place of the first action after it, or `end` for one with none after it. */
+function nextActions(steps: readonly ToolRunStep[], places: ReadonlyMap<string, number>, end: number): number[] {
+    const next: number[] = [];
+    let place = end;
+
+    for (let i = steps.length - 1; i >= 0; i--) {
+        next[i] = place;
+        place = places.get(steps[i]!.id) ?? place;
+    }
+
+    return next;
+}
+
+/* The actions from `first` on, with what the agent said before each, and everything between them once the card is open. */
 interface ActionListProps {
     steps: readonly ToolRunStep[];
     actions: readonly ComputerAction[];
     first: number;
-    /* An open card shows a thought whole. */
+    /* An open card shows a thought whole, and the other work of the agent as the thread draws it. */
     expanded: boolean;
 }
 
@@ -56,10 +74,28 @@ function ActionList({ steps, actions, first, expanded }: ActionListProps) {
     const { t } = useTranslation('computer');
     const places = new Map(actions.map((action, i) => [action.id, i]));
 
+    const nextAfter = nextActions(steps, places, actions.length);
+
     return (
         <ul className="flex min-w-0 flex-col">
-            {steps.map((step) => {
+            {steps.map((step, index) => {
                 const at = places.get(step.id);
+
+                if (step.kind === 'aside') {
+                    if (expanded) {
+                        return (
+                            <li key={step.id} className="py-1">
+                                {step.content}
+                            </li>
+                        );
+                    }
+
+                    return nextAfter[index]! < first || step.said === null ? null : (
+                        <li key={step.id} className="line-clamp-2 wrap-anywhere text-text">
+                            {step.said}
+                        </li>
+                    );
+                }
 
                 if (at === undefined) {
                     return first === 0 && step.kind === 'thought' && step.text !== '' ? (
@@ -116,11 +152,11 @@ interface SmallPictureProps {
     run: string;
 }
 
-/* The place of the window, with the app's own icon where nothing is known of how it looks. */
+/* The place of the window, with the app's own icon while its picture has yet to come. */
 function SmallPicture({ endpointId, app, picture, run }: SmallPictureProps) {
     const { t } = useTranslation('computer');
 
-    if (picture === null || picture.frame === null) {
+    if (picture === null || picture.frame === null || (picture.frame.picture === null && !picture.frame.locked)) {
         return (
             <span className="grid h-20 w-32 shrink-0 place-items-center rounded-md bg-surface-sunken">
                 <AppIcon endpointId={endpointId} app={app} size={28} />
@@ -150,7 +186,7 @@ interface FinishedRunProps {
     onToggle(): void;
 }
 
-/* A run that is over: the last picture of its window and the last thing it did, and everything it did behind that. */
+/* A run that is over: the last picture of its window, if this page saw one, and the last thing it did, with everything it did behind that. */
 function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: FinishedRunProps) {
     const { t } = useTranslation('computer');
     const names = useAppNames();
@@ -158,13 +194,17 @@ function FinishedRun({ endpointId, run, steps, actions, expanded, onToggle }: Fi
     const apps = appsOf(actions);
     // The apps are in the order they were first used, and the run may have ended in an earlier one.
     const lastName = actions.findLast((action) => action.app !== null)?.app?.name;
-    const failed = actions.filter((action) => action.state === 'failed').length;
+    const app = apps.find(({ name }) => name === lastName) ?? null;
+    const asides = steps.filter((step): step is Aside => step.kind === 'aside');
+    const others = asides.reduce((sum, aside) => sum + aside.calls, 0);
+    const failed = actions.filter((action) => action.state === 'failed').length + asides.reduce((sum, aside) => sum + aside.failed, 0);
 
     return (
         <RunCard
-            picture={<SmallPicture endpointId={endpointId} app={apps.find(({ name }) => name === lastName) ?? null} picture={picture} run={run} />}
+            picture={picture === null ? undefined : <SmallPicture endpointId={endpointId} app={app} picture={picture} run={run} />}
+            mark={picture === null ? <AppIcon endpointId={endpointId} app={app} size={16} /> : undefined}
             name={names(apps)}
-            detail={t('card.count', { count: actions.length })}
+            detail={[t('card.count', { count: actions.length }), ...(others === 0 ? [] : [t('card.others', { count: others })])].join(', ')}
             side={failed === 0 ? undefined : <span className="text-status-error tabular-nums">{t('card.failed', { count: failed })}</span>}
             open={expanded}
             onToggle={onToggle}
@@ -255,8 +295,8 @@ function HeldApp({ endpointId, app, holder }: { endpointId: string; app: string;
 }
 
 /*
- * Everything an agent did in the apps of a Mac between two of its replies. The last card of the chat follows
- * its window while it is at work and has the buttons to stop it.
+ * Everything an agent did in the apps of a Mac in one stretch of a turn, with what it said and did besides. The last
+ * card of the chat follows its window while it is at work and has the buttons to stop it.
  */
 export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expanded, onToggle }: ToolRunCardProps) {
     const { t } = useTranslation('computer');
@@ -269,7 +309,11 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
 
     const run = `${endpointId}\n${chatId}\n${steps[0]?.id ?? ''}`;
     const enlarged = useEnlarged(run);
-    const actions = computerActions(steps);
+    const typed = useChatRow(
+        chatId,
+        useShallow((row) => typedBefore(row, steps[0]?.id))
+    );
+    const actions = computerActions(steps, typed);
     const last = actions.at(-1);
     const waits = approval !== null || place !== null;
     const atWork = latest && (session !== null || waits || last?.state === 'running');
@@ -323,6 +367,8 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     // The one it is at now is in the line of the card. That line says what holds it up instead, so the list has it then.
     const past = last?.state === 'running' && !held ? actions.slice(0, -1) : actions;
     const first = expanded ? 0 : Math.max(0, past.length - TAIL);
+    // What the agent said and did besides stands only in an open card, also while the card waits.
+    const gathered = steps.some((step) => step.kind === 'aside');
 
     const { mark, now }: { mark: ReactNode; now: ReactNode } =
         approval !== null
@@ -340,13 +386,13 @@ export function ComputerCard({ scopeId: endpointId, chatId, steps, latest, expan
     return (
         <RunCard
             label={t('card.label')}
-            picture={<SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} />}
+            picture={views ? <SmallPicture endpointId={endpointId} app={app} picture={watches ? picture : null} run={run} /> : undefined}
             mark={mark}
             name={appName}
             detail={now}
             side={steps[0] !== undefined && <Elapsed since={steps[0].createdAt} />}
             open={expanded}
-            onToggle={(waits ? expanded : past.length > TAIL) ? onToggle : null}
+            onToggle={gathered || (waits ? expanded : past.length > TAIL) ? onToggle : null}
         >
             {place !== null && approval === null && <HeldApp endpointId={endpointId} app={appName} holder={place.holder} />}
             {lists && (

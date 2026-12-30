@@ -120,11 +120,10 @@ function isLinkDown(error: unknown): boolean {
 }
 
 /*
- * The folder of the open project, or one of its worktrees, as a tree; the file it opens is drawn by
- * the preview panel next to it. The folder itself and what was left open in it are listed first, and
- * every expand asks for what it opened. The daemon watches the folder while the
- * panel is up, so a file an agent writes shows up on its own. The React Compiler leaves this as written
- * (a try without a catch), so its memos stay by hand.
+ * The folder of the open project, or one of its worktrees, as a tree. The daemon watches the folder while the panel is
+ * up, so a file an agent writes shows up on its own.
+ *
+ * The React Compiler leaves this as written (a try without a catch), so its memos stay by hand.
  */
 export function FilesPanel() {
     const { t } = useTranslation('panels');

@@ -48,7 +48,7 @@ struct PadHome: View {
         )
         .environment(\.showRoutines, { [router] in router.path.append(.routines($0)) })
         .modifier(
-            HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
+            HomeWatch(runtime: runtime, now: now, scheduled: scheduled, home: home) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.selectedViewID), $0.workspace.session) }
             })
     }
@@ -72,7 +72,7 @@ struct PadHome: View {
                 router.openProject(workspace)
                 if !target.isLaunch { router.openProject(workspace, view: target.viewID) }
             },
-            addMachine: addMachine)
+            openSheet: { router.openProject($0).pendingSheet = $1 }, addMachine: addMachine)
     }
 
     /// A routine or one of its runs, which leads to the next on the same stack.

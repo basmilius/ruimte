@@ -32,7 +32,7 @@ import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
 import { asksFirst } from '@/actions/developer-actions';
 import { projectAgents } from '@/actions/inspection-actions';
-import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
+import { chatClientOfNode, loadedChatClientOf, sessionClientOfNode } from '@/actions/node-machine';
 import { connectedTo, refusing, type Requester } from '@/actions/refusal';
 import { plural } from '@/actions/words';
 import { agentsEndedWith } from '@/agents/end-children';
@@ -40,6 +40,7 @@ import { screenOf } from '@/clients/terminal/registry';
 import { useComputer } from '@/computer/computer';
 import { PlanClient } from '@/plan/plan-client';
 import { usePlans } from '@/plan/plans';
+import { endpointOfChatId, looseChat } from '@/project/loose-chats';
 import { revealForkWhenItLands, showViewWhenItLands } from '@/project/views';
 import { chatSinkFor } from '@/state/chats';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -62,19 +63,23 @@ export interface SessionMachine {
     chat(chatId: string): ChatState | null;
     isOpen(chatId: string): boolean;
     applyInfo(chatId: string, info: ChatThreadInfo): void;
+    /* Brings an idle chat outside any project back into the memory of its machine; nothing for any other chat. */
+    loadLoose(chatId: string): Promise<void>;
     terminal(terminalId: string): SessionState | null;
     /* The lines of a terminal this window has drawn, oldest first; null for one it never drew. */
     screen(terminalId: string): string[] | null;
-    providers(): readonly ProviderInfo[];
+    /* The CLIs of the machine a chat outside any project runs on; for every other chat and without one, the workspace's. */
+    providers(chatId?: string): readonly ProviderInfo[];
     /* Whether the machine named its CLIs yet; until it did, no CLI is known to fork. */
-    providersLoaded(): boolean;
+    providersLoaded(chatId: string): boolean;
     providerFixed(chatId: string): boolean;
     /* False when nobody here has the chat open, since only an open chat can be registered again. */
     retarget(chatId: string, provider: AgentKind, selection: ModelSelection): Promise<boolean>;
     /* Newest first, the way the store keeps them. */
     plans(chatId: string): readonly Plan[];
     applyPlan(chatId: string, planId: string, ops: PlanPersonOp[]): Promise<Plan>;
-    revealFork(result: Pick<ChatForkResult, 'viewId' | 'nodeId'>): void;
+    /* `forked` is the chat the fork was made of. */
+    revealFork(result: Pick<ChatForkResult, 'viewId' | 'nodeId'>, forked: string): void;
     /* What a terminal was made to run: its command, or the CLI and the mode of a terminal agent. */
     terminalHost(terminalId: string): Pick<NodeHost, 'command' | 'provider' | 'runtimeMode'> | null;
     /*
@@ -85,20 +90,29 @@ export interface SessionMachine {
 }
 
 function endpointTransport(nodeId?: string): Requester | null {
-    return machineFor(nodeId === undefined ? currentEndpointId() : endpointOfNodeId(nodeId))?.transport ?? null;
+    return machineFor(nodeId === undefined ? currentEndpointId() : endpointOfChatId(nodeId))?.transport ?? null;
+}
+
+function chatProviders(chatId?: string): ReturnType<typeof providersOf> {
+    return providersOf((chatId === undefined ? undefined : looseChat(chatId)?.endpointId) ?? currentEndpointId());
 }
 
 const livePlans = new PlanClient((endpointId) => machineFor(endpointId)?.transport ?? null);
 
 const LIVE_MACHINE: SessionMachine = {
     transport: endpointTransport,
-    chat: (chatId) => useChats.getState().byKey[endpointKey(endpointOfNodeId(chatId), chatId)] ?? null,
-    isOpen: (chatId) => chatClientFor(endpointOfNodeId(chatId))?.isMounted(chatId) ?? false,
-    applyInfo: (chatId, info) => chatSinkFor(endpointOfNodeId(chatId)).apply(chatId, { type: 'info', info }),
+    chat: (chatId) => useChats.getState().byKey[endpointKey(endpointOfChatId(chatId), chatId)] ?? null,
+    isOpen: (chatId) => chatClientFor(endpointOfChatId(chatId))?.isMounted(chatId) ?? false,
+    applyInfo: (chatId, info) => chatSinkFor(endpointOfChatId(chatId)).apply(chatId, { type: 'info', info }),
+    loadLoose: async (chatId) => {
+        if (looseChat(chatId) !== null) {
+            await loadedChatClientOf(chatId);
+        }
+    },
     terminal: (terminalId) => useSessions.getState().byKey[endpointKey(endpointOfNodeId(terminalId), terminalId)] ?? null,
     screen: (terminalId) => screenOf(endpointOfNodeId(terminalId), terminalId),
-    providers: () => providersOf(currentEndpointId()).providers,
-    providersLoaded: () => providersOf(currentEndpointId()).loaded,
+    providers: (chatId) => chatProviders(chatId).providers,
+    providersLoaded: (chatId) => chatProviders(chatId).loaded,
     providerFixed: (chatId) => readNodeHost(chatId)?.providerFixed === true,
     retarget: async (chatId, provider, selection) => {
         const chats = chatClientOfNode(chatId);
@@ -110,9 +124,13 @@ const LIVE_MACHINE: SessionMachine = {
         await chats.retarget(chatId, provider, selection);
         return true;
     },
-    plans: (chatId) => usePlans.getState().byChat[endpointKey(endpointOfNodeId(chatId), chatId)] ?? [],
-    applyPlan: (chatId, planId, ops) => livePlans.apply(endpointOfNodeId(chatId), chatId, planId, ops),
-    revealFork: (result) => {
+    plans: (chatId) => usePlans.getState().byChat[endpointKey(endpointOfChatId(chatId), chatId)] ?? [],
+    applyPlan: (chatId, planId, ops) => livePlans.apply(endpointOfChatId(chatId), chatId, planId, ops),
+    revealFork: (result, forked) => {
+        // It lands beside its original in Chats, which this window does not show, so a reveal would wait for it for good.
+        if (looseChat(forked) !== null) {
+            return;
+        }
         if (result.viewId === result.nodeId) {
             showViewWhenItLands(result.viewId);
         } else {
@@ -134,6 +152,11 @@ const LIVE_MACHINE: SessionMachine = {
 
 export function sessionTitle(document: StoreApi<DocumentState>, id: string, kind: 'chat' | 'terminal'): string | null {
     return projectAgents(document).find((agent) => agent.id === id && agent.kind === kind)?.name ?? null;
+}
+
+/* A chat of this project by its name and, for Voice alone, one outside any project; null for every other id. */
+export function chatTitle(document: StoreApi<DocumentState>, chatId: string, call: ActionCall<void> | undefined): string | null {
+    return sessionTitle(document, chatId, 'chat') ?? (call?.actor.kind === 'voice' ? (looseChat(chatId)?.name ?? null) : null);
 }
 
 const DEFAULT_TERMINAL_LINES = 40;
@@ -210,15 +233,21 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
 
     const connected = (nodeId?: string): Requester => connectedTo(machine.transport(nodeId));
 
-    const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> =>
-        refusing(connected(nodeOf(payload)).request(type, payload));
+    const ask = async <Type extends RequestType>(type: Type, payload: ReadRequestMap[Type]['payload']): Promise<ReadRequestMap[Type]['result']> => {
+        const nodeId = nodeOf(payload);
+        const transport = connected(nodeId);
+        if (nodeId !== undefined) {
+            await refusing(machine.loadLoose(nodeId));
+        }
+        return refusing(transport.request(type, payload));
+    };
 
     /*
      * The processes panel shows every session of the machine, so a person may act on one of another
      * project from there. Anyone else names a chat or terminal of this project.
      */
     const named = (id: string, kind: 'chat' | 'terminal', call: Call): string => {
-        const title = sessionTitle(document, id, kind);
+        const title = kind === 'chat' ? chatTitle(document, id, call) : sessionTitle(document, id, kind);
         if (title !== null) {
             return title;
         }
@@ -304,8 +333,9 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
                 }
             };
         },
-        'chat.inspect': ({ chatId }, call) => {
+        'chat.inspect': async ({ chatId }, call) => {
             const chat = chatNamed(chatId, call);
+            await refusing(machine.loadLoose(chatId));
             const row = rowOf(chatId, chat);
             const { info } = row;
             const open = machine.isOpen(chatId);
@@ -418,7 +448,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             const { info } = rowOf(chatId, chat);
             let chosen: ModelSelection | undefined = selection ?? undefined;
             if (chosen === undefined && (model !== null || option !== null)) {
-                const provider = machine.providers().find((entry) => entry.kind === info.provider);
+                const provider = machine.providers(chatId).find((entry) => entry.kind === info.provider);
                 const slug = model ?? info.selection.model;
                 const found = provider?.models.find((entry) => entry.slug === slug);
                 if (!found) {
@@ -486,7 +516,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             if (info.agentSessionId !== null || info.usage.turns > 0 || machine.providerFixed(chatId)) {
                 throw new ActionRefusal('provider-fixed', `“${chat}” keeps its CLI; fork it to go on with another.`);
             }
-            const target = machine.providers().find((entry) => entry.kind === provider && entry.installed && entry.capabilities.chat);
+            const target = machine.providers(chatId).find((entry) => entry.kind === provider && entry.installed && entry.capabilities.chat);
             if (!target) {
                 throw new ActionRefusal('unavailable-provider', `${provider} is not installed for chats on this machine.`);
             }
@@ -514,7 +544,10 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
                 throw new ActionRefusal('no-turn', `“${chat}” has no finished turn to fork after that this window knows of. Open it and try again.`);
             }
             if (call.actor.kind !== 'person') {
-                const refusal = forkRefusal(row?.info ?? null, row?.structure[turn], { providers: machine.providers(), loaded: machine.providersLoaded() });
+                const refusal = forkRefusal(row?.info ?? null, row?.structure[turn], {
+                    providers: machine.providers(chatId),
+                    loaded: machine.providersLoaded(chatId)
+                });
                 if (refusal !== null) {
                     throw new ActionRefusal('cannot-fork', refusal);
                 }
@@ -541,14 +574,14 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
                 ...(selection == null ? {} : { selection }),
                 ...(account == null ? {} : { account })
             });
-            machine.revealFork(result);
+            machine.revealFork(result, chatId);
             return { output: { chatId: result.nodeId, nodeId: result.nodeId, viewId: result.viewId, chat: named, branch: result.worktree?.branch ?? null } };
         },
         'chat.continueOn': async ({ chatId, account }, call) => {
             const chat = chatNamed(chatId, call);
             const result = await ask('chat.continueOn', { chatId, account });
             if (result.fork !== undefined) {
-                machine.revealFork(result.fork);
+                machine.revealFork(result.fork, chatId);
             }
             return { output: { chatId: result.chatId, chat, forked: result.fork !== undefined } };
         },
@@ -558,7 +591,7 @@ export function sessionActions(document: StoreApi<DocumentState>, overrides: Par
             if (!info.forkOf) {
                 throw new ActionRefusal('not-a-fork', `“${chat}” is not a fork, so it has no original to write to.`);
             }
-            const original = sessionTitle(document, info.forkOf.chatId, 'chat');
+            const original = chatTitle(document, info.forkOf.chatId, call);
             if (call.actor.kind !== 'person') {
                 const refusal = summaryRefusal({ busy: info.activeTurnId !== null, originalPresent: original !== null });
                 if (refusal !== null) {
