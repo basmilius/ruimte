@@ -187,6 +187,9 @@ export function installWindows(ipc: DesktopIpc, options: WindowChannelOptions): 
             tabDrag.end();
             return true;
         }
+        if (phase === 'cancel') {
+            return tabDrag.cancel();
+        }
         const point = windowPointOf(grab);
         const width = typeof tabWidth === 'number' && Number.isFinite(tabWidth) && tabWidth > 0 ? tabWidth : null;
         return phase === 'start' && isWindowKey(key) && point !== undefined && tabDrag.start(window, key, point, whole === true, width);

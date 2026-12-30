@@ -354,9 +354,10 @@ export interface DesktopBridge {
     holdTabs?(keys: string[]): Promise<string[]>;
     /* A tab pressed in this window left it (`start`), as a window of its own that follows the pointer,
        or the window itself when `whole`; `end` when the press lets go, where the shell hands the
-       project to a window whose strip is under the pointer. `grab` is where in the window the pointer
+       project to a window whose strip is under the pointer; `cancel` ends it with the project back in this
+       window, and answers whether another one had taken it. `grab` is where in the window the pointer
        holds it, and `tabWidth` how wide the tab is, so the pointer holds a torn off window by its tab. */
-    tabDrag?(phase: 'start' | 'end', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
+    tabDrag?(phase: 'start' | 'end' | 'cancel', key: string, grab: WindowPoint, whole: boolean, tabWidth?: number): Promise<boolean>;
     /* Something asked for a project this window keeps as a tab, and the window came to the front for it. */
     onShowProject?(listener: (key: string) => void): () => void;
     /* A tab dragged from another window came over this one, which keeps its project now and shows

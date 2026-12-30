@@ -6,7 +6,7 @@ import { useLeaveConflict } from '@/project/leave-conflict';
 import { closeProject, openProject } from '@/project/open';
 import { startWindowClosing } from '@/project/window-closing';
 import { NO_TABS, useWindowTabs } from '@/project/window-tabs';
-import { goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
+import { endTabDrag, goHome, moveToNewWindow, tearOutTab } from '@/project/windows';
 import { useDocument } from '@/state/document';
 import { liveDrawing } from '@/state/drawing';
 import { useProject } from '@/state/project';
@@ -191,6 +191,39 @@ test.each([
 
     await leave();
     expect(machine.requests('drawing.save')).toHaveLength(1);
+});
+
+test('a window dragged by its only tab keeps a project that cannot be saved, and gives the reason', async () => {
+    const asked: string[] = [];
+    installDesktop({ claimWindow: async () => true, tabDrag: async (phase) => asked.push(phase) > 0 });
+    machine.answer('project.save', refuse);
+    useDocument.getState().renameView(SKETCH.id, 'Renamed');
+    await endTabDrag(HERE, true);
+
+    expect(asked).toEqual(['cancel']);
+    expect(useToasts.getState().toasts).toMatchObject([{ title: 'Could not save the project', description: 'Disk full' }]);
+});
+
+test('a move waits for the retry of a drawing that a newer stroke already started', async () => {
+    const asked: unknown[][] = [];
+    const first = Promise.withResolvers<never>();
+    const retry = Promise.withResolvers<never>();
+    installShell(async (...args) => asked.push(args) > 0);
+    machine.answer('drawing.save', () => (machine.requests('drawing.save').length === 1 ? first : retry).promise);
+    const { drawings } = windowWorkspace()!.connection;
+    await act(async () => liveDrawing(SKETCH.id)!.addElement(BOX));
+    void drawings.flush();
+    liveDrawing(SKETCH.id)!.addElement({ ...BOX, id: 'later' });
+    // What the timer of that stroke does while the first save is still out.
+    void drawings.flush();
+    const moving = moveToNewWindow();
+    first.reject(new TransportError('internal', 'Disk full'));
+    await until(() => machine.requests('drawing.save').length === 2);
+    await until(() => true);
+    retry.reject(new TransportError('internal', 'Disk full'));
+
+    expect(await moving).toBe(false);
+    expect(asked).toEqual([]);
 });
 
 test('a drawing the machine refuses keeps the project here, also with a newer stroke waiting for its save', async () => {

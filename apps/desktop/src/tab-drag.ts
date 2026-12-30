@@ -160,6 +160,19 @@ export function createTabDrag<Window extends DragWindow>(deps: TabDragDeps<Windo
             };
             return true;
         },
-        end
+        end,
+
+        /* Ends the drag with the project back in the window it came from. False when no other window had taken it. */
+        cancel(): boolean {
+            const docked = drag?.docked ?? null;
+
+            if (drag !== null && docked !== null) {
+                undock(drag, docked);
+            }
+
+            end();
+
+            return docked !== null;
+        }
     };
 }
