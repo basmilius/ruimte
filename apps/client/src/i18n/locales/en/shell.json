@@ -733,9 +733,7 @@
         "openHint": "Earlier chats"
     },
     "start": {
-        "failed": "The start screen could not be shown",
         "start": "Start",
-        "recent": "Recent",
         "machines": "Machines",
         "noMachines": "No machines on your account yet. Sign in to the desktop app on one, and it appears here.",
         "notConnected": "not connected",
@@ -747,14 +745,9 @@
         "signInForMachinesApp": "Sign in to open your machines from this app.",
         "reachMachines": "Reach your machines.",
         "lookingUpMachines": "Looking up your machines…",
-        "waitsForMachines": "Your machines show up here in a moment",
         "openFolderFirst": "The folder of something you work on",
-        "onAMachine": "On a machine",
-        "projectIsAFolder": "A project is any folder you work in. Ruimte adds a .ruimte folder to it.",
         "connectMachine": "Connect machine",
-        "throughAccount": "Through your account",
-        "commandPalette": "Command palette",
-        "whatsNew": "What's new"
+        "throughAccount": "Through your account"
     },
     "palette": {
         "newAgent": {
@@ -847,6 +840,7 @@
             "keepAwakeWorking": "Keep computer awake while agents work",
             "keepAwakeAlways": "Always keep computer awake",
             "toggleFlag": "Flag or unflag",
+            "home": "Go to Home",
             "newWindow": "New window",
             "moveToNewWindow": "Move project to new window",
             "moveViewToNewWindow": "Move view to new window",
@@ -1265,6 +1259,7 @@
         "launchesBeforeStartOff": "Run Nothing",
         "launchesAfterSettle": "After a Worktree Chat Finishes",
         "launchesAfterSettleOff": "Run Nothing",
+        "home": "Home",
         "newWindow": "New Window",
         "newChat": "New Chat",
         "newChatInWorktree": "New Chat in Worktree…",

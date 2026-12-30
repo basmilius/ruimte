@@ -53,6 +53,65 @@ struct TypedWireTests {
         #expect(result.sessions.first?.agent.present?.requests?.map(\.id) == [try #require(request["id"]?.stringValue)])
     }
 
+    /// A machine before `quotes` names one source, for the blockquote its message opens with.
+    @Test(
+        arguments: [
+            ("> One\n> two\n\nWhy? 👍", [0, 11], [13, 20]), ("> 👍 One", [0, 8], nil), ("No question", nil, nil),
+        ] as [(String, [Int64]?, [Int64]?)])
+    func aQuoteFromAMachineBeforeQuotesKeepsItsSource(text: String, question: [Int64]?, answer: [Int64]?) throws {
+        let output = try #require(try fixtures("request.chat.attach.result").first)
+        let message = JSONValue.object([
+            "id": .string("m"), "text": .string(text), "createdAt": .number(1000),
+            "quoteSource": .object(["itemId": .string("a1")]),
+        ])
+        let item = message.setting("kind", .string("user")).setting("turnId", .null)
+        let attach = output.setting("items", .array([item])).setting(
+            "info", try #require(output["info"]).setting("queue", .array([message])))
+
+        let result = try WireSchema.validate("request.chat.attach.result", attach).decoded(as: ChatAttachResult.self)
+
+        guard case .user(let sent)? = result.items.first else {
+            Issue.record("The message reads as unknown")
+            return
+        }
+        let quote = sent.quotes?.first
+        #expect(quote.map { [$0.from, $0.to] } == question)
+        #expect(quote?.answer.map { [$0.from, $0.to] } == answer)
+        #expect(quote?.source?.itemId == question.map { _ in "a1" })
+        #expect(result.info.queue?.first?.quotes?.first?.source?.itemId == question.map { _ in "a1" })
+    }
+
+    @Test func aQuoteOfANewerSourceKeepsItsPlaceAndItsMessage() throws {
+        let output = try #require(try fixtures("request.chat.attach.result").first)
+        let quotes = JSONValue.array([
+            .object([
+                "from": .number(0), "to": .number(5),
+                "answer": .object(["from": .number(7), "to": .number(10)]),
+                "source": .object(["kind": .string("future"), "place": .string("elsewhere")]),
+            ]),
+            .object([
+                "from": .number(12), "to": .number(17),
+                "source": .object(["kind": .string("reply"), "itemId": .string("a1")]),
+            ]),
+        ])
+        let message = JSONValue.object([
+            "id": .string("m"), "text": .string("> One\n\nYes\n\n> Two"), "createdAt": .number(1000), "quotes": quotes,
+        ])
+        let item = message.setting("kind", .string("user")).setting("turnId", .null)
+        let attach = output.setting("items", .array([item])).setting(
+            "info", try #require(output["info"]).setting("queue", .array([message])))
+
+        let result = try WireSchema.validate("request.chat.attach.result", attach).decoded(as: ChatAttachResult.self)
+
+        guard case .user(let sent)? = result.items.first else {
+            Issue.record("The message reads as unknown")
+            return
+        }
+        #expect(sent.quotes?.map(\.from) == [0, 12])
+        #expect(sent.quotes?.map(\.source?.itemId) == [nil, "a1"])
+        #expect(result.info.queue?.first?.quotes?.map(\.source?.itemId) == [nil, "a1"])
+    }
+
     @Test func everyChatItemKindDecodesAsTheMachineSendsIt() throws {
         let output = try #require(try fixtures("request.chat.attach.result").first)
         let result = try WireSchema.validate("request.chat.attach.result", output).decoded(as: ChatAttachResult.self)

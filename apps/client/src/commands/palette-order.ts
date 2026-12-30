@@ -9,6 +9,7 @@ type PaletteOrderEntry = string | { readonly rows: PaletteSlot };
  * all of these (`palette-order.test.ts` holds that none is missing).
  */
 export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
+    'home',
     'window-new',
     'window-move',
     'view-window-new',

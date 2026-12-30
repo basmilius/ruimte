@@ -72,13 +72,14 @@ enum ChatDraftSyntax {
 
     /// Where the picked files, skills and references sit in the text, longest first when one prefixes another. A
     /// reference is spelled by the name it was picked with and carries its id. A skill Ruimte ships is spelled by its
-    /// title in a draft and by its name in what was sent (`skillsByName`); its token carries the name either way.
+    /// title in a draft and by its name in what was sent (`skillsByName`); its token carries the name either way. The
+    /// words of a question were written elsewhere, so none in `quotes` counts.
     static func tokens(
         in text: String, mentions: [String], skills: [String], references: [ChatDraftReference] = [],
-        skillsByName: Bool = false
+        outside quotes: [ChatQuote] = [], skillsByName: Bool = false
     ) -> [ChatDraftToken] {
         guard !mentions.isEmpty || !skills.isEmpty || !references.isEmpty else { return [] }
-        let code = codeRanges(in: text)
+        let closed = codeRanges(in: text) + quotes.map(\.question)
         let choices =
             mentions.map { ("@", $0, $0) }
             + skills.map { ("$", skillsByName ? $0 : RuimteSkillNames.spelled($0), $0) }
@@ -88,7 +89,7 @@ enum ChatDraftSyntax {
             let pattern =
                 #"(?<!\S)"# + NSRegularExpression.escapedPattern(for: kind + spelled) + #"(?=$|\s|"# + tokenEnd + ")"
             for match in matches(pattern, in: text) {
-                guard !code.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
+                guard !closed.contains(where: { NSIntersectionRange($0, match.range).length > 0 }),
                     !found.contains(where: { NSIntersectionRange($0.range, match.range).length > 0 })
                 else { continue }
                 found.append(ChatDraftToken(range: match.range, value: value, kind: kind))
@@ -99,22 +100,19 @@ enum ChatDraftSyntax {
 
     /// The draft as it is sent: a skill Ruimte ships stands in it by its title and goes out by its name, which is what
     /// the machine reads.
-    static func sentText(_ text: String, tokens: [ChatDraftToken]) -> String {
-        let result = NSMutableString(string: text)
-        for token in tokens.reversed() where token.kind == "$" && RuimteSkillNames.title(of: token.value) != nil {
-            result.replaceCharacters(in: token.range, with: "$" + token.value)
-        }
-        return result as String
+    static func sent(_ text: String, tokens: [ChatDraftToken]) -> ChatTextRewrite {
+        ChatTextRewrite(
+            text,
+            replacing: tokens.filter { $0.kind == "$" && RuimteSkillNames.title(of: $0.value) != nil }
+                .map { ($0.range, "$" + $0.value) })
     }
 
     /// Sent text taken back into a draft, each skill of Ruimte's among `skills` spelled by its title again.
-    static func draftText(_ text: String, skills: [String]) -> String {
-        let result = NSMutableString(string: text)
-        for token in tokens(in: text, mentions: [], skills: skills, skillsByName: true).reversed() {
-            guard let title = RuimteSkillNames.title(of: token.value) else { continue }
-            result.replaceCharacters(in: token.range, with: "$" + title)
-        }
-        return result as String
+    static func drafted(_ text: String, skills: [String], outside quotes: [ChatQuote] = []) -> ChatTextRewrite {
+        ChatTextRewrite(
+            text,
+            replacing: tokens(in: text, mentions: [], skills: skills, outside: quotes, skillsByName: true)
+                .compactMap { token in RuimteSkillNames.title(of: token.value).map { (token.range, "$" + $0) } })
     }
 
     /// Where the text spells a model or an account as `@model:<cli>/<id>`, `@model:<cli>:<account>/<id>` or
@@ -153,9 +151,11 @@ enum ChatDraftSyntax {
     }
 
     /// The ids among `references` whose `#name` still stands in the text, in text order and once each.
-    static func presentReferences(in text: String, references: [ChatDraftReference]) -> [String] {
+    static func presentReferences(
+        in text: String, references: [ChatDraftReference], outside quotes: [ChatQuote] = []
+    ) -> [String] {
         var seen = Set<String>()
-        return tokens(in: text, mentions: [], skills: [], references: references).map(\.value).filter {
+        return tokens(in: text, mentions: [], skills: [], references: references, outside: quotes).map(\.value).filter {
             seen.insert($0).inserted
         }
     }
@@ -175,14 +175,23 @@ enum ChatDraftSyntax {
         return result as String
     }
 
-    /// `text` with a `#name` in front for each picked reference it no longer spells, so a chat attached beside the
+    /// The body with a `#name` in front for each picked reference it no longer spells, so a chat attached beside the
     /// text before `#` existed stays attached.
-    static func spelling(_ references: [ChatDraftReference], in text: String) -> String {
-        let present = Set(presentReferences(in: text, references: references))
+    static func spelling(_ references: [ChatDraftReference], in body: ChatDraftBody) -> ChatDraftBody {
+        let present = Set(presentReferences(in: body.text, references: references, outside: body.quotes))
         let missing = references.filter { !present.contains($0.id) && !$0.title.isEmpty }
-        guard !missing.isEmpty else { return text }
-        let lead = missing.map { "#" + $0.title }.joined(separator: " ")
-        return text.isEmpty ? lead + " " : lead + " " + text
+        guard !missing.isEmpty else { return body }
+        // A question stands on lines of its own.
+        let gap = body.quotes.first?.from == 0 ? "\n" : " "
+        let lead = ChatTextRewrite(
+            body.text,
+            replacing: [
+                (NSRange(location: 0, length: 0), missing.map { "#" + $0.title }.joined(separator: " ") + gap)
+            ])
+        return ChatDraftBody(
+            text: lead.text,
+            pills: body.pills.map { ChatDraftPill(location: lead.place($0.location), upload: $0.upload) },
+            quotes: lead.place(body.quotes))
     }
 
     static func insertion(text: String, selection: NSRange, kind: String, value: String) -> (

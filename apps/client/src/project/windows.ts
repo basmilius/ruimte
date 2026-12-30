@@ -1,13 +1,16 @@
 import { isApplePlatform } from '@adecore/ui';
 import type { ProjectSummary } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { closeListedProjectLocally } from '@/clients/project/list';
 import { desktop, type DesktopBridge, type WindowPoint } from '@/desktop/bridge';
 import { confirmLeavingConflict } from '@/project/leave-conflict';
 import { closeProject, isOpenHere, openProject } from '@/project/open';
 import { detachWindowTab, dropWindowTab, isOnlyTab, restoreWindowTabs, tabAfterClosing, useWindowTabs } from '@/project/window-tabs';
 import { endpointKey, splitKey } from '@/state/keys';
-import { currentProjectKey } from '@/state/project';
+import { currentProjectKey, useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
+import { toastFailure } from '@/state/toasts';
+import { auxWindowId } from '@/state/window-target';
 import { transportFor } from '@/transport';
 import { fireAndForget } from '@/transport-api/transport';
 import { leaveWorkspace, showStart } from '@/workspace/connections';
@@ -26,8 +29,8 @@ export function openNewWindow(): void {
     desktop()?.openWindow?.(null);
 }
 
-export function openInNewWindow(endpointId: string, projectId: string, at?: WindowPoint): void {
-    desktop()?.openWindow?.(endpointKey(endpointId, projectId), undefined, at);
+export function openInNewWindow(endpointId: string, projectId: string, { viewId, at }: { viewId?: string; at?: WindowPoint } = {}): void {
+    desktop()?.openWindow?.(endpointKey(endpointId, projectId), viewId, at);
 }
 
 // The last window stays open on the start screen when its last project closes.
@@ -140,6 +143,44 @@ const REAL_MOVE: MoveDeps = {
 };
 
 /*
+ * To Home, with the project left as it is: it stays open on its machine and in the menu, and its sessions go on.
+ * False when there is no project to leave, when a person stays for a conflict nobody settled, and when an edit could
+ * not be saved, which would be gone with the workspace.
+ */
+export async function goHome(): Promise<boolean> {
+    const workspace = windowWorkspace();
+
+    if (workspace === null || auxWindowId() !== null) {
+        return false;
+    }
+
+    const leavesConflict = useProject.getState().conflict !== null;
+
+    if (!(await confirmLeavingConflict()) || windowWorkspace() !== workspace) {
+        return false;
+    }
+
+    try {
+        await leaveWorkspace({ dropsConflict: leavesConflict });
+    } catch (e) {
+        // A conflict that came up meanwhile has its own dialog on screen.
+        if (leavesConflict || useProject.getState().conflict === null) {
+            toastFailure(i18next.t('project:error.projectNotSaved'), e);
+        }
+
+        return false;
+    }
+
+    if (windowWorkspace() !== workspace) {
+        return false;
+    }
+
+    showStart();
+
+    return true;
+}
+
+/*
  * The project on screen, into a window of its own, whose corner goes to `at` when given. What is on
  * screen reaches its files first, so the new window reads what this one showed; the shell hands the
  * project over in one step, and only then does this window let go of it: for the tab beside it when
@@ -183,7 +224,7 @@ export async function tearOffTab(key: string, at: WindowPoint): Promise<void> {
     // Let go of first: the shell raises a window that still keeps the project instead of opening one.
     dropWindowTab(key);
     const { endpointId, id } = splitKey(key);
-    openInNewWindow(endpointId, id, at);
+    openInNewWindow(endpointId, id, { at });
 }
 
 export function canDragTabs(): boolean {

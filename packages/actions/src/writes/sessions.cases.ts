@@ -29,6 +29,16 @@ export const cases: WriteCases = {
         input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed', mentions: ['notes.md'] },
         refused: { 'no text field': { chatId: 'chat-1', messageId: 'message-1' } }
     },
+    'chat.moveQueued': {
+        actors: ['person'],
+        input: { chatId: 'chat-1', messageId: 'message-1', after: 'message-2' },
+        refused: { 'no place': { chatId: 'chat-1', messageId: 'message-1' } }
+    },
+    'chat.stopQueue': {
+        actors: ['person'],
+        input: { chatId: 'chat-1', stops: true },
+        refused: { 'neither a pause nor its end': { chatId: 'chat-1' } }
+    },
     'chat.sendNow': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', messageId: 'message-1' },

@@ -2,18 +2,33 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The page of a person without a machine yet, which offers to add one.
+/// The page of a person without a machine yet, which offers to add one. Only the address book knows there is none, so
+/// until it answered this waits, or says why it did not.
 struct NoMachinesView: View {
+    let runtime: AppRuntime
     let description: Text
     let add: () -> Void
 
     var body: some View {
-        ContentUnavailableView {
-            Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
-        } description: {
-            description
-        } actions: {
-            Button("Add machine", action: add)
+        if runtime.machinesLoaded {
+            ContentUnavailableView {
+                Label(String(localized: "No machines yet"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                description
+            } actions: {
+                Button("Add machine", action: add)
+            }
+        } else if let problem = runtime.problem {
+            ContentUnavailableView {
+                Label(String(localized: "Could not load your machines"), lucideIcon: "server", iconSize: 48)
+            } description: {
+                Text(verbatim: problem)
+            } actions: {
+                Button("Try again") { Task { await runtime.refreshMachines() } }
+            }
+        } else {
+            MobileLoadingRow(String(localized: "Connecting to your machines"))
+                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
         }
     }
 }
@@ -38,6 +53,7 @@ struct MachinesPage: View {
         PageList {
             if runtime.machines.isEmpty {
                 NoMachinesView(
+                    runtime: runtime,
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
             } else {
                 PageGroup {
@@ -66,13 +82,11 @@ struct MachinesPage: View {
                 }
             }
         }
-        .navigationDestination(item: $limits) { target in
+        .contentDestination(item: $limits) { target in
             MachineUsagePage(
                 client: target.session.rpc, machineName: target.session.machine.name, account: target.account)
         }
         .navigationTitle("Machines")
-        // On an iPad the list and the machine share one bar, so the title stands at its start, over the list it names.
-        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
         .onAppear { AppUsage.screen(.screenMachines) }
     }
 }
@@ -359,71 +373,10 @@ extension SharedMachineSession {
 struct MachineRoutePage: View {
     let runtime: AppRuntime
     let machineID: String
-    var settingsLink: SettingsLink?
 
     var body: some View {
         if let session = runtime.session(machineID: machineID) {
-            MachinePage(session: session, runtime: runtime, settingsLink: settingsLink)
+            MachinePage(session: session, runtime: runtime)
         }
-    }
-}
-
-/// The machines on an iPad: the cards and the machine picked among them side by side, while the sidebar stays the
-/// project's. In a window with one column the machine is pushed over the cards.
-struct PadMachinesPage: View {
-    let runtime: AppRuntime
-    @Bindable var router: PadRouter
-    let addMachine: () -> Void
-
-    var body: some View {
-        if router.compact {
-            NavigationStack {
-                list(selectedID: nil)
-                    .navigationDestination(item: $router.machineID) {
-                        MachineRoutePage(runtime: runtime, machineID: $0)
-                    }
-            }
-        } else {
-            columns
-        }
-    }
-
-    private func list(selectedID: String?) -> some View {
-        MachinesPage(
-            runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: selectedID
-        )
-        .toolbar {
-            if !router.sidebarShown && !router.compact {
-                ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(action: addMachine) {
-                    Image(lucide: "plus").accessibilityLabel("Add machine")
-                }
-            }
-        }
-    }
-
-    private var columns: some View {
-        HStack(spacing: 0) {
-            NavigationStack { list(selectedID: shownID) }
-                .frame(width: 340)
-            MobileStyle.border.frame(width: 1).ignoresSafeArea()
-            NavigationStack {
-                if let shownID {
-                    MachineRoutePage(runtime: runtime, machineID: shownID)
-                } else {
-                    ContentUnavailableView(
-                        String(localized: "No machines yet"), lucideIcon: "server",
-                        description: Text("Add a machine to see its projects, devices and processes."))
-                }
-            }
-            .id(shownID)
-        }
-    }
-
-    private var shownID: String? {
-        if let selected = router.machineID, runtime.machines.contains(where: { $0.id == selected }) { return selected }
-        return runtime.machines.first?.id
     }
 }

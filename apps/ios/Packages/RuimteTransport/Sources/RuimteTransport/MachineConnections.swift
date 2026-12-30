@@ -133,6 +133,8 @@ public enum LinkRoute: Equatable, Sendable {
     private var monitor: NWPathMonitor?
     private var lastPath: NWPath?
     private var hasSeenPath = false
+    /// Hears whether the phone has a network, of the path it started on as well.
+    public var reachability: (@MainActor (Bool) -> Void)?
 
     /// `now` is in milliseconds since the device started, which a clock change never moves, and only measures how
     /// long an attempt takes.
@@ -170,8 +172,9 @@ public enum LinkRoute: Equatable, Sendable {
         for (id, entry) in Array(machines) { restart(id, entry: entry, reopen: isForeground, measured: false) }
     }
 
-    /// The first path is the one the phone started on, so it changes nothing.
+    /// The first path is the one the phone started on, so it changes nothing about the links.
     public func pathChanged(reachable: Bool) {
+        reachability?(reachable)
         defer { hasSeenPath = true }
         guard hasSeenPath else { return }
         for (id, entry) in Array(machines) {

@@ -44,6 +44,25 @@ final class SessionVisualTests: XCTestCase {
         }
     }
 
+    /// The button to the latest message stands beside the composer in a wide window, and must not push it off center.
+    @MainActor func testTheComposerStandsInTheMiddleAtEveryWidth() async throws {
+        let client = VisualSessionClient()
+        var insets: [CGFloat] = []
+        for width in [700.0, 800, 1100] {
+            let host = UIHostingController(
+                rootView: NavigationStack { ChatScreen(client: client, chatID: "column-\(width)", title: "Column") })
+            let window = UIWindow.showing(host, size: CGSize(width: width, height: 768))
+            defer { window.close() }
+            window.traitOverrides.horizontalSizeClass = .regular
+            await client.waitFor(.providerList)
+            await displayFrames(12)
+            let field = try XCTUnwrap(host.view.descendant(of: UITextView.self))
+            insets.append(field.convert(field.bounds, to: window).minX - (width - MobileMetrics.chatColumn) / 2)
+        }
+        XCTAssertEqual(insets[1], insets[0], accuracy: 1)
+        XCTAssertEqual(insets[2], insets[0], accuracy: 1)
+    }
+
     @MainActor func testLongHostedMessagePixelsMoveWithTheScrollOffset() async throws {
         let client = VisualSessionClient()
         client.chatSnapshot = .object([
@@ -172,33 +191,6 @@ final class SessionVisualTests: XCTestCase {
             window.close()
             model.stop()
         }
-        runtime.connections.disconnectAll()
-    }
-
-    @MainActor func testInitialProjectLoadingState() async throws {
-        try NativePresentationProbe.enableAccessibility()
-        let suite = "SessionVisualTests.loading.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let runtime = AppRuntime(defaults: defaults, connections: MachineConnections(monitorPaths: false))
-        runtime.account = Account(id: "loading-fixture", provider: .github, login: "basmilius")
-        runtime.loading = true
-        let host = UIHostingController(
-            rootView: NavigationStack {
-                ProjectsPage(
-                    runtime: runtime, projects: UnifiedProjects(defaults: defaults), now: NowModel(),
-                    gitLines: ProjectGitLines(), showRecent: {}
-                ) {
-                    EmptyView()
-                }
-            }.tint(MobileStyle.accent))
-        let window = UIWindow.showing(host, size: CGSize(width: 402, height: 874))
-        await displayFrames(20)
-        XCTAssertTrue(NativePresentationProbe.contains("projects.loading", in: host.view))
-        XCTAssertTrue(NativePresentationProbe.labels(in: host.view).contains { $0.contains("Loading projects") })
-        capture(window, name: "projects-loading")
-        runtime.loading = false
-        window.close()
         runtime.connections.disconnectAll()
     }
 

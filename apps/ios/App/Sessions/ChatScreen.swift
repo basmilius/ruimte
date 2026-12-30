@@ -22,14 +22,15 @@ struct ChatScreen: View {
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
     @State private var composerFocused = false
-    @State private var composerFade = ChatComposerFadeLink()
     @State private var draftFocus = ChatDraftFocusHandoff()
     @State private var composerSheets = ChatComposerSheets()
     @State private var messagesBelow = false
-    @State private var scrollToLatest = 0
+    /// Whether a person reads back in the thread, where the composer shows its field alone.
+    @State private var readsBack = false
     @State private var viewportWidth: CGFloat = 0
     @State private var showingIndex = false
     @State private var indexOnScreen: Set<String> = []
+    @State private var openedAtQuestion = false
     /// A fork asked for from the message index, shown once the index has gone.
     @State private var forkAfterIndex: String?
     @State private var showingBookmarks = false
@@ -44,6 +45,8 @@ struct ChatScreen: View {
     private var inspector: (any ProjectNavigator)? { navigator?.placement == .beside ? navigator : nil }
     let title: String
     let isPrepared: Bool
+    /// Whether the machine takes what a block of this chat asks, which Home says once its watch stands.
+    let blocksReady: Bool
     /// The project the chat stands in, which is what a fork's way back and a summary's way to the fork need.
     let workspace: MobileWorkspace?
     /// Passed in rather than read from the environment, which a pushed navigation destination does not inherit from
@@ -51,16 +54,21 @@ struct ChatScreen: View {
     let machineSession: SharedMachineSession?
     /// Under the title, such as the run of a routine this chat is.
     let subtitle: String?
+    /// Set for the conversation behind Home.
+    let home: ChatHome?
 
     init(
         client: any MachineRequesting, chatID: String, title: String, isPrepared: Bool = true,
-        workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil, subtitle: String? = nil
+        blocksReady: Bool = true, workspace: MobileWorkspace? = nil, session: SharedMachineSession? = nil,
+        subtitle: String? = nil, home: ChatHome? = nil
     ) {
+        self.home = home
         let machineID = (session ?? workspace?.session)?.machine.id ?? "local"
         _model = State(initialValue: ChatModel(client: client, chatID: chatID, machineID: machineID))
         _prompts = State(initialValue: ChatPromptState(machineID: machineID, chatID: chatID, drafts: .shared))
         self.title = title
         self.isPrepared = isPrepared
+        self.blocksReady = blocksReady
         self.workspace = workspace
         machineSession = session ?? workspace?.session
         _promptFeed = State(initialValue: ChatPromptFeed(session: session ?? workspace?.session))
@@ -69,14 +77,13 @@ struct ChatScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let error = model.error {
-                SessionErrorBanner(message: error, retryTitle: String(localized: "Reload conversation")) {
-                    model.attach()
-                }
+            if let error = home?.trouble() ?? model.error {
+                SessionErrorBanner(
+                    message: error, retryTitle: String(localized: "Reload conversation"), retry: reload)
             }
             if let missing = model.missingProvider {
                 PageBanner(icon: "circle-alert", title: missing, warning: true) {
-                    if let turnID = model.presentation.lastSettledTurnID,
+                    if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID,
                         model.presentation.forkRefusal(turnID: turnID) == nil
                     {
                         Button(String(localized: "Continue with another provider")) {
@@ -89,11 +96,12 @@ struct ChatScreen: View {
                 ChatTimeline(
                     presentation: model.presentation, client: model.client, chatID: model.chatID,
                     uiModels: model.uiModels, workspace: workspace,
-                    topInset: insets.top, composer: AnyView(composerDock), composerFade: composerFade,
+                    topInset: insets.top, composer: AnyView(composerDock), composerFolded: composerFolded,
                     latestButton: showScrollButton && !scrollButtonBesideComposer ? AnyView(scrollToBottomButton) : nil,
                     status: timelineStatus,
                     onViewportHeightChanged: { viewportHeight = $0 }, dismissKeyboard: { composerFocused = false },
-                    scrollToLatest: scrollToLatest, onMessagesBelowChanged: { messagesBelow = $0 },
+                    onMessagesBelowChanged: { messagesBelow = $0 },
+                    onReadsBackChanged: { readsBack = $0 },
                     onNearTop: { model.loadOlderIfIdle() }
                 )
                 .modifier(ChatToolCallsSetting(presentation: model.presentation))
@@ -134,7 +142,7 @@ struct ChatScreen: View {
         .toolbar {
             ToolbarItem(id: "chat.actions", placement: .topBarTrailing) {
                 Menu {
-                    chatMenu
+                    ChatMenuContent { chatMenu }
                 } label: {
                     Image(lucide: "ellipsis")
                 }
@@ -183,6 +191,11 @@ struct ChatScreen: View {
             guard !showing, let id = renameAfterList else { return }
             renameAfterList = nil
             askBookmarkName(id)
+        }
+        .task(id: openingQuestion) {
+            guard let id = openingQuestion else { return }
+            openedAtQuestion = true
+            model.presentation.reveal(entryID: id, staying: true)
         }
         .task(id: model.presentation.uiChoiceRequest) { await revealRequestedChoice() }
         .task(id: model.presentation.quoteRequest) {
@@ -303,8 +316,13 @@ struct ChatScreen: View {
                 machineID: model.machineID)
         }
         .onChange(of: isPrepared) { _, prepared in
-            if prepared && visible { start() }
+            guard prepared && visible else { return }
+            // The machine loaded the chat only now, so what this screen asked before was refused.
+            let retry = holdingChat && !model.isAttached
+            start()
+            if retry { model.attach() }
         }
+        .onChange(of: blocksReady) { _, ready in model.presentation.blocksReady = ready }
         .onDisappear {
             chatPresentationLog.notice("chat disappeared \(model.chatID, privacy: .public)")
             visible = false
@@ -375,6 +393,9 @@ struct ChatScreen: View {
             model.start()
         }
         let chat = model
+        chat.steersByDefault = { [weak machineSession] in machineSession?.icons.steerMessages ?? false }
+        model.presentation.home = home
+        model.presentation.blocksReady = blocksReady
         model.furnish(session: machineSession, workspace: workspace)
         let skillSession = machineSession
         model.ruimteSkills = { [weak skillSession] in skillSession?.skills.skills ?? [] }
@@ -397,7 +418,6 @@ struct ChatScreen: View {
                         reached: chat?.reachedProjects ?? [])
                 },
                 viewReferences: { [weak session] in session?.icons.viewReferences ?? false })
-            chat.steersByDefault = { [weak session] in session?.icons.steerMessages ?? false }
             // Up front as well as at a `#`, so a chip of a message already sent shows where it points.
             Task { await chat.refreshReachedProjects() }
             model.presentation.places = ChatPlaces(
@@ -413,7 +433,13 @@ struct ChatScreen: View {
         }
     }
 
-    private var messageMarks: [ChatMessageMark] { ChatForking.marks(entries: model.presentation.entries) }
+    /// An answer of Home opens at its question, so a person reads it from the start.
+    private var openingQuestion: String? {
+        guard home != nil, holdingChat, !openedAtQuestion, !model.loading else { return nil }
+        return messageMarks.last?.id
+    }
+
+    private var messageMarks: [ChatMessageMark] { model.presentation.marks }
 
     private var forkOf: String? { model.info?.forkOf?.chatId }
     private var originalTitle: String? { forkOf.flatMap { model.presentation.places?.title($0) } }
@@ -483,7 +509,7 @@ struct ChatScreen: View {
             Group {
                 forkItem
                 snoozeItems
-                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw") { model.attach() }
+                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw", action: reload)
             }
             .disabled(!isPrepared)
             Picker(selection: $streamingMode) {
@@ -522,6 +548,18 @@ struct ChatScreen: View {
         }
     }
 
+    private func reload() {
+        guard let home else {
+            model.attach()
+            return
+        }
+        Task {
+            // Read what there is all the same. The banner says why a message would not go out.
+            try? await home.prepare()
+            model.attach()
+        }
+    }
+
     private func rename() {
         guard let workspace else { return }
         Task { await workspace.rename(model.chatID, to: renameText) }
@@ -529,7 +567,7 @@ struct ChatScreen: View {
 
     /// "Fork conversation" after the last turn that ended.
     @ViewBuilder private var forkItem: some View {
-        if let turnID = model.presentation.lastSettledTurnID {
+        if model.presentation.forkable, let turnID = model.presentation.lastSettledTurnID {
             let refusal = model.presentation.forkRefusal(turnID: turnID)
             Button {
                 model.presentation.forkRequest = ChatForkRequest(turnID: turnID)
@@ -599,11 +637,14 @@ struct ChatScreen: View {
         if let workspace { return OutputContext(workspace: workspace) }
         return machineSession.map { OutputContext(session: $0, client: model.client) }
     }
-    private var scrollButtonBesideComposer: Bool { sizeClass == .regular && viewportWidth >= 640 }
+    private var scrollButtonBesideComposer: Bool {
+        // It stands outside the column, which stays in the middle, so both sides need the room.
+        sizeClass == .regular && viewportWidth >= MobileMetrics.chatColumn + 2 * (44 + 16 + 14)
+    }
 
     private var scrollToBottomButton: some View {
         Button {
-            scrollToLatest += 1
+            model.presentation.goToLatest()
         } label: {
             Image(lucide: "arrow-down", size: 16)
                 .frame(width: 36, height: 36)
@@ -617,22 +658,22 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.scroll-to-bottom")
     }
 
-    private nonisolated static let composerDockSpace = "chat.composer.dock"
+    private var composerFolded: Bool { readsBack && !composerFocused && prompts.active == nil }
 
     private var composerDock: some View {
-        HStack(alignment: .bottom, spacing: 16) {
-            VStack(spacing: 0) {
-                if prompts.active == nil {
-                    if let proposals = machineSession?.proposals {
-                        ChatProposalDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                        ChatSecretDock(
-                            store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
-                    }
+        VStack(spacing: 0) {
+            if prompts.active == nil {
+                if let proposals = machineSession?.proposals {
+                    ChatProposalDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
+                    ChatSecretDock(
+                        store: proposals, chatID: model.chatID, client: model.client, connected: model.connected)
+                }
+                ChatLimitBanner(
+                    model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
+                VStack(spacing: 0) {
                     ChatGoalDock(model: model)
                     ChatCompactionDock(model: model)
-                    ChatLimitBanner(
-                        model: model, resumeAllowed: machineSession?.icons.resumeAtReset ?? false, openFork: openFork)
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
                         openAgents: { agentScope = .current },
@@ -641,39 +682,36 @@ struct ChatScreen: View {
                         plans: machineSession?.plans,
                         openPlans: { showingPlans = true }
                     )
-                    ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
                 }
-                ChatComposerRow(showsStop: model.working && prompts.active == nil) {
-                    promptComposer
-                } stop: {
-                    stopButton
-                }
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.frame(in: .named(Self.composerDockSpace)).minY
-                } action: { top in
-                    // From the dock's own top padding on, so chips and messages above the field stay out of the fade.
-                    composerFade.update(max(0, top - 12))
-                }
-                if prompts.active == nil {
-                    ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
-                        .padding(.top, 4)
-                }
+                .modifier(ComposerHostedFold(open: !composerFolded, standsOver: true))
+                ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
             }
-            .frame(maxWidth: MobileMetrics.chatColumn)
+            ChatComposerRow(showsStop: model.working && prompts.active == nil && !composerFolded) {
+                promptComposer
+            } stop: {
+                stopButton
+            }
+            if prompts.active == nil {
+                ChatComposerPills(model: model, sheets: composerSheets, focused: $composerFocused)
+                    .padding(.top, 4)
+                    .modifier(ComposerHostedFold(open: !composerFolded))
+            }
+        }
+        .frame(maxWidth: MobileMetrics.chatColumn)
+        .overlay(alignment: .bottomTrailing) {
             if scrollButtonBesideComposer {
                 scrollToBottomButton
                     .opacity(showScrollButton ? 1 : 0)
                     .allowsHitTesting(showScrollButton)
                     .accessibilityHidden(!showScrollButton)
                     .padding(.bottom, 8)
+                    .alignmentGuide(.trailing) { $0[.leading] - 16 }
             }
         }
-        .frame(maxWidth: scrollButtonBesideComposer ? MobileMetrics.chatColumn + 60 : MobileMetrics.chatColumn)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
-        .coordinateSpace(.named(Self.composerDockSpace))
     }
 
     /// Reports a gap that is still there after the reporter's delay; `gap` is read again then.
@@ -731,6 +769,8 @@ struct ChatScreen: View {
         ChatComposerMorph(request: prompts.active) {
             ChatComposerView(
                 model: model, sheets: composerSheets, focused: $composerFocused, availableHeight: viewportHeight,
+                placeholder: home == nil
+                    ? String(localized: "Message the agent…") : String(localized: "Ask a follow-up"),
                 send: send)
         } prompt: { pending in
             let subject = prompts.subjects.first { $0.item == pending }
@@ -778,7 +818,10 @@ struct ChatScreen: View {
     private func send(_ delivery: ChatDelivery?) {
         guard model.canSend else { return }
         if model.editingQueued != nil {
-            Task { await model.send() }
+            Task {
+                do { try await home?.prepare() } catch { return }
+                await model.send()
+            }
             return
         }
         let snapshot = model.draft
@@ -796,9 +839,13 @@ struct ChatScreen: View {
                 model.sending = true
                 defer { model.sending = false }
                 let action: WireRequest = command == "/stop" ? .chatCancel : .chatCompact
+                if action == .chatCompact { do { try await home?.prepare() } catch { return } }
                 if await model.perform(action), model.draft == snapshot { model.draft = "" }
             }
-        default: Task { await model.send(delivery) }
+        default:
+            Task {
+                if let home { await home.send(model, delivery) } else { await model.send(delivery) }
+            }
         }
     }
 }
@@ -850,6 +897,13 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
     }
 }
 
+/// Reads what the menu shows in a body of its own, so a change of it does not build the whole screen again.
+private struct ChatMenuContent<Items: View>: View {
+    @ViewBuilder let items: () -> Items
+
+    var body: some View { items() }
+}
+
 /// Puts the mark in the bar, before the chat's menu.
 private struct ChatStateToolbar: ViewModifier {
     let model: ChatModel
@@ -866,17 +920,19 @@ private struct ChatStateToolbar: ViewModifier {
     }
 }
 
-/// How the chat stands, with the mark its rows wear in the lists.
+/// What asks for attention in a chat, with the mark its rows wear in the lists.
 struct ChatStateMark: View {
     let tone: MobileTone
     let stop: NodeStop?
 
-    /// Nil for a chat at rest, which wears no mark.
+    /// Nil for a chat at rest or at work. Its last row and the stop button already say that it works.
     init?(_ info: ChatInfo, silent: Bool) {
         stop = NodeStop(info)
         switch AgentStatus(rawValue: info.status) {
         case .needsYou: tone = .waiting
-        case .running: tone = silent ? .silent : .working
+        case .running:
+            guard silent else { return nil }
+            tone = .silent
         case .error where stop == nil: tone = .failed
         default:
             guard let stop else { return nil }

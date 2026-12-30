@@ -20,6 +20,7 @@ import { nodeSkillDisk } from '../skills/skill-disk.ts';
 import { rememberSecret, watchProjects } from '../telemetry/reporter.ts';
 import { childLauncher, renderCommand } from '../visuals/renderer.ts';
 import { openAiLive } from '../voice/openai-live.ts';
+import { realPublicWeb } from '../web/pinned-get.ts';
 import { blockHolder } from './power.ts';
 import type { DaemonRuntime } from './runtime.ts';
 import type { DaemonSeams } from './seams.ts';
@@ -53,6 +54,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
         power: { hold: blockHolder, closedLid: macClosedLidSystem },
         machine: { model: readMachineModel, sessionFs: nodeSessionFs },
         network: { sourceAddress: readSourceAddress },
+        web: realPublicWeb(),
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

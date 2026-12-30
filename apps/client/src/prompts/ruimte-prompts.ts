@@ -13,6 +13,7 @@ import {
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { basenameOf } from '@/paths/file-path';
+import { launchApprovalAnswersOf } from '@/prompts/launch-answers';
 import type { ProposalAnswers, TunnelProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers, SecretValues } from '@/secrets/answer';
 import { launchApprovalPromptId } from '@/state/launch-approvals';
@@ -31,27 +32,6 @@ type RuimtePromptData =
     | { kind: 'merge-proposal'; endpointId: string; proposal: MergeProposal }
     | { kind: 'launch-approval'; endpointId: string; approval: LaunchApproval }
     | { kind: 'terminal-waiting'; since: number; request?: AgentRequest };
-
-/* A person's answer to a card that asks to approve a launch. A yes resolves once the machine approved it and tried to start it. */
-export interface LaunchApprovalAnswers {
-    approve(endpointId: string, approval: LaunchApproval): Promise<boolean>;
-    decline(endpointId: string, requestId: string): Promise<boolean>;
-}
-
-let launchAnswers: LaunchApprovalAnswers | undefined;
-
-/*
- * The launches answer their own cards, and sit above the chat that draws one, so the workspace's wiring hands the
- * answers in. Returns how to put back what stood before, for a test.
- */
-export function provideLaunchApprovalAnswers(answers: LaunchApprovalAnswers): () => void {
-    const before = launchAnswers;
-    launchAnswers = answers;
-
-    return () => {
-        launchAnswers = before;
-    };
-}
 
 /* The field of a secret card's answer; the value travels in it only from the card to the machine. */
 export const SECRET_ANSWER_FIELD = 'value';
@@ -270,6 +250,8 @@ export async function answerRuimtePrompt(
         }
     } else if (data.kind === 'launch-approval') {
         const { endpointId, approval } = data;
+        const launchAnswers = launchApprovalAnswersOf();
+
         if (launchAnswers !== undefined && declined) {
             accepted = await launchAnswers.decline(endpointId, approval.requestId);
         } else if (launchAnswers !== undefined && confirmed) {

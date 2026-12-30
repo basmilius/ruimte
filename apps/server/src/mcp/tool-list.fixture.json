@@ -1,5 +1,11 @@
 {
     "callers": {
+        "homeAlone": [
+            "home_card",
+            "home_fill",
+            "home_layout",
+            "home_read"
+        ],
         "chat": [
             "agent_answer",
             "agent_fork",
@@ -1892,7 +1898,8 @@
                             "schedule",
                             "roles",
                             "models",
-                            "plan"
+                            "plan",
+                            "home"
                         ]
                     }
                 },
@@ -1904,6 +1911,257 @@
                 "readOnlyHint": true
             },
             "audience": "everyone"
+        },
+        {
+            "name": "home_card",
+            "description": "Puts one card on one or more devices, in place of the card with its id, or takes one off. The rest of each page stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "card": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "column": {
+                                "type": "string",
+                                "enum": [
+                                    "first",
+                                    "second"
+                                ]
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "wide": {
+                                "type": "boolean",
+                                "description": "Over both columns"
+                            },
+                            "detail": {
+                                "type": "string",
+                                "description": "A line under the title"
+                            },
+                            "note": {
+                                "type": "string",
+                                "description": "A few words at the end of the head"
+                            },
+                            "icon": {
+                                "type": "string",
+                                "description": "A Lucide icon name"
+                            },
+                            "tone": {
+                                "type": "string",
+                                "enum": [
+                                    "neutral",
+                                    "info",
+                                    "success",
+                                    "warning",
+                                    "danger"
+                                ]
+                            },
+                            "project": {
+                                "type": "string",
+                                "description": "The id of the project its git and launch queries and file links read"
+                            },
+                            "ui": {
+                                "type": "string",
+                                "description": "The body as Ruimte UI markup, without a fence"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "column",
+                            "title",
+                            "ui"
+                        ]
+                    },
+                    "before": {
+                        "type": "string",
+                        "description": "The id of the card to put it before; default its place, or the end"
+                    },
+                    "remove": {
+                        "type": "string",
+                        "description": "The id of a card to take off, instead of card"
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_fill",
+            "description": "Fills one card of a layout, or writes what a card that stands there says. The other fields replace those of its head.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "ui": {
+                        "type": "string",
+                        "description": "The body as Ruimte UI markup, without a fence"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "detail": {
+                        "type": "string",
+                        "description": "A line under the title"
+                    },
+                    "note": {
+                        "type": "string",
+                        "description": "A few words at the end of the head"
+                    },
+                    "icon": {
+                        "type": "string",
+                        "description": "A Lucide icon name"
+                    },
+                    "tone": {
+                        "type": "string",
+                        "enum": [
+                            "neutral",
+                            "info",
+                            "success",
+                            "warning",
+                            "danger"
+                        ]
+                    },
+                    "heading": {
+                        "type": "string",
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
+                    }
+                },
+                "required": [
+                    "id",
+                    "ui"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_layout",
+            "description": "Sets which cards stand where on one or more devices, in order, empty until home_fill. A card left out goes; one without a title keeps what it says, and column or wide move it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "devices": {
+                        "type": "array",
+                        "description": "Ids, or a kind such as desktop or iphone; default the device you were asked from",
+                        "items": {
+                            "type": "string"
+                        }
+                    },
+                    "heading": {
+                        "type": "string",
+                        "description": "One sentence over the page; left out, the old one stays, and empty removes it"
+                    },
+                    "cards": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string"
+                                },
+                                "column": {
+                                    "type": "string",
+                                    "enum": [
+                                        "first",
+                                        "second"
+                                    ]
+                                },
+                                "title": {
+                                    "type": "string"
+                                },
+                                "wide": {
+                                    "type": "boolean",
+                                    "description": "Over both columns"
+                                },
+                                "detail": {
+                                    "type": "string",
+                                    "description": "A line under the title"
+                                },
+                                "note": {
+                                    "type": "string",
+                                    "description": "A few words at the end of the head"
+                                },
+                                "icon": {
+                                    "type": "string",
+                                    "description": "A Lucide icon name"
+                                },
+                                "tone": {
+                                    "type": "string",
+                                    "enum": [
+                                        "neutral",
+                                        "info",
+                                        "success",
+                                        "warning",
+                                        "danger"
+                                    ]
+                                },
+                                "project": {
+                                    "type": "string",
+                                    "description": "The id of the project its git and launch queries and file links read"
+                                }
+                            },
+                            "required": [
+                                "id"
+                            ]
+                        }
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "cards",
+                    "revision"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": true
+            },
+            "audience": "home"
+        },
+        {
+            "name": "home_read",
+            "description": "Lists the person's devices with a Home and prints the page of one as it was written, never the data its cards read.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "device": {
+                        "type": "string",
+                        "description": "An id or a kind; default the device you were asked from"
+                    }
+                }
+            },
+            "annotations": {
+                "readOnlyHint": true
+            },
+            "audience": "home"
         },
         {
             "name": "issue_list",
@@ -2587,21 +2845,6 @@
                         "type": "string",
                         "description": "For a terminal or chat"
                     },
-                    "artifact": {
-                        "type": "string",
-                        "description": "For an artifact"
-                    },
-                    "version": {
-                        "type": "string",
-                        "description": "For an artifact, a version to stay on"
-                    },
-                    "routine": {
-                        "type": "string",
-                        "description": "For a routine"
-                    },
-                    "view": {
-                        "type": "string"
-                    },
                     "beside": {
                         "type": "string",
                         "description": "The node it goes beside"
@@ -2628,6 +2871,21 @@
                     },
                     "h": {
                         "type": "number"
+                    },
+                    "artifact": {
+                        "type": "string",
+                        "description": "For an artifact"
+                    },
+                    "version": {
+                        "type": "string",
+                        "description": "For an artifact, a version to stay on"
+                    },
+                    "routine": {
+                        "type": "string",
+                        "description": "For a routine"
+                    },
+                    "view": {
+                        "type": "string"
                     },
                     "color": {
                         "type": "string"
@@ -3629,7 +3887,7 @@
         },
         {
             "name": "tool_list",
-            "description": "Lists the tools extensions on this machine offer.",
+            "description": "Lists more tools, such as those of extensions.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}
@@ -3641,7 +3899,7 @@
         },
         {
             "name": "tool_run",
-            "description": "Runs a tool an extension offers.",
+            "description": "Runs a tool from tool_list.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -4143,7 +4401,7 @@
         },
         {
             "name": "worktree_list",
-            "description": "Lists the worktrees of every repository.",
+            "description": "Lists the worktrees of every repository, each with how the tests in it went.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}

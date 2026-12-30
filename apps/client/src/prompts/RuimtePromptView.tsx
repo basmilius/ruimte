@@ -35,6 +35,7 @@ import { startsGroup } from '@/state/launch-approvals';
 import { useSettings } from '@/state/settings';
 import { HeldCommands } from '@/surface/HeldCommand';
 import { LineCounts, WorktreeTestsLine } from '@/surface/WorktreeTests';
+import { useWorkspaceEndpointId } from '@/workspace/window';
 import { diffTabSince } from '@/worktree-rules/worktree-rows';
 import { testsFailed } from '@/worktree-rules/worktree-tests';
 
@@ -329,6 +330,7 @@ function SecretInput({ field, labelled, first, disabled, value, onChange }: Secr
 /* An agent in Chats thinks its chat has become a project. The card only asks; the dialog that moves a chat does the rest. */
 function ProposalCard({ proposal, props }: { proposal: ProjectProposal; props: CardProps }) {
     const { t } = useTranslation('prompts');
+    const inWorkspace = useWorkspaceEndpointId() !== null;
 
     const review = (): void => {
         moveChatDialog.set({
@@ -344,7 +346,7 @@ function ProposalCard({ proposal, props }: { proposal: ProjectProposal; props: C
             props={props}
             heading={t('projectProposal.title')}
             decline={t('projectProposal.decline')}
-            primary={{ label: t('projectProposal.review'), disabled: false, onClick: review }}
+            primary={{ label: t('projectProposal.review'), disabled: !inWorkspace, onClick: review }}
         >
             <p className="break-words text-sm text-text">{proposal.name}</p>
             {proposal.folder !== undefined && <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{proposal.folder}</TextMenu>}
@@ -405,6 +407,8 @@ function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; pro
 function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props: CardProps }) {
     const { t } = useTranslation(['prompts', 'panels']);
     const { onAction, sending } = props;
+    // Home has no files to show the changes in.
+    const inWorkspace = useWorkspaceEndpointId() !== null;
     // A machine from before the results names no worktree on the card.
     const { worktree } = proposal;
 
@@ -428,7 +432,9 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
                 busy: sending,
                 onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
             }}
-            {...(worktree === undefined || proposal.stale ? {} : { secondary: { label: t('mergeProposal.viewChanges'), onClick: viewChanges } })}
+            {...(!inWorkspace || worktree === undefined || proposal.stale
+                ? {}
+                : { secondary: { label: t('mergeProposal.viewChanges'), onClick: viewChanges } })}
         >
             <TextMenu className="break-all font-mono text-xs text-text-muted select-text">{proposal.target}</TextMenu>
             {worktree?.size !== undefined && (

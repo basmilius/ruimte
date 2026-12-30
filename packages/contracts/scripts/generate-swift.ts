@@ -428,6 +428,13 @@ function isLossyArray(zodSchema: unknown): boolean {
         (zodSchema instanceof z.ZodArray && openUnionOf(zodSchema.element) !== null)
     );
 }
+// A field that reads as absent when its value does not, as a `.catch(undefined)` says on this side of the wire.
+function readsAsAbsent(zodSchema: object): boolean {
+    return (
+        zodSchema instanceof z.ZodCatch &&
+        zodSchema.def.catchValue({ error: { issues: [] }, input: undefined, value: undefined, issues: [] } as never) === undefined
+    );
+}
 // Keep the complete daemon API dynamic: thousands of nested Swift declarations slow every app build.
 const apiRoots: Record<string, z.ZodType> = {};
 // Sorted, so the generated files do not move when an area file adds a request.
@@ -459,6 +466,9 @@ for (const [name, schema] of Object.entries(apiRoots)) {
             }
             if (!name.endsWith('.payload') && isLossyArray(zodSchema)) {
                 jsonSchema['x-lossy-items'] = true;
+            }
+            if (!name.endsWith('.payload') && readsAsAbsent(zodSchema)) {
+                jsonSchema['x-catch'] = true;
             }
             if (!name.endsWith('.payload')) {
                 stampOpenValues(zodSchema, jsonSchema);
@@ -1411,6 +1421,19 @@ function word(path: (string | number)[], name: string, value: string) {
     return { kind: 'unknown-word', path, name, word: value };
 }
 
+const homeCardFixture = {
+    id: 'builds',
+    column: 'first',
+    title: 'All builds pass',
+    block: { catalogVersion: 1, complete: true, defaults: {}, diagnostics: [], end: 0, fallback: '', id: 'builds', nodes: [], queries: {}, start: 0 },
+    revision: 'r1'
+};
+const homeDeviceFixture = { id: 'mac-1', name: 'Work Mac', kind: 'desktop', updatedAt: 1000 };
+
+function homeFixture(cards: object[], devices: object[]) {
+    return { deviceId: 'mac-1', chat: null, document: { rev: 1, updatedAt: 1000, heading: null, cards }, devices };
+}
+
 const tolerated = [
     {
         schema: 'request.chat.attach.result',
@@ -1462,6 +1485,15 @@ const tolerated = [
         input: { sessions: [sessionFixture([{ ...requestFixture, id: 'future', kind: 'future-kind' }, requestFixture])] },
         output: roots['request.session.list.result']!.parse({ sessions: [sessionFixture([requestFixture])] }),
         degraded: [dropped(['sessions', 0, 'agent', 'requests', 0])]
+    },
+    {
+        schema: 'event.home.changed',
+        input: homeFixture(
+            [{ ...homeCardFixture, id: 'next', column: 'third' }, homeCardFixture],
+            [homeDeviceFixture, { ...homeDeviceFixture, id: 'next', updatedAt: 'later' }]
+        ),
+        output: roots['event.home.changed']!.parse(homeFixture([homeCardFixture], [homeDeviceFixture])),
+        degraded: [dropped(['document', 'cards', 0]), dropped(['devices', 1])]
     },
     {
         schema: 'event.chat.status',

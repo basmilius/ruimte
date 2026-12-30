@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
 import { useWindowTabs } from '@/project/window-tabs';
+import { HOME_CHATS_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSettings } from '@/state/settings';
 import { usePromptFront } from '@/surface/canvas/prompt-stack';
 import { enterWorkspace } from '@/workspace/connections';
+import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
 import { until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -69,10 +71,10 @@ function replaceGlobal(target: object, name: string, value: unknown): void {
     });
 }
 
-async function status(patch: Partial<ChatInfo>): Promise<void> {
-    const info = chatInfoOf('review', patch);
+async function status(patch: Partial<ChatInfo>, chatId = 'review'): Promise<void> {
+    const info = chatInfoOf(chatId, patch);
     infos = [info];
-    machine.emit('chat.status', { chatId: 'review', info });
+    machine.emit('chat.status', { chatId, info });
     await soundsSettled();
 }
 
@@ -83,19 +85,22 @@ async function terminal(agent: Partial<AgentInfo> | null): Promise<void> {
     await soundsSettled();
 }
 
-async function waits(createdAt = 1): Promise<void> {
-    await status({
-        status: 'needs-you',
-        requests: [
-            {
-                requestId: `request-${createdAt}`,
-                itemId: `item-${createdAt}`,
-                kind: 'approval',
-                createdAt,
-                approval: { toolName: 'Bash', subject: 'bun test', command: 'bun test', description: null, canAllowAlways: false }
-            }
-        ]
-    });
+async function waits(createdAt = 1, chatId = 'review'): Promise<void> {
+    await status(
+        {
+            status: 'needs-you',
+            requests: [
+                {
+                    requestId: `request-${createdAt}`,
+                    itemId: `item-${createdAt}`,
+                    kind: 'approval',
+                    createdAt,
+                    approval: { toolName: 'Bash', subject: 'bun test', command: 'bun test', description: null, canAllowAlways: false }
+                }
+            ]
+        },
+        chatId
+    );
     jest.advanceTimersByTime(1_000);
     await soundsSettled();
 }
@@ -244,6 +249,86 @@ describe('an agent in an open project that is not on screen', () => {
         expect(useProject.getState().current?.projectId).toBe(THERE.projectId);
         expect(shown).toHaveLength(1);
         expect(shown[0]!.closed).toBe(false);
+    });
+});
+
+describe('a chat of Home', () => {
+    const CHAT = 'home-chat';
+
+    beforeEach(() => {
+        keepHomeChats(ENDPOINT, [CHAT]);
+        stops.push(() => {
+            useHome.setState({ chats: {}, shown: null });
+            localStorage.removeItem(HOME_CHATS_STORAGE_KEY);
+        });
+    });
+
+    test('announces its end and its question while a project is on screen, and a click opens Home', async () => {
+        await start();
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        await status({ status: 'running' }, CHAT);
+        await waits(1, CHAT);
+
+        expect(shown.map(({ title, options }) => [title, options.body])).toEqual([
+            ['Home', 'Finished'],
+            ['Home', 'Wants to run: bun test']
+        ]);
+        expect(played).toHaveLength(2);
+
+        shown[1]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => windowWorkspace() === null);
+    });
+
+    test('says nothing while the person looks at Home, and speaks once the window is behind another', async () => {
+        useHome.setState({ shown: ENDPOINT });
+        replaceGlobal(document, 'hasFocus', () => true);
+        await start();
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        expect(shown).toEqual([]);
+
+        replaceGlobal(document, 'hasFocus', () => false);
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        expect(bodies()).toEqual(['Finished']);
+    });
+
+    test('is left to the window that shows Home', async () => {
+        // One that shows the Home of another machine says nothing about this chat.
+        locks.held.push({ name: 'ruimte-shown-home-elsewhere', mode: 'shared' });
+        await start();
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        expect(bodies()).toEqual(['Finished']);
+
+        locks.held.push({ name: `ruimte-shown-home-${ENDPOINT}`, mode: 'shared' });
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        expect(bodies()).toEqual(['Finished']);
+    });
+
+    test('follows the settings, and a chat of another device says nothing here', async () => {
+        useSettings.setState({ notifyEvents: { ...useSettings.getState().notifyEvents, finished: false } });
+        await start();
+        await status({ status: 'running' }, CHAT);
+        await status({ status: 'idle' }, CHAT);
+        await status({ status: 'running' }, 'home-of-the-phone');
+        await waits(1, 'home-of-the-phone');
+
+        expect(shown).toEqual([]);
+    });
+
+    test('opens Home for what its agent wanted the person to know', async () => {
+        await start();
+        machine.emit('push.notification', { projectId: 'chats', viewId: CHAT, nodeId: CHAT, title: 'Home', body: 'The build is ready.' });
+        await soundsSettled();
+        expect(bodies()).toEqual(['The build is ready.']);
+
+        shown[0]!.onclick?.();
+        jest.useRealTimers();
+        await until(() => windowWorkspace() === null);
     });
 });
 

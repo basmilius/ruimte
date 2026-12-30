@@ -189,7 +189,7 @@ struct GitConflictFilePage: View {
     private var draft: GitConflictDraft { session.draft(path) }
 
     var body: some View {
-        PageList {
+        PageList(wide: true) {
             GitConflictStatusRows(client: client, session: session)
                 .padding(.horizontal, PageMetrics.margin)
             if let file {

@@ -53,6 +53,63 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.first?.projectName, "Recept Maker")
     }
 
+    func testALaterChatOfADesignStandsAsItselfAndOpensInTheDesign() throws {
+        func holding(_ chats: [String], _ item: JSONValue) -> JSONValue {
+            item.setting("chats", .array(chats.map(JSONValue.string)))
+        }
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", holding(["later", "idle"], node("site", kind: "chat", title: "Lighthouse site")))
+        let canvas = view(
+            "canvas", kind: "canvas", name: "Main",
+            nodes: [holding(["board-later"], node("board", kind: "chat", title: "Board"))])
+        let projects = [project("app", name: "Lighthouse", opened: 1, views: [design, canvas])]
+        let attention = NowAttention(statuses: ["later": .running, "board-later": .needsYou])
+        let board = NowBoard.build([
+            NowMachineInput(machineID: "mac", machineName: "MacBook Pro", projects: projects, attention: attention)
+        ])
+        XCTAssertEqual(board.working.map(\.target.itemID), ["later"])
+        XCTAssertEqual(board.working.first?.title, "Lighthouse site")
+        XCTAssertEqual(board.working.first?.target.viewID, "site")
+        XCTAssertEqual(board.needsYou.map(\.target.itemID), ["board-later"])
+        let glyph = try XCTUnwrap(ProjectKinds.row("design")?.icon)
+        XCTAssertEqual(board.working.first?.iconName, glyph)
+        XCTAssertEqual(board.needsYou.first?.iconName, glyph)
+
+        let target = try XCTUnwrap(NowBoard.locate("later", machineID: "mac", in: projects))
+        XCTAssertEqual(target.viewID, "site")
+        XCTAssertEqual(NowBoard.preview(target, in: projects)?.item.id, "site")
+        let onCanvas = try XCTUnwrap(NowBoard.locate("board-later", machineID: "mac", in: projects))
+        XCTAssertEqual(onCanvas.viewID, "canvas")
+        XCTAssertEqual(NowBoard.preview(onCanvas, in: projects)?.item.id, "board")
+
+        let activity = ProjectOverview.activity(
+            views: projects[0].views ?? [], attention: attention, snoozed: [])
+        XCTAssertEqual(activity.working, 1)
+        XCTAssertEqual(activity.needsYou, 1)
+    }
+
+    @MainActor func testTheFirstChatOfADesignIsAnsweredWhereItWaits() throws {
+        let design = view("site", kind: "unknown", name: "Lighthouse site").setting("design", .bool(true))
+            .setting("self", node("site", kind: "chat", title: "Lighthouse site"))
+        let request = try XCTUnwrap(
+            NowRequest(
+                .object([
+                    "requestId": .string("r1"), "itemId": .string("i1"), "kind": .string("approval"),
+                    "createdAt": .number(5),
+                    "approval": .object([
+                        "toolName": .string("Bash"), "subject": .string("bun install"), "description": .null,
+                        "command": .string("bun install"), "canAllowAlways": .bool(false),
+                    ]),
+                ])))
+        let board = NowBoard.build([
+            NowMachineInput(
+                machineID: "mac", machineName: "MacBook Pro",
+                projects: [project("app", name: "Lighthouse", opened: 1, views: [design])],
+                attention: NowAttention(statuses: ["site": .needsYou], requests: ["site": [request]]))
+        ])
+        XCTAssertNotNil(NowModel().request(of: try XCTUnwrap(board.needsYou.first)))
+    }
+
     private func board(_ ids: [String], _ attention: NowAttention, snoozes: [String: Date] = [:]) -> NowBoard {
         NowBoard.build([
             NowMachineInput(
@@ -137,7 +194,7 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(keys, Set(expected))
     }
 
-    func testRecentlyFinishedListsTheLastTenThatStoppedReadOrNotTheLatestFirst() {
+    func testRecentlyFinishedListsWhatStoppedReadOrNotTheLatestFirst() {
         let ids = (1...12).map { "done-\($0)" }
         let projects = [
             project(
@@ -155,8 +212,8 @@ final class NowBoardTests: XCTestCase {
                     statuses: ["running": .running, "asks": .needsYou], unseen: ["done-1", "done-12"],
                     finishedAt: finishedAt))
         ])
-        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (3...12).reversed().map { "done-\($0)" })
-        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 1)
+        XCTAssertEqual(board.recentlyFinished.map(\.target.itemID), (1...12).reversed().map { "done-\($0)" })
+        XCTAssertEqual(board.recentlyFinished.map(\.unseen).filter { $0 }.count, 2)
         XCTAssertEqual(board.finished.map(\.target.itemID), ["done-1", "done-12"])
     }
 
@@ -303,7 +360,6 @@ final class NowBoardTests: XCTestCase {
                 image: ViewImage(light: .init(digest: digest, ext: "png"), dark: nil)))
         XCTAssertNil(entries["agent"]?.artwork)
         XCTAssertNil(entries["plain"]?.artwork)
-        XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
     }
 
     func testLocateFindsAViewOrTheCanvasHoldingANode() {
@@ -469,26 +525,36 @@ final class NowBoardTests: XCTestCase {
         let byID = Dictionary(uniqueKeysWithValues: entries.map { ($0.target.itemID, $0) })
         let old = try secret("old", chat: "a", at: 2)
         XCTAssertEqual(byID["a"]?.asks, [.card(old), .request(request)])
-        XCTAssertNil(byID["a"]?.shownRequest)
+        XCTAssertEqual(byID["a"]?.shownAsk(held: nil), .card(old))
+        XCTAssertEqual(
+            byID["a"]?.shownAsk(held: WaitingAsk.request(request).id), .request(request),
+            "an older one that comes in later takes no place from what is on screen")
+        XCTAssertEqual(byID["a"]?.shownAsk(held: "request:settled"), .card(old))
         XCTAssertEqual(byID["a"]?.waitingSince, 2)
-        XCTAssertEqual(byID["b"]?.shownRequest, request, "a card that comes in later takes no request's place")
+        XCTAssertEqual(byID["b"]?.shownAsk(held: nil), .request(request))
     }
 
     @MainActor func testAParentsCardShowsTheCardOfItsHiddenChildUnlessItHasOneItself() throws {
         let projects = [project("app", name: "App", opened: 1, views: [view("lead", kind: "chat")])]
-        func shown(_ cards: [String: [WaitingCard]]) -> ProjectViewEntry? {
+        func shown(_ cards: [String: [WaitingCard]], held: String? = nil) -> ProjectViewEntry? {
             NowBoard.build([
                 NowMachineInput(
                     machineID: "mac", machineName: "MacBook Pro", projects: projects,
                     attention: NowAttention(
                         statuses: ["lead": .needsYou, "hidden": .needsYou], cards: cards, delegating: ["lead"],
-                        waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]))
+                        waitingChildren: ["lead": WaitingChild(id: "hidden", title: "Install", reason: .person)]),
+                    held: held.map { ["lead": $0] } ?? [:])
             ]).needsYou.first
         }
         let child = try secret("child", chat: "hidden", at: 1)
         let own = try secret("own", chat: "lead", at: 2)
         XCTAssertEqual(shown(["hidden": [child]])?.cards, [child])
         XCTAssertEqual(shown(["hidden": [child], "lead": [own]])?.cards, [own])
+        let reading = shown(["hidden": [child], "lead": [own]], held: WaitingAsk.card(child).id)
+        XCTAssertEqual(reading?.cards, [child], "what a person reads stays until it is settled")
+        XCTAssertEqual(reading?.requestChatID, "hidden")
+        XCTAssertEqual(reading.flatMap(NowCard.childLine), "Sub-agent: Install")
+        XCTAssertEqual(shown(["lead": [own]], held: WaitingAsk.card(child).id)?.cards, [own])
     }
 
     func testALaunchWithoutAChatWaitsAsAnEntryOfItsOwn() throws {

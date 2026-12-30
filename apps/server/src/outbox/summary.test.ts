@@ -117,9 +117,10 @@ describe('a fork summarizing for its original', () => {
 
         await daemon.stop();
         await boot();
-        await daemon.worker.settled();
         await daemon.chats.create({ chatId: 'chat-lead' });
-        expect(summaryNotes(items('chat-lead'))).toHaveLength(1);
+        // The worker takes up what was owed beside the start, so it may be idle before it has begun.
+        await daemon.until(() => summaryNotes(items('chat-lead')).length === 1);
+        await daemon.worker.settled();
 
         // The same entry once more, as a crash after the note and before the entry went would leave it.
         await daemon.worker.enqueue(projectId, 'chat-lead', {

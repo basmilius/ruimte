@@ -20,6 +20,15 @@ struct FormatTests {
         #expect(Format.clockSeconds(at, in: region("en_US")) == "08:05:09 AM")
     }
 
+    @Test func aTimeInRunningTextHasNoLeadingZero() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let at = calendar.date(from: DateComponents(year: 2026, month: 9, day: 19, hour: 8, minute: 5))!
+        #expect(Format.moment(at, now: at, in: region("en_US"), padded: false) == "8:05 AM")
+        #expect(Format.moment(at, now: at, in: region("en_US")) == "08:05 AM")
+        #expect(Format.moment(at, now: at, in: region("nl_NL"), padded: false) == "8:05")
+    }
+
     @Test func aMomentAheadNamesItsWeekdayUntilThatWouldReadAsTheComingOne() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone

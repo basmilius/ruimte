@@ -33,6 +33,7 @@
         "error": "Er ging iets mis",
         "sidebarFailed": "De zijbalk kon niet worden getoond",
         "failed": {
+            "home": "Home kon niet worden getoond",
             "toolbar": "De toolbar kon niet worden getoond",
             "pages": "De browserpagina's konden niet worden getoond",
             "cellChrome": "De knoppen boven de weergaven konden niet worden getoond",

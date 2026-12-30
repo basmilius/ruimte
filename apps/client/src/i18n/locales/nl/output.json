@@ -63,6 +63,9 @@
             }
         }
     },
+    "open": {
+        "projectFailed": "Het project van deze output kon niet worden geopend."
+    },
     "view": {
         "failed": "Kon dit niet tonen",
         "openInRoutine": "Openen in routine",

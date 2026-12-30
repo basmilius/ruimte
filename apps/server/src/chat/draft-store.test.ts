@@ -101,15 +101,17 @@ describe('a draft on the machine', () => {
 
     test('has a limit, and past the count the ones that were sent go first', async () => {
         expect(await set('desktop', { draft: { text: 'x'.repeat(DRAFT_LIMITS.bytes) } })).toMatchObject({ ok: false });
-        await set('desktop', { draft: { text: 'first' } });
-        await set('desktop', { chatId: 'chat-2' });
+
+        // Without a file, since every save writes the whole of it.
+        const full = new DraftStore({ clock, projectOf: () => 'project-1' });
+        full.set('desktop', undefined, { chatId: 'chat-1', draft: { text: 'first' }, baseRev: null });
+        full.set('desktop', undefined, { chatId: 'chat-2', draft: null, baseRev: null });
 
         for (let i = 0; i < 499; i++) {
-            places.set(`more-${i}`, 'project-1');
-            store.set('desktop', undefined, { chatId: `more-${i}`, draft: { text: 'more' }, baseRev: null });
+            full.set('desktop', undefined, { chatId: `more-${i}`, draft: { text: 'more' }, baseRev: null });
         }
 
-        const kept = store.list().map((draft) => draft.chatId);
+        const kept = full.list().map((draft) => draft.chatId);
         expect(kept).toHaveLength(500);
         expect(kept).toContain('chat-1');
         expect(kept).not.toContain('chat-2');

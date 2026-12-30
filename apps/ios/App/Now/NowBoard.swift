@@ -72,6 +72,8 @@ struct NowMachineInput {
     var denyReason: Set<String> = []
     /// The launch cards that stand under no chat.
     var launches: [LaunchApproval] = []
+    /// What the cards on screen show, by `WaitingAsk.id` under the id of their view or node.
+    var held: [String: String] = [:]
 }
 
 /// A view or node of an open project, with what Now and Search show of it.
@@ -93,6 +95,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// The chat whose requests and cards it holds when that is not this one: a child that waits on a person while this
     /// one asks nothing itself, as the desktop's Needs you card shows what a hidden sub-agent asks.
     var asking: String?
+    /// The design this is a later chat of. Such a chat is no view or node of its own and goes by the design's name.
+    var designID: String?
     var snoozedUntil: Date?
     /// Whether a denial of this chat's approval can tell the agent why.
     var repliesWithMessage = false
@@ -105,6 +109,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var silentSince: Double?
     /// The run of a routine this stands for, whose chat no project lists.
     var run: RoutineRunPlace?
+    /// A chat of Home a later question took the place of. It is answered on its card and opens nowhere, since Home keeps
+    /// no conversations.
+    var ofHome = false
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
     /// The image a view wears over `iconName`; nil for a node and a view without one.
@@ -122,6 +129,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// Whether it waits on a person by its own status or through a child, snoozed or not.
     func waits(besides waiting: Set<String>) -> Bool { status == .needsYou || waitsOnChild(besides: waiting) }
 
+    /// Whether an AI chat answers here: a chat, or the first one of a design, which goes by the kind of its view.
+    var isChat: Bool { kind == "chat" || kind == "design" }
+
     var works: Bool { status == .running || delegating }
 
     /// Only commands, monitors or wakeups it left going between turns, which no agent works on.
@@ -130,9 +140,9 @@ struct ProjectViewEntry: Identifiable, Hashable {
     }
 
     /// What works can be put aside before it asks, and a snooze that stands can always be ended. The machine snoozes a
-    /// node, which a launch card has none of, and of a routine only the run that waits.
+    /// node of a project, which neither a launch card nor the run of a routine is.
     var canSnooze: Bool {
-        guard !target.isLaunch, run == nil || status == .needsYou else { return false }
+        guard !target.isLaunch, run == nil else { return false }
         return snoozedUntil != nil || works || waits(besides: [])
     }
 
@@ -147,6 +157,12 @@ struct ProjectViewEntry: Identifiable, Hashable {
         if stop != nil { return .paused }
         if worked { return .working }
         return unseen ? .finished : nil
+    }
+
+    /// The sub-agent that waits on a person while this one asks nothing itself.
+    var waitingSubagent: WaitingChild? {
+        guard status != .needsYou || asking != nil, waitingChild?.reason == .person else { return nil }
+        return waitingChild
     }
 
     /// The chat a request on its card is answered in.
@@ -227,16 +243,13 @@ struct NowBoard: Equatable {
     /// Every agent at work, the silent ones first.
     var atWork: [ProjectViewEntry] { silent + working }
 
-    static let recentLimit = 10
-
     static func build(_ machines: [NowMachineInput]) -> NowBoard {
         var board = NowBoard()
         let all = entries(machines)
         let waiting = Self.waiting(all)
         for entry in all { board.add(entry, besides: waiting) }
         board.needsYou += launches(machines)
-        board.recentlyFinished = Array(
-            board.recentlyFinished.sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }.prefix(recentLimit))
+        board.recentlyFinished.sort { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }
         board.snoozed.sort { ($0.snoozedUntil ?? .distantPast) < ($1.snoozedUntil ?? .distantPast) }
         return board
     }
@@ -317,7 +330,7 @@ struct NowBoard: Equatable {
             let projectName = Self.projectName(summary)
             for view in views where !view.isDivider {
                 let viewID = view.id
-                let rows = [view.row] + view.nodes.map(\.row)
+                let rows = ([view.row] + view.nodes.map(\.row)).flatMap { [$0] + $0.laterChats }
                 for row in rows {
                     let itemID = row.id
                     guard !itemID.isEmpty, seen.insert("\(machine.machineID):\(itemID)").inserted else { continue }
@@ -326,14 +339,14 @@ struct NowBoard: Equatable {
                     let child = machine.attention.waitingChildren[itemID]
                     let own = machine.attention.requests[itemID] ?? []
                     let ownCards = machine.attention.cards[itemID] ?? []
-                    let asking = own.isEmpty && ownCards.isEmpty && child?.reason == .person ? child?.id : nil
+                    let asking = Self.asking(child, asksItself: !own.isEmpty || !ownCards.isEmpty, itemID, machine)
                     result.append(
                         ProjectViewEntry(
                             target: ProjectViewTarget(
                                 machineID: machine.machineID, projectID: projectID, viewID: viewID, itemID: itemID),
                             machineName: machine.machineName, projectName: projectName,
                             title: title.isEmpty ? ProjectKinds.label(kind) : title, kind: kind,
-                            iconName: WorkspaceViewIcon.name(kind: kind, chosen: row.icon),
+                            iconName: WorkspaceViewIcon.name(kind: row.design ? "design" : kind, chosen: row.icon),
                             status: machine.attention.statuses[itemID],
                             unseen: machine.attention.unseen.contains(itemID),
                             requests: asking.flatMap { machine.attention.requests[$0] } ?? own,
@@ -341,6 +354,7 @@ struct NowBoard: Equatable {
                             delegating: Self.delegates(machine.attention, itemID),
                             waitingChild: child,
                             asking: asking,
+                            designID: row.designID,
                             snoozedUntil: machine.snoozes[itemID],
                             repliesWithMessage: machine.attention.providers[asking ?? itemID].map {
                                 machine.denyReason.contains($0)
@@ -351,11 +365,25 @@ struct NowBoard: Equatable {
                             silentSince: machine.attention.silentSince[itemID],
                             agent: machine.attention.agents[itemID],
                             artwork: ViewArtworkPlace(machineID: machine.machineID, projectID: projectID)
-                                .reference(viewID: itemID, image: row.image)))
+                                .reference(viewID: row.designID ?? itemID, image: row.image)))
                 }
             }
         }
         return result
+    }
+
+    /// The hidden child whose request stands on the card of its parent: while the parent asks nothing itself, and until
+    /// it is settled once a card shows it.
+    private static func asking(
+        _ child: WaitingChild?, asksItself: Bool, _ itemID: String, _ machine: NowMachineInput
+    ) -> String? {
+        guard let child, child.reason == .person else { return nil }
+        guard asksItself else { return child.id }
+        guard let held = machine.held[itemID] else { return nil }
+        let asks =
+            (machine.attention.requests[child.id] ?? []).map(WaitingAsk.request)
+            + (machine.attention.cards[child.id] ?? []).map(WaitingAsk.card)
+        return asks.contains { $0.id == held } ? child.id : nil
     }
 
     /// Waiting on a person outranks the work a node left running, as on the desktop, and so does an error.
@@ -369,7 +397,7 @@ struct NowBoard: Equatable {
         guard !itemID.isEmpty else { return nil }
         for project in projects {
             guard let views = project.views else { continue }
-            for view in views where view.id == itemID || view.nodes.contains(where: { $0.id == itemID }) {
+            for view in views where view.holder(of: itemID) != nil {
                 return ProjectViewTarget(
                     machineID: machineID, projectID: project.summary.projectId, viewID: view.id, itemID: itemID)
             }
@@ -383,14 +411,12 @@ struct NowBoard: Equatable {
             let project = projects.first(where: { $0.summary.projectId == target.projectID }),
             let view = project.views?.first(where: { $0.id == target.viewID })
         else { return nil }
-        let item =
-            view.id == target.itemID
-            ? ProjectItem(view) : view.nodes.first(where: { $0.id == target.itemID }).map(ProjectItem.init)
-        guard let item else { return nil }
+        guard let holder = view.holder(of: target.itemID) else { return nil }
+        let item = view.nodes.first { $0.id == holder }.map(ProjectItem.init) ?? ProjectItem(view)
         return ProjectViewPreview(item: item, projectName: projectName(project.summary))
     }
 
-    private static func projectName(_ summary: ProjectSummary) -> String {
+    static func projectName(_ summary: ProjectSummary) -> String {
         summary.isChats
             ? String(localized: "Chats", comment: "Name of the project that holds the chats outside any project")
             : summary.name
@@ -406,18 +432,41 @@ struct ProjectSidebarRow {
     let icon: String?
     /// The image a person gave a view; a node has none.
     var image: ViewImage?
+    /// The later chats of a design, whose first chat goes by the design's own id.
+    var chats: [String] = []
+    /// The design a later chat belongs to.
+    var designID: String?
+    /// A design or a chat of one, whose row wears the icon of the design.
+    var design = false
+
+    var laterChats: [ProjectSidebarRow] {
+        chats.map {
+            ProjectSidebarRow(
+                id: $0, kind: "chat", title: title, icon: icon, image: image, designID: id, design: true)
+        }
+    }
 }
 
 extension ProjectSidebarView {
+    /// The view or node that `id` opens in: itself, or the design a later chat belongs to.
+    func holder(of id: String) -> String? {
+        if self.id == id || itself?.chats?.contains(id) == true { return self.id }
+        return nodes.first { $0.id == id || $0.chats?.contains(id) == true }?.id
+    }
+
     var isDivider: Bool { ProjectKinds.isDivider(kind.rawValue) }
 
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: name, icon: icon?.value, image: image.map(ViewImage.init))
+        ProjectSidebarRow(
+            id: id, kind: design == true ? "design" : kind.rawValue, title: name, icon: icon?.value,
+            image: image.map(ViewImage.init), chats: itself?.chats ?? [], design: design == true)
     }
 }
 
 extension ProjectSidebarNode {
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: title, icon: nil)
+        // Only a design lists its later chats, also when it has none.
+        ProjectSidebarRow(
+            id: id, kind: kind.rawValue, title: title, icon: nil, chats: chats ?? [], design: chats != nil)
     }
 }

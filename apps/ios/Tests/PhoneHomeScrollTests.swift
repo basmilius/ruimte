@@ -43,7 +43,7 @@ import UIKit
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(800))
 
-        for tab in [PhoneTab.projects, .routines, .inbox, .machines, .projects] {
+        for tab in [PhoneTab.projects, .routines, .machines, .projects] {
             router.tab = tab
             try await Task.sleep(for: .milliseconds(800))
             let bar = try #require(navigationBar(in: window))

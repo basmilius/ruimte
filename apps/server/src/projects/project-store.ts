@@ -550,6 +550,13 @@ export class ProjectStore {
         return (await this.registry.load()).filter((entry) => entry.closedAt == null).map((entry) => entry.folder);
     }
 
+    /* The projects in use on this machine without Chats, from the registry alone. One that is closing is out from its first step. */
+    async openProjects(): Promise<{ projectId: string; name: string; folder: string }[]> {
+        return (await this.registry.load())
+            .filter((entry) => entry.closedAt == null && entry.folder !== this.scratchFolder && !this.isClosing(entry.projectId))
+            .map(({ projectId, name, folder }) => ({ projectId, name, folder }));
+    }
+
     /* Reading the list makes nothing: a daemon nobody has opened a project on answers an empty list,
        and a client that has just paired with one is not handed a project it never asked for. */
     async list(): Promise<ProjectSummary[]> {

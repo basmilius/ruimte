@@ -529,6 +529,12 @@ final class MobileWorkspace {
         return items.first { $0.id == id } ?? items.lazy.flatMap(\.nodes).first { $0.id == id }
     }
 
+    /// The item that `id` opens in: itself, or the design it is a later chat of, which is no item of its own.
+    func holder(of id: String) -> ProjectItem? {
+        item(id)
+            ?? DesignPlace.all(in: views).first { $0.chats.contains { $0.id == id } }.flatMap { item($0.id) }
+    }
+
     /// The same, as the document holds it, for what an edit or a request starts from.
     func rawItem(_ id: String) -> JSONValue? {
         views.first { $0.stableID == id } ?? views.lazy.flatMap { $0.list("nodes") }.first { $0.stableID == id }
@@ -565,8 +571,8 @@ final class MobileWorkspace {
     /// that sent it, so an item another copy on this phone added is only here after the project is read again. An item
     /// that never comes is the case the five seconds are for.
     func arrival(of id: String) async -> Bool {
-        if ready, item(id) == nil { Task { _ = await mergeNewerRevision() } }
-        return await waitUntil(timeout: .seconds(5)) { [self] in item(id) != nil }
+        if ready, holder(of: id) == nil { Task { _ = await mergeNewerRevision() } }
+        return await waitUntil(timeout: .seconds(5)) { [self] in holder(of: id) != nil }
     }
 
     func ensureSession(_ item: ProjectItem) async throws {

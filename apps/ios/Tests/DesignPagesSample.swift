@@ -138,7 +138,7 @@ import RuimtePulsar
                 "text": .string(
                     "# Ruimte for iPhone and iPad\n\nA native remote client for Ruimte machines. It opens projects, "
                         + "chats, terminals, files, drawings, diagrams and devices on a machine.\n\n"
-                        + "## Navigation on an iPhone\n\nThree tabs (Inbox, Projects, Machines) and Search are the "
+                        + "## Navigation on an iPhone\n\nThree tabs (Home, Projects, Machines) and Search are the "
                         + "root of one stack.\n"),
             ])
         case .usageSummary:

@@ -70,6 +70,7 @@ struct MachineUsagePage: View {
             .padding(.horizontal, MobileSpacing.margin)
             .padding(.bottom, MobileSpacing.xLarge)
         }
+        .modifier(PageColumn())
         .modifier(MobilePageSurface())
         .navigationTitle("Usage")
         .navigationSubtitle(machineName ?? "")

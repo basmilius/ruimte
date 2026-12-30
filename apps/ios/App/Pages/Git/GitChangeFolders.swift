@@ -45,6 +45,8 @@ struct GitChangeEntry: Identifiable, Equatable {
 enum GitOpen: Hashable {
     case file(String)
     case reveal(String)
+
+    var isFile: Bool { if case .file = self { true } else { false } }
 }
 
 /// Copy as @mention and the other ways to copy a path, for the menus of files and folders.
@@ -288,6 +290,7 @@ struct GitChangeRows: View {
                     }
                     .buttonStyle(.plain)
                 }
+                .markedBeside(entry.target)
                 .disabled(repositories.busy)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(entry.check == .on ? String(localized: "Unstage") : String(localized: "Stage")) {
@@ -422,7 +425,7 @@ struct GitCommitDock: View {
         }
     }
 
-    /// Amend and Details behind one button, for an inspector too narrow for both beside Commit. An amend that is on
+    /// Amend and Details behind one button, for a sidebar too narrow for both beside Commit. An amend that is on
     /// says so in place of the dots, since Commit then does something else.
     private var choices: some View {
         Menu {
@@ -489,7 +492,7 @@ struct GitPlaceDestinations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .navigationDestination(item: $places.opened) { place in
+            .contentDestination(item: $places.opened, beside: \.isFile) { place in
                 Group {
                     switch place {
                     case .file(let path):
@@ -499,9 +502,8 @@ struct GitPlaceDestinations: ViewModifier {
                             .environment(\.filesTrail, FilesTrail())
                     }
                 }
-                .toolbar { NeedsYouToolbarItem() }
             }
-            .navigationDestination(item: $places.diff) { target in
+            .contentDestination(item: $places.diff) { target in
                 GitDiffPage(
                     client: client, target: target, siblings: target.commit == nil ? allTargets : [],
                     repositories: repositories, project: project)

@@ -7,8 +7,6 @@ import SwiftUI
 struct ProjectFilesPage: View {
     let workspace: MobileWorkspace
     var openView: ((String) -> Void)?
-    var openFile: ((String, Int?) -> Void)?
-    var shownFile: String?
     @State private var repositories = GitRepositories()
     @State private var detent = PresentationDetent.large
     @State private var trail = FilesTrail()
@@ -16,7 +14,7 @@ struct ProjectFilesPage: View {
     var body: some View {
         MachineFilesPage(
             client: workspace.client, path: workspace.folder,
-            project: FilesProject(workspace: workspace, openView: openView, openFile: openFile, shownFile: shownFile),
+            project: FilesProject(workspace: workspace, openView: openView),
             marks: repositories
         )
         .environment(\.filesTrail, trail)

@@ -7,11 +7,17 @@ import Testing
 /// Answers each `ui.query` with the next reading it was handed, the last one again once they run out.
 private actor UiQueryScript {
     private var answers: [JSONValue] = []
+    /// The readings each choice named, and all of them are refused.
+    private(set) var choices: [JSONValue?] = []
 
     func next(_ answer: JSONValue) { answers.append(answer) }
 
     func request(_ request: WireRequest, _ payload: JSONValue) async throws -> JSONValue {
-        answers.count > 1 ? answers.removeFirst() : answers.first ?? .null
+        if request == .chatUiChoice {
+            choices.append(payload["reads"])
+            throw UiInterpreterError.invalid("stale-read")
+        }
+        return answers.count > 1 ? answers.removeFirst() : answers.first ?? .null
     }
 }
 
@@ -86,6 +92,50 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
         #expect(model.readings["$status"]?["state"] == .string("fresh"))
     }
 
+    @Test func aRefusedReadingClosesTheChoicesUntilAReadSucceeds() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        await script.next(.object(["state": .string("refused"), "readAt": .number(2_000)]))
+        await script.next(failed("busy"))
+        await script.next(fresh(status(files: 1, rows: []), at: 3_000))
+        let model = try await model(script)
+        #expect(model.canChoose)
+        await model.refresh()
+        #expect(!model.canChoose)
+        await model.refresh()
+        #expect(!model.canChoose, "A read the machine never tried changes nothing")
+        await model.refresh()
+        #expect(model.canChoose)
+    }
+
+    @Test func aRefusedChoiceReadsAgainSoARetryNamesTheNewReading() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        await script.next(fresh(status(files: 2, rows: []), at: 2_000))
+        let model = try await model(script)
+        await model.choose(nodeID: "go")
+        #expect(model.failedChoiceID == "go")
+        #expect(model.choiceFailure != nil, "The read after it leaves the reason standing")
+        await model.choose(nodeID: "go")
+        #expect(
+            await script.choices == [
+                .object(["$status": .string("read-1000")]), .object(["$status": .string("read-2000")]),
+            ])
+    }
+
+    @Test func aFailedChoiceLeavesWithTheBlockItWasMadeOn() async throws {
+        let script = UiQueryScript()
+        await script.next(fresh(status(files: 1, rows: []), at: 1_000))
+        let model = try await model(script)
+        await model.choose(nodeID: "go")
+        #expect(model.failed("go"))
+        guard case .object(var next) = try parityBlock("live table") else { return }
+        next["revision"] = .string("later")
+        await model.update(block: .object(next))
+        #expect(!model.failed("go"))
+        #expect(model.choiceFailure == nil)
+    }
+
     @Test func aChangedValueLightsOnceAndAnAddedRowLightsNothing() async throws {
         let script = UiQueryScript()
         await script.next(fresh(status(files: 2, rows: [("core", "ok")]), at: 1_000))
@@ -139,9 +189,15 @@ private func status(files: Int, rows: [(String, String)]) -> JSONValue {
 private actor UiRequestRecorder {
     private(set) var calls: [(WireRequest, JSONValue)] = []
     var queued = false
+    private var failingLinks = 0
     func setQueued() { queued = true }
+    func failLinks(_ count: Int) { failingLinks = count }
     func request(_ name: WireRequest, _ payload: JSONValue) async throws -> JSONValue {
         calls.append((name, payload))
+        if name == .uiLink, failingLinks > 0 {
+            failingLinks -= 1
+            throw UiInterpreterError.invalid("busy")
+        }
         if name == .chatUiChoice {
             try await Task.sleep(for: .milliseconds(20))
             return .object(["queued": .bool(queued)])
@@ -217,6 +273,137 @@ private actor UiRequestRecorder {
         #expect(call.1["nodeId"] == .string(nodeID))
         #expect(call.1["target"] == nil)
         #expect(call.1["path"] == nil)
+    }
+
+    @Test func aLinkWhoseCheckFailedIsAskedAgain() async throws {
+        let recorder = UiRequestRecorder()
+        await recorder.failLinks(1)
+        let block = try block(2)
+        let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, request: recorder.request)
+        await model.update(block: block)
+        model.setActive(visible: false, connected: true)
+        let nodeID = try #require(model.nodes.first?["id"]?.stringValue)
+        await model.checkLinks(pause: .zero) { model.resolvedLinks[nodeID] == nil ? [nodeID] : [] }
+        #expect(model.resolvedLinks[nodeID]?["state"] == .string("plain"))
+        #expect(await recorder.calls.count == 2)
+    }
+
+    @Test(arguments: [("project-not-open", true), ("outside-project", false)])
+    func onlyARefusalThatCanPassIsAskedAgain(code: String, again: Bool) async throws {
+        let block = try block(3)
+        let refusal: JSONValue = .object(["state": .string("refused"), "code": .string(code)])
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            request == .uiLink
+                ? refusal : fresh(.object(["files": .array([.string("a")])]), at: 1_000)
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        _ = try await model.link(nodeID: "link")
+        #expect(!model.asksLink("link"))
+        await model.refresh()
+        #expect(model.asksLink("link") == again, "With the next reading of the card")
+        _ = try await model.link(nodeID: "link")
+        model.setActive(visible: true, connected: false)
+        #expect(!model.asksLink("link"))
+        model.setActive(visible: true, connected: true)
+        #expect(model.asksLink("link") == again, "And when the connection comes back")
+    }
+
+    @Test func aTapOnALinkWithOldReadingsReadsOnceMore() async throws {
+        let block = try block(3)
+        var calls: [WireRequest] = []
+        let model = UiBlockModel(chatID: "chat", itemID: "item", block: block, pollInterval: nil) { request, _ in
+            calls.append(request)
+            guard request == .uiLink else { return fresh(.object(["files": .array([])]), at: 1_000) }
+            let first = calls.filter { $0 == .uiLink }.count == 1
+            return .object(
+                first ? ["state": .string("refused"), "code": .string("stale-read")] : ["state": .string("chip")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        let reading = try await model.follow(nodeID: "link")
+        #expect(reading["state"] == .string("chip"))
+        #expect(calls == [.uiLink, .uiQuery, .uiLink])
+    }
+
+    /// A live list with one node per row, which holds the name of its row in `prop`.
+    private func list(of type: String, prop: String, revision: String) throws -> JSONValue {
+        try JSONValue.decode(
+            Data(
+                #"""
+                {"id": "list", "catalogVersion": 1, "start": 0, "end": 1, "complete": true, "defaults": {},
+                 "queries": {"$status": {"source": "git.status", "args": {}}}, "diagnostics": [], "fallback": "",
+                 "revision": "\#(revision)", "nodes": [
+                    {"id": "each", "type": "Each", "props": {"as": "row"}, "bindings": {}, "complete": true,
+                     "fallback": "", "start": 0, "end": 1, "expressions": {"items": {"kind": "member",
+                        "object": {"kind": "reference", "name": "$status"},
+                        "key": {"kind": "literal", "value": "rows"}}}, "children": [
+                        {"id": "row", "type": "\#(type)", "props": {}, "bindings": {}, "children": [],
+                         "complete": true, "fallback": "", "start": 0, "end": 1, "expressions": {"\#(prop)": {
+                            "kind": "member", "object": {"kind": "reference", "name": "row"},
+                            "key": {"kind": "literal", "value": "name"}}}}]}]}
+                """#.utf8))
+    }
+
+    /// A card outside a chat reads on after its answer, and its next rows ask something else.
+    @Test func anAnswerHoldsWhileAChoiceSaysWhatThePressedOneSaid() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "choices")
+        var names = ["core", "docs"]
+        var pressed: [JSONValue?] = []
+        let model = UiBlockModel(
+            chatID: "", itemID: "card", block: block, readInterval: .zero, pollInterval: nil, reopens: true
+        ) { request, payload in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            pressed.append(payload["choiceId"])
+            return .object(["queued": .bool(false)])
+        }
+        func read(_ next: [String]) async {
+            names = next
+            await model.refresh()
+            while model.reading { await Task.yield() }
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await read(["core", "docs"])
+        await model.choose(nodeID: "row:0")
+        #expect(model.chose("row:0") && !model.canChoose)
+        await read(["docs", "core"])
+        #expect(model.chose("row:1") && !model.chose("row:0") && !model.canChoose, "It moved along with its row")
+        await read(["docs", "api"])
+        #expect(model.answer == nil && model.canChoose)
+        await model.choose(nodeID: "row:0")
+        #expect(pressed == [.string("row:0"), .string("row:0")])
+        #expect(model.chose("row:0"))
+    }
+
+    /// The place of a row in a live list says nothing about which row it is.
+    @Test(arguments: [("a.swift", [WireRequest.uiLink, .uiQuery, .uiLink]), ("b.swift", [.uiLink, .uiQuery])])
+    func aTapFollowsOnlyTheLinkItWasOn(pathAfter: String, asked: [WireRequest]) async throws {
+        let block = try list(of: "File", prop: "path", revision: "links-\(pathAfter)")
+        var path = "a.swift"
+        var calls: [WireRequest] = []
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            calls.append(request)
+            guard request == .uiLink else { return fresh(status(files: 0, rows: [(path, "")]), at: 1_000) }
+            return .object(["state": .string("refused"), "code": .string("stale-read")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        #expect(model.nodes.first?["props"]?["path"] == .string("a.swift"))
+        calls = []
+        path = pathAfter
+        let reading = try await model.follow(nodeID: "row:0")
+        #expect(reading["code"] == .string("stale-read"))
+        #expect(calls == asked)
     }
 
     @Test func aDiffIsReadByItsNodeAndAFailedReadStandsAsARefusal() async throws {
@@ -311,5 +498,37 @@ private actor UiRequestRecorder {
         #expect(calls.count == 4)
         #expect(calls.last?.1["values"]?["$limit"] == .number(3))
         #expect(!model.queryInputsDirty)
+    }
+
+    /// A card without nodes folds shut, which showed for a frame at the end of a turn and when a chat opened.
+    @Test func aFinishedBlockKeepsWhatItShowedUntilItIsRead() async throws {
+        guard case .object(let finished) = try block(2) else { return }
+        var written = finished
+        written["complete"] = .bool(false)
+        written["revision"] = nil
+        written["id"] = .string("kept")
+        let last = JSONValue.object(finished.merging(["id": .string("kept")]) { _, id in id })
+        func model(_ block: JSONValue) -> UiBlockModel {
+            UiBlockModel(chatID: "chat", itemID: "kept", block: block) { _, _ in .null }
+        }
+        let first = model(.object(written))
+        #expect(!first.isCurrent)
+        await first.update(block: .object(written))
+        #expect(!first.nodes.isEmpty)
+        let update = Task { await first.update(block: last) }
+        while !first.complete { await Task.yield() }
+        #expect(!first.nodes.isEmpty)
+        #expect(!first.canChoose)
+        await update.value
+        #expect(first.isCurrent)
+
+        let reopened = model(last)
+        #expect(reopened.nodes == first.nodes)
+        var other = finished
+        other["id"] = .string("other")
+        let next = Task { await reopened.update(block: .object(other)) }
+        while reopened.block["id"] != .string("other") { await Task.yield() }
+        #expect(reopened.nodes.isEmpty || reopened.isCurrent, "Another block is another card")
+        await next.value
     }
 }
