@@ -77,6 +77,11 @@
         "retrying": "Trying to reach {{machine}} again…",
         "silent": "{{machine}} is not answering. It may be asleep.",
         "openAnother": "Open another project",
+        "leaveUnsaved": {
+            "title": "Leave without saving?",
+            "description": "Your last changes to this project could not be saved. Leaving drops them.",
+            "confirm": "Leave without saving"
+        },
         "restart": "Restart machine"
     },
     "signIn": {

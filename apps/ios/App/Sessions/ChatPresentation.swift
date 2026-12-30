@@ -734,6 +734,10 @@ final class ChatPresentation {
         if label.isEmpty {
             return String(localized: "Went on by itself", comment: "The header of a turn of an agent")
         }
+        if turn.taskFailed == true {
+            return String(
+                localized: "Went on, \"\(label)\" failed", comment: "%@ is the sub-agent an agent waited for")
+        }
         if turn.taskToolUseId != nil { return wentOn(done: label) }
         // The words the CLI wakes its agent with for a command it ran in the background.
         if let command = label.firstMatch(of: #/^Background command "([\s\S]+)" completed\b/#) {

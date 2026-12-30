@@ -27,6 +27,7 @@ export function MachineLostScreen() {
     const lost = useMachineLost();
     const entry = useMachineEntry(endpointId);
     const [confirming, setConfirming] = useState(false);
+    const [unsaved, setUnsaved] = useState(false);
     const service = desktop()?.backgroundService ?? null;
     const serviceState = useBackgroundServiceState();
 
@@ -48,7 +49,7 @@ export function MachineLostScreen() {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                        void leaveWorkspace().then(showStart);
+                        void leaveWorkspace().then(showStart, () => setUnsaved(true));
                     }}
                 >
                     {t('machineLost.openAnother')}
@@ -73,6 +74,15 @@ export function MachineLostScreen() {
                             throw new Error(next.failure);
                         }
                     }}
+                />
+                {/* Nothing can be saved or kept, and waiting for the machine is not the only way on. */}
+                <ConfirmDialog
+                    open={unsaved}
+                    onOpenChange={setUnsaved}
+                    title={t('machineLost.leaveUnsaved.title')}
+                    description={t('machineLost.leaveUnsaved.description')}
+                    confirmLabel={t('machineLost.leaveUnsaved.confirm')}
+                    onConfirm={async () => showStart()}
                 />
             </MachineCard>
         </div>

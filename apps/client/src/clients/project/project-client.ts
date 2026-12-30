@@ -20,6 +20,7 @@ import type { CanvasPatch } from '@/state/canvas-model';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { forgetProjectPanels } from '@/state/panel-memory';
 import { stripOf } from '@/state/panel-state';
+import { DROPS_NOTHING, type LeaveAnswer } from '@/state/project';
 import { same } from '@/state/same';
 import { browserStorage, type KeyValueStorage } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
@@ -260,6 +261,8 @@ export class ProjectClient {
     private baseRev = 0;
     private baseShared: string[] = [];
     private locallyDrafted = false;
+    /* The draft as this client wrote or opened it. The windows of a project share one place for it, so another may stand there by now. */
+    private draftText: string | null = null;
     /* Views that left the trash for good but may still be in the file, until a save without them lands. */
     private purging = new Set<string>();
     private readonly nextFrame: ((run: () => void) => () => void) | null;
@@ -361,10 +364,10 @@ export class ProjectClient {
     /*
      * Lets go of the project for another one. What is on screen is written first, and the daemon is told
      * the project is released rather than closed, since switching away does not put it under Recent.
-     * The stores keep what they hold, for the next client to load over. `dropsConflict` is for a person who let go
-     * of the edits of an open conflict, which cannot be written and would otherwise keep the project from being released.
+     * The stores keep what they hold, for the next client to load over. `leaving` is what the person
+     * answered about the edits of an open conflict, which cannot be written and otherwise keep the project here.
      */
-    async leave({ dropsConflict = false }: { dropsConflict?: boolean } = {}): Promise<void> {
+    async leave(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
         this.takeHeldChange();
         this.takeBackUnverified();
         const current = this.opened ? this.sink.getState().current : null;
@@ -372,12 +375,7 @@ export class ProjectClient {
             this.documents.getState().purgeTrash();
         }
         await this.beforeLeave();
-
-        if (dropsConflict && this.sink.getState().conflict !== null) {
-            this.stopSaveTimer();
-        } else {
-            await this.flush();
-        }
+        await this.flushOrDrop(leaving);
 
         // Another project took the window meanwhile. The stores are about that one now, and its opening released this one.
         if (current !== null && !this.opened) {
@@ -386,6 +384,8 @@ export class ProjectClient {
 
         this.flushLocal();
         this.opened = false;
+        // What is still drawn has no question left to answer.
+        this.sink.setConflict(null);
         this.remote.release();
         if (current && this.transport.status === 'open' && !this.locallyDrafted) {
             await fireAndForget('project.release', this.transport.request('project.release', { projectId: current.projectId }));
@@ -396,9 +396,10 @@ export class ProjectClient {
      * Puts this project away. What is on screen is written first, so the daemon counts and ends the
      * sessions of the document as it stands. Whether anything ends is the daemon's call: another
      * client with the same project open keeps it running. Closing is this client's either way, so
-     * the row moves under Recent here even while the machine still has the project in use.
+     * the row moves under Recent here even while the machine still has the project in use. `leaving`
+     * is what it is for `leave`.
      */
-    async closeProject(): Promise<void> {
+    async closeProject(leaving: LeaveAnswer = DROPS_NOTHING): Promise<void> {
         this.takeHeldChange();
         this.takeBackUnverified();
         const current = this.sink.getState().current;
@@ -406,7 +407,7 @@ export class ProjectClient {
             this.documents.getState().purgeTrash();
         }
         await this.beforeLeave();
-        await this.flush();
+        await this.flushOrDrop(leaving);
         this.flushLocal();
         await this.remote.close();
         if (current) {
@@ -568,6 +569,24 @@ export class ProjectClient {
         }
     }
 
+    /*
+     * The last save of a project on its way out. This window's own draft holds the edits the person let go of too, and
+     * would bring the conflict back at the next open. One that another window wrote is not what they were asked about.
+     */
+    private async flushOrDrop(leaving: LeaveAnswer): Promise<void> {
+        const { conflict, current } = this.sink.getState();
+
+        if (conflict === null || current === null || !leaving.dropsConflict()) {
+            await this.flush();
+
+            return;
+        }
+
+        this.stopSaveTimer();
+        this.locallyDrafted = false;
+        dropProjectDraft(this.storage, this.endpointId(), current.projectId, this.draftText);
+    }
+
     /* Settles once the project is open on the daemon again after the link came back, at once when no reopen is on its way. */
     whenOpen(): Promise<void> {
         return this.resuming ?? Promise.resolve();
@@ -630,6 +649,7 @@ export class ProjectClient {
             forgetClosedProject(this.endpointId(), result.summary.projectId, this.storage);
             this.setBase(draft?.base ?? result.document);
             this.locallyDrafted = draft !== null;
+            this.draftText = draft?.text ?? null;
             const local = overlayLocal(
                 result.local,
                 readClientLocal(this.storage, this.endpointId(), localIdOf(result.summary.projectId, this.aux)),
@@ -852,7 +872,7 @@ export class ProjectClient {
         if (!this.opened || !current || !this.base) {
             return;
         }
-        writeProjectDraft(
+        this.draftText = writeProjectDraft(
             this.storage,
             this.endpointId(),
             current.projectId,
