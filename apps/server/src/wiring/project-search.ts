@@ -3,6 +3,7 @@ import { homeFolder } from '@ruimte/service/home';
 import { chatsLocatedIn, chatsOfViews, chatThreadsOf } from '../chat/project-search.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import { openerOf } from '../opener.ts';
+import { tasksOfProject } from '../projects/hidden-agents.ts';
 import { artifactSource } from '../search/artifact-source.ts';
 import { AgentSource, ChatSource, type SearchedChat } from '../search/chat-sources.ts';
 import { CommitSource } from '../search/commit-source.ts';
@@ -46,7 +47,7 @@ export function projectSearch(
             agents: new AgentSource({
                 ...threads,
                 chatsOf: agentChats,
-                tasksOf: (projectId) => stores.tasks.ofProject(projectId),
+                tasksOf: (projectId) => tasksOfProject(stores.tasks.all(), projectId, hiddenAgents),
                 searchable: (chatId) => index.agentSource(chatId)?.kind === 'chat',
                 titleOf: (nodeId) => index.titleFor(nodeId)
             }),

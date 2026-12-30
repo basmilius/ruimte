@@ -19,8 +19,9 @@ import { realOfNearest } from '../disk/real-path.ts';
 import { errorText } from '../error-text.ts';
 import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
-import { moveClaudeTranscript } from './claude-move.ts';
+import { fileTranscript, type moveClaudeTranscript } from './claude-move.ts';
 import { ChatError } from './errors.ts';
+import { rehomeAgents, relocateAgents, type MoveAgentsDeps } from './move-agents.ts';
 import { ownFileConflicts, ownFileNames } from './move-info.ts';
 import type { MoveJournal } from './move-journal.ts';
 import { movedNote } from './move-note.ts';
@@ -30,8 +31,8 @@ import { moveOwnFiles } from './own-files.ts';
 const REFUSAL_SENTENCES: Record<ChatMoveRefusal['reason'], string> = {
     'not-in-chats': 'Only a chat in Chats can move to a project',
     working: 'This chat is still working. Stop it or wait for it to finish, then try again',
-    agents: 'This chat started agents, or an agent started it. It cannot move to a project yet',
-    tasks: 'This chat has tasks. It cannot move to a project yet',
+    agents: 'An agent started this chat. It cannot move to a project yet',
+    tasks: 'Agents of this chat are still working. Stop them or wait for them to finish, then try again',
     owed: 'Something is still waiting to run in this chat. Try again in a moment',
     messages: 'This chat has unread messages from other chats. Move it after its next turn'
 };
@@ -44,7 +45,7 @@ interface KnownProject {
 
 type NewProject = Extract<ChatMoveTarget, { folder: string }>;
 
-export interface MoveChatDeps {
+export interface MoveChatDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
     /* `recheck` asks again under the lock of the Chats write: the chat is placed by two projects then and busy by the move itself, so only what the write would end is asked. */
     refusal(chatId: string, recheck?: boolean): ChatMoveRefusal | null;
     /* The folder of the Chats project, which no chat moves into. */
@@ -76,6 +77,8 @@ export interface MoveChatDeps {
     snoozes: Pick<SnoozeStore, 'list' | 'set'>;
     /* Written before the first step and dropped once the move is whole or put back, so a stop in between is finished at the next start (`move-repair.ts`). */
     journal: Pick<MoveJournal, 'begin' | 'end'>;
+    /* Told once the agents of the chat belong to the project, which a client that lists their tasks does not know yet. */
+    agentsMoved(chatId: string, projectId: string): void;
     /*
      * Told once the chat is in its project, also when saving its new folder failed after: the move is done either way.
      * `project` names the project only for a move that ran through, told after the note of the move is in the chat.
@@ -101,21 +104,6 @@ function movedView(view: ProjectChatView): ProjectChatView {
     const { cwd: _cwd, ...node } = view.node;
     const { empty: _empty, iconImage: _iconImage, ...rest } = view;
     return { ...rest, node };
-}
-
-/* Puts the Claude conversation of a chat under the slug of `folder`; null for a chat that keeps none there. */
-export async function fileTranscript(
-    chats: Pick<MoveChatDeps['chats'], 'claudeProjectsDirOf'>,
-    info: ChatInfo,
-    folder: string,
-    move: typeof moveClaudeTranscript = moveClaudeTranscript
-): Promise<Awaited<ReturnType<typeof moveClaudeTranscript>> | null> {
-    // Empty for a provider that does not run Claude Code; one with a config folder of its own has its transcripts there.
-    const projectsDir = chats.claudeProjectsDirOf(info);
-    if (info.agentSessionId === null || projectsDir === '') {
-        return null;
-    }
-    return move({ projectsDir, sessionId: info.agentSessionId, fromCwd: info.cwd, toCwd: folder });
 }
 
 function chatViewOf(content: ProjectContent, chatId: string): ProjectChatView {
@@ -153,8 +141,9 @@ async function makeProject({ folder, name, createFolder, initGit }: NewProject, 
  * Moves a chat from Chats into a project it finds or makes, as a whole or not at all. Every step that
  * changes something has its undo, run in reverse when a later step throws, and the working folder of
  * the chat only changes once its CLI is gone (`ChatCore.relocate`). Order inside: the target is
- * written first, a fork's lineage follows before the Chats write (which would otherwise drop an
- * unspoken fork's record), and a project places the chat at every moment between the two writes.
+ * written first, a fork's lineage and the agents the chat opened follow before the Chats write (which
+ * would otherwise drop them), and a project places the chat at every moment between the two writes.
+ * The folders of those agents change once the move is whole.
  * A project made for the move stays when the move fails; asking again moves into it.
  */
 export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Promise<ChatMoveResult> {
@@ -250,6 +239,9 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
                 });
             }
 
+            // Before the Chats write, which would drop the agents of a chat that is gone from it.
+            await rehomeAgents(chatId, chats.projectId, { projectId: target.projectId, folder }, deps, undo);
+
             const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
             if (snooze !== undefined) {
                 deps.snoozes.set(target.projectId, chatId, snooze.until);
@@ -309,7 +301,11 @@ export async function moveChat(payload: ChatMovePayload, deps: MoveChatDeps): Pr
         }
         throw e;
     }
-    await endJournal();
+    deps.agentsMoved(chatId, target.projectId);
+    // An agent that could not follow keeps the journal, so the next start tries it again.
+    if (await relocateAgents(chatId, { projectId: target.projectId, name: target.name, folder, leftAt }, deps)) {
+        await endJournal();
+    }
 
     const words = movedNote({ name: target.name, folder, leftAt });
     await deps.chats

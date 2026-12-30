@@ -151,7 +151,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         processesArea({ monitor: processes.processes }),
         sessionPortsArea({ ports: processes.sessionPorts }),
         terminalPrepareArea(terminalPrepareDeps(input)),
-        tasksArea({ tasks: stores.tasks, children: work.endChildren.children }),
+        tasksArea({ tasks: stores.tasks, hiddenAgents: store.hiddenAgents, movedTasks: input.chatMover.movedTasks, children: work.endChildren.children }),
         planArea({ plans: agents.plans }),
         chatImageArea(chatImageDeps(input)),
         chatSearchArea(chatSearchDeps(input)),

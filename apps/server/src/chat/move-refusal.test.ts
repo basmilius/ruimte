@@ -8,16 +8,13 @@ function deps(overrides: Partial<MoveRefusalDeps> = {}): MoveRefusalDeps {
     return {
         inChats: () => true,
         working: () => false,
-        lineage: { openedCount: () => 0, startedBy: () => null },
+        lineage: { startedBy: () => null },
+        agents: { under: () => [], working: () => false },
         tasks: { involving: () => [] },
         outbox: outbox(),
         notices: { waiting: () => [] },
         ...overrides
     };
-}
-
-function tasks(...rows: Task[]): MoveRefusalDeps['tasks'] {
-    return { involving: () => rows };
 }
 
 function outbox(...rows: Entry[]): MoveRefusalDeps['outbox'] {
@@ -40,18 +37,22 @@ describe('moveRefusal', () => {
         expect(moveRefusal('chat-1', deps(overrides))).toEqual({ reason });
     });
 
-    test('refuses a chat that opened agents, even ended ones, and one an agent opened', () => {
-        expect(moveRefusal('chat-1', deps({ lineage: { openedCount: () => 1, startedBy: () => null } }))).toEqual({ reason: 'agents' });
-        expect(moveRefusal('chat-1', deps({ lineage: { openedCount: () => 0, startedBy: () => 'chat-0' } }))).toEqual({ reason: 'agents' });
+    test('refuses a chat an agent opened', () => {
+        expect(moveRefusal('chat-1', deps({ lineage: { startedBy: () => 'chat-0' } }))).toEqual({ reason: 'agents' });
     });
 
-    test('refuses a task the chat gave in any state and one it still works on', () => {
-        expect(moveRefusal('chat-1', deps({ tasks: tasks({ parentId: 'chat-1', childId: 'chat-2', status: 'done' }) }))).toEqual({ reason: 'tasks' });
-        expect(moveRefusal('chat-1', deps({ tasks: tasks({ parentId: 'chat-0', childId: 'chat-1', status: 'open' }) }))).toEqual({ reason: 'tasks' });
+    test('refuses while an agent of the chat works, and lets the chat go once its agents are done', () => {
+        const under = (): string[] => ['agent-1', 'agent-2'];
+        expect(moveRefusal('chat-1', deps({ agents: { under, working: (id) => id === 'agent-2' } }))).toEqual({ reason: 'tasks' });
+        expect(moveRefusal('chat-1', deps({ agents: { under, working: () => false } }))).toBeNull();
     });
 
-    test('lets a chat go whose task as a child settled', () => {
-        expect(moveRefusal('chat-1', deps({ tasks: tasks({ parentId: 'chat-0', childId: 'chat-1', status: 'done' }) }))).toBeNull();
+    test('refuses an open task of the chat or of an agent under it, and no settled one', () => {
+        const agents = { under: () => ['agent-1'], working: () => false };
+        const only = (owner: string, status: Task['status']): MoveRefusalDeps['tasks'] => ({ involving: (id) => (id === owner ? [{ status }] : []) });
+        expect(moveRefusal('chat-1', deps({ agents, tasks: only('chat-1', 'open') }))).toEqual({ reason: 'tasks' });
+        expect(moveRefusal('chat-1', deps({ agents, tasks: only('agent-1', 'open') }))).toEqual({ reason: 'tasks' });
+        expect(moveRefusal('chat-1', deps({ agents, tasks: only('agent-1', 'done') }))).toBeNull();
     });
 
     test('refuses a chat the outbox owes work, with the moment of a resume after a limit', () => {
@@ -63,7 +64,7 @@ describe('moveRefusal', () => {
     });
 
     test('names the first reason in the order of the plan', () => {
-        const busy = deps({ working: () => true, lineage: { openedCount: () => 2, startedBy: () => null } });
+        const busy = deps({ working: () => true, lineage: { startedBy: () => 'chat-0' } });
         expect(moveRefusal('chat-1', busy)).toEqual({ reason: 'working' });
         expect(moveRefusal('chat-1', { ...busy, inChats: () => false })).toEqual({ reason: 'not-in-chats' });
     });

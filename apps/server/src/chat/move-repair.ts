@@ -4,13 +4,13 @@ import type { ChatInfo, ProjectView } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import type { MutationApply } from '../projects/project-store.ts';
 import type { SnoozeStore } from '../push/snoozes.ts';
-import { ChatError } from './errors.ts';
-import { fileTranscript } from './move-chat.ts';
+import { fileTranscript } from './claude-move.ts';
+import { loadOrNull, rehomeAgents, relocateAgents, type MoveAgentsDeps } from './move-agents.ts';
 import { ownFileNames } from './move-info.ts';
 import type { MoveJournal } from './move-journal.ts';
 import { movedNote } from './move-note.ts';
 
-export interface MoveRepairDeps {
+export interface MoveRepairDeps extends Pick<MoveAgentsDeps, 'hiddenAgents'> {
     scratchFolder: string;
     journal: Pick<MoveJournal, 'pending' | 'end'>;
     projects: {
@@ -33,32 +33,23 @@ export interface MoveRepairDeps {
     };
 }
 
-async function loadOrNull(deps: MoveRepairDeps, chatId: string): Promise<ChatInfo | null> {
-    try {
-        return await deps.chats.load(chatId);
-    } catch (e) {
-        if (e instanceof ChatError && e.code === 'chat-not-found') {
-            return null;
-        }
-        throw e;
-    }
-}
-
-async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, targetId: string): Promise<void> {
+/* False when an agent of the chat could not follow it yet, which leaves the entry for the next start. */
+async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, targetId: string): Promise<boolean> {
     const target = (await deps.projects.known()).find((project) => project.projectId === targetId);
     const placedByTarget = (deps.index.viewsOf(targetId) ?? []).some((view) => view.id === chatId);
     if (target === undefined || !placedByTarget) {
         // The target never took the chat, so the move stopped before its first write: only the conversation may have gone ahead.
-        const info = await loadOrNull(deps, chatId);
+        const info = await loadOrNull(deps.chats, chatId);
         if (info !== null) {
             await fileTranscript(deps.chats, info, info.cwd);
         }
-        return;
+        return true;
     }
 
     if (deps.lineage.projectOf(chatId) === chatsId) {
         await deps.lineage.rehome(chatId, targetId);
     }
+    await rehomeAgents(chatId, chatsId, target, deps);
     const snooze = deps.snoozes.list().find((entry) => entry.nodeId === chatId);
     if (snooze !== undefined && snooze.projectId !== targetId) {
         deps.snoozes.set(targetId, chatId, snooze.until);
@@ -69,7 +60,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
             result: undefined
         }));
     }
-    const info = await loadOrNull(deps, chatId);
+    const info = await loadOrNull(deps.chats, chatId);
     // Anywhere else the record already took the new folder. The own files stay where they are.
     if (info !== null && isWithin(deps.scratchFolder, info.cwd)) {
         await deps.chats.relocate(chatId, target.folder, async () => {
@@ -82,6 +73,7 @@ async function repairOne(deps: MoveRepairDeps, chatsId: string, chatId: string, 
     await deps.chats
         .deliverNote(chatId, { noteId: `moved-${targetId}`, ...movedNote({ name: target.name, folder: target.folder, leftAt }) })
         .catch((e: unknown) => console.error(`Leaving the note of a repaired chat move failed: ${errorText(e)}`));
+    return relocateAgents(chatId, { ...target, leftAt }, deps);
 }
 
 /*
@@ -106,8 +98,9 @@ export async function repairInterruptedMoves(deps: MoveRepairDeps): Promise<stri
     const repaired: string[] = [];
     for (const [chatId, targetId] of wanted) {
         try {
-            await repairOne(deps, chats.projectId, chatId, targetId);
-            await deps.journal.end(chatId);
+            if (await repairOne(deps, chats.projectId, chatId, targetId)) {
+                await deps.journal.end(chatId);
+            }
             repaired.push(chatId);
         } catch (e) {
             console.error(`Finishing the move of chat ${chatId} failed: ${errorText(e)}`);

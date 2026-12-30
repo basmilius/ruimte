@@ -74,8 +74,8 @@ describe('what the machine says about moving a chat', () => {
         expect((await moves().info(into(project))).conflicts).toEqual(['notes.md']);
     });
 
-    test('refuses a chat that opened an agent', async () => {
-        await daemon.lineage.put({ projectId: 'p1', nodeId: 'child', openedBy: chatId, depth: 1, agent: true });
+    test('refuses a chat an agent opened', async () => {
+        await daemon.lineage.put({ projectId: 'p1', nodeId: chatId, openedBy: 'chat-0', depth: 1, agent: true });
         expect((await moves().info({ chatId })).refusal).toEqual({ reason: 'agents' });
     });
 

@@ -8,15 +8,16 @@ import { createClaudeProvider } from '@adecore/agents/providers';
 import { FakeWatch, ManualClock } from '@adecore/agents/testing';
 import type { ChatMovePayload } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
+import { tasksOfProject } from '../projects/hidden-agents.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { OUTSIDE_CHECKOUT, privateFileOnDisk, projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import { claudeApiConfigDir, createAnthropicClaudeApiProvider } from '../providers/anthropic-claude-api-provider.ts';
 import { AnthropicClaudeApiService } from '../providers/anthropic-claude-api-service.ts';
 import { SnoozeStore } from '../push/snoozes.ts';
-import { bootTestDaemon, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
+import { bootTestDaemon, invokeTool, itemsOf, type TestDaemon } from '../testing/test-daemon.ts';
 import { emptySnoozes, NO_PROPOSALS } from '../wiring/chat-move-test-helpers.ts';
-import { chatMoveDeps, type ChatMoveWiring } from '../wiring/chat-move.ts';
+import { chatMoveDeps, chatMover, type ChatMoveWiring } from '../wiring/chat-move.ts';
 import { sayAndSettle } from './lead-chat-test-helpers.ts';
 import { moveChat, type MoveChatDeps } from './move-chat.ts';
 import { MoveJournal } from './move-journal.ts';
@@ -301,10 +302,10 @@ describe('moving a chat from Chats into a project', () => {
     });
 
     test('refuses with the sentence of the reason and moves nothing', async () => {
-        await daemon.lineage.put({ projectId: chatsId, nodeId: 'child', openedBy: chatId, depth: 1, agent: true });
+        await daemon.lineage.put({ projectId: chatsId, nodeId: chatId, openedBy: 'chat-0', depth: 1, agent: true });
         await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject({
             code: 'move-refused',
-            message: expect.stringContaining('started agents, or an agent started it')
+            message: expect.stringContaining('An agent started this chat')
         });
         expect(existsSync(join(root, 'vinyl'))).toBe(false);
     });
@@ -444,6 +445,105 @@ describe('moving a chat from Chats into a project', () => {
         );
         expect(moved).toBe(0);
         expect(daemon.chats.get(codexId)!.info.cwd).toBe(join(root, 'vinyl'));
+    });
+
+    describe('with agents the chat opened', () => {
+        const DESIGN = '.ruimte/private/designs/sleeve';
+        let childId: string;
+        let taskId: string;
+        let childSession: string;
+
+        const conversationsIn = (folder: string): Promise<string[]> => readdir(join(daemon.chats.claudeProjectsDir, claudeProjectSlug(folder)));
+
+        beforeEach(async () => {
+            const lines = await invokeTool(daemon, chatId, 'agent_start', { cli: 'claude', task: 'Count', prompt: 'count sleeves' });
+            [childId, , , , , taskId] = lines[0]!.split('\t') as [string, string, string, string, string, string];
+            await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
+            await daemon.worker.settled();
+            await daemon.until(() => daemon.chats.get(chatId)?.info.status === 'idle');
+            await store.hiddenAgents.put({
+                projectId: chatsId,
+                openedBy: childId,
+                node: { ...store.hiddenAgents.get(childId)!.node, id: 'chat-designer', title: 'Designer' },
+                design: DESIGN
+            });
+            await daemon.lineage.put({ projectId: chatsId, nodeId: 'chat-designer', openedBy: childId, depth: 2, agent: true });
+            await mkdir(join(store.scratchFolder, DESIGN), { recursive: true });
+            await writeFile(join(store.scratchFolder, DESIGN, 'index.html'), '<p>sleeve</p>');
+            childSession = daemon.chats.get(childId)!.info.agentSessionId!;
+            await mkdir(join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(store.scratchFolder))), { recursive: true });
+            await writeFile(
+                join(daemon.chats.claudeProjectsDir, claudeProjectSlug(await realpath(store.scratchFolder)), `${childSession}.jsonl`),
+                '{"type":"user"}\n'
+            );
+        });
+
+        test('takes them, their tasks, their conversations and their designs to the project', async () => {
+            const { move, movedTasks } = chatMoveDeps(wiring());
+            const told: unknown[] = [];
+            movedTasks.subscribe('client', (event) => told.push(event));
+            const result = await moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, move);
+            await daemon.pruned();
+            const { projectId } = result.summary;
+            expect(told).toMatchObject([{ event: 'task.changed', payload: { task: { id: taskId, projectId } } }]);
+            const folder = join(root, 'vinyl');
+
+            expect(store.hiddenAgents.inProject(chatsId)).toEqual([]);
+            expect(store.hiddenAgents.openedUnder(projectId, chatId).map((agent) => agent.node.id)).toEqual([childId, 'chat-designer']);
+            expect(store.index.locate(childId)).toMatchObject({ projectId, folder, standing: 'hidden' });
+            expect([daemon.lineage.projectOf(childId), daemon.lineage.madeBy(childId)]).toEqual([projectId, chatId]);
+            expect(daemon.lineage.madeBy('chat-designer')).toBe(childId);
+            expect(tasksOfProject(daemon.tasks.all(), projectId, store.hiddenAgents)).toMatchObject([{ id: taskId, projectId, status: 'done' }]);
+            expect(tasksOfProject(daemon.tasks.all(), chatsId, store.hiddenAgents)).toEqual([]);
+            expect(daemon.chats.get(childId)!.info.cwd).toBe(folder);
+            expect(await conversationsIn(await realpath(folder))).toContain(`${childSession}.jsonl`);
+            expect(await readFile(join(folder, DESIGN, 'index.html'), 'utf8')).toBe('<p>sleeve</p>');
+            expect(journal.pending()).toEqual([]);
+        });
+
+        test('keeps their tasks through a later change of Chats, and gives them new work in the project', async () => {
+            await moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps());
+            await newScratchChat(store, {}, OUTSIDE_CHECKOUT);
+            await daemon.pruned();
+            expect(daemon.tasks.get(taskId)).toMatchObject({ status: 'done', childId });
+
+            await invokeTool(daemon, chatId, 'task_new', { id: childId, title: 'Again', prompt: 'count again' });
+            await daemon.until(() => daemon.tasks.involving(childId).filter((task) => task.status === 'done').length === 2);
+        });
+
+        test('leaves them in Chats when the move is taken back', async () => {
+            await expect(failingFiles()).rejects.toBe(FAILED);
+            await daemon.pruned();
+            expect(store.hiddenAgents.openedUnder(chatsId, chatId).map((agent) => agent.node.id)).toEqual([childId, 'chat-designer']);
+            expect(store.hiddenAgents.get('chat-designer')?.design).toBe(DESIGN);
+            expect([daemon.lineage.projectOf(childId), daemon.lineage.projectOf('chat-designer')]).toEqual([chatsId, chatsId]);
+            expect(await readFile(join(store.scratchFolder, DESIGN, 'index.html'), 'utf8')).toBe('<p>sleeve</p>');
+            expect(daemon.tasks.get(taskId)).toMatchObject({ status: 'done' });
+            expect(daemon.chats.get(childId)!.info.cwd).toBe(store.scratchFolder);
+        });
+
+        test('keeps the journal while an agent could not follow, and the repair takes it along', async () => {
+            await moveChat(
+                { chatId, to: make('vinyl'), ownFiles: 'move' },
+                deps((base) => ({
+                    chats: { ...base.chats, relocate: (id, cwd, during) => (id === childId ? Promise.reject(FAILED) : base.chats.relocate(id, cwd, during)) }
+                }))
+            );
+            expect(journal.pending()).toHaveLength(1);
+            expect(await chatMover(wiring()).repair()).toEqual([chatId]);
+            expect(daemon.chats.get(childId)!.info.cwd).toBe(join(root, 'vinyl'));
+            expect(journal.pending()).toEqual([]);
+        });
+
+        test('refuses while one of them works', async () => {
+            await daemon.chats.send(childId, 'ask: which color');
+            await daemon.until(() => daemon.chats.get(childId)?.info.status === 'needs-you');
+            await expect(moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps())).rejects.toMatchObject({
+                code: 'move-refused',
+                message: expect.stringContaining('still working')
+            });
+            expect(existsSync(join(root, 'vinyl'))).toBe(false);
+        });
     });
 
     describe('a step that fails undoes every step before it', () => {

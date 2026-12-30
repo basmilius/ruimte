@@ -24,6 +24,7 @@ import { OUTBOX_KIND_NAMES, outboxRetries } from '../outbox/kinds/index.ts';
 import type { OutboxStore, OutboxWork } from '../outbox/outbox.ts';
 import { startAgentHandler } from '../outbox/start-agent.ts';
 import { wireSummaries, type SummaryWiring } from '../outbox/summary.ts';
+import { projectOfTask } from '../projects/hidden-agents.ts';
 import { placesOf } from '../projects/project-index.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import type { SessionManager } from '../sessions/manager.ts';
@@ -179,12 +180,15 @@ export function wireOutbox(deps: OutboxWiringDeps): OutboxWiring {
         const place = projects.index.locate(nodeId);
         return place !== null && place.projectId !== projectId;
     };
-    // The parents of this project's tasks that another project of this machine places, as one that used `project` is.
+    /*
+     * The parents of this project's tasks that another project of this machine places, as one that used `project` is,
+     * or a chat that left Chats. The record of its agent says so too, since the index knows that project only once it is read.
+     */
     const parentsElsewhere = (projectId: string): string[] =>
         tasks
             .ofProject(projectId)
-            .map((task) => task.parentId)
-            .filter((parentId) => placedElsewhere(parentId, projectId));
+            .filter((task) => placedElsewhere(task.parentId, projectId) || projectOfTask(task, projects.hiddenAgents) !== projectId)
+            .map((task) => task.parentId);
     const { now, observers } = deps;
     const failed = (what: string, error: unknown): void => observers.failed(what, error);
 
