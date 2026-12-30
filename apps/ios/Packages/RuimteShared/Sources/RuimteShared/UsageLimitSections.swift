@@ -19,9 +19,10 @@ public struct UsageLimitSection: Sendable, Equatable, Identifiable {
     public let quiet: Quiet?
 
     /// Per CLI, in the order the machine lists them, one section per account it reads, then the accounts that are on
-    /// but not read, which come from the account list since only it can say why they have no numbers.
+    /// but not read, which come from the account list since only it can say why they have no numbers. A CLI that is not
+    /// installed has no section, as on the desktop.
     public static func sections(limits: UsageLimits?, accounts: ProviderAccountList?) -> [UsageLimitSection] {
-        let entries = limits?.providers ?? []
+        let entries = (limits?.providers ?? []).filter { $0.unavailable?.reason != .notInstalled }
         var kinds: [String] = []
         for entry in entries where !kinds.contains(entry.kind) {
             kinds.append(entry.kind)

@@ -822,6 +822,36 @@ final class MachinePageTests: XCTestCase {
         XCTAssertNil(DeviceViews.existing(in: ProjectWire.stored(views), device: other))
     }
 
+    @MainActor func testTheUsagePageFiltersByTheAccountsTheSummaryNames() {
+        let entries = ["claude", "work", "grok"].map {
+            ProviderAccountEntry(id: $0, kind: $0 == "grok" ? "grok" : "claude")
+        }
+        let summary = { (accounts: [String]?) -> UsageSummary in
+            var value: [String: JSONValue] = [
+                "from": .string("2026-10-01"), "to": .string("2026-10-01"), "resolution": .string("day"),
+                "timeZone": .string("Europe/Amsterdam"), "sessions": .number(0),
+                "scan": .object([
+                    "at": .number(0), "files": .number(0), "changedFiles": .number(0), "durationMs": .number(0),
+                    "running": .bool(false), "failed": .bool(false),
+                ]),
+                "pricing": .object(["source": .string("none"), "fetchedAt": .null, "models": .number(0)]),
+                "rate": .null, "roots": .array([]), "buckets": .array([]), "models": .array([]),
+                "projects": .array([]),
+            ]
+            if let accounts {
+                value["accounts"] = .array(
+                    accounts.map { .object(["id": .string($0), "kind": .string("claude"), "label": .string($0)]) })
+            }
+            return JSONValue.object(value).usageSummary
+        }
+        let shown = { MachineUsagePage.filterAccounts(entries, summary: $0, picked: $1).map(\.id) }
+
+        XCTAssertEqual(shown(nil, nil), [])
+        XCTAssertEqual(shown(summary(["claude", "work", "gone"]), nil), ["claude", "work"])
+        XCTAssertEqual(shown(summary(["claude", "work"]), "grok"), ["claude", "work", "grok"])
+        XCTAssertEqual(shown(summary(nil), nil), ["claude", "work", "grok"], "A machine from before accounts")
+    }
+
     func testTheUsageReportStacksEveryDayAndSharesTheBreakdown() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Amsterdam"))
