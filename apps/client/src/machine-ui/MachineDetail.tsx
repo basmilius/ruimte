@@ -34,11 +34,10 @@ import { machineAnswers } from '@/transport/features';
 import { useEndpointConnection, useMachineHold } from '@/transport/status';
 import { addMachineToAccount, leaveAccount, openAccountMachine, refreshAccountMachines } from '@/workspace/account-machines';
 import { useRegistrationFailures } from '@/workspace/auto-register-watch';
-import { forgetMachineOfPerson } from '@/workspace/forget-endpoint';
-import { unsavedLine } from '@/workspace/unsaved-work';
+import { forgetAskedMachine } from '@/workspace/forget-endpoint';
+import { unsavedWork, type UnsavedWork } from '@/workspace/unsaved-work';
 
-const ACTION_DEPS: MachineActionDeps = {
-    forgetEndpoint: forgetMachineOfPerson,
+const ACCOUNT_DEPS: Omit<MachineActionDeps, 'forgetEndpoint'> = {
     deleteFromAccount: (machineId) => withAccessToken((client, token) => client.deleteMachine(token, machineId)),
     refreshAccount: refreshAccountMachines
 };
@@ -296,16 +295,17 @@ function AccountSection({ entry, endpoint, model, machineAccount, reason }: Acco
 function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDialogModel }) {
     const { t } = useTranslation('settings');
     const [confirming, setConfirming] = useState<'forget' | 'remove' | null>(null);
-    const [lost, setLost] = useState<string | null>(null);
+    const [lost, setLost] = useState<UnsavedWork | null>(null);
     const name = nameOf(entry);
+    const deps: MachineActionDeps = { ...ACCOUNT_DEPS, forgetEndpoint: (id) => forgetAskedMachine(id, lost) };
 
     const ask = (what: 'forget' | 'remove'): void => {
         // This machine stays when it leaves the account.
-        setLost(entry.endpoint === null || entry.local ? null : unsavedLine(entry.endpoint.id));
+        setLost(entry.endpoint === null || entry.local ? null : unsavedWork(entry.endpoint.id));
         setConfirming(what);
     };
 
-    const withLost = (description: string): string => (lost === null ? description : `${description} ${lost}`);
+    const withLost = (description: string): string => (lost === null ? description : `${description} ${lost.line}`);
 
     return (
         <>
@@ -341,7 +341,7 @@ function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDi
                 title={t('machineDialog.confirmForget.title', { machine: name })}
                 description={withLost(t('machineDialog.confirmForget.description'))}
                 confirmLabel={t('machineDialog.confirmForget.action')}
-                onConfirm={() => forgetOnClient(entry, ACTION_DEPS)}
+                onConfirm={() => forgetOnClient(entry, deps)}
             />
             <ConfirmDialog
                 open={confirming === 'remove'}
@@ -349,7 +349,7 @@ function RemoveSection({ entry, model }: { entry: MachineEntry; model: MachineDi
                 title={t('machineDialog.confirmRemove.title', { machine: name })}
                 description={withLost(t('machineDialog.confirmRemove.description'))}
                 confirmLabel={t('machineDialog.confirmRemove.action')}
-                onConfirm={() => removeFromAccount(entry, ACTION_DEPS)}
+                onConfirm={() => removeFromAccount(entry, deps)}
             />
         </>
     );

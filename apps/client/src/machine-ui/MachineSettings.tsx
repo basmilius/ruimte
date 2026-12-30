@@ -27,8 +27,8 @@ import { knownWord } from '@/transport-api/known-word';
 import { useMachineAnswers } from '@/transport/features';
 import { pool, transportFor, type Transport } from '@/transport/index';
 import { useEndpointConnection } from '@/transport/status';
-import { forgetMachineOfPerson } from '@/workspace/forget-endpoint';
-import { unsavedLine } from '@/workspace/unsaved-work';
+import { forgetAskedMachine } from '@/workspace/forget-endpoint';
+import { unsavedWork, type UnsavedWork } from '@/workspace/unsaved-work';
 
 const MINUTE_MS = 60_000;
 
@@ -433,7 +433,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
     const reachability = useServers((s) => s.byEndpoint[endpoint.id]?.reachability ?? endpoint.reachability);
     const { open, items: sessions, failure, load } = useMachineList(endpoint.id, true, readSessions, 'machine.access');
     const [target, setTarget] = useState<AuthSession | null>(null);
-    const [lost, setLost] = useState<string | null>(null);
+    const [lost, setLost] = useState<UnsavedWork | null>(null);
     const now = useNow(MINUTE_MS);
 
     const revoke = async (): Promise<void> => {
@@ -444,7 +444,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
         await perform('machine.revokeAccess', { endpointId: endpoint.id, sessionId: session.id });
         if (session.current) {
             // Revoking this client's own access leaves a row that can no longer get in.
-            await forgetMachineOfPerson(endpoint.id);
+            await forgetAskedMachine(endpoint.id, lost);
             return;
         }
         load();
@@ -479,7 +479,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
                             tooltip={t('machine.access.revoke')}
                             className="shrink-0"
                             onClick={() => {
-                                setLost(session.current ? unsavedLine(endpoint.id) : null);
+                                setLost(session.current ? unsavedWork(endpoint.id) : null);
                                 setTarget(session);
                             }}
                         />
@@ -492,7 +492,7 @@ export function MachineAccess({ endpoint }: { endpoint: Endpoint }) {
                 title={t('machine.access.confirm.title', { label: target?.label ?? t('machine.access.thisClient') })}
                 description={
                     target?.current
-                        ? [t('machine.access.confirm.current'), lost].filter((line) => line !== null).join(' ')
+                        ? [t('machine.access.confirm.current'), ...(lost === null ? [] : [lost.line])].join(' ')
                         : target?.machineId !== undefined
                           ? t('machine.access.confirm.machine')
                           : t('machine.access.confirm.statement')

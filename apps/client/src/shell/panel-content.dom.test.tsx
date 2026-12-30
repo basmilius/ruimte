@@ -525,7 +525,7 @@ describe('a panel starts from nothing', () => {
     test('once its project was deleted from another one', async () => {
         await readBoth();
         await act(async () => enterWorkspace(HERE, { projectId: SECOND.projectId }));
-        await act(async () => deleteProject(HERE, FAKE_PROJECT.projectId, false));
+        await act(async () => deleteProject(HERE, FAKE_PROJECT.projectId, false, null));
         await expectNothingKept();
     });
 

@@ -23,7 +23,7 @@ import { transportFor } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { enterWorkspace, leaveWorkspace, machineFor, showStart, workspaceIsLive, type OpenRequest } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
-import { dropKeptEdits } from '@/workspace/unsaved-work';
+import { dropKeptEdits, type UnsavedWork } from '@/workspace/unsaved-work';
 import { useWindow, windowWorkspace } from '@/workspace/window';
 
 export type SwitchPlan =
@@ -273,14 +273,14 @@ export async function closingProject(endpointId: string, summary: ProjectSummary
     return transport.status === 'open' ? { sessions: local, otherClients: 0 } : null;
 }
 
-/* Takes what is not saved in the project along: the caller asked about it first, naming what `unsavedLine` found. */
-export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean): Promise<void> {
+/* `lost` is what the person was told is not saved. It goes once the project is deleted, and nothing else does. */
+export async function deleteProject(endpointId: string, projectId: string, removeFiles: boolean, lost: UnsavedWork | null): Promise<void> {
     const key = endpointKey(endpointId, projectId);
     deleting.add(key);
 
     try {
         if (isOpenHere(endpointId, projectId)) {
-            await closeProject({ dropsConflict: () => true });
+            await closeProject({ dropsConflict: () => true, keepsCopy: true });
         }
 
         const machine = machineFor(endpointId);
@@ -296,8 +296,8 @@ export async function deleteProject(endpointId: string, projectId: string, remov
 
     // After the close, which wrote this client's copy on its way out.
     dropClientLocal(browserStorage(), endpointId, projectId);
-    textDrafts.forgetProject(endpointId, projectId);
-    dropKeptEdits(endpointId, projectId);
+    textDrafts.dropUnsaved(lost?.texts ?? []);
+    dropKeptEdits(lost?.edits ?? []);
     forgetProjectPanels(endpointId, projectId);
     await fireAndForget('listProjects', listProjects(endpointId));
 }

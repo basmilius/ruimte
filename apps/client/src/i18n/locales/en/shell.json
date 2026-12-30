@@ -236,6 +236,7 @@
         "confirm": "Remove anyway",
         "lost": "Not saved, and lost if you continue: {{names}}.",
         "project": "changes in {{name}}",
+        "unlisted": "a project that is no longer in your list",
         "more_one": "{{names}} and {{count}} more",
         "more_other": "{{names}} and {{count}} more"
     },

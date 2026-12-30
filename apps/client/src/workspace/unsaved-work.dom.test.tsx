@@ -7,6 +7,10 @@ import { endpointById } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { textDrafts } from '@/state/text-drafts';
+import { TransportError } from '@/transport-api/transport';
+import { forgetAskedMachine } from '@/workspace/forget-endpoint';
+import { unsavedWork } from '@/workspace/unsaved-work';
+import { windowWorkspace } from '@/workspace/window';
 import { openContextMenu } from '../../testing/canvas-page';
 import { clickOn, mount, until } from '../../testing/dom';
 import { buttonWithText, dialogButton, dialogTitled, menuItemNamed, tabNamed } from '../../testing/dom-helpers';
@@ -73,7 +77,7 @@ test('a project with an open conflict is deleted, without a save', async () => {
     useProject.getState().setConflict({ version: 3, rev: 9, name: 'Atlas', color: '#000', views: [] });
     useProject.getState().setDirty(true);
 
-    await deleteProject(MACHINE, FAKE_PROJECT.projectId, false);
+    await deleteProject(MACHINE, FAKE_PROJECT.projectId, false, null);
     expect(machine.requests('project.delete')).toHaveLength(1);
     expect(machine.requests('project.save')).toEqual([]);
 });
@@ -82,7 +86,7 @@ test('a project does not open while it is being deleted', async () => {
     const answer = Promise.withResolvers<object>();
     machine.answer('project.delete', () => answer.promise as never);
     const opened = machine.requests('project.open').length;
-    const deletion = deleteProject(MACHINE, CLOSED.projectId, false);
+    const deletion = deleteProject(MACHINE, CLOSED.projectId, false, null);
 
     expect(await openProject(MACHINE, CLOSED.projectId)).toBe('cancelled');
     expect(machine.requests('project.open')).toHaveLength(opened);
@@ -102,4 +106,38 @@ test('forgetting a machine names what is not saved in its projects', async () =>
     await clickOn(dialogButton('Forget'));
     await until(() => localStorage.getItem(EDITS_KEY) === null);
     expect(localStorage.getItem(TEXT_KEY)).toBeNull();
+});
+
+test('a project that left the list on a machine that was away is still named', () => {
+    localStorage.setItem(EDITS_KEY, JSON.stringify({ base: {}, document: { name: 'Borealis' } }));
+    useProjectList.getState().forgetProject(MACHINE, CLOSED.projectId);
+
+    expect(unsavedWork(MACHINE)?.line).toContain('greet.ts, changes in Borealis');
+});
+
+test('a copy of edits that is written after the question stays when the machine is forgotten', async () => {
+    const save = Promise.withResolvers<never>();
+    machine.answer('project.save', () => save.promise);
+    const { projects } = windowWorkspace()!.connection;
+    await projects.rename('Atlas two');
+    const saving = projects.flush();
+    await until(() => machine.requests('project.save').length === 1);
+    const lost = unsavedWork(MACHINE);
+    expect(lost?.line).not.toContain('Atlas');
+
+    machine.drop();
+    save.reject(new TransportError('not-connected', 'not connected'));
+    await saving;
+    await forgetAskedMachine(MACHINE, lost);
+    expect(localStorage.getItem(`ruimte.projectDraft.${MACHINE}:${FAKE_PROJECT.projectId}`)).not.toBeNull();
+    expect(localStorage.getItem(EDITS_KEY)).toBeNull();
+});
+
+test('a deletion that fails keeps the copy of the edits', async () => {
+    machine.answer('project.delete', () => {
+        throw new TransportError('internal', 'Disk full');
+    });
+
+    await expect(deleteProject(MACHINE, CLOSED.projectId, false, unsavedWork(MACHINE, CLOSED.projectId))).rejects.toThrow('Disk full');
+    expect(localStorage.getItem(EDITS_KEY)).not.toBeNull();
 });

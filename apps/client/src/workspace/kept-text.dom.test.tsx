@@ -4,6 +4,7 @@ import { liveDrawing } from '@/state/drawing';
 import { textDrafts, useTextDrafts } from '@/state/text-drafts';
 import { setAuxWindowId } from '@/state/window-target';
 import { TransportError } from '@/transport-api/transport';
+import { unsavedWork } from '@/workspace/unsaved-work';
 import { until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -117,7 +118,7 @@ test('deleting a project takes the text kept for it along', async () => {
     window.dispatchEvent(new Event('pagehide'));
     expect(Object.keys(localStorage).some((key) => key.includes(PATH))).toBe(true);
 
-    await deleteProject(ENDPOINT_ID, 'project-atlas', false);
+    await deleteProject(ENDPOINT_ID, 'project-atlas', false, unsavedWork(ENDPOINT_ID, 'project-atlas'));
     window.dispatchEvent(new Event('pagehide'));
     expect(Object.keys(localStorage).some((key) => key.includes(PATH))).toBe(false);
 });

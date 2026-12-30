@@ -11,7 +11,7 @@ import { fileManagerName } from '@/state/server';
 import { revealFile } from '@/surface/reveal-file';
 import { fireAndForget } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
-import { unsavedLine } from '@/workspace/unsaved-work';
+import { unsavedWork } from '@/workspace/unsaved-work';
 
 /* A menu is read once, when it opens. */
 function neverChanges(): () => void {
@@ -25,13 +25,13 @@ async function removeFromRecent(row: ProjectMenuRow): Promise<void> {
         return;
     }
 
-    const lost = unsavedLine(row.endpointId, row.summary.projectId);
+    const lost = unsavedWork(row.endpointId, row.summary.projectId);
 
-    if (lost !== null && !(await confirmDeletingUnsaved(row.summary.name, lost))) {
+    if (lost !== null && !(await confirmDeletingUnsaved(row.summary.name, lost.line))) {
         return;
     }
 
-    await fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false));
+    await fireAndForget('project.delete', deleteProject(row.endpointId, row.summary.projectId, false, lost));
 }
 
 /* The folder of a project on the machine it sits on, which shows it in its own file manager. */
@@ -75,7 +75,7 @@ export function ProjectFolderActions({
  */
 function RemoveFromRecent({ row }: { row: ProjectMenuRow }) {
     const { t } = useTranslation('shell');
-    const asks = useSyncExternalStore(neverChanges, () => row.connected && unsavedLine(row.endpointId, row.summary.projectId) !== null);
+    const asks = useSyncExternalStore(neverChanges, () => row.connected && unsavedWork(row.endpointId, row.summary.projectId) !== null);
 
     return (
         <Menu.Item closeOnClick={asks} onClick={() => void removeFromRecent(row)}>

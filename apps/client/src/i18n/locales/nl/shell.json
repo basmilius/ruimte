@@ -236,6 +236,7 @@
         "confirm": "Toch verwijderen",
         "lost": "Niet opgeslagen, en weg als je doorgaat: {{names}}.",
         "project": "wijzigingen in {{name}}",
+        "unlisted": "een project dat niet meer in je lijst staat",
         "more_one": "{{names}} en nog {{count}}",
         "more_other": "{{names}} en nog {{count}}"
     },
