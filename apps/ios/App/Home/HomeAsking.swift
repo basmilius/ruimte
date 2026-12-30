@@ -85,9 +85,11 @@ struct HomeChatMemory {
         defaults.set(machines, forKey: Self.key)
     }
 
-    /// The last chat of a Home first, then the ones it replaced.
+    /// The last chat of a Home first, then the ones it replaced. An earlier version kept no project, which leaves its
+    /// id empty here.
     func chats(on machineID: String) -> [HomeChat] {
-        guard let chats = stored[machineID], let project = chats[Self.project]?.first else { return [] }
+        guard let chats = stored[machineID] else { return [] }
+        let project = chats[Self.project]?.first ?? ""
         return ((chats[Self.box] ?? []) + (chats[Self.replaced] ?? [])).map {
             HomeChat(projectID: project, chatID: $0)
         }

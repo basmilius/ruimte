@@ -1308,6 +1308,13 @@ import UIKit
         }
     }
 
+    @Test func theChatsAnEarlierVersionKeptAreReadToo() throws {
+        try withDefaults { defaults in
+            defaults.set(["mini": ["box": ["last"], "replaced": ["before"]]], forKey: "ruimte.ios.home.chats")
+            #expect(HomeChatMemory(defaults: defaults).chats(on: "mini").map(\.chatID) == ["last", "before"])
+        }
+    }
+
     @Test func aFoldStaysAndTheOneOfACardThatWentIsForgotten() throws {
         try withDefaults { defaults in
             let folds = HomeFolds(defaults: defaults)
