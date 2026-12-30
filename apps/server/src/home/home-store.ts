@@ -27,11 +27,23 @@ export type StoredCard = z.infer<typeof StoredCardSchema>;
 const StoredHeadingSchema = z.looseObject({ title: z.string(), from: z.string().optional(), routine: z.boolean().optional(), at: z.number().optional() });
 export type StoredHeading = z.infer<typeof StoredHeadingSchema>;
 
+/* A page as it stood before empty cards were laid over it, and the ids of the cards that stood there from then on. */
+const LaidOverSchema = z.looseObject({
+    heading: StoredHeadingSchema.nullable(),
+    cards: z.array(StoredCardSchema),
+    laid: z.array(z.string()),
+    /* The rev of the page it belongs to. A Ruimte that does not know it keeps it and writes the page on, after which it says nothing. */
+    rev: z.number()
+});
+type LaidOver = z.infer<typeof LaidOverSchema>;
+
 const StoredPageSchema = z.looseObject({
     rev: z.number().int().nonnegative(),
     updatedAt: z.number().nullable(),
     heading: StoredHeadingSchema.nullable(),
-    cards: z.array(StoredCardSchema)
+    cards: z.array(StoredCardSchema),
+    /* What to go back to while cards are empty. One that does not read is left out, so it never costs the page itself. */
+    before: LaidOverSchema.optional().catch(undefined)
 });
 export type StoredPage = z.infer<typeof StoredPageSchema>;
 
@@ -63,7 +75,10 @@ const HomeFileSchema = z.looseObject({
 });
 type HomeFile = z.infer<typeof HomeFileSchema>;
 
-export type PageContent = Pick<StoredPage, 'heading' | 'cards'>;
+export interface PageContent extends Pick<StoredPage, 'heading' | 'cards'> {
+    /* Given by a layout; without it the page keeps the one it has for as long as a card is empty. */
+    before?: Pick<LaidOver, 'heading' | 'cards' | 'laid'>;
+}
 
 const MAX_CHOICES = 64;
 
@@ -75,6 +90,64 @@ export function isPending({ pendingBy }: StoredCard): boolean {
 
 export function filledCards({ cards }: Pick<PageContent, 'cards'>): StoredCard[] {
     return cards.filter((card) => !isPending(card));
+}
+
+/* The card in another place. It keeps everything it says. */
+export function moved(card: StoredCard, { column = card.column, wide = card.wide }: Partial<Pick<StoredCard, 'column' | 'wide'>>): StoredCard {
+    return column === card.column && wide === card.wide ? card : { ...card, column, wide };
+}
+
+/* Whether nothing was written on a card: it is the same but for its place and who wrote it. */
+function isUntouched(card: StoredCard, stood: StoredCard): boolean {
+    const { column, wide } = card;
+
+    return Bun.deepEquals({ ...stood, column, wide, writtenFrom: card.writtenFrom }, card);
+}
+
+/*
+ * The page once nobody fills the empty cards `isLeft` holds for. Such a card goes, or says again what it said before
+ * the page was laid out, in the place it has now, since an agent asked only to move cards may lay them out and leave it
+ * at that. A page on which nothing was filled is again the one from before, unless the same cards stand on it, and
+ * without the cards somebody took off meanwhile.
+ */
+export function withoutLeft(
+    { heading, cards: standing, before }: Pick<StoredPage, 'heading' | 'cards' | 'before'>,
+    isLeft: (card: StoredCard) => boolean
+): PageContent {
+    if (!standing.some(isLeft)) {
+        return { heading, cards: standing };
+    }
+
+    const stands = new Set(standing.map(({ id }) => id));
+    const stood = before?.cards.filter(({ id }) => stands.has(id) || !before.laid.includes(id)) ?? [];
+
+    const cards = standing.flatMap((card) => {
+        if (!isLeft(card)) {
+            return [card];
+        }
+
+        const old = stood.find(({ id }) => id === card.id);
+
+        return old === undefined ? [] : [moved(old, { column: card.column, wide: card.wide ?? false })];
+    });
+
+    // A card that stayed as it was fills nothing either, or a card would go for one that never came.
+    const nothingFilled = standing.every((card) => isLeft(card) || stood.some((old) => old.id === card.id && isUntouched(card, old)));
+
+    if (before === undefined || !nothingFilled) {
+        return { heading, cards };
+    }
+
+    const sameCards = cards.length === standing.length && cards.length === stood.length;
+
+    return { heading: before.heading, cards: sameCards ? cards : stood };
+}
+
+/* The page as a start finds it. Whoever laid cards out stopped with the machine, and lays them out again if it goes on. */
+function pageAtStart(page: StoredPage): StoredPage {
+    const before = page.before?.rev === page.rev ? page.before : undefined;
+
+    return { ...page, ...withoutLeft({ ...page, before }, isPending), before: undefined };
 }
 
 function chatsOf({ id: deviceId, chat, next }: StoredDevice): LeavingChat[] {
@@ -108,15 +181,8 @@ export class HomeStore {
             this.setAside();
         }
 
-        this.state = read ?? { revision: 0, devices: [] };
-
-        // Whoever laid them out stopped with the machine, and lays them out again if it goes on.
-        if (this.state.devices.some(({ page }) => page.cards.some(isPending))) {
-            this.state = {
-                ...this.state,
-                devices: this.state.devices.map((device) => ({ ...device, page: { ...device.page, cards: filledCards(device.page) } }))
-            };
-        }
+        const { devices, ...rest } = read ?? { revision: 0, devices: [] };
+        this.state = { ...rest, devices: devices.map((device) => ({ ...device, page: pageAtStart(device.page) })) };
     }
 
     get revision(): number {
@@ -196,9 +262,17 @@ export class HomeStore {
         const devices = this.state.devices.map((device) => {
             const content = pages.get(device.id);
 
-            return content === undefined
-                ? device
-                : { ...device, page: { ...device.page, rev: revision, updatedAt, heading: content.heading, cards: content.cards } };
+            if (content === undefined) {
+                return device;
+            }
+
+            const { heading, cards } = content;
+            const before = cards.some(isPending) ? (content.before ?? device.page.before) : undefined;
+
+            return {
+                ...device,
+                page: { ...device.page, rev: revision, updatedAt, heading, cards, before: before && { ...before, rev: revision } }
+            };
         });
 
         this.commit({ ...this.state, revision, devices });
