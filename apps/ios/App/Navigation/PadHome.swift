@@ -72,7 +72,7 @@ struct PadHome: View {
                 router.openProject(workspace)
                 if !target.isLaunch { router.openProject(workspace, view: target.viewID) }
             },
-            addMachine: addMachine)
+            openSheet: { router.openProject($0).pendingSheet = $1 }, addMachine: addMachine)
     }
 
     /// A routine or one of its runs, which leads to the next on the same stack.

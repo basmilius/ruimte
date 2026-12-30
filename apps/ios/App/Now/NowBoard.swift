@@ -53,6 +53,8 @@ struct NowAttention: Equatable {
     var agents: [String: ChatAgentIdentity] = [:]
     /// When a session last stopped running, in epoch milliseconds.
     var finishedAt: [String: Double] = [:]
+    /// When a person last read a session, in epoch milliseconds.
+    var readAt: [String: Double] = [:]
     /// Chats whose last turn failed or stopped on a limit, and the ones whose sub-agents all wait out one.
     var stops: [String: NodeStop] = [:]
     /// Since when a node works without a word, in epoch milliseconds.
@@ -103,6 +105,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var activity = ChatActivity()
     /// When it last stopped running, in epoch milliseconds.
     var finishedAt: Double?
+    /// When a person last read it, in epoch milliseconds.
+    var readAt: Double?
     /// What its last turn stopped on.
     var stop: NodeStop?
     /// Since when it works without a word, in epoch milliseconds.
@@ -363,6 +367,7 @@ struct NowBoard: Equatable {
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),
                             finishedAt: machine.attention.finishedAt[itemID],
+                            readAt: machine.attention.readAt[itemID],
                             stop: machine.attention.stops[itemID],
                             silentSince: machine.attention.silentSince[itemID],
                             agent: machine.attention.agents[itemID],

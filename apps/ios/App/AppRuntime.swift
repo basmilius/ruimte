@@ -13,8 +13,13 @@ final class AppRuntime {
     var account: Account? {
         didSet { CrashRedactions.remember([account?.login, account?.displayName.present].compactMap { $0 }) }
     }
+    /// The machines of the account this device uses.
     var machines: [Machine] = [] {
         didSet { CrashRedactions.remember(machines.map(\.name)) }
+    }
+    /// The machines of the account a person forgot on this device, which it never connects to.
+    private(set) var forgottenMachines: [Machine] = [] {
+        didSet { CrashRedactions.remember(forgottenMachines.map(\.name)) }
     }
     /// Whether the address book answered with `machines`, which a start first takes from what this phone kept.
     private(set) var machinesLoaded = false
@@ -31,6 +36,7 @@ final class AppRuntime {
     let lanDoors: LanDoors
     private let defaults: UserDefaults
     private let keptMachines: MachineListCache
+    private let forgotten: ForgottenMachines
     private let pushAPI: PushAPI
     private let pushStore: @Sendable () throws -> SharedPushStore
     private(set) var vault: SessionVault?
@@ -71,6 +77,7 @@ final class AppRuntime {
         self.key = deviceKey
         self.defaults = defaults
         self.keptMachines = MachineListCache(defaults: defaults)
+        self.forgotten = ForgottenMachines(defaults: defaults)
         self.pushAPI = pushAPI ?? PushAPI(baseURL: client.baseURL)
         self.pushStore = pushStore
         self.connections = connections ?? MachineConnections()
@@ -155,7 +162,7 @@ final class AppRuntime {
             try Task.checkCancellation()
             guard operation == sessionRevision else { return }
             account = restored
-            if let restored { machines = keptMachines.read(accountID: restored.id) } else { keptMachines.forget() }
+            if let restored { split(keptMachines.read(accountID: restored.id)) } else { keptMachines.forget() }
             initialized = true
             notifications.startActivityObservers()
             async let availableProviders = client.providers()
@@ -310,14 +317,47 @@ final class AppRuntime {
     func applyMachineList(_ result: MachineListResult) {
         let removed = Set(result.removedMachineIds ?? [])
         for id in removed { invalidateMachine(id, forgetPairing: true) }
-        applyMachines(result.machines.filter { !removed.contains($0.id) })
+        let listed = result.machines.filter { !removed.contains($0.id) }
+        forgotten.keep(Set(listed.map(\.id)))
+        applyMachines(listed)
         machinesLoaded = true
     }
 
+    /// Drops a machine that left the account.
     func forgetMachine(_ id: String) {
         invalidateMachine(id, forgetPairing: true)
+        forgotten.remove(id)
         machines.removeAll { $0.id == id }
+        forgottenMachines.removeAll { $0.id == id }
         keepMachines()
+    }
+
+    /// As the desktop's Forget on this device: the machine stays on the account, and this device no longer connects to
+    /// it. Its pairing and what was not saved yet stay for when a person uses it again.
+    func forgetOnThisDevice(_ id: String) {
+        guard let index = machines.firstIndex(where: { $0.id == id }) else { return }
+        forgotten.insert(id)
+        forgottenMachines.append(machines.remove(at: index))
+        keepMachines()
+        scheduleNotificationSync()
+        guard let session = sessions[id], session.connected else {
+            invalidateMachine(id, forgetPairing: false)
+            return
+        }
+        // The link closes only after the machine heard to send no more notifications here.
+        Task {
+            await notifications.unsubscribe(session)
+            guard forgotten.ids.contains(id) else { return }
+            invalidateMachine(id, forgetPairing: false)
+        }
+    }
+
+    func useAgain(_ id: String) {
+        guard let index = forgottenMachines.firstIndex(where: { $0.id == id }) else { return }
+        forgotten.remove(id)
+        machines.append(forgottenMachines.remove(at: index))
+        keepMachines()
+        scheduleNotificationSync()
     }
 
     /// As the desktop's Remove from account: the account forgets the machine, and so does this phone. A machine the
@@ -337,7 +377,8 @@ final class AppRuntime {
     private func applyMachines(_ next: [Machine]) {
         let byID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
         let previous = Dictionary(
-            (machines + sessions.values.map(\.machine)).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            (machines + forgottenMachines + sessions.values.map(\.machine)).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first })
         for (id, old) in previous {
             guard let replacement = byID[id] else {
                 invalidateMachine(id, forgetPairing: true)
@@ -347,13 +388,24 @@ final class AppRuntime {
                 invalidateMachine(id, forgetPairing: old.publicKey != replacement.publicKey)
             }
         }
-        machines = next
+        split(next)
         keepMachines()
+    }
+
+    /// Takes the machines of the account apart into the ones this device uses and the ones a person forgot on it.
+    private func split(_ all: [Machine]) {
+        let ids = forgotten.ids
+        machines = all.filter { !ids.contains($0.id) }
+        forgottenMachines = all.filter { ids.contains($0.id) }
     }
 
     /// Tells everything this phone keeps by machine which ones there are.
     private func keepMachines() {
-        if let account { keptMachines.write(machines, accountID: account.id) } else { keptMachines.forget() }
+        if let account {
+            keptMachines.write(machines + forgottenMachines, accountID: account.id)
+        } else {
+            keptMachines.forget()
+        }
         AppUsage.keep(machineIDs: Set(machines.map(\.id)))
         UsageWidgetStore.setMachines(machines.map { UsageWidgetMachine(id: $0.id, name: $0.name) })
         NeedsYouWidgetStore.keep(machineIDs: Set(machines.map(\.id)))
@@ -446,11 +498,13 @@ final class AppRuntime {
         notificationSyncTask?.cancel()
         notificationSyncTask = nil
         await notifications.disable(accountDeleted: accountDeleted)
-        for id in Set(machines.map(\.id)).union(sessions.keys) { invalidateMachine(id, forgetPairing: true) }
+        for id in Set((machines + forgottenMachines).map(\.id)).union(sessions.keys) {
+            invalidateMachine(id, forgetPairing: true)
+        }
         sessions.removeAll()
         connections.disconnectAll()
         account = nil
-        machines = []
+        split([])
         machinesLoaded = false
         keepMachines()
         problem = nil

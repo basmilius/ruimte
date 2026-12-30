@@ -107,7 +107,7 @@ struct OpenProjectSheet: View {
     private func state(of machine: Machine) -> String {
         let session = runtime.session(for: machine)
         guard session.connected else {
-            return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
+            return MachineStateLine.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
         }
         let open = projects.open.filter { $0.machine.id == machine.id }.count
         guard open > 0 else { return String(localized: "Online") }

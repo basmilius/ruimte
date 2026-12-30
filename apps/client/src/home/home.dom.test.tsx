@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test';
 import { useChats, useProviderAccountsStore } from '@adecore/agents-react/state';
 import { PROMPT_SAMPLES } from '@adecore/agents-react/testing';
 import { compileUiBlock } from '@adecore/intelligent-ui';
@@ -480,8 +480,15 @@ describe('the first column', () => {
     });
 
     test('an agent stands under Finished after it was read', async () => {
+        const read = Date.UTC(2026, 0, 1);
+        setSystemTime(read);
+        release.push(() => setSystemTime());
         chats = [chatInfoOf('docs')];
-        studio.answer('push.attention', () => ({ entries: [{ nodeId: 'docs', issuedAt: 100, readThrough: 100, finishedAt: 100 }], marksFrom: 0, turns: true }));
+        studio.answer('push.attention', () => ({
+            entries: [{ nodeId: 'docs', issuedAt: 100, readThrough: 100, finishedAt: 100, readAt: read }],
+            marksFrom: 0,
+            turns: true
+        }));
         addMachine(studio, STUDIO, 'Studio', ATLAS);
         await open();
         await until(() => sectionTitled('Finished') !== null);

@@ -75982,6 +75982,11 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 9007199254740991
+            },
+            "readAt": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -104693,6 +104698,11 @@
         "maximum": 9007199254740991
       },
       "finishedAt": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "readAt": {
         "type": "integer",
         "minimum": 0,
         "maximum": 9007199254740991

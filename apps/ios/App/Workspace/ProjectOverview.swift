@@ -72,6 +72,7 @@ extension ProjectGitLine {
 
 struct ProjectOverviewRow: Identifiable {
     let row: UnifiedProjectRow
+    var reach = MachineLinkState.connected(relayed: false)
     var activity: ProjectActivity?
     var git: ProjectGitLine?
     var id: UnifiedProjectRow.ID { row.id }
@@ -100,13 +101,6 @@ struct ProjectOverviewRow: Identifiable {
         let line = [git?.branch, state].compactMap { $0 }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }
-}
-
-struct ProjectMachineGroup: Identifiable {
-    let machine: Machine
-    let reach: MachineLinkState
-    var rows: [ProjectOverviewRow]
-    var id: String { machine.id }
 }
 
 enum ProjectOverview {
@@ -171,23 +165,18 @@ enum ProjectOverview {
         return activity
     }
 
-    /// Per machine, the projects in the order they were opened and the machine's Chats after them. A machine goes
-    /// first when one of its projects was opened last; a machine without any of these has no group.
-    static func groups(
+    /// The projects of every machine in the order they were opened, then the Chats of each. What is on a machine that is
+    /// offline goes after the rest of its kind.
+    static func rows(
         open: [UnifiedProjectRow], chats: [UnifiedProjectRow], reach: (Machine) -> MachineLinkState,
         activity: (UnifiedProjectRow.ID) -> ProjectActivity?, git: (UnifiedProjectRow.ID) -> ProjectGitLine?
-    ) -> [ProjectMachineGroup] {
-        var order: [String] = []
-        var groups: [String: ProjectMachineGroup] = [:]
-        for row in open + chats {
-            let overview = ProjectOverviewRow(row: row, activity: activity(row.id), git: git(row.id))
-            if groups[row.machine.id] == nil {
-                order.append(row.machine.id)
-                groups[row.machine.id] = ProjectMachineGroup(machine: row.machine, reach: reach(row.machine), rows: [])
+    ) -> [ProjectOverviewRow] {
+        [open, chats].flatMap { rows in
+            rows.map {
+                ProjectOverviewRow(row: $0, reach: reach($0.machine), activity: activity($0.id), git: git($0.id))
             }
-            groups[row.machine.id]?.rows.append(overview)
+            .onlineFirst { $0.reach == .offline }
         }
-        return order.compactMap { groups[$0] }.onlineFirst { $0.reach == .offline }
     }
 }
 

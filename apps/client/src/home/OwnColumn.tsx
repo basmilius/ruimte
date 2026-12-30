@@ -1,3 +1,4 @@
+import { useNow } from '@adecore/ui';
 import type { HomeState, ProjectSummary } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +12,7 @@ import { useEndpoints } from '@/state/endpoints';
 import { useHome } from '@/state/home';
 import { listedEndpoints } from '@/state/local-machine';
 import { useProjectList } from '@/state/project-list';
-import { useFinishedAt } from '@/state/push-attention';
+import { useTurnEnds } from '@/state/push-attention';
 import { useConnections } from '@/transport/status';
 import { onFirstTry } from './first-try';
 import { FoldingSection } from './FoldingSection';
@@ -38,6 +39,7 @@ const UNLISTED_CHATS: Omit<ProjectSummary, 'projectId'> = {
     scratch: true
 };
 const LISTS = ['working', 'stopped', 'finished'] as const;
+const MINUTE_MS = 60_000;
 
 /* The machines whose rows are missing. One that never had a project open is only known by its link. */
 function useAwayMachines(incomplete: readonly IncompleteSource[]): IncompleteSource[] {
@@ -92,7 +94,8 @@ function useReplacedRows(machine: HomeMachine | null, home: HomeState | null, st
 export function OwnColumn({ machine, home, startsOnPage }: { machine: HomeMachine | null; home: HomeState | null; startsOnPage: boolean }) {
     const { t } = useTranslation(['home', 'shell']);
     const stores = useAgentStores();
-    const finishedAt = useFinishedAt();
+    const turnEnds = useTurnEnds();
+    const now = useNow(MINUTE_MS);
     const { groups, incomplete } = useSidebarGroups(true, null, NOTHING_EXPANDED, stores);
     const away = useAwayMachines(incomplete);
     const { before } = useWays();
@@ -114,7 +117,7 @@ export function OwnColumn({ machine, home, startsOnPage }: { machine: HomeMachin
         }));
     const machines = [...new Set(projects.map((project) => project.endpointId))];
     const homeChats = useHome((state) => state.chats);
-    const lists = homeGroups(projects, { ...stores, finishedAt }, new Set(Object.values(homeChats).flat()));
+    const lists = homeGroups(projects, { ...stores, turnEnds }, new Set(Object.values(homeChats).flat()), now);
     const replaced = useReplacedRows(machine, home, stores);
     const waits = replaced.length === 0 ? lists.waiting : byWait([...lists.waiting, ...replaced]);
     const waiting = waits.length;

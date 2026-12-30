@@ -431,7 +431,7 @@ enum MachineReach {
         }
         if connecting { return String(localized: "Connecting") }
         if let lastSeen {
-            return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: lastSeen)
+            return MachineStateLine.state(reach: .offline, latency: nil, lastSeen: lastSeen)
         }
         return problem ?? String(localized: "Not connected")
     }

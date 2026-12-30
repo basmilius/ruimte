@@ -86,6 +86,7 @@ final class NowModel {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
                     activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt,
+                    readAt: attention.readAt,
                     stops: attention.stops.merging(delegated.stops) { own, _ in own },
                     silentSince: feed.session.alerts.silentSince),
                 snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason,
@@ -202,11 +203,13 @@ final class NowModel {
 
     /// What the first column of Home lists. The last chat asks at the prompt box, so only the ones before it stand here.
     func home(
-        with routines: ScheduledBoard, of standing: HomeStanding?, failures: RoutineFailures = .shared
+        with routines: ScheduledBoard, of standing: HomeStanding?, at date: Date = .now,
+        failures: RoutineFailures = .shared
     ) -> HomeBoard {
         HomeBoard(
             board(with: routines, failures: failures).adding(replaced(in: standing)), entries: entries,
-            away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), task: task(for:))
+            away: Set(feeds.filter { $0.value.session.lost || $0.value.problem != nil }.keys), at: date,
+            task: task(for:))
     }
 
     /// What waits under the amber button of every other page, the earlier chats of Home among it.

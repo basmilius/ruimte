@@ -139,7 +139,9 @@ import UIKit
             UIHostingController(
                 rootView: HomeAgentColumns(
                     part: .first, runtime: design.runtime, now: NowModel(), home: home, folds: .shared,
-                    doors: HomeDoors(open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, addMachine: {}),
+                    doors: HomeDoors(
+                        open: { _ in }, openRoutine: { _ in }, openProject: { _ in }, openSheet: { _, _ in },
+                        addMachine: {}),
                     openLink: { _ in }, newChat: {}, openFolder: {}
                 )
                 .environment(\.movedOn, movedOn(notifications))))
