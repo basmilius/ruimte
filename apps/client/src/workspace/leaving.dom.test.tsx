@@ -14,7 +14,7 @@ import { dismissClose, useUnsavedClose } from '@/state/unsaved-close';
 import { setAuxWindowId } from '@/state/window-target';
 import { workspaceIsLive } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
-import { clickOn, MOD, mount, until, type Mounted } from '../../testing/dom';
+import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { FAKE_PROJECT, openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -73,9 +73,9 @@ function shownProject(): string | undefined {
     return useProject.getState().current?.projectId;
 }
 
-/* Whether the project acts on a key with the modifier of its shortcuts. */
+/* Whether the project acts on a key with Command, the modifier under the shell of `installDesktop`. */
 async function takesKey(key: string): Promise<boolean> {
-    const event = new KeyboardEvent('keydown', { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true, ...MOD });
+    const event = new KeyboardEvent('keydown', { key, code: `Key${key.toUpperCase()}`, bubbles: true, cancelable: true, metaKey: true });
     await act(async () => void document.body.dispatchEvent(event));
 
     return event.defaultPrevented;
