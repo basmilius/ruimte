@@ -32,6 +32,7 @@ export function BrowserRunDialog() {
     const session = useBrowserRuns((state) =>
         shown === null ? undefined : state.sessions[shown.endpointId]?.find(({ sessionId }) => sessionId === page?.sessionId)
     );
+    const live = session?.pages.some(({ id, code }) => id === page?.id && code !== 'crashed') === true;
     const streams = useServers((state) => shown !== null && state.byEndpoint[shown.endpointId]?.streamingAllowed !== false);
 
     return (
@@ -57,7 +58,7 @@ export function BrowserRunDialog() {
                         sessionId={page.sessionId}
                         page={page.id}
                         width={LARGE_PICTURE_PX}
-                        watching={requested !== null && session !== undefined && streams}
+                        watching={requested !== null && live && streams}
                         large
                         className="min-h-0 grow"
                     />

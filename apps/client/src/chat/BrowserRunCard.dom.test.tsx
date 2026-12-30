@@ -295,6 +295,28 @@ describe('the card of what an agent does in browsers of its own', () => {
         expect(places.every((place, i) => place > (places[i - 1] ?? -1))).toBe(true);
     });
 
+    test('stays done while a later turn does something else with the browser still open', async () => {
+        const answer = 'session\ts1\thttp://localhost:3000/login\npage\tchrome\tdone\t4/4\tWelcome';
+        const turn = (id: string, state: string): ChatItem => ({ id, kind: 'turn', createdAt: 0, state, endedAt: null, costUsd: 0, turnId: id }) as ChatItem;
+        const items = [turn('t1', 'completed'), { ...call({ url: URL, steps: SIGN_IN }, answer), turnId: 't1' } as ChatItem, turn('t2', 'running')];
+        await openChat(items, { info: { status: 'running', activeTurnId: 't2' } });
+        await machineSays([pageAt('chrome', 4, { state: 'idle' })], { busy: false });
+        await clickOn([...page.host.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Worked'))!);
+        expect(text()).toContain('5 steps');
+        expect(text()).not.toContain('Thinking');
+        expect(machine.requests('browserRun.watch')).toEqual([]);
+    });
+
+    test('asks for a picture again once a page that crashed is replaced', async () => {
+        await openChat([call({ url: URL, steps: SIGN_IN }, null, 'running')]);
+        await machineSays([pageAt('chrome', 1)]);
+        await until(() => machine.requests('browserRun.watch').length === 1);
+        await machineSays([pageAt('chrome', 1, { state: 'failed', code: 'crashed' })]);
+        await until(() => machine.requests('browserRun.unwatch').length === 1);
+        await machineSays([pageAt('chrome', 0)]);
+        await until(() => machine.requests('browserRun.watch').length === 2);
+    });
+
     test('gives each kind of tool its own card in one run, with only the last at work', async () => {
         const state = 'app\tMail\tcom.apple.mail\t812\ntree\t[4] Button "New Message" (10,10 20x20)';
         await openChat([call({ app: 'Mail' }, state, 'done', 'computer_state'), call({ url: URL, steps: SIGN_IN }, null, 'running')]);

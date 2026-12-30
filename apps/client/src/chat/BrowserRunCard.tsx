@@ -1,5 +1,5 @@
 import type { ToolRunCardProps, ToolRunStep } from '@adecore/agents-react';
-import { useChats } from '@adecore/agents-react/state';
+import { useChatRow, useChats } from '@adecore/agents-react/state';
 import { Button, Icon, Spinner } from '@adecore/ui';
 import type { BrowserRunSession } from '@ruimte/contracts';
 import clsx from 'clsx';
@@ -191,6 +191,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
     const sessions = useNodeBrowserRuns(endpointId, chatId);
     const approvals = useNodeBrowserRunApprovals(endpointId, chatId);
     const working = useChats((state) => state.statusByKey[endpointKey(endpointId, chatId)]?.info.status === 'running');
+    const lastId = steps.at(-1)?.id ?? '';
+    const ofThisTurn = useChatRow(chatId, (row) => row !== undefined && row.structure[lastId]?.turnId === row.info.activeTurnId);
     const machine = useEndpointLabel(endpointId) ?? localEndpointLabel();
     const streams = useServers((state) => state.byEndpoint[endpointId]?.streamingAllowed !== false);
     const films = useMachineAnswers(endpointId, 'browserRun.watch');
@@ -202,8 +204,8 @@ export function BrowserRunCard({ scopeId: endpointId, chatId, steps, latest, exp
     const asks = open.some((session) => approvals.some((approval) => approval.sessionId === session.sessionId));
     const paused = open.some((session) => session.paused);
     const called = steps.some((step) => step.kind === 'call' && step.state === 'running');
-    // A session outlives the turn for its next call. Then nothing moves and the card reads as done, unless the person holds it.
-    const atWork = latest && (called || paused || asks || (open.length > 0 && (working || open.some((session) => session.busy))));
+    // A session outlives the turn for its next call. Then nothing moves and the card reads as done, unless the person holds it, and what a later turn does elsewhere is not its work.
+    const atWork = latest && (called || paused || asks || (open.length > 0 && ((working && ofThisTurn) || open.some((session) => session.busy))));
     // The large page has a stream of its own, and the small ones stand still under it.
     const watching = atWork && films && streams && !enlarged;
 

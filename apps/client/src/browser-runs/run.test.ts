@@ -51,6 +51,43 @@ describe('a run of browser_run calls', () => {
         ]);
     });
 
+    test('a call the machine refused while the last one still ran stands nowhere in the progress', () => {
+        const steps = [
+            { do: 'click', text: 'Build' },
+            { do: 'wait', text: 'Built' }
+        ];
+        const first = call({ url: 'http://localhost/a', steps }, 'session\ts1\thttp://localhost/a\npage\tchrome\twaiting\t2/2\tworking\tstill at that step');
+        const refused = call(
+            {
+                session: 's1',
+                steps: [
+                    { do: 'click', text: 'Deploy' },
+                    { do: 'click', text: 'Confirm' }
+                ]
+            },
+            'refused busy: chrome still runs the steps of the last call',
+            'error'
+        );
+        expect(readBrowserRun([first, refused], [SESSION]).now).toMatchObject({ verb: 'wait', object: 'Built' });
+
+        const poll = call({ session: 's1' }, 'session\ts1\thttp://localhost/a\npage\tchrome\tdone\t2/2\tDone');
+        const done = readBrowserRun([first, refused, poll], []);
+        expect(done.lines.get(first.id)!.map((line) => line.verb)).toEqual(['open', 'click', 'wait']);
+    });
+
+    test('a page that a later call left alone keeps how far it got', () => {
+        const steps = [{ do: 'click', text: 'Build' }];
+        const both = call(
+            { url: 'http://localhost/a', steps, browsers: ['chrome', 'chrome@390x844'] },
+            ['session\ts1\thttp://localhost/a', 'page\tchrome\tdone\t1/1\tA', 'page\tchrome@390x844\tfailed\t1/1\tcovered\tbutton'].join('\n')
+        );
+        const one = call({ session: 's1', browsers: ['chrome'], steps: [...steps, ...steps] }, 'session\ts1\thttp://localhost/a\npage\tchrome\tdone\t2/2\tA');
+        expect(readBrowserRun([both, one], []).pages).toMatchObject([
+            { id: 'chrome', done: 2, total: 2, state: 'idle' },
+            { id: 'chrome@390x844', done: 0, total: 1, state: 'failed' }
+        ]);
+    });
+
     test('the address is where the pages ended up, not where they began', () => {
         const steps = [{ do: 'click', text: 'Sign in' }];
         const first = call({ url: 'http://localhost/login', steps }, 'session\ts1\thttp://localhost/carts?id=1\npage\tchrome\tdone\t1/1\tCarts');

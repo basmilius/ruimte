@@ -25,7 +25,7 @@ export interface RunPage {
     state: BrowserRunPage['state'];
     done: number;
     total: number;
-    /* The session is open, so the page can be watched. */
+    /* The session is open and the page did not crash, so it can be watched. */
     live: boolean;
     /* Its address is not there yet, so a picture of it would be of an empty page. */
     loading: boolean;
@@ -102,7 +102,7 @@ function textOf(value: unknown): string | null {
     return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-/* A step as a person reads it. `typed` holds every text the agent filled in, which no line shows. */
+/* A step as a person reads it. `typed` holds every text the calls of this card filled in, which none of its lines shows. */
 function stepOf(raw: unknown, typed: readonly string[]): Step {
     const fields = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const verb = STEP_VERBS.find((candidate) => candidate === fields.do) ?? 'run';
@@ -173,7 +173,7 @@ function readBatches(calls: readonly Call[]): Batch[] {
         const raw = Array.isArray(call.input.steps) ? call.input.steps : [];
         const url = textOf(call.input.url);
         const pages = lines.filter(([word]) => word === 'page').flatMap(answeredPage);
-        const before = batches.findLast((batch) => batch.session !== null && batch.session === session);
+        const before = batches.findLast((batch) => batch.session !== null && batch.session === session && batch.refused === null);
 
         if (raw.length === 0 && url === null && before !== undefined) {
             before.running = call.state === 'running';
@@ -267,6 +267,14 @@ function currentLine({ opens, steps, pages }: Batch): RunLine | null {
     return step === undefined ? null : { ...step, state: 'running', code: null, page: null };
 }
 
+/* Every page of the session these calls ended in, as the last call that ran on it left it. */
+function lastPages(batches: readonly Batch[]): Array<Progress & { sessionId: string | null }> {
+    const sessionId = batches.findLast((batch) => batch.pages.length > 0)?.session ?? null;
+    const pages = new Map(batches.filter((batch) => batch.session === sessionId).flatMap((batch) => batch.pages.map((page) => [page.id, page])));
+
+    return [...pages.values()].map((page) => ({ ...page, sessionId }));
+}
+
 /* A session belongs to these calls when one of them named it, or when a call that has not answered yet opened it. */
 function openSessions(batches: readonly Batch[], calls: readonly Call[], sessions: readonly BrowserRunSession[]): BrowserRunSession[] {
     const named = new Set(batches.map((batch) => batch.session));
@@ -285,7 +293,8 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
     const open = openSessions(batches, calls, sessions);
 
     for (const session of open) {
-        const batch = batches.findLast((candidate) => candidate.session === session.sessionId) ?? batches.findLast((candidate) => candidate.session === null);
+        const accepted = batches.filter((candidate) => candidate.refused === null);
+        const batch = accepted.findLast((candidate) => candidate.session === session.sessionId) ?? accepted.findLast((candidate) => candidate.session === null);
 
         if (batch === undefined) {
             continue;
@@ -313,19 +322,19 @@ export function readBrowserRun(steps: readonly ToolRunStep[], sessions: readonly
     const pages: RunPage[] =
         open.length > 0
             ? open.flatMap((session) =>
-                  session.pages.map(({ id, state, done, total, loading = false }) => ({
+                  session.pages.map(({ id, state, done, total, code, loading = false }) => ({
                       id,
                       sessionId: session.sessionId,
                       state,
                       done,
                       total,
-                      live: true,
+                      live: code !== 'crashed',
                       loading
                   }))
               )
-            : (batches.findLast((batch) => batch.pages.length > 0)?.pages ?? []).map(({ id, state, done, total, code }) => ({
+            : lastPages(batches).map(({ id, state, done, total, code, sessionId }) => ({
                   id,
-                  sessionId: last?.session ?? null,
+                  sessionId,
                   state: state === 'failed' && ENDED.has(code ?? '') ? 'idle' : state,
                   done,
                   total,
