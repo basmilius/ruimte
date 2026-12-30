@@ -231,7 +231,7 @@ import os
         let destination = NotificationDestination(
             machineID: show.machineID, nodeID: show.nodeID, target: show.terminal ? "terminal" : "chat")
         guard UIApplication.shared.applicationState != .active else {
-            runtime.notifications.destination = destination
+            runtime.notifications.ask(for: destination)
             return
         }
         let center = UNUserNotificationCenter.current()
@@ -253,7 +253,7 @@ import os
         guard let show = pendingShow else { return }
         pendingShow = nil
         guard Date.now.timeIntervalSince(show.at) < Self.showFor else { return }
-        runtime.notifications.destination = show.destination
+        runtime.notifications.ask(for: show.destination)
     }
 
     // MARK: Timings

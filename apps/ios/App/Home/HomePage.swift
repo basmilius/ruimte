@@ -377,6 +377,8 @@ struct HomeKeeper: ViewModifier {
     let home: HomeModel
     /// Moves when a person asked for what waits on them.
     var asked = 0
+    /// Moves when a tap from outside the app landed on a page, which the answer would stand over.
+    var landings = 0
     /// The machine a notification asked Home for, taken once.
     var machine: Binding<String?> = .constant(nil)
     @Environment(\.scenePhase) private var phase
@@ -395,6 +397,9 @@ struct HomeKeeper: ViewModifier {
                 if runtime.machines.isEmpty || runtime.machines.contains(where: { $0.id == id }) {
                     home.pick(id, runtime: runtime)
                 }
+            }
+            .onChange(of: landings) { _, _ in
+                if let answer = home.store?.kept.answer, answer.opens { answer.fold() }
             }
             .onAppear(perform: reconcile)
             .onDisappear { home.stop() }

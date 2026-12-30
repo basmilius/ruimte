@@ -100,6 +100,8 @@ final class PhoneRouter {
     var needsYouFocus: String?
     /// Moves when a notification about a machine asked for the first column of Home.
     private(set) var homeAsked = 0
+    /// Moves with every tap from outside the app that landed here, which folds the answer over Home.
+    private(set) var landings = 0
     /// The machine whose Home a notification asked for, until Home stands on it.
     var homeMachine: String?
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
@@ -139,6 +141,8 @@ final class PhoneRouter {
     /// A notification about a request lands where the person was, with Needs you over it. One about a machine or a chat
     /// of Home opens Home, and any other its chat or terminal on its own over the tab the person was on.
     func open(_ notification: NotificationDestination, waits: Bool, onHome place: HomeChatPlace? = nil) {
+        landings += 1
+        needsYou = false
         if let place {
             tab = .home
             path = []

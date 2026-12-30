@@ -102,7 +102,9 @@ struct AppHome: View {
             }
         }
         .preferredColorScheme(appearance.colorScheme)
-        .onChange(of: runtime.account?.id) { _, _ in
+        .onChange(of: runtime.account?.id) { before, _ in
+            // The first account finds the routers new, and may arrive together with a place to land on.
+            guard before != nil else { return }
             router = PhoneRouter()
             padRouter = PadRouter()
         }
@@ -113,12 +115,15 @@ struct AppHome: View {
         .onChange(of: runtime.notifications.enabled) { _, enabled in
             if enabled { onboarding.finish() }
         }
-        .onChange(of: runtime.notifications.destination) { _, destination in
+        // Initial, since a tap may be what opens the window.
+        .onChange(of: runtime.notifications.destination, initial: true) { _, destination in
             // Every window hears of it, and the first one takes it.
             guard let destination, runtime.notifications.destination == destination else { return }
             SplashScreen.shared.skip()
             settings = false
             addingMachine = false
+            // The page looks its node up in Now, which may not have heard yet of a machine that arrived with it.
+            now.reconcile(runtime: runtime)
             let place = HomeChatMemory().place(
                 of: destination.nodeID, on: destination.machineID,
                 subagents: runtime.session(machineID: destination.machineID)?.attention.subagents ?? [:])
@@ -130,7 +135,7 @@ struct AppHome: View {
                 }
                 router.open(destination, waits: waits, onHome: place)
             }
-            runtime.notifications.destination = nil
+            runtime.notifications.landed()
         }
         .onChange(of: phase, initial: true) { _, current in
             runtime.connections.setScene(sceneID, foreground: current != .background)

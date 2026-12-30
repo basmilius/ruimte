@@ -35,7 +35,7 @@ struct PadHome: View {
         .environment(\.openMobileWorkspace, router.openAction())
         .environment(router)
         .environment(\.sidebarRouter, router)
-        .modifier(HomeKeeper(runtime: runtime, home: home, machine: $router.homeMachine))
+        .modifier(HomeKeeper(runtime: runtime, home: home, landings: router.landings, machine: $router.homeMachine))
         .environment(
             \.needsYou,
             NeedsYouPresenter(
@@ -65,7 +65,9 @@ struct PadHome: View {
             openRoutine: { router.open(page(of: $0)) },
             openProject: { target in
                 guard let session = runtime.session(machineID: target.machineID) else { return }
-                router.openProject(MobileWorkspace(session: session, projectID: target.projectID))
+                let workspace = MobileWorkspace(session: session, projectID: target.projectID)
+                router.openProject(workspace)
+                if !target.isLaunch { router.openProject(workspace, view: target.viewID) }
             },
             addMachine: addMachine)
     }

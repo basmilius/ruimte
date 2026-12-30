@@ -142,7 +142,7 @@ struct SceneRestoration: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The account replaces the routers as it arrives, so a place restored before it would go with the old ones.
+            // Without the machines of the account, every place counts as gone.
             .task(id: runtime.account != nil && !runtime.machines.isEmpty) {
                 guard !settled, runtime.account != nil, !runtime.machines.isEmpty else { return }
                 await restore()
@@ -155,9 +155,11 @@ struct SceneRestoration: ViewModifier {
 
     private var place: ScenePlace? { MobileDevice.isPad ? padRouter.place : router.place }
 
+    /// A tap that led to Home leaves it where it was, so the landings tell.
     private var untouched: Bool {
         MobileDevice.isPad
-            ? padRouter.detail == .now && padRouter.path.isEmpty : router.path.isEmpty && router.tab == .home
+            ? padRouter.detail == .now && padRouter.path.isEmpty && padRouter.landings == 0
+            : router.path.isEmpty && router.tab == .home && router.landings == 0
     }
 
     private func restore() async {

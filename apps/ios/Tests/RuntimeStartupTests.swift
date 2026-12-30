@@ -69,6 +69,75 @@ final class RuntimeStartupTests: XCTestCase {
         XCTAssertNil(session)
     }
 
+    // MARK: A tap that opened the app
+
+    private func widgetURL(_ machineID: String) throws -> URL {
+        try XCTUnwrap(URL(string: "ruimte://node?machine=\(machineID)&node=chat&target=chat"))
+    }
+
+    @MainActor func testATapWaitsForTheMachineTheAddressBookNames() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        let notifications = fixture.runtime.notifications
+        notifications.openActivityURL(try widgetURL("startup-machine"))
+        XCTAssertNil(notifications.destination)
+        let startup = Task { await fixture.runtime.start() }
+        await fixture.probe.waitForMachines()
+        XCTAssertNotNil(fixture.runtime.account)
+        XCTAssertNil(notifications.destination, "The account is there and its machine is not")
+
+        await fixture.probe.releaseMachines()
+        await startup.value
+        XCTAssertEqual(notifications.destination?.machineID, "startup-machine")
+        XCTAssertEqual(notifications.destination?.nodeID, "chat")
+        notifications.landed()
+        XCTAssertNil(notifications.destination)
+    }
+
+    @MainActor func testATapOnAKeptMachineDoesNotWaitForTheAddressBook() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        fixture.kept.write([machine("startup-machine")], accountID: "startup-account")
+        fixture.runtime.notifications.openActivityURL(try widgetURL("startup-machine"))
+        let startup = Task { await fixture.runtime.start() }
+        await fixture.probe.waitForMachines()
+        XCTAssertEqual(fixture.runtime.notifications.destination?.machineID, "startup-machine")
+        await fixture.probe.releaseMachines()
+        await startup.value
+    }
+
+    @MainActor func testATapThatCannotBeReachedIsForgottenWhenTheStartEnds() async throws {
+        for offline in [false, true] {
+            let fixture = try RuntimeStartupFixture(machineFailure: offline)
+            defer { fixture.close() }
+            let notifications = fixture.runtime.notifications
+            notifications.openActivityURL(try widgetURL("gone"))
+            await fixture.probe.releaseMachines()
+            await fixture.runtime.start()
+            XCTAssertNil(notifications.destination)
+
+            fixture.runtime.machines = [machine("gone")]
+            XCTAssertNil(notifications.destination, "It does not come up once the machine is there after all")
+        }
+    }
+
+    @MainActor func testATapDoesNotReachTheNextAccount() async throws {
+        let fixture = try RuntimeStartupFixture()
+        defer { fixture.close() }
+        await fixture.probe.releaseMachines()
+        await fixture.runtime.start()
+        let notifications = fixture.runtime.notifications
+        notifications.openActivityURL(try widgetURL("startup-machine"))
+        XCTAssertNotNil(notifications.destination)
+        await fixture.runtime.signOut()
+        // Without an account there is nothing to land on, so this one is not kept either.
+        notifications.ask(for: NotificationDestination(machineID: "startup-machine", nodeID: "chat", target: "chat"))
+
+        fixture.runtime.account = Account(id: "another-account", provider: .apple, login: nil)
+        fixture.runtime.machines = [machine("startup-machine")]
+        XCTAssertNil(notifications.destination)
+    }
+
     // MARK: The machines of an earlier start
 
     private func machine(_ id: String, name: String = "Kept") -> Machine {

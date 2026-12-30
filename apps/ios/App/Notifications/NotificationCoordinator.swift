@@ -74,7 +74,7 @@ import UIKit
     }
 
     static func open(_ route: NotificationDestination) async {
-        await hand { $0.destination = route }
+        await hand { $0.ask(for: route) }
     }
 
     private static func hand(_ response: @escaping @MainActor (NotificationCoordinator) async -> Void) async {
@@ -185,7 +185,14 @@ struct NotificationDestination: Identifiable, Hashable {
     var supportsActivities: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     var problem: String?
     var busy = false
-    var destination: NotificationDestination?
+    /// What a tap asked for, until a window takes it.
+    private var asked: NotificationDestination?
+    /// What was asked for once a window can go there. The machines this phone kept may miss one the account has, so
+    /// what they do not name waits for the start to end.
+    var destination: NotificationDestination? {
+        guard let runtime, runtime.account != nil, let asked else { return nil }
+        return !runtime.starting || knows(asked) ? asked : nil
+    }
     private var activityTasks: [String: Task<Void, Never>] = [:]
     private var activityDiscoveryTask: Task<Void, Never>?
     private var startTokenTask: Task<Void, Never>?
@@ -653,9 +660,31 @@ struct NotificationDestination: Identifiable, Hashable {
         await updateBadge()
     }
 
+    /// Leads a window to a place, at once or when the start has read the account. Without an account there is none.
+    func ask(for destination: NotificationDestination) {
+        guard let runtime, !runtime.signingOut, runtime.starting || runtime.account != nil else { return }
+        asked = destination
+    }
+
+    /// A window took what was asked for, or nothing should.
+    func landed() { asked = nil }
+
+    /// Forgets what the start that just ended brought no account or machine for.
+    func dropUnreachable() {
+        if let asked, runtime?.account == nil || !knows(asked) { landed() }
+    }
+
+    private func knows(_ destination: NotificationDestination) -> Bool {
+        destination.machineID.isEmpty || lists(destination.machineID)
+    }
+
+    private func lists(_ machineID: String) -> Bool {
+        runtime?.machines.contains { $0.id == machineID } == true
+    }
+
     func openActivityURL(_ url: URL) {
         if url.scheme == "ruimte", url.host == "now" {
-            destination = NotificationDestination(machineID: "", nodeID: "", target: "machine")
+            ask(for: NotificationDestination(machineID: "", nodeID: "", target: "machine"))
             return
         }
         if url.scheme == "ruimte", url.host == "node" {
@@ -666,7 +695,7 @@ struct NotificationDestination: Identifiable, Hashable {
             let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
             let machine = parts.queryItems?.first(where: { $0.name == "machine" })?.value,
             let collapse = parts.queryItems?.first(where: { $0.name == "collapse" })?.value,
-            runtime?.machines.contains(where: { $0.id == machine }) == true,
+            runtime?.starting == true || lists(machine),
             collapse == Self.collapseID(machineID: machine)
         else { return }
         if let node = parts.queryItems?.first(where: { $0.name == "node" })?.value,
@@ -674,9 +703,9 @@ struct NotificationDestination: Identifiable, Hashable {
             let target = parts.queryItems?.first(where: { $0.name == "target" })?.value,
             target == "terminal" || target == "chat"
         {
-            destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
+            ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target))
         } else {
-            destination = NotificationDestination(machineID: machine, nodeID: "", target: "machine")
+            ask(for: NotificationDestination(machineID: machine, nodeID: "", target: "machine"))
         }
     }
 
@@ -689,9 +718,9 @@ struct NotificationDestination: Identifiable, Hashable {
         let target = value("target")
         // A view comes from the project widget, which lists every kind; the needs-you widgets name a session.
         guard !node.isEmpty, node.count <= 256, ["chat", "terminal", "view"].contains(target),
-            runtime?.machines.contains(where: { $0.id == machine }) == true
+            runtime?.starting == true || lists(machine)
         else { return }
-        destination = NotificationDestination(machineID: machine, nodeID: node, target: target)
+        ask(for: NotificationDestination(machineID: machine, nodeID: node, target: target))
     }
 
     private struct OpenedPush {
@@ -734,7 +763,7 @@ struct NotificationDestination: Identifiable, Hashable {
         }
         guard response != .open else {
             await markSeen(machineID: push.route.machineID, nodeID: push.route.nodeID)
-            destination = push.route
+            ask(for: push.route)
             return
         }
         // An answer leaves the open project where it was; the notice about one that did not land opens the chat.
@@ -810,7 +839,7 @@ struct NotificationDestination: Identifiable, Hashable {
                 UNNotificationRequest(identifier: "ruimte.answer.\(UUID().uuidString)", content: content, trigger: nil))
         } catch {
             self.problem = message
-            destination = route
+            ask(for: route)
         }
     }
 

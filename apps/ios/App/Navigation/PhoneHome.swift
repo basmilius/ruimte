@@ -118,7 +118,9 @@ struct PhoneHome: View {
         .environment(\.showRoutines, { router.showRoutines($0) })
         .background { HomeWaitingReader(now: now, scheduled: scheduled, home: home, waiting: $waiting) }
         .modifier(
-            HomeKeeper(runtime: runtime, home: home, asked: router.homeAsked, machine: Bindable(router).homeMachine)
+            HomeKeeper(
+                runtime: runtime, home: home, asked: router.homeAsked, landings: router.landings,
+                machine: Bindable(router).homeMachine)
         )
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
