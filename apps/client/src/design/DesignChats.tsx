@@ -3,23 +3,25 @@ import { ChatList, type ChatListEntry } from '@adecore/agents-react/chat/ui';
 import { AgentIcon } from '@adecore/agents-react/providers';
 import { useChats } from '@adecore/agents-react/state';
 import { Icon, IconButton, PanelHeader, ScrollArea } from '@adecore/ui';
-import type { DesignPlace, ViewChat } from '@ruimte/contracts';
+import { chatWaitAsk, type DesignPlace, type ViewChat } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ArrowLeft, MessageSquare, Plus } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChatAgentMenu } from '@/agents/AgentMenus';
 import { addDesignChat } from '@/agents/nodes';
-import { useChatStarts } from '@/design/chat-start-times';
+import { useDesignChatGlances } from '@/design/chat-glances';
 import { ChatBody } from '@/nodes/ChatBody';
 import { nodeWork } from '@/state/agent-work';
 import { isUnseen, useAttention } from '@/state/attention';
 import { useEndpointId } from '@/state/current-endpoint';
 import { useDesignChat } from '@/state/design-chat';
 import { useDesignOfChat } from '@/state/design-places';
+import { endpointKey } from '@/state/keys';
 import { nodeStop } from '@/state/node-stop';
 import { nodeStatus, type StatusOf } from '@/state/sessions';
 import { useTasks } from '@/state/tasks';
+import { waitAskLine } from '@/state/wait-ask';
 import { useTransportStatus } from '@/transport/status';
 
 // The first one is what the dot on the way to the list shows, so what asks for a person goes ahead of what only informs.
@@ -73,11 +75,13 @@ const NEWS_DOT: Record<ChatNews, string> = {
 
 function DesignChatList({ design, currentId, focused }: { design: DesignPlace; currentId: string; focused: boolean }) {
     const { t } = useTranslation('common');
+    const endpointId = useEndpointId();
+    const activity = useChats((state) => state.activityByKey);
     const pick = useDesignChat((state) => state.pick);
     const [openedAt] = useState(() => Date.now());
     const list = useRef<HTMLElement>(null);
     const news = useChatNews(design.chats);
-    const starts = useChatStarts(design.chats, openedAt);
+    const glances = useDesignChatGlances(design.chats, openedAt);
 
     // The button that opened the list went with the chat, and a keyboard would start again at the top of the window.
     const takeFocus = useEffectEvent(() => {
@@ -91,14 +95,31 @@ function DesignChatList({ design, currentId, focused }: { design: DesignPlace; c
     // The newest first, which the list keeps for two chats of the same moment.
     const entries = design.chats.toReversed().map((chat): ChatListEntry => {
         const latest = news.get(chat.id);
+        const glance = glances.get(chat.id);
+        const ask = latest === 'needs-you' ? chatWaitAsk(activity[endpointKey(endpointId, chat.id)]?.info.requests) : null;
+        const line = ask === null ? glance?.line : waitAskLine(ask);
 
         return {
             id: chat.id,
             title: chat.name,
-            createdAt: starts.get(chat.id) ?? openedAt,
+            createdAt: glance?.startedAt ?? openedAt,
             state: latest && LISTED_STATE[latest],
             icon: chat.node.provider ? <AgentIcon kind={chat.node.provider} size={14} /> : <Icon icon={MessageSquare} size={14} />,
-            detail: latest === 'finished' ? t('unseen') : undefined
+            detail:
+                latest !== 'finished' ? (
+                    line
+                ) : line === undefined ? (
+                    t('unseen')
+                ) : (
+                    <>
+                        <span
+                            role="img"
+                            aria-label={t('unseen')}
+                            className={clsx('mr-1.5 inline-block size-1.5 rounded-full align-middle', NEWS_DOT.finished)}
+                        />
+                        {line}
+                    </>
+                )
         };
     });
 

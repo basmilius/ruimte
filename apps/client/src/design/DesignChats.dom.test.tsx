@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { useChats } from '@adecore/agents-react/state';
 import type { ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { useStoredStarts } from '@/design/chat-start-times';
+import { useStoredGlances } from '@/design/chat-glances';
 import { DesignChats } from '@/design/DesignChats';
 import { useAttention } from '@/state/attention';
 import { chatSinkFor } from '@/state/chats';
@@ -30,6 +30,7 @@ const CHAT_IDS = ['pricing', 'pricing-2', 'pricing-3'].map((id) => ({ id }));
 const STARTED: Record<string, string> = { pricing: '2026-05-01T09:00', 'pricing-2': '2026-06-09T09:00', 'pricing-3': '2026-06-10T09:00' };
 const startOf = (chatId: string): number => new Date(STARTED[chatId]!).getTime();
 
+let lines: Record<string, string>;
 let machine: FakeMachine;
 let workspace: FakeWorkspace;
 let mounted: Mounted;
@@ -41,7 +42,10 @@ beforeEach(async () => {
     restoreLayout = layOutChat();
     machine = new FakeMachine();
     machine.answer('chat.attach', ({ chatId }) => ({ info: chatInfoOf(chatId, { createdAt: startOf(chatId) }), items: [], seq: 0 }) as never);
-    machine.answer('chat.startTimes', ({ chatIds }) => ({ startedAt: Object.fromEntries(chatIds.map((id) => [id, startOf(id)])) }));
+    lines = {};
+    machine.answer('chat.glances', ({ chatIds }) => ({
+        glances: Object.fromEntries(chatIds.map((id) => [id, { startedAt: startOf(id), line: lines[id] }]))
+    }));
     workspace = await openFakeWorkspace(machine, { views: [DESIGN] }, { activeViewId: DESIGN.id, views: {} });
     mounted = mount();
 });
@@ -53,7 +57,7 @@ afterEach(async () => {
     useChats.setState({ activityByKey: {}, statusByKey: {} });
     useAttention.getState().setUnseen(new Set());
     useDesignChat.setState({ picked: {}, listing: {} });
-    useStoredStarts.setState({}, true);
+    useStoredGlances.setState({}, true);
     setSystemTime();
 });
 
@@ -84,7 +88,7 @@ describe('the chats of a design', () => {
         await mounted.render(<Column />);
         expect(title()).toBe('Dense');
         expect(threadOf('pricing-3')).not.toBeNull();
-        expect(machine.requests('chat.startTimes')).toEqual([]);
+        expect(machine.requests('chat.glances')).toEqual([]);
 
         await clickOn(toList());
         await until(() => sections().length === 3);
@@ -106,7 +110,7 @@ describe('the chats of a design', () => {
     });
 
     test('keep a chat the machine has no record of under the one started after it', async () => {
-        machine.answer('chat.startTimes', () => ({ startedAt: { 'pricing-2': startOf('pricing-2') } }));
+        machine.answer('chat.glances', () => ({ glances: { 'pricing-2': { startedAt: startOf('pricing-2') } } }));
         await mounted.render(<Column />);
         await clickOn(toList());
         await until(() => sections().length === 2);
@@ -139,6 +143,53 @@ describe('the chats of a design', () => {
         await clickOn(toList());
         expect(row('pricing').textContent).toContain('Working');
         expect(row('pricing-3').textContent).not.toContain('Working');
+    });
+
+    test('show under a name the last words of the chat, and the new ones after its next turn', async () => {
+        lines = { pricing: 'Three columns, one highlighted', 'pricing-2': 'Bold type on black' };
+        await mounted.render(<Column />);
+        await clickOn(toList());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+        expect(row('pricing-2').textContent).toContain('Bold type on black');
+
+        const usage = chatInfoOf('pricing').usage;
+        await report('pricing', { status: 'running', activeTurnId: 'turn-1', usage });
+        lines.pricing = 'Now with a yearly price';
+        await report('pricing', { status: 'idle', usage: { ...usage, turns: 1 } });
+        await until(() => row('pricing').textContent.includes('Now with a yearly price'));
+    });
+
+    test('mark the last words of a chat that finished while nobody looked', async () => {
+        lines = { pricing: 'Three columns, one highlighted' };
+        await mounted.render(<Column />);
+        await act(async () => useAttention.getState().setUnseen(new Set([endpointKey(currentEndpointId(), 'pricing')])));
+        await clickOn(toList());
+        await until(() => row('pricing').textContent.includes('Three columns, one highlighted'));
+
+        expect(row('pricing').querySelector('[aria-label="Finished while you were away"]')).not.toBeNull();
+        expect(row('pricing-2').querySelector('[aria-label="Finished while you were away"]')).toBeNull();
+    });
+
+    test('show what a waiting chat asks ahead of its last words', async () => {
+        lines = { 'pricing-2': 'Bold type on black' };
+        await mounted.render(<Column />);
+        await report('pricing-2', {
+            status: 'needs-you',
+            requests: [
+                {
+                    requestId: 'r1',
+                    itemId: 'q1',
+                    kind: 'question',
+                    createdAt: 1,
+                    question: { questions: [{ id: 'q', header: 'Tiers', question: 'How many tiers?', choices: [], multiSelect: false }] }
+                }
+            ]
+        });
+        await clickOn(toList());
+        await until(() => sections().length === 3);
+
+        expect(row('pricing-2').textContent).toContain('Asks: How many tiers?');
+        expect(row('pricing-2').textContent).not.toContain('Bold type on black');
     });
 
     test('say that another chat has an error once its last turn failed, never that it is done', async () => {

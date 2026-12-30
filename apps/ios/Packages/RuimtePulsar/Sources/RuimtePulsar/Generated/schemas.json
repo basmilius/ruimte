@@ -28801,6 +28801,52 @@
       "filesAfterTurn"
     ]
   },
+  "request.chat.glances.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "chatIds": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "required": [
+      "chatIds"
+    ]
+  },
+  "request.chat.glances.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "glances": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "startedAt": {
+              "type": "number"
+            },
+            "line": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "startedAt"
+          ]
+        }
+      }
+    },
+    "required": [
+      "glances"
+    ]
+  },
   "request.chat.goal.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -33073,41 +33119,6 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {}
-  },
-  "request.chat.startTimes.payload": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "chatIds": {
-        "maxItems": 500,
-        "type": "array",
-        "items": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
-    "required": [
-      "chatIds"
-    ]
-  },
-  "request.chat.startTimes.result": {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "type": "object",
-    "properties": {
-      "startedAt": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string"
-        },
-        "additionalProperties": {
-          "type": "number"
-        }
-      }
-    },
-    "required": [
-      "startedAt"
-    ]
   },
   "request.chat.stopQueue.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",

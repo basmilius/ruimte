@@ -8,6 +8,7 @@ import type {
     ChatForkInfoResult,
     ChatForkPayload,
     ChatForkResult,
+    ChatGlance,
     ChatHandoffPayload,
     ChatHandoffResult,
     ChatInfo,
@@ -18,6 +19,7 @@ import type {
     ChatSummarizeResult
 } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
+import { lastLineOf } from '../chat/last-line.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import { refuseBoundNode, type MachineOfNode } from '../peer/giver/bound-nodes.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -114,11 +116,20 @@ function registerRequests(
         'chat.backgroundOutput': unlessBound(shared['chat.backgroundOutput'])
     });
 
-    dispatcher.register('chat.startTimes', async ({ chatIds }) => {
-        // A record that does not read costs its own chat, never the answer.
-        const infos = await Promise.all(chatIds.map((chatId) => manager.readChatInfo(chatId).catch(() => null)));
+    dispatcher.register('chat.glances', async ({ chatIds }) => {
+        const glances: Record<string, ChatGlance> = {};
 
-        return { startedAt: Object.fromEntries(infos.flatMap((info) => (info === null ? [] : [[info.chatId, info.createdAt]]))) };
+        // One after another, since a chat that is not in memory is read whole.
+        for (const chatId of chatIds) {
+            // A record that does not read costs its own chat, never the answer.
+            const chat = await manager.readChat(chatId).catch(() => null);
+
+            if (chat !== null) {
+                glances[chatId] = { startedAt: chat.info.createdAt, line: lastLineOf(chat.items) };
+            }
+        }
+
+        return { glances };
     });
 
     dispatcher.register('chat.stopSubagent', async (payload) => {

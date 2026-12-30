@@ -11,11 +11,11 @@ import { ARTIFACT_REQUEST_SCHEMAS, ARTIFACT_EVENT_SCHEMAS } from './artifact.ts'
 import { AUTH_REQUEST_SCHEMAS, AUTH_EVENT_SCHEMAS } from './auth.ts';
 import { BROWSER_REQUEST_SCHEMAS, BROWSER_EVENT_SCHEMAS } from './browser.ts';
 import { BYTES_REQUEST_SCHEMAS } from './bytes.ts';
+import { CHAT_GLANCES_REQUEST_SCHEMAS } from './chat-glances.ts';
 import { CHAT_HANDOFF_REQUEST_SCHEMAS } from './chat-handoff.ts';
 import { CHAT_IMAGE_REQUEST_SCHEMAS } from './chat-image.ts';
 import { CHAT_MOVE_REQUEST_SCHEMAS, CHAT_MOVE_EVENT_SCHEMAS } from './chat-move.ts';
 import { CHAT_SEARCH_REQUEST_SCHEMAS } from './chat-search.ts';
-import { CHAT_START_TIMES_REQUEST_SCHEMAS } from './chat-start-times.ts';
 import { CLAUDE_API_REQUEST_SCHEMAS } from './claude-api.ts';
 import { COMPUTER_REQUEST_SCHEMAS, COMPUTER_EVENT_SCHEMAS } from './computer.ts';
 import { DATABASE_REQUEST_SCHEMAS, DATABASE_EVENT_SCHEMAS } from './database.ts';
@@ -84,7 +84,7 @@ export * from './chat-image.ts';
 export * from './chat-handoff.ts';
 export * from './chat-move.ts';
 export * from './chat-search.ts';
-export * from './chat-start-times.ts';
+export * from './chat-glances.ts';
 export * from './claude-api.ts';
 export * from './computer.ts';
 export * from './context.ts';
@@ -228,7 +228,7 @@ export const REQUEST_SCHEMAS = {
     ...RUIMTE_AGENT_REQUEST_SCHEMAS,
     ...CHAT_IMAGE_REQUEST_SCHEMAS,
     ...CHAT_SEARCH_REQUEST_SCHEMAS,
-    ...CHAT_START_TIMES_REQUEST_SCHEMAS,
+    ...CHAT_GLANCES_REQUEST_SCHEMAS,
     ...PROJECT_SEARCH_REQUEST_SCHEMAS,
     ...CHAT_HANDOFF_REQUEST_SCHEMAS,
     ...CHAT_MOVE_REQUEST_SCHEMAS,
