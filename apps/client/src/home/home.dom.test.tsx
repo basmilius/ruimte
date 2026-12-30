@@ -88,27 +88,6 @@ const CARD_TIMES = { createdAt: 1, expiresAt: JUST_NOW };
 /* Each card of Ruimte's own that a person answers anywhere: what a no sends, its button, and what raises it until the returned undo. */
 const CARDS = [
     [
-        'browserRun.answer',
-        "Don't allow",
-        { requestId: 'browser', allow: false },
-        (endpointId: string, chatId: string): (() => void) => {
-            useBrowserRunApprovals.getState().setProposals(endpointId, [
-                {
-                    ...CARD_TIMES,
-                    nodeId: chatId,
-                    requestId: 'browser',
-                    sessionId: 's1',
-                    nodeTitle: null,
-                    projectId: null,
-                    projectName: null,
-                    host: 'example.com'
-                }
-            ]);
-
-            return () => useBrowserRunApprovals.getState().forget(endpointId);
-        }
-    ],
-    [
         'secret.decline',
         'Decline',
         { requestId: 'secret' },
@@ -178,6 +157,27 @@ const CARDS = [
             ]);
 
             return () => useLaunchApprovals.getState().forget(endpointId);
+        }
+    ],
+    [
+        'browserRun.answer',
+        "Don't allow",
+        { requestId: 'browser', allow: false },
+        (endpointId: string, chatId: string): (() => void) => {
+            useBrowserRunApprovals.getState().setProposals(endpointId, [
+                {
+                    ...CARD_TIMES,
+                    nodeId: chatId,
+                    requestId: 'browser',
+                    sessionId: 's1',
+                    nodeTitle: null,
+                    projectId: null,
+                    projectName: null,
+                    host: 'example.com'
+                }
+            ]);
+
+            return () => useBrowserRunApprovals.getState().forget(endpointId);
         }
     ]
 ] as const;

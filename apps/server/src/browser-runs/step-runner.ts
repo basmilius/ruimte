@@ -134,7 +134,10 @@ export class StepRunner {
             case 'reload':
                 return this.leave(await this.state(), 'location.reload()');
             case 'wait':
-                return this.wait(step);
+                await this.wait(step);
+                // What it waited for is often the next page, whose address the person sees from here on.
+                await this.state();
+                return;
             case 'eval':
                 return this.evaluate(step.script);
             case 'look':

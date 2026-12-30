@@ -13,6 +13,7 @@ let site: FakeBrowsers;
 let page: FakePage;
 let held: boolean;
 let results: string[];
+let addresses: string[];
 let runner: StepRunner;
 
 beforeEach(() => {
@@ -20,6 +21,7 @@ beforeEach(() => {
     site = new FakeBrowsers();
     held = false;
     results = [];
+    addresses = [];
     const nothing = (): void => undefined;
     const size = { width: 800, height: 600 };
     page = new FakePage(size, { console: nothing, dialog: nothing, blocked: nothing, gone: nothing }, new FakeBrowser({} as never, site));
@@ -28,7 +30,7 @@ beforeEach(() => {
         size,
         clock,
         held: () => held,
-        report: { result: (_kind, text) => results.push(text), outline: nothing, shot: async () => undefined, address: nothing }
+        report: { result: (_kind, text) => results.push(text), outline: nothing, shot: async () => undefined, address: (url) => addresses.push(url) }
     });
 });
 
@@ -145,6 +147,12 @@ describe('steps', () => {
         const ended = await outcome({ do: 'wait', text: 'Loading', gone: true, seconds: 2 });
         expect(ended).toMatchObject({ code: 'timeout', message: 'text "Loading" was still there after 2 s' });
         expect(ended.ms).toBeWithin(2_000, 2_500);
+    });
+
+    test('a wait tells the address of the page it ended on', async () => {
+        page.url = 'http://localhost:3000/carts';
+        expect(await outcome({ do: 'wait', text: 'Saved carts' })).toMatchObject({ code: 'ok' });
+        expect(addresses).toEqual(['http://localhost:3000/carts']);
     });
 
     test('a wait for an address and a wait for time', async () => {
