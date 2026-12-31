@@ -526,7 +526,6 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'transport/machine-transport.ts',
     'transport/machine-url.ts',
     'transport/machine-watch.ts',
-    'transport/piece-window.ts',
     'transport/ping-monitor.ts',
     'transport/ping.ts',
     'transport/pool-watch.ts',

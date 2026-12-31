@@ -93,6 +93,7 @@ export * from './context.ts';
 export * from './direct.ts';
 export * from './direct-handshake.ts';
 export * from './direct-liveness.ts';
+export { PieceWindow } from './piece-window.ts';
 export * from './device.ts';
 export * from './design.ts';
 export { freeDesignFolder } from './design-folder.ts';

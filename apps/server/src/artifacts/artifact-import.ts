@@ -1,14 +1,8 @@
 import { createHash } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { KeyedSerializer } from '@adecore/utils/async';
-import {
-    PEER_ARTIFACT_PIECE_BYTES,
-    type ArtifactFile,
-    type ArtifactGetResult,
-    type ArtifactImportFromPayload,
-    type ArtifactSaveResult,
-    type ArtifactVersion
-} from '@ruimte/contracts';
+import type { ArtifactFile, ArtifactGetResult, ArtifactImportFromPayload, ArtifactSaveResult, ArtifactVersion } from '@ruimte/contracts';
+import { readPieces } from '../bytes/piece-transfer.ts';
 import { ArtifactError } from './artifact-names.ts';
 import type { ArtifactStore } from './artifact-store.ts';
 
@@ -118,7 +112,7 @@ export class ArtifactImporter {
         });
     }
 
-    /* Reads one file a piece at a time into staging and refuses it unless it is exactly the bytes the manifest names. */
+    /* Reads one file in pieces into staging and refuses it unless it is exactly the bytes the manifest names. */
     private async fetchFile(
         link: PeerRequests,
         place: { projectId: string; artifactId: string; version: ArtifactVersion; index: number; file: ArtifactFile },
@@ -129,28 +123,33 @@ export class ArtifactImporter {
         const hasher = createHash('sha256');
         // An empty file is a file too, and the store counts the ones staged.
         await store.stageAppend(stagingId, place.index, new Uint8Array());
-        for (let offset = 0; offset < file.size;) {
-            const piece = await link
-                .readPiece('peer.artifactRead', {
-                    projectId: place.projectId,
-                    artifactId: place.artifactId,
-                    versionId: place.version.versionId,
-                    file: place.index,
-                    offset,
-                    length: Math.min(PEER_ARTIFACT_PIECE_BYTES, file.size - offset)
-                })
-                .catch((e: unknown) => {
-                    throw importFailure(e);
-                });
-            if (piece.size !== file.size || piece.offset !== offset || piece.bytes.byteLength === 0 || offset + piece.bytes.byteLength > file.size) {
-                throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
-            }
-            hasher.update(piece.bytes);
-            await store.stageAppend(stagingId, place.index, piece.bytes);
-            offset += piece.bytes.byteLength;
-        }
+
+        const damaged = (): ArtifactError => new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
+
+        await readPieces({
+            size: file.size,
+            read: (offset, length) =>
+                link
+                    .readPiece('peer.artifactRead', {
+                        projectId: place.projectId,
+                        artifactId: place.artifactId,
+                        versionId: place.version.versionId,
+                        file: place.index,
+                        offset,
+                        length
+                    })
+                    .catch((e: unknown) => {
+                        throw importFailure(e);
+                    }),
+            accept: async (bytes) => {
+                hasher.update(bytes);
+                await store.stageAppend(stagingId, place.index, bytes);
+            },
+            damaged
+        });
+
         if (hasher.digest('hex') !== file.sha256) {
-            throw new ArtifactError('hash-mismatch', 'The file did not arrive intact. Try again');
+            throw damaged();
         }
     }
 }
