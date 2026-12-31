@@ -1918,7 +1918,7 @@ describe('which views are shared, after another writer saved', () => {
         client.transport.request = (async (type: RequestType, payload: never) => {
             const result = await request(type, payload);
 
-            return type === 'project.open' ? { ...result, document: { ...document(5, views), shared } } : result;
+            return type === 'project.open' ? { ...(result as RequestMap['project.open']['result']), document: { ...document(5, views), shared } } : result;
         }) as FakeTransport['request'];
         client.transport.setStatus('open');
         await tick(10);
