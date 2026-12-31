@@ -240,6 +240,27 @@ import XCTest
         await model.composition.flush()
     }
 
+    func testANodeNamedLikeItsCanvasKeepsItsPlaceWhenThereAreTooMany() {
+        let canvas = ChatReferenceStep(id: "canvas", name: "API", kind: "canvas")
+        func node(_ id: String, _ name: String, on parent: ChatReferenceStep = canvas) -> ChatReferable {
+            ChatReferable(id: id, name: name, kind: "note", group: .views, trail: [parent], searchOnly: true)
+        }
+        let items =
+            [ChatReferable(id: "canvas", name: "API", kind: "canvas", group: .views)]
+            + (1...30).map { node("note-\($0)", "Note \($0)") } + [node("api", "API")]
+            + [
+                ChatReferable(id: "ideas", name: "Ideas", kind: "canvas", group: .views),
+                node("keys", "API keys", on: ChatReferenceStep(id: "ideas", name: "Ideas", kind: "canvas")),
+            ]
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "api", exclude: [], limit: 6).map(\.id),
+            ["canvas", "note-1", "note-2", "api", "ideas", "keys"])
+        // A node never stands without its canvas, so one that no longer fits with it leaves its place to another.
+        XCTAssertEqual(
+            ChatReferables.suggestions(items, chatsOnly: false, query: "api", exclude: [], limit: 3).map(\.id),
+            ["canvas", "note-1", "api"])
+    }
+
     private func artifacts() throws -> [ArtifactSummary] {
         try [OutputWire.summary("a1", title: "Weekly report"), OutputWire.summary("a2", title: "Screens")].map {
             try $0.decoded(as: ArtifactSummary.self)

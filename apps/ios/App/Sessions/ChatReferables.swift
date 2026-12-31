@@ -192,16 +192,23 @@ enum ChatReferables {
         let foundIDs = Set(found.map(\.id))
         let parentIDs = chatsOnly ? [] : Set(found.flatMap { parents(of: $0) })
         let matches = items.filter { foundIDs.contains($0.id) || parentIDs.contains($0.id) }
-        var taken: [String: Int] = [:]
         // The Output of the chat's own project comes before what other projects have.
         let own = matches.filter { $0.group == .views && $0.section?.current != false }
         let others = matches.filter { $0.group == .views && $0.section?.current == false }
         let ordered = matches.filter { $0.group == .canvas } + own + matches.filter { $0.group == .output } + others
-        return ordered.filter { item in
-            let section = item.group == .output ? "output" : item.section?.id ?? ""
-            taken[section, default: 0] += 1
-            return taken[section, default: 0] <= limit
+        func section(_ item: ChatReferable) -> String {
+            item.group == .output ? "output" : item.section?.id ?? ""
         }
+        // An item's own name goes before a name on the way, or everything on a canvas named like one of its nodes could
+        // push that node out. An item takes a place for each parent that has none yet.
+        let named = ordered.filter { $0.name.lowercased().contains(needle) }
+        let matchIDs = Set(matches.map(\.id))
+        var kept: [String: Set<String>] = [:]
+        for item in named + ordered where foundIDs.contains(item.id) {
+            let rows = kept[section(item), default: []].union([item.id] + parents(of: item).filter(matchIDs.contains))
+            if rows.count <= limit { kept[section(item)] = rows }
+        }
+        return ordered.filter { kept[section($0)]?.contains($0.id) == true }
     }
 
     /// What a reference stands under in the menu, outermost first: a canvas, a design, or a design on a canvas.
