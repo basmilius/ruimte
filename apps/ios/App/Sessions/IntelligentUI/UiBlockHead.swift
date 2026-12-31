@@ -87,6 +87,10 @@ private struct UiDiffTitle: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Opens in the project"))
+        .contextMenu {
+            let copy = UiLinkFace(node, label: nil).copy
+            Button(copy.title, lucideIcon: "copy") { UIPasteboard.general.string = copy.text }
+        }
         .uiReason($reason)
     }
 }

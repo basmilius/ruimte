@@ -402,6 +402,13 @@ final class IntelligentUIPresentationTests: XCTestCase {
         XCTAssertEqual(derived.map(\.kind), [.text, .number])
     }
 
+    func testAMarkReadsAnExplanationOfMoreThanOneLine() {
+        let mark = UiTableMark.of(.string("Partly: on the phone\nnot on the desktop\n"))
+        XCTAssertEqual(mark?.mark, .partly)
+        XCTAssertEqual(mark?.text, "on the phone\nnot on the desktop")
+        XCTAssertNil(UiTableMark.of(.string("Partly\nnot on the desktop")))
+    }
+
     func testChartsKeepSixSeriesAndSixtyRows() throws {
         let rows = (0..<70).map { #"{"label":"r\#($0)","a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"g":7}"# }
         let chart = try XCTUnwrap(

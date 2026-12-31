@@ -20,6 +20,8 @@ struct UiBlockView: View {
     @Environment(\.uiHost) private var host
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A row of the timeline that scrolled away still hears of the scene and the connection.
+    @State private var onScreen = false
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
 
@@ -87,8 +89,14 @@ struct UiBlockView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(layout.name ?? String(localized: "Interactive block"))
-        .onAppear { activate() }
-        .onDisappear { model.stop() }
+        .onAppear {
+            onScreen = true
+            activate()
+        }
+        .onDisappear {
+            onScreen = false
+            model.stop()
+        }
         .onChange(of: scenePhase) { activate() }
         .onChange(of: host.connected) { activate() }
         .onChange(of: model.complete) { _, complete in

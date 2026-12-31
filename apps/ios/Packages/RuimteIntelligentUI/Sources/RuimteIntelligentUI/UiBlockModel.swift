@@ -59,6 +59,10 @@ public final class UiBlockModel {
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var lastRead: ContinuousClock.Instant?
+    @ObservationIgnored private var awaitingRead: [CheckedContinuation<Void, Never>] = []
+    /// The checks of links and diffs the machine has not answered yet.
+    @ObservationIgnored private var underWay:
+        [(type: WireRequest, payload: JSONValue, answer: Task<JSONValue, any Error>)] = []
     @ObservationIgnored private var changes: Task<Void, Never>?
     @ObservationIgnored private var source = ""
     @ObservationIgnored private let inputSettle: Duration
@@ -194,7 +198,7 @@ public final class UiBlockModel {
             }
         }
         if let answered, answered["revision"] == block["revision"] {
-            pressed = answered
+            pressed = kept(answered)
             values = answered["values"] ?? values
         }
         if await evaluate() { rememberResult() }
@@ -205,6 +209,13 @@ public final class UiBlockModel {
             resolvedLinks = frozen["links"]?.objectValue ?? [:]
         }
         if replaced { schedulePolling() }
+    }
+
+    /// The machine names a choice by its place alone, so what the press showed stays with its answer.
+    private func kept(_ answered: JSONValue) -> JSONValue {
+        guard let press = pressed?.objectValue, press["choiceId"] == answered["choiceId"] else { return answered }
+        let shown = press.filter { ["shown", "says", "label"].contains($0.key) }
+        return .object(shown.merging(answered.objectValue ?? [:]) { $1 })
     }
 
     public func setActive(visible: Bool, connected: Bool) {
@@ -234,15 +245,22 @@ public final class UiBlockModel {
         await serialized { await self.apply(action: nodeID) }
     }
 
-    public func choose(nodeID: String) async {
+    /// `label` is what the choice reads as, for the line that names it once another row took its place.
+    public func choose(nodeID: String, label: String? = nil) async {
         guard canChoose else { return }
-        await send(choice: nodeID)
+        await send(choice: nodeID, label: label)
         guard failedChoiceID != nil else { return }
         // The machine may have refused the readings the choice was made from, and every retry would send the same ones.
         await readAgain()
     }
 
     private func readAgain() async {
+        if reading {
+            // A refresh is refused while one is under way, and that one brings the readings this asks for.
+            await withCheckedContinuation { awaitingRead.append($0) }
+            // Unless it was cut off.
+            guard lastRead == nil else { return }
+        }
         lastRead = nil
         await refresh()
     }
@@ -319,7 +337,7 @@ public final class UiBlockModel {
         return pressed == shown(choice: nodeID)
     }
 
-    private func send(choice nodeID: String) async {
+    private func send(choice nodeID: String, label: String?) async {
         sending = true
         failedChoiceID = nil
         choiceFailure = nil
@@ -335,6 +353,7 @@ public final class UiBlockModel {
                 "choiceId": .string(nodeID),
                 "state": .string(response["queued"]?.boolValue == true ? "queued" : "sent"),
                 "shown": shown ?? .null, "says": says ?? .null,
+                "label": label.map(JSONValue.string) ?? .null,
             ])
             error = nil
         } catch {
@@ -350,11 +369,23 @@ public final class UiBlockModel {
         guard complete, connected else { throw UiInterpreterError.invalid("UI link unavailable") }
         // The daemon derives the target from its stored node and rechecks project access on every open.
         let current = generation
-        let response = try await request(.uiLink, payload(["nodeId": .string(nodeID)]))
+        let response = try await askOnce(.uiLink, payload(["nodeId": .string(nodeID)]))
         guard current == generation else { throw CancellationError() }
         resolvedLinks[nodeID] = response
         linksToAsk.remove(nodeID)
         return response
+    }
+
+    /// Hands the same question the answer that is on its way: a view that draws again starts its checks anew while the
+    /// one before still waits.
+    private func askOnce(_ type: WireRequest, _ payload: JSONValue) async throws -> JSONValue {
+        if let asked = underWay.first(where: { $0.type == type && $0.payload == payload }) {
+            return try await asked.answer.value
+        }
+        let answer = Task { [request] in try await request(type, payload) }
+        underWay.append((type, payload, answer))
+        defer { underWay.removeAll { $0.answer == answer } }
+        return try await answer.value
     }
 
     /// The link a person tapped, read once more where the readings it was asked with had passed. The next readings may
@@ -406,7 +437,7 @@ public final class UiBlockModel {
         let current = generation
         var response: JSONValue?
         do {
-            response = try await request(.uiDiff, payload(["nodeId": .string(nodeID)]))
+            response = try await askOnce(.uiDiff, payload(["nodeId": .string(nodeID)]))
         } catch is CancellationError {
             return
         } catch {
@@ -432,6 +463,8 @@ public final class UiBlockModel {
             reading = false
             // A read that was cut off brought nothing, so the next one does not wait out the interval.
             if !live() { lastRead = nil }
+            awaitingRead.forEach { $0.resume() }
+            awaitingRead = []
         }
         for name in queryNames.prefix(8) {
             guard live() else { return }

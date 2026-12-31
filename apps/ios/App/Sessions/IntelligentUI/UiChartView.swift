@@ -41,12 +41,15 @@ struct UiChartView: View {
             let summary = target.map { String(localized: "\(values), with a line at \($0.label)") } ?? values
             let title = node.string("title") ?? ""
             VStack(alignment: .leading, spacing: 10) {
-                UiFlowLayout(spacing: 12) {
-                    if !title.isEmpty {
-                        Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
-                            .accessibilityAddTraits(.isHeader)
+                let aside = horizontal ? target : nil
+                if !title.isEmpty || named(chart) || aside != nil {
+                    UiFlowLayout(spacing: 12) {
+                        if !title.isEmpty {
+                            Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        legend(chart, target: aside)
                     }
-                    legend(chart, target: horizontal ? target : nil)
                 }
                 plot(chart, kind: chart.kind, unit: unit, target: target)
                     .frame(height: height(chart.kind, rows: chart.labels.count, series: chart.series.count))
@@ -208,13 +211,18 @@ struct UiChartView: View {
         }
     }
 
+    /// Whether the legend names the series; one without a tone needs no name.
+    private func named(_ chart: UiChartData) -> Bool {
+        let tones = tones
+        return chart.series.count > 1 || chart.series.contains { tones[$0.key] != nil }
+    }
+
     /// A series with a tone shows the tone's icon in place of its square, so the tone is never its color alone.
     /// A target stands here where the plot has no room to write beside its line.
     @ViewBuilder private func legend(_ chart: UiChartData, target: (value: Double, label: String)?) -> some View {
         let colors = colors(chart)
         let tones = tones
-        let named = chart.series.count > 1 || chart.series.contains { tones[$0.key] != nil }
-        ForEach(Array((named ? chart.series : []).enumerated()), id: \.element.key) { index, series in
+        ForEach(Array((named(chart) ? chart.series : []).enumerated()), id: \.element.key) { index, series in
             HStack(spacing: 6) {
                 if let tone = tones[series.key] {
                     Image(lucide: tone.icon, size: 12).foregroundStyle(colors[index])

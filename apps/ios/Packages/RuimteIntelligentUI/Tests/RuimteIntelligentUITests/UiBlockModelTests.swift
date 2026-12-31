@@ -381,6 +381,107 @@ private actor UiRequestRecorder {
         #expect(model.chose("row:0"))
     }
 
+    /// The machine names a choice by its place alone, so what the phone kept of the press has to outlive its answer.
+    @Test func theAnswerOfTheMachineLeavesSentWithTheRowThatWasPressed() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "answered")
+        var names = ["core", "docs"]
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            return .object(["queued": .bool(true)])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        await model.choose(nodeID: "row:0", label: "Fix core")
+        #expect(model.answerState == "queued")
+        let answered: JSONValue = .object([
+            "revision": .string("answered"), "choiceId": .string("row:0"), "queued": .bool(false), "at": .number(5),
+        ])
+        await model.update(block: block, answered: answered)
+        #expect(model.answerState == "sent" && model.chose("row:0"))
+        names = ["docs", "core"]
+        await model.refresh()
+        await model.update(block: block, answered: answered)
+        #expect(!model.chose("row:0") && !model.canChoose)
+        #expect(model.answer?["label"] == .string("Fix core"))
+        #expect(model.answer?["at"] == .number(5))
+    }
+
+    /// The machine takes a new ticket for each reading, so the one a tap goes out with can pass while it reads.
+    @Test func aTapWhileTheBlockIsReadWaitsForThatRead() async throws {
+        let block = try list(of: "File", prop: "path", revision: "reading")
+        let gate = Gate<Void>()
+        var queries = 0
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, payload in
+            guard request == .uiLink else {
+                queries += 1
+                if queries > 1 { await gate.wait() }
+                return fresh(status(files: 0, rows: [("a.swift", "")]), at: Double(queries))
+            }
+            return .object(
+                payload["reads"]?["$status"] == .string("read-2")
+                    ? ["state": .string("chip")] : ["state": .string("refused"), "code": .string("stale-read")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        let read = Task { await model.refresh() }
+        while queries < 2 { await Task.yield() }
+        let tap = Task { try await model.follow(nodeID: "row:0") }
+        for _ in 0..<50 { await Task.yield() }
+        await gate.release(())
+        #expect(try await tap.value["state"] == .string("chip"))
+        await read.value
+        #expect(queries == 2)
+    }
+
+    /// A view that draws again starts its checks anew while the one before still waits on the machine.
+    @Test(arguments: [WireRequest.uiLink, .uiDiff])
+    func aLinkOrDiffUnderWayIsNotAskedAgain(request: WireRequest) async throws {
+        let block = try list(of: "File", prop: "path", revision: "once-\(request.rawValue)")
+        let gate = Gate<Void>()
+        var asked = 0
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { type, _ in
+            guard type == request else { return fresh(status(files: 0, rows: [("a.swift", "")]), at: 1_000) }
+            asked += 1
+            await gate.wait()
+            return .object(["state": .string("chip")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        func ask() async {
+            if request == .uiLink {
+                _ = try? await model.link(nodeID: "row:0")
+            } else {
+                await model.readDiff(nodeID: "row:0")
+            }
+        }
+        let first = Task { await ask() }
+        while asked < 1 { await Task.yield() }
+        first.cancel()
+        let second = Task { await ask() }
+        for _ in 0..<50 { await Task.yield() }
+        await gate.release(())
+        await first.value
+        await second.value
+        #expect(asked == 1)
+        #expect((request == .uiLink ? model.resolvedLinks : model.diffs)["row:0"]?["state"] == .string("chip"))
+        await ask()
+        #expect(asked == 2, "Only while the first is under way")
+    }
+
     /// The place of a row in a live list says nothing about which row it is.
     @Test(arguments: [("a.swift", [WireRequest.uiLink, .uiQuery, .uiLink]), ("b.swift", [.uiLink, .uiQuery])])
     func aTapFollowsOnlyTheLinkItWasOn(pathAfter: String, asked: [WireRequest]) async throws {

@@ -43,7 +43,7 @@ struct ChatTimeline: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: ChatTimelineController, context: Context) {
-        controller.bind(presentation)
+        controller.bind(presentation, uiModels: uiModels)
         controller.dismissKeyboard = dismissKeyboard
         controller.onMessagesBelowChanged = onMessagesBelowChanged
         controller.onReadsBackChanged = onReadsBackChanged
@@ -565,7 +565,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var foldedHeight: CGFloat = 0
     private let client: any MachineRequesting
     private let chatID: String
-    private let uiModels: ChatUiModels?
+    private var uiModels: ChatUiModels?
     private let workspace: MobileWorkspace?
     private var presentation: ChatPresentation
     init(
@@ -718,9 +718,10 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         }
     }
 
-    func bind(_ presentation: ChatPresentation) {
+    func bind(_ presentation: ChatPresentation, uiModels: ChatUiModels?) {
         guard self.presentation !== presentation else { return }
         self.presentation = presentation
+        self.uiModels = uiModels
         collection?.jumpToEnd(for: ChatTimelineCollection.settling)
         lastItemScrollCommand = presentation.scrollRequest
         lastScrollCommand = presentation.latestRequest

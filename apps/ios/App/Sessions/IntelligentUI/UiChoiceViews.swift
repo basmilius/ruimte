@@ -139,7 +139,7 @@ struct UiChoiceView: View {
         guard context.model.canChoose, node.choiceLabel != nil, node.bool("disabled") != true, context.host.connected
         else { return }
         context.local.setPick("choosing", node.id)
-        Task { await context.model.choose(nodeID: node.id) }
+        Task { await context.model.choose(nodeID: node.id, label: node.choiceLabel) }
     }
 }
 
