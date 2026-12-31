@@ -22,6 +22,8 @@ module.exports = async (context) => {
     const native = join(bin, 'native');
     const daemon = join(bin, platform === 'win32' ? 'ruimte.exe' : 'ruimte');
     expectFiles([daemon], `No daemon at ${daemon}; run \`bun run --cwd apps/server compile\` for this os and arch first`);
+    const ripgrep = join(native, platform === 'win32' ? 'rg.exe' : 'rg');
+    expectFiles([ripgrep, join(native, 'ripgrep.LICENSE')], `No ripgrep at ${ripgrep}; ${COMPILE_HINT}`);
     if (platform === 'win32') {
         const database = join(native, 'adecore-database.exe');
         expectFiles([database], `No database helper at ${database}; run \`bun run --cwd apps/server compile -- --os win --arch x64\` first`);

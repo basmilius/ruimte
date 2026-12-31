@@ -559,7 +559,7 @@ File requests (`fs.read`, `fs.write`, `fs.create`, `fs.rename`, `fs.delete`, `fs
 - `fs.rename` refuses a move across volumes (`other-volume`). With `overwrite` the replaced file goes to the trash (`~/.Trash` on macOS, with a `.trashinfo` on Linux).
 - `fs.read` and `fs.write` refuse files over 2 MB. `fs.write` checks the mtime it read (`stale`) and never overwrites a non-text file.
 - `GET /fs/file?path=<absolute>&v=<mtime>-<size>` (`src/fs/file-route.ts`) serves images, video, sound, PDFs, GLB and USDZ models and large text files behind the socket's access rules. Text goes out as `text/plain`; responses carry `nosniff`, an immutable cache and `Range` support, and an SVG gets a policy that allows only its own styles.
-- `fs.grep` uses ripgrep when on PATH, else a JavaScript search. `fs.grepCancel { searchId }` stops the client's search with that id, and a client that goes away stops all of its own.
+- `fs.grep` uses the ripgrep in `native/` of a build, else the one on PATH, else a JavaScript search. `fs.grepCancel { searchId }` stops the client's search with that id, and a client that goes away stops all of its own.
 - A text file of any size opens read only in parts: `fs.lineIndex` counts its lines and marks where they start, `fs.findInFile` searches it, both 64 MB at a time, and the client reads the lines in sight with `bytes.read`.
 - `archive.list` reads zip, tar, tar.gz and gzip. It lists at most 10,000 entries (`truncated`), skips unsafe names (`unsafe` counts them) and devices, and unpacks at most 4 GiB of a compressed tar.
 - `bytes.read` with an `entry` hands out one archive entry up to 32 MiB.

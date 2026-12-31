@@ -6,6 +6,7 @@ import { escapeRegExp } from '../escape-reg-exp.ts';
 import { repositoryRoot } from '../git/run.ts';
 import { COMPILED } from '../version.ts';
 import { contextOf, lineReader, MAX_FILE_BYTES, MAX_LINE_LENGTH, type GrepWorkerMessage, type GrepWorkerRequest } from './grep-lines.ts';
+import { findRipgrep } from './ripgrep.ts';
 import { listSearchableFiles } from './search.ts';
 import { isOpenName, readSearchable, searchRoot, type SearchRoot } from './searchable.ts';
 
@@ -353,8 +354,7 @@ export async function grepFiles(cwd: string, query: string, options: GrepOptions
     // The pattern is checked here as well, so a broken regex fails the same way on both paths.
     toRegExp(trimmed, options);
     const root = await searchRoot(cwd, options.policy ?? NO_MACHINE_HOME);
-    // The PATH as it is now: Bun's own lookup keeps the one the process started with.
-    const binary = Bun.which('rg', { PATH: process.env.PATH ?? '' });
+    const binary = findRipgrep();
     // Below a folder that holds the home every name is judged before it is read, which only the search without ripgrep can.
     if (binary === null || holdsMachineHome(root.policy, root.cwd) || holdsMachineHome(root.policy, root.realCwd)) {
         return searchInJs(root, trimmed, options, limit);
