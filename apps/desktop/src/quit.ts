@@ -1,4 +1,4 @@
-import type { App, BrowserWindow, RelaunchOptions, WebContents } from 'electron';
+import type { App, BrowserWindow, RelaunchOptions } from 'electron';
 import type { Machine } from './main/service';
 
 /* How long the app waits for its last crash reports to go out. */
@@ -44,6 +44,8 @@ export function createQuit(options: QuitOptions) {
     const { app, machine } = options;
     /* Set when a quit needs no question: it was answered, an install asked before it closed the windows, or nobody is there to ask. */
     let allowed = false;
+    /* While `confirm` waits. No window closes for the quit yet, so one that is held back was closed by a person. */
+    let confirming = false;
     /* Set by a restart, which starts the app again only once its quit went through. */
     let relaunch: RelaunchOptions | null = null;
     /* From the moment the last window closed; nothing calls the quit off any more. */
@@ -106,7 +108,14 @@ export function createQuit(options: QuitOptions) {
 
         /* What the windows ask before a quit closes them. `update` is a quit an install started, after it closed them. */
         async confirm({ update }: { update: boolean }): Promise<boolean> {
-            const goes = update || ((allowed || (await options.ask().catch(() => true))) && (await options.settleWindows()));
+            let goes = false;
+            confirming = true;
+
+            try {
+                goes = update || ((allowed || (await options.ask().catch(() => true))) && (await options.settleWindows()));
+            } finally {
+                confirming = false;
+            }
 
             if (goes) {
                 allowed = true;
@@ -117,10 +126,18 @@ export function createQuit(options: QuitOptions) {
             return goes;
         },
 
-        /* A page that refuses to unload stops the whole quit; one that refuses a plain close or reload stops none. */
-        watch(contents: Pick<WebContents, 'on'>): void {
-            contents.on('will-prevent-unload', () => {
+        /*
+         * A page that refuses to unload or a close that is held back stops the whole quit; either stops none when no quit closes
+         * the windows. Call it after the listener that holds a close back.
+         */
+        watch(window: Pick<BrowserWindow, 'on' | 'webContents'>): void {
+            window.webContents.on('will-prevent-unload', () => {
                 if (allowed && !ending) {
+                    callOff();
+                }
+            });
+            window.on('close', (event) => {
+                if (event.defaultPrevented && allowed && !confirming && !ending) {
                     callOff();
                 }
             });

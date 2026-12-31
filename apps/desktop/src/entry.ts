@@ -368,7 +368,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    quit.watch(contents);
+    quit.watch(window);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {

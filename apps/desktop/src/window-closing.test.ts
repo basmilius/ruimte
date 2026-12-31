@@ -86,6 +86,22 @@ describe('a quit', () => {
         expect([close(1), close(2)]).toEqual([true, true]);
     });
 
+    test('asks a window that opened or came back while another one still answered', async () => {
+        const { closing, told, close } = rig();
+        const open = [1];
+        closing.take(1, 'ready');
+        const settled = closing.settle(() => [...open]);
+        open.push(2);
+        closing.take(2, 'ready');
+        closing.take(1, 'close');
+        await turns();
+        closing.take(2, 'close');
+
+        expect(await settled).toBe(true);
+        expect(told).toEqual([1, 2]);
+        expect(close(2)).toBe(true);
+    });
+
     test('that a person calls off in one window leaves the others to be asked again', async () => {
         const { closing, close } = rig();
         closing.take(1, 'ready');

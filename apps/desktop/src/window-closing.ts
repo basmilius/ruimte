@@ -159,11 +159,10 @@ export class WindowClosing {
             return false;
         }
 
-        for (const windowId of windowIds()) {
-            if (this.free.has(windowId) || !this.ready.has(windowId)) {
-                continue;
-            }
+        // Looked up again each time, since a window can open or come back from a reload while another one answers.
+        const next = (): number | undefined => windowIds().find((windowId) => this.ready.has(windowId) && !this.free.has(windowId));
 
+        for (let windowId = next(); windowId !== undefined; windowId = next()) {
             const closes = await this.ask(windowId);
 
             if (!closes || approval.ended) {
