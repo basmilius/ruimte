@@ -555,7 +555,6 @@ export class Artifacts {
         return project;
     }
 
-    /* The name each project has now; one an artifact outlived keeps the name it had. */
     /* What the chats of a project made that another project keeps. */
     private madeElsewhere(projectId: string): ArtifactSummary[] {
         const placed = new Map<string, boolean>();
@@ -569,6 +568,7 @@ export class Artifacts {
         return this.store.list().filter((summary) => summary.projectId !== projectId && summary.chatIds?.some(isHere) === true);
     }
 
+    /* The name each project has now; one an artifact outlived keeps the name it had. */
     private async projectNames(): Promise<Map<string, string>> {
         return new Map((await this.deps.projects.known()).map((project) => [project.projectId, project.name]));
     }
