@@ -53,6 +53,8 @@ export class HomeChats {
     private last: Promise<unknown> = Promise.resolve();
     /* The chats that are being made or wait for the choice they were made for, which stand among the ones that leave until then. */
     private readonly held = new Set<string>();
+    /* The chats that go on under another account and the forks that take them over, which stay until that is done. */
+    private readonly continuing = new Set<string>();
 
     constructor(deps: HomeChatsDeps) {
         this.deps = deps;
@@ -177,28 +179,42 @@ export class HomeChats {
         }
     }
 
-    /* Whether this is the chat a device last asked something in. */
-    isLast(chatId: string): boolean {
-        return this.deps.store.devices.some(({ chat }) => chat?.chatId === chatId);
-    }
-
-    /* A fork went on with the last chat of a device under another account, and stands where that one stood. */
-    tookOver(chatId: string, fork: HomeChat): void {
-        const { store, moved } = this.deps;
-        const deviceId = this.deviceOf(chatId);
-
-        if (deviceId === null) {
-            return;
+    /*
+     * Goes on with a chat under another account, which may make a fork. For a chat of Home `work` is handed what puts
+     * that fork in its place, and neither of the two goes until the work is done.
+     */
+    async goOn<Result>(chatId: string, work: (tookOver: ((fork: HomeChat) => void) | null) => Promise<Result>): Promise<Result> {
+        if (!this.has(chatId)) {
+            return await work(null);
         }
 
-        if (this.isLast(chatId)) {
-            store.setChats(deviceId, { chat: fork });
-        } else {
-            // Something else was asked while the fork was made.
-            store.leave([{ ...fork, deviceId }]);
-        }
+        const kept = [chatId];
 
-        moved();
+        // In turn, since a sweep that runs now may be about to remove it.
+        const deviceId = await this.alone(async () => {
+            this.continuing.add(chatId);
+
+            return this.deviceOf(chatId);
+        });
+
+        const tookOver =
+            deviceId === null
+                ? null
+                : (fork: HomeChat): void => {
+                      kept.push(fork.chatId);
+                      this.continuing.add(fork.chatId);
+                      this.replace(chatId, fork, deviceId);
+                  };
+
+        try {
+            return await work(tookOver);
+        } finally {
+            for (const id of kept) {
+                this.continuing.delete(id);
+            }
+
+            this.sweepSoon();
+        }
     }
 
     /* A person's message went into the thread of a chat, which makes the one that waited for it the chat of its device. */
@@ -230,6 +246,20 @@ export class HomeChats {
     /* Resolves once every chat that was asked for or is on its way out is. */
     async settled(): Promise<void> {
         await this.last;
+    }
+
+    private replace(chatId: string, fork: HomeChat, deviceId: string): void {
+        const { store, moved } = this.deps;
+        const device = store.devices.find(({ chat }) => chat?.chatId === chatId);
+
+        if (device !== undefined) {
+            store.setChats(device.id, { chat: fork });
+        } else {
+            // Something else was asked since, so the fork goes as well once it is done.
+            store.leave([{ ...fork, deviceId }]);
+        }
+
+        moved();
     }
 
     private alone<T>(work: () => Promise<T>): Promise<T> {
@@ -347,7 +377,7 @@ export class HomeChats {
         for (const chat of [...store.leaving]) {
             const { chatId } = chat;
 
-            if (this.held.has(chatId)) {
+            if (this.held.has(chatId) || this.continuing.has(chatId)) {
                 continue;
             }
 

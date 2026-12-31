@@ -22,6 +22,7 @@ import {
     type ChatInfo,
     type ChatItem,
     type ChatTurnItem,
+    type HomeChat,
     type ModelSelection,
     type RuntimeMode,
     type ProjectCanvasView,
@@ -67,8 +68,8 @@ export interface ForkOpener {
 
 /* A fork that goes on with the original's work (Continue on after a limit). */
 interface TakeOver {
-    /* The original is a chat of Home, so the fork stays out of sight as well and keeps its name. */
-    hidden: boolean;
+    /* Puts the fork in the place of a chat of Home, where it stays out of sight as well and keeps the name; null for any other chat. */
+    onHome: ((fork: HomeChat) => void) | null;
 }
 
 /* What an agent may ask of a fork: the person's choices of CLI, account, model, view and files stay theirs. */
@@ -471,7 +472,7 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     const native = deps.provider(info.provider).threads !== undefined ? turn.native?.turnId : turn.native?.lastUuid;
     const cut: Cut = { turn, number: index + 1, total: turns.length, last: index === turns.length - 1, exact: native !== undefined };
     const originalTitle = deps.titleFor(payload.chatId) ?? nameOf(deps, info.provider);
-    const title = clipText(payload.title ?? (takesOver?.hidden === true ? originalTitle : `${originalTitle} (fork)`), MAX_TITLE);
+    const title = clipText(payload.title ?? (takesOver?.onHome != null ? originalTitle : `${originalTitle} (fork)`), MAX_TITLE);
     const forkId = newId('chat', await deps.read(place.projectId));
 
     const undo = new UndoSteps();
@@ -537,11 +538,22 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
         const copiedIds = new Set(copied.map((item) => item.id));
         await deps.copySidecars(payload.chatId, forkId, { item: (itemId) => copiedIds.has(itemId), visual: visualKept(copied, turn) });
     });
-    return undo.guard(() =>
-        deps.mutate(place.projectId, (content) =>
+    return undo.guard(async () => {
+        const made = await deps.mutate(place.projectId, (content) =>
             landFork(content, { deps, payload, place, forkId, forkInfo, title, provider, account, cwd, worktree: folder.worktree, opener, takesOver })
-        )
-    );
+        );
+
+        if (takesOver?.onHome != null) {
+            undo.push(() => dropForkView(deps, place.projectId, forkId));
+            takesOver.onHome({ projectId: place.projectId, chatId: forkId });
+        }
+
+        return made;
+    });
+}
+
+async function dropForkView(deps: ChatForkDeps, projectId: string, forkId: string): Promise<void> {
+    await deps.mutate(projectId, (content) => ({ content: { ...content, views: content.views.filter(({ id }) => id !== forkId) }, result: undefined }));
 }
 
 export async function forkForAgent(deps: ChatForkDeps, input: AgentForkInput, opener: ForkOpener): Promise<ChatForkResult & { title: string }> {
@@ -724,7 +736,7 @@ async function landFork(
             name: title,
             titleSource: 'user',
             node: chatNode,
-            ...(fork.takesOver?.hidden === true ? { hidden: true } : {})
+            ...(fork.takesOver?.onHome != null ? { hidden: true } : {})
         };
         // A chat of a design forks into a further chat of that design, which goes on with the files it knows.
         const design = place.canvasId === null ? chatHostOf(content.views, payload.chatId)?.view : undefined;

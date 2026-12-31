@@ -378,6 +378,64 @@ describe('a chat of Home', () => {
         expect(await readdir(scratchFolder)).not.toContain(first.chatId);
     });
 
+    test('goes on under another account out of sight when another question takes its place meanwhile, and goes once it is done', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { core } = machine.daemon.bundles.agents.chatManager;
+        const { chats } = machine.daemon.bundles.home;
+        const { scratchFolder } = machine.daemon.bundles.projects.store;
+        const first = await ask('limit:1600');
+        const forking = Promise.withResolvers<void>();
+        const replaced = Promise.withResolvers<void>();
+        const readChat = core.readChat.bind(core);
+        const read = spyOn(core, 'readChat').mockImplementationOnce(async (chatId) => {
+            forking.resolve();
+            await replaced.promise;
+
+            return await readChat(chatId);
+        });
+
+        try {
+            const continuing = mac.ask<{ chatId: string }>('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            await forking.promise;
+            const other = await ask('Something else');
+            await chats.settled();
+            expect(chatIds()).toContain(first.chatId);
+            replaced.resolve();
+
+            const { chatId } = resultOf(await continuing);
+            expect(mac.statusOf(chatId)).toMatchObject({ account: 'personal', cwd: join(scratchFolder, first.chatId) });
+            await machine.daemon.until(() => (machine.daemon.chats.get(chatId)?.info.activeTurnId ?? null) === null);
+            await chats.settled();
+            expect(chatIds()).toEqual([other.chatId]);
+            expect((await mac.watch(MAC)).chat).toEqual(other);
+            expect(await readdir(scratchFolder)).not.toContain(first.chatId);
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    test('leaves no fork behind when Home could not keep the one that went on under another account', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { chats, store } = machine.daemon.bundles.home;
+        const first = await ask('limit:1600');
+        await chats.settled();
+        const before = chatIds();
+        const write = spyOn(store, 'setChats').mockImplementationOnce(() => {
+            throw new Error('The disk is full');
+        });
+
+        try {
+            const refused = await mac.ask('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            expect(refused.ok).toBe(false);
+            expect(chatIds()).toEqual(before);
+            expect((await mac.watch(MAC)).chat).toEqual(first);
+        } finally {
+            write.mockRestore();
+        }
+    });
+
     test('is made anew once its view is gone, which its device hears', async () => {
         const first = await start();
         await machine.daemon.bundles.projects.store.mutate(first.projectId, (content) => ({
