@@ -24,6 +24,8 @@ export const CALL_BUDGET_MS = 45_000;
 export const SESSION_IDLE_MS = 10 * 60_000;
 export const MAX_SESSIONS_PER_AGENT = 2;
 export const MAX_PAGES = 12;
+/* What a page that is watched keeps after its close step, for the picture of its last step to reach the person. */
+const LAST_PICTURE_MS = 300;
 /* How many sessions that are over it remembers, to say why one is. */
 const REMEMBERED = 50;
 
@@ -75,6 +77,8 @@ export class BrowserRuns implements BrowserRunHost {
     /* Sessions that are over, by id, so the agent hears why on its next call. */
     private readonly past = new Map<string, { session: RunSession; ending: Ending }>();
     private readonly closing = new Set<Promise<void>>();
+    /* Sessions through their close step that stay a moment for who watches them. */
+    private readonly leaving = new Map<string, Promise<void>>();
     private ready: Promise<void> | null = null;
 
     constructor(options: BrowserRunsOptions) {
@@ -139,6 +143,7 @@ export class BrowserRuns implements BrowserRunHost {
             session.begin(pages, url, steps);
         }
         await this.settled(session, pages);
+        await this.leaving.get(session.id);
         this.rest(session);
         const answer = this.answer(session, pages);
         // A close step ended it already, and its process is gone before the answer says so. Without one browser that runs here there is nothing to go on with.
@@ -228,9 +233,16 @@ export class BrowserRuns implements BrowserRunHost {
             names,
             gate,
             clock: this.options.clock,
-            launch: (crashed, signal) => this.options.seam.chrome.launch({ profile: join(this.folder, id), network: gate, crashed, signal }),
+            launch: (engine, crashed, signal) =>
+                this.options.seam.engines[engine].launch({
+                    // Never the folder of one before it, which a browser that crashed may still be clearing.
+                    profile: join(this.folder, `${id}-${engine}-${randomUUID().slice(0, 6)}`),
+                    network: gate,
+                    crashed,
+                    signal
+                }),
             changed: () => this.publish(),
-            closes: (through) => void this.end(through, 'closed'),
+            closes: (through) => this.leave(through),
             ended: (over, ending) => this.forget(over, ending),
             writeShot: (name, image) => this.options.seam.writeShot(this.options.home, name, image)
         });
@@ -311,6 +323,26 @@ export class BrowserRuns implements BrowserRunHost {
 
     private async endOf(nodeId: string, ending: Ending): Promise<void> {
         await Promise.all([...this.sessions.values()].filter((session) => session.nodeId === nodeId).map((session) => this.end(session, ending)));
+    }
+
+    /* Ends a session that is through its close step: at once, or after the last picture when somebody watches. */
+    private leave(session: RunSession): void {
+        if (this.leaving.has(session.id)) {
+            return;
+        }
+        if (!session.pages.some((page) => this.films.watched(`${session.id}/${page.name.id}`))) {
+            void this.end(session, 'closed');
+            return;
+        }
+        const { clock } = this.options;
+        const picture = Promise.withResolvers<void>();
+        const timer = clock.setTimeout(picture.resolve, LAST_PICTURE_MS);
+        const left = Promise.race([picture.promise, session.over]).then(() => {
+            clock.clearTimeout(timer);
+            this.leaving.delete(session.id);
+            void this.end(session, 'closed');
+        });
+        this.leaving.set(session.id, left);
     }
 
     private async end(session: RunSession, ending: Ending): Promise<void> {

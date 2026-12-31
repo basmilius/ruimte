@@ -1275,7 +1275,7 @@
         "useBrowsers": {
             "label": "Agents mogen browsers gebruiken",
             "rowLabel": "Agents op {{machine}} mogen browsers gebruiken",
-            "description": "Agents kunnen pagina's openen in een eigen, lege Chrome, die je in de chat ziet. Zet je dit uit, dan sluiten de browsers die openstaan."
+            "description": "Agents kunnen pagina's openen in eigen, lege browsers, die je in de chat ziet. Zet je dit uit, dan sluiten de browsers die openstaan."
         },
         "deleteAnyView": {
             "label": "Agents mogen elke weergave of node verwijderen",

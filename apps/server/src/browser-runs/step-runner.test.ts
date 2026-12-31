@@ -13,7 +13,6 @@ let site: FakeBrowsers;
 let page: FakePage;
 let held: boolean;
 let results: string[];
-let addresses: string[];
 let runner: StepRunner;
 
 beforeEach(() => {
@@ -21,20 +20,19 @@ beforeEach(() => {
     site = new FakeBrowsers();
     held = false;
     results = [];
-    addresses = [];
     const nothing = (): void => undefined;
     const size = { width: 800, height: 600 };
     page = new FakePage(
         size,
-        { console: nothing, dialog: nothing, blocked: nothing, gone: nothing },
-        new FakeBrowser({ network: { request: async () => null } } as never, site)
+        { console: nothing, dialog: nothing, moved: nothing, blocked: nothing, gone: nothing },
+        new FakeBrowser('chrome', { network: { request: async () => null } } as never, site)
     );
     runner = new StepRunner({
         driver: page,
         size,
         clock,
         held: () => held,
-        report: { result: (_kind, text) => results.push(text), outline: nothing, shot: async () => undefined, address: (url) => addresses.push(url) }
+        report: { result: (_kind, text) => results.push(text), outline: nothing, shot: async () => undefined }
     });
 });
 
@@ -68,7 +66,7 @@ describe('finding an element', () => {
     test('waits until it is there', async () => {
         site.answer = answer('find', (count) => (count < 5 ? { state: 'none' } : undefined));
         expect(await outcome({ do: 'click', ...BUTTON })).toMatchObject({ code: 'ok' });
-        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'press', 'release']);
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'click']);
     });
 
     test.each([
@@ -113,11 +111,40 @@ describe('finding an element', () => {
 });
 
 describe('steps', () => {
-    test('a fill replaces what a field holds', async () => {
+    test('a click presses only once nothing opened between the pointer and what it is for', async () => {
+        site.answer = answer('aimed', (count) => (count < 3 ? { state: 'covered', what: 'button "Save"', by: 'menu' } : undefined));
+        expect((await outcome({ do: 'click', ...BUTTON })).code).toBe('ok');
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'move', 'move', 'move', 'click']);
+    });
+
+    test('a click under a menu that stays open fails and presses nothing', async () => {
+        site.answer = answer('aimed', () => ({ state: 'covered', what: 'button "Save"', by: 'menu' }));
+        expect(await outcome({ do: 'click', ...BUTTON })).toMatchObject({ code: 'covered', message: 'button "Save" is covered by menu' });
+        expect(page.inputs.every((input) => input.kind === 'move')).toBe(true);
+    });
+
+    test('a click that ran out of time leaves the pointer to the step after it', async () => {
+        const late = Promise.withResolvers<unknown>();
+        site.answer = answer('find', (count) => (count === 0 ? undefined : late.promise));
+        expect((await outcome({ do: 'click', ...BUTTON })).code).toBe('timeout');
+        late.resolve({ state: 'ok', what: 'button "Save"', x: 10, y: 10, field: 'other' });
+        await settle();
+        expect(page.inputs).toEqual([]);
+    });
+
+    test('a fill selects nothing in an empty field, since a browser may take the whole page then', async () => {
         expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
-        expect(page.inputs.slice(-3)).toMatchObject([
-            { kind: 'key', key: 'a', modifiers: 2 },
-            { kind: 'key', phase: 'up' },
+        expect(page.inputs.filter(({ kind }) => kind === 'key')).toEqual([]);
+    });
+
+    test('a fill replaces what a field holds', async () => {
+        site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? 'Ada' : 'a@b.co' }));
+        expect((await outcome({ do: 'fill', label: 'Email', value: 'a@b.co' })).code).toBe('ok');
+        expect(page.inputs.slice(-5)).toMatchObject([
+            { kind: 'key', phase: 'down', key: 'Control' },
+            { kind: 'key', phase: 'down', key: 'a', modifiers: 2 },
+            { kind: 'key', phase: 'up', key: 'a', modifiers: 2 },
+            { kind: 'key', phase: 'up', key: 'Control' },
             { kind: 'text', text: 'a@b.co' }
         ]);
     });
@@ -147,14 +174,16 @@ describe('steps', () => {
             code: 'no-focus',
             message: expect.stringContaining('textbox "Name"')
         });
-        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'press', 'release']);
+        expect(page.inputs.map((input) => input.kind)).toEqual(['move', 'click']);
     });
 
     test.each([
         ['the old value', 'Grace', 'Grace', 'Ada', 'not-filled'],
         ['nothing', 'Grace', '', 'Ada', 'not-filled'],
         ['the value it already had', 'Ada', 'Ada', 'Ada', 'ok'],
-        ['the value in the format of the field', '55-55', '12-34', '1234', 'ok']
+        ['the value in the format of the field', '55-55', '12-34', '1234', 'ok'],
+        ['the same value in its format as before', '12-34', '12-34', '1234', 'ok'],
+        ['a longer value it already had', '12-34', '12-34', '12', 'not-filled']
     ])('a fill after which a field holds %s', async (_what, before, after, value, code) => {
         site.answer = answer('value', (count) => ({ state: 'ok', value: count === 0 ? before : after }));
         expect((await outcome({ do: 'fill', label: 'Name', value })).code).toBe(code);
@@ -168,11 +197,6 @@ describe('steps', () => {
                   ? { state: 'refused', options: [] }
                   : undefined;
         expect(await outcome({ do: 'select', label: 'Size', option: 'XL' })).toMatchObject({ code: 'not-selected', message: expect.stringContaining('"XL"') });
-    });
-
-    test('a go tells the address of the page it came to', async () => {
-        await outcome({ do: 'go', url: 'http://localhost:3000/carts' });
-        expect(addresses.at(-1)).toBe('http://localhost:3000/carts');
     });
 
     test('a key goes nowhere when what it is for takes no focus', async () => {
@@ -199,12 +223,6 @@ describe('steps', () => {
         const ended = await outcome({ do: 'wait', text: 'Loading', gone: true, seconds: 2 });
         expect(ended).toMatchObject({ code: 'timeout', message: 'text "Loading" was still there after 2 s' });
         expect(ended.ms).toBeWithin(2_000, 2_500);
-    });
-
-    test('a wait tells the address of the page it ended on', async () => {
-        page.url = 'http://localhost:3000/carts';
-        expect(await outcome({ do: 'wait', text: 'Saved carts' })).toMatchObject({ code: 'ok' });
-        expect(addresses).toEqual(['http://localhost:3000/carts']);
     });
 
     test('a wait for an address and a wait for time', async () => {

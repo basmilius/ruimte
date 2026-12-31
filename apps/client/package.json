@@ -79,6 +79,7 @@
     },
     "devDependencies": {
         "@adecore/agents": "catalog:",
+        "@adecore/dev": "catalog:",
         "@happy-dom/global-registrator": "^21.0.4",
         "@tailwindcss/typography": "^0.5.20",
         "@tailwindcss/vite": "^4.3.5",

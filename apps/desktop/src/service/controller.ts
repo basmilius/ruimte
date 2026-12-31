@@ -154,6 +154,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
     // launchd and systemd read a definition only when they start the job, so a new PATH waits for a restart.
     let staleDefinition = false;
     let quitting: 'keep' | 'stop' | null = null;
+    // A start that first waits for an earlier stop to finish.
+    let startingService: Promise<void> | null = null;
     let restartingService: Promise<void> | null = null;
     let crash: DaemonCrash | null = null;
     let endsInARow = 0;
@@ -308,7 +310,8 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 restartingService = restart(service);
                 await restartingService;
             } else {
-                await service.start();
+                startingService = service.start() ?? null;
+                await startingService;
             }
 
             if (!quitting) {
@@ -320,6 +323,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 await fallBack(service, what, e);
             }
         } finally {
+            startingService = null;
             restartingService = null;
             uninstallWhenOff();
         }
@@ -532,7 +536,7 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
                 // port still held for a moment, and then exits and is started again by its keep-alive.
                 if (manager && quitting === 'keep') {
                     try {
-                        manager.start();
+                        await manager.start();
                     } catch (e) {
                         console.error('The background service did not start', e);
                     }
@@ -542,6 +546,15 @@ export function createServiceController(deps: ServiceControllerDeps): ServiceCon
 
             if (owner !== 'service' || !manager || foreign()) {
                 return;
+            }
+
+            if (startingService) {
+                // Electron can exit before the service started, and a stop now would be undone by the start that still waits.
+                try {
+                    await startingService;
+                } catch (error) {
+                    console.error('The background service did not start', error);
+                }
             }
 
             if (stopMachine) {

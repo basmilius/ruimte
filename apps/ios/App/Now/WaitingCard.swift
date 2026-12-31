@@ -75,6 +75,7 @@ enum WaitingAsk: Hashable {
             case .tunnel: String(localized: "Wants to change a tunnel")
             case .project: String(localized: "Suggests a project")
             case .computer: String(localized: "Wants to use an app")
+            case .browser: String(localized: "Wants to open public addresses")
             }
         }
     }

@@ -357,6 +357,7 @@ struct SubagentConversationPage: View {
             presentation.isReadBack = true
             presentation.agentSources = root.agentSources
             presentation.computer = root.computer
+            presentation.browsers = root.browsers
             conversation.onChange = { [presentation] change in
                 switch change {
                 case .replaced(let items): presentation.replace(items, info: nil)

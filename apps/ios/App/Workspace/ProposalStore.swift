@@ -13,6 +13,8 @@ final class ProposalStore {
     private(set) var launches: [LaunchApproval] = []
     /// The apps agents want to operate, of chats and terminals alike.
     private(set) var apps: [ComputerApproval] = []
+    /// The chats whose browser wants to reach public addresses.
+    private(set) var browsers: [BrowserRunApproval] = []
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
     /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards or
@@ -31,6 +33,7 @@ final class ProposalStore {
             .apply(.launchApprovals, as: LaunchApprovals.self) { [weak self] in self?.setLaunches($0) },
             .apply(.secretRequests, as: SecretRequests.self) { [weak self] in self?.setSecrets($0) },
             .apply(.computerApprovals, as: ComputerApprovals.self) { [weak self] in self?.setApps($0) },
+            .apply(.browserRunStatus, as: BrowserRunStatus.self) { [weak self] in self?.setBrowsers($0) },
         ],
         read: { [weak self] in await self?.read() })
 
@@ -45,6 +48,7 @@ final class ProposalStore {
         merges = []
         launches = []
         apps = []
+        browsers = []
         secrets = []
         unread = []
         updateProposals()
@@ -83,7 +87,7 @@ final class ProposalStore {
         proposalAnswers.update(
             projects.map(ChatProposal.project) + tunnels.compactMap(ChatProposal.init(tunnel:))
                 + merges.compactMap(ChatProposal.init(merge:)) + launches.map(ChatProposal.launch)
-                + apps.map(ChatProposal.computer))
+                + apps.map(ChatProposal.computer) + browsers.map(ChatProposal.browser))
     }
 
     func setProjects(_ list: [ProjectProposal]) {
@@ -127,6 +131,15 @@ final class ProposalStore {
         updateProposals()
     }
 
+    /// The cards come with the sessions, which change with every step, so most of these say nothing new.
+    func setBrowsers(_ status: BrowserRunStatus) {
+        unread.remove(.browserRunStatus)
+        let next = (status.approvals.arrayValue ?? []).compactMap { try? $0.decoded(as: BrowserRunApproval.self) }
+        guard next != browsers else { return }
+        browsers = next
+        updateProposals()
+    }
+
     /// The launch cards of a project that stand under no chat, which its Launches page shows.
     func launchCards(ofProject projectID: String) -> [LaunchApproval] {
         launchCards.filter { $0.projectId == projectID }
@@ -160,6 +173,9 @@ final class ProposalStore {
         }
         if wanted(.computerApprovals), let result = await read(.computerApprovals, as: ComputerApprovals.self) {
             setApps(result)
+        }
+        if wanted(.browserRunStatus), let result = await read(.browserRunStatus, as: BrowserRunStatus.self) {
+            setBrowsers(result)
         }
         if wanted(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
             setSecrets(result)

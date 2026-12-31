@@ -1,5 +1,5 @@
 import type { ViewCamera } from '@ruimte/contracts';
-import { cameraOfView, cameraToFit, isMeasured, snapZoom, viewCameraOf, zoomAround, type Camera, type Point, type Rect } from '@/canvas-model/math';
+import { cameraOfView, cameraToFit, isMeasured, viewCameraOf, zoomAround, type Camera, type Point, type Rect } from '@/canvas-model/math';
 
 export interface Viewport {
     w: number;
@@ -29,8 +29,6 @@ interface CameraActions {
     setViewport(viewport: Viewport): void;
     setCamera(camera: Camera): void;
     panBy(dx: number, dy: number): void;
-    zoomAt(factor: number, anchor: Point): void;
-    settleZoom(anchor: Point): void;
     zoomTo(zoom: number, anchor?: Point): void;
     fitAll(): void;
     zoomToSelection(): void;
@@ -105,17 +103,6 @@ export function createCameraSlice<TState extends CameraSlice>(
         panBy(dx, dy) {
             const { camera } = get();
             set({ camera: { ...camera, x: camera.x + dx, y: camera.y + dy } });
-        },
-        zoomAt(factor, anchor) {
-            const { camera } = get();
-            set({ camera: zoomAround(camera, camera.zoom * factor, anchor) });
-        },
-        settleZoom(anchor) {
-            const { camera } = get();
-            const target = snapZoom(camera.zoom);
-            if (target !== camera.zoom) {
-                set({ camera: zoomAround(camera, target, anchor) });
-            }
         },
         zoomTo(zoom, anchor) {
             const { camera, viewport } = get();

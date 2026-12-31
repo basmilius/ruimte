@@ -60,11 +60,6 @@ export function overlapSpan(first: number, firstSize: number, second: number, se
     return high > low || (high === low && (firstSize === 0 || secondSize === 0)) ? { low, high } : null;
 }
 
-/* Whole percent, so + and - after a pinch return to where they started. */
-export function snapZoom(zoom: number): number {
-    return clampZoom(Math.round(zoom * 100) / 100);
-}
-
 export function toWorld(camera: Camera, screen: Point): Point {
     return {
         x: (screen.x - camera.x) / camera.zoom,

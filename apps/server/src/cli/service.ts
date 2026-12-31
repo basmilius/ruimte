@@ -143,7 +143,7 @@ async function install(facts: ServiceFacts, plan: ServicePlan, deps: ServiceDeps
         await deps.manager.restart();
         deps.out('The service now runs with the new definition.');
     } else {
-        deps.manager.start();
+        await deps.manager.start();
     }
     deps.out(`Installed the background service: ${deps.manager.path}`);
     deps.out(`It runs ${plan.program} and starts with your session.`);
