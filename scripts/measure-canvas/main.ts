@@ -3,12 +3,14 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { prepareMacDevelopmentApp } from '@adecore/dev/electron';
-import { MeasuredPage, type SwitchResult } from './page.ts';
+import { MeasuredPage, type PanResult, type SwitchResult } from './page.ts';
 import { seedProject } from './seed.ts';
 
 /*
- * How long switching between two large canvases takes in the desktop app: `bun run measure:canvas [label] [built client]`.
+ * How long switching between two large canvases takes in the desktop app, and how smoothly one pans:
+ * `bun run measure:canvas [label] [built client] [--pan]`, where `--pan` leaves the switches out.
  * It builds the client of this checkout, or takes a build made earlier to compare with, starts a machine and a window of its own on throwaway data, and switches back and forth
  * at two render distances. Each run is kept under its label, and the table shows every run held against the others.
  * It opens a window and takes about two minutes. Nothing in CI runs it, and no number fails it.
@@ -18,6 +20,7 @@ const ROOT = join(import.meta.dirname, '..', '..');
 const DESKTOP = join(ROOT, 'apps', 'desktop');
 const RESULTS = join(ROOT, 'docs', 'reports', 'measure-canvas.json');
 const SWITCHES = 5;
+const PANS = 3;
 const PROJECTS = [
     { tag: 'one', name: 'Canvas one', color: '#2a6cff', seed: 7 },
     { tag: 'two', name: 'Canvas two', color: '#e0b000', seed: 11 }
@@ -29,11 +32,13 @@ type Distance = (typeof DISTANCES)[number];
 interface Run {
     readonly label: string;
     readonly at: string;
-    readonly results: Record<Distance, SwitchResult>;
+    readonly results?: Record<Distance, SwitchResult>;
+    readonly pans?: Record<Distance, PanResult>;
 }
 
-const label = process.argv[2] ?? (await Bun.$`git -C ${ROOT} rev-parse --short HEAD`.text()).trim();
-const built = process.argv[3];
+const { values: flags, positionals } = parseArgs({ allowPositionals: true, options: { pan: { type: 'boolean', default: false } } });
+const label = positionals[0] ?? (await Bun.$`git -C ${ROOT} rev-parse --short HEAD`.text()).trim();
+const built = positionals[1];
 const work = mkdtempSync(join(tmpdir(), 'ruimte-measure-canvas-'));
 const home = join(work, 'home');
 const started: Bun.Subprocess[] = [];
@@ -99,23 +104,14 @@ async function openProjects(port: number, folders: readonly string[]): Promise<s
     });
 }
 
-function medianOf(results: readonly SwitchResult[]): SwitchResult {
-    const median = (key: keyof SwitchResult): number =>
+function medianOf<Result extends { readonly [Key in keyof Result]: number }>(results: readonly Result[]): Result {
+    const median = (key: keyof Result): number =>
         Math.round(results.map((result) => result[key]).toSorted((left, right) => left - right)[results.length >> 1]!);
 
-    return {
-        bodies: median('bodies'),
-        pages: median('pages'),
-        pageCount: median('pageCount'),
-        longestFrame: median('longestFrame'),
-        lost: median('lost'),
-        layerize: median('layerize'),
-        requests: median('requests'),
-        attaches: median('attaches')
-    };
+    return Object.fromEntries((Object.keys(results[0]!) as (keyof Result)[]).map((key) => [key, median(key)])) as Result;
 }
 
-async function measure(): Promise<Record<Distance, SwitchResult>> {
+async function measure(): Promise<Pick<Run, 'results' | 'pans'>> {
     const [machinePort, clientPort, debugPort] = await Promise.all([freePort(), freePort(), freePort()]);
     const client = built === undefined ? join(work, 'client') : resolve(built);
     const origin = `http://localhost:${clientPort}`;
@@ -130,11 +126,9 @@ async function measure(): Promise<Record<Distance, SwitchResult>> {
 
     // Nothing outside this computer is asked for: no broker, no local network and no address book.
     const machineEnv = { RUIMTE_HOME: home, RUIMTE_DEV_HOME: home };
-    start(
-        ['bun', '--conditions=source', 'src/main.ts', '--port', `${machinePort}`, '--no-broker', '--no-lan', '--no-stun'],
-        join(ROOT, 'apps', 'server'),
-        machineEnv
-    );
+    // And it leaves the settings of this person's CLIs alone, which also keeps the question about them off the canvas.
+    const alone = ['--no-broker', '--no-lan', '--no-stun', '--no-price-fetch', '--no-model-fetch', '--no-hooks'];
+    start(['bun', '--conditions=source', 'src/main.ts', '--port', `${machinePort}`, ...alone], join(ROOT, 'apps', 'server'), machineEnv);
     start(['bun', 'x', 'vite', 'preview', '--outDir', client, '--port', `${clientPort}`, '--strictPort'], join(ROOT, 'apps', 'client'), {
         RUIMTE_DAEMON: `ws://localhost:${machinePort}`
     });
@@ -165,13 +159,36 @@ async function measure(): Promise<Record<Distance, SwitchResult>> {
 
     const page = await retry('the window', () => MeasuredPage.attach(debugPort, origin));
     const results = {} as Record<Distance, SwitchResult>;
+    const pans = {} as Record<Distance, PanResult>;
 
     for (const distance of DISTANCES) {
-        const settings = { canvasRenderDistance: distance, onboardingSeen: true, onboardingIntroSeen: true, projectNavigation: 'switcher' };
+        const settings = {
+            canvasRenderDistance: distance,
+            onboardingSeen: true,
+            onboardingIntroSeen: true,
+            projectNavigation: 'switcher',
+            language: 'en'
+        };
+        const open = (id: string): Promise<void> =>
+            page.open(`${origin}/?project=${encodeURIComponent(`local:${id}`)}`, { 'ruimte.settings': JSON.stringify(settings) });
+        const passes: PanResult[] = [];
+
+        // Opened anew each time, since a node keeps what it built on an earlier pass.
+        for (let i = 0; i < PANS; i++) {
+            await open(ids[0]!);
+            passes.push(await page.pan());
+        }
+
+        pans[distance] = medianOf(passes);
+        console.log(`${distance}: measured ${passes.length} pans`);
+
+        if (flags.pan) {
+            continue;
+        }
 
         // The switcher lists what this window opened before, so it opens both.
         for (const id of ids.toReversed()) {
-            await page.open(`${origin}/?project=${encodeURIComponent(`local:${id}`)}`, { 'ruimte.settings': JSON.stringify(settings) });
+            await open(id);
         }
 
         if (distance === 'unlimited') {
@@ -196,7 +213,7 @@ async function measure(): Promise<Record<Distance, SwitchResult>> {
 
     page.close();
 
-    return results;
+    return flags.pan ? { pans } : { results, pans };
 }
 
 function keep(run: Run): Run[] {
@@ -210,12 +227,13 @@ function keep(run: Run): Run[] {
 }
 
 try {
-    const results = await measure();
-    const runs = keep({ label, at: new Date().toISOString(), results });
+    const runs = keep({ label, at: new Date().toISOString(), ...(await measure()) });
 
     for (const distance of DISTANCES) {
         console.log(`\nSwitching with render distance ${distance}, medians of ${SWITCHES} in milliseconds`);
-        console.table(Object.fromEntries(runs.map((run) => [run.label, run.results[distance]])));
+        console.table(Object.fromEntries(runs.flatMap((run) => (run.results === undefined ? [] : [[run.label, run.results[distance]]]))));
+        console.log(`\nPanning with render distance ${distance}, medians of ${PANS} in milliseconds`);
+        console.table(Object.fromEntries(runs.flatMap((run) => (run.pans === undefined ? [] : [[run.label, run.pans[distance]]]))));
     }
 } catch (error) {
     console.error(error);

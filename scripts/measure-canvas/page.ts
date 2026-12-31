@@ -15,12 +15,14 @@ interface Target {
 
 /* Runs in the page: notes every frame, and when the canvas last grew a body or showed an HTML page. */
 const RECORDER = `(() => {
-    const state = window.__measure = { on: false, start: 0, frames: [], grew: 0, shown: 0, elements: 0, pages: 0 };
+    const state = window.__measure = { on: false, moving: false, start: 0, frames: [], grew: 0, shown: 0, elements: 0, pages: 0 };
     const seen = () => [...document.getElementsByTagName('webview')].filter((page) => page.style.opacity !== '0').length;
     let last = performance.now();
     const frame = (now) => {
         if (state.on) {
             state.frames.push(now - last);
+        }
+        if (state.on && !state.moving) {
             const elements = document.getElementsByTagName('*').length;
             const pages = seen();
             // A blinking caret or a spinner changes a few elements; a body adds dozens.
@@ -45,6 +47,32 @@ export interface SwitchResult {
     readonly requests: number;
     readonly attaches: number;
 }
+
+export interface PanResult {
+    /* Frames a person sees stall, and the milliseconds of the worst of them. */
+    readonly over33: number;
+    readonly over50: number;
+    readonly longestFrame: number;
+    /* Everything frames took beyond their share of 60 a second. */
+    readonly lost: number;
+    readonly attaches: number;
+}
+
+/* Where the pan goes, in screen pixels: over nodes that were not on the screen yet, and back to where it began, since the next opening starts there. */
+const PAN_LEGS = [
+    { x: 1800, y: 0 },
+    { x: 0, y: 1200 },
+    { x: -3600, y: 0 },
+    { x: 0, y: -2400 },
+    { x: 1800, y: 1200 }
+] as const;
+const PAN_STEP_PX = 30;
+
+/* Close enough to read a chat, with some six nodes in sight. */
+const PAN_ZOOM = 0.45;
+
+/* The transform of the layer that holds the nodes. */
+const CAMERA = `new DOMMatrix(getComputedStyle(document.querySelector('[data-canvas-surface] .origin-top-left')).transform)`;
 
 /* The window under measurement, driven over the DevTools protocol so that a click is a real one. */
 export class MeasuredPage {
@@ -104,6 +132,52 @@ export class MeasuredPage {
         }
 
         await this.settled();
+    }
+
+    /* Moves over the canvas without a pause, as two fingers on a trackpad do, and measures every frame on the way. */
+    async pan(): Promise<PanResult> {
+        const place = await this.placeOf(`document.querySelector('[data-canvas-surface]')`);
+
+        // The window comes back where it was, which an earlier pan may have left anywhere.
+        await this.click(`document.querySelector('button[aria-label="Fit everything"]')`);
+        await this.settled();
+
+        for (let step = 0; step < 100 && (await this.evaluate<number>(`${CAMERA}.a`)) < PAN_ZOOM; step++) {
+            await this.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: 0, deltaY: -10, modifiers: 2 });
+        }
+
+        await this.settled();
+        this.requests = [];
+        await this.evaluate(`Object.assign(__measure, { on: true, moving: true, frames: [] })`);
+
+        const before = await this.evaluate<number>(`${CAMERA}.e`);
+
+        for (const [index, leg] of PAN_LEGS.entries()) {
+            const steps = Math.max(Math.abs(leg.x), Math.abs(leg.y)) / PAN_STEP_PX;
+
+            for (let step = 0; step < steps; step++) {
+                // Not waited for: a trackpad goes on whatever the window is doing.
+                void this.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...place, deltaX: leg.x / steps, deltaY: leg.y / steps });
+                await Bun.sleep(1000 / 60);
+            }
+
+            // Something over the canvas, such as a dialog, would take the wheel and leave perfect frames behind.
+            if (index === 0 && Math.abs((await this.evaluate<number>(`${CAMERA}.e`)) - before) < 500) {
+                throw new Error('The canvas did not move under the wheel');
+            }
+        }
+
+        const frames = JSON.parse(
+            await this.evaluate<string>(`(() => { Object.assign(__measure, { on: false, moving: false }); return JSON.stringify(__measure.frames); })()`)
+        ) as number[];
+
+        return {
+            over33: frames.filter((frame) => frame > 33).length,
+            over50: frames.filter((frame) => frame > 50).length,
+            longestFrame: Math.max(...frames),
+            lost: frames.reduce((sum, frame) => sum + Math.max(0, frame - 1000 / 60), 0),
+            attaches: this.requests.filter((type) => type === 'chat.attach').length
+        };
     }
 
     /* Goes to the other project through the switcher in the title bar and measures until the canvas is still. */
