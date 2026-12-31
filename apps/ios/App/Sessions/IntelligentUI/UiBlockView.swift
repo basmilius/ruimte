@@ -3,6 +3,9 @@ import RuimtePulsar
 import SwiftUI
 import UIKit
 
+/// One view of a block, since the model is shared with every other place that shows the chat.
+private final class UiBlockViewer {}
+
 /// One block of a reply as a card: its Summary is the head, a hairline divides the parts and the choices are its foot.
 /// Words, links and pictures alone stand in the reply without a card. The model is the block's: the view only draws what
 /// it evaluated, changes inputs and sends a choice through it, and tells it when the card is on screen.
@@ -23,6 +26,7 @@ struct UiBlockView: View {
     @Environment(\.chatRowIsAway) private var rowIsAway
     /// A view that disappeared, such as under a page, may still hear of the scene and the connection.
     @State private var onScreen = false
+    @State private var viewer = UiBlockViewer()
     @State private var floor: CGFloat = 0
     @State private var streamed: Bool
 
@@ -96,7 +100,7 @@ struct UiBlockView: View {
         }
         .onDisappear {
             onScreen = false
-            model.stop()
+            model.leave(viewer: viewer)
         }
         .onChange(of: scenePhase) { activate() }
         .onChange(of: rowIsAway) { activate() }
@@ -115,7 +119,8 @@ struct UiBlockView: View {
     }
 
     private func activate() {
-        model.setActive(visible: onScreen && !rowIsAway && scenePhase == .active, connected: host.connected)
+        model.setActive(
+            visible: onScreen && !rowIsAway && scenePhase == .active, connected: host.connected, viewer: viewer)
     }
 
     /// What stands under the head, or in its place for a block without one.

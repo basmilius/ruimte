@@ -21,6 +21,8 @@ private actor UiQueryScript {
     }
 }
 
+private final class UiPlace {}
+
 private func fresh(_ value: JSONValue, at: Double) -> JSONValue {
     .object(["state": .string("fresh"), "value": value, "readId": .string("read-\(Int(at))"), "readAt": .number(at)])
 }
@@ -431,11 +433,9 @@ private actor UiRequestRecorder {
         #expect(!model.chose("row:1", label: "Fix core"))
     }
 
-    /// The conversation of a delegated agent has only the readings of the reply, which an answer on another `$limit`
-    /// never saw.
-    @Test(arguments: [(1, true), (3, false)])
-    func aConversationThatReadsNothingKeepsTheAnswerOfItsChoice(answered: Int, hasRows: Bool) async throws {
-        guard case .object(var fields) = try list(of: "Choice", prop: "context", revision: "delegated") else { return }
+    /// A list of choices whose query asks for what `$limit` says, 1 to begin with.
+    private func limitedChoices(revision: String) throws -> JSONValue {
+        var fields = try #require(list(of: "Choice", prop: "context", revision: revision).objectValue)
         fields["defaults"] = .object(["$limit": .number(1)])
         fields["queries"] = .object([
             "$status": .object([
@@ -449,7 +449,14 @@ private actor UiRequestRecorder {
             "fallback": .string(""), "start": .number(0), "end": .number(1),
         ])
         fields["nodes"] = .array([input] + (fields["nodes"]?.arrayValue ?? []))
-        let block = JSONValue.object(fields)
+        return .object(fields)
+    }
+
+    /// The conversation of a delegated agent has only the readings of the reply, which an answer on another `$limit`
+    /// never saw.
+    @Test(arguments: [(1, true), (3, false)])
+    func aConversationThatReadsNothingKeepsTheAnswerOfItsChoice(answered: Int, hasRows: Bool) async throws {
+        let block = try limitedChoices(revision: "delegated")
         let model = UiBlockModel(
             chatID: "delegated\(answered)", itemID: "item", block: block, pollInterval: nil, rereads: false
         ) { _, _ in .null }
@@ -501,6 +508,126 @@ private actor UiRequestRecorder {
     }
 
     /// The first tap to notice that a read was cut off starts the next, which the others then wait for.
+    /// Two devices answer one block with other input. The machine tells the second the choice was sent, as it was, by
+    /// the first.
+    @Test func anAnswerThatCameInDuringTheRequestStands() async throws {
+        let block = try limitedChoices(revision: "raced")
+        let answered: JSONValue = .object([
+            "revision": .string("raced"), "choiceId": .string("row:0"), "queued": .bool(true),
+            "label": .string("Fix docs"), "values": .object(["$limit": .number(3)]),
+        ])
+        var model: UiBlockModel!
+        model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: [("core", ""), ("docs", "")]), at: 1_000)
+            }
+            await model.update(block: block, answered: answered)
+            return .object(["queued": .bool(false)])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        try #require(model.canChoose)
+        await model.choose(nodeID: "row:0", label: "Fix core")
+        #expect(model.answer == answered && model.answerState == "queued")
+        #expect(!model.chose("row:0", label: "Fix core"))
+    }
+
+    @Test func aChoiceOnItsWayLeavesARowThatTookItsPlace() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "sending")
+        var names = ["core", "docs"]
+        var sends: [[Bool]] = []
+        var model: UiBlockModel!
+        model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            for next in [["core", "docs"], ["docs", "core"]] {
+                names = next
+                await model.refresh()
+                sends.append([model.sends("row:0"), model.sends("row:1")])
+            }
+            return .object(["queued": .bool(false)])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        await model.choose(nodeID: "row:0", label: "Review")
+        #expect(sends == [[true, false], [false, false]])
+        #expect(!model.sends("row:0"))
+    }
+
+    /// The press this phone keeps for an answer that never came is not the one another device made since.
+    @Test(arguments: [(true, 1), (false, 3)])
+    func aPressTheMachineNeverTookSaysNothingOfAnotherAnswer(refused: Bool, limit: Int) async throws {
+        let block = try limitedChoices(revision: "refused \(refused)")
+        let refuses = { @MainActor (_: any Error) in refused }
+        var names = ["core", "docs"]
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil,
+            refuses: refuses
+        ) { request, _ in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            throw CancellationError()
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        await model.choose(nodeID: "row:0", label: "Review")
+        try #require(model.failed("row:0"))
+        names = ["docs", "core"]
+        await model.refresh()
+        await model.update(
+            block: block,
+            answered: .object([
+                "revision": .string("refused \(refused)"), "choiceId": .string("row:0"), "queued": .bool(false),
+                "label": .string("Review"), "values": .object(["$limit": .number(Double(limit))]),
+            ]))
+        #expect(model.chose("row:0", label: "Review"))
+    }
+
+    /// Two windows and a sheet can show one chat.
+    @Test func aBlockReadsUntilTheLastPlaceThatShowsItIsGone() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "places")
+        var reads = 0
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { _, _ in
+            reads += 1
+            return fresh(status(files: 0, rows: [("core", "")]), at: 1_000)
+        }
+        await model.update(block: block)
+        let places = [UiPlace(), UiPlace(), UiPlace()]
+        for place in places { model.setActive(visible: true, connected: true, viewer: place) }
+        var expected = 0
+        func readsOn(_ still: Bool) async -> Bool {
+            await model.refresh()
+            expected += still ? 1 : 0
+            return reads == expected
+        }
+        #expect(await readsOn(true))
+        model.setActive(visible: false, connected: true, viewer: places[0])
+        #expect(await readsOn(true))
+        model.leave(viewer: places[1])
+        #expect(await readsOn(true))
+        model.leave(viewer: places[2])
+        #expect(await readsOn(false))
+        model.setActive(visible: true, connected: true, viewer: places[0])
+        #expect(await readsOn(true))
+        do {
+            let gone = UiPlace()
+            model.setActive(visible: true, connected: true, viewer: gone)
+            model.leave(viewer: places[0])
+        }
+        #expect(await readsOn(false), "A place that went without a word")
+    }
+
     @Test func everyTapWaitsForTheReadAfterOneThatWasCutOff() async throws {
         let block = try list(of: "File", prop: "path", revision: "cut")
         let gate = Gate<Void>()

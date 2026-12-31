@@ -85,7 +85,10 @@ struct ChatUiModels {
         self.scopeID = scopeID
         self.chatID = chatID
         cache = UiBlockModelCache { itemID, block in
-            UiBlockModel(chatID: chatID, itemID: itemID, block: block, rereads: rereads) { type, payload in
+            UiBlockModel(
+                chatID: chatID, itemID: itemID, block: block, rereads: rereads,
+                refuses: { if case .server? = $0 as? MachineClientError { true } else { false } }
+            ) { type, payload in
                 let answer = try await client.request(type, payload: payload)
                 if type == .chatUiChoice { sent(answer) }
                 return answer
@@ -117,6 +120,8 @@ extension EnvironmentValues {
     @Entry var chatUiModels: ChatUiModels?
     /// Set while the cell of a row that scrolled away keeps its view, which then never disappears.
     @Entry var chatRowIsAway = false
+    /// The timeline a row stands in.
+    @Entry var chatTimelineID: UUID?
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
     /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.

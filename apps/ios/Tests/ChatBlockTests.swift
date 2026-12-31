@@ -62,6 +62,63 @@ import XCTest
         XCTAssertEqual(machine.requests, [.uiQuery, .uiQuery])
     }
 
+    /// Two windows or a sheet over the chat draw one block from one model.
+    func testABlockReadsOnWhileAnotherPlaceShowsIt() async throws {
+        let block = block([stat], live: true)
+        let machine = ScriptedMachine()
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil,
+            request: machine.request)
+        await model.update(block: block)
+        let away = BlockPlace()
+        let hosts = [BlockPlace(), away, BlockPlace()].map {
+            UIHostingController(rootView: AnyView(PlacedBlock(model: model, place: $0)))
+        }
+        let windows = hosts.map { UIWindow.showing($0, size: CGSize(width: 390, height: 300)) }
+        defer {
+            for window in windows { window.close() }
+            model.stop()
+        }
+        await displayFrames(4)
+        away.away = true
+        await displayFrames(4)
+        await model.refresh()
+        XCTAssertEqual(machine.requests, [.uiQuery], "One scrolled it away")
+        hosts[2].rootView = AnyView(EmptyView())
+        await displayFrames(4)
+        await model.refresh()
+        XCTAssertEqual(machine.requests, [.uiQuery, .uiQuery], "One closed")
+        hosts[0].rootView = AnyView(EmptyView())
+        await displayFrames(4)
+        await model.refresh()
+        XCTAssertEqual(machine.requests, [.uiQuery, .uiQuery], "None shows it")
+    }
+
+    func testARowScrolledAwayInOneTimelineStandsInTheOther() async throws {
+        let presentation = ChatPresentation()
+        let words = String(repeating: "The queue holds one entry per file. ", count: 12)
+        presentation.replace(
+            (0..<30).map {
+                ChatWire.item("reply-\($0)", "assistant", at: Double($0), ["text": .string(words)]).chatItem
+            }, info: nil)
+        let hosts = (0..<2).map { _ in
+            UIHostingController(
+                rootView: ChatTimeline(presentation: presentation, client: ScriptedMachine(), chatID: "chat"))
+        }
+        let windows = hosts.map { UIWindow.showing($0, size: CGSize(width: 390, height: 700)) }
+        defer { for window in windows { window.close() } }
+        await displayFrames(20)
+        let last = try XCTUnwrap(presentation.entries.last?.items.first)
+        XCTAssertEqual(last.shownIn.count, 2)
+        let list = try XCTUnwrap(hosts[0].view.descendant(of: ChatTimelineCollection.self))
+        list.beginUserScroll()
+        list.contentOffset.y = 0
+        list.finishUserScroll()
+        await displayFrames(10)
+        XCTAssertEqual(last.shownIn.count, 1)
+        XCTAssertFalse(last.pacer.isAway)
+    }
+
     /// The list keeps the cell of a row that scrolled away, so nothing in it disappears.
     func testTheTimelineTellsAReplyThatItsRowScrolledAway() async throws {
         let presentation = ChatPresentation()
@@ -77,13 +134,13 @@ import XCTest
         await displayFrames(20)
         let list = try XCTUnwrap(host.view.descendant(of: ChatTimelineCollection.self))
         let last = try XCTUnwrap(presentation.entries.last?.items.first)
-        XCTAssertFalse(last.isAway)
+        XCTAssertFalse(last.shownIn.isEmpty)
         for (offset, away) in [(0, true), (list.contentSize.height - 700, false)] {
             list.beginUserScroll()
             list.contentOffset.y = offset
             list.finishUserScroll()
             await displayFrames(10)
-            XCTAssertEqual(last.isAway, away)
+            XCTAssertEqual(last.shownIn.isEmpty, away)
         }
     }
 
@@ -94,16 +151,16 @@ import XCTest
         let entry = ChatTimelineEntry(id: "reply", kind: .message, items: [reply])
         var rows = ChatShownRows()
         rows.build(entry)
-        XCTAssertTrue(reply.isAway)
+        XCTAssertFalse(reply.shownIn.contains(rows.timeline))
         XCTAssertTrue(reply.pacer.isFresh, "It is still to be written")
         rows.enter(entry)
-        XCTAssertFalse(reply.isAway)
+        XCTAssertTrue(reply.shownIn.contains(rows.timeline))
         rows.build(entry)
-        XCTAssertFalse(reply.isAway)
+        XCTAssertTrue(reply.shownIn.contains(rows.timeline))
         rows.leave(entry.id)
-        XCTAssertTrue(reply.isAway)
+        XCTAssertFalse(reply.shownIn.contains(rows.timeline))
         rows.build(entry)
-        XCTAssertTrue(reply.isAway)
+        XCTAssertFalse(reply.shownIn.contains(rows.timeline))
     }
 
     func testAReplyThatIsBuiltAgainInSightIsNotAway() async throws {
@@ -115,12 +172,12 @@ import XCTest
         defer { window.close() }
         for words in ["Three files.", "Done."] {
             await displayFrames(10)
-            XCTAssertEqual(presentation.entries.last?.items.first?.isAway, false)
+            XCTAssertEqual(presentation.entries.last?.items.first?.shownIn.isEmpty, false)
             presentation.replace(
                 [ChatWire.item("reply", "assistant", at: 1, ["text": .string(words)]).chatItem], info: nil)
         }
         await displayFrames(10)
-        XCTAssertEqual(presentation.entries.last?.items.first?.isAway, false)
+        XCTAssertEqual(presentation.entries.last?.items.first?.shownIn.isEmpty, false)
     }
 
     func testAReplyThatIsFoldedAwayInSightIsAway() async throws {
@@ -141,7 +198,7 @@ import XCTest
         defer { window.close() }
         await displayFrames(20)
         for away in [false, true, false] {
-            XCTAssertEqual(card.isAway, away)
+            XCTAssertEqual(card.shownIn.isEmpty, away)
             presentation.toggleTurn("turn")
             await displayFrames(20)
         }

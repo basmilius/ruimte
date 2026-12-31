@@ -676,6 +676,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
                     workspace: self.workspace
                 )
                 .environment(\.chatUiModels, self.uiModels)
+                .environment(\.chatTimelineID, self.shownRows.timeline)
                 .environment(
                     \.chatPictureWillDraw, ChatPictureWillDrawAction { [weak cell] in cell?.pictureWillDraw(top: $0) }
                 )
@@ -1690,11 +1691,14 @@ private struct ChatTimelineRow: View {
     let presentation: ChatPresentation
     @Environment(\.chatUiModels) private var uiModels
     @Environment(\.chatContent) private var context
+    @Environment(\.chatTimelineID) private var timelineID
     var body: some View {
         content
             .frame(maxWidth: MobileMetrics.chatColumn, alignment: record.item.userItem != nil ? .trailing : .leading)
             .frame(maxWidth: .infinity)
     }
+
+    private var isAway: Bool { timelineID.map { !record.shownIn.contains($0) } ?? false }
 
     private var imageSave: (@MainActor (JSONValue) async throws -> String?)? {
         // The sheet that saves stands over the chat's own screen.
@@ -1729,7 +1733,7 @@ private struct ChatTimelineRow: View {
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
                 // Asked only for a reply with blocks, so scrolling draws no other row again.
-                .environment(\.chatRowIsAway, trees != nil && record.isAway)
+                .environment(\.chatRowIsAway, trees != nil && isAway)
                 // A message sent since changes no older reply.
                 .transformEnvironment(\.chatReferenceLookup) { lookup in
                     lookup.referenced.removeAll { $0.at > reply.createdAt }

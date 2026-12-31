@@ -58,13 +58,24 @@ public final class UiBlockModel {
     @ObservationIgnored private var readTickets: [String: JSONValue] = [:]
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var evaluationGeneration = 0
-    @ObservationIgnored private var visible = false
+    /// The places that show the block now, such as a chat in two windows. Held weakly, so one that went without a word
+    /// does not keep it reading.
+    @ObservationIgnored private var viewers: [Viewer] = []
+    private var visible: Bool { viewers.contains { $0.place != nil } }
+
+    private struct Viewer {
+        weak var place: AnyObject?
+    }
+
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var lastRead: ContinuousClock.Instant?
     @ObservationIgnored private var awaitingRead: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var finishedReads = 0
     /// What the last press showed, also when its answer never came: the machine may have taken it.
     @ObservationIgnored private var lastPress: [String: JSONValue] = [:]
+    /// Whether an error is the machine saying no, so the press it answers was never taken.
+    @ObservationIgnored private let refuses: @MainActor (any Error) -> Bool
+    @ObservationIgnored private var answersHeard = 0
     /// The checks of links and diffs the machine has not answered yet.
     @ObservationIgnored private var underWay:
         [(type: WireRequest, payload: JSONValue, answer: Task<JSONValue, any Error>)] = []
@@ -78,7 +89,7 @@ public final class UiBlockModel {
         chatID: String, itemID: String, block: JSONValue, interpreter: UiInterpreter = .shared,
         inputSettle: Duration = .milliseconds(300), readInterval: Duration = .seconds(10),
         pollInterval: Duration? = .seconds(10), reopens: Bool = false, rereads: Bool = true,
-        request: @escaping Request
+        refuses: @escaping @MainActor (any Error) -> Bool = { _ in false }, request: @escaping Request
     ) {
         self.chatID = chatID
         self.itemID = itemID
@@ -89,6 +100,7 @@ public final class UiBlockModel {
         self.pollInterval = pollInterval
         self.reopens = reopens
         self.rereads = rereads
+        self.refuses = refuses
         self.request = request
         if complete, let last = Self.lastResults[resultKey] {
             result = last
@@ -241,6 +253,7 @@ public final class UiBlockModel {
         }
         if let answered, answered["revision"] == block["revision"] {
             pressed = kept(answered)
+            answersHeard += 1
             values = answered["values"] ?? values
         }
         let unseen = rereads ? [] : queriesAnsweredOnOtherValues(answered)
@@ -270,11 +283,22 @@ public final class UiBlockModel {
         return .object(lastPress.merging(answered.objectValue ?? [:]) { $1 })
     }
 
-    public func setActive(visible: Bool, connected: Bool) {
+    /// `viewer` is the place that shows the block, or nil where there is only one.
+    public func setActive(visible: Bool, connected: Bool, viewer: AnyObject? = nil) {
         if connected && !self.connected { askRefusedLinks() }
-        self.visible = visible
+        let place = viewer ?? self
+        viewers.removeAll { $0.place == nil || $0.place === place }
+        // One place that comes or goes does not cut off what is read for another.
+        let goesOn = self.visible && connected == self.connected
+        if visible { viewers.append(Viewer(place: place)) }
         self.connected = connected
-        schedulePolling()
+        if !goesOn { schedulePolling() }
+    }
+
+    /// The place is gone. The last one to go stops the block.
+    public func leave(viewer: AnyObject) {
+        viewers.removeAll { $0.place === viewer }
+        if !visible { stop() }
     }
 
     public func change(nodeID: String, prop: String, value: JSONValue) async {
@@ -331,6 +355,13 @@ public final class UiBlockModel {
         let place = Self.place(choice)
         guard !place.isEmpty, let row = row(nodes, of: place) else { return choice["props"] }
         return .array(row)
+    }
+
+    /// Whether this choice is on its way to the machine, and its place still shows what the person pressed.
+    public func sends(_ nodeID: String) -> Bool {
+        guard sending else { return false }
+        if reopens { return place(of: .object(lastPress)) == nodeID }
+        return lastPress["choiceId"]?.stringValue == nodeID && stands(lastPress["shown"], at: nodeID)
     }
 
     /// Whether the person sent this choice, and its place still shows what they pressed. `label` is what that place
@@ -400,20 +431,25 @@ public final class UiBlockModel {
         let shown = shown(choice: nodeID)
         let press = [
             "choiceId": .string(nodeID), "shown": shown, "says": says(choice: nodeID),
-            "label": label.map(JSONValue.string),
+            "label": label.map(JSONValue.string), "values": values,
         ].compactMapValues(\.self)
         lastPress = press
         let revision = block["revision"]
         let blockID = block["id"]
+        let heard = answersHeard
         defer { sending = false }
         do {
             let response = try await request(.chatUiChoice, payload(["choiceId": .string(nodeID)]))
             guard revision == block["revision"], blockID == block["id"] else { return }
-            let state = response["queued"]?.boolValue == true ? "queued" : "sent"
-            pressed = .object(press.merging(["state": .string(state)]) { $1 })
+            // The machine says the same to a choice another device made first, whose own answer came in meanwhile.
+            if reopens || heard == answersHeard {
+                let state = response["queued"]?.boolValue == true ? "queued" : "sent"
+                pressed = .object(press.merging(["state": .string(state)]) { $1 })
+            }
             error = nil
         } catch {
             guard revision == block["revision"], blockID == block["id"] else { return }
+            if refuses(error) { lastPress = [:] }
             failedShown = shown
             failedChoiceID = nodeID
             choiceFailure = error
@@ -617,7 +653,7 @@ public final class UiBlockModel {
     }
 
     public func stop() {
-        visible = false
+        viewers = []
         generation += 1
         evaluationGeneration += 1
         polling?.cancel()
