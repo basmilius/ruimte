@@ -1,5 +1,6 @@
 import { statfsSync } from 'node:fs';
 import { errorText } from '../error-text.ts';
+import { trackWork } from '../telemetry/work-board.ts';
 
 /*
  * One reading of the process table. Every counter is cumulative, so a rate is always the difference
@@ -183,8 +184,25 @@ export function diskSpace(home: string): Pick<MachineCounters, 'diskFree' | 'dis
     }
 }
 
-/* The sampler of this platform, or null where there is none; the panel explains that instead. */
+/*
+ * The sampler of this platform, or null where there is none; the panel explains that instead. A reading holds the
+ * thread for the whole table, so the hang watchdog hears of each one, whoever asks for it.
+ */
 export async function createSampler(platform: string, home: string): Promise<ProcessSampler | null> {
+    const sampler = await platformSampler(platform, home);
+
+    if (sampler === null) {
+        return null;
+    }
+
+    return {
+        sample: () => trackWork('task process-table', () => sampler.sample()),
+        inspect: (pid) => sampler.inspect(pid),
+        commandLine: (pid) => sampler.commandLine(pid)
+    };
+}
+
+async function platformSampler(platform: string, home: string): Promise<ProcessSampler | null> {
     try {
         if (platform === 'darwin') {
             const { DarwinSampler } = await import('./darwin.ts');

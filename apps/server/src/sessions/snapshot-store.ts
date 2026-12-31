@@ -96,11 +96,13 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore):
         }
     };
 
+    const start = (final: boolean): Promise<void> => trackWork('task terminal-snapshots', () => pass(final));
+
     const run = (final: boolean): Promise<void> => {
         if (inFlight !== null && (inFlight.final || !final)) {
             return inFlight.done;
         }
-        const done = inFlight === null ? pass(final) : inFlight.done.catch(() => undefined).then(() => pass(final));
+        const done = inFlight === null ? start(final) : inFlight.done.catch(() => undefined).then(() => start(final));
         const current = { final, done };
         const settle = (): void => {
             if (inFlight === current) {
@@ -113,7 +115,7 @@ export function scheduleSnapshots(source: SnapshotSource, store: SnapshotStore):
     };
 
     const timer = setInterval(() => {
-        trackWork('task terminal-snapshots', () => run(false)).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
+        run(false).catch((e) => console.error('Snapshot pass failed:', errorText(e)));
     }, SNAPSHOT_INTERVAL_MS);
 
     return {

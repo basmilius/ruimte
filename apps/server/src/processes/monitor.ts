@@ -18,7 +18,6 @@ import type {
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
-import { trackWork } from '../telemetry/work-board.ts';
 import type { SessionSink } from '../wire.ts';
 import {
     identityOf,
@@ -308,7 +307,7 @@ export class ProcessMonitor {
             return null;
         }
         try {
-            return trackWork('task process-table', () => sampler.sample());
+            return sampler.sample();
         } catch (e) {
             if (!this.failureLogged) {
                 this.failureLogged = true;

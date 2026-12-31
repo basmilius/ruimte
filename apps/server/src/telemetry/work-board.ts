@@ -26,6 +26,7 @@ export class WorkBoard {
     private readonly view: DataView;
     private readonly free = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
     private readonly encoder = new TextEncoder();
+    private lastAt = 0;
 
     constructor(buffer = new SharedArrayBuffer(SLOTS * SLOT_BYTES)) {
         this.buffer = buffer;
@@ -47,7 +48,10 @@ export class WorkBoard {
             this.free.push(slot);
         };
 
-        this.view.setFloat64(offset, Date.now());
+        const now = Date.now();
+        // Work often begins other work within the millisecond, and the later one has to sort as the newer.
+        this.lastAt = now === Math.floor(this.lastAt) ? this.lastAt + 0.001 : now;
+        this.view.setFloat64(offset, this.lastAt);
         this.bytes[offset + TIME_BYTES + 1] = this.encoder.encodeInto(label, this.bytes.subarray(offset + TIME_BYTES + 2, offset + SLOT_BYTES)).written;
         this.bytes[offset + TIME_BYTES] = HOLDS_THREAD;
 

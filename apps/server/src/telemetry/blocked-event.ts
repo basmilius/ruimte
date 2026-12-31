@@ -28,18 +28,19 @@ export const BLOCKED_EXTRAS: readonly string[] = ['cause', 'open_work', 'cpu_ms'
 const OPEN_WORK_LIMIT = 10;
 
 /*
- * What a block comes from, as far as the daemon can tell. Work whose own code held the thread is the cause. After a
- * wait the thread may have been in any open work, so only what began within the silence is named, as a guess.
+ * What a block comes from, as far as the daemon can tell. Work whose own code held the thread for most of the silence
+ * is the cause; one that began late may only follow what blocked. After a wait the thread may have been in any open
+ * work, so only what began within the silence is named, as a guess.
  */
 export function blockCause(open: readonly OpenWork[], blockedMs: number, woke: boolean, now: number): string {
-    const holder = open.find((work) => work.holdsThread);
+    const holder = open.find((work) => work.holdsThread && now - work.at >= blockedMs / 2);
 
     if (holder !== undefined) {
         return describeWork(holder, now);
     }
 
     if (woke) {
-        return 'the computer slept';
+        return 'the computer slept or paused the process';
     }
 
     const newest = open.find((work) => now - work.at <= blockedMs + HEARTBEAT_MS);

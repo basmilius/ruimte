@@ -14,8 +14,12 @@ describe('blockCause', () => {
         expect(blockCause(open, 5000, true, NOW)).toBe('task process-table for 5.3 s');
     });
 
-    test('says the computer slept when nothing holds the thread and it just woke', () => {
-        expect(blockCause([work('request git.status', 5100)], 5000, true, NOW)).toBe('the computer slept');
+    test('says the process stood still when nothing holds the thread and it just woke', () => {
+        expect(blockCause([work('request git.status', 5100)], 5000, true, NOW)).toBe('the computer slept or paused the process');
+    });
+
+    test('only guesses at work that took the thread late in the silence', () => {
+        expect(blockCause([work('request fs.list', 200, true)], 5000, false, NOW)).toBe('probably request fs.list for 0.2 s');
     });
 
     test('guesses at waiting work that began as the silence did, and never at older work', () => {

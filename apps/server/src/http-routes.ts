@@ -27,8 +27,8 @@ export function routeFor<Data>(routes: readonly Route<Data>[], pathname: string)
 }
 
 /* The path the table names a route by, never the one asked for. Without slashes, since a report drops anything that looks like a path. */
-function routeName(route: Route<unknown>): string {
-    return (route.below ?? route.exact?.[0] ?? '').split('/').filter(Boolean).join(' ');
+function routeName(route: Route<unknown>, pathname: string): string {
+    return (route.below ?? route.exact?.find((path) => path === pathname) ?? '').split('/').filter(Boolean).join(' ');
 }
 
 /*
@@ -50,5 +50,5 @@ export async function answerRoute<Data>(
         return new Response('Payload too large', { status: 413 });
     }
 
-    return trackWork(`http ${routeName(route)}`, () => route.handle({ request, url, remote: server.requestIP(request)?.address ?? '', server }));
+    return trackWork(`http ${routeName(route, url.pathname)}`, () => route.handle({ request, url, remote: server.requestIP(request)?.address ?? '', server }));
 }

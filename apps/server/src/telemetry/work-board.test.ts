@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
 import { REQUEST_SCHEMAS } from '@ruimte/contracts';
 import { WorkBoard } from './work-board.ts';
 
@@ -13,6 +13,19 @@ describe('WorkBoard', () => {
 
         expect(board.track('request fs.list', () => seenBy(board))).toEqual(['request fs.list holds']);
         expect(seenBy(board)).toEqual([]);
+    });
+
+    test('shows the newest work first, also when all of it began in one millisecond', () => {
+        const board = new WorkBoard();
+        setSystemTime(1_000);
+
+        try {
+            const seen = board.track('http context', () => board.track('tool fs_list', () => board.track('request fs.list', () => seenBy(board))));
+
+            expect(seen).toEqual(['request fs.list holds', 'tool fs_list holds', 'http context holds']);
+        } finally {
+            setSystemTime();
+        }
     });
 
     test('shows work after its first wait as waiting until it settles', async () => {
