@@ -23,22 +23,16 @@ interface ClosingShell {
     /* Asks this window and then another one, whose page answers through `answerOther`. */
     quit(): Promise<boolean>;
     answerOther(answer: CloseAnswer): void;
-    expire(): void;
 }
 
 /* The shell's own closing around one page, so a test meets the order in which the shell asks, closes and calls off. */
-export function closingShell(): ClosingShell {
+export function closingShell(later: (run: () => void, ms: number) => () => void = () => () => undefined): ClosingShell {
     let tell: () => void = () => undefined;
-    let limit: () => void = () => undefined;
 
     const closing = new WindowClosing({
         tell: (windowId) => windowId === OWN && tell(),
         show: () => undefined,
-        later: (run) => {
-            limit = run;
-
-            return () => undefined;
-        }
+        later
     });
 
     closing.take(OTHER, 'ready');
@@ -83,8 +77,7 @@ export function closingShell(): ClosingShell {
             }
         },
         quit: () => closing.settle(() => [OWN, OTHER]),
-        answerOther: (answer) => closing.take(OTHER, answer),
-        expire: () => limit()
+        answerOther: (answer) => closing.take(OTHER, answer)
     };
 
     return shell;
