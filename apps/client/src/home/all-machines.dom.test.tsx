@@ -15,11 +15,14 @@ import {
 import { act } from 'react';
 import { z } from 'zod';
 import { useArtifacts } from '@/output/artifacts';
+import { usePulsarAccount } from '@/pulsar/account';
 import { closeRoutineForm } from '@/routines/form-state';
 import { useEndpoints } from '@/state/endpoints';
+import { markForgotten, unmarkForgotten } from '@/state/forgotten-machines';
 import { useHome } from '@/state/home';
 import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
+import { usePulsarMachines } from '@/state/pulsar-machines';
 import { useRoutineLists } from '@/state/routine-lists';
 import { leaveRoutines, showRoutine, useRoutinesStage } from '@/state/routines-stage';
 import { useUi } from '@/state/ui';
@@ -38,6 +41,7 @@ import { useHomeOutput } from './output-panel';
 
 const STUDIO = 'both-studio';
 const ATTIC = 'both-attic';
+const CELLAR = 'both-cellar';
 const ATLAS = projectSummary('project-atlas', 'Atlas', '/work/atlas');
 const BOREALIS = projectSummary('project-borealis', 'Borealis', '/work/borealis');
 const NEW_YORK = 'America/New_York';
@@ -103,6 +107,21 @@ function addMachine(machine: FakeMachine, id: string, label: string, project: ty
     });
 }
 
+function listCellar(brokerUrl: string | null): void {
+    usePulsarMachines.setState({ machines: [{ id: CELLAR, name: 'Cellar', icon: null, publicKey: 'C'.repeat(43), brokerUrl, lastSeenAt: null }] });
+}
+
+/* A machine the account lists without a broker, so this client has no way to reach it and no row for it. */
+function listUnreachable(): void {
+    usePulsarAccount.setState({ status: 'signed-in' });
+    listCellar(null);
+    release.push(() => {
+        usePulsarAccount.setState({ status: 'loading' });
+        usePulsarMachines.setState({ machines: null });
+        unmarkForgotten(CELLAR);
+    });
+}
+
 function rows(): string[] {
     return ['Old plan', 'Attic report', 'New plan']
         .map((title) => ({ title, at: text().indexOf(title) }))
@@ -121,6 +140,10 @@ function dialog(name: string): HTMLElement | null {
 
 function choice(label: string): HTMLElement | null {
     return document.querySelector<HTMLElement>(`form [aria-label="${label}"][role="combobox"]`);
+}
+
+function newForm(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('form[aria-label="New routine"]');
 }
 
 async function openOutput(): Promise<void> {
@@ -227,6 +250,53 @@ describe('Output of every machine', () => {
         await clickOn(button('Output'));
         await until(() => text().includes('Attic: Needs an update'));
         expect(rows()).toEqual(['New plan', 'Old plan']);
+    });
+
+    test('names a machine of the account that cannot be reached, until a person forgets it', async () => {
+        listUnreachable();
+        await page.renderApp();
+        await openOutput();
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+
+        await act(async () => markForgotten(CELLAR));
+        expect(outputPanel()).not.toContain('Cellar');
+    });
+
+    test('opens a machine of the account once it can be reached, and names it again while it is away', async () => {
+        const cellar = machineWith(ATLAS);
+        cellar.answer('artifact.list', () => ({ artifacts: [saved('cellar', 'Cellar report', ATLAS, NOW - HOUR)] }));
+        addMachine(cellar, CELLAR, 'Cellar', ATLAS);
+        useEndpoints.getState().remove(CELLAR);
+        listUnreachable();
+        await page.renderApp();
+        await openOutput();
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+
+        await act(async () => listCellar('wss://broker.ruimte.app'));
+        await until(() => outputPanel().includes('Cellar report'));
+        expect(outputPanel()).not.toContain('Cellar: Not connected');
+
+        await act(async () => cellar.lose());
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+    });
+
+    test('does not keep loading for a machine that could be reached but did not answer', async () => {
+        const cellar = machineWith(ATLAS);
+        cellar.lose();
+        addMachine(cellar, CELLAR, 'Cellar', ATLAS);
+        useEndpoints.getState().remove(CELLAR);
+        studio.answer('artifact.list', () => ({ artifacts: [] }));
+        attic.answer('artifact.list', () => ({ artifacts: [] }));
+        listUnreachable();
+        await page.renderApp();
+        await until(() => button('Output') !== null);
+        await clickOn(button('Output'));
+        await until(() => outputPanel().includes('Nothing saved yet'));
+
+        await act(async () => listCellar('wss://broker.ruimte.app'));
+        await until(() => useEndpoints.getState().endpoints.some(({ id }) => id === CELLAR));
+        await until(() => outputPanel().includes('Cellar: Not connected'));
+        expect(outputPanel()).toContain('Nothing saved yet');
     });
 
     test('a row opens its project on the machine that keeps it', async () => {
@@ -396,6 +466,34 @@ describe('the run of a routine on another machine than the one that keeps Home',
         expect(studio.requests('ui.query')).toEqual([]);
     });
 
+    test('does not ask an older machine for what a background command wrote', async () => {
+        attic.answersOnly(ALL_REQUESTS.filter((type) => type !== 'chat.backgroundOutput'));
+        const chat = await openRun([], {
+            background: [{ id: 'watch', kind: 'shell', command: 'bun run watch', description: '', startedAt: 1 }] as unknown as ChatInfo['background']
+        });
+        await until(() => buttonWithText('1 shell', chat) !== null);
+        await clickOn(buttonWithText('1 shell', chat));
+        await until(() => button('Show output of bun run watch') !== null);
+        await clickOn(button('Show output of bun run watch'));
+        await until(() => text().includes('to see what this command wrote'));
+
+        expect(attic.requests('chat.backgroundOutput')).toEqual([]);
+    });
+
+    test('has what a background command wrote read there', async () => {
+        attic.answer('chat.backgroundOutput', () => ({ output: 'watching for changes', size: 20, truncated: false, ended: false }));
+        const chat = await openRun([], {
+            background: [{ id: 'watch', kind: 'shell', command: 'bun run watch', description: '', startedAt: 1 }] as unknown as ChatInfo['background']
+        });
+        await until(() => buttonWithText('1 shell', chat) !== null);
+        await clickOn(buttonWithText('1 shell', chat));
+        await until(() => button('Show output of bun run watch') !== null);
+        await clickOn(button('Show output of bun run watch'));
+        await until(() => text().includes('watching for changes'));
+
+        expect(studio.requests('chat.backgroundOutput')).toEqual([]);
+    });
+
     test('keeps its composer while the machine that keeps Home is away', async () => {
         const chat = await openRun([]);
         const editable = (): string | null | undefined => chat.querySelector('.cm-content')?.getAttribute('contenteditable');
@@ -513,6 +611,63 @@ describe('Routines of every machine', () => {
         await until(() => document.querySelector('form[aria-label="New routine"]') !== null);
 
         expect(document.querySelector('form[aria-label="New routine"]')!.textContent).not.toContain('Machine');
+    });
+
+    test('a new routine names the machine it goes to beside one of the account that cannot be reached', async () => {
+        useEndpoints.getState().remove(ATTIC);
+        listUnreachable();
+        await page.renderApp();
+        await openRoutines();
+        await until(() => dialog('Week 43')!.textContent!.includes('Cellar: Not connected'));
+        await clickOn(buttonWithText('New routine'));
+        await until(() => newForm() !== null);
+
+        expect(choice('Machine')).toBeNull();
+        expect(newForm()!.textContent).toContain('MachineStudio');
+        expect(newForm()!.textContent).not.toContain('Cellar');
+    });
+
+    test('a new routine starts on a machine that is connected, not on one whose link just dropped', async () => {
+        await page.renderApp();
+        await openRoutines();
+        await clickOn(buttonWithText('New routine'));
+        await until(() => choice('Machine') !== null);
+        const first = choice('Machine')!.textContent!.includes('Attic') ? attic : studio;
+        const other = first === attic ? 'Studio' : 'Attic';
+        await act(async () => closeRoutineForm());
+        await until(() => newForm() === null);
+        await act(async () => first.blink());
+        await clickOn(buttonWithText('New routine'));
+        await until(() => newForm() !== null);
+        expect(newForm()!.textContent).toContain(`Machine${other}`);
+
+        await act(async () => closeRoutineForm());
+        await until(() => newForm() === null);
+        await act(async () => (first === attic ? studio : attic).blink());
+        await until(() => buttonWithText('New routine') === null);
+    });
+
+    test('a new routine keeps what was filled in while its machine is away, and says why it cannot be saved', async () => {
+        await page.renderApp();
+        await openRoutines();
+        await clickOn(buttonWithText('New routine'));
+        await until(() => choice('Machine') !== null);
+        const [name, machine] = choice('Machine')!.textContent!.includes('Attic') ? (['Attic', attic] as const) : (['Studio', studio] as const);
+        await clickOn(buttonWithText('Command', newForm()!));
+        const command = (): HTMLInputElement => newForm()!.querySelector<HTMLInputElement>('input[spellcheck="false"]')!;
+        await typeInto(command(), 'make backup');
+        const create = (): HTMLButtonElement => buttonWithText('Create routine', newForm()!) as HTMLButtonElement;
+        expect(create().disabled).toBe(false);
+
+        await act(async () => machine.lose());
+        expect(create().disabled).toBe(true);
+        expect(command().value).toBe('make backup');
+        expect(newForm()!.textContent).toContain(`${name} is not connected`);
+
+        await act(async () => machine.reopen());
+        await until(() => !create().disabled);
+        expect(command().value).toBe('make backup');
+        expect(newForm()!.textContent).not.toContain('is not connected');
     });
 
     test('a new routine asks for a machine and a project, and is saved there', async () => {

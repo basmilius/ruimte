@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import { nameOf, type MachineEntry } from '@/machines/machine-list';
-import { useMachineEntries } from '@/machines/use-machine-entries';
+import { useKeptMachineEntries } from '@/machines/use-machine-entries';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
-import { useForgottenMachines } from '@/state/forgotten-machines';
 import { useHome } from '@/state/home';
 import { hasLocalMachine, listedEndpoints } from '@/state/local-machine';
 import { fireAndForget } from '@/transport-api/transport';
@@ -16,13 +15,6 @@ export interface HomeMachine {
     id: string;
     name: string;
     entry: MachineEntry;
-}
-
-/* The machines Home shows and holds, without the ones a person forgot here. Those stay under Settings, where a person can open them again. */
-export function useHomeEntries(): MachineEntry[] {
-    const forgotten = useForgottenMachines((state) => state.ids);
-
-    return useMachineEntries().filter((entry) => entry.endpoint !== null || !forgotten.includes(entry.id));
 }
 
 export function homeMachines(entries: readonly MachineEntry[]): HomeMachine[] {
@@ -39,7 +31,7 @@ export function homeMachineOf(machines: readonly HomeMachine[], picked: string |
 }
 
 export function useHomeMachine(): { machine: HomeMachine | null; machines: HomeMachine[] } {
-    const machines = homeMachines(useHomeEntries());
+    const machines = homeMachines(useKeptMachineEntries());
     const picked = useHome((state) => state.machine);
 
     return { machine: homeMachineOf(machines, picked, hasLocalMachine()), machines };
@@ -52,8 +44,9 @@ export function useHomeMachine(): { machine: HomeMachine | null; machines: HomeM
 export function useHomeHolds(homeMachineId: string | null): void {
     const endpoints = useEndpoints((state) => state.endpoints);
     const open = useOpenEndpoints();
-    const unopened = homeMachines(useHomeEntries())
-        .filter(({ entry }) => entry.endpoint === null)
+    const unopened = homeMachines(useKeptMachineEntries())
+        // One without a broker cannot be opened, and counts from the moment it has one.
+        .filter(({ entry }) => entry.endpoint === null && entry.machine?.brokerUrl !== null)
         .map(({ id }) => id)
         .join('\n');
 

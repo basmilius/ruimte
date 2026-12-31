@@ -8,6 +8,7 @@ import clsx from 'clsx';
 import { Ban, CircleCheck, Hand, SquareArrowOutUpRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MachineChatActions } from '@/chat/MachineChatActions';
 import { HiddenChat } from '@/nodes/HiddenChat';
 import { ArtifactOpenerContext } from '@/output/artifact-opener';
 import { ArtifactView } from '@/output/ArtifactView';
@@ -302,6 +303,9 @@ function RunPane({ endpointId, entry, run, timeZone }: { endpointId: string; ent
         leaveRoutines();
         void openArtifactFrom(place, artifactId, title, versionId);
     };
+    const chat = run.chatId !== undefined && (
+        <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} onSend={onHome ? sendHere : undefined} />
+    );
     return (
         <div className="flex min-h-0 grow flex-col">
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border-soft px-3 text-xs text-text-muted">
@@ -330,7 +334,7 @@ function RunPane({ endpointId, entry, run, timeZone }: { endpointId: string; ent
                 </FileToolbarSlotProvider>
             ) : run.chatId !== undefined ? (
                 <ArtifactOpenerContext value={openHere}>
-                    <HiddenChat chatId={run.chatId} revision={`${run.state}:${run.endedAt ?? ''}`} onSend={onHome ? sendHere : undefined} />
+                    {onHome ? <MachineChatActions endpointId={endpointId}>{chat}</MachineChatActions> : chat}
                 </ArtifactOpenerContext>
             ) : (
                 <div className="grid grow place-items-center">

@@ -16,8 +16,8 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 // A day's noon, so a date written from its midnight never slips to the day before around a clock change.
 export const NOON_MS = DAY_MS / 2;
 
-// Every quarter hour of the longest week, the one whose clocks go back, the most a schedule can be due in one.
-const WEEK_TIMES_MAX = (7 * 24 + 1) * 4;
+// Every quarter hour of the longest week, one whose clocks go back two hours (Antarctica/Troll), the most a schedule can be due in one.
+const WEEK_TIMES_MAX = (7 * 24 + 2) * 4;
 
 /* What a block in the week says about its run. `next` and a `paused` without a run are times the client works out from the schedule. */
 export type BlockLook = 'done' | 'waited' | 'caught-up' | 'limit' | 'skipped' | 'paused' | 'next' | 'running' | 'waiting' | 'failed';
@@ -147,14 +147,26 @@ export type CellItem =
     // A cron's times have no one step, so its chip counts them.
     | { kind: 'coming'; key: string; at: number; blocks: AgendaBlock[]; every: null };
 
-/* The coming times of a repeat, apart where they stop for longer than its step: on another clock a day can hold the end of one series and the start of the next. */
-function seriesOf(coming: readonly AgendaBlock[], every: number): AgendaBlock[][] {
+/*
+ * Whether `at` goes on with the series of `before`. A series is one day of the machine, whose steps a clock change makes
+ * longer or shorter; past its midnight only a time exactly one step on, by the hours passed or by its clock, is no new one.
+ */
+function goesOn(before: number, at: number, every: number, machineZone: string): boolean {
+    const from = wallTimeOf(before, machineZone);
+    const to = wallTimeOf(at, machineZone);
+    const minutes = (wall: typeof from): number => Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute) / MINUTE_MS;
+
+    return (from.day === to.day && at - before < DAY_MS) || at - before === every * MINUTE_MS || minutes(to) - minutes(from) === every;
+}
+
+/* The coming times of a repeat, one list per series: on another clock a day can hold the end of one and the start of the next. */
+function seriesOf(coming: readonly AgendaBlock[], every: number, machineZone: string): AgendaBlock[][] {
     const series: AgendaBlock[][] = [];
 
     for (const block of coming) {
         const current = series.at(-1);
 
-        if (current !== undefined && block.at - current.at(-1)!.at <= every * MINUTE_MS) {
+        if (current !== undefined && goesOn(current.at(-1)!.at, block.at, every, machineZone)) {
             current.push(block);
         } else {
             series.push([block]);
@@ -171,9 +183,10 @@ function single(block: AgendaBlock): CellItem {
 /*
  * What one routine's cell of a day shows. Up to two runs are blocks; past that the quiet ones fold into one
  * chip that lists them. The times still to come of a repeat within a day or a cron are one chip. The chip has the end of
- * the schedule only while `onItsClock`, since on another clock that is not the time a person reads.
+ * the schedule only on the clock of its machine, since on another that is not the time a person reads: `machineZone` is
+ * the time zone of the machine where the week is drawn in another one.
  */
-export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule, onItsClock = true): CellItem[] {
+export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSchedule, machineZone: string | null = null): CellItem[] {
     const runs = blocks.filter((block) => block.run !== null);
     const coming = blocks.filter((block) => block.run === null);
     const items: CellItem[] = [];
@@ -191,8 +204,8 @@ export function cellItems(blocks: readonly AgendaBlock[], schedule: RoutineSched
         items.push(...runs.map(single));
     }
     const comingKey = `coming-${coming[0]?.key}`;
-    if (schedule.kind === 'interval' && !onItsClock) {
-        for (const blocks of seriesOf(coming, schedule.every)) {
+    if (schedule.kind === 'interval' && machineZone !== null) {
+        for (const blocks of seriesOf(coming, schedule.every, machineZone)) {
             const first = blocks[0]!;
             items.push(
                 blocks.length === 1 ? single(first) : { kind: 'coming', key: `coming-${first.key}`, at: first.at, blocks, every: schedule.every, to: null }

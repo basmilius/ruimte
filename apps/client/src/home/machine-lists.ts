@@ -1,4 +1,6 @@
 import type { RequestType } from '@ruimte/contracts';
+import { nameOf } from '@/machines/machine-list';
+import { useKeptMachineEntries } from '@/machines/use-machine-entries';
 import type { IncompleteSource } from '@/sidebar/IncompleteSources';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
@@ -27,6 +29,7 @@ interface MachineLists<Row extends ListRow> {
 /* One list of every machine, for what stands beside the page of Home. `rowOf` finds what was read of a machine, and `feature` is the request that reads it. */
 export function useMachineLists<Row extends ListRow>(feature: RequestType, rowOf: (endpointId: string) => Row | undefined): MachineLists<Row> {
     const endpoints = listedEndpoints(useEndpoints((state) => state.endpoints));
+    const unreached = useKeptMachineEntries().filter(({ endpoint }) => endpoint === null);
     const connections = useConnections();
     const lists: MachineLists<Row> = { answering: [], ready: [], waiting: false, missing: [] };
 
@@ -52,6 +55,15 @@ export function useMachineLists<Row extends ListRow>(feature: RequestType, rowOf
             lists.ready.push({ ...row, status: 'ready', endpointId: id });
         } else if (row?.status === 'failed') {
             lists.missing.push({ label, endpointId: id, state: 'failed' });
+        } else {
+            lists.waiting = true;
+        }
+    }
+
+    // Without a broker the account gives no way to one. Any other gets its row at once (`useHomeHolds`), whose link then says how it goes.
+    for (const entry of unreached) {
+        if (entry.machine?.brokerUrl === null) {
+            lists.missing.push({ label: nameOf(entry), endpointId: entry.id, state: 'offline' });
         } else {
             lists.waiting = true;
         }

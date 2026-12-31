@@ -7,7 +7,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NOON_MS, weekOf, type AgendaWeek } from '@/routines/agenda';
 import { openRoutineForm } from '@/routines/form-state';
-import { lastOpenedProject } from '@/routines/new-routine';
+import { lastOpenedProject, takesRoutines } from '@/routines/new-routine';
 import { runRoutineAndShow } from '@/routines/routine-commands';
 import { useRoutineList, type MachineRoutines } from '@/routines/routine-list';
 import { AgendaLegend, RoutineAgenda, RoutineWeekList, type AgendaGroup } from '@/routines/RoutineAgenda';
@@ -23,6 +23,7 @@ import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { leaveRoutines, setRoutinesFilter, setRoutinesLayout, showRoutine, stepWeek, useRoutinesStage, type RoutineRef } from '@/state/routines-stage';
 import { failed } from '@/surface/surface-failure';
+import { useConnections } from '@/transport/status';
 import { RoutinesScene } from '@/ui/EmptyScenes';
 
 const MINUTE_MS = 60_000;
@@ -152,11 +153,12 @@ function WeekStage({ machines, timeZone, notice, projectId, projectName }: WeekS
     const grouped = projectId === null || filter === 'all';
     const projects = useProjectList((s) => s.projects);
     const endpoints = useEndpoints((s) => s.endpoints);
+    const connections = useConnections();
     const windowEndpointId = useEndpointId();
     const last = lastOpenedProject(
         projects,
         endpoints,
-        machines.map(({ endpointId }) => endpointId)
+        machines.map(({ endpointId }) => endpointId).filter((endpointId) => takesRoutines(connections[endpointId]))
     );
     const start = last === null ? null : { endpointId: last.endpointId, projectId: last.summary.projectId, pickProject: true, pickMachine: true };
     const newIn = projectId === null ? start : { projectId, pickProject: grouped };
