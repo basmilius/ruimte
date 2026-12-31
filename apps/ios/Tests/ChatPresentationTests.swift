@@ -330,14 +330,19 @@ final class ChatPresentationTests: XCTestCase {
             ]),
         ]).chatItem
         let change = try XCTUnwrap(ChatFileChanges.fromTool(XCTUnwrap(tool.toolItem)).first)
-        XCTAssertEqual(change.diff.components(separatedBy: "\n").dropFirst(), [" // off", "-"])
+        XCTAssertEqual(change.diff.components(separatedBy: "\n").dropFirst(), [" // off", "\\ Final newline removed"])
     }
 
     func testAnExpandedEditCountsWhatTheLineAboveItCounts() throws {
         let long = (0..<401).map { "line \($0)" }.joined(separator: "\n")
         for (before, after, lines) in [
             ("a\nb\nc\n", "a\nx\ny\nc\n", [" a", "-b", "+x", "+y", " c"]),
-            ("a\nb", "b\na", nil), ("", "a\nb\n", ["+a", "+b"]), ("a\nb\n", "", ["-a", "-b"]), ("a\n", "b", nil),
+            ("a\nb", "b\na", nil), ("", "a\nb\n", ["+a", "+b"]), ("a\nb\n", "", ["-a", "-b"]),
+            ("a\n", "b", ["-a", "+b", "\\ Final newline removed"]),
+            ("a", "b\n", ["-a", "+b", "\\ Final newline added"]),
+            ("a\r\n", "a", ["-a\r", "+a", "\\ Final newline removed"]),
+            // Swift calls these two equal: one letter, and a letter with its accent apart.
+            ("caf\u{E9}", "cafe\u{301}", ["-caf\u{E9}", "+cafe\u{301}"]),
             (long, long + "\nmore", nil),
         ] as [(String, String, [String]?)] {
             let tool = ChatWire.item([
@@ -352,7 +357,10 @@ final class ChatPresentationTests: XCTestCase {
                 XCTAssertEqual(change.deleted, counted.removed, before)
             }
             if let lines {
-                XCTAssertEqual(Array(change.diff.components(separatedBy: "\n").dropFirst()), lines)
+                let shown = Array(change.diff.components(separatedBy: "\n").dropFirst())
+                XCTAssertEqual(shown.map { Array($0.utf8) }, lines.map { Array($0.utf8) }, "\(shown)")
+                XCTAssertEqual(change.added, lines.count { $0.hasPrefix("+") }, "\(shown)")
+                XCTAssertEqual(change.deleted, lines.count { $0.hasPrefix("-") }, "\(shown)")
             }
         }
     }
