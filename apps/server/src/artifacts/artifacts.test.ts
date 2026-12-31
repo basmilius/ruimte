@@ -9,7 +9,7 @@ function bytes(value: string): Uint8Array {
     return new TextEncoder().encode(value);
 }
 
-async function setup(pinned = new Set<string>()) {
+async function setup(pinned = new Set<string>(), projectOf = (id: string): string | null => (id.startsWith('chat-') ? 'project-1' : null)) {
     const fs = new MemoryArtifactFs();
     const store = await memoryArtifactStore({ fs, now: 5_000 });
     const provenance: ArtifactProvenance = { maker: 'agent', machineId: 'machine-1', chatId: 'chat-1', nodeId: 'chat-1', turnId: 'turn-1', taskId: 'task-1' };
@@ -18,8 +18,11 @@ async function setup(pinned = new Set<string>()) {
         home: '/home',
         machineId: 'machine-1',
         projects: {
-            known: async () => [{ projectId: 'project-1', name: 'Ruimte', folder: '/work/ruimte' }],
-            projectOf: (id) => (id.startsWith('chat-') ? 'project-1' : null)
+            known: async () => [
+                { projectId: 'project-1', name: 'Ruimte', folder: '/work/ruimte' },
+                { projectId: 'chats', name: 'Chats', folder: '/home/chats' }
+            ],
+            projectOf
         },
         chats: { findAttachment: async () => null, hasStored: async (chatId) => chatId === 'chat-1' },
         machineHome: { refuse: async () => undefined },
@@ -97,6 +100,36 @@ describe('Artifacts', () => {
         await expect(artifacts.uploadAppend('chat-1', 'up-99', 0, 0, bytes('x'))).rejects.toMatchObject({ code: 'too-many-uploads' });
         // Another session has uploads of its own.
         expect(await artifacts.uploadAppend('chat-2', 'up-1', 0, 0, bytes('x'))).toBe(1);
+    });
+
+    test('the list of a project says which chats made each item, also what a chat made before it moved in', async () => {
+        const places = new Map([
+            ['chat-1', 'project-1'],
+            ['chat-2', 'chats']
+        ]);
+        const { artifacts } = await setup(new Set(), (id) => places.get(id) ?? null);
+        const publish = async (chatId: string, key: string, requestId: string) => {
+            await artifacts.uploadAppend(chatId, requestId, 0, 0, bytes('one'));
+
+            return (await artifacts.publish(chatId, { upload: requestId, files: [{ name: 'report.md', size: 3 }], key, requestId })).artifact.artifactId;
+        };
+        const here = await publish('chat-1', 'here', 'req-1');
+        await publish('chat-1', 'here', 'req-2');
+        const before = await publish('chat-2', 'before', 'req-3');
+
+        expect(await artifacts.listFor({ projectId: 'project-1' })).toMatchObject({ artifacts: [{ artifactId: here, chatIds: ['chat-1'] }], elsewhere: [] });
+        expect((await artifacts.listFor({ chatId: 'chat-2' })).elsewhere).toBeUndefined();
+
+        const heard: SessionEvent[] = [];
+        artifacts.subscribe('client', (event) => heard.push(event));
+        artifacts.watch('client');
+        places.set('chat-2', 'project-1');
+        artifacts.chatMoved('chat-2');
+
+        const listed = await artifacts.listFor({ projectId: 'project-1' });
+        expect(listed.artifacts.map(({ artifactId }) => artifactId)).toEqual([here]);
+        expect(listed.elsewhere).toMatchObject([{ artifactId: before, projectId: 'chats', chatIds: ['chat-2'] }]);
+        expect(heard).toEqual([{ event: 'artifact.changed', payload: { artifactId: before, projectId: 'chats' } }]);
     });
 
     test('only a client that watches hears a change, and a closed one stops hearing it', async () => {

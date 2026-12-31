@@ -1,16 +1,14 @@
 import type { ThreadCard } from '@adecore/agents-react';
 import { useChatRow } from '@adecore/agents-react/state';
 import type { ArtifactSummary } from '@ruimte/contracts';
-import { useEffect, useState } from 'react';
-import { useArtifactList, useArtifacts } from '@/output/artifacts';
+import { useEffect, useRef, useState } from 'react';
+import { useChatArtifacts } from '@/output/artifacts';
 import { groupsBetweenItems } from '@/output/saved-groups';
 import { SavedCard, type Saved } from '@/output/SavedCard';
-import { endpointKey } from '@/state/keys';
 import { machineTransport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
 
-const NO_ARTIFACTS: readonly ArtifactSummary[] = [];
 const NO_CARDS: readonly ThreadCard[] = [];
 
 /*
@@ -20,8 +18,7 @@ const NO_CARDS: readonly ThreadCard[] = [];
  */
 export function useOutputThreadCards(scopeId: string, chatId: string): readonly ThreadCard[] {
     const answers = useMachineAnswers(scopeId, 'artifact.list');
-    const list = useArtifactList(scopeId, { chatId }, answers);
-    const artifacts = list?.status === 'ready' ? list.artifacts : NO_ARTIFACTS;
+    const artifacts = useChatArtifacts(scopeId, chatId, answers);
     const read = useReadVersions(scopeId, artifacts);
     const structure = useChatRow(chatId, (row) => row?.structure);
     const itemTimes = structure === undefined ? [] : Object.values(structure).map((item) => item.createdAt);
@@ -47,42 +44,44 @@ export function useOutputThreadCards(scopeId: string, chatId: string): readonly 
 }
 
 /*
- * Every version of the artifacts of more than one, by artifact, read again whenever the machine says
- * one changed. What an older read found stays until the next lands, so a card never blinks out.
+ * Every version of the artifacts of more than one, by artifact. An artifact is read again only when its
+ * own summary changed. What an older read found stays until the next lands, so a card never blinks out.
  */
 function useReadVersions(endpointId: string, artifacts: readonly ArtifactSummary[]): Readonly<Record<string, Saved[]>> {
-    const revisions = useArtifacts((state) => state.revisions);
-    const wanted = artifacts
-        .filter((artifact) => artifact.versionCount > 1)
-        .map((artifact) => `${artifact.artifactId}@${revisions[endpointKey(endpointId, artifact.artifactId)] ?? 0}`)
-        .join(',');
+    const asked = useRef(new Map<string, ArtifactSummary>());
     const [read, setRead] = useState<Readonly<Record<string, Saved[]>>>({});
 
     useEffect(() => {
-        if (wanted === '') {
-            return;
-        }
-        let live = true;
         const transport = machineTransport(endpointId);
-        const artifactIds = wanted.split(',').map((entry) => entry.slice(0, entry.lastIndexOf('@')));
-        void Promise.all(
-            artifactIds.map((artifactId) =>
-                orNull(
-                    'artifact.get',
-                    transport
-                        .request('artifact.get', { artifactId })
-                        .then(({ artifact, versions }) => [artifactId, versions.map((version, index) => ({ artifact, version, latest: index === 0 }))] as const)
-                )
-            )
-        ).then((results) => {
-            if (live) {
-                setRead((current) => ({ ...current, ...Object.fromEntries(results.filter((result) => result !== null)) }));
+
+        for (const summary of artifacts) {
+            const { artifactId } = summary;
+
+            if (summary.versionCount === 1) {
+                asked.current.delete(artifactId);
+                continue;
             }
-        });
-        return () => {
-            live = false;
-        };
-    }, [endpointId, wanted]);
+
+            if (asked.current.get(artifactId) === summary) {
+                continue;
+            }
+
+            asked.current.set(artifactId, summary);
+            void orNull('artifact.get', transport.request('artifact.get', { artifactId })).then((result) => {
+                if (asked.current.get(artifactId) !== summary) {
+                    return;
+                }
+
+                if (result === null) {
+                    asked.current.delete(artifactId);
+                    return;
+                }
+
+                const { artifact, versions } = result;
+                setRead((current) => ({ ...current, [artifactId]: versions.map((version, index) => ({ artifact, version, latest: index === 0 })) }));
+            });
+        }
+    }, [endpointId, artifacts]);
 
     return read;
 }

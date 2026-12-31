@@ -290,7 +290,8 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
             machineHome: machine.machineHome,
             journal: stores.chatMoves,
             snoozes: work.snoozes,
-            proposals: agents.proposals
+            proposals: agents.proposals,
+            artifacts: artifacts.artifacts
         })
     );
 

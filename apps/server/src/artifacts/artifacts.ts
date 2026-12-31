@@ -14,6 +14,8 @@ import {
     type ArtifactFile,
     type ArtifactGetResult,
     type ArtifactKind,
+    type ArtifactListPayload,
+    type ArtifactListResult,
     type ArtifactProjectStorage,
     type ArtifactProvenance,
     type ArtifactRemoveManyPayload,
@@ -154,9 +156,36 @@ export class Artifacts {
         this.sinks.unwatch(clientId);
     }
 
-    async list(filter: { projectId?: string; chatId?: string }): Promise<ArtifactSummary[]> {
+    async list(filter: ArtifactListPayload): Promise<ArtifactSummary[]> {
         const names = await this.projectNames();
         return this.store.list(filter).map((summary) => this.named(names, summary));
+    }
+
+    /* The list as a client reads it, which finds what every chat of a project made in the one list of that project. */
+    async listFor({ projectId, chatId }: ArtifactListPayload): Promise<ArtifactListResult> {
+        if (projectId === undefined || chatId !== undefined) {
+            return { artifacts: await this.list({ projectId, chatId }) };
+        }
+
+        const names = await this.projectNames();
+
+        return {
+            artifacts: this.store.list({ projectId }).map((summary) => this.named(names, summary)),
+            elsewhere: this.madeElsewhere(projectId).map((summary) => this.named(names, summary))
+        };
+    }
+
+    /* A chat came into its project from another one: its project's list now has what it made before, and nothing in the store changed to say so. */
+    chatMoved(chatId: string): void {
+        const projectId = this.deps.projects.projectOf(chatId);
+
+        if (projectId === null) {
+            return;
+        }
+
+        for (const artifact of this.madeElsewhere(projectId)) {
+            this.changed({ artifactId: artifact.artifactId, projectId: artifact.projectId });
+        }
     }
 
     async get(artifactId: string): Promise<ArtifactGetResult> {
@@ -527,6 +556,19 @@ export class Artifacts {
     }
 
     /* The name each project has now; one an artifact outlived keeps the name it had. */
+    /* What the chats of a project made that another project keeps. */
+    private madeElsewhere(projectId: string): ArtifactSummary[] {
+        const placed = new Map<string, boolean>();
+        const isHere = (chatId: string): boolean => {
+            const known = placed.get(chatId) ?? this.deps.projects.projectOf(chatId) === projectId;
+            placed.set(chatId, known);
+
+            return known;
+        };
+
+        return this.store.list().filter((summary) => summary.projectId !== projectId && summary.chatIds?.some(isHere) === true);
+    }
+
     private async projectNames(): Promise<Map<string, string>> {
         return new Map((await this.deps.projects.known()).map((project) => [project.projectId, project.name]));
     }
