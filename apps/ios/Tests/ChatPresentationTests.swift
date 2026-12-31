@@ -337,7 +337,8 @@ final class ChatPresentationTests: XCTestCase {
         let long = (0..<401).map { "line \($0)" }.joined(separator: "\n")
         for (before, after, lines) in [
             ("a\nb\nc\n", "a\nx\ny\nc\n", [" a", "-b", "+x", "+y", " c"]),
-            ("a\nb", "b\na", nil), ("", "a\nb\n", ["+a", "+b"]), ("a\nb\n", "", ["-a", "-b"]),
+            ("a\nb", "b\na", nil), ("", "a\nb\n", ["+a", "+b"]), ("a\nb", "", ["-a", "-b"]),
+            ("a\nb\n", "", ["-a", "-b", "\\ Final newline removed"]),
             ("a\n", "b", ["-a", "+b", "\\ Final newline removed"]),
             ("a", "b\n", ["-a", "+b", "\\ Final newline added"]),
             ("a\r\n", "a", ["-a\r", "+a", "\\ Final newline removed"]),

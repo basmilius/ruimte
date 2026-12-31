@@ -191,8 +191,9 @@ enum ChatFileChanges {
         let new = textLines(after)
         let counts = lineCounts(old, new)
         var lines = counts == nil ? old.map { "-" + $0 } + new.map { "+" + $0 } : diffLines(old, new)
-        // The end of the last line is no line of its own, and it may be all that changes.
-        if !before.isEmpty, !after.isEmpty, endsLine(before) != endsLine(after) {
+        // The end of the last line is no line of its own, and it may be all that changes. Nearly every new
+        // file ends with one, so there it goes without saying.
+        if !before.isEmpty, endsLine(before) != endsLine(after) {
             let comment: StaticString = "Under a diff of a replaced fragment"
             lines.append(
                 "\\ "
