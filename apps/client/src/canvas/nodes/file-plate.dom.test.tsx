@@ -101,6 +101,32 @@ test('a desktop preview loads during a pan and stays transparent until the page 
     }
 });
 
+test('a desktop preview leaves the text of the page unread until a person asks for its source', async () => {
+    const { endpoints, activeId } = useEndpoints.getState();
+    installDesktop();
+
+    try {
+        await act(async () => {
+            useEndpoints.setState({
+                endpoints: endpoints.map((endpoint) => (endpoint.id === activeId ? { ...endpoint, reachability: 'loopback' } : endpoint))
+            });
+        });
+        // The canvas opened before this was a desktop, and read the file for its inert preview.
+        const before = machine.requests('fs.read').length;
+        await act(async () => canvasOfNode(FILE.id)!.getState().setCamera({ x: 0, y: 0, zoom: 1 }));
+        await until(() => Boolean(node()?.querySelector('webview')));
+
+        expect(machine.requests('fs.watch').some(({ path }) => path.endsWith('/screens'))).toBe(true);
+        expect(machine.requests('fs.read')).toHaveLength(before);
+
+        await act(async () => node()!.querySelector<HTMLElement>('button[aria-label="Source"]')!.click());
+        await until(() => machine.requests('fs.read').length > before);
+    } finally {
+        removeDesktop();
+        await act(async () => useEndpoints.setState({ endpoints }));
+    }
+});
+
 test('an HTML file entering the viewport opens while the pan is still in progress', async () => {
     const store = canvasOfNode(FILE.id)!;
     await act(async () => store.getState().setCamera({ x: -3000, y: 0, zoom: 1 }));

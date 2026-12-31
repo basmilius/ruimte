@@ -11,7 +11,7 @@ import { TransportError } from '@/transport/index';
 import { readLargeText, TEXT_MAX_BYTES } from '@/transport/large-text';
 import { useTransport } from '@/workspace/context';
 
-type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadContent };
+export type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadContent };
 
 /*
  * One file's contents for as long as anything draws it. A change the daemon reports under the

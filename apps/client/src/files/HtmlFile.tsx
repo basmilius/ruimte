@@ -2,7 +2,7 @@ import { Button, EmptyState } from '@adecore/ui';
 import type { FsReadText } from '@ruimte/contracts';
 import { PREVIEW_PARTITION } from '@ruimte/desktop-bridge';
 import { Eye, FileWarning } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RENDER_DISTANCE_ZOOM } from '@/canvas-model/render-distance';
 import { prepareGuestPaint, registerPreviewGuest, revealPage } from '@/clients/browser/preview-guests';
@@ -15,12 +15,12 @@ import { htmlPreviewDocument } from '@/files/html-preview';
 import { photographPreview } from '@/files/html-snapshots';
 import { changeTouchesPage, coalesced, PREVIEW_RELOAD_MS } from '@/files/preview-reload';
 import { startCanvasPreview } from '@/files/preview-starts';
+import { useNativeHtmlPreview } from '@/files/use-native-html-preview';
 import { isPageReady, trackPageReady, usePreviewFind, type FindablePage, type FoundInPage } from '@/files/use-preview-find';
 import { useSourceToggle } from '@/files/use-source-toggle';
 import { FindBar } from '@/find/FindBar';
 import { useFind } from '@/find/use-find';
 import { useEndpointId } from '@/state/current-endpoint';
-import { useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
 import { useSettings } from '@/state/settings';
 import { CellViewContext } from '@/state/workspace-stores';
@@ -60,11 +60,19 @@ function describeFailure(description: string): string {
     return description.replace(/^ERR_/, '').replaceAll('_', ' ').toLowerCase();
 }
 
+interface HtmlFileProps {
+    path: string;
+    name: string;
+    /* The text, or null while the native preview has no use for it. */
+    read: FsReadText | null;
+    /* What stands in place of the source while there is no `read`. */
+    sourceWithoutRead?: (toolbarExtra: ReactNode) => ReactNode;
+}
+
 /* Native clients keep the full file-backed webview; other clients preview the text they already received in an inert iframe. */
-export function HtmlFile({ path, name, read }: { path: string; name: string; read: FsReadText }) {
+export function HtmlFile({ path, name, read, sourceWithoutRead }: HtmlFileProps) {
     const { t } = useTranslation('panels');
-    const onThisMachine = useEndpoints((state) => state.endpoints.find((endpoint) => endpoint.id === state.activeId)?.reachability === 'loopback');
-    const nativePreview = isDesktop() && onThisMachine;
+    const nativePreview = useNativeHtmlPreview();
     const { source, toggle } = useSourceToggle(path, Eye, { label: t('file.view.preview'), afterSave: t('file.view.previewAfterSave') });
     const [loading, setLoading] = useState(nativePreview);
     const [error, setError] = useState<string | null>(null);
@@ -189,9 +197,17 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
         page.current?.reload();
     };
 
+    const bar = (): ReactNode => {
+        if (!source) {
+            return <FileToolbar>{toggle}</FileToolbar>;
+        }
+
+        return read === null ? sourceWithoutRead?.(toggle) : <CodeFile path={path} read={read} toolbarExtra={toggle} />;
+    };
+
     return (
         <div className="flex min-h-0 min-w-0 grow flex-col">
-            {source ? <CodeFile path={path} read={read} toolbarExtra={toggle} /> : <FileToolbar>{toggle}</FileToolbar>}
+            {bar()}
             <div ref={surface} className={source ? 'hidden' : 'relative flex min-h-0 grow flex-col bg-surface'}>
                 {find.open && (
                     <FindBar
@@ -228,7 +244,7 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
                         style={{ opacity: 0 }}
                         onLoad={(event) => void revealPage(event.currentTarget)}
                         sandbox=""
-                        srcDoc={htmlPreviewDocument(read.text)}
+                        srcDoc={htmlPreviewDocument(read?.text ?? '')}
                         onFocus={() => {
                             if (cell !== null) {
                                 focusCellOfView(cell);
