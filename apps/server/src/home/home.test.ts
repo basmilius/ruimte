@@ -415,6 +415,38 @@ describe('a chat of Home', () => {
         }
     });
 
+    test('stays where it is when it got a message while the fork under another account was made', async () => {
+        await machine.withSecondAccount();
+        mac = machine.client();
+        const { core } = machine.daemon.bundles.agents.chatManager;
+        const first = await ask('limit:1600');
+        await machine.daemon.bundles.home.chats.settled();
+        const before = chatIds();
+        const forking = Promise.withResolvers<void>();
+        const told = Promise.withResolvers<void>();
+        const copySidecars = core.copySidecars.bind(core);
+        const copy = spyOn(core, 'copySidecars').mockImplementationOnce(async (...copied) => {
+            forking.resolve();
+            await told.promise;
+            await copySidecars(...copied);
+        });
+
+        try {
+            const continuing = mac.ask('chat.continueOn', { chatId: first.chatId, account: 'personal' });
+            await forking.promise;
+            await machine.say(mac, first, 'And my reviews?');
+            told.resolve();
+
+            expect(refusalOf(await continuing)).toBe('chat-busy');
+            await machine.daemon.bundles.home.chats.settled();
+            expect((await mac.watch(MAC)).chat).toEqual(first);
+            expect(chatIds()).toEqual(before);
+            expect(machine.lastAnswer(first.chatId)).toContain('And my reviews?');
+        } finally {
+            copy.mockRestore();
+        }
+    });
+
     test('leaves no fork behind when Home could not keep the one that went on under another account', async () => {
         await machine.withSecondAccount();
         mac = machine.client();
