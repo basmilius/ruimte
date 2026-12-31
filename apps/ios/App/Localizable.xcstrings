@@ -23225,6 +23225,28 @@
         }
       }
     },
+    "Final newline added" : {
+      "comment" : "Under a diff of a replaced fragment",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatste regeleinde toegevoegd"
+          }
+        }
+      }
+    },
+    "Final newline removed" : {
+      "comment" : "Under a diff of a replaced fragment",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatste regeleinde verwijderd"
+          }
+        }
+      }
+    },
     "Reply…" : {
       "localizations" : {
         "nl" : {
@@ -36831,6 +36853,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Live, gelezen om %@"
+          }
+        }
+      }
+    },
+    "Read at %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gelezen om %@"
           }
         }
       }

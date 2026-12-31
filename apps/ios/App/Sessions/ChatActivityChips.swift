@@ -283,6 +283,7 @@ struct WorkflowStatusIcon: View {
         case .running: SubagentStatusIcon(word: .running, size: size)
         case .done: SubagentStatusIcon(word: .done, size: size)
         case .failed: SubagentStatusIcon(word: .failed, size: size)
+        case .cancelled: SubagentStatusIcon(word: .cancelled, size: size)
         case .stalled:
             Image(lucide: "triangle-alert", size: size)
                 .foregroundStyle(MobileStyle.statusNeedsYou)

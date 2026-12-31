@@ -253,6 +253,10 @@ final class ChatSubagentsTests: XCTestCase {
         XCTAssertEqual(jumped.items.map(\.id), ["9"])
         XCTAssertEqual(jumped.cursor, "c9")
         XCTAssertTrue(jumped.replaced)
+        let emptied = ChatSubagents.mergeNewest(current: held, cursor: "c1", page: [], pageCursor: nil)
+        XCTAssertEqual(emptied.items, [])
+        XCTAssertNil(emptied.cursor)
+        XCTAssertTrue(emptied.replaced)
     }
 
     @MainActor func testAHandbackCallIsAMessageRowInTheTimeline() {
