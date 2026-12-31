@@ -792,7 +792,8 @@ import UIKit
     }
 
     /// The machine may have it, so a second press may not send it to the chat that took the place.
-    @Test func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace() async throws {
+    @Test(arguments: [true, false])
+    func aMessageThatMayHaveArrivedStaysHeldInTheChatThatTookThePlace(atBox: Bool) async throws {
         let machine = HomeMachine()
         machine.state = HomeWire.state(chat: "home-chat", rev: 4, cards: [])
         let store = await store(machine)
@@ -804,14 +805,13 @@ import UIKit
         machine.meanwhile[.chatSend] = { [weak machine] in
             machine?.emit(.homeChanged, HomeWire.state(chat: "new", rev: 5, cards: []))
         }
-        await #expect {
-            try await store.send(nil, in: model, atBox: false)
-        } throws: {
-            $0.localizedDescription == ChatModel.uncertainSendMessage
+        await #expect(throws: Never.self, "The composer of the new chat says it") {
+            try await store.send(nil, in: model, atBox: atBox)
         }
         let next = ChatModel(client: machine, chatID: "new", machineID: machineID)
         next.connected = true
         #expect(next.draft == "Show the release")
+        #expect(next.shownSendProblem == ChatModel.uncertainSendMessage)
         #expect(next.sendUncertain && !next.canSend)
         #expect(!model.sendUncertain && model.composition.isEmpty)
     }

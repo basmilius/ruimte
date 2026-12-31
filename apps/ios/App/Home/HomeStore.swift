@@ -322,9 +322,9 @@ final class HomeStore {
         await ask()
     }
 
-    /// Goes on in the chat of the last question. Throws when another chat took its place. The message then goes,
-    /// files and all, to the composer that takes over from the one it was typed in: the one the box turns to, or that of
-    /// the new chat.
+    /// Goes on in the chat of the last question. Where another chat took its place the message goes, files and all, to
+    /// the composer that takes over from the one it was typed in: the one the box turns to, or that of the new chat.
+    /// Throws when it did not go out for that.
     func send(_ delivery: ChatDelivery?, in model: ChatModel, atBox: Bool = true) async throws {
         let replaced = DraftFailure(String(localized: "Your Home has a new conversation. Send your message again."))
         await model.send(delivery) {
@@ -334,11 +334,13 @@ final class HomeStore {
         }
         guard let chat = state?.chat, chat.chatID != model.chatID, !model.composition.isEmpty else { return }
         let uncertain = model.sendUncertain
-        // Whoever sent it shows what is thrown here.
         model.sendProblem = nil
         let successor = atBox ? state?.next ?? chat : chat
         await model.composition.move(to: ChatDraftInbox.draft(machineID: machineID, chatID: successor.chatID)).value
-        throw uncertain ? DraftFailure(ChatModel.uncertainSendMessage) : replaced
+        // One that may have arrived is held in the composer it moved to, which says so and has the buttons to go on.
+        if uncertain { return }
+        // Whoever sent it shows what is thrown here.
+        throw replaced
     }
 
     /// Asks the agent of the last question to make a card of its answer, and takes the thread on screen to its end.
