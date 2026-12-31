@@ -224,7 +224,7 @@ public enum WireSchema {
     /// Loads the schemas off the caller's thread at launch, so the first frame on the main actor finds them ready. A
     /// static `let` initializes once under a lock, so a validation that comes first waits for this load.
     public static func preload() {
-        Task.detached(priority: .userInitiated) { _ = schemas }
+        Task.detached(priority: .userInitiated) { _ = (pushSchemas, schemas) }
     }
 
     /// Every generated schema by name, for tests that hold what the app implements to what the schemas stamp.
