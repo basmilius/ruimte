@@ -195,7 +195,9 @@ import XCTest
         }
         let bare = await chart([:])
         let titled = await chart(["title": .string("Runs")])
-        XCTAssertEqual(bare, 160, accuracy: 0.5)
+        let lying = await chart(["kind": .string("hbar")])
+        XCTAssertEqual(bare, 160 + 6, accuracy: 0.5, "The top value stands half over the plot")
+        XCTAssertEqual(lying, 28 + 20, accuracy: 0.5)
         XCTAssertGreaterThan(titled, bare + 10)
     }
 

@@ -71,6 +71,8 @@ struct UiBlockHead: View {
                         words.accessibilityAddTraits(.isHeader)
                     }
                 }
+                // Its own shape has round corners right at the words, which cut into the first and the last letter.
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 8).inset(by: -6))
                 .contextMenu {
                     let copy = UiLinkFace(main, label: nil).copy
                     Button(copy.title, lucideIcon: "copy") { UIPasteboard.general.string = copy.text }

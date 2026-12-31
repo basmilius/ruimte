@@ -14,6 +14,8 @@ struct UiChartView: View {
     @ScaledMetric(relativeTo: .footnote) private var stackedRowHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .footnote) private var plotHeight: CGFloat = 160
     @ScaledMetric(relativeTo: .footnote) private var axisHeight: CGFloat = 20
+    /// How far the top value of an upright axis reaches over the plot, which its line runs through.
+    @ScaledMetric(relativeTo: .caption) private var topValueReach: CGFloat = 6
 
     /// The tone a chart gives a series, by its key.
     private var tones: [String: UiTone] {
@@ -42,7 +44,8 @@ struct UiChartView: View {
             let title = node.string("title") ?? ""
             VStack(alignment: .leading, spacing: 10) {
                 let aside = horizontal ? target : nil
-                if !title.isEmpty || named(chart) || aside != nil {
+                let headed = !title.isEmpty || named(chart) || aside != nil
+                if headed {
                     UiFlowLayout(spacing: 12) {
                         if !title.isEmpty {
                             Text(title).fontWeight(.medium).foregroundStyle(MobileStyle.text)
@@ -53,6 +56,7 @@ struct UiChartView: View {
                 }
                 plot(chart, kind: chart.kind, unit: unit, target: target)
                     .frame(height: height(chart.kind, rows: chart.labels.count, series: chart.series.count))
+                    .padding(.top, headed || horizontal ? 0 : topValueReach)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(summary)
                     .accessibilityChartDescriptor(
