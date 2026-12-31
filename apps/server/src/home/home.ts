@@ -53,7 +53,7 @@ export class Home {
     /* The card whose choice a chat was asked with, for as long as the chat is there. */
     private readonly pressed = new Map<string, { text: string; card: string }>();
 
-    /* One choice at a time goes out, so two pressed at once do not end up in the same empty chat. */
+    /* One choice at a time goes out, so the last one pressed is the last one asked. */
     private sending: Promise<unknown> = Promise.resolve();
 
     constructor(deps: HomeDeps) {
@@ -269,8 +269,7 @@ export class Home {
         const { label, context, about } = await readings.choice(deviceId, pressed(), choiceId, live, values, reads);
         const text = context === label ? label : `${label}\n\n${context}`;
 
-        const ask = async (): Promise<ChatSendResult> => {
-            const { chatId } = await chats.prepare(deviceId, {});
+        const ask = async (chatId: string): Promise<ChatSendResult> => {
             // Reading and starting take a while, in which a project may close, the card be written again and the switch be turned off.
             await readings.requireOpen(about);
             const card = pressed();
@@ -281,7 +280,7 @@ export class Home {
 
             return await this.ask(chatId, { text, card: card.title }, requestId);
         };
-        const asking = this.sending.then(ask);
+        const asking = this.sending.then(() => chats.askApart(deviceId, ask));
         this.sending = asking.catch(() => undefined);
 
         return await asking;

@@ -127,14 +127,16 @@ export function chatDeps(input: AreaInput): ChatDeps {
             handoff: (payload) => readHandoff(forkDeps, payload),
             summarize: (chatId) => work.summaries.summarize(chatId),
             continueOn: (payload) =>
-                continueOn(
-                    {
-                        chats: chatManager,
-                        tasks: work.tasks.coordinator,
-                        lineage: stores.lineage,
-                        fork: (fork, opener) => forkChat(forkDeps, fork, opener, true)
-                    },
-                    payload
+                home.chats.goOn(payload.chatId, (onHome) =>
+                    continueOn(
+                        {
+                            chats: chatManager,
+                            tasks: work.tasks.coordinator,
+                            lineage: stores.lineage,
+                            fork: (fork, opener) => forkChat(forkDeps, fork, opener, { onHome })
+                        },
+                        payload
+                    )
                 )
         },
         moves: chatMover,
