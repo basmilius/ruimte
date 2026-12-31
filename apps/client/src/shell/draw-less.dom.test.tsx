@@ -69,8 +69,10 @@ afterEach(async () => {
 
 describe('three cells beside each other', () => {
     test('get another width without drawing again or moving in the page', async () => {
+        // What a view does inside itself is its own: an editor draws other lines at another width.
+        const ofGrid = ({ target }: MutationRecord) => !target.parentElement?.closest('.split-cell-body');
         const moved: MutationRecord[] = [];
-        const observer = new MutationObserver((records) => moved.push(...records));
+        const observer = new MutationObserver((records) => moved.push(...records.filter(ofGrid)));
         const cells = [...page.host.querySelectorAll('[data-split-cell]')];
         const shares = () => cells.map((cell) => cell.closest<HTMLElement>('[data-split-view-id]')!.style.cssText);
         const before = shares();
@@ -84,7 +86,7 @@ describe('three cells beside each other', () => {
             })
         );
 
-        moved.push(...observer.takeRecords());
+        moved.push(...observer.takeRecords().filter(ofGrid));
         observer.disconnect();
         expect(ran.SplitView).toBe(STEPS);
         expect(ran.Cell).toBeUndefined();
