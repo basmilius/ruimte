@@ -1,16 +1,16 @@
 import { useChats } from '@adecore/agents-react/state';
-import { chatNameOf } from '@ruimte/contracts';
+import { chatNameOf, isRecentProject } from '@ruimte/contracts';
 import { placeProject } from '@/project/sidebar-navigation';
 import { revealNode } from '@/project/views';
-import { useWindowTabs } from '@/project/window-tabs';
 import { openInNewWindow } from '@/project/windows';
 import { sidebarWaitingNodes } from '@/state/attention';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { designChatKey } from '@/state/handed-view';
 import { endpointKey, splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { useProjectList } from '@/state/project-list';
 import { useSessions } from '@/state/sessions';
-import { useSettings } from '@/state/settings';
 import { useSnoozes } from '@/state/snooze';
 import { useTasks } from '@/state/tasks';
 import { projectNodes } from '@/state/view-nodes';
@@ -24,8 +24,8 @@ interface ProjectWait extends Waiting {
     projectId: string;
     nodeId: string;
     title: string;
-    /* The view the node is in, known for a project that is not on screen. */
-    viewId?: string;
+    /* What another window opens to show the node, known for a project that is not on screen. */
+    handed?: string;
 }
 
 let visited: Waiting | null = null;
@@ -40,7 +40,11 @@ function openProjectWaits(): ProjectWait[] {
 
     const endpointId = currentEndpointId();
     const currentKey = endpointKey(endpointId, current.projectId);
-    const tabs = useSettings.getState().projectNavigation === 'tabs' ? useWindowTabs.getState().tabs.keys : [currentKey];
+    // Not the tabs of this window, since a project another window has is never one of them.
+    const open = useProjectList
+        .getState()
+        .projects.filter(({ summary }) => !isRecentProject(summary))
+        .map((row) => endpointKey(row.endpointId, row.summary.projectId));
     const nodes = projectNodes();
     const cardWaits = currentCardWaits();
     const live = projectWaiting(cardWaits);
@@ -48,7 +52,7 @@ function openProjectWaits(): ProjectWait[] {
     const delegated = { tasks: useTasks.getState().byEndpoint, sessions: useSessions.getState().byKey, chats: useChats.getState().statusByKey };
     const waits: ProjectWait[] = [];
 
-    for (const key of [...new Set([...tabs, currentKey])]) {
+    for (const key of [...new Set([...open, currentKey])]) {
         const project = splitKey(key);
 
         if (key === currentKey) {
@@ -82,7 +86,7 @@ function openProjectWaits(): ProjectWait[] {
                 endpointId: project.endpointId,
                 projectId: project.id,
                 nodeId: node.id,
-                viewId: node.viewId,
+                handed: node.design === true ? designChatKey(node.viewId, node.id) : node.viewId,
                 since: Math.min(seen ?? snapshot.waitingSince[`${node.kind}:${node.id}`] ?? Infinity, cardWaits.get(nodeKey) ?? Infinity),
                 title: `${background.summary.name} / ${node.title}`
             });
@@ -92,7 +96,7 @@ function openProjectWaits(): ProjectWait[] {
     return waits.sort((before, next) => compareSince(before.since, next.since));
 }
 
-/* The oldest wait across this window's observed tabs; a second press advances, while an in-flight switch consumes no new visit. */
+/* The oldest wait across the open projects this window observes, also those in another window; a second press advances, while an in-flight switch consumes no new visit. */
 export function revealNextWaiting(): boolean {
     if (navigating) {
         return true;
@@ -120,7 +124,7 @@ export function revealNextWaiting(): boolean {
     void placeProject(target.endpointId, target.projectId)
         .then((place) => {
             if (place === 'elsewhere') {
-                openInNewWindow(target.endpointId, target.projectId, { viewId: target.viewId });
+                openInNewWindow(target.endpointId, target.projectId, { viewId: target.handed });
             }
 
             if (place === 'here' && projectWaiting(currentCardWaits()).some((entry) => entry.id === target.nodeId)) {

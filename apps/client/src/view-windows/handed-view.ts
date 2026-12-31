@@ -3,9 +3,10 @@ import { desktop } from '@/desktop/bridge';
 import { openArtifact } from '@/output/open';
 import { isOpenHere, openProject, projectSwitch } from '@/project/open';
 import { revealSidebarTarget, showInChat } from '@/project/sidebar-navigation';
+import { useDesignChat } from '@/state/design-chat';
 import { useDocument } from '@/state/document';
 import { artifactIdOfKey } from '@/state/files';
-import { dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, type HandedView } from '@/state/handed-view';
+import { designChatOfKey, dropHandedView, holdHandedView, isUiLinkKey, uiLinkOfKey, useHandedView, type HandedView } from '@/state/handed-view';
 import { splitKey } from '@/state/keys';
 import { currentProjectKey, useProject } from '@/state/project';
 import { leaveRoutines, useRoutinesStage } from '@/state/routines-stage';
@@ -64,6 +65,7 @@ function showHeld(): void {
     const { endpointId, id: projectId } = splitKey(project);
     const isView = (id: string): boolean => views.some((view) => view.id === id);
     const artifactId = artifactIdOfKey(viewId);
+    const designChat = designChatOfKey(viewId);
 
     // First, since a project file written by hand may name a view like one of the keys below.
     if (isView(viewId)) {
@@ -80,6 +82,11 @@ function showHeld(): void {
             leaveRoutines();
             void fireAndForget('ui-links', showLink(endpointId, { ...link, projectId }));
         }
+    } else if (designChat !== null && isView(designChat.viewId)) {
+        dropHandedView();
+        useDesignChat.getState().pick(designChat.viewId, designChat.chatId);
+        showInChat(endpointId, designChat.chatId, []);
+        revealSidebarTarget({ endpointId, projectId, viewId: designChat.viewId });
     }
 }
 

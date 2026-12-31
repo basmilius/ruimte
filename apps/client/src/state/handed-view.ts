@@ -1,10 +1,11 @@
 import { ChatUiLinkReadingSchema, type ChatUiLinkReading } from '@ruimte/contracts';
+import { z } from 'zod';
 import { create } from 'zustand';
 
 export interface HandedView {
     /* `endpointKey` of the project the view is in. */
     project: string;
-    /* The id of a view, the key of an artifact's tab, or a link to a file, diff or commit (`uiLinkKey`). */
+    /* The id of a view, the key of an artifact's tab, a chat of a design (`designChatKey`), or a link to a file, diff or commit (`uiLinkKey`). */
     viewId: string;
 }
 
@@ -23,6 +24,26 @@ export function isUiLinkKey(key: string): boolean {
 export function uiLinkOfKey(key: string): ChatUiLinkReading | null {
     try {
         return ChatUiLinkReadingSchema.safeParse(JSON.parse(key.slice(LINK_PREFIX.length))).data ?? null;
+    } catch {
+        return null;
+    }
+}
+
+const DESIGN_CHAT_PREFIX = 'design-chat:';
+const DesignChatSchema = z.object({ viewId: z.string(), chatId: z.string() });
+
+/* A design with the chat it opens on, as the text another window opens it by. */
+export function designChatKey(viewId: string, chatId: string): string {
+    return `${DESIGN_CHAT_PREFIX}${JSON.stringify({ viewId, chatId })}`;
+}
+
+export function designChatOfKey(key: string): z.infer<typeof DesignChatSchema> | null {
+    if (!key.startsWith(DESIGN_CHAT_PREFIX)) {
+        return null;
+    }
+
+    try {
+        return DesignChatSchema.safeParse(JSON.parse(key.slice(DESIGN_CHAT_PREFIX.length))).data ?? null;
     } catch {
         return null;
     }

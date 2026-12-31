@@ -168,6 +168,8 @@ interface SidebarWait {
     kind: 'chat' | 'terminal';
     /* The view the node stands in, or is. */
     viewId: string;
+    /* That view is a design, of which this is one chat. */
+    design?: true;
 }
 
 /* Compact rows only know the project machine's statuses. Remote nodes stay out rather than opening a link for a badge. */
@@ -195,7 +197,7 @@ export function sidebarWaitingNodes(
                 }
 
                 if (statuses[`${node.kind}:${id}`] === 'needs-you' || waitsThroughChild(id, tasks[endpointId], sessions, chats, endpointId, counted)) {
-                    waiting.set(id, { id, title: node.title, kind: node.kind, viewId: row.id });
+                    waiting.set(id, { id, title: node.title, kind: node.kind, viewId: row.id, ...(row.design === true ? { design: true } : {}) });
                 }
             }
         }
