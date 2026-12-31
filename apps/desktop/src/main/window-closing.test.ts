@@ -147,7 +147,7 @@ describe('text that is kept nowhere', () => {
     ] as const)('in the second window settles a quit or an update before a window closes: %s', async (_label, button, goes) => {
         const { closing, first, second, asked, respond } = rig();
         second.files = ['notes.md'];
-        const settled = closing.settle([1, 2]);
+        const settled = closing.settle(() => [1, 2]);
         await turns();
         expect(asked.map(({ window }) => window)).toEqual([second]);
 
@@ -164,7 +164,7 @@ describe('text that is kept nowhere', () => {
         first.files = ['notes.md'];
         closing.mayClose(1, () => undefined);
         await turns();
-        const settled = closing.settle([1, 2]);
+        const settled = closing.settle(() => [1, 2]);
         await turns();
         respond(CANCEL);
 

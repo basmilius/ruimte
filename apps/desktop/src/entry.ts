@@ -177,13 +177,11 @@ const windowClosing = installWindowClosing(ipc, {
 });
 
 /* Before anything closes the windows: what they record and what they did not save yet. False keeps the app open. */
-async function settleWindows(asker?: number): Promise<boolean> {
-    return (
-        (await captureHolds.settle()) &&
-        (await windowClosing.settle(
-            windows.all().map((window) => window.id),
-            asker
-        ))
+function settleWindows(asker?: number): Promise<boolean> {
+    return windowClosing.settle(
+        () => windows.all().map((window) => window.id),
+        asker,
+        () => captureHolds.settle()
     );
 }
 
@@ -276,7 +274,7 @@ installMachineMode(ipc, {
     machine,
     store: machineModeStore,
     settleWindows,
-    calledOff: () => windowClosing.calledOff(),
+    calledOff: (asker) => (asker === undefined ? windowClosing.calledOff() : windowClosing.gaveUp(asker)),
     relaunch: () => void relaunchApp()
 });
 installSafeMode(ipc, { argv: process.argv, relaunch: (args) => void relaunchApp(args), askBeforeQuit: () => askBeforeQuit().catch(() => true) });
@@ -374,7 +372,7 @@ function createWindow(
             menu.setStatic();
         }
     });
-    quit.watch(contents);
+    quit.watch(window);
     let recoveredAt = 0;
     // Without a page nobody answers a command, but Quit still has to be there.
     contents.on('render-process-gone', (_event, details) => {
