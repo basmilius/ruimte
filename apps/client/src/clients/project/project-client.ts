@@ -33,7 +33,7 @@ import { goneAuxWithDeletions, readDeletedViews, writeDeletedViews } from './del
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
 import { rememberProject } from './last-project';
-import { mergedSet, mergeProject, type ProjectMerge } from './merge';
+import { mergedSet, mergeProject, withNewerKeysOf, type ProjectMerge } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, goneAuxDraftKeys, projectDraftKey, readProjectDraft, writeProjectDraft, type ProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
@@ -262,6 +262,8 @@ export class ProjectClient {
     private locallyDrafted = false;
     /* The stored text of each draft whose edits are on this screen, by its key: its own, and those of auxiliary windows that are gone. */
     private drafts = new Map<string, string>();
+    /* The drafts of auxiliary windows being taken over, which the next round waits for. */
+    private taking: Promise<void> = Promise.resolve();
     /* Views that left the trash for good but may still be in the file, until a save without them lands. */
     private purging = new Set<string>();
     private readonly nextFrame: ((run: () => void) => () => void) | null;
@@ -771,37 +773,79 @@ export class ProjectClient {
      * Takes over the drafts that the auxiliary windows not in `alive` left, for the window that has the project. Each
      * goes in like a change of another writer, and stays in the storage until a save or this window's own draft holds
      * it. One that does not fit is asked about, and waits for the next open while this screen has edits of its own.
+     * Answers whether one is left that was made on a newer revision than this window has, to be asked again once it caught up.
      */
-    async takeAuxDrafts(alive: readonly string[]): Promise<void> {
+    takeAuxDrafts(alive: readonly string[]): Promise<boolean> {
         const projectId = this.sink.getState().current?.projectId;
         if (!this.opened || projectId === undefined || this.aux !== null) {
-            return;
+            return Promise.resolve(false);
         }
-        for (const key of goneAuxDraftKeys(this.storage, this.endpointId(), projectId, alive)) {
-            try {
-                // A save that is on its way does not hold the draft, and would drop it.
-                await this.flush();
-            } catch {
-                return;
+        const keys = goneAuxDraftKeys(this.storage, this.endpointId(), projectId, alive);
+        // One round at a time, or a round would meet the save of another and leave its drafts.
+        const taking = this.taking.then(() => this.takeDrafts(projectId, keys));
+        this.taking = fireAndForget('takeDrafts', taking);
+        return taking;
+    }
+
+    private async takeDrafts(projectId: string, keys: readonly string[]): Promise<boolean> {
+        const read = (key: string): ProjectDraft | null => (this.drafts.has(key) ? null : readProjectDraft(this.storage, key));
+        for (const key of keys) {
+            if (!(await this.settled(projectId))) {
+                break;
             }
-            const { current, conflict } = this.sink.getState();
-            if (!this.opened || current?.projectId !== projectId || conflict || this.saving || this.lostSave || this.unverified) {
-                return;
+            const draft = read(key);
+            if (draft === null) {
+                continue;
             }
-            const draft = this.drafts.has(key) ? null : readProjectDraft(this.storage, key);
-            if (draft !== null && this.takeDraft(projectId, draft)) {
+            // Merged into an older document, what others wrote before the draft would read as undone here.
+            if (draft.base.rev > this.baseRev && !(await this.readFile(projectId))) {
+                continue;
+            }
+            if (!(await this.settled(projectId))) {
+                break;
+            }
+            if (this.takeDraft(projectId, draft)) {
                 this.drafts.set(key, draft.text);
             }
         }
+        return this.opened && this.sink.getState().current?.projectId === projectId && keys.some((key) => (read(key)?.base.rev ?? 0) > this.baseRev);
+    }
+
+    /* Saves first, since a save that is on its way does not hold a draft taken now and would drop it. False when this screen cannot take one. */
+    private async settled(projectId: string): Promise<boolean> {
+        try {
+            do {
+                await this.flush();
+            } while (this.saving !== null);
+        } catch {
+            return false;
+        }
+        this.takeHeldChange();
+        const { current, conflict } = this.sink.getState();
+        return this.opened && current?.projectId === projectId && conflict === null && this.lostSave === null && this.unverified === null;
+    }
+
+    /* Takes in the file as the machine has it now, also one whose rev went down. False when the machine did not say. */
+    private async readFile(projectId: string): Promise<boolean> {
+        if (this.transport.status !== 'open') {
+            return false;
+        }
+        const read = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        if (read !== null && read.document.rev !== this.sink.getState().rev) {
+            this.onChanged(projectId, read.document);
+        }
+        return read !== null;
     }
 
     /* False when it conflicts with edits on this screen that are in no file yet, which asking about would put at risk. */
     private takeDraft(projectId: string, draft: ProjectDraft): boolean {
-        this.takeHeldChange();
-        if (!this.base || this.sink.getState().conflict) {
+        if (!this.base) {
             return false;
         }
-        const merge = mergeProject(contentOf(draft.base), this.contentOfScreen(), contentOf(draft.document), this.documents.getState().heldNodeIds());
+        const screen = this.contentOfScreen();
+        // A field this version does not know cannot have changed in the draft, so this screen is right about it.
+        const theirs = withNewerKeysOf(contentOf(draft.document), screen);
+        const merge = mergeProject(contentOf(draft.base), screen, theirs, this.documents.getState().heldNodeIds());
         if (merge.ok) {
             this.showMerge(merge, mergedSet(draft.base.shared, this.documents.getState().shared, draft.document.shared));
             this.markEdited();

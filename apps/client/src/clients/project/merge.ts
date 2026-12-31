@@ -320,6 +320,20 @@ function withNewerKeys(mine: ProjectCanvasView, theirs: ProjectCanvasView): Proj
     return Object.fromEntries([...known, ...newer]) as ProjectCanvasView;
 }
 
+/* `content` with what a newer Ruimte keeps on each canvas as `current` has it. */
+export function withNewerKeysOf(content: ProjectContent, current: ProjectContent): ProjectContent {
+    const standing = new Map(current.views.map((view) => [view.id, view]));
+
+    return {
+        ...content,
+        views: content.views.map((view) => {
+            const there = standing.get(view.id);
+
+            return there !== undefined && isCanvasView(view) && isCanvasView(there) ? withNewerKeys(view, there) : view;
+        })
+    };
+}
+
 /*
  * What a view is called and what it wears, apart from what it holds. The name goes with its source,
  * since a rename sets both. The mark of an empty chat goes with them: the daemon drops it on the first

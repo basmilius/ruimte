@@ -180,7 +180,11 @@ describe('the window that has the project', () => {
         const drafts: string[][] = [];
         const projects = {
             finishAuxDeletions: (alive: string[]) => finished.push(alive),
-            takeAuxDrafts: async (alive: string[]) => void drafts.push(alive)
+            takeAuxDrafts: async (alive: string[]) => {
+                drafts.push(alive);
+
+                return false;
+            }
         };
         const shell = fakeShell(['w1', 'w2']);
         open(shell, ['a'], side('a'));
@@ -193,6 +197,40 @@ describe('the window that has the project', () => {
 
             expect(finished).toEqual([['w1', 'w2'], ['w2']]);
             expect(drafts).toEqual([['w1', 'w2'], ['w2']]);
+        } finally {
+            useWindow.getState().show({ kind: 'start' });
+        }
+    });
+
+    test('asks for a draft that is newer than this window again once the window moved on, and no more after that', async () => {
+        const drafts: string[][] = [];
+        const answers = [true, false];
+        const projects = {
+            finishAuxDeletions: () => undefined,
+            takeAuxDrafts: async (alive: string[]) => {
+                drafts.push(alive);
+
+                return answers.shift() ?? false;
+            }
+        };
+        const shell = fakeShell(['w1']);
+        open(shell, ['a'], side('a'));
+        useWindow.getState().show({ kind: 'workspace', workspace: { connection: { projects } } as unknown as Workspace });
+
+        try {
+            stop = startMainWindow();
+            await settleAll();
+            useProject.getState().setDirty(true);
+            await settleAll();
+            expect(drafts).toEqual([['w1']]);
+
+            // A window that opened meanwhile is read from the shell again, and keeps its draft.
+            shell.alive = ['w1', 'w2'];
+            useProject.getState().setRev(2);
+            await settleAll();
+            useProject.getState().setRev(3);
+            await settleAll();
+            expect(drafts).toEqual([['w1'], ['w1', 'w2']]);
         } finally {
             useWindow.getState().show({ kind: 'start' });
         }

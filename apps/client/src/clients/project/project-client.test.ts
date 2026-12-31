@@ -2064,6 +2064,96 @@ describe('a draft per window', () => {
         main.dispose();
     });
 
+    test('a draft made on a newer revision waits while the machine is away, and is taken over once this window caught up', async () => {
+        const storage = new Map<string, string>();
+        const main = await open(storage);
+        main.transport.setStatus('closed');
+        const newer = [canvasView('main'), { ...canvasView('notes'), name: 'Revision four' }];
+        const aux = await open(storage, 'w1', { rev: 4, views: newer });
+        aux.transport.setStatus('closed');
+        aux.stores.document.getState().renameView('main', 'From aux');
+        await aux.client.leave();
+        aux.dispose();
+
+        expect(await main.client.takeAuxDrafts([])).toBe(true);
+        expect(namesIn(main)).toEqual(['main', 'notes']);
+        expect(drafts(storage)).toEqual([AUX_DRAFT]);
+
+        main.transport.rev = 4;
+        main.transport.views = newer;
+        main.transport.setStatus('open');
+        await tick(10);
+        expect(await main.client.takeAuxDrafts([])).toBe(false);
+        await tick(10);
+        expect(lastSave(main.transport).baseRev).toBe(4);
+        expect(savedNames(main)).toEqual(['From aux', 'Revision four']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
+    test('a draft made on a newer revision has a window with a link read the file first, also when the file started over', async () => {
+        for (const file of [
+            { rev: 9, notes: 'Revision nine' },
+            { rev: 2, notes: 'Started over' }
+        ]) {
+            const storage = new Map<string, string>();
+            const main = await open(storage);
+            const views = [canvasView('main'), { ...canvasView('notes'), name: file.notes }];
+            const base = document(9, views);
+            const draft = { base, document: { ...base, views: [{ ...canvasView('main'), name: 'From aux' }, views[1]!] } };
+            storage.set(AUX_DRAFT, JSON.stringify(draft));
+            main.transport.rev = file.rev;
+            main.transport.views = views;
+
+            expect(await main.client.takeAuxDrafts([])).toBe(false);
+            await tick(10);
+            expect(main.state.conflict).toBeNull();
+            expect(lastSave(main.transport).baseRev).toBe(file.rev);
+            expect(savedNames(main)).toEqual(['From aux', file.notes]);
+            expect(drafts(storage)).toEqual([]);
+            main.dispose();
+        }
+    });
+
+    test('a field of a newer version that reached a canvas after the draft was made stays', async () => {
+        const storage = new Map<string, string>();
+        await leaveAuxDraft(storage);
+        const notes = { ...canvasView('notes'), futureField: { kept: true } } as ProjectCanvasView;
+        const main = await open(storage, undefined, { rev: 4, views: [canvasView('main'), notes] });
+
+        await main.client.takeAuxDrafts([]);
+        await tick(10);
+        expect(lastSave(main.transport).content.views[1]).toMatchObject({ name: 'From aux', futureField: { kept: true } });
+        main.dispose();
+    });
+
+    test('three auxiliary windows that close during a slow save all have their draft taken over', async () => {
+        const storage = new Map<string, string>();
+        const views = ['main', 'one', 'two', 'three'].map((id) => canvasView(id));
+        const main = await open(storage, undefined, { rev: 3, views });
+        const release = main.transport.holdSaves();
+        main.stores.document.getState().renameView('main', 'From main');
+        await tick(10);
+
+        const takings: Promise<unknown>[] = [];
+        const windows = ['one', 'two', 'three'];
+        for (const [index, viewId] of windows.entries()) {
+            const aux = await open(storage, viewId, { rev: 3, views });
+            aux.transport.setStatus('closed');
+            aux.stores.document.getState().renameView(viewId, `From ${viewId}`);
+            await aux.client.leave();
+            aux.dispose();
+            takings.push(main.client.takeAuxDrafts(windows.slice(index + 1)));
+        }
+
+        release();
+        await Promise.all(takings);
+        await tick(10);
+        expect(savedNames(main)).toEqual(['From main', 'From one', 'From two', 'From three']);
+        expect(drafts(storage)).toEqual([]);
+        main.dispose();
+    });
+
     test('a draft of the version before this one, under the key without a window, is read by the window that has the project', async () => {
         const base = document(3, VIEWS);
         const storage = new Map([[MAIN_DRAFT, JSON.stringify({ base, document: { ...base, name: 'Kept before' } })]]);
