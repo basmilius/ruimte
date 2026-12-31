@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { projectSidebarViews, type AgentInfo, type ChatInfo, type ProjectView } from '@ruimte/contracts';
-import { useWindowTabs } from '@/project/window-tabs';
+import { openProject } from '@/project/open';
+import { startWindowTabs, useWindowTabs } from '@/project/window-tabs';
 import { startRoutineWatch } from '@/routines/routine-list';
 import { useDocument } from '@/state/document';
 import { HOME_CHATS_STORAGE_KEY, HOME_MACHINE_STORAGE_KEY, keepHomeChats, useHome } from '@/state/home';
@@ -20,6 +21,7 @@ import { enterWorkspace } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
 import { chatInfoOf } from '../../testing/chat-info';
 import { until } from '../../testing/dom';
+import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { fakeNotifications, type RaisedNotification } from '../../testing/fake-notification';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -29,6 +31,7 @@ import { recordPlayed, soundsSettled } from '../../testing/sounds';
 import { taskOf } from '../../testing/task';
 import { startAgentNotifications } from './notifications';
 import { setSoundPorts } from './sounds';
+import { holdWindowProjects } from './window-projects';
 
 const ENDPOINT = 'fake-machine';
 const HERE = projectSummary('project-atlas', 'Atlas', '/work/atlas');
@@ -518,6 +521,53 @@ describe('a hidden agent that the run of a routine opened', () => {
         await status({ status: 'running' }, HELPER);
         await waits(2, HELPER);
         expect(bodies()).toEqual(['Wants to run: bun test']);
+    });
+
+    test('is announced by the main window after tabs were turned on beside an auxiliary window, and the project opens there', async () => {
+        const auxTabs: string[] = [];
+        const { projectNavigation } = useSettings.getState();
+        stops.push(() => useSettings.setState({ projectNavigation }));
+        stops.push(removeDesktop);
+        useSettings.setState({ projectNavigation: 'switcher' });
+
+        // This page is the auxiliary window first, and the locks it holds stay behind for the main window.
+        installDesktop({
+            holdTabs: async (keys) => {
+                auxTabs.splice(0, auxTabs.length, ...keys);
+
+                return keys;
+            }
+        });
+        setAuxWindowId('w1');
+        stops.push(() => setAuxWindowId(undefined));
+        await enterWorkspace(ENDPOINT, { projectId: THERE.projectId });
+        const stopAuxTabs = startWindowTabs();
+        const stopAuxLocks = holdWindowProjects();
+        useSettings.setState({ projectNavigation: 'tabs' });
+        await soundsSettled();
+        const ofAux = locks.held.map((lock) => ({ ...lock }));
+        const keptByAux = [...auxTabs];
+        stopAuxLocks();
+        stopAuxTabs();
+        await soundsSettled();
+        expect(ofAux.map(({ name }) => name)).toContain(THERE_SHOWN_LOCK);
+
+        installDesktop({
+            holdTabs: async (keys) => keys.filter((key) => !keptByAux.includes(key)),
+            claimWindow: async (key) => key === null || !keptByAux.includes(key)
+        });
+        setAuxWindowId(null);
+        await enterWorkspace(ENDPOINT, { projectId: HERE.projectId });
+        locks.held.push(...ofAux);
+        stops.push(startWindowTabs());
+        await startWithRun(THERE.projectId);
+        await status({ status: 'running' }, HELPER);
+        await waits(1, HELPER);
+        expect(bodies()).toEqual(['Wants to run: bun test']);
+
+        jest.useRealTimers();
+        expect(await openProject(ENDPOINT, THERE.projectId)).toBe('done');
+        expect(useWindowTabs.getState().tabs.keys).toEqual([HERE, THERE].map(({ projectId }) => endpointKey(ENDPOINT, projectId)));
     });
 
     test('says nothing of the run itself', async () => {
