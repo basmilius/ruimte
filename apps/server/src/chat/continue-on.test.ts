@@ -319,7 +319,7 @@ describe('what waits to wake a chat that goes on in a fork', () => {
     test('opens no turn in the fork for a message once messages took all they may this hour', async () => {
         const daemon = await boot();
         await limited(daemon);
-        const now = Date.now();
+        const { createdAt } = turnsOf(daemon, CHAT)[0]!;
         daemon.chats.get(CHAT)!.upsertItems(
             Array.from({ length: MAX_MESSAGE_TURNS }, (_, index) => ({
                 ...turnsOf(daemon, CHAT)[0]!,
@@ -328,7 +328,7 @@ describe('what waits to wake a chat that goes on in a fork', () => {
                 limit: undefined,
                 state: 'done' as const,
                 origin: 'agent' as const,
-                createdAt: now,
+                createdAt,
                 messageFrom: [OTHER]
             }))
         );
