@@ -10,6 +10,7 @@ import { Dispatcher } from '../dispatcher.ts';
 import { fsArea } from '../handlers/fs.ts';
 import { NO_LANGUAGE_SERVERS, OWNER } from '../handlers/test-helpers.ts';
 import { realTimers } from '../timers.ts';
+import { grepFiles } from './grep.ts';
 import { FolderWatcher } from './watch.ts';
 
 type Reply = ServerFrame | { binary: true; result: BytesReplyHeader; bytes: Uint8Array };
@@ -84,6 +85,7 @@ beforeEach(async () => {
     const dispatcher = new Dispatcher();
     const area = fsArea({
         watcher: new FolderWatcher('darwin', new FakeWatch(), 0),
+        grep: grepFiles,
         // What is open on the machine at the moment of each request, so a test can close a project between two.
         boundaryOf: async () => ({ folders: [...open], worktreesOf: async () => [], worktreesRoot: join(root, 'home', 'worktrees') }),
         machineHome: new MachineHome(join(root, 'home')),

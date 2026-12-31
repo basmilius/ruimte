@@ -200,6 +200,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `fsDelete` = "fs.delete"
     case `fsFindInFile` = "fs.findInFile"
     case `fsGrep` = "fs.grep"
+    case `fsGrepCancel` = "fs.grepCancel"
     case `fsLineIndex` = "fs.lineIndex"
     case `fsList` = "fs.list"
     case `fsLocate` = "fs.locate"

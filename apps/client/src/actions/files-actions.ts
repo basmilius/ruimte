@@ -142,10 +142,20 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
             const cwd = folder ?? projectFolder();
             return { output: await refusing(connected().request('fs.search', { cwd, query, limit: limit ?? DEFAULT_RESULTS })) };
         },
-        'file.grep': async ({ query, regex, caseSensitive, wholeWord, limit }) => {
+        'file.grep': async ({ query, regex, caseSensitive, wholeWord, limit, searchId }) => {
             const cwd = projectFolder();
             return {
-                output: await refusing(connected().request('fs.grep', { cwd, query, regex, caseSensitive, wholeWord, limit: limit ?? DEFAULT_RESULTS }))
+                output: await refusing(
+                    connected().request('fs.grep', {
+                        cwd,
+                        query,
+                        regex,
+                        caseSensitive,
+                        wholeWord,
+                        limit: limit ?? DEFAULT_RESULTS,
+                        searchId: searchId ?? undefined
+                    })
+                )
             };
         },
         'file.read': async ({ path, fromLine, lines }, { actor }) => {

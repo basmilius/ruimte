@@ -27,6 +27,8 @@ export interface GrepOptions {
     budget?: (stop: () => void) => () => void;
     /* The machine's own state, which no name, line or context of a result may come from. */
     policy?: MachineHomePolicy;
+    /* Aborted once nobody waits for the answer: the search ends where it stands and says it was cut short. */
+    signal?: AbortSignal;
 }
 
 type GrepErrorCode = 'invalid-query';
@@ -87,12 +89,14 @@ interface Collected {
 function matchesOfFile(path: string, hits: Collected[], lineOf: (line: number) => string | undefined): FsGrepMatch[] {
     return hits.map((hit) => {
         const text = clipText(hit.text, MAX_LINE_LENGTH);
-        const column = toUnits(hit.text, hit.start);
+        // Nothing past the clip is counted, so a line of a megabyte is not encoded whole for its position.
+        const head = hit.text.slice(0, MAX_LINE_LENGTH + 1);
+        const column = toUnits(head, hit.start);
         return {
             path,
             line: hit.line,
             column: Math.min(column, text.length),
-            length: Math.min(toUnits(hit.text, hit.end) - column, Math.max(text.length - column, 0)),
+            length: Math.min(toUnits(head, hit.end) - column, Math.max(text.length - column, 0)),
             text,
             ...contextOf(lineOf, hit.line)
         };
@@ -104,18 +108,12 @@ interface CollectedFile {
     hits: Collected[];
 }
 
-/*
- * Ripgrep's JSON stream, one event per line: `begin` opens a file, `match` carries a hit, `end`
- * closes it. The walk stops at the limit and the process is killed where it stands. Ripgrep only says
- * where the hits are; the lines that go out are read again by `confirmed`.
- */
-async function searchWithRipgrep(
-    binary: string,
-    cwd: string,
-    query: string,
-    options: GrepOptions,
-    limit: number
-): Promise<{ files: CollectedFile[]; truncated: boolean }> {
+interface RipgrepFound {
+    files: CollectedFile[];
+    truncated: boolean;
+}
+
+async function searchWithRipgrep(binary: string, cwd: string, query: string, options: GrepOptions, limit: number): Promise<RipgrepFound> {
     const args = [
         binary,
         '--json',
@@ -133,7 +131,27 @@ async function searchWithRipgrep(
         // The directory spelled out, so ripgrep never falls back to reading the query from stdin.
         '.'
     ];
-    const proc = Bun.spawn(args, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' });
+
+    if (options.signal?.aborted) {
+        return { files: [], truncated: true };
+    }
+
+    return readRipgrep(Bun.spawn(args, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' }), limit, options.signal);
+}
+
+/* What the reader needs of a running ripgrep. */
+export interface RipgrepProcess {
+    readonly stdout: AsyncIterable<Uint8Array>;
+    readonly exited: Promise<number>;
+    kill(): void;
+}
+
+/*
+ * Ripgrep's JSON stream, one event per line: `begin` opens a file, `match` carries a hit, `end`
+ * closes it. The walk stops at the limit or the signal, and the process is killed where it stands.
+ * Ripgrep only says where the hits are; the lines that go out are read again by `confirmed`.
+ */
+export async function readRipgrep(proc: RipgrepProcess, limit: number, signal?: AbortSignal): Promise<RipgrepFound> {
     const files: CollectedFile[] = [];
     let found = 0;
     let finished = false;
@@ -187,29 +205,47 @@ async function searchWithRipgrep(
     // A decoder of its own: one that streams holds half a character between chunks, which a second search would get.
     const stream = new TextDecoder();
     let truncated = false;
-    for await (const chunk of proc.stdout) {
-        rest += stream.decode(chunk, { stream: true });
-        const parts = rest.split('\n');
-        rest = parts.pop() ?? '';
-        for (const part of parts) {
-            handle(part);
+    // Killing it closes its output, which ends the loop below.
+    const abandon = (): void => proc.kill();
+
+    signal?.addEventListener('abort', abandon, { once: true });
+
+    try {
+        for await (const chunk of proc.stdout) {
+            rest += stream.decode(chunk, { stream: true });
+            const parts = rest.split('\n');
+            rest = parts.pop() ?? '';
+
+            for (const part of parts) {
+                handle(part);
+            }
+
+            if (found >= limit) {
+                truncated = true;
+                rest = '';
+                proc.kill();
+                break;
+            }
         }
-        if (found >= limit) {
-            truncated = true;
-            rest = '';
-            proc.kill();
-            break;
-        }
+    } finally {
+        signal?.removeEventListener('abort', abandon);
     }
+
     handle(rest);
     close();
-    await proc.exited;
+    const exitCode = await proc.exited;
+
+    // An abandoned search is no failure, or the slow search would start in its place.
+    if (signal?.aborted) {
+        return { files, truncated: true };
+    }
+
     if (!finished && !truncated) {
         // Exit code 2 before any search is ripgrep turning the pattern away; the search without it would only accept what ripgrep refused.
-        if (proc.exitCode === 2) {
+        if (exitCode === 2) {
             throw invalidQuery();
         }
-        throw new Error(`ripgrep stopped with code ${proc.exitCode} before it searched`);
+        throw new Error(`ripgrep stopped with code ${exitCode} before it searched`);
     }
     return { files, truncated };
 }
@@ -219,9 +255,13 @@ async function searchWithRipgrep(
  * not open to the client, or that a link led ripgrep to for a moment, is dropped, and every line that
  * goes out (a hit and its context) is one the daemon read from a file it judged itself.
  */
-async function confirmed(root: SearchRoot, files: CollectedFile[]): Promise<FsGrepMatch[]> {
+async function confirmed(root: SearchRoot, files: CollectedFile[], signal?: AbortSignal): Promise<FsGrepMatch[]> {
     const matches: FsGrepMatch[] = [];
     for (const file of files) {
+        if (signal?.aborted) {
+            break;
+        }
+
         const content = await readSearchable(root, file.path);
         if (content === null) {
             continue;
@@ -245,8 +285,23 @@ async function searchInJs(root: SearchRoot, query: string, options: GrepOptions,
     const listed = await listSearchableFiles(root.cwd);
     const walkTruncated = listed.truncated;
     const paths = listed.files.filter((path) => !path.split('/').includes(PROJECT_DIR) && isOpenName(root, path));
+
+    if (options.signal?.aborted) {
+        return grepResult([], true);
+    }
+
+    return searchOnWorker(new Worker(WORKER_URL), { root, paths, source: pattern.source, flags: pattern.flags, limit }, walkTruncated, options);
+}
+
+/* Runs one search on a worker of its own, which is terminated when it answered, ran out of time or was abandoned. */
+export function searchOnWorker(
+    worker: Pick<Worker, 'onmessage' | 'onerror' | 'postMessage' | 'terminate'>,
+    request: GrepWorkerRequest,
+    walkTruncated: boolean,
+    { budget = startBudget, signal }: Pick<GrepOptions, 'budget' | 'signal'>
+): Promise<FsGrepResult> {
     const matches: FsGrepMatch[] = [];
-    const worker = new Worker(WORKER_URL);
+
     return new Promise<FsGrepResult>((resolve, reject) => {
         let settled = false;
         let cancel = (): void => undefined;
@@ -256,13 +311,16 @@ async function searchInJs(root: SearchRoot, query: string, options: GrepOptions,
             }
             settled = true;
             cancel();
+            signal?.removeEventListener('abort', abandon);
             worker.terminate();
             outcome();
         };
         const answer = (truncated: boolean): void => {
-            const result = grepResult(matches.slice(0, limit), truncated || walkTruncated);
+            const result = grepResult(matches.slice(0, request.limit), truncated || walkTruncated);
             settle(() => resolve(result));
         };
+        const abandon = (): void => answer(true);
+
         worker.onmessage = (event: MessageEvent<GrepWorkerMessage>) => {
             const message = event.data;
             if (message.kind === 'file') {
@@ -274,15 +332,16 @@ async function searchInJs(root: SearchRoot, query: string, options: GrepOptions,
             }
         };
         worker.onerror = (event) => settle(() => reject(new Error(event.message)));
-        worker.postMessage({ root, paths, source: pattern.source, flags: pattern.flags, limit } satisfies GrepWorkerRequest);
+        worker.postMessage(request);
+        signal?.addEventListener('abort', abandon, { once: true });
         // A pattern that backtracks without end never yields, so only terminating its thread stops it.
-        cancel = (options.budget ?? startBudget)(() => answer(true));
+        cancel = budget(() => answer(true));
     });
 }
 
 /*
  * Every line under `cwd` that answers to the query, with the lines around it. Ripgrep does the work
- * where it is installed, because nothing in JavaScript comes close on a tree of any size; the
+ * where there is one, because nothing in JavaScript comes close on a tree of any size; the
  * fallback searches the same files the fuzzy file search already lists.
  */
 export async function grepFiles(cwd: string, query: string, options: GrepOptions = {}): Promise<FsGrepResult> {
@@ -300,7 +359,7 @@ export async function grepFiles(cwd: string, query: string, options: GrepOptions
     if (binary === null || holdsMachineHome(root.policy, root.cwd) || holdsMachineHome(root.policy, root.realCwd)) {
         return searchInJs(root, trimmed, options, limit);
     }
-    let found: { files: CollectedFile[]; truncated: boolean };
+    let found: RipgrepFound;
     try {
         found = await searchWithRipgrep(binary, root.cwd, trimmed, options, limit);
     } catch (e) {
@@ -309,7 +368,9 @@ export async function grepFiles(cwd: string, query: string, options: GrepOptions
         }
         return searchInJs(root, trimmed, options, limit);
     }
-    return grepResult(await confirmed(root, found.files), found.truncated);
+    const matches = await confirmed(root, found.files, options.signal);
+
+    return grepResult(matches, found.truncated || options.signal?.aborted === true);
 }
 
 function grepResult(matches: FsGrepMatch[], truncated: boolean): FsGrepResult {

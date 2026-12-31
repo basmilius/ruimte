@@ -52958,6 +52958,11 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 200
+      },
+      "searchId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
       }
     },
     "required": [
@@ -53033,6 +53038,25 @@
       "files",
       "truncated"
     ]
+  },
+  "request.fs.grepCancel.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "searchId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "searchId"
+    ]
+  },
+  "request.fs.grepCancel.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {}
   },
   "request.fs.lineIndex.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
