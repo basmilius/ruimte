@@ -213,9 +213,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject | null
         const keys = new Set(groups.map((group) => group.key));
         const kept = order.filter((key) => keys.has(key));
         const added = groups.filter((group) => !kept.includes(group.key));
-        if (kept.length === 0) {
-            added.sort((a, b) => b.summary.lastOpenedAt - a.summary.lastOpenedAt);
-        }
+        // A first list leads with what was used last. Several that join a list, opened while the sidebar was closed, come in the order they were opened.
+        added.sort((a, b) => (a.summary.lastOpenedAt - b.summary.lastOpenedAt) * (kept.length === 0 ? -1 : 1));
         // The keys of projects not on screen stay, so a project that opens again takes its old place.
         const nextOrder = withNewProjects(
             order,
