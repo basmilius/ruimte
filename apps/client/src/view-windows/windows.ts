@@ -2,7 +2,6 @@ import { auxWindowKey, splitAuxWindowKey } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { desktop, type WindowPoint } from '@/desktop/bridge';
 import { locateView, viewIdsIn } from '@/layout/split';
-import { letTextGo } from '@/project/window-closing';
 import { useDocument } from '@/state/document';
 import { useFiles } from '@/state/files';
 import { currentProjectKey } from '@/state/project';
@@ -176,7 +175,10 @@ export async function endFollowing(keep: boolean): Promise<void> {
     keepLocal();
 }
 
-/* The views stay here until the window that has the project says it took them. */
+/*
+ * The views stay here until the window that has the project says it took them, which can be never. So the
+ * question about unkept text waits until they left and this window closes.
+ */
 export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
     const project = currentProjectKey();
 
@@ -193,21 +195,14 @@ export async function moveToMainWindow(ids: readonly string[]): Promise<void> {
 
     const given = taken.items.map(idOf);
 
-    const give = async (): Promise<boolean> => {
-        flushProject();
-        // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
-        desktop()?.openWindow?.(project);
-        given.forEach((id) => unanswered.ids.add(id));
-        const posted = await postToWindow(project, { type: 'give', items: taken.items });
+    flushProject();
+    // Raised first, since a window that keeps the project as a tab in the back takes the views only once it shows the project.
+    desktop()?.openWindow?.(project);
+    given.forEach((id) => unanswered.ids.add(id));
 
-        if (!posted) {
-            given.forEach((id) => unanswered.ids.delete(id));
-        }
-
-        return posted;
-    };
-
-    await (isWholeWindow(given) ? letTextGo(give) : give());
+    if (!(await postToWindow(project, { type: 'give', items: taken.items }))) {
+        given.forEach((id) => unanswered.ids.delete(id));
+    }
 }
 
 export function runInMainWindow(command: string): void {

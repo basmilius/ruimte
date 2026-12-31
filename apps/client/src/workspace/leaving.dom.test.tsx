@@ -16,6 +16,7 @@ import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
 import { showStart, workspaceIsLive } from '@/workspace/connections';
 import { windowWorkspace } from '@/workspace/window';
+import { closingShell } from '../../testing/closing-shell';
 import { until } from '../../testing/dom';
 import { installDesktop, removeDesktop } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -310,29 +311,16 @@ test('a drawing the machine refuses keeps the project here, also with a newer st
 
 describe('a window that closes', () => {
     let answers: CloseAnswer[];
+    let shell: ReturnType<typeof closingShell>;
     let close: () => void;
     let expire: () => void;
-    let staysOpen: () => void;
     let stop: () => void;
-    let questions: { files: string[]; answer: (closes: boolean) => void }[];
+    let questions: (typeof shell)['questions'];
 
     beforeEach(() => {
-        answers = [];
-        questions = [];
-        installDesktop({
-            askToLoseText: (files) => new Promise((answer) => void questions.push({ files, answer })),
-            onWindowClosing: (listener) => {
-                close = listener;
-
-                return () => undefined;
-            },
-            onWindowStaysOpen: (listener) => {
-                staysOpen = listener;
-
-                return () => undefined;
-            },
-            answerWindowClosing: (answer) => void answers.push(answer)
-        });
+        shell = closingShell();
+        ({ answers, close, questions } = shell);
+        installDesktop(shell.bridge);
         stop = startWindowClosing((run) => {
             expire = run;
 
@@ -447,10 +435,9 @@ describe('a window that closes', () => {
 
         test('stays on a Cancel, also when its project closed while the question stood', async () => {
             machine.answer('fs.write', refuse);
-            desktop()!.closeWindowIfOthers = async () => true;
             close();
             await until(() => questions.length === 1);
-            await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+            await closeProject();
             questions[0]!.answer(false);
             await until(() => answers.length > 2);
 
@@ -459,13 +446,20 @@ describe('a window that closes', () => {
 
         test('asks again for a later project when a recording held the window open after the first one closed', async () => {
             machine.answer('fs.write', refuse);
-            desktop()!.closeWindowIfOthers = async () => true;
-            await closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+            shell.recording = true;
+            const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+            await until(() => questions.length === 1);
+            questions[0]!.answer(true);
+            await closing;
+            await until(() => answers.at(-1) === 'close');
+            expect(questions).toHaveLength(1);
+            expect(shell.closed).toBe(0);
+
             await openProject(ENDPOINT_ID, NEXT.projectId);
             close();
-            await until(() => questions.length === 1 || answers.length > 1);
-
-            expect(questions).toHaveLength(1);
+            await until(() => questions.length === 2);
+            questions[1]!.answer(false);
+            await until(() => answers.at(-1) === 'stay');
         });
 
         test('asks about text typed while the project was saved', async () => {
@@ -486,9 +480,9 @@ describe('a window that closes', () => {
             await until(() => answers.at(-1) === 'stay');
         });
 
-        test('takes its yes back once more is typed, and asks at the next close', async () => {
+        test('takes its yes to a quit back once more is typed, and is asked again before the quit goes on', async () => {
             machine.answer('fs.write', refuse);
-            close();
+            void shell.quit();
             await until(() => questions.length === 1);
             questions[0]!.answer(true);
             await until(() => answers.length > 2);
@@ -496,42 +490,48 @@ describe('a window that closes', () => {
             textDrafts.edit(ENDPOINT_ID, NOTES, 'mine and even more');
             expect(answers).toEqual(['ready', 'asking', 'close', 'ready']);
 
+            shell.answerOther('close');
+            await until(() => questions.length === 2);
+        });
+
+        test('asks again about the same text after another window called the quit off', async () => {
+            machine.answer('fs.write', refuse);
+            const quitting = shell.quit();
+            await until(() => questions.length === 1);
+            questions[0]!.answer(true);
+            await until(() => answers.at(-1) === 'close');
+            shell.answerOther('stay');
+            expect(await quitting).toBe(false);
+
             close();
             await until(() => questions.length === 2);
         });
 
-        test('asks nothing again about the same text, until the close is called off', async () => {
+        test('asks again about the same text after a recording held the close back', async () => {
             machine.answer('fs.write', refuse);
+            shell.recording = true;
             close();
             await until(() => questions.length === 1);
             questions[0]!.answer(true);
-            await until(() => answers.length > 2);
-            close();
-            await until(() => answers.length > 3);
-            expect(questions).toHaveLength(1);
-
-            staysOpen();
+            await until(() => answers.at(-1) === 'close');
+            shell.recording = false;
             close();
             await until(() => questions.length === 2);
+
+            expect(shell.closed).toBe(0);
         });
 
         describe('and closes with its last project', () => {
-            let closed: number;
-
-            beforeEach(() => {
-                closed = 0;
-                machine.answer('fs.write', refuse);
-                Object.assign(desktop()!, { hasOtherWindows: async () => true, closeWindowIfOthers: async () => ++closed > 0 });
-            });
+            beforeEach(() => machine.answer('fs.write', refuse));
 
             test('asks before the project goes, and keeps it on a Cancel', async () => {
                 const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
-                await until(() => questions.length === 1 || closed > 0);
+                await until(() => questions.length === 1);
                 expect(questions).toMatchObject([{ files: ['notes.md'] }]);
 
                 questions[0]!.answer(false);
                 expect(await closing).toBe(false);
-                expect(closed).toBe(0);
+                expect(shell.closed).toBe(0);
                 expect(shownProject()).toBe(FAKE_PROJECT.projectId);
                 expect(machine.requests('project.close')).toEqual([]);
                 expect(textDrafts.draft(ENDPOINT_ID, NOTES)?.text).toBe('mine');
@@ -539,15 +539,84 @@ describe('a window that closes', () => {
 
             test('asks once when the person lets the text go', async () => {
                 const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
-                await until(() => questions.length === 1 || closed > 0);
+                await until(() => questions.length === 1);
                 questions[0]!.answer(true);
                 expect(await closing).toBe(true);
-                expect(closed).toBe(1);
-
-                close();
-                await until(() => answers.length > 1);
+                await until(() => shell.closed === 1);
                 expect(answers).toEqual(['ready', 'close']);
                 expect(questions).toHaveLength(1);
+            });
+
+            test.each([
+                ['while the text was saved', false],
+                ['while its auxiliary windows closed', true]
+            ] as const)('closes only that project when the person went on to another one %s', async (_when, late) => {
+                const written = Promise.withResolvers<never>();
+                const go = (): Promise<unknown> => openProject(ENDPOINT_ID, NEXT.projectId);
+                machine.answer('fs.write', () => written.promise);
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => void (late && (await go())));
+                await until(() => machine.requests('fs.write').length === 1);
+
+                if (!late) {
+                    await go();
+                }
+
+                written.reject(new TransportError('internal', 'Disk full'));
+
+                if (late) {
+                    await until(() => questions.length === 1);
+                    questions[0]!.answer(true);
+                }
+
+                expect(await closing).toBe(true);
+                expect(machine.requests('project.close')).toEqual([{ projectId: FAKE_PROJECT.projectId }]);
+                expect(shownProject()).toBe(NEXT.projectId);
+                expect(questions).toHaveLength(late ? 1 : 0);
+                expect(shell.closed).toBe(0);
+
+                // The yes was for a window that did not close.
+                close();
+                await until(() => questions.length === (late ? 2 : 1));
+            });
+
+            test('asks once when the window is closed as well while the text is still saved', async () => {
+                const saves = [Promise.withResolvers<boolean>(), Promise.withResolvers<boolean>()];
+                let started = 0;
+                const save = spyOn(textDrafts, 'save').mockImplementation(() => saves[started++]!.promise);
+
+                try {
+                    const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                    await until(() => started === 1);
+                    close();
+                    saves[0]!.resolve(false);
+                    await until(() => questions.length === 1);
+                    questions[0]!.answer(false);
+                    expect(await closing).toBe(false);
+                    // A save of the second close that ends only now has nothing left to ask.
+                    saves[1]!.resolve(false);
+                    await until(() => answers.at(-1) === 'stay' || questions.length > 1);
+                    expect(answers).toEqual(['ready', 'asking', 'stay']);
+                    expect(questions).toHaveLength(1);
+                } finally {
+                    save.mockRestore();
+                }
+            });
+
+            test('forgets the yes when a recording holds back a close that a quit already allowed', async () => {
+                void shell.quit();
+                await until(() => questions.length === 1);
+                questions[0]!.answer(true);
+                await until(() => answers.at(-1) === 'close');
+                shell.recording = true;
+                const closing = closeProjectOn(ENDPOINT_ID, FAKE_PROJECT, async () => undefined);
+                await until(() => questions.length === 2);
+                questions[1]!.answer(true);
+                expect(await closing).toBe(true);
+                await until(() => true);
+                expect(answers).toEqual(['ready', 'asking', 'close']);
+
+                close();
+                await until(() => questions.length === 3);
             });
 
             test('keeps the text when the project could not be closed, and asks at the next try', async () => {

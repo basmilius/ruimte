@@ -31,7 +31,6 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
     const closing: WindowClosing = new WindowClosing({
         tell: (windowId) => queueMicrotask(() => closing.take(windowId, options.staysOpen ? 'stay' : 'close')),
         show: () => undefined,
-        stays: () => undefined,
         later: () => () => undefined
     });
     closing.take(1, 'ready');

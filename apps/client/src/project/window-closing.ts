@@ -40,110 +40,163 @@ async function saveWithin(save: Promise<unknown>, ms: number, after: After): Pro
     return saved;
 }
 
-/* The text the person lets go of with this window, until it turns out to stay open. */
-let agreed: readonly UnsavedText[] = [];
+/*
+ * The text the person lets go of. It is a value of the one close it was asked for and is passed along with
+ * that close, so a close that does not go through takes it along and the next one asks again.
+ */
+type Agreed = readonly UnsavedText[];
 
-/* The question that is up now. A second close of this window takes its answer. */
-let question: Promise<boolean> | null = null;
+interface Question {
+    /* Texts the person already let go of for this close. */
+    readonly agreed: Agreed;
+    readonly wait: number;
+    readonly after: After;
 
-export function forgetAgreed(): void {
-    agreed = [];
+    /* Drafts this close does not ask about, looked up again once the saves are done. */
+    leavesOut(key: string): boolean;
+
+    /* Runs when the person is asked, also when another close asks for this one. */
+    asking(): void;
 }
 
-function isAgreed({ key, text }: UnsavedText): boolean {
-    return agreed.some((entry) => entry.key === key && entry.text === text);
+function lostBeside(agreed: Agreed): UnsavedText[] {
+    return textDrafts.lostWithPage().filter(({ key, text }) => !agreed.some((entry) => entry.key === key && entry.text === text));
 }
 
-/* The text that goes with this window and nobody agreed to lose: the browser storage has no room for it, and its machine did not take it just now. */
-async function textToLose(ms: number, after: After): Promise<UnsavedText[]> {
-    const lost = (): UnsavedText[] => textDrafts.lostWithPage().filter((text) => !isAgreed(text));
+/* Another try for text the browser storage has no room for. */
+async function saveTexts(texts: Agreed, ms: number, after: After): Promise<void> {
+    if (texts.length === 0) {
+        return;
+    }
 
-    const saves = lost().map(({ key }) => {
+    const saves = texts.map(({ key }) => {
         const { endpointId, id } = splitKey(key);
 
         return textDrafts.save(endpointId, id, 'afterDelay');
     });
 
-    if (saves.length === 0) {
-        return [];
-    }
-
     await saveWithin(Promise.all(saves), ms, after);
+}
 
-    return lost();
+function namesOf(texts: Agreed): string[] {
+    return texts.map(({ path }) => basenameOf(path));
 }
 
 /* The names of the files whose text goes with this window. */
 export async function filesToLose(): Promise<string[]> {
-    return (await textToLose(TEXT_WAIT_MS, afterTimeout)).map(({ path }) => basenameOf(path));
+    await saveTexts(lostBeside([]), TEXT_WAIT_MS, afterTimeout);
+
+    return namesOf(lostBeside([]));
 }
 
-/* Whether the person lets go of these texts; true at once when there are none. */
-async function agreesToLose(texts: readonly UnsavedText[], asking: () => void): Promise<boolean> {
+/* The save and the question of one close. Another close that starts meanwhile takes the same answer. */
+let deciding: Promise<Agreed | null> | null = null;
+let isAsking = false;
+const waiting = new Set<() => void>();
+
+/* The text the person lets go of for this close, or null when they stay. */
+async function agree(question: Question): Promise<Agreed | null> {
+    const { asking } = question;
+    let { agreed } = question;
+    waiting.add(asking);
+
+    if (isAsking) {
+        asking();
+    }
+
+    try {
+        while (deciding !== null) {
+            const shared = await deciding;
+
+            if (shared === null) {
+                return null;
+            }
+
+            agreed = [...agreed, ...shared];
+        }
+
+        deciding = decide({ ...question, agreed }).finally(() => {
+            deciding = null;
+        });
+        const fresh = await deciding;
+
+        return fresh === null ? null : [...agreed, ...fresh];
+    } finally {
+        waiting.delete(asking);
+    }
+}
+
+async function decide({ agreed, wait, after, leavesOut }: Question): Promise<Agreed | null> {
+    const lost = (): UnsavedText[] => lostBeside(agreed).filter(({ key }) => !leavesOut(key));
+    await saveTexts(lost(), wait, after);
+
+    const texts = lost();
     const ask = desktop()?.askToLoseText;
 
     if (ask === undefined || texts.length === 0) {
-        return true;
+        return texts;
     }
 
-    asking();
+    isAsking = true;
+    waiting.forEach((asking) => asking());
 
-    while (question !== null) {
-        if (!(await question)) {
-            return false;
-        }
+    try {
+        return (await ask(namesOf(texts))) ? texts : null;
+    } finally {
+        isAsking = false;
     }
-
-    const fresh = texts.filter((text) => !isAgreed(text));
-
-    if (fresh.length === 0) {
-        return true;
-    }
-
-    question = ask(fresh.map(({ path }) => basenameOf(path)))
-        .then((closes) => {
-            if (closes) {
-                agreed = [...agreed, ...fresh];
-            }
-
-            return closes;
-        })
-        .finally(() => {
-            question = null;
-        });
-
-    return question;
 }
 
-/* What `letTextGo` has under way. */
-let going: Promise<boolean> | null = null;
+/* What `letTextGo` has under way, by what it closes. */
+const going = new Map<string, Promise<boolean>>();
+const goingWith = new Set<Agreed>();
+
+/* The yes of a `letTextGo` that asked the shell to close this window, on its way to the `mayClose` that follows. */
+let handedOver: Agreed = [];
 
 /*
  * Asks before `run` takes the last thing this window shows, so a Cancel keeps all of it. False when the
- * person stays or `run` did not go through. The drafts in `except` are left out, since their own tab asks
- * about them. Asked again while it is under way, it answers the same.
+ * person stays. The drafts in `leavesOut` are not asked about. Asked again for the same `what` while it is
+ * under way, it answers the same.
  */
-export function letTextGo(run: () => Promise<boolean>, except: readonly string[] = []): Promise<boolean> {
-    going ??= askAndRun(run, except).finally(() => {
-        going = null;
-    });
+export function letTextGo(what: string, run: () => Promise<boolean>, leavesOut: (key: string) => boolean): Promise<boolean> {
+    const running = going.get(what);
 
-    return going;
-}
-
-async function askAndRun(run: () => Promise<boolean>, except: readonly string[]): Promise<boolean> {
-    const texts = (await textToLose(TEXT_WAIT_MS, afterTimeout)).filter(({ key }) => !except.includes(key));
-    let gone = false;
-
-    try {
-        gone = (await agreesToLose(texts, () => undefined)) && (await run());
-    } finally {
-        if (!gone) {
-            forgetAgreed();
-        }
+    if (running !== undefined) {
+        return running;
     }
 
-    return gone;
+    const started = askAndRun(run, leavesOut).finally(() => going.delete(what));
+    going.set(what, started);
+
+    return started;
+}
+
+async function askAndRun(run: () => Promise<boolean>, leavesOut: (key: string) => boolean): Promise<boolean> {
+    const agreed = await agree({ agreed: [], wait: TEXT_WAIT_MS, after: afterTimeout, leavesOut, asking: () => undefined });
+
+    if (agreed === null) {
+        return false;
+    }
+
+    goingWith.add(agreed);
+
+    try {
+        return await run();
+    } finally {
+        goingWith.delete(agreed);
+    }
+}
+
+/* Asks the shell to close this window. Only what the person agreed to in a `letTextGo` still under way goes along. */
+export function requestClose<Answer>(request: () => Answer): Answer {
+    handedOver = [...goingWith].flat();
+
+    return request();
+}
+
+function endHandover(): void {
+    handedOver = [];
 }
 
 let stayed: (() => void) | null = null;
@@ -158,13 +211,21 @@ export function provideStayed(listener: (() => void) | null): void {
  * the person lets it go. The project stays live, since another window can still call a quit off.
  */
 async function mayClose(asking: () => void, after: After): Promise<boolean> {
-    // First, since a person who stays for it finds nothing else saved or dropped.
-    if (!(await agreesToLose(await textToLose(TEXT_WAIT_MS, after), asking)) || !(await mayLeaveProject(asking, after))) {
-        return false;
-    }
+    const question = { after, asking, leavesOut: () => false };
 
-    // The person could type on while the project was saved.
-    return agreesToLose(await textToLose(LATE_TEXT_WAIT_MS, after), asking);
+    try {
+        // First, since a person who stays for it finds nothing else saved or dropped.
+        const agreed = await agree({ ...question, agreed: handedOver, wait: TEXT_WAIT_MS });
+
+        if (agreed === null || !(await mayLeaveProject(asking, after))) {
+            return false;
+        }
+
+        // The person could type on while the project was saved.
+        return (await agree({ ...question, agreed: [...agreed, ...handedOver], wait: LATE_TEXT_WAIT_MS })) !== null;
+    } finally {
+        endHandover();
+    }
 }
 
 async function mayLeaveProject(asking: () => void, after: After): Promise<boolean> {
@@ -237,23 +298,25 @@ export function startWindowClosing(after: After = afterTimeout): () => void {
                     // A quit may wait minutes for the answer of another window, and this one can be typed in until then.
                     stopWatching = onceTyped(() => answer('ready'));
                 } else {
-                    forgetAgreed();
                     stayed?.();
                 }
             },
             () => answer('close')
         );
     });
-    // Another window called the quit off, so what was agreed to here no longer holds either.
-    const stopStaying = shell.onWindowStaysOpen?.(forgetAgreed);
+    // The shell can close a window it asked before without asking again, and a recording can still hold that close back.
+    window.addEventListener('beforeunload', endHandover);
     answer('ready');
 
     return () => {
         stopWatching();
-        stopStaying?.();
         stop();
-        forgetAgreed();
-        question = null;
-        going = null;
+        window.removeEventListener('beforeunload', endHandover);
+        endHandover();
+        deciding = null;
+        isAsking = false;
+        waiting.clear();
+        going.clear();
+        goingWith.clear();
     };
 }

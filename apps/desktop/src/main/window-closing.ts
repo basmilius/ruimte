@@ -34,7 +34,6 @@ function loseTextQuestion(files: readonly string[], language: string | undefined
 export function installWindowClosing(ipc: DesktopIpc, options: WindowClosingOptions): WindowClosing {
     const closing = new WindowClosing({
         tell: (windowId) => options.window(windowId)?.webContents.send('window:closing'),
-        stays: (windowId) => options.window(windowId)?.webContents.send('window:stays-open'),
         show: (windowId) => {
             const window = options.window(windowId);
 
