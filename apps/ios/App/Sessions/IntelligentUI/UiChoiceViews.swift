@@ -43,7 +43,7 @@ struct UiChoiceView: View {
             $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
         }
         let answeredID = model.answer?["choiceId"]?.stringValue
-        let chosen = model.chose(node.id) || (model.sending && context.local.pick("choosing") == node.id)
+        let chosen = model.chose(node.id, label: label) || (model.sending && context.local.pick("choosing") == node.id)
         let waiting = context.streaming
         let refused = model.readings.values.contains { $0["state"] == .string("refused") }
         let unavailable = node.bool("disabled") == true || !context.host.connected || refused

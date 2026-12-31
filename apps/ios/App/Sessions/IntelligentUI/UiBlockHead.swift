@@ -62,8 +62,19 @@ struct UiBlockHead: View {
     private func title(_ main: UiNode) -> some View {
         let words = Text(UiBlockLayout.title(main))
         return Group {
-            if main.type == "Diff", context.host.open != nil, UiLinkState.of(main, context: context).isChip {
-                UiDiffTitle(node: main, context: context, title: words)
+            if main.type == "Diff" {
+                // The change of an older commit has a path as well, though the file may have none to open now.
+                Group {
+                    if context.host.open != nil, UiLinkState.of(main, context: context).isChip {
+                        UiDiffTitle(node: main, context: context, title: words)
+                    } else {
+                        words.accessibilityAddTraits(.isHeader)
+                    }
+                }
+                .contextMenu {
+                    let copy = UiLinkFace(main, label: nil).copy
+                    Button(copy.title, lucideIcon: "copy") { UIPasteboard.general.string = copy.text }
+                }
             } else {
                 words.accessibilityAddTraits(.isHeader)
             }
@@ -87,10 +98,6 @@ private struct UiDiffTitle: View {
         }
         .buttonStyle(.plain)
         .accessibilityHint(String(localized: "Opens in the project"))
-        .contextMenu {
-            let copy = UiLinkFace(node, label: nil).copy
-            Button(copy.title, lucideIcon: "copy") { UIPasteboard.general.string = copy.text }
-        }
         .uiReason($reason)
     }
 }

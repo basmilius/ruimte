@@ -87,6 +87,66 @@ import XCTest
         }
     }
 
+    /// UIKit builds cells ahead when it sees fit, so this asks the rows themselves.
+    func testARowThatOnlyHasACellIsAwayAndOneThatIsBuiltAgainInSightIsNot() {
+        let reply = ChatItemState(ChatWire.item("reply", "assistant", at: 1).chatItem)
+        reply.begin(now: 0)
+        let entry = ChatTimelineEntry(id: "reply", kind: .message, items: [reply])
+        var rows = ChatShownRows()
+        rows.build(entry)
+        XCTAssertTrue(reply.isAway)
+        XCTAssertTrue(reply.pacer.isFresh, "It is still to be written")
+        rows.enter(entry)
+        XCTAssertFalse(reply.isAway)
+        rows.build(entry)
+        XCTAssertFalse(reply.isAway)
+        rows.leave(entry.id)
+        XCTAssertTrue(reply.isAway)
+        rows.build(entry)
+        XCTAssertTrue(reply.isAway)
+    }
+
+    func testAReplyThatIsBuiltAgainInSightIsNotAway() async throws {
+        let presentation = ChatPresentation()
+        presentation.replace([ChatWire.item("reply", "assistant", at: 1).chatItem], info: nil)
+        let host = UIHostingController(
+            rootView: ChatTimeline(presentation: presentation, client: ScriptedMachine(), chatID: "chat"))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+        defer { window.close() }
+        for words in ["Three files.", "Done."] {
+            await displayFrames(10)
+            XCTAssertEqual(presentation.entries.last?.items.first?.isAway, false)
+            presentation.replace(
+                [ChatWire.item("reply", "assistant", at: 1, ["text": .string(words)]).chatItem], info: nil)
+        }
+        await displayFrames(10)
+        XCTAssertEqual(presentation.entries.last?.items.first?.isAway, false)
+    }
+
+    func testAReplyThatIsFoldedAwayInSightIsAway() async throws {
+        let presentation = ChatPresentation()
+        presentation.replace(
+            [
+                ChatWire.item("ask", "user", turn: "turn", at: 1, ["text": .string("Check it.")]),
+                ChatWire.item("turn", "turn", turn: "turn", at: 2, ["state": .string("done"), "endedAt": .number(9)]),
+                ChatWire.item("card", "assistant", turn: "turn", at: 3, ["text": .string("Two files.")]),
+                ChatWire.item("read", "tool", turn: "turn", at: 4, [:]),
+                ChatWire.item("answer", "assistant", turn: "turn", at: 5, ["text": .string("Done.")]),
+            ].map(\.chatItem), info: nil)
+        presentation.toggleTurn("turn")
+        let card = try XCTUnwrap(presentation.entries.first { $0.id == "card" }?.items.first)
+        let host = UIHostingController(
+            rootView: ChatTimeline(presentation: presentation, client: ScriptedMachine(), chatID: "chat"))
+        let window = UIWindow.showing(host, size: CGSize(width: 390, height: 700))
+        defer { window.close() }
+        await displayFrames(20)
+        for away in [false, true, false] {
+            XCTAssertEqual(card.isAway, away)
+            presentation.toggleTurn("turn")
+            await displayFrames(20)
+        }
+    }
+
     /// A chat that opens on the model another screen kept starts on one of its own for a moment.
     func testTheTimelineFollowsTheBlocksOfTheChatItGets() async throws {
         let card = block([UiWire.node("diff", "Diff", ["path": .string("a.swift"), "open": .bool(true)])])

@@ -412,6 +412,87 @@ private actor UiRequestRecorder {
         #expect(model.answer?["at"] == .number(5))
     }
 
+    /// A chat that opens again, or a choice made on another device, leaves only what the machine kept.
+    @Test func anAnswerWithoutItsPressGoesByTheLabel() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "reopened")
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { _, _ in fresh(status(files: 0, rows: [("core", ""), ("docs", "")]), at: 1_000) }
+        let answered: JSONValue = .object([
+            "revision": .string("reopened"), "choiceId": .string("row:0"), "queued": .bool(false),
+            "label": .string("Fix core"),
+        ])
+        await model.update(block: block, answered: answered)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        #expect(model.chose("row:0", label: "Fix core"))
+        #expect(!model.chose("row:0", label: "Fix docs"))
+        #expect(!model.chose("row:1", label: "Fix core"))
+    }
+
+    /// The connection can drop after the machine took the choice, whose answer comes with the next one.
+    @Test func aPressWhoseAnswerNeverCameStillTellsItsRow() async throws {
+        let block = try list(of: "Choice", prop: "context", revision: "dropped")
+        var names = ["core", "docs"]
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, _ in
+            guard request == .chatUiChoice else {
+                return fresh(status(files: 0, rows: names.map { ($0, "") }), at: 1_000)
+            }
+            throw CancellationError()
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        await model.choose(nodeID: "row:0", label: "Review")
+        #expect(model.answer == nil)
+        let answered: JSONValue = .object([
+            "revision": .string("dropped"), "choiceId": .string("row:0"), "queued": .bool(false),
+            "label": .string("Review"),
+        ])
+        await model.update(block: block, answered: answered)
+        #expect(model.chose("row:0", label: "Review"))
+        names = ["docs", "core"]
+        await model.refresh()
+        #expect(!model.chose("row:0", label: "Review"), "Every row has this label")
+    }
+
+    /// The first tap to notice that a read was cut off starts the next, which the others then wait for.
+    @Test func everyTapWaitsForTheReadAfterOneThatWasCutOff() async throws {
+        let block = try list(of: "File", prop: "path", revision: "cut")
+        let gate = Gate<Void>()
+        var queries = 0
+        let model = UiBlockModel(
+            chatID: "chat", itemID: "item", block: block, readInterval: .zero, pollInterval: nil
+        ) { request, payload in
+            guard request == .uiLink else {
+                queries += 1
+                let query = queries
+                if query == 2 { await gate.wait() }
+                if query == 3 { for _ in 0..<50 { await Task.yield() } }
+                return fresh(status(files: 0, rows: [("a.swift", ""), ("b.swift", "")]), at: Double(query))
+            }
+            return .object(
+                payload["reads"]?["$status"] == .string("read-3")
+                    ? ["state": .string("chip")] : ["state": .string("refused"), "code": .string("stale-read")])
+        }
+        await model.update(block: block)
+        model.setActive(visible: true, connected: true)
+        await model.refresh()
+        while model.reading { await Task.yield() }
+        let read = Task { await model.refresh() }
+        while queries < 2 { await Task.yield() }
+        let taps = ["row:0", "row:1"].map { id in Task { try await model.follow(nodeID: id) } }
+        for _ in 0..<50 { await Task.yield() }
+        read.cancel()
+        await gate.release(())
+        for tap in taps { #expect(try await tap.value["state"] == .string("chip")) }
+        #expect(queries == 3)
+    }
+
     /// The machine takes a new ticket for each reading, so the one a tap goes out with can pass while it reads.
     @Test func aTapWhileTheBlockIsReadWaitsForThatRead() async throws {
         let block = try list(of: "File", prop: "path", revision: "reading")

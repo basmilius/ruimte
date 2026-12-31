@@ -587,6 +587,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var collection: ChatTimelineCollection!
     private var source: UICollectionViewDiffableDataSource<Int, String>!
     private var items: [String: ChatTimelineEntry] = [:]
+    private var shownRows = ChatShownRows()
     private var paddings: [String: ChatRowPadding] = [:]
     private var lastRevision = -1
     private var messagesShown = 0
@@ -668,6 +669,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
             cell.entryID = id
+            self.shownRows.build(item)
             cell.host(in: self) {
                 ChatEntryView(
                     entry: item, presentation: self.presentation, client: self.client, chatID: self.chatID,
@@ -1238,8 +1240,12 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
 
     /// Told from here, since the view in a cell that left the screen is kept for the next row and does not disappear.
     private func rowShows(_ shows: Bool, in cell: UICollectionViewCell) {
-        guard let id = (cell as? ChatHostingCell)?.entryID, let entry = items[id] else { return }
-        for record in entry.items { record.rowShows(shows) }
+        guard let id = (cell as? ChatHostingCell)?.entryID else { return }
+        if !shows {
+            shownRows.leave(id)
+        } else if let entry = items[id] {
+            shownRows.enter(entry)
+        }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { collection.beginUserScroll() }

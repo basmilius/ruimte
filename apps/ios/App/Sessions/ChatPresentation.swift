@@ -27,7 +27,7 @@ final class ChatItemState: Identifiable {
         }
     }
 
-    /// Whether the row left the screen, where its cell may keep the view.
+    /// Whether the row stands off the screen, where a cell may have its view.
     private(set) var isAway = false
 
     init(_ item: ChatItem) {
@@ -65,6 +65,11 @@ final class ChatItemState: Identifiable {
         if shows { keptPacer?.enter() } else { keptPacer?.leave() }
     }
 
+    /// The row gets a cell before it comes on screen. A reply that just came in is still to be written there.
+    func rowIsPrepared() {
+        if !isAway { isAway = true }
+    }
+
     private func prose(of reply: ChatAssistantItem) -> String {
         guard let replyTrees else { return reply.text }
         return replyTrees.parts(of: reply).map { if case .text(let text) = $0 { text } else { "" } }.joined()
@@ -87,6 +92,30 @@ final class ChatItemState: Identifiable {
         let next = UiReplyTrees(reply)
         trees = (key, next)
         return next
+    }
+}
+
+/// Tells what stands in a row whether the row is on screen. It keeps what it told, since a row that was folded away has
+/// left the entries by the time its cell goes.
+@MainActor struct ChatShownRows {
+    private var records: [String: [ChatItemState]] = [:]
+
+    /// The list also builds the cells of rows it expects next, which may never come on screen.
+    mutating func build(_ entry: ChatTimelineEntry) {
+        if records[entry.id] != nil {
+            enter(entry)
+        } else {
+            for record in entry.items { record.rowIsPrepared() }
+        }
+    }
+
+    mutating func enter(_ entry: ChatTimelineEntry) {
+        records[entry.id] = entry.items
+        for record in entry.items { record.rowShows(true) }
+    }
+
+    mutating func leave(_ id: String) {
+        for record in records.removeValue(forKey: id) ?? [] { record.rowShows(false) }
     }
 }
 
