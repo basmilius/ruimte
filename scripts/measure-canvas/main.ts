@@ -161,7 +161,7 @@ async function measure(): Promise<Pick<Run, 'results' | 'pans'>> {
     const results = {} as Record<Distance, SwitchResult>;
     const pans = {} as Record<Distance, PanResult>;
 
-    for (const distance of DISTANCES) {
+    const open = (id: string, distance: Distance): Promise<void> => {
         const settings = {
             canvasRenderDistance: distance,
             onboardingSeen: true,
@@ -169,26 +169,14 @@ async function measure(): Promise<Pick<Run, 'results' | 'pans'>> {
             projectNavigation: 'switcher',
             language: 'en'
         };
-        const open = (id: string): Promise<void> =>
-            page.open(`${origin}/?project=${encodeURIComponent(`local:${id}`)}`, { 'ruimte.settings': JSON.stringify(settings) });
-        const passes: PanResult[] = [];
 
-        // Opened anew each time, since a node keeps what it built on an earlier pass.
-        for (let i = 0; i < PANS; i++) {
-            await open(ids[0]!);
-            passes.push(await page.pan());
-        }
+        return page.open(`${origin}/?project=${encodeURIComponent(`local:${id}`)}`, { 'ruimte.settings': JSON.stringify(settings) });
+    };
 
-        pans[distance] = medianOf(passes);
-        console.log(`${distance}: measured ${passes.length} pans`);
-
-        if (flags.pan) {
-            continue;
-        }
-
+    for (const distance of flags.pan ? [] : DISTANCES) {
         // The switcher lists what this window opened before, so it opens both.
         for (const id of ids.toReversed()) {
-            await open(id);
+            await open(id, distance);
         }
 
         if (distance === 'unlimited') {
@@ -209,6 +197,20 @@ async function measure(): Promise<Pick<Run, 'results' | 'pans'>> {
 
         results[distance] = medianOf(switches);
         console.log(`${distance}: measured ${switches.length} switches`);
+    }
+
+    // After every switch, since a pan leaves the camera of the first canvas somewhere else.
+    for (const distance of DISTANCES) {
+        const passes: PanResult[] = [];
+
+        // Opened anew each time, since a node keeps what it built on an earlier pass.
+        for (let i = 0; i < PANS; i++) {
+            await open(ids[0]!, distance);
+            passes.push(await page.pan());
+        }
+
+        pans[distance] = medianOf(passes);
+        console.log(`${distance}: measured ${passes.length} pans`);
     }
 
     page.close();
