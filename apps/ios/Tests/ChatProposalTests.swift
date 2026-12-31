@@ -42,8 +42,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let read = await waitUntil(timeout: .seconds(1)) { !store.tunnels.isEmpty }
-        XCTAssertTrue(read, "The tunnel list reaches the store")
+        let read = await waitUntil(timeout: .seconds(1)) { !store.projects.isEmpty && !store.tunnels.isEmpty }
+        XCTAssertTrue(read, "Both lists reach the store")
 
         XCTAssertEqual(Set(machine.sent.map(\.0)), [.chatProposals, .tunnelProposals])
         XCTAssertEqual(store.tunnels.map(\.proposalId), ["t1", "t2"], "a card that does not decode stays out alone")
@@ -64,8 +64,8 @@ final class ChatProposalTests: XCTestCase {
         let store = ProposalStore(client: machine)
         store.start()
         defer { store.stop() }
-        let failed = await waitUntil(timeout: .seconds(1)) { !store.unread.isEmpty }
-        XCTAssertTrue(failed, "The failed reads reach the store")
+        let failed = await waitUntil(timeout: .seconds(1)) { store.unread == [.chatProposals, .tunnelProposals] }
+        XCTAssertTrue(failed, "Both failed reads reach the store")
         await store.readAgainIfFailed()
         XCTAssertTrue(store.cards(for: "chat").isEmpty)
 
