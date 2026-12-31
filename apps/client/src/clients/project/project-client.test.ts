@@ -1895,6 +1895,65 @@ describe('a deleted view waiting on its undo', () => {
     });
 });
 
+describe('which views are shared, after another writer saved', () => {
+    const VIEWS = [canvasView('main'), canvasView('notes'), canvasView('ideas')];
+
+    const offlineWith = async (shared: string[], choose: (document: WorkspaceStores['document']) => void): Promise<ReturnType<typeof setup>> => {
+        const client = setup({ stores: createWorkspaceStores() });
+        client.transport.views = VIEWS;
+        await tick();
+        emitChanged(client.transport, { ...document(4, VIEWS), shared });
+        client.transport.rev = 4;
+        client.transport.setStatus('closed');
+        choose(client.stores.document);
+
+        return client;
+    };
+
+    /* Another writer moved the file on, and the link is back. */
+    const comeBack = async (client: ReturnType<typeof setup>, shared: string[], views: ProjectView[] = VIEWS): Promise<void> => {
+        client.transport.rev = 5;
+        client.transport.views = views;
+        const request = client.transport.request.bind(client.transport);
+        client.transport.request = (async (type: RequestType, payload: never) => {
+            const result = await request(type, payload);
+
+            return type === 'project.open' ? { ...result, document: { ...document(5, views), shared } } : result;
+        }) as FakeTransport['request'];
+        client.transport.setStatus('open');
+        await tick(10);
+    };
+
+    test('a view shared or made private here stays so beside what the other changed', async () => {
+        const client = await offlineWith(['notes'], (store) => {
+            store.getState().setShared('main', true);
+            store.getState().setShared('notes', false);
+        });
+        await comeBack(client, ['notes', 'ideas']);
+
+        expect(lastSave(client.transport).baseRev).toBe(5);
+        expect(lastSave(client.transport).shared.toSorted()).toEqual(['ideas', 'main']);
+        client.dispose();
+    });
+
+    test('what the file says stands for a view nobody chose about here', async () => {
+        const client = await offlineWith(['notes'], (store) => store.getState().renameView('main', 'Board'));
+        await comeBack(client, ['ideas']);
+
+        expect(lastSave(client.transport).shared).toEqual(['ideas']);
+        client.dispose();
+    });
+
+    test('a choice about a view the other deleted goes with it', async () => {
+        const client = await offlineWith([], (store) => store.getState().setShared('ideas', true));
+        await comeBack(client, [], [canvasView('main'), canvasView('notes')]);
+
+        expect(client.state.conflict).toBeNull();
+        expect(client.stores.document.getState().shared).toEqual([]);
+        client.dispose();
+    });
+});
+
 describe('a draft per window', () => {
     type Client = ReturnType<typeof setup>;
 

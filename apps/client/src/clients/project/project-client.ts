@@ -1306,11 +1306,13 @@ export class ProjectClient {
             console.debug(`[project] the canvas could not take in rev ${document.rev}: ${merge.reason}`);
             return false;
         }
+        /* Which file a view is in is the folder's answer, as when a colleague's pull shares one, except for a
+           view this person shared or made private since the last save. */
+        const chosen = this.documents.getState().shared.filter((id) => merge.content.views.some((view) => view.id === id));
+        const shared = mergedSet(this.baseShared, document.shared ?? [], chosen);
         this.setBase(document);
         this.sink.setRev(document.rev);
-        /* Which file a view is in is the folder's answer and not this screen's. A colleague's pull
-           can share one, and nothing here may argue with what the daemon just read off disk. */
-        this.showMerge(merge, document.shared ?? []);
+        this.showMerge(merge, shared);
         this.documents.getState().takeAccounts(document.accounts ?? {});
         return true;
     }
